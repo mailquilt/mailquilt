@@ -25,13 +25,14 @@ Mailquilt never sends an Organization's email itself; see [ADR 0002](adr/0002-cu
 
 ## Scope
 
-**In:** Campaigns, Automations, Transactional Messages, Lists, Subscriptions, Tags, Segments, signup forms, preference center, web archive, analytics, deliverability tooling, a public API, outbound webhooks, Integrations, an MCP server.
+**In:** Campaigns, Automations, Transactional Messages, Lists, Subscriptions, Tags, Segments, Events, signup forms, preference center, web archive, analytics, deliverability tooling, a public API, incoming and outbound webhooks, Integrations (including Shopify and WooCommerce), an MCP server.
 
 **Out, on purpose:**
 
 - **Managed sending.** We never operate sending infrastructure ([ADR 0002](adr/0002-customers-bring-their-own-provider.md)).
 - **Creator monetization** (paid subscriptions, referral programs, ad networks). Not planned for P1–P4. Revisit after the paid launch if creators adopt Mailquilt.
 - **Databases other than Postgres** ([ADR 0001](adr/0001-postgres-only.md)).
+- **SMS and WhatsApp.** Mailquilt stays email-first.
 
 ## Competitive landscape
 
@@ -56,6 +57,7 @@ Researched 2026-11-21. Prices change often, so check before quoting them publicl
 - A real choice of Provider, with bounce and complaint handling built per Provider, Cloudflare Email support, and optional failover.
 - Checking a sender against the Gmail, Yahoo and Microsoft rules before every Campaign.
 - Importers from Mailchimp, Kit, Substack, Sendy and listmonk.
+- E-commerce email (abandoned carts, post-purchase flows, revenue per Campaign) at a flat price, where Klaviyo and Omnisend charge per contact.
 
 ## Pricing (hosted)
 
@@ -101,12 +103,12 @@ The policy P1 ships with. Not built yet: deleting raw events after their window 
 ## Launch sequence
 
 1. **End of P1:** open-source release, plus a **free hosted beta** for invited users who send real Campaigns.
-2. **End of P2:** **paid hosted launch**, once Mailquilt can genuinely replace Sendy or listmonk, importers included.
-3. **P3:** Automations, the Kit and Mailchimp replacement.
+2. **P2:** **paid hosted launch**, once Mailquilt can genuinely replace Sendy, listmonk or Kit: importers, Tags, Segments and core Automations included.
+3. **P3:** Commerce (Shopify and WooCommerce), deliverability tooling and more Integrations.
 4. **P4:** `ee/` features and the self-host Business license.
 
 ## Open decisions
 
 - **Where the hosted service runs.** Cloudflare (Workers, Queues, R2, Hyperdrive and managed Postgres) or your own servers. Decide after comparing real costs; the architecture supports both.
-- **Automation vocabulary** (Trigger, Step, Event). Settle during P3 planning.
+- **Automation vocabulary** (Trigger, Step, Event). Settle when core Automations are planned in P2.
 - **Exact prices.** The figures above are placeholders.
