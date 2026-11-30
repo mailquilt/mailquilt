@@ -110,7 +110,7 @@ Every pull request gets a review of its own diff against the release bar in [doc
 The paid launch comes after core Automations, because "replace Kit" doesn't hold without them. Automations depend on Tags, Events and single-recipient sending, so those come first.
 
 1. Contact and List management
-2. Importers
+2. Importers and address checks
 3. Tags and Segments
 4. Events API, incoming webhooks and Transactional Messages
 5. Core Automations
@@ -124,9 +124,25 @@ The paid launch comes after core Automations, because "replace Kit" doesn't hold
 - Row actions on the Contacts and Lists tables
 - Deleting a Contact who unsubscribed or has an Opt-out leaves a Suppression on the address, so re-adding them can't email them again
 
-### 2. Importers
+### 2. Importers and address checks
 
 - **Importers** from Mailchimp, Kit, Substack, Sendy and listmonk, keeping Subscription status, Opt-outs and Suppressions
+- **Address checks in our own code**, run on signup forms, imports and the API. Each check is set per Organization to Block, Flag or Off. Flag marks the Contact so a Segment can find it:
+  - Syntax: always on
+  - Typo suggestion on signup forms (`gmial.com` → "did you mean gmail.com?"): never changes an address silently
+  - The domain accepts mail (mail-server lookup through the DNS port): Block by default
+  - Throwaway domains, from a bundled open list refreshed with each release: Block on forms, Flag on imports by default
+  - Role addresses (`info@`, `sales@`): Flag by default
+  - Never probing a recipient's mail server to test a mailbox. It needs port 25, gets the server's IP blocklisted, and big providers and catch-all domains answer yes to everything
+- **Sample first:** a Campaign to a newly imported List sends to a small slice first and measures bounces before sending the rest
+- Automatic pause when complaints approach 0.3% or bounces spike
+- **Address verification Integration** (optional, the customer's own account, on hosted and self-hosted). The customer pays the vendor directly; Mailquilt never resells credits:
+  - Starts with ZeroBounce, behind one port so each further vendor is one adapter
+  - Key stored like a Provider Connection: encrypted, write-only, calls through the outbound guard
+  - Toggles: use it on imports, signup forms or both; check only addresses never sent to; reuse a result for 90 days
+  - Shows how many addresses an import will check before it runs
+  - On signup forms, a slow or failing vendor never blocks the signup; the address is checked afterwards
+  - The screen says addresses go to the chosen vendor, which is the customer's subprocessor, not Mailquilt's
 
 ### 3. Tags and Segments
 
@@ -161,7 +177,6 @@ The paid launch comes after core Automations, because "replace Kit" doesn't hold
 
 - Timeline per Contact (every email, open, click, List change and Event)
 - Consent records; GDPR data export and deletion per Contact
-- Address checks on import and in forms: syntax, a working mail server, disposable and role addresses, plus an optional verification service with a key the customer brings (ZeroBounce, NeverBounce, Kickbox)
 
 **Content**
 
@@ -178,7 +193,6 @@ The paid launch comes after core Automations, because "replace Kit" doesn't hold
 - Custom tracking domain setup; custom domains for public pages (Cloudflare for SaaS on hosted)
 - One-click DNS setup when the domain is on Cloudflare
 - Readiness check against the Gmail, Yahoo and Microsoft sender rules before sending
-- Automatic pause when complaints approach 0.3% or bounces spike
 - Automatic UTM tagging; resend to non-openers; duplicate a Campaign
 
 **Analytics**
@@ -273,4 +287,9 @@ Shop owners pay Klaviyo and Omnisend per contact for this, so it fits the one-fl
 - Paid subscriptions, referral programs, ad network
 - D1 or any database other than Postgres ([ADR 0001](docs/adr/0001-postgres-only.md))
 - Usage telemetry from self-hosted installs
-- SMS and WhatsApp: Mailquilt stays email-first
+
+## Later
+
+Not in P1–P4. Revisit once everything above is handled.
+
+- SMS and WhatsApp, through a provider the customer brings (such as Twilio)

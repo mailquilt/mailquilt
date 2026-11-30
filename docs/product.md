@@ -32,7 +32,7 @@ Mailquilt never sends an Organization's email itself; see [ADR 0002](adr/0002-cu
 - **Managed sending.** We never operate sending infrastructure ([ADR 0002](adr/0002-customers-bring-their-own-provider.md)).
 - **Creator monetization** (paid subscriptions, referral programs, ad networks). Not planned for P1–P4. Revisit after the paid launch if creators adopt Mailquilt.
 - **Databases other than Postgres** ([ADR 0001](adr/0001-postgres-only.md)).
-- **SMS and WhatsApp.** Mailquilt stays email-first.
+- **SMS and WhatsApp,** for now. Email comes first; revisit after P4, through a provider the customer brings.
 
 ## Competitive landscape
 
@@ -57,6 +57,7 @@ Researched 2026-11-21. Prices change often, so check before quoting them publicl
 - A real choice of Provider, with bounce and complaint handling built per Provider, Cloudflare Email support, and optional failover.
 - Checking a sender against the Gmail, Yahoo and Microsoft rules before every Campaign.
 - Importers from Mailchimp, Kit, Substack, Sendy and listmonk.
+- Address checks built in, with an optional verification service on the customer's own account, so list cleaning never adds a per-address cost to Mailquilt's price.
 - E-commerce email (abandoned carts, post-purchase flows, revenue per Campaign) at a flat price, where Klaviyo and Omnisend charge per contact.
 
 ## Pricing (hosted)
