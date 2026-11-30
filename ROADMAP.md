@@ -5,8 +5,8 @@ Mailquilt ships in four phases. Each phase ends with a demonstrable outcome, wri
 | Phase | Goal | Ends with |
 | --- | --- | --- |
 | **P1: MVP** | Send a real Campaign on both deployment targets | Open-source release and a free hosted beta |
-| **P2: Replace Sendy and listmonk** | Everything a switcher needs, importers included | Paid hosted launch |
-| **P3: Replace Kit and Mailchimp** | Automations and deliverability tooling | — |
+| **P2: Replace Sendy, listmonk and Kit** | Everything a switcher needs: importers, Tags, Segments and core Automations | Paid hosted launch, after core Automations |
+| **P3: Commerce, deliverability and growth** | Shopify and WooCommerce, deliverability tooling, more Integrations | — |
 | **P4: Business and scale** | `ee/` features and the self-host Business license | Self-host Business license on sale |
 
 Security work ships in the same phase as the feature it protects. It never waits for a later "hardening" phase.
@@ -101,20 +101,84 @@ Every pull request gets a review of its own diff against the release bar in [doc
 
 ---
 
-## P2: Replace Sendy and listmonk
+## P2: Replace Sendy, listmonk and Kit
 
-**Exit criteria:** someone on Sendy, listmonk, Mailchimp or Kit can import everything, keep sending through their own Provider, and run their newsletter without missing a feature they relied on. Paid hosted billing is live.
+**Exit criteria:** someone on Sendy, listmonk, Mailchimp or Kit can import everything, keep sending through their own Provider, and run their newsletter without missing a feature they relied on, including a welcome series and a follow-up triggered by a click. Paid hosted billing is live.
 
-### Audience
+### Build order
 
-- **Importers** from Mailchimp, Kit, Substack, Sendy and listmonk
-- Tags and Segments (rule builder)
-- Timeline per Contact (every email, open, click and List change)
-- Preference center
+The paid launch comes after core Automations, because "replace Kit" doesn't hold without them. Automations depend on Tags, Events and single-recipient sending, so those come first.
+
+1. Contact and List management
+2. Importers and address checks
+3. Tags and Segments
+4. Events API, incoming webhooks and Transactional Messages
+5. Core Automations
+6. Paid launch
+7. Everything else in P2
+
+### 1. Contact and List management
+
+- A page per Contact: edit the email address, every Subscription with its status, add to a List or unsubscribe, delete
+- A page per List: rename, delete, counts, its Contacts
+- Row actions on the Contacts and Lists tables
+- Deleting a Contact who unsubscribed or has an Opt-out leaves a Suppression on the address, so re-adding them can't email them again
+
+### 2. Importers and address checks
+
+- **Importers** from Mailchimp, Kit, Substack, Sendy and listmonk, keeping Subscription status, Opt-outs and Suppressions
+- **Address checks in our own code**, run on signup forms, imports and the API. Each check is set per Organization to Block, Flag or Off. Flag marks the Contact so a Segment can find it:
+  - Syntax: always on
+  - Typo suggestion on signup forms (`gmial.com` → "did you mean gmail.com?"): never changes an address silently
+  - The domain accepts mail (mail-server lookup through the DNS port): Block by default
+  - Throwaway domains, from a bundled open list refreshed with each release: Block on forms, Flag on imports by default
+  - Role addresses (`info@`, `sales@`): Flag by default
+  - Never probing a recipient's mail server to test a mailbox. It needs port 25, gets the server's IP blocklisted, and big providers and catch-all domains answer yes to everything
+- **Sample first:** a Campaign to a newly imported List sends to a small slice first and measures bounces before sending the rest
+- Automatic pause when complaints approach 0.3% or bounces spike
+- **Address verification Integration** (optional, the customer's own account, on hosted and self-hosted). The customer pays the vendor directly; Mailquilt never resells credits:
+  - Starts with ZeroBounce, behind one port so each further vendor is one adapter
+  - Key stored like a Provider Connection: encrypted, write-only, calls through the outbound guard
+  - Toggles: use it on imports, signup forms or both; check only addresses never sent to; reuse a result for 90 days
+  - Shows how many addresses an import will check before it runs
+  - On signup forms, a slow or failing vendor never blocks the signup; the address is checked afterwards
+  - The screen says addresses go to the chosen vendor, which is the customer's subprocessor, not Mailquilt's
+
+### 3. Tags and Segments
+
+- Tags on Contacts
+- Segments (rule builder), usable as Campaign targets
+
+### 4. Events, incoming webhooks and Transactional Messages
+
+- **Events API:** an app reports what a Contact did ("signed up", "order placed"), which Automations and Segments can use
+- **Incoming webhooks:** any tool that can send a webhook (Typeform, Tally, Calendly, Cal.com…) creates or updates Contacts or records Events, with a field mapping and a signed secret, no custom code
+- **Transactional Messages API** with Templates and idempotency keys
+
+### 5. Core Automations
+
+- Visual builder
+- **Triggers:** joined a List, Tag added or removed, field changed, an Event (from the API or an incoming webhook), clicked a link (any link or a chosen one), opened
+- **Opens are unreliable as a trigger:** Apple Mail opens every email automatically. The builder says so, recommends clicks, and offers "opened, excluding automatic opens" as a best-effort option
+- **Steps:** send, wait (a duration or until a time), branch on a condition (clicked, opened, has a Tag, field value), add or remove a Tag, update a field, exit
+- Every send step checks the Contact's Subscription, Opt-out and Suppression at the moment it sends, and a Contact never gets the same send step twice in one run through an Automation
+- Counts per step (entered, waiting, sent, exited)
+
+### 6. Paid launch
+
+- Creem billing for Pro and Agency, trials, failed-payment handling
+- Data processing agreement (DPA) and subprocessor list
+- 30-day read-only period after cancellation, then deletion
+- `TRADEMARK.md`
+
+### 7. Everything else in P2
+
+**Audience**
+
+- Timeline per Contact (every email, open, click, List change and Event)
 - Consent records; GDPR data export and deletion per Contact
-- Address checks on import and in forms: syntax, a working mail server, disposable and role addresses
 
-### Content
+**Content**
 
 - Markdown editor
 - Saved blocks; brand kit (logo, colors, fonts)
@@ -122,26 +186,32 @@ Every pull request gets a review of its own diff against the release bar in [doc
 - Link checker; size and spam checks
 - Public web archive with an RSS feed (rendered on the server so search engines can index it)
 
-### Sending
+**Sending**
 
-- **Transactional Messages API** with Templates and idempotency keys
 - Native Provider adapters with bounce and complaint webhooks: Resend, Postmark, Mailgun, SendGrid, Brevo and more
 - Bounce-mailbox polling for plain SMTP
 - Custom tracking domain setup; custom domains for public pages (Cloudflare for SaaS on hosted)
 - One-click DNS setup when the domain is on Cloudflare
 - Readiness check against the Gmail, Yahoo and Microsoft sender rules before sending
-- Automatic pause when complaints approach 0.3% or bounces spike
 - Automatic UTM tagging; resend to non-openers; duplicate a Campaign
 
-### Analytics
+**Analytics**
 
 - Click report per link
 - Filtering out opens and clicks from bots and security scanners
 - List growth and engagement dashboards
 
-### Platform
+**Integrations**
 
 - Outbound webhooks: signed, with retries, through the outbound guard that blocks internal networks
+- Apps for Zapier, Make, n8n and Activepieces (open source), built on the Events API, incoming and outbound webhooks
+- **First native Integrations:**
+  - **EmDash** plugin: signup forms, and send a new post as a Campaign
+  - **WordPress** plugin: the same
+  - **Stripe:** customer sync and purchase Events
+
+**Platform**
+
 - Generated TypeScript SDK (`@mailquilt/sdk`)
 - hCaptcha as an alternative to Turnstile
 - Organization setting to require two-factor sign-in
@@ -149,25 +219,25 @@ Every pull request gets a review of its own diff against the release bar in [doc
 - Backup and upgrade guides
 - "Mailquilt vs X" comparison pages
 
-### Paid launch
-
-- Creem billing for Pro and Agency, trials, failed-payment handling
-- Data processing agreement (DPA) and subprocessor list
-- 30-day read-only period after cancellation, then deletion
-- `TRADEMARK.md`
-
 ---
 
-## P3: Replace Kit and Mailchimp
+## P3: Commerce, deliverability and growth
 
-**Exit criteria:** a customer can build a welcome series and a tag-triggered drip visually, and Mailquilt actively protects their deliverability.
+**Exit criteria:** a Shopify or WooCommerce store sends abandoned-cart and post-purchase Automations and sees the revenue each Campaign and Automation brought in, and Mailquilt actively protects deliverability.
 
-### Automations
+### Commerce (first)
 
-- Visual builder
-- **Triggers:** joined a List, Tag added or removed, field changed, custom Event sent through the API, a date (birthday or anniversary), opened or clicked
-- **Steps:** send, wait, branch on a condition, Tag, update a field, webhook, goal or exit
-- Statistics per step
+Shop owners pay Klaviyo and Omnisend per contact for this, so it fits the one-flat-price pitch. It builds on core Automations from P2.
+
+- **Shopify** and **WooCommerce** Integrations: connect a store, sync customers and orders, consent kept in step with the store
+- Automation triggers for cart abandoned, order placed, order fulfilled, first purchase and repeat purchase
+- Product blocks in the editor, filled from the store's catalogue
+- Revenue per Campaign and per Automation
+
+### Automations, continued
+
+- Date triggers (birthday, anniversary)
+- Goals that end an Automation early, and a webhook step
 - RSS-to-email
 
 ### Sending and deliverability
@@ -185,12 +255,18 @@ Every pull request gets a review of its own diff against the release bar in [doc
 
 - Conditional content
 - Popups and landing pages
+- Polls and feedback buttons inside emails, with answers saved to the Contact
+- Comments on drafts for teams and agencies
 - AI writing help (subject lines, rewriting, translation) using an AI key the customer brings, never gated. This builds on the editor's own AI and HTML-import work when it lands
 
-### Platform
+### Integrations
 
+- Websites and CMS: Ghost, Webflow, Framer
+- SaaS and auth: Clerk, Supabase, a Better Auth plugin
+- Payments: Paddle, Lemon Squeezy, Polar, Creem, Gumroad
+- CRM: HubSpot, Pipedrive, Attio
+- Analytics: PostHog, Plausible, Google Analytics
 - MCP server so AI agents can use Mailquilt
-- Integrations: Zapier, Make, n8n, Stripe customer sync, WordPress, Ghost
 
 ---
 
@@ -211,3 +287,9 @@ Every pull request gets a review of its own diff against the release bar in [doc
 - Paid subscriptions, referral programs, ad network
 - D1 or any database other than Postgres ([ADR 0001](docs/adr/0001-postgres-only.md))
 - Usage telemetry from self-hosted installs
+
+## Later
+
+Not in P1–P4. Revisit once everything above is handled.
+
+- SMS and WhatsApp, through a provider the customer brings (such as Twilio)
