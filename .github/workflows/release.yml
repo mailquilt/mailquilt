@@ -1,0 +1,193 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build, sign, and publish release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: |
+            latest=auto
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+
+      - name: Build and push multi-arch Docker image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          sbom: true
+          provenance: mode=max
+
+      - name: Resolve platform image digests
+        id: digests
+        env:
+          INDEX_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          image=$(printf '%s' "ghcr.io/${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          raw=$(docker buildx imagetools inspect --raw "${image}@${INDEX_DIGEST}")
+          amd64_digest=$(printf '%s' "$raw" | jq -r '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64" and (.annotations["vnd.docker.reference.type"] // "") != "attestation-manifest") | .digest' | head -n 1)
+          arm64_digest=$(printf '%s' "$raw" | jq -r '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "arm64" and (.annotations["vnd.docker.reference.type"] // "") != "attestation-manifest") | .digest' | head -n 1)
+          if [ -z "$amd64_digest" ] || [ -z "$arm64_digest" ]; then
+            echo "Failed to resolve linux/amd64 and linux/arm64 digests from ${image}@${INDEX_DIGEST}" >&2
+            exit 1
+          fi
+          mkdir -p dist-release
+          {
+            echo "image=${image}"
+            echo "amd64_digest=${amd64_digest}"
+            echo "arm64_digest=${arm64_digest}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Generate SPDX SBOM (linux/amd64)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.digests.outputs.image }}@${{ steps.digests.outputs.amd64_digest }}
+          format: spdx-json
+          output-file: dist-release/sbom-linux-amd64.spdx.json
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          upload-artifact: false
+
+      - name: Generate SPDX SBOM (linux/arm64)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.digests.outputs.image }}@${{ steps.digests.outputs.arm64_digest }}
+          format: spdx-json
+          output-file: dist-release/sbom-linux-arm64.spdx.json
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          upload-artifact: false
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign images, attest SBOMs, and sign release artifacts
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          IMAGE: ${{ steps.digests.outputs.image }}
+          INDEX_DIGEST: ${{ steps.build.outputs.digest }}
+          AMD64_DIGEST: ${{ steps.digests.outputs.amd64_digest }}
+          ARM64_DIGEST: ${{ steps.digests.outputs.arm64_digest }}
+        run: |
+          set -euo pipefail
+          amd64_sbom="dist-release/mailquilt-${RELEASE_TAG}-linux-amd64.spdx.json"
+          arm64_sbom="dist-release/mailquilt-${RELEASE_TAG}-linux-arm64.spdx.json"
+          mv dist-release/sbom-linux-amd64.spdx.json "$amd64_sbom"
+          mv dist-release/sbom-linux-arm64.spdx.json "$arm64_sbom"
+
+          # Sign the multi-arch index and each platform manifest with keyless OIDC.
+          cosign sign --yes "${IMAGE}@${INDEX_DIGEST}"
+          cosign sign --yes "${IMAGE}@${AMD64_DIGEST}"
+          cosign sign --yes "${IMAGE}@${ARM64_DIGEST}"
+
+          # Attach signed SPDX SBOM attestations to each platform manifest.
+          cosign attest --yes --type spdxjson --predicate "$amd64_sbom" "${IMAGE}@${AMD64_DIGEST}"
+          cosign attest --yes --type spdxjson --predicate "$arm64_sbom" "${IMAGE}@${ARM64_DIGEST}"
+
+          # Checksums and Sigstore signature bundles for standalone release assets.
+          (cd dist-release && sha256sum \
+            "mailquilt-${RELEASE_TAG}-linux-amd64.spdx.json" \
+            "mailquilt-${RELEASE_TAG}-linux-arm64.spdx.json" \
+            > SHA256SUMS)
+
+          cosign sign-blob --yes --bundle "${amd64_sbom}.sigstore.json" "$amd64_sbom"
+          cosign sign-blob --yes --bundle "${arm64_sbom}.sigstore.json" "$arm64_sbom"
+          cosign sign-blob --yes --bundle "dist-release/SHA256SUMS.sigstore.json" "dist-release/SHA256SUMS"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          IMAGE: ${{ steps.digests.outputs.image }}
+          INDEX_DIGEST: ${{ steps.build.outputs.digest }}
+          AMD64_DIGEST: ${{ steps.digests.outputs.amd64_digest }}
+          ARM64_DIGEST: ${{ steps.digests.outputs.arm64_digest }}
+        run: |
+          set -euo pipefail
+          assets=(
+            "dist-release/mailquilt-${RELEASE_TAG}-linux-amd64.spdx.json"
+            "dist-release/mailquilt-${RELEASE_TAG}-linux-amd64.spdx.json.sigstore.json"
+            "dist-release/mailquilt-${RELEASE_TAG}-linux-arm64.spdx.json"
+            "dist-release/mailquilt-${RELEASE_TAG}-linux-arm64.spdx.json.sigstore.json"
+            "dist-release/SHA256SUMS"
+            "dist-release/SHA256SUMS.sigstore.json"
+          )
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          else
+            prerelease_flag=()
+            if [[ "$RELEASE_TAG" == *-* ]]; then
+              prerelease_flag=(--prerelease)
+            fi
+            notes_file=$(mktemp)
+            cat > "$notes_file" <<EOF
+          ### Container image
+
+          \`\`\`
+          ${IMAGE}@${INDEX_DIGEST}
+          \`\`\`
+
+          - \`linux/amd64\`: \`${IMAGE}@${AMD64_DIGEST}\`
+          - \`linux/arm64\`: \`${IMAGE}@${ARM64_DIGEST}\`
+
+          ### Verify image signature
+
+          \`\`\`sh
+          cosign verify \\
+            --certificate-identity-regexp='^https://github\.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/v' \\
+            --certificate-oidc-issuer='https://token.actions.githubusercontent.com' \\
+            ${IMAGE}@${INDEX_DIGEST}
+          \`\`\`
+          EOF
+            gh release create "$RELEASE_TAG" "${assets[@]}" \
+              --verify-tag \
+              --title "$RELEASE_TAG" \
+              --generate-notes \
+              --notes-file "$notes_file" \
+              "${prerelease_flag[@]}"
+            rm -f "$notes_file"
+          fi

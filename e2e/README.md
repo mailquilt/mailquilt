@@ -28,7 +28,7 @@ docker run -d --rm --name mailquilt-smoke-mailpit -e MP_SMTP_AUTH_ACCEPT_ANY=tru
 export DATABASE_URL=postgres://postgres:smoke-test@127.0.0.1:5433/postgres
 pnpm --filter dashboard build
 pnpm --filter @repo/db migrate
-(set -a; . e2e/smoke.env; set +a; cd apps/api-worker && CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=$DATABASE_URL ./node_modules/.bin/wrangler dev --var "AUTH_SECRET:$AUTH_SECRET" --var "ENCRYPTION_KEYS:$ENCRYPTION_KEYS" --var "DEV_DNS_RECORDS:$DEV_DNS_RECORDS")
+(set -a; . e2e/smoke.env; set +a; CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=$DATABASE_URL ./apps/api-worker/node_modules/.bin/wrangler dev --config wrangler.jsonc --var "AUTH_SECRET:$AUTH_SECRET" --var "ENCRYPTION_KEYS:$ENCRYPTION_KEYS" --var "DEV_DNS_RECORDS:$DEV_DNS_RECORDS")
 ```
 
 Then, in another terminal:

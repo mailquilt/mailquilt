@@ -14,6 +14,8 @@ services:
   # Checked every second, not every 5 or 10, so the smoke test starts as soon
   # as both are up. As many retries cover as long a start as before.
   app:
+    # Build from the working tree instead of pulling GHCR.
+    build: .
     # DNS answers for the smoke test's Sending Domain, which has no real DNS.
     # For development only, so compose.yaml doesn't pass it on.
     environment:

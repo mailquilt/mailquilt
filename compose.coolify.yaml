@@ -1,0 +1,81 @@
+# documentation: https://github.com/mailquilt/mailquilt#deploy-with-coolify
+# slogan: Open-source email platform for newsletters, automations, and transactional email.
+# category: email
+# tags: email, newsletter, marketing, transactional, smtp, ses, self-hosted
+# port: 3000
+
+# Coolify-ready Docker Compose stack for Mailquilt and Postgres.
+#
+# Coolify evaluates the SERVICE_* magic variables on first deploy:
+#   SERVICE_URL_MAILQUILT_3000      assigns your HTTPS domain and routes to port 3000
+#   SERVICE_BASE64_64_AUTH          generates a 64-character AUTH_SECRET
+#   SERVICE_REALBASE64_32_ENCRYPTION generates a 32-byte base64 key for ENCRYPTION_KEYS
+#   SERVICE_PASSWORD_POSTGRES       generates an alphanumeric Postgres password
+#
+# Optional settings you can set in Coolify's Environment Variables tab:
+#   MAILQUILT_VERSION       pin a release tag such as 0.1.0 (latest by default)
+#   CLIENT_IP_HEADER        set to X-Real-IP behind Coolify's Traefik proxy, or
+#                           CF-Connecting-IP if Cloudflare proxies in front. Leave
+#                           empty behind Caddy unless it overwrites that header.
+#   BLOCK_PRIVATE_NETWORKS  true blocks SMTP connections to private networks and loopback
+#   DNS_SERVERS             comma-separated DNS resolvers for Sending Domain checks
+#   SYSTEM_MAILER_*         optional SMTP settings for account emails (otherwise
+#                           configure on the instance settings page after setup)
+
+services:
+  mailquilt:
+    image: ghcr.io/mailquilt/mailquilt:${MAILQUILT_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      - SERVICE_URL_MAILQUILT_3000
+      - APP_URL=${SERVICE_URL_MAILQUILT}
+      - AUTH_SECRET=${SERVICE_BASE64_64_AUTH}
+      - ENCRYPTION_KEYS=1:${SERVICE_REALBASE64_32_ENCRYPTION}
+      - DATABASE_URL=postgres://mailquilt:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/mailquilt
+      - CLIENT_IP_HEADER=${CLIENT_IP_HEADER:-}
+      - BLOCK_PRIVATE_NETWORKS=${BLOCK_PRIVATE_NETWORKS:-}
+      - DNS_SERVERS=${DNS_SERVERS:-}
+      - SYSTEM_MAILER_SMTP_HOST=${SYSTEM_MAILER_SMTP_HOST:-}
+      - SYSTEM_MAILER_SMTP_PORT=${SYSTEM_MAILER_SMTP_PORT:-}
+      - SYSTEM_MAILER_SMTP_SECURITY=${SYSTEM_MAILER_SMTP_SECURITY:-}
+      - SYSTEM_MAILER_FROM_EMAIL=${SYSTEM_MAILER_FROM_EMAIL:-}
+      - SYSTEM_MAILER_FROM_NAME=${SYSTEM_MAILER_FROM_NAME:-}
+      - SYSTEM_MAILER_SMTP_USERNAME=${SYSTEM_MAILER_SMTP_USERNAME:-}
+      - SYSTEM_MAILER_SMTP_PASSWORD=${SYSTEM_MAILER_SMTP_PASSWORD:-}
+    # On stop, the app gives a batch it's sending up to 30 seconds, then hands
+    # it back to the queue to retry. Docker's default 10 seconds would kill it
+    # first, and the batch would wait for its heartbeat to lapse instead.
+    stop_grace_period: 45s
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:18.7-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=mailquilt
+      - POSTGRES_PASSWORD=${SERVICE_PASSWORD_POSTGRES}
+      - POSTGRES_DB=mailquilt
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mailquilt", "-d", "mailquilt"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres:

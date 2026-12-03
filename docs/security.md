@@ -165,7 +165,7 @@ Planned (#38): HSTS, a strict CSP on the dashboard, `frame-ancestors 'none'` and
 - Exact version pins in one pnpm catalog, and a `minimumReleaseAge` of 7 days.
 - Dependencies are updated deliberately by hand. Dependabot alerts and `pnpm audit` in CI flag vulnerable versions.
 - CI runs `pnpm audit`, CodeQL and secret scanning.
-- The Docker image uses a minimal base and a non-root user. Publishing it, with an SBOM and a cosign signature, is planned (#39).
+- Multi-arch (`linux/amd64`, `linux/arm64`) Docker images on a minimal Alpine base run as the non-root `node` user and are published to GHCR on each tagged release with SPDX SBOMs and keyless Cosign signatures and attestations.
 - GitHub private vulnerability reporting is on and linked from `SECURITY.md`.
 
 ## Verification

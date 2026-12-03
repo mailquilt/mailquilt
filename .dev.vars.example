@@ -1,0 +1,9 @@
+# Worker secrets for Cloudflare deploys and local `wrangler dev`.
+# Copy to `.dev.vars` locally (git-ignored). During "Deploy to Cloudflare",
+# Cloudflare reads this file to prompt for required Worker secrets.
+
+# At least 32 random characters: openssl rand -base64 32
+AUTH_SECRET=
+
+# Versioned 32-byte base64 keys: echo "1:$(openssl rand -base64 32)"
+ENCRYPTION_KEYS=
