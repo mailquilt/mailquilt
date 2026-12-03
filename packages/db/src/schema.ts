@@ -208,6 +208,45 @@ export const members = pgTable(
 );
 
 /**
+ * A pending or settled invitation to join an Organization (`inv_…`).
+ * Only one active (unaccepted, unrevoked) invitation may exist per
+ * `(organization_id, lower(email))` at a time.
+ */
+export const invitations = pgTable(
+  "invitations",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    role: text("role").notNull(),
+    invitedByUserId: text("invited_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("invitations_organization_id_idx").on(table.organizationId),
+    index("invitations_email_lower_idx").on(sql`lower(${table.email})`),
+    uniqueIndex("invitations_pending_org_email_key")
+      .on(table.organizationId, sql`lower(${table.email})`)
+      .where(sql`${table.acceptedAt} is null and ${table.revokedAt} is null`),
+    check(
+      "invitations_role_check",
+      sql`${table.role} in ('owner', 'admin', 'member')`
+    ),
+    check(
+      "invitations_state_check",
+      sql`not (${table.acceptedAt} is not null and ${table.revokedAt} is not null)`
+    ),
+  ]
+);
+
+/**
  * One person in an Organization (`cnt_…`). The address is kept as entered and
  * unique per Organization regardless of case. `(organization_id, id)` is
  * unique so a Subscription's foreign keys can require its List and its

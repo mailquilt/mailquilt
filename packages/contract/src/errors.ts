@@ -8,7 +8,14 @@ import {
   DatabaseUnreachable,
   DnsLookupFailed,
   InstanceAdminRequired,
+  InsufficientRole,
+  InvitationAlreadyExists,
+  InvitationEmailMismatch,
+  InvitationNotFound,
+  LastOwnerRequired,
   ListNotFound,
+  MemberAlreadyExists,
+  MemberNotFound,
   NoSubscribedContacts,
   OrganizationNotFound,
   PostalAddressRequired,
@@ -39,6 +46,37 @@ export const OrganizationNotFoundError = OrganizationNotFound.pipe(
 );
 
 export const InstanceAdminRequiredError = InstanceAdminRequired.pipe(
+  HttpApiSchema.status(403)
+);
+
+/** The member's role in the Organization is too low for this action. */
+export const InsufficientRoleError = InsufficientRole.pipe(
+  HttpApiSchema.status(403)
+);
+
+export const MemberNotFoundError = MemberNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+export const MemberAlreadyExistsError = MemberAlreadyExists.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** An Organization must always keep at least one owner. */
+export const LastOwnerRequiredError = LastOwnerRequired.pipe(
+  HttpApiSchema.status(409)
+);
+
+export const InvitationNotFoundError = InvitationNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+export const InvitationAlreadyExistsError = InvitationAlreadyExists.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** The signed-in user's email address doesn't match the invitation's recipient. */
+export const InvitationEmailMismatchError = InvitationEmailMismatch.pipe(
   HttpApiSchema.status(403)
 );
 

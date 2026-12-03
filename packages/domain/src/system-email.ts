@@ -17,3 +17,7 @@ export const TEST_EMAIL_SUBJECT = "Mailquilt test email";
  * how many minutes. The API enforces it and the dashboard quotes it.
  */
 export const TEST_EMAIL_LIMIT = { max: 10, minutes: 10 } as const;
+
+/** The subject of the email inviting someone to join an Organization. */
+export const invitationEmailSubject = (organizationName: string) =>
+  `You're invited to join ${organizationName} on Mailquilt`;

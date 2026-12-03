@@ -1,4 +1,9 @@
-import { VERIFICATION_EMAIL_SUBJECT } from "@repo/domain";
+import {
+  INVITATION_LIFETIME_DAYS,
+  invitationEmailSubject,
+  VERIFICATION_EMAIL_SUBJECT,
+} from "@repo/domain";
+import type { Role } from "@repo/domain";
 import { Cause, Context, Effect, Layer, Option } from "effect";
 
 import { Instance } from "./instance.ts";
@@ -124,5 +129,29 @@ export const sendEmailVerification = (to: string, url: string) =>
         "If you didn't sign up, you can ignore this email.",
       ].join("\n"),
       to,
+    });
+  });
+
+/** Sends an invitation to join an Organization through the System Mailer. */
+export const sendInvitationEmail = (input: {
+  readonly to: string;
+  readonly organizationName: string;
+  readonly role: Role;
+  readonly url: string;
+}) =>
+  Effect.gen(function* sendInvitationLink() {
+    const mailer = yield* SystemMailer;
+    yield* mailer.send({
+      subject: invitationEmailSubject(input.organizationName),
+      text: [
+        `You've been invited to join ${input.organizationName} on Mailquilt as a ${input.role}.`,
+        "",
+        "Open this link to accept the invitation:",
+        "",
+        input.url,
+        "",
+        `This invitation expires in ${INVITATION_LIFETIME_DAYS} days. If you weren't expecting it, you can ignore this email.`,
+      ].join("\n"),
+      to: input.to,
     });
   });

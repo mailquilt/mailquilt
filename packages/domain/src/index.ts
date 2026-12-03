@@ -84,10 +84,12 @@ export {
   CampaignIdSchema,
   ContactIdSchema,
   encodeTypeId,
+  InvitationIdSchema,
   ListIdSchema,
   MemberIdSchema,
   newCampaignId,
   newContactId,
+  newInvitationId,
   newListId,
   newMemberId,
   newOrganizationId,
@@ -106,6 +108,7 @@ export {
 export type {
   CampaignId,
   ContactId,
+  InvitationId,
   ListId,
   MemberId,
   OrganizationId,
@@ -150,11 +153,36 @@ export { List, ListName } from "./list.ts";
 export { OrganizationNotFound } from "./organization-not-found.ts";
 
 export {
+  hasRole,
   Organization,
   OrganizationName,
   PostalAddress,
   RoleSchema,
 } from "./organization.ts";
+
+export { InsufficientRole } from "./insufficient-role.ts";
+
+export { Member } from "./member.ts";
+
+export { MemberAlreadyExists } from "./member-already-exists.ts";
+
+export { MemberNotFound } from "./member-not-found.ts";
+
+export { LastOwnerRequired } from "./last-owner-required.ts";
+
+export {
+  Invitation,
+  INVITATION_LIFETIME_DAYS,
+  InvitationEmail,
+} from "./invitation.ts";
+
+export { InvitationPreview } from "./invitation-preview.ts";
+
+export { InvitationAlreadyExists } from "./invitation-already-exists.ts";
+
+export { InvitationEmailMismatch } from "./invitation-email-mismatch.ts";
+
+export { InvitationNotFound } from "./invitation-not-found.ts";
 
 export { PostalAddressRequired } from "./postal-address-required.ts";
 
@@ -260,6 +288,7 @@ export { SignInRequired } from "./sign-in-required.ts";
 export { SystemMailerFromEnvironment } from "./system-mailer-from-environment.ts";
 
 export {
+  invitationEmailSubject,
   TEST_EMAIL_LIMIT,
   TEST_EMAIL_SUBJECT,
   VERIFICATION_EMAIL_SUBJECT,

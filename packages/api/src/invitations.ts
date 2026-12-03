@@ -1,0 +1,42 @@
+import { MailquiltApi } from "@repo/contract";
+import {
+  acceptInvitation,
+  asMemberOf,
+  inviteMember,
+  listInvitations,
+  previewInvitation,
+  revokeInvitation,
+} from "@repo/core";
+import { HttpApiBuilder } from "effect/http-api";
+
+import { signedIn } from "./auth/signed-in.ts";
+
+/** Invitations to join an Organization: owner management plus token preview and accept. */
+export const InvitationsHandlers = HttpApiBuilder.group(
+  MailquiltApi,
+  "invitations",
+  (handlers) =>
+    handlers
+      .handle("list", ({ params }) =>
+        listInvitations.pipe(
+          asMemberOf(params.organizationId, "owner"),
+          signedIn
+        )
+      )
+      .handle("create", ({ params, payload }) =>
+        inviteMember(payload.email, payload.role).pipe(
+          asMemberOf(params.organizationId, "owner"),
+          signedIn
+        )
+      )
+      .handle("revoke", ({ params }) =>
+        revokeInvitation(params.invitationId).pipe(
+          asMemberOf(params.organizationId, "owner"),
+          signedIn
+        )
+      )
+      .handle("preview", ({ query }) => previewInvitation(query.token))
+      .handle("accept", ({ payload }) =>
+        acceptInvitation(payload.token).pipe(signedIn)
+      )
+);

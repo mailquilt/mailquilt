@@ -53,7 +53,8 @@ A control marked **planned** isn't built yet and names the issue that builds it.
 
 ### Authorization and tenant isolation
 
-- Every endpoint declares the role it needs (planned, #34). Until then, every member of an Organization can do everything in it.
+- Every Organization-scoped endpoint declares its required role (`owner`, `admin`, or `member`) in `asMemberOf`. A non-member gets 404 (`OrganizationNotFound`); a member below the required role gets 403 (`InsufficientRole`). Owners manage members, roles and invitations (an Organization always keeps at least one owner); admins and owners manage Provider Connections, Sending Domains and the Organization's postal address; all members read the Organization and manage Contacts, Lists, Suppressions and Campaigns (#34; dashboard UI follows).
+- Invitations are sent through the System Mailer with an HMAC-signed token (`purpose: "invitation"`, holding only the invitation ID, expiring after 7 days). Accepting an invitation requires a signed-in account whose email address matches the invitation. On an invite-only install, sign-up is permitted only for an email address with a pending, unexpired invitation (#34).
 - Every endpoint for one Organization's data names it in the path and checks the caller's membership on every request. A non-member gets the same 404 as for an Organization that doesn't exist ([ADR 0007](adr/0007-tenant-endpoints-name-the-organization-in-the-path.md)). The exceptions are unsubscribe, preferences and double opt-in confirmation, which a recipient uses without a session: the signed token is the only credential. An unsubscribe link changes only the named Contact's Subscriptions to that Campaign's Lists and their Opt-out; a preferences link changes only that Contact's existing Subscriptions and their Opt-out, and can lift it; a confirmation link expires after 7 days and confirms only a pending Subscription (ADR 0016).
 - Every repository method for tenant data requires the Organization from the request context.
 - A CI test suite attempts cross-Organization reads and writes, and fails when an endpoint for one Organization's data has no case in it.
@@ -84,7 +85,7 @@ Backends are listed in [architecture.md](architecture.md#deployment-targets).
 
 ### Public endpoints
 
-- **Signed tokens:** a link in an email carries a token signed with HMAC-SHA-256 under a key derived from `ENCRYPTION_KEYS` for its purpose, so it rotates with that setting (ADR 0016). Its payload holds IDs only, never an address, and IDs aren't sequential. Unsubscribe, preferences and double opt-in confirmation links use it now (#12, #13, #29), and so do SES notifications URLs (#19) and bounce addresses (#21), whose compact form is lowercase with an 80-bit tag (ADR 0021); tracking tokens will (#23).
+- **Signed tokens:** a link in an email carries a token signed with HMAC-SHA-256 under a key derived from `ENCRYPTION_KEYS` for its purpose, so it rotates with that setting (ADR 0016). Its payload holds IDs only, never an address, and IDs aren't sequential. Unsubscribe, preferences, double opt-in confirmation and Organization invitation links use it now (#12, #13, #29, #34), and so do SES notifications URLs (#19) and bounce addresses (#21), whose compact form is lowercase with an 80-bit tag (ADR 0021); tracking tokens will (#23).
 - **Unsubscribe, preferences and confirmation pages** send `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex` and a Content Security Policy that loads nothing from elsewhere, because the token is in the address. They escape every value they show.
 
 Planned, with the features they protect.

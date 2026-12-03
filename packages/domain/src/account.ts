@@ -24,7 +24,7 @@ export const BROWSER_EMAIL_INPUT_PATTERN =
   /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/u;
 
 // WARNING: Zod 4.6's `z.email()` pattern, which Better Auth checks at every sign-up and sign-in. An address it refuses, such as admin@localhost, can never sign in; packages/api/test/auth.test.ts fails if an upgrade moves its rule.
-const BETTER_AUTH_EMAIL_PATTERN =
+export const BETTER_AUTH_EMAIL_PATTERN =
   /^(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/u;
 
 /**

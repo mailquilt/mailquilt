@@ -66,6 +66,7 @@ export type TokenPurpose =
   | "unsubscribe"
   | "preferences"
   | "confirmation"
+  | "invitation"
   | "ses-notifications"
   | "bounce";
 

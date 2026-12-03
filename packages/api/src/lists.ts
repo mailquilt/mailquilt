@@ -18,23 +18,29 @@ export const ListsHandlers = HttpApiBuilder.group(
   (handlers) =>
     handlers
       .handle("list", ({ params }) =>
-        listLists.pipe(asMemberOf(params.organizationId), signedIn)
+        listLists.pipe(asMemberOf(params.organizationId, "member"), signedIn)
       )
       .handle("create", ({ params, payload }) =>
-        createList(payload).pipe(asMemberOf(params.organizationId), signedIn)
+        createList(payload).pipe(
+          asMemberOf(params.organizationId, "member"),
+          signedIn
+        )
       )
       .handle("get", ({ params }) =>
-        getList(params.listId).pipe(asMemberOf(params.organizationId), signedIn)
+        getList(params.listId).pipe(
+          asMemberOf(params.organizationId, "member"),
+          signedIn
+        )
       )
       .handle("update", ({ params, payload }) =>
         updateList(params.listId, payload).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
       .handle("addContacts", ({ params, payload }) =>
         addToList(params.listId, payload.contactIds).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )

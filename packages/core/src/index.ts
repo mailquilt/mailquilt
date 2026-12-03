@@ -129,6 +129,23 @@ export {
 } from "./organizations.ts";
 
 export {
+  listMembers,
+  Members,
+  removeMember,
+  updateMemberRole,
+} from "./members.ts";
+
+export {
+  acceptInvitation,
+  hasPendingInvitationForEmail,
+  Invitations,
+  inviteMember,
+  listInvitations,
+  previewInvitation,
+  revokeInvitation,
+} from "./invitations.ts";
+
+export {
   CredentialCipher,
   credentialCipherLayer,
 } from "./credential-cipher.ts";
@@ -231,6 +248,7 @@ export { CurrentUser } from "./current-user.ts";
 
 export {
   sendEmailVerification,
+  sendInvitationEmail,
   SystemMailer,
   SystemMailerAfterResponding,
   SystemMailerLive,

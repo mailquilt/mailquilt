@@ -155,3 +155,15 @@ export type SendingDomainId = typeof SendingDomainIdSchema.Type;
 export const newSendingDomainId = newId("sdm").pipe(
   Effect.map((id) => SendingDomainIdSchema.make(id))
 );
+
+/** An Organization invitation's ID, `inv_…`. */
+export const InvitationIdSchema = Schema.String.check(hasPrefix("inv")).pipe(
+  Schema.brand("InvitationId")
+);
+
+export type InvitationId = typeof InvitationIdSchema.Type;
+
+/** A new Invitation ID. IDs made later sort after earlier ones. */
+export const newInvitationId = newId("inv").pipe(
+  Effect.map((id) => InvitationIdSchema.make(id))
+);
