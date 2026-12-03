@@ -156,15 +156,9 @@ jobs:
             "dist-release/SHA256SUMS.sigstore.json"
           )
 
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
-          else
-            prerelease_flag=()
-            if [[ "$RELEASE_TAG" == *-* ]]; then
-              prerelease_flag=(--prerelease)
-            fi
-            notes_file=$(mktemp)
-            cat > "$notes_file" <<EOF
+          notes_file=$(mktemp)
+          trap 'rm -f "$notes_file"' EXIT
+          cat > "$notes_file" <<EOF
           ### Container image
 
           \`\`\`
@@ -183,11 +177,19 @@ jobs:
             ${IMAGE}@${INDEX_DIGEST}
           \`\`\`
           EOF
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+            gh release edit "$RELEASE_TAG" --notes-file "$notes_file"
+          else
+            prerelease_flag=()
+            if [[ "$RELEASE_TAG" == *-* ]]; then
+              prerelease_flag=(--prerelease)
+            fi
             gh release create "$RELEASE_TAG" "${assets[@]}" \
               --verify-tag \
               --title "$RELEASE_TAG" \
               --generate-notes \
               --notes-file "$notes_file" \
               "${prerelease_flag[@]}"
-            rm -f "$notes_file"
           fi

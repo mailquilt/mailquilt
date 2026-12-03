@@ -7,7 +7,9 @@
 # Coolify-ready Docker Compose stack for Mailquilt and Postgres.
 #
 # Coolify evaluates the SERVICE_* magic variables on first deploy:
-#   SERVICE_URL_MAILQUILT_3000      assigns your HTTPS domain and routes to port 3000
+#   SERVICE_URL_MAILQUILT_3000      routes port 3000 and sets APP_URL to your domain
+#                                   (assign a custom https:// domain in Coolify before
+#                                   first deploy; plain http://…sslip.io drops Secure cookies)
 #   SERVICE_BASE64_64_AUTH          generates a 64-character AUTH_SECRET
 #   SERVICE_REALBASE64_32_ENCRYPTION generates a 32-byte base64 key for ENCRYPTION_KEYS
 #   SERVICE_PASSWORD_POSTGRES       generates an alphanumeric Postgres password
@@ -19,6 +21,7 @@
 #                           empty behind Caddy unless it overwrites that header.
 #   BLOCK_PRIVATE_NETWORKS  true blocks SMTP connections to private networks and loopback
 #   DNS_SERVERS             comma-separated DNS resolvers for Sending Domain checks
+#   EVENT_RETENTION_MONTHS  months of raw delivery events to keep (1-1200 or forever; 13 by default)
 #   SYSTEM_MAILER_*         optional SMTP settings for account emails (otherwise
 #                           configure on the instance settings page after setup)
 
@@ -35,6 +38,7 @@ services:
       - CLIENT_IP_HEADER=${CLIENT_IP_HEADER:-}
       - BLOCK_PRIVATE_NETWORKS=${BLOCK_PRIVATE_NETWORKS:-}
       - DNS_SERVERS=${DNS_SERVERS:-}
+      - EVENT_RETENTION_MONTHS=${EVENT_RETENTION_MONTHS:-}
       - SYSTEM_MAILER_SMTP_HOST=${SYSTEM_MAILER_SMTP_HOST:-}
       - SYSTEM_MAILER_SMTP_PORT=${SYSTEM_MAILER_SMTP_PORT:-}
       - SYSTEM_MAILER_SMTP_SECURITY=${SYSTEM_MAILER_SMTP_SECURITY:-}

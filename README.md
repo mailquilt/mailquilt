@@ -27,7 +27,7 @@ The button clones the repository into your GitHub account and reads [wrangler.js
 
 During setup:
 
-1. Enter your Postgres connection string for **HYPERDRIVE**, and add the same direct Postgres connection string as a `DATABASE_URL` build secret under Workers Builds (**Settings → Build → Build variables and secrets**) so `pnpm run deploy` applies migrations before deploying the Worker.
+1. Enter your Postgres connection string for **HYPERDRIVE**, set the Workers Builds **Deploy command** to `pnpm run deploy`, and add the same direct Postgres connection string as a `DATABASE_URL` build secret under Workers Builds (**Settings → Build → Build variables and secrets**) so `pnpm run deploy` applies migrations before deploying the Worker.
 2. Set `APP_URL` to your Worker's `https://` URL, and enter `AUTH_SECRET` (`openssl rand -base64 32`) and `ENCRYPTION_KEYS` (`echo "1:$(openssl rand -base64 32)"`) when prompted.
 3. Turn off Hyperdrive's query cache (`wrangler hyperdrive update <id> --caching-disabled`) so sends and sign-outs never read cached rows.
 
@@ -62,7 +62,7 @@ Open `APP_URL` and follow the first-run setup. The header of [compose.yaml](comp
 
 ### Deploy with Coolify
 
-Use [compose.coolify.yaml](compose.coolify.yaml) in Coolify (paste it into a **Docker Compose Empty** resource, or connect this repository with `compose.coolify.yaml` as the compose file path). Coolify's magic variables automatically assign your HTTPS `APP_URL` on port 3000 and generate `AUTH_SECRET`, `ENCRYPTION_KEYS` (32 random bytes in base64), and the Postgres password on first deploy.
+Use [compose.coolify.yaml](compose.coolify.yaml) in Coolify (paste it into a **Docker Compose Empty** resource, or connect this repository with `compose.coolify.yaml` as the compose file path). Before the first deploy, assign a custom `https://` domain to the `mailquilt` service in Coolify so `APP_URL` is HTTPS — without a configured wildcard domain, Coolify generates an `http://…sslip.io` URL and browsers drop Mailquilt's Secure sign-in cookies over plain HTTP. Coolify's magic variables route your domain to port 3000 and generate `AUTH_SECRET`, `ENCRYPTION_KEYS` (32 random bytes in base64), and the Postgres password on first deploy.
 
 Set `CLIENT_IP_HEADER` to `X-Real-IP` behind Coolify's Traefik proxy, or `CF-Connecting-IP` if Cloudflare proxies in front of it.
 
