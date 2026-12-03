@@ -18,29 +18,32 @@ export const ContactFieldsHandlers = HttpApiBuilder.group(
   (handlers) =>
     handlers
       .handle("list", ({ params }) =>
-        listContactFields.pipe(asMemberOf(params.organizationId), signedIn)
+        listContactFields.pipe(
+          asMemberOf(params.organizationId, "member"),
+          signedIn
+        )
       )
       .handle("create", ({ params, payload }) =>
         createContactField(payload).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
       .handle("get", ({ params }) =>
         getContactField(params.contactFieldId).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
       .handle("update", ({ params, payload }) =>
         updateContactField(params.contactFieldId, payload.name).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
       .handle("remove", ({ params }) =>
         removeContactField(params.contactFieldId).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
