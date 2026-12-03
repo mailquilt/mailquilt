@@ -40,9 +40,22 @@ const subscribed = (listId: string, status: string) => ({
   status,
 });
 
+const NO_ENGAGEMENT = {
+  bounced: 0,
+  clicked: 0,
+  complained: 0,
+  lastClickedAt: null,
+  lastOpenedAt: null,
+  lastSentAt: null,
+  opened: 0,
+  sent: 0,
+  unsubscribed: 0,
+};
+
 const ADA = {
   createdAt: "2026-11-21T09:00:00.000Z",
   email: "ada@example.com",
+  engagement: NO_ENGAGEMENT,
   id: "cnt_01h455vb4pex5vsknk084sn02q",
   subscriptions: [subscribed(NEWS.id, "subscribed")],
 };
@@ -50,6 +63,7 @@ const ADA = {
 const ALAN = {
   createdAt: "2026-11-20T09:00:00.000Z",
   email: "alan@example.com",
+  engagement: NO_ENGAGEMENT,
   id: "cnt_01h455vb4pex5vsknk084sn02p",
   subscriptions: [subscribed(NEWS.id, "unsubscribed")],
 };

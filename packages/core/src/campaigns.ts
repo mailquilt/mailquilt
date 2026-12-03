@@ -7,6 +7,7 @@ import type {
   CampaignNotFound,
   CampaignNotSending,
   CampaignPage,
+  CampaignReport,
   ContactId,
   ListNotFound,
   MissedScheduleReason,
@@ -140,6 +141,10 @@ export class Campaigns extends Context.Service<
     readonly get: (
       id: CampaignId
     ) => Effect.Effect<Campaign, CampaignNotFound, CurrentOrganization>;
+    /** Delivery counts for one Campaign, stored separately from raw delivery events. */
+    readonly report: (
+      id: CampaignId
+    ) => Effect.Effect<CampaignReport, CampaignNotFound, CurrentOrganization>;
     /** One page of Campaigns, newest first. */
     readonly page: (
       filter: CampaignFilter
@@ -337,6 +342,14 @@ export const getCampaign = (id: CampaignId) =>
     const campaigns = yield* Campaigns;
 
     return yield* campaigns.get(id);
+  });
+
+/** One Campaign's delivery report, from stored Campaign totals. */
+export const getCampaignReport = (id: CampaignId) =>
+  Effect.gen(function* getOrganizationCampaignReport() {
+    const campaigns = yield* Campaigns;
+
+    return yield* campaigns.report(id);
   });
 
 /** One page of the Organization's Campaigns, newest first. */

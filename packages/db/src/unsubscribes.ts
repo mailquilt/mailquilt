@@ -1,4 +1,5 @@
 import { currentOrganizationId, Unsubscribes } from "@repo/core";
+import type { CampaignId, ContactId, OrganizationId } from "@repo/domain";
 import { sql } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 
@@ -12,15 +13,79 @@ interface UnsubscriptionRow {
   readonly opted_out: boolean;
 }
 
+interface UnsubscribeRecipientRow {
+  readonly provider_message_id: string | null;
+  readonly unsubscribed_at: Date | null;
+}
+
 /**
  * The Subscriptions and Opt-outs an unsubscribe link acts on, in Postgres.
- * Every query is scoped to the link's Organization. A failed query is a
- * defect.
+ * Every query is scoped to the link's Organization. Unsubscribing or opting
+ * out through a Campaign's link records one `unsubscribed` delivery event
+ * and updates `campaign_totals` and `contact_engagement` in the same
+ * transaction, tracked on `campaign_recipients.unsubscribed_at` so repeated
+ * clicks stay idempotent even after old `delivery_events` partitions drop.
+ * A failed query is a defect.
  */
 export const UnsubscribesLive = Layer.effect(
   Unsubscribes,
   Effect.gen(function* unsubscribesRepository() {
     const db = yield* Database;
+
+    const recordUnsubscribed = (
+      organization: OrganizationId,
+      campaignId: CampaignId,
+      contactId: ContactId
+    ) =>
+      Effect.gen(function* recordCampaignUnsubscribe() {
+        // WARNING: locked so concurrent clicks or an unsubscribe followed by "stop all" count the recipient once, even after old `delivery_events` partitions drop.
+        const { rows } = yield* db.execute<UnsubscribeRecipientRow>(sql`
+          select provider_message_id, unsubscribed_at
+          from campaign_recipients
+          where organization_id = ${organization}
+            and campaign_id = ${campaignId}
+            and contact_id = ${contactId}
+          for update
+        `);
+
+        const [recipient] = rows;
+
+        if (recipient === undefined || recipient.unsubscribed_at !== null) {
+          return;
+        }
+
+        yield* db.execute(sql`
+          update campaign_recipients
+          set unsubscribed_at = now()
+          where organization_id = ${organization}
+            and campaign_id = ${campaignId}
+            and contact_id = ${contactId}
+        `);
+
+        yield* db.execute(sql`
+          insert into delivery_events (organization_id, campaign_id, contact_id, kind, provider_message_id)
+          values (${organization}, ${campaignId}, ${contactId}, 'unsubscribed', ${recipient.provider_message_id})
+        `);
+
+        yield* db.execute(sql`
+          insert into campaign_totals (organization_id, campaign_id, unsubscribed)
+          values (${organization}, ${campaignId}, 1)
+          on conflict (campaign_id) do update
+            set unsubscribed = campaign_totals.unsubscribed + 1,
+              updated_at = now()
+        `);
+
+        yield* db.execute(sql`
+          insert into contact_engagement (organization_id, contact_id, unsubscribed_count)
+          select ${organization}, c.id, 1
+          from contacts as c
+          where c.organization_id = ${organization}
+            and c.id = ${contactId}
+          on conflict (contact_id) do update
+            set unsubscribed_count = contact_engagement.unsubscribed_count + 1,
+              updated_at = now()
+        `);
+      });
 
     return {
       unsubscriptionOf: (campaignId, contactId) =>
@@ -68,35 +133,49 @@ export const UnsubscribesLive = Layer.effect(
           }));
         }).pipe(Effect.orDie),
 
-      optOut: (contactId) =>
-        Effect.gen(function* optOut() {
-          const organization = yield* currentOrganizationId;
+      optOut: (contactId, campaignId) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* optOut() {
+              const organization = yield* currentOrganizationId;
 
-          yield* db.execute(sql`
-            update contacts set opted_out_at = now(), updated_at = now()
-            where organization_id = ${organization}
-              and id = ${contactId}
-              and opted_out_at is null
-          `);
-        }).pipe(Effect.orDie),
+              yield* db.execute(sql`
+                update contacts set opted_out_at = now(), updated_at = now()
+                where organization_id = ${organization}
+                  and id = ${contactId}
+                  and opted_out_at is null
+              `);
+
+              if (campaignId !== undefined) {
+                yield* recordUnsubscribed(organization, campaignId, contactId);
+              }
+            })
+          )
+          .pipe(Effect.orDie),
 
       unsubscribe: (campaignId, contactId) =>
-        Effect.gen(function* unsubscribe() {
-          const organization = yield* currentOrganizationId;
+        db
+          .transaction(() =>
+            Effect.gen(function* unsubscribe() {
+              const organization = yield* currentOrganizationId;
 
-          yield* db.execute(sql`
-            update subscriptions set status = 'unsubscribed', updated_at = now()
-            where organization_id = ${organization}
-              and contact_id = ${contactId}
-              and status <> 'unsubscribed'
-              and list_id in (
-                select list_id from campaign_lists
+              yield* db.execute(sql`
+                update subscriptions set status = 'unsubscribed', updated_at = now()
                 where organization_id = ${organization}
-                  and campaign_id = ${campaignId}
-                  and not excluded
-              )
-          `);
-        }).pipe(Effect.orDie),
+                  and contact_id = ${contactId}
+                  and status <> 'unsubscribed'
+                  and list_id in (
+                    select list_id from campaign_lists
+                    where organization_id = ${organization}
+                      and campaign_id = ${campaignId}
+                      and not excluded
+                  )
+              `);
+
+              yield* recordUnsubscribed(organization, campaignId, contactId);
+            })
+          )
+          .pipe(Effect.orDie),
     };
   })
 );

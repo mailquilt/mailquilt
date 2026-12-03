@@ -1,6 +1,7 @@
 import { ApiLive, authConfigLayer } from "@repo/api";
 import {
-  createDeliveryEventPartitions,
+  EventRetentionFromEnv,
+  maintainDeliveryEventPartitions,
   SystemMailerConfigFromEnv,
   SystemMailerLive,
 } from "@repo/core";
@@ -45,6 +46,11 @@ interface Env {
   /** For development and the smoke test only: DNS answers Sending Domain checks read instead of real DNS (`dnsWithDevRecords` in core). */
   readonly DEV_DNS_RECORDS?: string;
   /**
+   * How many months of raw delivery events to keep before dropping their
+   * monthly partitions: 1 to 1200, or `"forever"`. Unset, 13 months.
+   */
+  readonly EVENT_RETENTION_MONTHS?: string;
+  /**
    * The System Mailer, optional: `SYSTEM_MAILER_SMTP_HOST`, `_PORT`,
    * `_SECURITY`, `SYSTEM_MAILER_FROM_EMAIL` and the optional `_FROM_NAME`,
    * `_SMTP_USERNAME` and `_SMTP_PASSWORD` (a secret). Unset, the instance
@@ -72,6 +78,9 @@ const smtpProviderLive = (env: Env) =>
   SmtpProviderLive.pipe(Layer.provide(configFromEnv(env)));
 
 const dnsLive = (env: Env) => DnsLive.pipe(Layer.provide(configFromEnv(env)));
+
+const eventRetentionLive = (env: Env) =>
+  EventRetentionFromEnv.pipe(Layer.provide(configFromEnv(env)));
 
 const sesNotificationsLive = (env: Env) =>
   SesNotificationsLive.pipe(Layer.provide(configFromEnv(env)));
@@ -121,7 +130,8 @@ const makeApp = (env: Env) =>
       HttpRouter.provideRequest(
         Layer.mergeAll(
           authConfigLive(env),
-          SystemMailerConfigFromEnv.pipe(Layer.provide(configFromEnv(env)))
+          SystemMailerConfigFromEnv.pipe(Layer.provide(configFromEnv(env))),
+          eventRetentionLive(env)
         )
       ),
       Layer.provide(HttpServer.layerServices),
@@ -140,6 +150,7 @@ const runWithPorts = <A, E>(
     | Layer.Success<typeof CloudflareEmailProviderLive>
     | Layer.Success<ReturnType<typeof emailLinks>>
     | Layer.Success<ReturnType<typeof dnsLive>>
+    | Layer.Success<ReturnType<typeof eventRetentionLive>>
     | Layer.Success<typeof BounceReportsLive>
   >
 ) =>
@@ -153,6 +164,7 @@ const runWithPorts = <A, E>(
           CloudflareEmailProviderLive,
           emailLinks(env),
           dnsLive(env),
+          eventRetentionLive(env),
           BounceReportsLive
         )
       )
@@ -181,7 +193,7 @@ export default {
     await runWithPorts(
       env,
       controller.cron === EVERY_DAY_AT_3_UTC
-        ? createDeliveryEventPartitions
+        ? maintainDeliveryEventPartitions.pipe(Effect.asVoid)
         : forwardOutboxTo(env.QUEUE).pipe(Effect.asVoid)
     );
   },

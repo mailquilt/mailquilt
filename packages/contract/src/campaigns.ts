@@ -4,6 +4,7 @@ import {
   CampaignIdSchema,
   CampaignLists,
   CampaignPage,
+  CampaignReport,
   Count,
   ScheduleRequest,
 } from "@repo/domain";
@@ -124,6 +125,21 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         ],
         params: campaignParams,
         success: Campaign,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "report",
+      "/organizations/:organizationId/campaigns/:campaignId/report",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          CampaignNotFoundError,
+        ],
+        params: campaignParams,
+        success: CampaignReport,
       }
     )
   )

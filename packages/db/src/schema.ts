@@ -556,6 +556,10 @@ export const campaignRecipients = pgTable(
     failureDetail: text("failure_detail"),
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     processedAt: timestamp("processed_at", { withTimezone: true }),
+    hardBouncedAt: timestamp("hard_bounced_at", { withTimezone: true }),
+    softBouncedAt: timestamp("soft_bounced_at", { withTimezone: true }),
+    complainedAt: timestamp("complained_at", { withTimezone: true }),
+    unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
   },
   (table) => [
     primaryKey({ columns: [table.campaignId, table.contactId] }),
@@ -579,13 +583,81 @@ export const campaignRecipients = pgTable(
 );
 
 /**
+ * Counts for one Campaign's report, stored separately from `delivery_events`
+ * so dropping old monthly partitions never loses history. `bounced` counts
+ * distinct recipients whose email bounced (hard or soft), while
+ * `hard_bounced` and `soft_bounced` keep each kind separate. `delivered` is
+ * derived as `sent - bounced` (clamped at 0).
+ */
+export const campaignTotals = pgTable(
+  "campaign_totals",
+  {
+    organizationId: text("organization_id").notNull(),
+    campaignId: text("campaign_id").primaryKey(),
+    sent: integer("sent").notNull().default(0),
+    bounced: integer("bounced").notNull().default(0),
+    hardBounced: integer("hard_bounced").notNull().default(0),
+    softBounced: integer("soft_bounced").notNull().default(0),
+    complained: integer("complained").notNull().default(0),
+    unsubscribed: integer("unsubscribed").notNull().default(0),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.organizationId, table.campaignId],
+      foreignColumns: [campaigns.organizationId, campaigns.id],
+      name: "campaign_totals_campaign_fkey",
+    }).onDelete("cascade"),
+    check(
+      "campaign_totals_non_negative_check",
+      sql`${table.sent} >= 0 and ${table.bounced} >= 0 and ${table.hardBounced} >= 0 and ${table.softBounced} >= 0 and ${table.complained} >= 0 and ${table.unsubscribed} >= 0`
+    ),
+  ]
+);
+
+/**
+ * One Contact's lifetime engagement summary across Campaigns, stored
+ * separately from `delivery_events` so dropping old monthly partitions never
+ * loses history. Open and click counts and timestamps arrive with tracking
+ * (#23).
+ */
+export const contactEngagement = pgTable(
+  "contact_engagement",
+  {
+    organizationId: text("organization_id").notNull(),
+    contactId: text("contact_id").primaryKey(),
+    sentCount: integer("sent_count").notNull().default(0),
+    bouncedCount: integer("bounced_count").notNull().default(0),
+    complainedCount: integer("complained_count").notNull().default(0),
+    unsubscribedCount: integer("unsubscribed_count").notNull().default(0),
+    openedCount: integer("opened_count").notNull().default(0),
+    clickedCount: integer("clicked_count").notNull().default(0),
+    lastSentAt: timestamp("last_sent_at", { withTimezone: true }),
+    lastOpenedAt: timestamp("last_opened_at", { withTimezone: true }),
+    lastClickedAt: timestamp("last_clicked_at", { withTimezone: true }),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.organizationId, table.contactId],
+      foreignColumns: [contacts.organizationId, contacts.id],
+      name: "contact_engagement_contact_fkey",
+    }).onDelete("cascade"),
+    check(
+      "contact_engagement_non_negative_check",
+      sql`${table.sentCount} >= 0 and ${table.bouncedCount} >= 0 and ${table.complainedCount} >= 0 and ${table.unsubscribedCount} >= 0 and ${table.openedCount} >= 0 and ${table.clickedCount} >= 0`
+    ),
+  ]
+);
+
+/**
  * What happened to each email a Campaign sent: `sent`, then any `bounced`
- * (a hard bounce), `soft-bounced` or `complained` its Provider reports.
- * Partitioned by
- * month of `occurred_at` in its hand-written migration, which Drizzle can't
- * declare; `create_delivery_event_partitions` makes the coming months'
- * partitions, and a scheduled job calls it. Nothing drops them yet; retention
- * will drop a month at a time, by partition (#22).
+ * (a hard bounce), `soft-bounced`, `complained` or `unsubscribed`.
+ * Partitioned by month of `occurred_at` in its hand-written migration, which
+ * Drizzle can't declare; `create_delivery_event_partitions` makes the coming
+ * months' partitions, and `drop_delivery_event_partitions` drops partitions
+ * older than the configured retention window, called by the daily
+ * maintenance job.
  */
 export const deliveryEvents = pgTable(
   "delivery_events",
@@ -613,7 +685,7 @@ export const deliveryEvents = pgTable(
       .where(sql`${table.kind} = 'soft-bounced'`),
     check(
       "delivery_events_kind_check",
-      sql`${table.kind} in ('sent', 'bounced', 'soft-bounced', 'complained')`
+      sql`${table.kind} in ('sent', 'bounced', 'soft-bounced', 'complained', 'unsubscribed')`
     ),
   ]
 );

@@ -87,6 +87,10 @@ const TENANT_ENDPOINTS = {
     client: Client,
     { campaignId, organizationId }: Target
   ) => client.campaigns.get({ params: { campaignId, organizationId } }),
+  "GET /api/organizations/:organizationId/campaigns/:campaignId/report": (
+    client: Client,
+    { campaignId, organizationId }: Target
+  ) => client.campaigns.report({ params: { campaignId, organizationId } }),
   "PUT /api/organizations/:organizationId/campaigns/:campaignId": (
     client: Client,
     { campaignId, listId, organizationId, providerConnectionId }: Target
@@ -857,6 +861,10 @@ layer(TestApp, { timeout: "2 minutes" })(
             .get({ params: foreign })
             .pipe(Effect.flip);
 
+          const report = yield* outsider.campaigns
+            .report({ params: foreign })
+            .pipe(Effect.flip);
+
           const edit = yield* outsider.campaigns
             .update({ params: foreign, payload: draft })
             .pipe(Effect.flip);
@@ -887,6 +895,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             "ProviderConnectionNotFound"
           );
           assert.strictEqual(read._tag, "CampaignNotFound");
+          assert.strictEqual(report._tag, "CampaignNotFound");
           assert.strictEqual(edit._tag, "CampaignNotFound");
           assert.strictEqual(sent._tag, "CampaignNotFound");
           assert.strictEqual(scheduled._tag, "CampaignNotFound");

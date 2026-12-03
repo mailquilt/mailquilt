@@ -6,6 +6,7 @@ import {
   countRecipients,
   createCampaign,
   getCampaign,
+  getCampaignReport,
   listCampaigns,
   pauseCampaign,
   resumeCampaign,
@@ -37,6 +38,12 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       )
       .handle("get", ({ params }) =>
         getCampaign(params.campaignId).pipe(
+          asMemberOf(params.organizationId),
+          signedIn
+        )
+      )
+      .handle("report", ({ params }) =>
+        getCampaignReport(params.campaignId).pipe(
           asMemberOf(params.organizationId),
           signedIn
         )
