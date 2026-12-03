@@ -13,6 +13,7 @@ import {
   CampaignNotFound,
   CampaignNotSending,
   CampaignPage,
+  CampaignReport,
   ContactIdSchema,
   newCampaignId,
   NoSubscribedContacts,
@@ -32,7 +33,10 @@ import { requireLists } from "./require-lists.ts";
 import {
   campaignLists,
   campaignRecipients,
+  campaignTotals,
   campaigns,
+  contactEngagement,
+  contacts,
   organizations,
   providerConnections,
 } from "./schema.ts";
@@ -40,6 +44,8 @@ import {
 const decodeCampaign = Schema.decodeUnknownEffect(Campaign);
 
 const decodePage = Schema.decodeUnknownEffect(CampaignPage);
+
+const decodeReport = Schema.decodeUnknownEffect(CampaignReport);
 
 const decodeProvider = Schema.decodeUnknownEffect(
   Schema.Literals(["smtp", "ses", "cloudflare"])
@@ -421,6 +427,48 @@ export const CampaignsLive = Layer.effect(
           return yield* one(organization, id);
         }),
 
+      report: (id) =>
+        Effect.gen(function* campaignReport() {
+          const organization = yield* currentOrganizationId;
+
+          const [row] = yield* db
+            .select({
+              bounced: campaignTotals.bounced,
+              complained: campaignTotals.complained,
+              hardBounced: campaignTotals.hardBounced,
+              sent: campaignTotals.sent,
+              softBounced: campaignTotals.softBounced,
+              unsubscribed: campaignTotals.unsubscribed,
+            })
+            .from(campaigns)
+            .leftJoin(
+              campaignTotals,
+              and(
+                eq(campaignTotals.organizationId, campaigns.organizationId),
+                eq(campaignTotals.campaignId, campaigns.id)
+              )
+            )
+            .where(inOrganization(organization, id))
+            .pipe(Effect.orDie);
+
+          if (row === undefined) {
+            return yield* new CampaignNotFound();
+          }
+
+          const sent = row.sent ?? 0;
+          const bounced = row.bounced ?? 0;
+
+          return yield* decodeReport({
+            bounced,
+            complained: row.complained ?? 0,
+            delivered: Math.max(0, sent - bounced),
+            hardBounced: row.hardBounced ?? 0,
+            sent,
+            softBounced: row.softBounced ?? 0,
+            unsubscribed: row.unsubscribed ?? 0,
+          }).pipe(Effect.orDie);
+        }),
+
       page: (filter) =>
         db
           .transaction(
@@ -660,13 +708,39 @@ export const CampaignsLive = Layer.effect(
                 and r.campaign_id = ${id}
                 and r.contact_id = outcome.contact_id
                 and r.status = 'sending'
-              returning r.organization_id, r.campaign_id, r.contact_id, r.status, r.provider_message_id
+              returning r.organization_id, r.campaign_id, r.contact_id, r.status, r.provider_message_id, r.processed_at
             ),
             events as (
               insert into delivery_events (organization_id, campaign_id, contact_id, kind, provider_message_id)
               select organization_id, campaign_id, contact_id, 'sent', provider_message_id
               from recorded
               where status = 'sent'
+            ),
+            totals as (
+              insert into ${campaignTotals} (organization_id, campaign_id, sent)
+              select ${organization}, ${id}, count(*)::int
+              from recorded
+              where status = 'sent'
+              having count(*) > 0
+              on conflict (campaign_id) do update
+                set sent = ${campaignTotals}.sent + excluded.sent,
+                  updated_at = now()
+            ),
+            engagement as (
+              insert into ${contactEngagement} (organization_id, contact_id, sent_count, last_sent_at)
+              select r.organization_id, r.contact_id, 1, r.processed_at
+              from recorded as r
+              join ${contacts} as c
+                on c.organization_id = r.organization_id
+                and c.id = r.contact_id
+              where r.status = 'sent'
+              on conflict (contact_id) do update
+                set sent_count = ${contactEngagement}.sent_count + excluded.sent_count,
+                  last_sent_at = greatest(
+                    coalesce(${contactEngagement}.last_sent_at, excluded.last_sent_at),
+                    excluded.last_sent_at
+                  ),
+                  updated_at = now()
             )
             update ${campaigns}
             set recipients_sent = recipients_sent + (select count(*) from recorded where status = 'sent'),

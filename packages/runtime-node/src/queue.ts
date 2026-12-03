@@ -3,6 +3,7 @@ import type {
   Campaigns,
   CloudflareEmailProvider,
   DeliveryEventPartitions,
+  EventRetention,
   ProviderConnections,
   PublicUrl,
   QueueMessage,
@@ -14,6 +15,7 @@ import type {
 import {
   createDeliveryEventPartitions,
   handleQueueMessage,
+  maintainDeliveryEventPartitions,
   Queue,
   QUEUE_RETRIES,
   QUEUE_RETRY_DELAY_SECONDS,
@@ -170,6 +172,7 @@ type WorkerPorts =
   | CloudflareEmailProvider
   | DeliveryEventPartitions
   | Dns.Dns
+  | EventRetention
   | ProviderConnections
   | PublicUrl
   | Queue
@@ -180,7 +183,8 @@ type WorkerPorts =
 
 /**
  * Starts consuming queued messages, and schedules the daily maintenance job,
- * which makes delivery events' coming partitions. Makes them once at start
+ * which makes delivery events' coming partitions and drops expired ones past
+ * the configured retention window. Makes coming partitions once at start
  * too, so a new install has them before its first send.
  */
 export const QueueWorkersLive = Layer.effectDiscard(
@@ -209,7 +213,7 @@ export const QueueWorkersLive = Layer.effectDiscard(
     );
 
     yield* Effect.promise(() =>
-      boss.work(MAINTENANCE_QUEUE, () => run(createDeliveryEventPartitions))
+      boss.work(MAINTENANCE_QUEUE, () => run(maintainDeliveryEventPartitions))
     );
 
     yield* Effect.promise(() =>

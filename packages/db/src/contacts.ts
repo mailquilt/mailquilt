@@ -15,7 +15,7 @@ import { SecureRandom } from "effect/crypto";
 import { Database } from "./database.ts";
 import { newestFirstPage } from "./newest-first-page.ts";
 import { requireLists } from "./require-lists.ts";
-import { contacts, subscriptions } from "./schema.ts";
+import { contactEngagement, contacts, subscriptions } from "./schema.ts";
 
 const decodeContact = Schema.decodeUnknownEffect(Contact);
 
@@ -28,16 +28,53 @@ interface SubscriptionRow {
   readonly createdAt: Date;
 }
 
+interface EngagementRow {
+  readonly sentCount: number | null;
+  readonly bouncedCount: number | null;
+  readonly complainedCount: number | null;
+  readonly unsubscribedCount: number | null;
+  readonly openedCount: number | null;
+  readonly clickedCount: number | null;
+  readonly lastSentAt: Date | null;
+  readonly lastOpenedAt: Date | null;
+  readonly lastClickedAt: Date | null;
+}
+
 interface ContactRow {
   readonly id: string;
   readonly email: string;
   readonly createdAt: Date;
 }
 
+const NO_ENGAGEMENT: EngagementRow = {
+  bouncedCount: 0,
+  clickedCount: 0,
+  complainedCount: 0,
+  lastClickedAt: null,
+  lastOpenedAt: null,
+  lastSentAt: null,
+  openedCount: 0,
+  sentCount: 0,
+  unsubscribedCount: 0,
+};
+
 const contactColumns = {
   createdAt: contacts.createdAt,
   email: contacts.email,
   id: contacts.id,
+};
+
+const contactPageColumns = {
+  ...contactColumns,
+  bouncedCount: contactEngagement.bouncedCount,
+  clickedCount: contactEngagement.clickedCount,
+  complainedCount: contactEngagement.complainedCount,
+  lastClickedAt: contactEngagement.lastClickedAt,
+  lastOpenedAt: contactEngagement.lastOpenedAt,
+  lastSentAt: contactEngagement.lastSentAt,
+  openedCount: contactEngagement.openedCount,
+  sentCount: contactEngagement.sentCount,
+  unsubscribedCount: contactEngagement.unsubscribedCount,
 };
 
 const subscriptionColumns = {
@@ -47,12 +84,26 @@ const subscriptionColumns = {
   status: subscriptions.status,
 };
 
+const optionalDate = (date: Date | null) =>
+  date === null ? null : DateTime.fromDateUnsafe(date);
+
 const toContact = (
-  row: ContactRow,
+  row: ContactRow & EngagementRow,
   subscriptionRows: readonly SubscriptionRow[]
 ) => ({
   createdAt: DateTime.fromDateUnsafe(row.createdAt),
   email: row.email,
+  engagement: {
+    bounced: row.bouncedCount ?? 0,
+    clicked: row.clickedCount ?? 0,
+    complained: row.complainedCount ?? 0,
+    lastClickedAt: optionalDate(row.lastClickedAt),
+    lastOpenedAt: optionalDate(row.lastOpenedAt),
+    lastSentAt: optionalDate(row.lastSentAt),
+    opened: row.openedCount ?? 0,
+    sent: row.sentCount ?? 0,
+    unsubscribed: row.unsubscribedCount ?? 0,
+  },
   id: row.id,
   subscriptions: subscriptionRows.map((subscription) => ({
     createdAt: DateTime.fromDateUnsafe(subscription.createdAt),
@@ -174,9 +225,9 @@ export const ContactsLive = Layer.effect(
             )
             .pipe(Effect.catchTag("SqlError", (error) => Effect.die(error)));
 
-          return yield* decodeContact(toContact(contact, subscribed)).pipe(
-            Effect.orDie
-          );
+          return yield* decodeContact(
+            toContact({ ...contact, ...NO_ENGAGEMENT }, subscribed)
+          ).pipe(Effect.orDie);
         }),
 
       page: (filter) =>
@@ -198,8 +249,18 @@ export const ContactsLive = Layer.effect(
                     scope: eq(contacts.organizationId, organization),
                     rows: (where, order, limit) =>
                       db
-                        .select(contactColumns)
+                        .select(contactPageColumns)
                         .from(contacts)
+                        .leftJoin(
+                          contactEngagement,
+                          and(
+                            eq(
+                              contactEngagement.organizationId,
+                              contacts.organizationId
+                            ),
+                            eq(contactEngagement.contactId, contacts.id)
+                          )
+                        )
                         .where(where)
                         .orderBy(order)
                         .limit(limit),

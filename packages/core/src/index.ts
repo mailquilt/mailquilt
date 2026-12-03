@@ -5,6 +5,7 @@ export {
   countRecipients,
   createCampaign,
   getCampaign,
+  getCampaignReport,
   handleQueueMessage,
   listCampaigns,
   pauseCampaign,
@@ -26,8 +27,20 @@ export type {
 export {
   createDeliveryEventPartitions,
   DeliveryEventPartitions,
+  maintainDeliveryEventPartitions,
   PARTITION_MONTHS_AHEAD,
 } from "./delivery-events.ts";
+
+export {
+  DEFAULT_EVENT_RETENTION_MONTHS,
+  EventRetention,
+  EventRetentionFromEnv,
+  MAX_EVENT_RETENTION_MONTHS,
+  MIN_EVENT_RETENTION_MONTHS,
+  parseEventRetention,
+} from "./event-retention.ts";
+
+export type { EventRetentionWindow } from "./event-retention.ts";
 
 export {
   asQueuedFor,

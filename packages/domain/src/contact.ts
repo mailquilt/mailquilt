@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { BROWSER_EMAIL_INPUT_PATTERN } from "./account.ts";
+import { ContactEngagement } from "./contact-engagement.ts";
 import { ContactIdSchema } from "./ids.ts";
 import { Subscription } from "./subscription.ts";
 
@@ -23,11 +24,12 @@ export const ContactEmail = Schema.Trim.check(
 
 /**
  * One person in an Organization, identified by their email address, with
- * their Subscriptions, oldest first.
+ * their Subscriptions, oldest first, and their engagement summary.
  */
 export class Contact extends Schema.Class<Contact>("Contact")({
   id: ContactIdSchema,
   email: ContactEmail,
   createdAt: Schema.DateTimeUtc,
   subscriptions: Schema.Array(Subscription),
+  engagement: ContactEngagement,
 }) {}

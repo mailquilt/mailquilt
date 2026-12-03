@@ -56,6 +56,8 @@ export { CampaignNotFound } from "./campaign-not-found.ts";
 
 export { CampaignPage } from "./campaign-page.ts";
 
+export { CampaignReport } from "./campaign-report.ts";
+
 export { NoSubscribedContacts } from "./no-subscribed-contacts.ts";
 
 export { ContactAlreadyExists } from "./contact-already-exists.ts";
@@ -65,6 +67,8 @@ export { ContactNotFound } from "./contact-not-found.ts";
 export { ContactPage, PAGE_SIZE } from "./contact-page.ts";
 
 export { Contact, ContactEmail } from "./contact.ts";
+
+export { ContactEngagement } from "./contact-engagement.ts";
 
 export { Count } from "./count.ts";
 

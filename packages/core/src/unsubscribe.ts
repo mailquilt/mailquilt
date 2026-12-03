@@ -51,9 +51,10 @@ export class Unsubscribes extends Context.Service<
       campaignId: CampaignId,
       contactId: ContactId
     ) => Effect.Effect<void, never, CurrentOrganizationTag>;
-    /** Records the Contact's Opt-out, if they haven't one already. */
+    /** Records the Contact's Opt-out, if they haven't one already, and attributes the unsubscribe to `campaignId` when coming from a Campaign's link. */
     readonly optOut: (
-      contactId: ContactId
+      contactId: ContactId,
+      campaignId?: CampaignId
     ) => Effect.Effect<void, never, CurrentOrganizationTag>;
   }
 >()("@repo/core/Unsubscribes") {}
@@ -161,5 +162,7 @@ export const stopAllEmail = (token: string) =>
     const unsubscribes = yield* Unsubscribes;
 
     yield* foundFor(target);
-    yield* unsubscribes.optOut(target.contactId).pipe(inOrganizationOf(target));
+    yield* unsubscribes
+      .optOut(target.contactId, target.campaignId)
+      .pipe(inOrganizationOf(target));
   });

@@ -1,0 +1,650 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "a5e9880b-37da-4fb7-8aac-b4f5465b9a6e",
+  "prevIds": ["b28d90c0-b030-457c-a794-c0c1bb17a01a"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "campaign_totals"],
+      "writes": [
+        "s|tbl|public.campaign_totals",
+        "n|tbl|public.campaign_totals",
+        "e|tbl|public.campaign_totals",
+        "n|rel|public.campaign_totals",
+        "n|type|public.campaign_totals",
+        "n|rel|public.campaign_totals_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "contact_engagement"],
+      "writes": [
+        "s|tbl|public.contact_engagement",
+        "n|tbl|public.contact_engagement",
+        "e|tbl|public.contact_engagement",
+        "n|rel|public.contact_engagement",
+        "n|type|public.contact_engagement",
+        "n|rel|public.contact_engagement_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_recipients",
+        "hard_bounced_at"
+      ],
+      "writes": [
+        "s|col|public.campaign_recipients.hard_bounced_at",
+        "n|col|public.campaign_recipients.hard_bounced_at",
+        "e|col|public.campaign_recipients.hard_bounced_at"
+      ],
+      "reads": ["n|tbl|public.campaign_recipients", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_recipients",
+        "soft_bounced_at"
+      ],
+      "writes": [
+        "s|col|public.campaign_recipients.soft_bounced_at",
+        "n|col|public.campaign_recipients.soft_bounced_at",
+        "e|col|public.campaign_recipients.soft_bounced_at"
+      ],
+      "reads": ["n|tbl|public.campaign_recipients", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_recipients",
+        "complained_at"
+      ],
+      "writes": [
+        "s|col|public.campaign_recipients.complained_at",
+        "n|col|public.campaign_recipients.complained_at",
+        "e|col|public.campaign_recipients.complained_at"
+      ],
+      "reads": ["n|tbl|public.campaign_recipients", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_recipients",
+        "unsubscribed_at"
+      ],
+      "writes": [
+        "s|col|public.campaign_recipients.unsubscribed_at",
+        "n|col|public.campaign_recipients.unsubscribed_at",
+        "e|col|public.campaign_recipients.unsubscribed_at"
+      ],
+      "reads": ["n|tbl|public.campaign_recipients", "n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "campaign_totals"],
+      "writes": [
+        "s|fk|public.campaign_totals.campaign_totals_campaign_fkey",
+        "n|fk|public.campaign_totals.campaign_totals_campaign_fkey",
+        "e|fk|public.campaign_totals.campaign_totals_campaign_fkey",
+        "n|con|public.campaign_totals.campaign_totals_campaign_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_totals",
+        "n|sch|public",
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaign_totals.organization_id",
+        "n|col|public.campaign_totals.campaign_id",
+        "n|col|public.campaigns.organization_id",
+        "n|col|public.campaigns.id",
+        "e|uniqueness|public.campaigns.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "contact_engagement"],
+      "writes": [
+        "s|fk|public.contact_engagement.contact_engagement_contact_fkey",
+        "n|fk|public.contact_engagement.contact_engagement_contact_fkey",
+        "e|fk|public.contact_engagement.contact_engagement_contact_fkey",
+        "n|con|public.contact_engagement.contact_engagement_contact_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.contact_engagement",
+        "n|sch|public",
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.contact_engagement.organization_id",
+        "n|col|public.contact_engagement.contact_id",
+        "n|col|public.contacts.organization_id",
+        "n|col|public.contacts.id",
+        "e|uniqueness|public.contacts.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "delivery_events"],
+      "writes": ["s|ck|public.delivery_events.delivery_events_kind_check"],
+      "reads": [
+        "n|tbl|public.delivery_events",
+        "n|sch|public",
+        "n|col|public.delivery_events.kind",
+        "e|col|public.delivery_events.kind"
+      ],
+      "sqlHash": "c7d5ae1e50a866e6"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "campaign_totals",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "contact_engagement",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "hard_bounced_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "soft_bounced_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "complained_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "unsubscribed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "campaign_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "sent",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "bounced",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "hard_bounced",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "soft_bounced",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "complained",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "unsubscribed",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "contact_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "sent_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "bounced_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "complained_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "unsubscribed_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "opened_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "clicked_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "last_sent_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "last_opened_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "last_clicked_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "campaign_totals_campaign_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "campaign_id"],
+        "schemaTo": "public",
+        "tableTo": "campaigns",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "contact_engagement_contact_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "contact_id"],
+        "schemaTo": "public",
+        "tableTo": "contacts",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "campaign_totals_pkey",
+        "columns": ["campaign_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "contact_engagement_pkey",
+        "columns": ["contact_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "campaign_totals_non_negative_check",
+        "value": "\"sent\" >= 0 and \"bounced\" >= 0 and \"hard_bounced\" >= 0 and \"soft_bounced\" >= 0 and \"complained\" >= 0 and \"unsubscribed\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "contact_engagement_non_negative_check",
+        "value": "\"sent_count\" >= 0 and \"bounced_count\" >= 0 and \"complained_count\" >= 0 and \"unsubscribed_count\" >= 0 and \"opened_count\" >= 0 and \"clicked_count\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"delivery_events\",\"delivery_events_kind_check\"]",
+      "set": {
+        "value": "\"kind\" in ('sent', 'bounced', 'soft-bounced', 'complained', 'unsubscribed')"
+      }
+    }
+  ]
+}

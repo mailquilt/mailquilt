@@ -31,6 +31,17 @@ const SESSION = {
 const ADA = {
   createdAt: "2026-11-21T09:00:00.000Z",
   email: "ada@example.com",
+  engagement: {
+    bounced: 0,
+    clicked: 0,
+    complained: 0,
+    lastClickedAt: null,
+    lastOpenedAt: null,
+    lastSentAt: null,
+    opened: 0,
+    sent: 0,
+    unsubscribed: 0,
+  },
   id: "cnt_01h455vb4pex5vsknk084sn02q",
   subscriptions: [],
 };

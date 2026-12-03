@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
 import { ApiLive, AuthConfigFromEnv } from "@repo/api";
 import {
+  EventRetentionFromEnv,
   SystemMailerAfterResponding,
   SystemMailerConfigFromEnv,
   SystemMailerLive,
@@ -55,6 +56,7 @@ const PortsLive = SystemMailerAfterResponding.pipe(
       CloudflareEmailProviderLive,
       DnsFromEnv,
       EmailLinksFromEnv,
+      EventRetentionFromEnv,
       PostgresPortsLive,
       SesNotificationsLive,
       SesProviderLive,

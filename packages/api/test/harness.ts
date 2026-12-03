@@ -3,6 +3,7 @@ import { MailquiltApi } from "@repo/contract";
 import {
   BounceDomain,
   credentialCipherLayer,
+  DeliveryEventPartitions,
   handleQueueMessage,
   PublicUrl,
   receiveBounce,
@@ -386,6 +387,10 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
               Effect.provideContext(Context.merge(databasePorts, fakes))
             ),
         }),
+        Context.add(
+          DeliveryEventPartitions,
+          Context.get(databasePorts, DeliveryEventPartitions)
+        ),
         Context.add(
           QueueWorker,
           queueWorker(Context.merge(databasePorts, fakes))

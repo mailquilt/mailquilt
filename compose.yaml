@@ -20,6 +20,10 @@
 #                           proxy that is the proxy for everyone.
 #   BLOCK_PRIVATE_NETWORKS  true stops SMTP connections to private networks
 #                           and loopback too (off by default)
+#   EVENT_RETENTION_MONTHS  months of raw delivery events to keep before their
+#                           monthly partitions drop (1 to 1200, or forever;
+#                           13 by default). Campaign totals and Contact
+#                           engagement summaries never expire.
 #   SYSTEM_MAILER_SMTP_HOST, SYSTEM_MAILER_SMTP_PORT,
 #   SYSTEM_MAILER_SMTP_SECURITY (tls, starttls or none),
 #   SYSTEM_MAILER_FROM_EMAIL, and optionally SYSTEM_MAILER_FROM_NAME, and
@@ -43,6 +47,7 @@ services:
       # Name servers Sending Domains are checked against, such as
       # 1.1.1.1,8.8.8.8; unset, the system's.
       DNS_SERVERS: ${DNS_SERVERS:-}
+      EVENT_RETENTION_MONTHS: ${EVENT_RETENTION_MONTHS:-}
       SYSTEM_MAILER_SMTP_HOST: ${SYSTEM_MAILER_SMTP_HOST:-}
       SYSTEM_MAILER_SMTP_PORT: ${SYSTEM_MAILER_SMTP_PORT:-}
       SYSTEM_MAILER_SMTP_SECURITY: ${SYSTEM_MAILER_SMTP_SECURITY:-}
