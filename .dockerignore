@@ -6,9 +6,12 @@
 **/.env.*
 **/.dev.vars*
 .git
+.github
 .agents
 .claude
+compose*.yaml
 design-mockups
+docs
 apps/docs
 e2e
 **/test-results

@@ -100,8 +100,11 @@ jobs:
           docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml up -d --build --wait
           wait "$chromium"
       # compose.yaml passes on only the settings it names, so check that an
-      # optional one from the env file reaches the app (#148).
+      # optional one from the env file reaches the app (#148), the image runs
+      # as non-root, and compose.coolify.yaml is valid Compose YAML.
       - run: test "$(docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml exec -T app printenv BLOCK_PRIVATE_NETWORKS)" = false
+      - run: test "$(docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml exec -T app id -u)" != 0
+      - run: docker compose -f compose.coolify.yaml config --quiet
       - run: pnpm --filter e2e smoke
       - if: failure()
         run: docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml logs
@@ -141,23 +144,26 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter dashboard build
+      # Confirm the root wrangler.jsonc bundles cleanly for "Deploy to Cloudflare".
+      - run: ./apps/api-worker/node_modules/.bin/wrangler deploy --dry-run --config wrangler.jsonc
+        env:
+          WRANGLER_SEND_METRICS: "false"
       # As the deploy step does, before the Worker starts.
       - run: pnpm --filter @repo/db migrate
       - name: Start wrangler dev
-        working-directory: apps/api-worker
         env:
           CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: ${{ env.DATABASE_URL }}
           WRANGLER_SEND_METRICS: "false"
         run: |
           set -a
-          . ../../e2e/smoke.env
+          . e2e/smoke.env
           set +a
-          ./node_modules/.bin/wrangler dev --port 8787 \
+          ./apps/api-worker/node_modules/.bin/wrangler dev --config wrangler.jsonc --port 8787 \
             --var "AUTH_SECRET:$AUTH_SECRET" \
             --var "ENCRYPTION_KEYS:$ENCRYPTION_KEYS" \
             --var "DEV_DNS_RECORDS:$DEV_DNS_RECORDS" \
             > "$RUNNER_TEMP/wrangler.log" 2>&1 &
-          for attempt in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             curl -fs http://localhost:8787/health && exit 0
             sleep 1
           done

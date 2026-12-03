@@ -40,3 +40,4 @@ yarn-error.log*
 # Wrangler
 .wrangler
 .dev.vars*
+!.dev.vars.example

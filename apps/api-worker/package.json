@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "check-types": "tsc --noEmit",
-    "dev": "wrangler dev",
-    "deploy": "pnpm --filter dashboard build && pnpm --filter @repo/db migrate && wrangler deploy"
+    "dev": "wrangler dev --config ../../wrangler.jsonc",
+    "deploy": "pnpm --filter dashboard build && pnpm --filter @repo/db migrate && wrangler deploy --config ../../wrangler.jsonc"
   },
   "dependencies": {
     "@repo/api": "workspace:*",
