@@ -13,6 +13,11 @@ export const ALLOWED_AUTH_ENDPOINTS = [
   { method: "GET", path: "/get-session" },
   { method: "GET", path: "/verify-email" },
   { method: "POST", path: "/send-verification-email" },
+  { method: "POST", path: "/two-factor/enable" },
+  { method: "POST", path: "/two-factor/verify-totp" },
+  { method: "POST", path: "/two-factor/verify-backup-code" },
+  { method: "POST", path: "/two-factor/generate-backup-codes" },
+  { method: "POST", path: "/two-factor/disable" },
 ] as const;
 
 export const isAllowedAuthEndpoint = (method: string, path: string) =>
@@ -47,6 +52,10 @@ export const DISABLED_AUTH_PATHS = [
   "/revoke-session",
   "/revoke-sessions",
   "/sign-in/social",
+  // WARNING: allowing /two-factor/get-totp-uri lets a stolen session and password read back an active TOTP secret; keep it disabled.
+  "/two-factor/get-totp-uri",
+  "/two-factor/send-otp",
+  "/two-factor/verify-otp",
   "/unlink-account",
   "/update-session",
   "/update-user",

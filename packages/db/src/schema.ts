@@ -22,10 +22,10 @@ const updatedAt = () =>
   timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
 
 /**
- * The first of the four tables Better Auth reads and writes (with `sessions`,
- * `accounts` and `verifications`), named as it expects them: plural models
- * (`modelName` in its options) and snake_case columns (through Kysely's
- * `CamelCasePlugin`). Better Auth generates the IDs.
+ * The first of the five tables Better Auth reads and writes (with `sessions`,
+ * `accounts`, `verifications` and `two_factors`), named as it expects them:
+ * plural models (`modelName` in its options) and snake_case columns (through
+ * Kysely's `CamelCasePlugin`). Better Auth generates the IDs.
  */
 export const users = pgTable("users", {
   id: text("id").primaryKey(),
@@ -35,6 +35,8 @@ export const users = pgTable("users", {
   image: text("image"),
   /** Can see and change the install's settings. Better Auth shows it in the session and never lets sign-up set it. */
   instanceAdmin: boolean("instance_admin").notNull().default(false),
+  /** Whether sign-in requires a second factor (authenticator app or backup code). Better Auth sets it after TOTP enrolment is verified. */
+  twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -94,6 +96,27 @@ export const verifications = pgTable(
   },
   (table) => [index("verifications_identifier_idx").on(table.identifier)]
 );
+
+/**
+ * A user's two-factor authentication enrolment for Better Auth's `twoFactor`
+ * plugin: the encrypted TOTP secret and backup codes, whether enrolment has
+ * been verified with a code from the authenticator app, and the account's
+ * consecutive failed verification count and temporary lockout window.
+ */
+export const twoFactors = pgTable("two_factors", {
+  id: text("id").primaryKey(),
+  secret: text("secret").notNull(),
+  backupCodes: text("backup_codes").notNull(),
+  userId: text("user_id")
+    .notNull()
+    .unique()
+    .references(() => users.id, { onDelete: "cascade" }),
+  verified: boolean("verified").notNull().default(false),
+  failedVerificationCount: integer("failed_verification_count")
+    .notNull()
+    .default(0),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
+});
 
 /** One fixed-window counter per rate-limit key, for the `RateLimiter` port. */
 export const rateLimits = pgTable(

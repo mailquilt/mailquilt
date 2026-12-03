@@ -7,6 +7,7 @@ import {
 } from "@repo/domain";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { twoFactor } from "better-auth/plugins/two-factor";
 import { Duration, Effect, Option, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -79,11 +80,25 @@ const kindName = (kind: typeof ErrorKind.Type) => {
     : `${kind._tag}: ${kind.reason._tag}`;
 };
 
+interface MailquiltAuth {
+  readonly api: {
+    readonly getSession: (input: {
+      readonly headers: Headers;
+      readonly query: { readonly disableRefresh: boolean };
+    }) => Promise<{ readonly user: { readonly id: string } } | null>;
+  };
+  readonly handler: (request: Request) => Promise<Response>;
+}
+
 /**
  * Better Auth for one request, on that request's ports. Building it is cheap:
  * Better Auth builds its router for every request anyway.
  */
-export const makeAuth = Effect.gen(function* makeAuth() {
+export const makeAuth: Effect.Effect<
+  MailquiltAuth,
+  never,
+  AuthConfig | Instance | RateLimiter | SqlClient.SqlClient | SystemMailer
+> = Effect.gen(function* makeAuth() {
   const config = yield* AuthConfig;
   const sql = yield* SqlClient.SqlClient;
   const rateLimiter = yield* RateLimiter;
@@ -181,6 +196,19 @@ export const makeAuth = Effect.gen(function* makeAuth() {
         );
       },
     },
+    plugins: [
+      twoFactor({
+        accountLockout: {
+          durationSeconds: 900,
+          enabled: true,
+          maxFailedAttempts: 10,
+        },
+        backupCodeOptions: { storeBackupCodes: "encrypted" },
+        issuer: "Mailquilt",
+        schema: { twoFactor: { modelName: "two_factors" } },
+        skipVerificationOnEnable: false,
+      }),
+    ],
     rateLimit: {
       customRules: { "/sign-in/email": SIGN_IN_PER_IP },
       customStorage: {

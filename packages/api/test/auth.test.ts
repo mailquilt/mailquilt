@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { formatWithOptions } from "node:util";
 
 import { assert, layer } from "@effect/vitest";
@@ -7,6 +8,7 @@ import { SqlClient } from "effect/sql";
 import { vi } from "vitest";
 
 import {
+  clientWithCookie,
   PASSWORD,
   send,
   sessionCookie,
@@ -27,6 +29,11 @@ const ENDPOINTS_MAILQUILT_USES = new Set([
   "GET /get-session",
   "GET /verify-email",
   "POST /send-verification-email",
+  "POST /two-factor/enable",
+  "POST /two-factor/verify-totp",
+  "POST /two-factor/verify-backup-code",
+  "POST /two-factor/generate-backup-codes",
+  "POST /two-factor/disable",
 ]);
 
 // WARNING: every row passes the browser's email check; all but the first fail a different part of Better Auth's, so an upgrade that moves its rule fails here.
@@ -74,7 +81,167 @@ const withConsoleOutput = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 
 const Session = Schema.NullOr(
-  Schema.Struct({ user: Schema.Struct({ email: Schema.String }) })
+  Schema.Struct({
+    user: Schema.Struct({
+      email: Schema.String,
+      id: Schema.String,
+      twoFactorEnabled: Schema.NullOr(Schema.Boolean),
+    }),
+  })
+);
+
+const EnableTwoFactorResponse = Schema.Struct({
+  backupCodes: Schema.Array(Schema.String),
+  method: Schema.Literal("totp"),
+  totpURI: Schema.String,
+});
+
+const TwoFactorRedirectResponse = Schema.Struct({
+  twoFactorMethods: Schema.Array(Schema.String),
+  twoFactorRedirect: Schema.Literal(true),
+});
+
+const BackupCodesResponse = Schema.Struct({
+  backupCodes: Schema.Array(Schema.String),
+  status: Schema.Literal(true),
+});
+
+const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+const EXPIRED_COOKIE = /max-age=0\b/iu;
+
+const decodeBase32 = (input: string) => {
+  const cleaned = input.replaceAll("=", "").toUpperCase();
+  const bytes: number[] = [];
+  let buffer = 0;
+  let bits = 0;
+
+  for (const char of cleaned) {
+    const value = BASE32_ALPHABET.indexOf(char);
+
+    if (value === -1) {
+      throw new Error(`Invalid base32 character: ${char}`);
+    }
+
+    buffer = buffer * 32 + value;
+    bits += 5;
+
+    if (bits >= 8) {
+      bits -= 8;
+
+      const byte = Math.floor(buffer / 2 ** bits);
+      bytes.push(byte);
+      buffer -= byte * 2 ** bits;
+    }
+  }
+
+  return Buffer.from(bytes);
+};
+
+const hotpCode = (secret: Buffer, counter: number, digits: number) => {
+  const counterBytes = Buffer.alloc(8);
+  counterBytes.writeBigUInt64BE(BigInt(counter), 0);
+
+  const digest = createHmac("sha1", secret).update(counterBytes).digest();
+  const offset = (digest.at(-1) ?? 0) % 16;
+  const binary = digest.readUInt32BE(offset) % 0x80_00_00_00;
+
+  return String(binary % 10 ** digits).padStart(digits, "0");
+};
+
+const totpParamsFromUri = (uri: string) => {
+  const parsed = new URL(uri);
+  const secret = parsed.searchParams.get("secret");
+
+  if (secret === null) {
+    throw new Error("TOTP URI is missing secret");
+  }
+
+  return {
+    digits: Number(parsed.searchParams.get("digits") ?? "6"),
+    period: Number(parsed.searchParams.get("period") ?? "30"),
+    secret: decodeBase32(secret),
+  };
+};
+
+const totpFromUri = (uri: string, stepOffset = 0) => {
+  const { digits, period, secret } = totpParamsFromUri(uri);
+  const counter = Math.floor(Date.now() / (period * 1000)) + stepOffset;
+
+  return hotpCode(secret, counter, digits);
+};
+
+const wrongTotpForUri = (uri: string) => {
+  const valid = new Set([
+    totpFromUri(uri, -1),
+    totpFromUri(uri, 0),
+    totpFromUri(uri, 1),
+  ]);
+
+  for (let candidate = 0; candidate <= 9; candidate += 1) {
+    const code = String(candidate).repeat(6);
+
+    if (!valid.has(code)) {
+      return code;
+    }
+  }
+
+  throw new Error("No distinct wrong TOTP code found");
+};
+
+const activeCookies = (response: Response) =>
+  response.headers
+    .getSetCookie()
+    .filter((header) => !EXPIRED_COOKIE.test(header))
+    .map((header) => header.split(";")[0])
+    .join("; ");
+
+const signedInAccount = Effect.gen(function* signedInAccount() {
+  const email = uniqueEmail();
+  yield* signUp(email);
+
+  const link = yield* verificationLinkFor(email);
+
+  if (link === undefined) {
+    return yield* Effect.die(new Error("No verification email was sent"));
+  }
+
+  yield* send("GET", link.slice(APP_URL.length));
+
+  const signedIn = yield* signIn(email, PASSWORD, uniqueIp());
+
+  return { cookie: sessionCookie(signedIn), email };
+});
+
+const enrolledTwoFactorAccount = Effect.gen(
+  function* enrolledTwoFactorAccount() {
+    const account = yield* signedInAccount;
+
+    const enabled = yield* send("POST", "/api/auth/two-factor/enable", {
+      body: { password: PASSWORD },
+      headers: { cookie: account.cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+    });
+
+    assert.strictEqual(enabled.status, 200);
+
+    const enrolment = yield* Effect.promise(() => enabled.json()).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(EnableTwoFactorResponse))
+    );
+
+    const verified = yield* send("POST", "/api/auth/two-factor/verify-totp", {
+      body: { code: totpFromUri(enrolment.totpURI) },
+      headers: { cookie: account.cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+    });
+
+    assert.strictEqual(verified.status, 200);
+
+    return {
+      backupCodes: enrolment.backupCodes,
+      cookie: activeCookies(verified),
+      email: account.email,
+      totpURI: enrolment.totpURI,
+    };
+  }
 );
 
 const signInWithForm = (email: string, password: string, ip: string) =>
@@ -371,6 +538,578 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         );
 
         assert.strictEqual(response.status, 413);
+      })
+  );
+
+  test.effect(
+    "enrols an authenticator app, requires the second factor to sign in, and encrypts secrets at rest",
+    () =>
+      Effect.gen(function* enrolAndVerifyTotp() {
+        const { cookie, email } = yield* signedInAccount;
+
+        const wrongPassword = yield* send(
+          "POST",
+          "/api/auth/two-factor/enable",
+          {
+            body: { password: "wrong password" },
+            headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(wrongPassword.status, 400);
+
+        const otpMethod = yield* send("POST", "/api/auth/two-factor/enable", {
+          body: { method: "otp", password: PASSWORD },
+          headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(otpMethod.status, 400);
+        assert.strictEqual(
+          Option.getOrNull(
+            decodeErrorCode(yield* Effect.promise(() => otpMethod.json()))
+          )?.code,
+          "OTP_NOT_CONFIGURED"
+        );
+
+        const firstEnable = yield* send("POST", "/api/auth/two-factor/enable", {
+          body: { password: PASSWORD },
+          headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(firstEnable.status, 200);
+
+        const firstEnrolment = yield* Effect.promise(() =>
+          firstEnable.json()
+        ).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(EnableTwoFactorResponse))
+        );
+
+        assert.isTrue(
+          firstEnrolment.totpURI.startsWith("otpauth://totp/Mailquilt:")
+        );
+        assert.lengthOf(firstEnrolment.backupCodes, 10);
+
+        assert.strictEqual(
+          (yield* sessionFor(cookie))?.user.twoFactorEnabled,
+          false
+        );
+
+        const signInBeforeVerify = yield* signIn(email, PASSWORD, uniqueIp());
+
+        assert.strictEqual(signInBeforeVerify.status, 200);
+        assert.strictEqual(
+          (yield* sessionFor(activeCookies(signInBeforeVerify)))?.user.email,
+          email
+        );
+
+        const secondEnable = yield* send(
+          "POST",
+          "/api/auth/two-factor/enable",
+          {
+            body: { password: PASSWORD },
+            headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(secondEnable.status, 200);
+
+        const enrolment = yield* Effect.promise(() => secondEnable.json()).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(EnableTwoFactorResponse))
+        );
+
+        assert.notStrictEqual(enrolment.totpURI, firstEnrolment.totpURI);
+
+        const wrongVerify = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-totp",
+          {
+            body: { code: wrongTotpForUri(enrolment.totpURI) },
+            headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(wrongVerify.status, 401);
+        assert.strictEqual(
+          (yield* sessionFor(cookie))?.user.twoFactorEnabled,
+          false
+        );
+
+        const verified = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-totp",
+          {
+            body: { code: totpFromUri(enrolment.totpURI) },
+            headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(verified.status, 200);
+
+        const verifiedCookie = activeCookies(verified);
+        const verifiedSession = yield* sessionFor(verifiedCookie);
+
+        assert.strictEqual(verifiedSession?.user.twoFactorEnabled, true);
+
+        const sql = yield* SqlClient.SqlClient;
+
+        const [stored] = yield* sql<{
+          readonly backup_codes: string;
+          readonly secret: string;
+        }>`
+          select secret, backup_codes from two_factors
+          where user_id = ${verifiedSession?.user.id ?? ""}
+        `;
+
+        assert.isDefined(stored);
+
+        const rawSecret =
+          new URL(enrolment.totpURI).searchParams.get("secret") ?? "";
+
+        assert.notInclude(stored.secret, rawSecret);
+        assert.notInclude(
+          stored.secret,
+          decodeBase32(rawSecret).toString("utf-8")
+        );
+
+        for (const code of enrolment.backupCodes) {
+          assert.notInclude(stored.backup_codes, code);
+        }
+
+        const alreadyEnabled = yield* send(
+          "POST",
+          "/api/auth/two-factor/enable",
+          {
+            body: { password: PASSWORD },
+            headers: {
+              cookie: verifiedCookie,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(alreadyEnabled.status, 400);
+        assert.strictEqual(
+          Option.getOrNull(
+            decodeErrorCode(yield* Effect.promise(() => alreadyEnabled.json()))
+          )?.code,
+          "TOTP_ALREADY_ENABLED"
+        );
+
+        const passwordStep = yield* signIn(email, PASSWORD, uniqueIp());
+
+        assert.strictEqual(passwordStep.status, 200);
+
+        const challengeBody = yield* Effect.promise(() =>
+          passwordStep.json()
+        ).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(TwoFactorRedirectResponse))
+        );
+
+        assert.deepStrictEqual(challengeBody.twoFactorMethods, ["totp"]);
+
+        const twoFactorCookieHeader = passwordStep.headers
+          .getSetCookie()
+          .find((header) => header.includes("mailquilt.two_factor="));
+
+        assert.isDefined(twoFactorCookieHeader);
+        assert.include(twoFactorCookieHeader.toLowerCase(), "httponly");
+        assert.include(twoFactorCookieHeader.toLowerCase(), "secure");
+        assert.include(twoFactorCookieHeader.toLowerCase(), "samesite=lax");
+
+        const challengeCookie = activeCookies(passwordStep);
+
+        assert.isNull(yield* sessionFor(challengeCookie));
+
+        const clientBeforeSecondFactor =
+          yield* clientWithCookie(challengeCookie);
+
+        const denied = yield* clientBeforeSecondFactor.organizations
+          .list()
+          .pipe(Effect.flip);
+
+        assert.strictEqual(denied._tag, "SignInRequired");
+
+        const wrongSecondFactor = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-totp",
+          {
+            body: { code: wrongTotpForUri(enrolment.totpURI) },
+            headers: {
+              cookie: challengeCookie,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(wrongSecondFactor.status, 401);
+        assert.isNull(yield* sessionFor(challengeCookie));
+
+        const completed = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-totp",
+          {
+            body: { code: totpFromUri(enrolment.totpURI) },
+            headers: {
+              cookie: challengeCookie,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(completed.status, 200);
+
+        const signedInCookie = activeCookies(completed);
+
+        assert.strictEqual(
+          (yield* sessionFor(signedInCookie))?.user.email,
+          email
+        );
+
+        const signedInApi = yield* clientWithCookie(signedInCookie);
+        assert.deepStrictEqual(yield* signedInApi.organizations.list(), []);
+
+        const replay = yield* send("POST", "/api/auth/two-factor/verify-totp", {
+          body: { code: totpFromUri(enrolment.totpURI) },
+          headers: {
+            cookie: challengeCookie,
+            [TRUSTED_IP_HEADER]: uniqueIp(),
+          },
+        });
+
+        assert.strictEqual(replay.status, 401);
+      })
+  );
+
+  test.effect(
+    "lets a backup code complete sign-in once, and replaces old codes when regenerated",
+    () =>
+      Effect.gen(function* backupCodes() {
+        const {
+          backupCodes: initialCodes,
+          cookie,
+          email,
+        } = yield* enrolledTwoFactorAccount;
+
+        const firstCode = initialCodes[0] ?? assert.fail();
+        const secondCode = initialCodes[1] ?? assert.fail();
+        const unusedOldCode = initialCodes[2] ?? assert.fail();
+
+        const firstChallenge = activeCookies(
+          yield* signIn(email, PASSWORD, uniqueIp())
+        );
+
+        const wrongCode = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-backup-code",
+          {
+            body: { code: "00000-00000" },
+            headers: {
+              cookie: firstChallenge,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(wrongCode.status, 401);
+        assert.isNull(yield* sessionFor(firstChallenge));
+
+        const firstUse = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-backup-code",
+          {
+            body: { code: firstCode },
+            headers: {
+              cookie: firstChallenge,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(firstUse.status, 200);
+        assert.strictEqual(
+          (yield* sessionFor(activeCookies(firstUse)))?.user.email,
+          email
+        );
+
+        const secondChallenge = activeCookies(
+          yield* signIn(email, PASSWORD, uniqueIp())
+        );
+
+        const reused = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-backup-code",
+          {
+            body: { code: firstCode },
+            headers: {
+              cookie: secondChallenge,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(reused.status, 401);
+        assert.isNull(yield* sessionFor(secondChallenge));
+
+        const anotherCode = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-backup-code",
+          {
+            body: { code: secondCode },
+            headers: {
+              cookie: secondChallenge,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(anotherCode.status, 200);
+
+        const wrongPasswordRegen = yield* send(
+          "POST",
+          "/api/auth/two-factor/generate-backup-codes",
+          {
+            body: { password: "wrong password" },
+            headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(wrongPasswordRegen.status, 400);
+
+        const regenerated = yield* send(
+          "POST",
+          "/api/auth/two-factor/generate-backup-codes",
+          {
+            body: { password: PASSWORD },
+            headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(regenerated.status, 200);
+
+        const { backupCodes: newCodes } = yield* Effect.promise(() =>
+          regenerated.json()
+        ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(BackupCodesResponse)));
+
+        assert.lengthOf(newCodes, 10);
+
+        const thirdChallenge = activeCookies(
+          yield* signIn(email, PASSWORD, uniqueIp())
+        );
+
+        const oldRejected = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-backup-code",
+          {
+            body: { code: unusedOldCode },
+            headers: {
+              cookie: thirdChallenge,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(oldRejected.status, 401);
+
+        const newAccepted = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-backup-code",
+          {
+            body: { code: newCodes[0] ?? assert.fail() },
+            headers: {
+              cookie: thirdChallenge,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(newAccepted.status, 200);
+        assert.strictEqual(
+          (yield* sessionFor(activeCookies(newAccepted)))?.user.email,
+          email
+        );
+      })
+  );
+
+  test.effect(
+    "disables two-factor sign-in with the password, refusing cross-site requests",
+    () =>
+      Effect.gen(function* disableTwoFactor() {
+        const { cookie, email } = yield* enrolledTwoFactorAccount;
+
+        const crossSite = yield* send("POST", "/api/auth/two-factor/disable", {
+          body: { password: PASSWORD },
+          headers: {
+            cookie,
+            origin: OTHER_SITE,
+            [TRUSTED_IP_HEADER]: uniqueIp(),
+          },
+        });
+
+        assert.strictEqual(crossSite.status, 403);
+        assert.strictEqual(
+          (yield* sessionFor(cookie))?.user.twoFactorEnabled,
+          true
+        );
+
+        const wrongPassword = yield* send(
+          "POST",
+          "/api/auth/two-factor/disable",
+          {
+            body: { password: "wrong password" },
+            headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(wrongPassword.status, 400);
+        assert.strictEqual(
+          (yield* sessionFor(cookie))?.user.twoFactorEnabled,
+          true
+        );
+
+        const disabled = yield* send("POST", "/api/auth/two-factor/disable", {
+          body: { password: PASSWORD },
+          headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(disabled.status, 200);
+        assert.strictEqual(
+          (yield* sessionFor(activeCookies(disabled)))?.user.twoFactorEnabled,
+          false
+        );
+
+        const directSignIn = yield* signIn(email, PASSWORD, uniqueIp());
+
+        assert.strictEqual(directSignIn.status, 200);
+        assert.strictEqual(
+          (yield* sessionFor(activeCookies(directSignIn)))?.user.email,
+          email
+        );
+      })
+  );
+
+  test.effect(
+    "rate-limits two-factor verification per IP and locks the account after 10 failed tries",
+    () =>
+      Effect.gen(function* twoFactorLimits() {
+        const { email, totpURI } = yield* enrolledTwoFactorAccount;
+        const wrongCode = wrongTotpForUri(totpURI);
+
+        const firstChallenge = activeCookies(
+          yield* signIn(email, PASSWORD, uniqueIp())
+        );
+
+        const ip = uniqueIp();
+
+        for (let attempt = 1; attempt <= 3; attempt += 1) {
+          const response = yield* send(
+            "POST",
+            "/api/auth/two-factor/verify-totp",
+            {
+              body: { code: wrongCode },
+              headers: {
+                cookie: firstChallenge,
+                [TRUSTED_IP_HEADER]: ip,
+                "x-forwarded-for": `203.0.113.${attempt}`,
+              },
+            }
+          );
+
+          assert.strictEqual(response.status, 401);
+        }
+
+        const ipLimited = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-totp",
+          {
+            body: { code: wrongCode },
+            headers: {
+              cookie: firstChallenge,
+              [TRUSTED_IP_HEADER]: ip,
+              "x-forwarded-for": "203.0.113.99",
+            },
+          }
+        );
+
+        assert.strictEqual(ipLimited.status, 429);
+
+        for (let attempt = 4; attempt <= 5; attempt += 1) {
+          const response = yield* send(
+            "POST",
+            "/api/auth/two-factor/verify-totp",
+            {
+              body: { code: wrongCode },
+              headers: {
+                cookie: firstChallenge,
+                [TRUSTED_IP_HEADER]: uniqueIp(),
+              },
+            }
+          );
+
+          assert.strictEqual(response.status, 401);
+        }
+
+        const challengeExhausted = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-totp",
+          {
+            body: { code: wrongCode },
+            headers: {
+              cookie: firstChallenge,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(challengeExhausted.status, 400);
+        assert.strictEqual(
+          Option.getOrNull(
+            decodeErrorCode(
+              yield* Effect.promise(() => challengeExhausted.json())
+            )
+          )?.code,
+          "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE"
+        );
+
+        const secondChallenge = activeCookies(
+          yield* signIn(email, PASSWORD, uniqueIp())
+        );
+
+        for (let attempt = 6; attempt <= 10; attempt += 1) {
+          const response = yield* send(
+            "POST",
+            "/api/auth/two-factor/verify-totp",
+            {
+              body: { code: wrongCode },
+              headers: {
+                cookie: secondChallenge,
+                [TRUSTED_IP_HEADER]: uniqueIp(),
+              },
+            }
+          );
+
+          assert.strictEqual(response.status, 401);
+        }
+
+        const thirdChallenge = activeCookies(
+          yield* signIn(email, PASSWORD, uniqueIp())
+        );
+
+        const locked = yield* send("POST", "/api/auth/two-factor/verify-totp", {
+          body: { code: totpFromUri(totpURI) },
+          headers: {
+            cookie: thirdChallenge,
+            [TRUSTED_IP_HEADER]: uniqueIp(),
+          },
+        });
+
+        assert.strictEqual(locked.status, 429);
+        assert.strictEqual(
+          Option.getOrNull(
+            decodeErrorCode(yield* Effect.promise(() => locked.json()))
+          )?.code,
+          "ACCOUNT_TEMPORARILY_LOCKED"
+        );
+        assert.isNull(yield* sessionFor(activeCookies(locked)));
       })
   );
 });
