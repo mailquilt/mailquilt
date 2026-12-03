@@ -29,6 +29,13 @@ export const signedIn = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     const config = yield* AuthConfig;
 
     if (isCrossOriginWrite(request, config.appUrl)) {
+      yield* Effect.logWarning("Refused a cross-origin write").pipe(
+        Effect.annotateLogs({
+          expectedOrigin: config.appUrl,
+          receivedOrigin: request.headers.origin,
+        })
+      );
+
       return yield* new SignInRequired();
     }
 

@@ -22,6 +22,12 @@
 #   BLOCK_PRIVATE_NETWORKS  true blocks SMTP connections to private networks and loopback
 #   DNS_SERVERS             comma-separated DNS resolvers for Sending Domain checks
 #   EVENT_RETENTION_MONTHS  months of raw delivery events to keep (1-1200 or forever; 13 by default)
+#   OTEL_EXPORTER_OTLP_ENDPOINT
+#                           optional OTLP/HTTP collector base URL for traces and logs
+#   OTEL_EXPORTER_OTLP_HEADERS
+#                           optional comma-separated key=value headers for the OTLP collector
+#   OTEL_SERVICE_NAME       optional OpenTelemetry service.name (mailquilt by default)
+#   DISABLE_UPDATE_CHECK    true turns off the GitHub release update check (no usage telemetry)
 #   SYSTEM_MAILER_*         optional SMTP settings for account emails (otherwise
 #                           configure on the instance settings page after setup)
 
@@ -39,6 +45,11 @@ services:
       - BLOCK_PRIVATE_NETWORKS=${BLOCK_PRIVATE_NETWORKS:-}
       - DNS_SERVERS=${DNS_SERVERS:-}
       - EVENT_RETENTION_MONTHS=${EVENT_RETENTION_MONTHS:-}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - OTEL_EXPORTER_OTLP_HEADERS=${OTEL_EXPORTER_OTLP_HEADERS:-}
+      - OTEL_SERVICE_NAME=${OTEL_SERVICE_NAME:-}
+      - OTEL_SDK_DISABLED=${OTEL_SDK_DISABLED:-}
+      - DISABLE_UPDATE_CHECK=${DISABLE_UPDATE_CHECK:-}
       - SYSTEM_MAILER_SMTP_HOST=${SYSTEM_MAILER_SMTP_HOST:-}
       - SYSTEM_MAILER_SMTP_PORT=${SYSTEM_MAILER_SMTP_PORT:-}
       - SYSTEM_MAILER_SMTP_SECURITY=${SYSTEM_MAILER_SMTP_SECURITY:-}

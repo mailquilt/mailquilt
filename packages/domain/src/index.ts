@@ -125,6 +125,8 @@ export { InstanceSettings } from "./instance-settings.ts";
 
 export { InstanceStatus } from "./instance-status.ts";
 
+export { UpdateCheck } from "./update-check.ts";
+
 export { SystemMailerSettings } from "./system-mailer-settings.ts";
 
 export type { SignUpPolicy, SystemMailerSource } from "./instance.ts";

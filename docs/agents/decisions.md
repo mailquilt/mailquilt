@@ -117,7 +117,9 @@ The larger decisions are ADRs in `docs/adr/`: Postgres only (0001), customers br
 - Secrets at rest are sealed with AES-256-GCM under `ENCRYPTION_KEYS`, bound to their row; the app doesn't start without valid keys (ADR 0009, #9).
 - On the hosted service, public pages are served from a domain that never receives cookies, and open and click tracking requires the Organization's own tracking domain.
 - Redis isn't used. A Redis rate limiter is added only if several replicas or measured Postgres load need it.
-- Self-hosted installs send no usage telemetry. The only call home allowed is an update check that can be turned off (#40).
+- Self-hosted installs send no usage telemetry. The only call home allowed is an update check (`GET /api/instance/update`, instance admin only) that fetches GitHub's latest release with a static `User-Agent: Mailquilt` (no version, instance ID or usage data), caches for 24 hours (1 hour on failure), skips unversioned builds, and is disabled by `DISABLE_UPDATE_CHECK=true` (#40).
+- Both Node and Cloudflare emit structured JSON logs by default (`Logger.consoleJson`) and export OpenTelemetry traces and logs over OTLP/HTTP JSON only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (invalid values fail fast; `OTEL_SDK_DISABLED=true` overrides it) (#40).
+- A refused cross-origin write in `signedIn` keeps its unchanged 401 `SignInRequired` response and logs one structured warning naming `expectedOrigin` and `receivedOrigin`, with no user data, cookies or request path (#114).
 
 ## Building and testing
 

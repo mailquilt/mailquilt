@@ -10,6 +10,8 @@ import {
   signedTokensLayer,
   SystemMailerConfig,
   SystemMailerLive,
+  UpdateChecker,
+  updateCheckerDisabled,
 } from "@repo/core";
 import type {
   BatchDeferred,
@@ -44,7 +46,7 @@ import {
 } from "@repo/core/testing";
 import { DatabaseLive, DatabasePortsLive } from "@repo/db";
 import { migrateDatabase } from "@repo/db/migrate";
-import type { SignUpPolicy } from "@repo/domain";
+import type { SignUpPolicy, UpdateCheck } from "@repo/domain";
 import { BounceReportsLive } from "@repo/providers/bounces";
 import { makeSnsSigner, sesNotificationsFor } from "@repo/providers/testing";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
@@ -107,7 +109,8 @@ type Fakes =
   | QueueInbox
   | Scheduler
   | Dns.Dns
-  | DnsZone;
+  | DnsZone
+  | UpdateChecker;
 
 const startPostgres = Effect.acquireRelease(
   Effect.promise(() => new PostgreSqlContainer(POSTGRES_IMAGE).start()),
@@ -130,6 +133,8 @@ interface TestAppOptions {
   readonly systemMailer?: "outbox" | "smtp";
   /** The System Mailer set by environment variables, if any. */
   readonly systemMailerConfig?: Option.Option<SystemMailerSmtp>;
+  /** Override for the update check result, if any. */
+  readonly updateCheck?: UpdateCheck;
 }
 
 /** The instance admin first-run setup makes in tests. */
@@ -340,7 +345,12 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           BounceReportsLive,
           Layer.succeed(BounceDomain, {
             domain: Option.some(BOUNCE_DOMAIN),
-          })
+          }),
+          options.updateCheck === undefined
+            ? updateCheckerDisabled()
+            : Layer.succeed(UpdateChecker, {
+                check: Effect.succeed(options.updateCheck),
+              })
         )
       );
 

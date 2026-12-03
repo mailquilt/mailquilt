@@ -1,6 +1,7 @@
 import { MailquiltApi } from "@repo/contract";
 import {
   asInstanceAdmin,
+  checkForUpdate,
   getInstanceSettings,
   instanceStatus,
   setUpInstance,
@@ -58,4 +59,5 @@ export const InstanceHandlers = HttpApiBuilder.group(
           smtp: payload.smtp,
         }).pipe(asInstanceAdmin, signedIn)
       )
+      .handle("update", () => checkForUpdate.pipe(asInstanceAdmin, signedIn))
 );
