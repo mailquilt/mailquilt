@@ -792,7 +792,8 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
 
         const firstCode = initialCodes[0] ?? assert.fail();
         const secondCode = initialCodes[1] ?? assert.fail();
-        const unusedOldCode = initialCodes[2] ?? assert.fail();
+        const afterFailedRegenCode = initialCodes[2] ?? assert.fail();
+        const unusedOldCode = initialCodes[3] ?? assert.fail();
 
         const firstChallenge = activeCookies(
           yield* signIn(email, PASSWORD, uniqueIp())
@@ -874,6 +875,28 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         );
 
         assert.strictEqual(wrongPasswordRegen.status, 400);
+
+        const afterFailedRegenChallenge = activeCookies(
+          yield* signIn(email, PASSWORD, uniqueIp())
+        );
+
+        const originalStillUsable = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-backup-code",
+          {
+            body: { code: afterFailedRegenCode },
+            headers: {
+              cookie: afterFailedRegenChallenge,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(originalStillUsable.status, 200);
+        assert.strictEqual(
+          (yield* sessionFor(activeCookies(originalStillUsable)))?.user.email,
+          email
+        );
 
         const regenerated = yield* send(
           "POST",
@@ -991,6 +1014,9 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
     "rate-limits two-factor verification per IP and locks the account after 10 failed tries",
     () =>
       Effect.gen(function* twoFactorLimits() {
+        const startMs = Date.now();
+        vi.useFakeTimers({ now: startMs, toFake: ["Date"] });
+
         const { email, totpURI } = yield* enrolledTwoFactorAccount;
         const wrongCode = wrongTotpForUri(totpURI);
 
@@ -1090,6 +1116,9 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
           assert.strictEqual(response.status, 401);
         }
 
+        const lockedAtMs = Date.now();
+        const lockoutMs = 15 * 60 * 1000;
+
         const thirdChallenge = activeCookies(
           yield* signIn(email, PASSWORD, uniqueIp())
         );
@@ -1110,6 +1139,63 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
           "ACCOUNT_TEMPORARILY_LOCKED"
         );
         assert.isNull(yield* sessionFor(activeCookies(locked)));
-      })
+
+        vi.setSystemTime(lockedAtMs + lockoutMs - 1000);
+
+        const beforeExpiryChallenge = activeCookies(
+          yield* signIn(email, PASSWORD, uniqueIp())
+        );
+
+        const stillLocked = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-totp",
+          {
+            body: { code: totpFromUri(totpURI) },
+            headers: {
+              cookie: beforeExpiryChallenge,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(stillLocked.status, 429);
+        assert.strictEqual(
+          Option.getOrNull(
+            decodeErrorCode(yield* Effect.promise(() => stillLocked.json()))
+          )?.code,
+          "ACCOUNT_TEMPORARILY_LOCKED"
+        );
+        assert.isNull(yield* sessionFor(activeCookies(stillLocked)));
+
+        vi.setSystemTime(lockedAtMs + lockoutMs);
+
+        const afterExpiryChallenge = activeCookies(
+          yield* signIn(email, PASSWORD, uniqueIp())
+        );
+
+        const unlocked = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-totp",
+          {
+            body: { code: totpFromUri(totpURI) },
+            headers: {
+              cookie: afterExpiryChallenge,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(unlocked.status, 200);
+        assert.strictEqual(
+          (yield* sessionFor(activeCookies(unlocked)))?.user.email,
+          email
+        );
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            vi.useRealTimers();
+          })
+        )
+      )
   );
 });
