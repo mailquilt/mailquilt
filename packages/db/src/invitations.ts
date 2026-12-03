@@ -58,6 +58,24 @@ export const InvitationsLive = Layer.effect(
           return yield* db
             .transaction(() =>
               Effect.gen(function* acceptInsideTransaction() {
+                const [target] = yield* db
+                  .select({ organizationId: invitations.organizationId })
+                  .from(invitations)
+                  .where(eq(invitations.id, invitationId))
+                  .pipe(Effect.orDie);
+
+                if (target === undefined) {
+                  return yield* new InvitationNotFound();
+                }
+
+                // WARNING: lock the Organization before the invitation row to match `create` and prevent deadlocks.
+                yield* db
+                  .select({ id: organizations.id })
+                  .from(organizations)
+                  .where(eq(organizations.id, target.organizationId))
+                  .for("update")
+                  .pipe(Effect.orDie);
+
                 const [row] = yield* db
                   .select({
                     acceptedAt: invitations.acceptedAt,

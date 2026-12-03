@@ -1,5 +1,11 @@
-import { currentOrganizationId, Members } from "@repo/core";
-import { LastOwnerRequired, Member, MemberNotFound } from "@repo/domain";
+import { currentOrganizationId, CurrentUser, Members } from "@repo/core";
+import {
+  InsufficientRole,
+  LastOwnerRequired,
+  Member,
+  MemberNotFound,
+  OrganizationNotFound,
+} from "@repo/domain";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
 
@@ -47,6 +53,28 @@ export const MembersLive = Layer.effect(
           Effect.orDie
         );
 
+    const requireActingOwner = (organizationId: string, actorUserId: string) =>
+      Effect.gen(function* verifyActingOwner() {
+        const [actor] = yield* db
+          .select({ role: members.role })
+          .from(members)
+          .where(
+            and(
+              eq(members.organizationId, organizationId),
+              eq(members.userId, actorUserId)
+            )
+          )
+          .pipe(Effect.orDie);
+
+        if (actor === undefined) {
+          return yield* new OrganizationNotFound();
+        }
+
+        if (actor.role !== "owner") {
+          return yield* new InsufficientRole();
+        }
+      });
+
     return {
       list: Effect.gen(function* listOrganizationMembers() {
         const organizationId = yield* currentOrganizationId;
@@ -71,6 +99,7 @@ export const MembersLive = Layer.effect(
       remove: (memberId) =>
         Effect.gen(function* removeOrganizationMember() {
           const organizationId = yield* currentOrganizationId;
+          const actor = yield* CurrentUser;
 
           yield* db
             .transaction(() =>
@@ -81,6 +110,8 @@ export const MembersLive = Layer.effect(
                   .where(eq(organizations.id, organizationId))
                   .for("update")
                   .pipe(Effect.orDie);
+
+                yield* requireActingOwner(organizationId, actor.id);
 
                 const [target] = yield* db
                   .select({ id: members.id, role: members.role })
@@ -121,6 +152,7 @@ export const MembersLive = Layer.effect(
       updateRole: (memberId, role) =>
         Effect.gen(function* updateOrganizationMemberRole() {
           const organizationId = yield* currentOrganizationId;
+          const actor = yield* CurrentUser;
 
           return yield* db
             .transaction(() =>
@@ -131,6 +163,8 @@ export const MembersLive = Layer.effect(
                   .where(eq(organizations.id, organizationId))
                   .for("update")
                   .pipe(Effect.orDie);
+
+                yield* requireActingOwner(organizationId, actor.id);
 
                 const [target] = yield* db
                   .select({ id: members.id, role: members.role })

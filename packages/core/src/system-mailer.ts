@@ -30,9 +30,9 @@ export class SystemMailer extends Context.Service<
  * The System Mailer: sends through the SMTP server set by environment
  * variables, or else the one saved in the instance settings. With neither,
  * when the saved one can't be read, or when the server refuses, the email
- * isn't sent and a warning is logged; sending never fails. The log has the
- * subject, never the address or the server's reply, which often quotes the
- * address.
+ * isn't sent and a warning is logged; sending never fails. Warnings never
+ * log the address, subject (which may carry an Organization name), or server
+ * reply.
  */
 export const SystemMailerLive = Layer.effect(
   SystemMailer,
@@ -52,7 +52,7 @@ export const SystemMailerLive = Layer.effect(
             Effect.catchCause((cause) =>
               Effect.logWarning(
                 "System Mailer settings couldn't be read; an account email was not sent",
-                { cause: Cause.pretty(cause), subject: email.subject }
+                { cause: Cause.pretty(cause) }
               ).pipe(Effect.as(undefined))
             )
           );
@@ -63,8 +63,7 @@ export const SystemMailerLive = Layer.effect(
 
           if (Option.isNone(mailer)) {
             return yield* Effect.logWarning(
-              "System Mailer is not configured; an account email was not sent",
-              { subject: email.subject }
+              "System Mailer is not configured; an account email was not sent"
             );
           }
 
@@ -85,7 +84,6 @@ export const SystemMailerLive = Layer.effect(
                       error._tag === "SendDeferred"
                         ? error.failed.reason
                         : error.reason,
-                    subject: email.subject,
                   }
                 )
               )

@@ -535,6 +535,29 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           const publicClient = yield* ApiClient;
 
+          const rawPreview = yield* send(
+            "GET",
+            `/api/invitations/preview?token=${encodeURIComponent(token)}`
+          );
+
+          assert.strictEqual(rawPreview.status, 200);
+
+          const rawPreviewJson = yield* Effect.promise(() =>
+            rawPreview.json()
+          ).pipe(
+            Effect.flatMap(
+              Schema.decodeUnknownEffect(
+                Schema.Record(Schema.String, Schema.String)
+              )
+            )
+          );
+
+          assert.deepStrictEqual(Object.keys(rawPreviewJson).toSorted(), [
+            "expiresAt",
+            "organizationName",
+            "role",
+          ]);
+
           const preview = yield* publicClient.invitations.preview({
             query: { token },
           });
@@ -978,6 +1001,17 @@ layer(TestApp, { timeout: "2 minutes" })(
               name: "Admin Relay",
             },
           });
+
+          const updatedAdminConn =
+            yield* adminUser.client.providerConnections.update({
+              params: { ...params, providerConnectionId: adminConn.id },
+              payload: {
+                ...sampleSmtp,
+                name: "Admin Relay Updated",
+              },
+            });
+
+          assert.strictEqual(updatedAdminConn.name, "Admin Relay Updated");
 
           yield* adminUser.client.providerConnections.delete({
             params: { ...params, providerConnectionId: adminConn.id },

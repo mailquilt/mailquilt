@@ -1,13 +1,16 @@
 import type {
+  InsufficientRole,
   LastOwnerRequired,
   Member,
   MemberId,
   MemberNotFound,
+  OrganizationNotFound,
   Role,
 } from "@repo/domain";
 import { Context, Effect } from "effect";
 
 import type { CurrentOrganization } from "./current-organization.ts";
+import type { CurrentUser } from "./current-user.ts";
 
 /** Port: an Organization's members and their roles. */
 export class Members extends Context.Service<
@@ -15,22 +18,28 @@ export class Members extends Context.Service<
   {
     /** Every member of the Organization, oldest first. */
     readonly list: Effect.Effect<readonly Member[], never, CurrentOrganization>;
-    /** Changes a member's role; refuses to demote the last owner. */
+    /** Changes a member's role; rechecks acting owner under lock and refuses to demote the last owner. */
     readonly updateRole: (
       memberId: MemberId,
       role: Role
     ) => Effect.Effect<
       Member,
-      MemberNotFound | LastOwnerRequired,
-      CurrentOrganization
+      | MemberNotFound
+      | LastOwnerRequired
+      | OrganizationNotFound
+      | InsufficientRole,
+      CurrentOrganization | CurrentUser
     >;
-    /** Removes a member from the Organization; refuses to remove the last owner. */
+    /** Removes a member from the Organization; rechecks acting owner under lock and refuses to remove the last owner. */
     readonly remove: (
       memberId: MemberId
     ) => Effect.Effect<
       void,
-      MemberNotFound | LastOwnerRequired,
-      CurrentOrganization
+      | MemberNotFound
+      | LastOwnerRequired
+      | OrganizationNotFound
+      | InsufficientRole,
+      CurrentOrganization | CurrentUser
     >;
   }
 >()("@repo/core/Members") {}
