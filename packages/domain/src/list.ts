@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { ConfirmationEmail } from "./confirmation-email.ts";
 import { Count } from "./count.ts";
 import { ListIdSchema } from "./ids.ts";
 
@@ -15,11 +16,14 @@ export const ListName = Schema.Trim.check(
 
 /**
  * A named group of Contacts, representing what they agreed to receive, with
- * how many of its Subscriptions have each status.
+ * its double opt-in settings and how many of its Subscriptions have each
+ * status.
  */
 export class List extends Schema.Class<List>("List")({
   id: ListIdSchema,
   name: ListName,
+  doubleOptIn: Schema.Boolean,
+  confirmationEmail: ConfirmationEmail,
   createdAt: Schema.DateTimeUtc,
   subscriptions: Schema.Struct({
     subscribed: Count,

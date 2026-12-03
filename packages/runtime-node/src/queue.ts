@@ -2,6 +2,7 @@ import type {
   BounceDomain,
   Campaigns,
   CloudflareEmailProvider,
+  Confirmations,
   DeliveryEventPartitions,
   EventRetention,
   ProviderConnections,
@@ -170,6 +171,7 @@ type WorkerPorts =
   | BounceDomain
   | Campaigns
   | CloudflareEmailProvider
+  | Confirmations
   | DeliveryEventPartitions
   | Dns.Dns
   | EventRetention

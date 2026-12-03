@@ -1,0 +1,296 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "2969423c-7bb8-4a57-a402-d2cb70dd9d6b",
+  "prevIds": ["41cfa092-7969-4608-8ac3-8b718e310dbc"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "lists", "double_opt_in"],
+      "writes": [
+        "s|col|public.lists.double_opt_in",
+        "n|col|public.lists.double_opt_in",
+        "e|col|public.lists.double_opt_in"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "lists", "confirmation_subject"],
+      "writes": [
+        "s|col|public.lists.confirmation_subject",
+        "n|col|public.lists.confirmation_subject",
+        "e|col|public.lists.confirmation_subject"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "lists", "confirmation_body"],
+      "writes": [
+        "s|col|public.lists.confirmation_body",
+        "n|col|public.lists.confirmation_body",
+        "e|col|public.lists.confirmation_body"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "confirmation_button_label"
+      ],
+      "writes": [
+        "s|col|public.lists.confirmation_button_label",
+        "n|col|public.lists.confirmation_button_label",
+        "e|col|public.lists.confirmation_button_label"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "confirmation_provider_connection_id"
+      ],
+      "writes": [
+        "s|col|public.lists.confirmation_provider_connection_id",
+        "n|col|public.lists.confirmation_provider_connection_id",
+        "e|col|public.lists.confirmation_provider_connection_id"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "subscriptions",
+        "consent_source"
+      ],
+      "writes": [
+        "s|col|public.subscriptions.consent_source",
+        "n|col|public.subscriptions.consent_source",
+        "e|col|public.subscriptions.consent_source"
+      ],
+      "reads": ["n|tbl|public.subscriptions", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "subscriptions", "consented_at"],
+      "writes": [
+        "s|col|public.subscriptions.consented_at",
+        "n|col|public.subscriptions.consented_at",
+        "e|col|public.subscriptions.consented_at"
+      ],
+      "reads": ["n|tbl|public.subscriptions", "n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|fk|public.lists.lists_confirmation_provider_connection_fkey",
+        "n|fk|public.lists.lists_confirmation_provider_connection_fkey",
+        "e|fk|public.lists.lists_confirmation_provider_connection_fkey",
+        "n|con|public.lists.lists_confirmation_provider_connection_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.lists.organization_id",
+        "n|col|public.lists.confirmation_provider_connection_id",
+        "n|col|public.provider_connections.organization_id",
+        "n|col|public.provider_connections.id",
+        "e|uniqueness|public.provider_connections.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "subscriptions"],
+      "writes": [
+        "s|ck|public.subscriptions.subscriptions_consent_source_check",
+        "n|ck|public.subscriptions.subscriptions_consent_source_check",
+        "e|ck|public.subscriptions.subscriptions_consent_source_check",
+        "n|con|public.subscriptions.subscriptions_consent_source_check"
+      ],
+      "reads": [
+        "n|tbl|public.subscriptions",
+        "n|sch|public",
+        "n|col|public.subscriptions.consent_source"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "subscriptions"],
+      "writes": [
+        "s|ck|public.subscriptions.subscriptions_consent_pair_check",
+        "n|ck|public.subscriptions.subscriptions_consent_pair_check",
+        "e|ck|public.subscriptions.subscriptions_consent_pair_check",
+        "n|con|public.subscriptions.subscriptions_consent_pair_check"
+      ],
+      "reads": [
+        "n|tbl|public.subscriptions",
+        "n|sch|public",
+        "n|col|public.subscriptions.consent_source",
+        "n|col|public.subscriptions.consented_at"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "double_opt_in",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "confirmation_subject",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'Confirm your subscription'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "confirmation_body",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'Confirm that you want to receive emails from this list. If you didn’t ask to join, you can ignore this email.'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "confirmation_button_label",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'Confirm subscription'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "confirmation_provider_connection_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "subscriptions",
+        "name": "consent_source",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "subscriptions",
+        "name": "consented_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_confirmation_provider_connection_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "confirmation_provider_connection_id"],
+        "schemaTo": "public",
+        "tableTo": "provider_connections",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "subscriptions",
+        "name": "subscriptions_consent_source_check",
+        "value": "\"consent_source\" in ('double-opt-in', 'member', 'preferences')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "subscriptions",
+        "name": "subscriptions_consent_pair_check",
+        "value": "(\"consent_source\" is null) = (\"consented_at\" is null)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

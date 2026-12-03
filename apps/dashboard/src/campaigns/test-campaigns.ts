@@ -25,15 +25,26 @@ export const POSTMARK = {
   smtp: { host: "smtp.postmarkapp.com", port: 587, security: "starttls" },
 };
 
+const CONFIRMATION_EMAIL = {
+  body: "Confirm that you want to receive emails from this list. If you didn’t ask to join, you can ignore this email.",
+  buttonLabel: "Confirm subscription",
+  providerConnectionId: null,
+  subject: "Confirm your subscription",
+};
+
 export const ROAST = {
+  confirmationEmail: CONFIRMATION_EMAIL,
   createdAt: "2026-11-02T09:00:00.000Z",
+  doubleOptIn: false,
   id: "lst_01h455vb4pex5vsknk084sn02q",
   name: "Roast of the month",
   subscriptions: { pending: 0, subscribed: 3, unsubscribed: 0 },
 };
 
 export const OFFERS = {
+  confirmationEmail: CONFIRMATION_EMAIL,
   createdAt: "2026-11-03T09:00:00.000Z",
+  doubleOptIn: false,
   id: "lst_01h455vb4pex5vsknk084sn02r",
   name: "Offers",
   subscriptions: { pending: 0, subscribed: 40, unsubscribed: 2 },
