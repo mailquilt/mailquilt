@@ -1,8 +1,13 @@
 import {
   Contact,
   ContactEmail,
+  ContactFieldFilterOperatorSchema,
+  ContactFieldFilterValue,
+  ContactFieldKey,
+  ContactFieldsInput,
   ContactIdSchema,
   ContactPage,
+  ContactSearch,
   ListIdSchema,
   SubscriptionStatusSchema,
 } from "@repo/domain";
@@ -11,6 +16,9 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
   ContactAlreadyExistsError,
+  ContactFieldNotFoundError,
+  ContactNotFoundError,
+  InvalidContactFieldValueError,
   ListNotFoundError,
   OrganizationNotFoundError,
   SignInRequiredError,
@@ -19,16 +27,24 @@ import { organizationParams } from "./params.ts";
 
 const MAX_LISTS_FOR_NEW_CONTACT = 100;
 
+const contactParams = { ...organizationParams, contactId: ContactIdSchema };
+
 /**
  * Which Contacts to list. `after` and `before` are the `next` and `previous`
  * cursors of another page (ADR 0008). `list` keeps the Contacts with a
  * Subscription to that List, and `status` only those whose Subscription to it
- * has that status, so it needs `list`.
+ * has that status, so it needs `list`. `search` matches email addresses
+ * case-insensitively. `fieldKey`, `fieldOp` (default `eq`) and `fieldValue`
+ * filter by a custom field.
  */
 export const ContactQuery = Schema.Struct({
   after: Schema.optionalKey(ContactIdSchema),
   before: Schema.optionalKey(ContactIdSchema),
+  fieldKey: Schema.optionalKey(ContactFieldKey),
+  fieldOp: Schema.optionalKey(ContactFieldFilterOperatorSchema),
+  fieldValue: Schema.optionalKey(ContactFieldFilterValue),
   list: Schema.optionalKey(ListIdSchema),
+  search: Schema.optionalKey(ContactSearch),
   status: Schema.optionalKey(SubscriptionStatusSchema),
 }).check(
   Schema.makeFilter(
@@ -38,6 +54,23 @@ export const ContactQuery = Schema.Struct({
   Schema.makeFilter(
     (query) => query.after === undefined || query.before === undefined,
     { message: "Ask for the page after one cursor or before it, not both." }
+  ),
+  Schema.makeFilter(
+    (query) =>
+      (query.fieldValue === undefined && query.fieldOp === undefined) ||
+      query.fieldKey !== undefined,
+    { message: "Choose a custom field key to filter by field." }
+  ),
+  Schema.makeFilter(
+    (query) =>
+      query.fieldKey === undefined ||
+      query.fieldOp === "exists" ||
+      query.fieldValue !== undefined,
+    { message: "Provide a value to filter this custom field." }
+  ),
+  Schema.makeFilter(
+    (query) => query.fieldOp !== "exists" || query.fieldValue === undefined,
+    { message: "The exists filter does not take a value." }
   )
 );
 
@@ -49,6 +82,8 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         SignInRequiredError,
         OrganizationNotFoundError,
         ListNotFoundError,
+        ContactFieldNotFoundError,
+        InvalidContactFieldValueError,
       ],
       params: organizationParams,
       query: ContactQuery,
@@ -62,10 +97,12 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         OrganizationNotFoundError,
         ContactAlreadyExistsError,
         ListNotFoundError,
+        InvalidContactFieldValueError,
       ],
       params: organizationParams,
       payload: Schema.Struct({
         email: ContactEmail,
+        fields: Schema.optionalKey(ContactFieldsInput),
         listIds: Schema.optionalKey(
           Schema.Array(ListIdSchema).check(
             Schema.isMaxLength(MAX_LISTS_FOR_NEW_CONTACT)
@@ -74,4 +111,38 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
       }),
       success: Contact.pipe(HttpApiSchema.status(201)),
     })
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "get",
+      "/organizations/:organizationId/contacts/:contactId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          ContactNotFoundError,
+        ],
+        params: contactParams,
+        success: Contact,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "update",
+      "/organizations/:organizationId/contacts/:contactId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          ContactNotFoundError,
+          InvalidContactFieldValueError,
+        ],
+        params: contactParams,
+        payload: Schema.Struct({
+          fields: ContactFieldsInput,
+        }),
+        success: Contact,
+      }
+    )
   ) {}

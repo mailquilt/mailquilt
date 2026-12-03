@@ -65,6 +65,7 @@ const ADA = {
   createdAt: "2026-11-21T09:00:00.000Z",
   email: "ada@example.com",
   engagement: NO_ENGAGEMENT,
+  fields: {},
   id: "cnt_01h455vb4pex5vsknk084sn02q",
   subscriptions: [subscribed(NEWS.id, "subscribed")],
 };
@@ -73,6 +74,7 @@ const ALAN = {
   createdAt: "2026-11-20T09:00:00.000Z",
   email: "alan@example.com",
   engagement: NO_ENGAGEMENT,
+  fields: {},
   id: "cnt_01h455vb4pex5vsknk084sn02p",
   subscriptions: [subscribed(NEWS.id, "unsubscribed")],
 };

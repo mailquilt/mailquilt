@@ -4,6 +4,7 @@ import { SignedTokens, signedTokensLayer } from "@repo/core";
 import { OrganizationIdSchema } from "@repo/domain";
 import type {
   CampaignId,
+  ContactFieldId,
   ContactId,
   InvitationId,
   ListId,
@@ -24,6 +25,7 @@ type Client = Effect.Success<typeof signedInClient>;
 interface Target {
   readonly organizationId: OrganizationId;
   readonly campaignId: CampaignId;
+  readonly contactFieldId: ContactFieldId;
   readonly listId: ListId;
   readonly contactId: ContactId;
   readonly contactEmail: string;
@@ -181,6 +183,35 @@ const TENANT_ENDPOINTS = {
     client: Client,
     { invitationId, organizationId }: Target
   ) => client.invitations.revoke({ params: { invitationId, organizationId } }),
+  "GET /api/organizations/:organizationId/contact-fields": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.contactFields.list({ params: { organizationId } }),
+  "POST /api/organizations/:organizationId/contact-fields": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.contactFields.create({
+      params: { organizationId },
+      payload: { key: "intruder", name: "Intruder", type: "text" },
+    }),
+  "GET /api/organizations/:organizationId/contact-fields/:contactFieldId": (
+    client: Client,
+    { contactFieldId, organizationId }: Target
+  ) => client.contactFields.get({ params: { contactFieldId, organizationId } }),
+  "PUT /api/organizations/:organizationId/contact-fields/:contactFieldId": (
+    client: Client,
+    { contactFieldId, organizationId }: Target
+  ) =>
+    client.contactFields.update({
+      params: { contactFieldId, organizationId },
+      payload: { name: "Intruder" },
+    }),
+  "DELETE /api/organizations/:organizationId/contact-fields/:contactFieldId": (
+    client: Client,
+    { contactFieldId, organizationId }: Target
+  ) =>
+    client.contactFields.remove({ params: { contactFieldId, organizationId } }),
   "GET /api/organizations/:organizationId/contacts": (
     client: Client,
     { listId, organizationId }: Target
@@ -188,6 +219,18 @@ const TENANT_ENDPOINTS = {
     client.contacts.list({
       params: { organizationId },
       query: { list: listId },
+    }),
+  "GET /api/organizations/:organizationId/contacts/:contactId": (
+    client: Client,
+    { contactId, organizationId }: Target
+  ) => client.contacts.get({ params: { contactId, organizationId } }),
+  "PUT /api/organizations/:organizationId/contacts/:contactId": (
+    client: Client,
+    { contactId, organizationId }: Target
+  ) =>
+    client.contacts.update({
+      params: { contactId, organizationId },
+      payload: { fields: {} },
     }),
   "GET /api/organizations/:organizationId/lists": (
     client: Client,
@@ -335,9 +378,18 @@ const ownedData = (owner: Client) =>
       payload: { name: "Weekly news" },
     });
 
+    const contactField = yield* owner.contactFields.create({
+      params,
+      payload: { key: "company", name: "Company", type: "text" },
+    });
+
     const contact = yield* owner.contacts.create({
       params,
-      payload: { email: `reader-${readers}@example.com`, listIds: [list.id] },
+      payload: {
+        email: `reader-${readers}@example.com`,
+        fields: { company: "Acme" },
+        listIds: [list.id],
+      },
     });
 
     const connection = yield* owner.providerConnections.create({
@@ -383,6 +435,7 @@ const ownedData = (owner: Client) =>
     return {
       campaignId: campaign.id,
       contactEmail: contact.email,
+      contactFieldId: contactField.id,
       contactId: contact.id,
       invitationId: invitation.id,
       listId: list.id,
@@ -1123,6 +1176,85 @@ layer(TestApp, { timeout: "2 minutes" })(
             targetInvitations.map((item) => item.id),
             [target.invitationId]
           );
+        })
+    );
+
+    test.effect(
+      "never reaches another Organization's Contacts or custom fields from its own",
+      () =>
+        Effect.gen(function* foreignContactsAndFields() {
+          const owner = yield* signedInClient;
+          const outsider = yield* signedInClient;
+          const target = yield* ownedData(owner);
+          const own = yield* ownedData(outsider);
+          const params = { organizationId: own.organizationId };
+
+          yield* owner.contactFields.create({
+            params: { organizationId: target.organizationId },
+            payload: { key: "secret_tier", name: "Secret Tier", type: "text" },
+          });
+
+          const getForeignContact = yield* outsider.contacts
+            .get({ params: { ...params, contactId: target.contactId } })
+            .pipe(Effect.flip);
+
+          const updateForeignContact = yield* outsider.contacts
+            .update({
+              params: { ...params, contactId: target.contactId },
+              payload: { fields: { company: "Tampered" } },
+            })
+            .pipe(Effect.flip);
+
+          const getForeignField = yield* outsider.contactFields
+            .get({
+              params: { ...params, contactFieldId: target.contactFieldId },
+            })
+            .pipe(Effect.flip);
+
+          const updateForeignField = yield* outsider.contactFields
+            .update({
+              params: { ...params, contactFieldId: target.contactFieldId },
+              payload: { name: "Tampered" },
+            })
+            .pipe(Effect.flip);
+
+          const removeForeignField = yield* outsider.contactFields
+            .remove({
+              params: { ...params, contactFieldId: target.contactFieldId },
+            })
+            .pipe(Effect.flip);
+
+          const filterByForeignFieldKey = yield* outsider.contacts
+            .list({
+              params,
+              query: { fieldKey: "secret_tier", fieldValue: "gold" },
+            })
+            .pipe(Effect.flip);
+
+          const searchForeignEmail = yield* outsider.contacts.list({
+            params,
+            query: { search: target.contactEmail },
+          });
+
+          assert.strictEqual(getForeignContact._tag, "ContactNotFound");
+          assert.strictEqual(updateForeignContact._tag, "ContactNotFound");
+          assert.strictEqual(getForeignField._tag, "ContactFieldNotFound");
+          assert.strictEqual(updateForeignField._tag, "ContactFieldNotFound");
+          assert.strictEqual(removeForeignField._tag, "ContactFieldNotFound");
+          assert.strictEqual(
+            filterByForeignFieldKey._tag,
+            "ContactFieldNotFound"
+          );
+          assert.strictEqual(searchForeignEmail.total, 0);
+
+          const ownerContact = yield* owner.contacts.get({
+            params: {
+              contactId: target.contactId,
+              organizationId: target.organizationId,
+            },
+          });
+
+          assert.deepStrictEqual(ownerContact.fields, { company: "Acme" });
         })
     );
   }

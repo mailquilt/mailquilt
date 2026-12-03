@@ -1,5 +1,11 @@
 import { MailquiltApi } from "@repo/contract";
-import { asMemberOf, createContact, listContacts } from "@repo/core";
+import {
+  asMemberOf,
+  createContact,
+  getContact,
+  listContacts,
+  updateContact,
+} from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { signedIn } from "./auth/signed-in.ts";
@@ -17,7 +23,20 @@ export const ContactsHandlers = HttpApiBuilder.group(
         )
       )
       .handle("create", ({ params, payload }) =>
-        createContact(payload.email, payload.listIds ?? []).pipe(
+        createContact(
+          payload.email,
+          payload.listIds ?? [],
+          payload.fields ?? {}
+        ).pipe(asMemberOf(params.organizationId, "member"), signedIn)
+      )
+      .handle("get", ({ params }) =>
+        getContact(params.contactId).pipe(
+          asMemberOf(params.organizationId, "member"),
+          signedIn
+        )
+      )
+      .handle("update", ({ params, payload }) =>
+        updateContact(params.contactId, payload.fields).pipe(
           asMemberOf(params.organizationId, "member"),
           signedIn
         )

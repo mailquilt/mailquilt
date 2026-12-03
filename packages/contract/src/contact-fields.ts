@@ -1,0 +1,110 @@
+import {
+  ContactField,
+  ContactFieldIdSchema,
+  ContactFieldKey,
+  ContactFieldName,
+  ContactFieldTypeSchema,
+} from "@repo/domain";
+import { Schema } from "effect";
+import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
+
+import {
+  ContactFieldAlreadyExistsError,
+  ContactFieldLimitReachedError,
+  ContactFieldNotFoundError,
+  OrganizationNotFoundError,
+  SignInRequiredError,
+} from "./errors.ts";
+import { organizationParams } from "./params.ts";
+
+const contactFieldParams = {
+  ...organizationParams,
+  contactFieldId: ContactFieldIdSchema,
+};
+
+/**
+ * An Organization's typed Contact custom field definitions. A field's `key`
+ * and `type` are fixed once created; `update` renames its display `name`, and
+ * `remove` deletes the definition and all stored values for it.
+ */
+export class ContactFieldsApi extends HttpApiGroup.make("contactFields")
+  .add(
+    HttpApiEndpoint.get(
+      "list",
+      "/organizations/:organizationId/contact-fields",
+      {
+        error: [SignInRequiredError, OrganizationNotFoundError],
+        params: organizationParams,
+        success: Schema.Array(ContactField),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "create",
+      "/organizations/:organizationId/contact-fields",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          ContactFieldAlreadyExistsError,
+          ContactFieldLimitReachedError,
+        ],
+        params: organizationParams,
+        payload: Schema.Struct({
+          key: ContactFieldKey,
+          name: ContactFieldName,
+          type: ContactFieldTypeSchema,
+        }),
+        success: ContactField.pipe(HttpApiSchema.status(201)),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "get",
+      "/organizations/:organizationId/contact-fields/:contactFieldId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          ContactFieldNotFoundError,
+        ],
+        params: contactFieldParams,
+        success: ContactField,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "update",
+      "/organizations/:organizationId/contact-fields/:contactFieldId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          ContactFieldNotFoundError,
+        ],
+        params: contactFieldParams,
+        payload: Schema.Struct({
+          name: ContactFieldName,
+        }),
+        success: ContactField,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.delete(
+      "remove",
+      "/organizations/:organizationId/contact-fields/:contactFieldId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          ContactFieldNotFoundError,
+        ],
+        params: contactFieldParams,
+        success: HttpApiSchema.NoContent,
+      }
+    )
+  ) {}

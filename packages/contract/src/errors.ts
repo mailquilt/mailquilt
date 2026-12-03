@@ -3,12 +3,16 @@ import {
   CampaignNotFound,
   CampaignNotSending,
   ContactAlreadyExists,
+  ContactFieldAlreadyExists,
+  ContactFieldLimitReached,
+  ContactFieldNotFound,
   ContactNotFound,
   CredentialsRequired,
   DatabaseUnreachable,
   DnsLookupFailed,
   InstanceAdminRequired,
   InsufficientRole,
+  InvalidContactFieldValue,
   InvitationAlreadyExists,
   InvitationEmailMismatch,
   InvitationNotFound,
@@ -95,6 +99,23 @@ export const ContactNotFoundError = ContactNotFound.pipe(
 
 export const ContactAlreadyExistsError = ContactAlreadyExists.pipe(
   HttpApiSchema.status(409)
+);
+
+export const ContactFieldNotFoundError = ContactFieldNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+export const ContactFieldAlreadyExistsError = ContactFieldAlreadyExists.pipe(
+  HttpApiSchema.status(409)
+);
+
+export const ContactFieldLimitReachedError = ContactFieldLimitReached.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** A Contact custom field value or filter is unknown or doesn't match its field's type. */
+export const InvalidContactFieldValueError = InvalidContactFieldValue.pipe(
+  HttpApiSchema.status(422)
 );
 
 export const ListNotFoundError = ListNotFound.pipe(HttpApiSchema.status(404));

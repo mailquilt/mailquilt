@@ -67,7 +67,24 @@ export { SendConfirmationEmail } from "./send-confirmation-email.ts";
 
 export { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
 
-export { Contacts, createContact, listContacts } from "./contacts.ts";
+export {
+  ContactFields,
+  createContactField,
+  getContactField,
+  listContactFields,
+  removeContactField,
+  updateContactField,
+} from "./contact-fields.ts";
+
+export type { NewContactField } from "./contact-fields.ts";
+
+export {
+  Contacts,
+  createContact,
+  getContact,
+  listContacts,
+  updateContact,
+} from "./contacts.ts";
 
 export type { ContactFilter, PendingSubscription } from "./contacts.ts";
 

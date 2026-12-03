@@ -6,6 +6,7 @@ import { HttpApiBuilder } from "effect/http-api";
 import { AuthRoutes } from "./auth/routes.ts";
 import { CampaignsHandlers } from "./campaigns.ts";
 import { ConfirmRoutes } from "./confirm/routes.ts";
+import { ContactFieldsHandlers } from "./contact-fields.ts";
 import { ContactsHandlers } from "./contacts.ts";
 import { InstanceHandlers } from "./instance.ts";
 import { InvitationsHandlers } from "./invitations.ts";
@@ -36,6 +37,7 @@ export const ApiLive = Layer.mergeAll(
     Layer.provide(
       Layer.mergeAll(
         CampaignsHandlers,
+        ContactFieldsHandlers,
         ContactsHandlers,
         InstanceHandlers,
         InvitationsHandlers,

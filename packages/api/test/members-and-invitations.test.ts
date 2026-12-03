@@ -4,6 +4,7 @@ import { SignedTokens, signedTokensLayer } from "@repo/core";
 import { SystemMailerOutbox } from "@repo/core/testing";
 import type {
   CampaignId,
+  ContactFieldId,
   ContactId,
   InvitationId,
   ListId,
@@ -144,6 +145,7 @@ const inviteAndAccept = (
 interface RoleTarget {
   readonly organizationId: OrganizationId;
   readonly campaignId: CampaignId;
+  readonly contactFieldId: ContactFieldId;
   readonly contactId: ContactId;
   readonly invitationId: InvitationId;
   readonly listId: ListId;
@@ -221,6 +223,39 @@ const TENANT_ENDPOINT_ROLES = {
       client.invitations.revoke({ params: { invitationId, organizationId } }),
     role: "owner",
   },
+  "GET /api/organizations/:organizationId/contact-fields": {
+    call: (client, { organizationId }) =>
+      client.contactFields.list({ params: { organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/contact-fields": {
+    call: (client, { organizationId }) =>
+      client.contactFields.create({
+        params: { organizationId },
+        payload: { key: "role_test", name: "Role Test", type: "text" },
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/contact-fields/:contactFieldId": {
+    call: (client, { contactFieldId, organizationId }) =>
+      client.contactFields.get({ params: { contactFieldId, organizationId } }),
+    role: "member",
+  },
+  "PUT /api/organizations/:organizationId/contact-fields/:contactFieldId": {
+    call: (client, { contactFieldId, organizationId }) =>
+      client.contactFields.update({
+        params: { contactFieldId, organizationId },
+        payload: { name: "Renamed" },
+      }),
+    role: "member",
+  },
+  "DELETE /api/organizations/:organizationId/contact-fields/:contactFieldId": {
+    call: (client, { contactFieldId, organizationId }) =>
+      client.contactFields.remove({
+        params: { contactFieldId, organizationId },
+      }),
+    role: "member",
+  },
   "GET /api/organizations/:organizationId/contacts": {
     call: (client, { organizationId }) =>
       client.contacts.list({ params: { organizationId }, query: {} }),
@@ -231,6 +266,19 @@ const TENANT_ENDPOINT_ROLES = {
       client.contacts.create({
         params: { organizationId },
         payload: { email: uniqueEmail() },
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/contacts/:contactId": {
+    call: (client, { contactId, organizationId }) =>
+      client.contacts.get({ params: { contactId, organizationId } }),
+    role: "member",
+  },
+  "PUT /api/organizations/:organizationId/contacts/:contactId": {
+    call: (client, { contactId, organizationId }) =>
+      client.contacts.update({
+        params: { contactId, organizationId },
+        payload: { fields: {} },
       }),
     role: "member",
   },
@@ -888,6 +936,11 @@ layer(TestApp, { timeout: "2 minutes" })(
             payload: { name: "News" },
           });
 
+          const contactField = yield* owner.contactFields.create({
+            params,
+            payload: { key: "company", name: "Company", type: "text" },
+          });
+
           const contact = yield* owner.contacts.create({
             params,
             payload: { email: uniqueEmail(), listIds: [list.id] },
@@ -942,6 +995,7 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           const target: RoleTarget = {
             campaignId: campaign.id,
+            contactFieldId: contactField.id,
             contactId: contact.id,
             invitationId: pendingInvite.id,
             listId: list.id,

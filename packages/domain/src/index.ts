@@ -62,7 +62,46 @@ export { NoSubscribedContacts } from "./no-subscribed-contacts.ts";
 
 export { ContactAlreadyExists } from "./contact-already-exists.ts";
 
+export { ContactFieldAlreadyExists } from "./contact-field-already-exists.ts";
+
+export { ContactFieldLimitReached } from "./contact-field-limit-reached.ts";
+
+export { ContactFieldNotFound } from "./contact-field-not-found.ts";
+
+export {
+  ContactField,
+  ContactFieldFilterOperatorSchema,
+  ContactFieldFilterValue,
+  ContactFieldKey,
+  ContactFieldName,
+  ContactFieldsInput,
+  ContactFieldsSchema,
+  ContactFieldTypeSchema,
+  ContactFieldValueSchema,
+  ContactSearch,
+  isValidIsoDate,
+  MAX_CONTACT_FIELD_KEY_LENGTH,
+  MAX_CONTACT_FIELD_NAME_LENGTH,
+  MAX_CONTACT_FIELD_TEXT_LENGTH,
+  MAX_CONTACT_FIELDS,
+  MAX_CONTACT_SEARCH_LENGTH,
+  parseContactFieldFilterValue,
+  validateContactFieldValue,
+} from "./contact-field.ts";
+
+export type {
+  ContactFieldFilterOperator,
+  ContactFields,
+  ContactFieldsPatch,
+  ContactFieldType,
+  ContactFieldValue,
+  FieldValidationResult,
+  TypedContactFieldValue,
+} from "./contact-field.ts";
+
 export { ContactNotFound } from "./contact-not-found.ts";
+
+export { InvalidContactFieldValue } from "./invalid-contact-field-value.ts";
 
 export { ContactPage, PAGE_SIZE } from "./contact-page.ts";
 
@@ -82,12 +121,14 @@ export { Health } from "./health.ts";
 
 export {
   CampaignIdSchema,
+  ContactFieldIdSchema,
   ContactIdSchema,
   encodeTypeId,
   InvitationIdSchema,
   ListIdSchema,
   MemberIdSchema,
   newCampaignId,
+  newContactFieldId,
   newContactId,
   newInvitationId,
   newListId,
@@ -107,6 +148,7 @@ export {
 
 export type {
   CampaignId,
+  ContactFieldId,
   ContactId,
   InvitationId,
   ListId,
