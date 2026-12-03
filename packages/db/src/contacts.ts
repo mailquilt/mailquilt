@@ -1,26 +1,54 @@
 import type { ContactFilter } from "@repo/core";
 import { Contacts, currentOrganizationId } from "@repo/core";
-import type { ListId, OrganizationId } from "@repo/domain";
+import type {
+  ContactFieldFilterOperator,
+  ContactFieldsPatch,
+  ContactFieldValue,
+  ListId,
+  OrganizationId,
+  TypedContactFieldValue,
+} from "@repo/domain";
 import {
   Contact,
   ContactAlreadyExists,
+  ContactFieldNotFound,
+  ContactFieldTypeSchema,
+  ContactNotFound,
   ContactPage,
+  InvalidContactFieldValue,
   ListNotFound,
   newContactId,
   newSubscriptionId,
+  parseContactFieldFilterValue,
+  validateContactFieldValue,
 } from "@repo/domain";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
 import { newestFirstPage } from "./newest-first-page.ts";
 import { requireLists } from "./require-lists.ts";
-import { contactEngagement, contacts, lists, subscriptions } from "./schema.ts";
+import {
+  contactEngagement,
+  contactFields,
+  contactFieldValues,
+  contacts,
+  lists,
+  subscriptions,
+} from "./schema.ts";
 
 const decodeContact = Schema.decodeUnknownEffect(Contact);
 
 const decodePage = Schema.decodeUnknownEffect(ContactPage);
+
+const decodeFieldType = Schema.decodeUnknownSync(ContactFieldTypeSchema);
+
+const LIKE_SPECIAL_CHARACTERS = /[\\%_]/gu;
+
+const escapeLikePattern = (value: string) =>
+  value.replaceAll(LIKE_SPECIAL_CHARACTERS, "\\$&");
 
 interface SubscriptionRow {
   readonly contactId: string;
@@ -47,6 +75,27 @@ interface ContactRow {
   readonly id: string;
   readonly email: string;
   readonly createdAt: Date;
+}
+
+interface FieldValueRow {
+  readonly contactId: string;
+  readonly key: string;
+  readonly type: string;
+  readonly valueText: string | null;
+  readonly valueNumber: number | null;
+  readonly valueDate: string | null;
+  readonly valueBoolean: boolean | null;
+}
+
+interface ResolvedFieldUpsert {
+  readonly fieldId: string;
+  readonly key: string;
+  readonly typed: TypedContactFieldValue;
+}
+
+interface ResolvedFieldWrites {
+  readonly toDeleteFieldIds: readonly string[];
+  readonly toUpsert: readonly ResolvedFieldUpsert[];
 }
 
 const NO_ENGAGEMENT: EngagementRow = {
@@ -89,12 +138,39 @@ const subscriptionColumns = {
   status: subscriptions.status,
 };
 
+const fieldValueColumns = {
+  contactId: contactFieldValues.contactId,
+  key: contactFields.key,
+  type: contactFields.type,
+  valueBoolean: contactFieldValues.valueBoolean,
+  valueDate: contactFieldValues.valueDate,
+  valueNumber: contactFieldValues.valueNumber,
+  valueText: contactFieldValues.valueText,
+};
+
 const optionalDate = (date: Date | null) =>
   date === null ? null : DateTime.fromDateUnsafe(date);
 
+const extractFieldValue = (row: FieldValueRow) => {
+  if (row.type === "text") {
+    return row.valueText;
+  }
+
+  if (row.type === "number") {
+    return row.valueNumber;
+  }
+
+  if (row.type === "date") {
+    return row.valueDate;
+  }
+
+  return row.valueBoolean;
+};
+
 const toContact = (
   row: ContactRow & EngagementRow,
-  subscriptionRows: readonly SubscriptionRow[]
+  subscriptionRows: readonly SubscriptionRow[],
+  fields: Record<string, ContactFieldValue>
 ) => ({
   createdAt: DateTime.fromDateUnsafe(row.createdAt),
   email: row.email,
@@ -109,6 +185,7 @@ const toContact = (
     sent: row.sentCount ?? 0,
     unsubscribed: row.unsubscribedCount ?? 0,
   },
+  fields,
   id: row.id,
   subscriptions: subscriptionRows.map((subscription) => ({
     consentSource: subscription.consentSource,
@@ -122,18 +199,101 @@ const toContact = (
   })),
 });
 
-const contactsMatching = (
+const fieldRowValues = (
   organization: OrganizationId,
-  filter: ContactFilter
+  contactId: string,
+  entry: ResolvedFieldUpsert
+) => ({
+  contactId,
+  fieldId: entry.fieldId,
+  organizationId: organization,
+  valueBoolean: entry.typed.type === "boolean" ? entry.typed.value : null,
+  valueDate: entry.typed.type === "date" ? entry.typed.value : null,
+  valueNumber: entry.typed.type === "number" ? entry.typed.value : null,
+  valueText: entry.typed.type === "text" ? entry.typed.value : null,
+});
+
+const comparisonOperator = (operator: ContactFieldFilterOperator) => {
+  if (operator === "gt") {
+    return sql.raw(">");
+  }
+
+  if (operator === "gte") {
+    return sql.raw(">=");
+  }
+
+  if (operator === "lt") {
+    return sql.raw("<");
+  }
+
+  if (operator === "lte") {
+    return sql.raw("<=");
+  }
+
+  return sql.raw("=");
+};
+
+const fieldValueCondition = (
+  operator: ContactFieldFilterOperator,
+  typed: TypedContactFieldValue | null
 ) => {
+  if (operator === "exists" || typed === null) {
+    return;
+  }
+
+  if (typed.type === "text") {
+    if (operator === "contains") {
+      const pattern = `%${escapeLikePattern(typed.value.toLowerCase())}%`;
+
+      return sql`lower(${contactFieldValues.valueText}) like ${pattern} escape '\\'`;
+    }
+
+    return sql`lower(${contactFieldValues.valueText}) = ${typed.value.toLowerCase()}`;
+  }
+
+  if (typed.type === "number") {
+    return sql`${contactFieldValues.valueNumber} ${comparisonOperator(operator)} ${typed.value}`;
+  }
+
+  if (typed.type === "date") {
+    return sql`${contactFieldValues.valueDate} ${comparisonOperator(operator)} ${typed.value}::date`;
+  }
+
+  return sql`${contactFieldValues.valueBoolean} = ${typed.value}`;
+};
+
+const listPredicate = (organization: OrganizationId, filter: ContactFilter) => {
+  if (filter.list === undefined) {
+    return;
+  }
+
   const status =
     filter.status === undefined
       ? sql``
       : sql`and ${subscriptions.status} = ${filter.status}`;
 
-  return filter.list === undefined
-    ? undefined
-    : sql`exists (select 1 from ${subscriptions} where ${subscriptions.organizationId} = ${organization} and ${subscriptions.contactId} = ${contacts.id} and ${subscriptions.listId} = ${filter.list} ${status})`;
+  return sql`exists (select 1 from ${subscriptions} where ${subscriptions.organizationId} = ${organization} and ${subscriptions.contactId} = ${contacts.id} and ${subscriptions.listId} = ${filter.list} ${status})`;
+};
+
+const searchPredicate = (search: string | undefined) => {
+  if (search === undefined) {
+    return;
+  }
+
+  const pattern = `%${escapeLikePattern(search.toLowerCase())}%`;
+
+  return sql`lower(${contacts.email}) like ${pattern} escape '\\'`;
+};
+
+const fieldPredicate = (
+  organization: OrganizationId,
+  fieldId: string,
+  valueCondition: SQL | undefined
+) => {
+  const valueClause =
+    valueCondition === undefined ? sql`` : sql`and ${valueCondition}`;
+
+  return sql`exists (select 1 from ${contactFieldValues} where ${contactFieldValues.organizationId} = ${organization} and ${contactFieldValues.contactId} = ${contacts.id} and ${contactFieldValues.fieldId} = ${fieldId} ${valueClause})`;
 };
 
 /**
@@ -179,8 +339,176 @@ export const ContactsLive = Layer.effect(
               })
             );
 
+    const fieldValuesOf = (
+      organization: OrganizationId,
+      ids: readonly string[]
+    ) =>
+      ids.length === 0
+        ? Effect.succeed(new Map<string, Record<string, ContactFieldValue>>())
+        : db
+            .select(fieldValueColumns)
+            .from(contactFieldValues)
+            .innerJoin(
+              contactFields,
+              and(
+                eq(
+                  contactFields.organizationId,
+                  contactFieldValues.organizationId
+                ),
+                eq(contactFields.id, contactFieldValues.fieldId)
+              )
+            )
+            .where(
+              and(
+                eq(contactFieldValues.organizationId, organization),
+                inArray(contactFieldValues.contactId, [...ids])
+              )
+            )
+            .pipe(
+              Effect.orDie,
+              Effect.map((rows) => {
+                const byContact = new Map<
+                  string,
+                  Record<string, ContactFieldValue>
+                >();
+
+                for (const row of rows) {
+                  const value = extractFieldValue(row);
+
+                  if (value !== null) {
+                    const forContact = byContact.get(row.contactId) ?? {};
+                    forContact[row.key] = value;
+                    byContact.set(row.contactId, forContact);
+                  }
+                }
+
+                return byContact;
+              })
+            );
+
+    const resolveFieldWrites = (
+      organization: OrganizationId,
+      input: ContactFieldsPatch
+    ) =>
+      Effect.gen(function* validateFieldPatch() {
+        const entries = Object.entries(input);
+
+        if (entries.length === 0) {
+          return {
+            toDeleteFieldIds: [],
+            toUpsert: [],
+          } satisfies ResolvedFieldWrites;
+        }
+
+        const keys = entries.map(([key]) => key);
+
+        const definitions = yield* db
+          .select({
+            id: contactFields.id,
+            key: contactFields.key,
+            type: contactFields.type,
+          })
+          .from(contactFields)
+          .where(
+            and(
+              eq(contactFields.organizationId, organization),
+              inArray(contactFields.key, keys)
+            )
+          )
+          .pipe(Effect.orDie);
+
+        const definitionByKey = new Map(
+          definitions.map((definition) => [definition.key, definition])
+        );
+
+        const toDeleteFieldIds: string[] = [];
+        const toUpsert: ResolvedFieldUpsert[] = [];
+
+        for (const [key, rawValue] of entries) {
+          const definition = definitionByKey.get(key);
+
+          if (definition === undefined) {
+            return yield* new InvalidContactFieldValue({
+              detail: "No custom field with this key exists.",
+              key,
+            });
+          }
+
+          if (rawValue === null) {
+            toDeleteFieldIds.push(definition.id);
+          } else {
+            const type = decodeFieldType(definition.type);
+            const checked = validateContactFieldValue(type, rawValue);
+
+            if (!checked.ok) {
+              return yield* new InvalidContactFieldValue({
+                detail: checked.detail,
+                key,
+              });
+            }
+
+            toUpsert.push({
+              fieldId: definition.id,
+              key,
+              typed: checked.value,
+            });
+          }
+        }
+
+        return {
+          toDeleteFieldIds,
+          toUpsert,
+        } satisfies ResolvedFieldWrites;
+      });
+
+    const applyFieldWrites = (
+      organization: OrganizationId,
+      contactId: string,
+      writes: ResolvedFieldWrites
+    ) =>
+      Effect.gen(function* persistFieldWrites() {
+        if (writes.toDeleteFieldIds.length > 0) {
+          yield* db
+            .delete(contactFieldValues)
+            .where(
+              and(
+                eq(contactFieldValues.organizationId, organization),
+                eq(contactFieldValues.contactId, contactId),
+                inArray(contactFieldValues.fieldId, [
+                  ...writes.toDeleteFieldIds,
+                ])
+              )
+            )
+            .pipe(Effect.orDie);
+        }
+
+        if (writes.toUpsert.length > 0) {
+          yield* db
+            .insert(contactFieldValues)
+            .values(
+              writes.toUpsert.map((entry) =>
+                fieldRowValues(organization, contactId, entry)
+              )
+            )
+            .onConflictDoUpdate({
+              set: {
+                updatedAt: sql`now()`,
+                valueBoolean: sql`excluded.value_boolean`,
+                valueDate: sql`excluded.value_date`,
+                valueNumber: sql`excluded.value_number`,
+                valueText: sql`excluded.value_text`,
+              },
+              target: [
+                contactFieldValues.contactId,
+                contactFieldValues.fieldId,
+              ],
+            })
+            .pipe(Effect.orDie);
+        }
+      });
+
     return {
-      create: (email, listIds, onPending) =>
+      create: (email, listIds, fields, onPending) =>
         Effect.gen(function* createContact() {
           const organization = yield* currentOrganizationId;
           const uniqueListIds = [...new Set<ListId>(listIds)];
@@ -191,9 +519,11 @@ export const ContactsLive = Layer.effect(
             uniqueListIds.map(() => withRandom(newSubscriptionId))
           );
 
-          const { contact, subscribed } = yield* db
+          const { contact, savedFields, subscribed } = yield* db
             .transaction(() =>
               Effect.gen(function* insertContact() {
+                const writes = yield* resolveFieldWrites(organization, fields);
+
                 const chosenLists =
                   uniqueListIds.length === 0
                     ? []
@@ -228,6 +558,17 @@ export const ContactsLive = Layer.effect(
 
                 if (created === undefined) {
                   return yield* new ContactAlreadyExists();
+                }
+
+                if (writes.toUpsert.length > 0) {
+                  yield* db
+                    .insert(contactFieldValues)
+                    .values(
+                      writes.toUpsert.map((entry) =>
+                        fieldRowValues(organization, id, entry)
+                      )
+                    )
+                    .pipe(Effect.orDie);
                 }
 
                 const rows =
@@ -267,8 +608,15 @@ export const ContactsLive = Layer.effect(
                   yield* onPending(pending);
                 }
 
+                const valuesMap: Record<string, ContactFieldValue> = {};
+
+                for (const entry of writes.toUpsert) {
+                  valuesMap[entry.key] = entry.typed.value;
+                }
+
                 return {
                   contact: created,
+                  savedFields: valuesMap,
                   subscribed: rows.toSorted((a, b) => (a.id < b.id ? -1 : 1)),
                 };
               })
@@ -276,9 +624,62 @@ export const ContactsLive = Layer.effect(
             .pipe(Effect.catchTag("SqlError", (error) => Effect.die(error)));
 
           return yield* decodeContact(
-            toContact({ ...contact, ...NO_ENGAGEMENT }, subscribed)
+            toContact({ ...contact, ...NO_ENGAGEMENT }, subscribed, savedFields)
           ).pipe(Effect.orDie);
         }),
+
+      get: (id) =>
+        db
+          .transaction(
+            () =>
+              Effect.gen(function* getContact() {
+                const organization = yield* currentOrganizationId;
+
+                const [row] = yield* db
+                  .select(contactPageColumns)
+                  .from(contacts)
+                  .leftJoin(
+                    contactEngagement,
+                    and(
+                      eq(
+                        contactEngagement.organizationId,
+                        contacts.organizationId
+                      ),
+                      eq(contactEngagement.contactId, contacts.id)
+                    )
+                  )
+                  .where(
+                    and(
+                      eq(contacts.organizationId, organization),
+                      eq(contacts.id, id)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                if (row === undefined) {
+                  return yield* new ContactNotFound();
+                }
+
+                const subscriptionsByContact = yield* subscriptionsOf(
+                  organization,
+                  [id]
+                );
+
+                const fieldsByContact = yield* fieldValuesOf(organization, [
+                  id,
+                ]);
+
+                return yield* decodeContact(
+                  toContact(
+                    row,
+                    subscriptionsByContact.get(id) ?? [],
+                    fieldsByContact.get(id) ?? {}
+                  )
+                ).pipe(Effect.orDie);
+              }),
+            { accessMode: "read only", isolationLevel: "repeatable read" }
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       page: (filter) =>
         db
@@ -291,11 +692,61 @@ export const ContactsLive = Layer.effect(
                   yield* requireLists(db, organization, [filter.list]);
                 }
 
+                let fieldFilterSql: SQL | undefined;
+
+                if (filter.fieldKey !== undefined) {
+                  const [definition] = yield* db
+                    .select({
+                      id: contactFields.id,
+                      type: contactFields.type,
+                    })
+                    .from(contactFields)
+                    .where(
+                      and(
+                        eq(contactFields.organizationId, organization),
+                        eq(contactFields.key, filter.fieldKey)
+                      )
+                    )
+                    .pipe(Effect.orDie);
+
+                  if (definition === undefined) {
+                    return yield* new ContactFieldNotFound();
+                  }
+
+                  const fieldType = decodeFieldType(definition.type);
+                  const operator = filter.fieldOp ?? "eq";
+
+                  const parsed = parseContactFieldFilterValue(
+                    fieldType,
+                    operator,
+                    filter.fieldValue
+                  );
+
+                  if (!parsed.ok) {
+                    return yield* new InvalidContactFieldValue({
+                      detail: parsed.detail,
+                      key: filter.fieldKey,
+                    });
+                  }
+
+                  fieldFilterSql = fieldPredicate(
+                    organization,
+                    definition.id,
+                    fieldValueCondition(operator, parsed.value)
+                  );
+                }
+
+                const matching = and(
+                  listPredicate(organization, filter),
+                  searchPredicate(filter.search),
+                  fieldFilterSql
+                );
+
                 const { items, next, previous, start, total } =
                   yield* newestFirstPage(db, {
                     cursor: filter,
                     id: contacts.id,
-                    matching: contactsMatching(organization, filter),
+                    matching,
                     scope: eq(contacts.organizationId, organization),
                     rows: (where, order, limit) =>
                       db
@@ -317,14 +768,22 @@ export const ContactsLive = Layer.effect(
                     table: contacts,
                   });
 
+                const ids = items.map((item) => item.id);
+
                 const subscriptionsByContact = yield* subscriptionsOf(
                   organization,
-                  items.map((item) => item.id)
+                  ids
                 );
+
+                const fieldsByContact = yield* fieldValuesOf(organization, ids);
 
                 return yield* decodePage({
                   contacts: items.map((item) =>
-                    toContact(item, subscriptionsByContact.get(item.id) ?? [])
+                    toContact(
+                      item,
+                      subscriptionsByContact.get(item.id) ?? [],
+                      fieldsByContact.get(item.id) ?? {}
+                    )
                   ),
                   next,
                   previous,
@@ -333,6 +792,75 @@ export const ContactsLive = Layer.effect(
                 }).pipe(Effect.orDie);
               }),
             { accessMode: "read only", isolationLevel: "repeatable read" }
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      update: (id, fields) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* updateContact() {
+              const organization = yield* currentOrganizationId;
+
+              const [row] = yield* db
+                .select(contactPageColumns)
+                .from(contacts)
+                .leftJoin(
+                  contactEngagement,
+                  and(
+                    eq(
+                      contactEngagement.organizationId,
+                      contacts.organizationId
+                    ),
+                    eq(contactEngagement.contactId, contacts.id)
+                  )
+                )
+                .where(
+                  and(
+                    eq(contacts.organizationId, organization),
+                    eq(contacts.id, id)
+                  )
+                )
+                .pipe(Effect.orDie);
+
+              if (row === undefined) {
+                return yield* new ContactNotFound();
+              }
+
+              const writes = yield* resolveFieldWrites(organization, fields);
+
+              yield* applyFieldWrites(organization, id, writes);
+
+              if (
+                writes.toDeleteFieldIds.length > 0 ||
+                writes.toUpsert.length > 0
+              ) {
+                yield* db
+                  .update(contacts)
+                  .set({ updatedAt: sql`now()` })
+                  .where(
+                    and(
+                      eq(contacts.organizationId, organization),
+                      eq(contacts.id, id)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+              }
+
+              const subscriptionsByContact = yield* subscriptionsOf(
+                organization,
+                [id]
+              );
+
+              const fieldsByContact = yield* fieldValuesOf(organization, [id]);
+
+              return yield* decodeContact(
+                toContact(
+                  row,
+                  subscriptionsByContact.get(id) ?? [],
+                  fieldsByContact.get(id) ?? {}
+                )
+              ).pipe(Effect.orDie);
+            })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),
     };

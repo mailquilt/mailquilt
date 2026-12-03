@@ -167,3 +167,15 @@ export type InvitationId = typeof InvitationIdSchema.Type;
 export const newInvitationId = newId("inv").pipe(
   Effect.map((id) => InvitationIdSchema.make(id))
 );
+
+/** A Contact custom field's ID, `fld_…`. */
+export const ContactFieldIdSchema = Schema.String.check(hasPrefix("fld")).pipe(
+  Schema.brand("ContactFieldId")
+);
+
+export type ContactFieldId = typeof ContactFieldIdSchema.Type;
+
+/** A new Contact custom field ID. IDs made later sort after earlier ones. */
+export const newContactFieldId = newId("fld").pipe(
+  Effect.map((id) => ContactFieldIdSchema.make(id))
+);

@@ -1,0 +1,868 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "2a2fd30f-388d-4e7a-b4a6-1e4f98e294e6",
+  "prevIds": ["2969423c-7bb8-4a57-a402-d2cb70dd9d6b"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "contact_field_values"],
+      "writes": [
+        "s|tbl|public.contact_field_values",
+        "n|tbl|public.contact_field_values",
+        "e|tbl|public.contact_field_values",
+        "n|rel|public.contact_field_values",
+        "n|type|public.contact_field_values",
+        "n|rel|public.contact_field_values_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "contact_fields"],
+      "writes": [
+        "s|tbl|public.contact_fields",
+        "n|tbl|public.contact_fields",
+        "e|tbl|public.contact_fields",
+        "n|rel|public.contact_fields",
+        "n|type|public.contact_fields",
+        "n|rel|public.contact_fields_pkey",
+        "n|rel|public.contact_fields_organization_id_id_key",
+        "n|rel|public.contact_fields_organization_id_key_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_field_values",
+        "contact_field_values_organization_id_contact_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_field_values_organization_id_contact_id_idx",
+        "n|idx|public.contact_field_values_organization_id_contact_id_idx",
+        "e|idx|public.contact_field_values_organization_id_contact_id_idx",
+        "n|rel|public.contact_field_values_organization_id_contact_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_field_values",
+        "n|sch|public",
+        "n|col|public.contact_field_values.organization_id",
+        "n|col|public.contact_field_values.contact_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_field_values",
+        "contact_field_values_text_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_field_values_text_idx",
+        "n|idx|public.contact_field_values_text_idx",
+        "e|idx|public.contact_field_values_text_idx",
+        "n|rel|public.contact_field_values_text_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_field_values",
+        "n|sch|public",
+        "n|col|public.contact_field_values.organization_id",
+        "n|col|public.contact_field_values.field_id",
+        "n|col|public.contact_field_values.contact_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_field_values",
+        "contact_field_values_text_trgm_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_field_values_text_trgm_idx",
+        "n|idx|public.contact_field_values_text_trgm_idx",
+        "e|idx|public.contact_field_values_text_trgm_idx",
+        "n|rel|public.contact_field_values_text_trgm_idx"
+      ],
+      "reads": ["n|tbl|public.contact_field_values", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_field_values",
+        "contact_field_values_number_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_field_values_number_idx",
+        "n|idx|public.contact_field_values_number_idx",
+        "e|idx|public.contact_field_values_number_idx",
+        "n|rel|public.contact_field_values_number_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_field_values",
+        "n|sch|public",
+        "n|col|public.contact_field_values.organization_id",
+        "n|col|public.contact_field_values.field_id",
+        "n|col|public.contact_field_values.value_number",
+        "n|col|public.contact_field_values.contact_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_field_values",
+        "contact_field_values_date_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_field_values_date_idx",
+        "n|idx|public.contact_field_values_date_idx",
+        "e|idx|public.contact_field_values_date_idx",
+        "n|rel|public.contact_field_values_date_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_field_values",
+        "n|sch|public",
+        "n|col|public.contact_field_values.organization_id",
+        "n|col|public.contact_field_values.field_id",
+        "n|col|public.contact_field_values.value_date",
+        "n|col|public.contact_field_values.contact_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_field_values",
+        "contact_field_values_boolean_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_field_values_boolean_idx",
+        "n|idx|public.contact_field_values_boolean_idx",
+        "e|idx|public.contact_field_values_boolean_idx",
+        "n|rel|public.contact_field_values_boolean_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_field_values",
+        "n|sch|public",
+        "n|col|public.contact_field_values.organization_id",
+        "n|col|public.contact_field_values.field_id",
+        "n|col|public.contact_field_values.value_boolean",
+        "n|col|public.contact_field_values.contact_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contacts",
+        "contacts_email_trgm_idx"
+      ],
+      "writes": [
+        "s|idx|public.contacts_email_trgm_idx",
+        "n|idx|public.contacts_email_trgm_idx",
+        "e|idx|public.contacts_email_trgm_idx",
+        "n|rel|public.contacts_email_trgm_idx"
+      ],
+      "reads": ["n|tbl|public.contacts", "n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "contact_field_values"],
+      "writes": [
+        "s|fk|public.contact_field_values.contact_field_values_contact_fkey",
+        "n|fk|public.contact_field_values.contact_field_values_contact_fkey",
+        "e|fk|public.contact_field_values.contact_field_values_contact_fkey",
+        "n|con|public.contact_field_values.contact_field_values_contact_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.contact_field_values",
+        "n|sch|public",
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.contact_field_values.organization_id",
+        "n|col|public.contact_field_values.contact_id",
+        "n|col|public.contacts.organization_id",
+        "n|col|public.contacts.id",
+        "e|uniqueness|public.contacts.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "contact_field_values"],
+      "writes": [
+        "s|fk|public.contact_field_values.contact_field_values_field_fkey",
+        "n|fk|public.contact_field_values.contact_field_values_field_fkey",
+        "e|fk|public.contact_field_values.contact_field_values_field_fkey",
+        "n|con|public.contact_field_values.contact_field_values_field_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.contact_field_values",
+        "n|sch|public",
+        "n|tbl|public.contact_fields",
+        "n|sch|public",
+        "n|col|public.contact_field_values.organization_id",
+        "n|col|public.contact_field_values.field_id",
+        "n|col|public.contact_fields.organization_id",
+        "n|col|public.contact_fields.id",
+        "e|uniqueness|public.contact_fields.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "contact_fields"],
+      "writes": [
+        "s|fk|public.contact_fields.contact_fields_organization_id_organizations_id_fkey",
+        "n|fk|public.contact_fields.contact_fields_organization_id_organizations_id_fkey",
+        "e|fk|public.contact_fields.contact_fields_organization_id_organizations_id_fkey",
+        "n|con|public.contact_fields.contact_fields_organization_id_organizations_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.contact_fields",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.contact_fields.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "contact_field_values",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "contact_fields",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "contact_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "field_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "value_text",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "value_number",
+        "type": "double precision",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "value_date",
+        "type": "date",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "value_boolean",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_fields",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_fields",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_fields",
+        "name": "key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_fields",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_fields",
+        "name": "type",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_fields",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_fields",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "contact_field_values_organization_id_contact_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "contact_field_values_text_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "field_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "lower(\"value_text\")",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"value_text\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "contact_field_values_text_trgm_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "lower(\"value_text\") gin_trgm_ops",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"value_text\" is not null",
+        "with": "",
+        "method": "gin",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "contact_field_values_number_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "field_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "value_number",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"value_number\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "contact_field_values_date_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "field_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "value_date",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"value_date\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "contact_field_values_boolean_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "field_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "value_boolean",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"value_boolean\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "contacts_email_trgm_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "lower(\"email\") gin_trgm_ops",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "gin",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "contact_field_values_contact_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "contact_id"],
+        "schemaTo": "public",
+        "tableTo": "contacts",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "contact_field_values_field_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "field_id"],
+        "schemaTo": "public",
+        "tableTo": "contact_fields",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_fields",
+        "name": "contact_fields_organization_id_organizations_id_fkey",
+        "nameExplicit": false,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "contact_field_values_pkey",
+        "columns": ["contact_id", "field_id"],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_fields",
+        "name": "contact_fields_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_fields",
+        "name": "contact_fields_organization_id_id_key",
+        "nameExplicit": true,
+        "columns": ["organization_id", "id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_fields",
+        "name": "contact_fields_organization_id_key_key",
+        "nameExplicit": true,
+        "columns": ["organization_id", "key"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "contact_field_values_one_value_check",
+        "value": "num_nonnulls(\"value_text\", \"value_number\", \"value_date\", \"value_boolean\") = 1",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_fields",
+        "name": "contact_fields_type_check",
+        "value": "\"type\" in ('text', 'number', 'date', 'boolean')",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

@@ -3,6 +3,8 @@ import {
   bigserial,
   boolean,
   check,
+  date,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -274,6 +276,118 @@ export const contacts = pgTable(
     uniqueIndex("contacts_organization_id_email_key").on(
       table.organizationId,
       sql`lower(${table.email})`
+    ),
+    index("contacts_email_trgm_idx").using(
+      "gin",
+      sql`lower(${table.email}) gin_trgm_ops`
+    ),
+  ]
+);
+
+/**
+ * A typed custom field definition (`fld_…`) belonging to an Organization.
+ * `key` is unique per Organization and immutable once created, along with
+ * `type`, so stored values in `contact_field_values` stay valid.
+ */
+export const contactFields = pgTable(
+  "contact_fields",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    type: text("type").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    unique("contact_fields_organization_id_id_key").on(
+      table.organizationId,
+      table.id
+    ),
+    unique("contact_fields_organization_id_key_key").on(
+      table.organizationId,
+      table.key
+    ),
+    check(
+      "contact_fields_type_check",
+      sql`${table.type} in ('text', 'number', 'date', 'boolean')`
+    ),
+  ]
+);
+
+/**
+ * One Contact's value for one custom field. Exactly one of `value_text`,
+ * `value_number`, `value_date` or `value_boolean` is non-null, matching the
+ * field's type. Composite foreign keys include `organization_id` so values
+ * can never link a Contact and a field from different Organizations.
+ */
+export const contactFieldValues = pgTable(
+  "contact_field_values",
+  {
+    organizationId: text("organization_id").notNull(),
+    contactId: text("contact_id").notNull(),
+    fieldId: text("field_id").notNull(),
+    valueText: text("value_text"),
+    valueNumber: doublePrecision("value_number"),
+    valueDate: date("value_date", { mode: "string" }),
+    valueBoolean: boolean("value_boolean"),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.contactId, table.fieldId],
+      name: "contact_field_values_pkey",
+    }),
+    index("contact_field_values_organization_id_contact_id_idx").on(
+      table.organizationId,
+      table.contactId
+    ),
+    index("contact_field_values_text_idx")
+      .on(
+        table.organizationId,
+        table.fieldId,
+        sql`lower(${table.valueText})`,
+        table.contactId
+      )
+      .where(sql`${table.valueText} is not null`),
+    index("contact_field_values_text_trgm_idx")
+      .using("gin", sql`lower(${table.valueText}) gin_trgm_ops`)
+      .where(sql`${table.valueText} is not null`),
+    index("contact_field_values_number_idx")
+      .on(
+        table.organizationId,
+        table.fieldId,
+        table.valueNumber,
+        table.contactId
+      )
+      .where(sql`${table.valueNumber} is not null`),
+    index("contact_field_values_date_idx")
+      .on(table.organizationId, table.fieldId, table.valueDate, table.contactId)
+      .where(sql`${table.valueDate} is not null`),
+    index("contact_field_values_boolean_idx")
+      .on(
+        table.organizationId,
+        table.fieldId,
+        table.valueBoolean,
+        table.contactId
+      )
+      .where(sql`${table.valueBoolean} is not null`),
+    foreignKey({
+      columns: [table.organizationId, table.contactId],
+      foreignColumns: [contacts.organizationId, contacts.id],
+      name: "contact_field_values_contact_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.organizationId, table.fieldId],
+      foreignColumns: [contactFields.organizationId, contactFields.id],
+      name: "contact_field_values_field_fkey",
+    }).onDelete("cascade"),
+    check(
+      "contact_field_values_one_value_check",
+      sql`num_nonnulls(${table.valueText}, ${table.valueNumber}, ${table.valueDate}, ${table.valueBoolean}) = 1`
     ),
   ]
 );

@@ -42,6 +42,7 @@ const ADA = {
     sent: 0,
     unsubscribed: 0,
   },
+  fields: {},
   id: "cnt_01h455vb4pex5vsknk084sn02q",
   subscriptions: [],
 };
