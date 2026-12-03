@@ -36,7 +36,7 @@ A control marked **planned** isn't built yet and names the issue that builds it.
 
 - **Endpoint allow list.** Our router forwards only the Better Auth endpoints we use; everything else returns 404 first. `disabledPaths` is a second layer. Unused plugins are never installed.
 - **Sign-in methods:** email and password. Email verification is required. Planned (#32): the Have I Been Pwned leaked-password check, magic link, Google and GitHub.
-- **Two-factor sign-in** (planned, #33): optional in P1 (authenticator app plus backup codes). Organizations can require it from P2.
+- **Two-factor sign-in:** optional in P1 (authenticator app TOTP plus single-use backup codes, #33; dashboard UI follows). Enrolment requires the account's password and a valid authenticator code before sign-in requires the second factor. TOTP secrets and backup codes are stored encrypted at rest; `/two-factor/get-totp-uri` and the email/SMS OTP endpoints stay disabled and outside the allow list. A sign-in challenge allows 5 tries, and 10 consecutive failed verifications lock the account for 15 minutes. Organizations can require it from P2.
 - **Responses don't reveal whether an account exists.**
 - **Cookies:** httpOnly, Secure, SameSite=Lax. Better Auth's origin and CSRF checks are pinned on, because Better Auth turns both off when `NODE_ENV` is `test` or `TEST` is set, and `trustedOrigins` is explicit. API tests show a signed-in change from another site, such as a sign-out, is refused, and so is a sign-in that would send the person to another site (#155).
 - **Sessions** (planned, #32): members see their active sessions and can sign each one out.
@@ -72,6 +72,7 @@ One `RateLimiter` port is used everywhere, including by Better Auth through its 
 | --- | --- | --- | --- |
 | IP | Sign-in | 5 per minute | Built |
 | Account | Sign-in | 20 per hour | Built |
+| IP | Two-factor endpoints | 3 per 10 seconds | Built |
 | User | Test emails through a Provider Connection | 10 per 10 minutes | Built |
 | Email address | Password reset, magic link | 3 per hour | Planned, #32 |
 | IP | Public signup form | 10 per minute | Planned, #30 |

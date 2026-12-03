@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth/minimal";
+import { twoFactor } from "better-auth/plugins/two-factor";
 import { Redacted } from "effect";
 
 import { TEST_AUTH_SECRET } from "./harness.ts";
@@ -13,6 +14,7 @@ export const betterAuthEndpoints = () => {
   const auth = betterAuth({
     baseURL: "http://better-auth.test",
     emailAndPassword: { enabled: true },
+    plugins: [twoFactor()],
     secret: Redacted.value(TEST_AUTH_SECRET),
     telemetry: { enabled: false },
   });
