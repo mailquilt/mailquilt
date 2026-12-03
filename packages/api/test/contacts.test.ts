@@ -183,7 +183,8 @@ layer(TestApp, { timeout: "2 minutes" })("Contacts", (test) => {
             client.contacts.create({
               params,
               payload: { email: `person-${index}@example.com` },
-            })
+            }),
+          { concurrency: 10 }
         )
       );
 
