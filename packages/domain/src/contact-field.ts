@@ -18,8 +18,8 @@ export const MAX_CONTACT_FIELD_TEXT_LENGTH = 500;
 
 export const MAX_CONTACT_SEARCH_LENGTH = 254;
 
-// WARNING: Either case passes the pattern so a typed client can send a key as typed; decoding trims and lowercases it.
-const CONTACT_FIELD_KEY_PATTERN = /^[a-z][a-z0-9_]*$/iu;
+// WARNING: Either ASCII case passes the pattern so a typed client can send a key as typed; decoding trims and lowercases it.
+const CONTACT_FIELD_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]*$/u;
 
 const ISO_DATE_PATTERN = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u;
 
@@ -92,11 +92,12 @@ export const isValidIsoDate = (value: string) => {
   const month = Number(match.groups.month);
   const day = Number(match.groups.day);
 
-  if (month < 1 || month > 12 || day < 1 || day > 31) {
+  if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31) {
     return false;
   }
 
-  const date = new Date(Date.UTC(year, month - 1, day));
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
 
   return (
     date.getUTCFullYear() === year &&
@@ -105,12 +106,18 @@ export const isValidIsoDate = (value: string) => {
   );
 };
 
+const noNulCharacters = Schema.makeFilter(
+  (value: string) => !value.includes("\0"),
+  { message: "Text cannot contain NUL characters." }
+);
+
 /** One Contact custom field value (text, finite number, ISO date string, or boolean). */
 export const ContactFieldValueSchema = Schema.Union([
   Schema.String.check(
     Schema.isMaxLength(MAX_CONTACT_FIELD_TEXT_LENGTH, {
       message: `Use at most ${MAX_CONTACT_FIELD_TEXT_LENGTH} characters.`,
-    })
+    }),
+    noNulCharacters
   ),
   Schema.Finite,
   Schema.Boolean,
@@ -163,14 +170,16 @@ export const ContactSearch = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter text to search for." }),
   Schema.isMaxLength(MAX_CONTACT_SEARCH_LENGTH, {
     message: `Use at most ${MAX_CONTACT_SEARCH_LENGTH} characters.`,
-  })
+  }),
+  noNulCharacters
 );
 
 /** Raw query-parameter value for filtering Contacts by a custom field. */
 export const ContactFieldFilterValue = Schema.String.check(
   Schema.isMaxLength(MAX_CONTACT_FIELD_TEXT_LENGTH, {
     message: `Use at most ${MAX_CONTACT_FIELD_TEXT_LENGTH} characters.`,
-  })
+  }),
+  noNulCharacters
 );
 
 export type FieldValidationResult<T> =

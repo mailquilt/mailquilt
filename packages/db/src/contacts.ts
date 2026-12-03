@@ -243,12 +243,12 @@ const fieldValueCondition = (
 
   if (typed.type === "text") {
     if (operator === "contains") {
-      const pattern = `%${escapeLikePattern(typed.value.toLowerCase())}%`;
+      const pattern = `%${escapeLikePattern(typed.value)}%`;
 
-      return sql`lower(${contactFieldValues.valueText}) like ${pattern} escape '\\'`;
+      return sql`lower(${contactFieldValues.valueText}) like lower(${pattern}) escape '\\'`;
     }
 
-    return sql`lower(${contactFieldValues.valueText}) = ${typed.value.toLowerCase()}`;
+    return sql`lower(${contactFieldValues.valueText}) = lower(${typed.value})`;
   }
 
   if (typed.type === "number") {
@@ -280,9 +280,9 @@ const searchPredicate = (search: string | undefined) => {
     return;
   }
 
-  const pattern = `%${escapeLikePattern(search.toLowerCase())}%`;
+  const pattern = `%${escapeLikePattern(search)}%`;
 
-  return sql`lower(${contacts.email}) like ${pattern} escape '\\'`;
+  return sql`lower(${contacts.email}) like lower(${pattern}) escape '\\'`;
 };
 
 const fieldPredicate = (
@@ -415,6 +415,7 @@ export const ContactsLive = Layer.effect(
               inArray(contactFields.key, keys)
             )
           )
+          .for("key share")
           .pipe(Effect.orDie);
 
         const definitionByKey = new Map(
@@ -800,6 +801,22 @@ export const ContactsLive = Layer.effect(
           .transaction(() =>
             Effect.gen(function* updateContact() {
               const organization = yield* currentOrganizationId;
+
+              const [locked] = yield* db
+                .select({ id: contacts.id })
+                .from(contacts)
+                .where(
+                  and(
+                    eq(contacts.organizationId, organization),
+                    eq(contacts.id, id)
+                  )
+                )
+                .for("update")
+                .pipe(Effect.orDie);
+
+              if (locked === undefined) {
+                return yield* new ContactNotFound();
+              }
 
               const [row] = yield* db
                 .select(contactPageColumns)
