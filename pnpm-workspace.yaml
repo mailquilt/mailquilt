@@ -29,8 +29,9 @@ minimumReleaseAgeExclude:
   - turbo@2.11.13
   - "@turbo/*" # versions are pinned by turbo
   - ultracite@8.3.1
-  # Security patches for GHSA-ghv9-86vm-4v8m and GHSA-ph3c-p786-j4rp (remove after 2026-12-06).
+  # Security patches for GHSA-ghv9-86vm-4v8m, GHSA-ph3c-p786-j4rp and GHSA-qm7q-q8h9-jg8q.
   - cross-spawn@7.1.2
+  - dompurify@3.4.18
   - tar@7.5.24
 
 catalog:
@@ -70,6 +71,7 @@ catalog:
   better-auth: 1.7.23
   blume: 2.2.7
   cross-spawn: 7.1.2
+  dompurify: 3.4.18
   drizzle-kit: 1.0.0-rc.6
   drizzle-orm: 1.0.0-rc.6
   effect: 4.1.4
@@ -106,6 +108,7 @@ overrides:
   cross-spawn: "catalog:" # GHSA-ghv9-86vm-4v8m
   "miniflare>ws": "catalog:" # GHSA-37g9-w4hg-h9qr
   "@mapbox/node-pre-gyp>tar": "catalog:" # GHSA-ph3c-p786-j4rp
+  dompurify: "catalog:" # GHSA-qm7q-q8h9-jg8q
 
 audit:
   ignore:
