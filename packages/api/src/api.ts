@@ -8,7 +8,9 @@ import { CampaignsHandlers } from "./campaigns.ts";
 import { ConfirmRoutes } from "./confirm/routes.ts";
 import { ContactsHandlers } from "./contacts.ts";
 import { InstanceHandlers } from "./instance.ts";
+import { InvitationsHandlers } from "./invitations.ts";
 import { ListsHandlers } from "./lists.ts";
+import { MembersHandlers } from "./members.ts";
 import { OrganizationsHandlers } from "./organizations.ts";
 import { PreferencesRoutes } from "./preferences/routes.ts";
 import { ProviderConnectionsHandlers } from "./provider-connections.ts";
@@ -36,7 +38,9 @@ export const ApiLive = Layer.mergeAll(
         CampaignsHandlers,
         ContactsHandlers,
         InstanceHandlers,
+        InvitationsHandlers,
         ListsHandlers,
+        MembersHandlers,
         OrganizationsHandlers,
         ProviderConnectionsHandlers,
         SendingDomainsHandlers,

@@ -5,7 +5,9 @@ import { OrganizationIdSchema } from "@repo/domain";
 import type {
   CampaignId,
   ContactId,
+  InvitationId,
   ListId,
+  MemberId,
   OrganizationId,
   ProviderConnectionId,
   SendingDomainId,
@@ -25,6 +27,8 @@ interface Target {
   readonly listId: ListId;
   readonly contactId: ContactId;
   readonly contactEmail: string;
+  readonly invitationId: InvitationId;
+  readonly memberId: MemberId;
   readonly providerConnectionId: ProviderConnectionId;
   readonly sendingDomainId: SendingDomainId;
   readonly suppressionId: SuppressionId;
@@ -145,6 +149,38 @@ const TENANT_ENDPOINTS = {
       params: { organizationId },
       payload: { postalAddress: "1 Intruder Way" },
     }),
+  "GET /api/organizations/:organizationId/members": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.members.list({ params: { organizationId } }),
+  "PUT /api/organizations/:organizationId/members/:memberId/role": (
+    client: Client,
+    { memberId, organizationId }: Target
+  ) =>
+    client.members.updateRole({
+      params: { memberId, organizationId },
+      payload: { role: "member" },
+    }),
+  "DELETE /api/organizations/:organizationId/members/:memberId": (
+    client: Client,
+    { memberId, organizationId }: Target
+  ) => client.members.remove({ params: { memberId, organizationId } }),
+  "GET /api/organizations/:organizationId/invitations": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.invitations.list({ params: { organizationId } }),
+  "POST /api/organizations/:organizationId/invitations": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.invitations.create({
+      params: { organizationId },
+      payload: { email: "intruder@example.com", role: "member" },
+    }),
+  "DELETE /api/organizations/:organizationId/invitations/:invitationId": (
+    client: Client,
+    { invitationId, organizationId }: Target
+  ) => client.invitations.revoke({ params: { invitationId, organizationId } }),
   "GET /api/organizations/:organizationId/contacts": (
     client: Client,
     { listId, organizationId }: Target
@@ -337,11 +373,20 @@ const ownedData = (owner: Client) =>
 
     const suppressions = yield* owner.suppressions.list({ params, query: {} });
 
+    const membersList = yield* owner.members.list({ params });
+
+    const invitation = yield* owner.invitations.create({
+      params,
+      payload: { email: `invitee-${readers}@example.com`, role: "member" },
+    });
+
     return {
       campaignId: campaign.id,
       contactEmail: contact.email,
       contactId: contact.id,
+      invitationId: invitation.id,
       listId: list.id,
+      memberId: membersList[0]?.id ?? assert.fail(),
       organizationId: organization.id,
       providerConnectionId: connection.id,
       sendingDomainId: sendingDomain.id,
@@ -1027,6 +1072,56 @@ layer(TestApp, { timeout: "2 minutes" })(
               },
             })).status,
             "draft"
+          );
+        })
+    );
+
+    test.effect(
+      "never changes or removes another Organization's members or invitations from its own",
+      () =>
+        Effect.gen(function* foreignMembersAndInvitations() {
+          const owner = yield* signedInClient;
+          const outsider = yield* signedInClient;
+          const target = yield* ownedData(owner);
+          const own = yield* ownedData(outsider);
+          const params = { organizationId: own.organizationId };
+
+          const roleChange = yield* outsider.members
+            .updateRole({
+              params: { ...params, memberId: target.memberId },
+              payload: { role: "member" },
+            })
+            .pipe(Effect.flip);
+
+          const remove = yield* outsider.members
+            .remove({
+              params: { ...params, memberId: target.memberId },
+            })
+            .pipe(Effect.flip);
+
+          const revoke = yield* outsider.invitations
+            .revoke({
+              params: { ...params, invitationId: target.invitationId },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(roleChange._tag, "MemberNotFound");
+          assert.strictEqual(remove._tag, "MemberNotFound");
+          assert.strictEqual(revoke._tag, "InvitationNotFound");
+
+          const targetMembers = yield* owner.members.list({
+            params: { organizationId: target.organizationId },
+          });
+
+          assert.strictEqual(targetMembers[0]?.role, "owner");
+
+          const targetInvitations = yield* owner.invitations.list({
+            params: { organizationId: target.organizationId },
+          });
+
+          assert.deepStrictEqual(
+            targetInvitations.map((item) => item.id),
+            [target.invitationId]
           );
         })
     );

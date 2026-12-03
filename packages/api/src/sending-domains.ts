@@ -18,29 +18,32 @@ export const SendingDomainsHandlers = HttpApiBuilder.group(
   (handlers) =>
     handlers
       .handle("list", ({ params }) =>
-        listSendingDomains.pipe(asMemberOf(params.organizationId), signedIn)
+        listSendingDomains.pipe(
+          asMemberOf(params.organizationId, "member"),
+          signedIn
+        )
       )
       .handle("create", ({ params, payload }) =>
         addSendingDomain(payload).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("get", ({ params }) =>
         getSendingDomain(params.sendingDomainId).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
       .handle("check", ({ params }) =>
         checkSendingDomain(params.sendingDomainId).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("remove", ({ params }) =>
         removeSendingDomain(params.sendingDomainId).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )

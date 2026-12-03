@@ -2,7 +2,11 @@ import { Organization, OrganizationName, PostalAddress } from "@repo/domain";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
-import { OrganizationNotFoundError, SignInRequiredError } from "./errors.ts";
+import {
+  InsufficientRoleError,
+  OrganizationNotFoundError,
+  SignInRequiredError,
+} from "./errors.ts";
 import { organizationParams } from "./params.ts";
 
 /**
@@ -36,7 +40,11 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
       "updatePostalAddress",
       "/organizations/:organizationId/postal-address",
       {
-        error: [SignInRequiredError, OrganizationNotFoundError],
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+        ],
         params: organizationParams,
         payload: Schema.Struct({ postalAddress: PostalAddress }),
         success: Organization,

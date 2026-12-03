@@ -25,11 +25,14 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
         signedIn(createOrganization(payload.name))
       )
       .handle("get", ({ params }) =>
-        getOrganization.pipe(asMemberOf(params.organizationId), signedIn)
+        getOrganization.pipe(
+          asMemberOf(params.organizationId, "member"),
+          signedIn
+        )
       )
       .handle("updatePostalAddress", ({ params, payload }) =>
         updatePostalAddress(payload.postalAddress).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )

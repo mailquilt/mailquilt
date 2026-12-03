@@ -23,7 +23,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
     handlers
       .handle("list", ({ params }) =>
         listProviderConnections.pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
@@ -40,7 +40,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             cloudflare: payload.cloudflare,
             credentials: payload.credentials,
             provider: "cloudflare",
-          }).pipe(asMemberOf(params.organizationId), signedIn);
+          }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
         }
 
         if (payload.provider === "ses") {
@@ -49,7 +49,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             credentials: payload.credentials,
             provider: "ses",
             ses: payload.ses,
-          }).pipe(asMemberOf(params.organizationId), signedIn);
+          }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
         }
 
         return createProviderConnection({
@@ -58,7 +58,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           provider: "smtp",
           smtp: payload.smtp,
           usesBounceAddress: payload.usesBounceAddress ?? false,
-        }).pipe(asMemberOf(params.organizationId), signedIn);
+        }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
       })
       .handle("update", ({ params, payload }) => {
         const basics = {
@@ -76,7 +76,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             cloudflare: payload.cloudflare,
             credentials: payload.credentials ?? "keep",
             provider: "cloudflare",
-          }).pipe(asMemberOf(params.organizationId), signedIn);
+          }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
         }
 
         if (payload.provider === "ses") {
@@ -85,7 +85,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             credentials: payload.credentials ?? "keep",
             provider: "ses",
             ses: payload.ses,
-          }).pipe(asMemberOf(params.organizationId), signedIn);
+          }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
         }
 
         const credentials =
@@ -99,30 +99,30 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           provider: "smtp",
           smtp: payload.smtp,
           usesBounceAddress: payload.usesBounceAddress ?? "keep",
-        }).pipe(asMemberOf(params.organizationId), signedIn);
+        }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
       })
       .handle("delete", ({ params }) =>
         deleteProviderConnection(params.providerConnectionId).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("makeCampaignDefault", ({ params }) =>
         makeCampaignDefault(params.providerConnectionId).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("sesNotificationsUrl", ({ params }) =>
         sesNotificationsUrl(params.providerConnectionId).pipe(
           Effect.map((url) => new SesNotificationsUrl({ url })),
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("sendTestEmail", ({ params, payload }) =>
         sendTestEmail(params.providerConnectionId, payload.to).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )

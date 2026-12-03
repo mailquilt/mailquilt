@@ -8,6 +8,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
   DnsLookupFailedError,
+  InsufficientRoleError,
   OrganizationNotFoundError,
   SendingDomainAlreadyExistsError,
   SendingDomainNotFoundError,
@@ -46,6 +47,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientRoleError,
           SendingDomainAlreadyExistsError,
         ],
         params: organizationParams,
@@ -77,6 +79,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientRoleError,
           SendingDomainNotFoundError,
           DnsLookupFailedError,
         ],
@@ -93,6 +96,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientRoleError,
           SendingDomainNotFoundError,
         ],
         params: sendingDomainParams,

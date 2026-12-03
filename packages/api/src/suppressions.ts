@@ -17,19 +17,19 @@ export const SuppressionsHandlers = HttpApiBuilder.group(
     handlers
       .handle("list", ({ params, query }) =>
         listSuppressions(query).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
       .handle("add", ({ params, payload }) =>
         addSuppressions(payload.emails).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
       .handle("remove", ({ params }) =>
         removeSuppression(params.suppressionId).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )

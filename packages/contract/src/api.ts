@@ -3,7 +3,9 @@ import { HttpApi } from "effect/http-api";
 import { CampaignsApi } from "./campaigns.ts";
 import { ContactsApi } from "./contacts.ts";
 import { InstanceApi } from "./instance.ts";
+import { InvitationsApi } from "./invitations.ts";
 import { ListsApi } from "./lists.ts";
+import { MembersApi } from "./members.ts";
 import { OrganizationsApi } from "./organizations.ts";
 import { ProviderConnectionsApi } from "./provider-connections.ts";
 import { SendingDomainsApi } from "./sending-domains.ts";
@@ -17,6 +19,8 @@ import { SystemApi } from "./system.ts";
  */
 export class MailquiltApi extends HttpApi.make("mailquilt")
   .add(OrganizationsApi)
+  .add(MembersApi)
+  .add(InvitationsApi)
   .add(ContactsApi)
   .add(SuppressionsApi)
   .add(ListsApi)

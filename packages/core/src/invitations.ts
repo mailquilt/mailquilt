@@ -1,0 +1,160 @@
+import type {
+  Invitation,
+  InvitationAlreadyExists,
+  InvitationEmailMismatch,
+  InvitationId,
+  InvitationPreview,
+  MemberAlreadyExists,
+  Organization,
+  Role,
+  UserId,
+} from "@repo/domain";
+import {
+  INVITATION_LIFETIME_DAYS,
+  InvitationIdSchema,
+  InvitationNotFound,
+} from "@repo/domain";
+import { Context, DateTime, Effect, Schema } from "effect";
+
+import type { CurrentOrganization } from "./current-organization.ts";
+import { CurrentUser } from "./current-user.ts";
+import { PublicUrl } from "./public-url.ts";
+import { SignedTokens } from "./signed-tokens.ts";
+import { sendInvitationEmail } from "./system-mailer.ts";
+
+const decodeInvitationId = Schema.decodeUnknownEffect(InvitationIdSchema);
+
+/** Port: invitations to join an Organization. */
+export class Invitations extends Context.Service<
+  Invitations,
+  {
+    /** Pending (unaccepted, unrevoked, unexpired) invitations for the Organization, newest first. */
+    readonly list: Effect.Effect<
+      readonly Invitation[],
+      never,
+      CurrentOrganization
+    >;
+    /** Creates a pending invitation; refuses if the email is already a member or has an active invitation. */
+    readonly create: (input: {
+      readonly email: string;
+      readonly role: Role;
+      readonly invitedBy: UserId;
+      readonly expiresAt: DateTime.Utc;
+    }) => Effect.Effect<
+      {
+        readonly invitation: Invitation;
+        readonly organizationName: string;
+      },
+      MemberAlreadyExists | InvitationAlreadyExists,
+      CurrentOrganization
+    >;
+    /** Revokes a pending invitation in the Organization. */
+    readonly revoke: (
+      invitationId: InvitationId
+    ) => Effect.Effect<void, InvitationNotFound, CurrentOrganization>;
+    /** Public summary of a pending, unexpired invitation. */
+    readonly preview: (
+      invitationId: InvitationId
+    ) => Effect.Effect<InvitationPreview, InvitationNotFound>;
+    /** Accepts a pending, unexpired invitation for `userId`, checking their email matches. */
+    readonly accept: (
+      invitationId: InvitationId,
+      userId: UserId
+    ) => Effect.Effect<
+      Organization,
+      InvitationNotFound | InvitationEmailMismatch | MemberAlreadyExists
+    >;
+    /** Whether `email` has at least one pending, unexpired invitation to any Organization. */
+    readonly hasPendingForEmail: (email: string) => Effect.Effect<boolean>;
+  }
+>()("@repo/core/Invitations") {}
+
+const verifyInvitationToken = (token: string) =>
+  Effect.gen(function* verifyToken() {
+    const tokens = yield* SignedTokens;
+
+    const payload = yield* tokens
+      .verify("invitation", token)
+      .pipe(Effect.mapError(() => new InvitationNotFound()));
+
+    return yield* decodeInvitationId(payload).pipe(
+      Effect.mapError(() => new InvitationNotFound())
+    );
+  });
+
+/** Pending invitations for the current Organization, newest first. */
+export const listInvitations = Effect.gen(
+  function* listOrganizationInvitations() {
+    const invitations = yield* Invitations;
+
+    return yield* invitations.list;
+  }
+);
+
+/** Invites a person by email with `role` and sends their link through the System Mailer. */
+export const inviteMember = (email: string, role: Role) =>
+  Effect.gen(function* inviteOrganizationMember() {
+    const user = yield* CurrentUser;
+    const invitations = yield* Invitations;
+    const tokens = yield* SignedTokens;
+    const publicUrl = yield* PublicUrl;
+    const now = yield* DateTime.now;
+    const expiresAt = DateTime.add(now, { days: INVITATION_LIFETIME_DAYS });
+
+    const { invitation, organizationName } = yield* invitations.create({
+      email,
+      expiresAt,
+      invitedBy: user.id,
+      role,
+    });
+
+    const token = yield* tokens.sign("invitation", invitation.id, {
+      expiresAt: invitation.expiresAt,
+    });
+
+    const url = `${publicUrl.origin}/invitations/accept?token=${encodeURIComponent(token)}`;
+
+    yield* sendInvitationEmail({
+      organizationName,
+      role: invitation.role,
+      to: invitation.email,
+      url,
+    });
+
+    return invitation;
+  });
+
+/** Revokes a pending invitation in the current Organization. */
+export const revokeInvitation = (invitationId: InvitationId) =>
+  Effect.gen(function* revokeOrganizationInvitation() {
+    const invitations = yield* Invitations;
+
+    return yield* invitations.revoke(invitationId);
+  });
+
+/** Public summary of a pending invitation from its signed token. */
+export const previewInvitation = (token: string) =>
+  Effect.gen(function* previewInvitationByToken() {
+    const invitationId = yield* verifyInvitationToken(token);
+    const invitations = yield* Invitations;
+
+    return yield* invitations.preview(invitationId);
+  });
+
+/** Accepts a pending invitation for the signed-in user. */
+export const acceptInvitation = (token: string) =>
+  Effect.gen(function* acceptInvitationByToken() {
+    const user = yield* CurrentUser;
+    const invitationId = yield* verifyInvitationToken(token);
+    const invitations = yield* Invitations;
+
+    return yield* invitations.accept(invitationId, user.id);
+  });
+
+/** Whether `email` has a pending, unexpired invitation (allows sign-up on invite-only installs). */
+export const hasPendingInvitationForEmail = (email: string) =>
+  Effect.gen(function* checkPendingInvitation() {
+    const invitations = yield* Invitations;
+
+    return yield* invitations.hasPendingForEmail(email);
+  });

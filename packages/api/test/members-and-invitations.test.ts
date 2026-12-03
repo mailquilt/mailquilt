@@ -1,0 +1,1143 @@
+import { assert, layer } from "@effect/vitest";
+import { MailquiltApi } from "@repo/contract";
+import { SignedTokens, signedTokensLayer } from "@repo/core";
+import { SystemMailerOutbox } from "@repo/core/testing";
+import type {
+  CampaignId,
+  ContactId,
+  InvitationId,
+  ListId,
+  MemberId,
+  OrganizationId,
+  ProviderConnectionId,
+  Role,
+  SendingDomainId,
+  SuppressionId,
+} from "@repo/domain";
+import {
+  InvitationIdSchema,
+  invitationEmailSubject,
+  OrganizationIdSchema,
+  RoleSchema,
+  SIGN_UP_CLOSED,
+  VERIFICATION_EMAIL_SUBJECT,
+} from "@repo/domain";
+import { DateTime, Effect, Schema } from "effect";
+import { HttpApi } from "effect/http-api";
+import { SqlClient } from "effect/sql";
+
+import {
+  clientWithCookie,
+  PASSWORD,
+  send,
+  sessionCookie,
+  signedInClient,
+  signedInPerson,
+  signIn,
+  signUp,
+  uniqueEmail,
+  uniqueIp,
+} from "./accounts.ts";
+import {
+  APP_URL,
+  ApiClient,
+  INSTANCE_ADMIN,
+  makeTestApp,
+  TEST_ENCRYPTION_KEYS,
+  TestApp,
+} from "./harness.ts";
+
+type Client = Effect.Success<typeof signedInClient>;
+
+const URL_IN_TEXT = /https?:\/\/\S+/u;
+
+const INVITATION_LINK = /https?:\/\/\S+\/invitations\/accept\?token=\S+/u;
+
+const signUpVerified = (email: string) =>
+  Effect.gen(function* createVerifiedAccount() {
+    const response = yield* signUp(email);
+    assert.strictEqual(response.status, 200);
+
+    const outbox = yield* SystemMailerOutbox;
+
+    const verification = (yield* outbox.sent).find(
+      (item) => item.to === email && item.subject === VERIFICATION_EMAIL_SUBJECT
+    );
+
+    const link = verification?.text.match(URL_IN_TEXT)?.[0];
+
+    if (link === undefined) {
+      return yield* Effect.die(new Error("No verification email was sent"));
+    }
+
+    yield* send("GET", link.slice(APP_URL.length));
+
+    const cookie = sessionCookie(yield* signIn(email, PASSWORD, uniqueIp()));
+
+    return yield* clientWithCookie(cookie);
+  });
+
+const invitationTokenFor = (email: string) =>
+  Effect.gen(function* readInvitationToken() {
+    const outbox = yield* SystemMailerOutbox;
+
+    const sent = (yield* outbox.sent).filter(
+      (item) => item.to === email && INVITATION_LINK.test(item.text)
+    );
+
+    const latest = sent.at(-1);
+
+    if (latest === undefined) {
+      return yield* Effect.die(new Error(`No invitation sent to ${email}`));
+    }
+
+    const match = latest.text.match(INVITATION_LINK)?.[0];
+
+    if (match === undefined) {
+      return yield* Effect.die(new Error("Invitation email had no link"));
+    }
+
+    const token = new URL(match).searchParams.get("token");
+
+    if (token === null) {
+      return yield* Effect.die(new Error("Invitation link had no token"));
+    }
+
+    return { email: latest, token };
+  });
+
+const inviteAndAccept = (
+  owner: Client,
+  organizationId: OrganizationId,
+  role: Role
+) =>
+  Effect.gen(function* addTeamMember() {
+    const email = uniqueEmail();
+    const invitee = yield* signUpVerified(email);
+
+    yield* owner.invitations.create({
+      params: { organizationId },
+      payload: { email, role },
+    });
+
+    const { token } = yield* invitationTokenFor(email);
+
+    const joined = yield* invitee.invitations.accept({
+      payload: { token },
+    });
+
+    const members = yield* owner.members.list({
+      params: { organizationId },
+    });
+
+    const member = members.find(
+      (item) => item.email.toLowerCase() === email.toLowerCase()
+    );
+
+    if (member === undefined) {
+      return yield* Effect.die(new Error("Accepted member not found"));
+    }
+
+    return { client: invitee, email, joined, member };
+  });
+
+interface RoleTarget {
+  readonly organizationId: OrganizationId;
+  readonly campaignId: CampaignId;
+  readonly contactId: ContactId;
+  readonly invitationId: InvitationId;
+  readonly listId: ListId;
+  readonly memberId: MemberId;
+  readonly providerConnectionId: ProviderConnectionId;
+  readonly sendingDomainId: SendingDomainId;
+  readonly suppressionId: SuppressionId;
+}
+
+type EndpointCall = (
+  client: Client,
+  target: RoleTarget
+) => Effect.Effect<unknown, { readonly _tag: string }>;
+
+const sampleSmtp = {
+  from: { email: "news@acme.example" },
+  name: "Relay",
+  smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+} as const;
+
+const sampleCampaign = {
+  from: { email: "news@acme.example" },
+  html: "<p>Hello</p>",
+  subject: "Hello",
+} as const;
+
+// WARNING: every endpoint under /organizations/:organizationId must declare its required role here; the coverage test fails if any endpoint is missing.
+const TENANT_ENDPOINT_ROLES = {
+  "GET /api/organizations/:organizationId": {
+    call: (client, { organizationId }) =>
+      client.organizations.get({ params: { organizationId } }),
+    role: "member",
+  },
+  "PUT /api/organizations/:organizationId/postal-address": {
+    call: (client, { organizationId }) =>
+      client.organizations.updatePostalAddress({
+        params: { organizationId },
+        payload: { postalAddress: "14 Mill Lane, Bristol" },
+      }),
+    role: "admin",
+  },
+  "GET /api/organizations/:organizationId/members": {
+    call: (client, { organizationId }) =>
+      client.members.list({ params: { organizationId } }),
+    role: "member",
+  },
+  "PUT /api/organizations/:organizationId/members/:memberId/role": {
+    call: (client, { memberId, organizationId }) =>
+      client.members.updateRole({
+        params: { memberId, organizationId },
+        payload: { role: "admin" },
+      }),
+    role: "owner",
+  },
+  "DELETE /api/organizations/:organizationId/members/:memberId": {
+    call: (client, { memberId, organizationId }) =>
+      client.members.remove({ params: { memberId, organizationId } }),
+    role: "owner",
+  },
+  "GET /api/organizations/:organizationId/invitations": {
+    call: (client, { organizationId }) =>
+      client.invitations.list({ params: { organizationId } }),
+    role: "owner",
+  },
+  "POST /api/organizations/:organizationId/invitations": {
+    call: (client, { organizationId }) =>
+      client.invitations.create({
+        params: { organizationId },
+        payload: { email: uniqueEmail(), role: "member" },
+      }),
+    role: "owner",
+  },
+  "DELETE /api/organizations/:organizationId/invitations/:invitationId": {
+    call: (client, { invitationId, organizationId }) =>
+      client.invitations.revoke({ params: { invitationId, organizationId } }),
+    role: "owner",
+  },
+  "GET /api/organizations/:organizationId/contacts": {
+    call: (client, { organizationId }) =>
+      client.contacts.list({ params: { organizationId }, query: {} }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/contacts": {
+    call: (client, { organizationId }) =>
+      client.contacts.create({
+        params: { organizationId },
+        payload: { email: uniqueEmail() },
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/lists": {
+    call: (client, { organizationId }) =>
+      client.lists.list({ params: { organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/lists": {
+    call: (client, { organizationId }) =>
+      client.lists.create({
+        params: { organizationId },
+        payload: { name: "Updates" },
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/lists/:listId": {
+    call: (client, { listId, organizationId }) =>
+      client.lists.get({ params: { listId, organizationId } }),
+    role: "member",
+  },
+  "PUT /api/organizations/:organizationId/lists/:listId": {
+    call: (client, { listId, organizationId }) =>
+      client.lists.update({
+        params: { listId, organizationId },
+        payload: { doubleOptIn: false, name: "Renamed" },
+      }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/lists/:listId/subscriptions": {
+    call: (client, { contactId, listId, organizationId }) =>
+      client.lists.addContacts({
+        params: { listId, organizationId },
+        payload: { contactIds: [contactId] },
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/suppressions": {
+    call: (client, { organizationId }) =>
+      client.suppressions.list({ params: { organizationId }, query: {} }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/suppressions": {
+    call: (client, { organizationId }) =>
+      client.suppressions.add({
+        params: { organizationId },
+        payload: { emails: [uniqueEmail()] },
+      }),
+    role: "member",
+  },
+  "DELETE /api/organizations/:organizationId/suppressions/:suppressionId": {
+    call: (client, { organizationId, suppressionId }) =>
+      client.suppressions.remove({ params: { organizationId, suppressionId } }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/provider-connections": {
+    call: (client, { organizationId }) =>
+      client.providerConnections.list({ params: { organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/provider-connections": {
+    call: (client, { organizationId }) =>
+      client.providerConnections.create({
+        params: { organizationId },
+        payload: sampleSmtp,
+      }),
+    role: "admin",
+  },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.update({
+          params: { organizationId, providerConnectionId },
+          payload: sampleSmtp,
+        }),
+      role: "admin",
+    },
+  "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.delete({
+          params: { organizationId, providerConnectionId },
+        }),
+      role: "admin",
+    },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/campaign-default":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.makeCampaignDefault({
+          params: { organizationId, providerConnectionId },
+        }),
+      role: "admin",
+    },
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.sesNotificationsUrl({
+          params: { organizationId, providerConnectionId },
+        }),
+      role: "admin",
+    },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/test-emails":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.sendTestEmail({
+          params: { organizationId, providerConnectionId },
+          payload: { to: "check@example.com" },
+        }),
+      role: "admin",
+    },
+  "GET /api/organizations/:organizationId/sending-domains": {
+    call: (client, { organizationId }) =>
+      client.sendingDomains.list({ params: { organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/sending-domains": {
+    call: (client, { organizationId }) =>
+      client.sendingDomains.create({
+        params: { organizationId },
+        payload: { dkimSelectors: ["s1"], domain: "mail.example" },
+      }),
+    role: "admin",
+  },
+  "GET /api/organizations/:organizationId/sending-domains/:sendingDomainId": {
+    call: (client, { organizationId, sendingDomainId }) =>
+      client.sendingDomains.get({
+        params: { organizationId, sendingDomainId },
+      }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/sending-domains/:sendingDomainId/check":
+    {
+      call: (client, { organizationId, sendingDomainId }) =>
+        client.sendingDomains.check({
+          params: { organizationId, sendingDomainId },
+        }),
+      role: "admin",
+    },
+  "DELETE /api/organizations/:organizationId/sending-domains/:sendingDomainId":
+    {
+      call: (client, { organizationId, sendingDomainId }) =>
+        client.sendingDomains.remove({
+          params: { organizationId, sendingDomainId },
+        }),
+      role: "admin",
+    },
+  "GET /api/organizations/:organizationId/campaigns": {
+    call: (client, { organizationId }) =>
+      client.campaigns.list({ params: { organizationId }, query: {} }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/campaigns": {
+    call: (client, { listId, organizationId, providerConnectionId }) =>
+      client.campaigns.create({
+        params: { organizationId },
+        payload: {
+          ...sampleCampaign,
+          excludedListIds: [],
+          listIds: [listId],
+          providerConnectionId,
+        },
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/campaigns/recipient-count": {
+    call: (client, { listId, organizationId }) =>
+      client.campaigns.countRecipients({
+        params: { organizationId },
+        query: { excludedListIds: [], listIds: [listId] },
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/campaigns/:campaignId": {
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.get({ params: { campaignId, organizationId } }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/campaigns/:campaignId/report": {
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.report({ params: { campaignId, organizationId } }),
+    role: "member",
+  },
+  "PUT /api/organizations/:organizationId/campaigns/:campaignId": {
+    call: (
+      client,
+      { campaignId, listId, organizationId, providerConnectionId }
+    ) =>
+      client.campaigns.update({
+        params: { campaignId, organizationId },
+        payload: {
+          ...sampleCampaign,
+          excludedListIds: [],
+          listIds: [listId],
+          providerConnectionId,
+        },
+      }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/send": {
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.send({ params: { campaignId, organizationId } }),
+    role: "member",
+  },
+  "PUT /api/organizations/:organizationId/campaigns/:campaignId/schedule": {
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.schedule({
+        params: { campaignId, organizationId },
+        payload: {
+          localDateTime: "2099-12-01T09:00",
+          timeZone: "Europe/London",
+        },
+      }),
+    role: "member",
+  },
+  "DELETE /api/organizations/:organizationId/campaigns/:campaignId/schedule": {
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.cancelSchedule({
+        params: { campaignId, organizationId },
+      }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/pause": {
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.pause({ params: { campaignId, organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/resume": {
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.resume({ params: { campaignId, organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/cancel": {
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.cancel({ params: { campaignId, organizationId } }),
+    role: "member",
+  },
+} satisfies Record<
+  string,
+  { readonly role: Role; readonly call: EndpointCall }
+>;
+
+layer(TestApp, { timeout: "2 minutes" })(
+  "Members, invitations and roles",
+  (test) => {
+    test.effect(
+      "invites a member through the System Mailer, previews without personal data, and adds them on accept",
+      () =>
+        Effect.gen(function* inviteAndAcceptFlow() {
+          const ownerCookie = yield* signedInPerson;
+          const owner = yield* clientWithCookie(ownerCookie);
+
+          const organization = yield* owner.organizations.create({
+            payload: { name: "Acme Newsletter" },
+          });
+
+          const params = { organizationId: organization.id };
+          const inviteeEmail = uniqueEmail();
+          const invitee = yield* signUpVerified(inviteeEmail);
+
+          const createResponse = yield* send(
+            "POST",
+            `/api/organizations/${organization.id}/invitations`,
+            {
+              body: { email: `  ${inviteeEmail}  `, role: "admin" },
+              headers: { cookie: ownerCookie },
+            }
+          );
+
+          assert.strictEqual(createResponse.status, 201);
+
+          const created = yield* Effect.promise(() =>
+            createResponse.json()
+          ).pipe(
+            Effect.flatMap(
+              Schema.decodeUnknownEffect(
+                Schema.Struct({
+                  email: Schema.String,
+                  id: InvitationIdSchema,
+                  role: RoleSchema,
+                })
+              )
+            )
+          );
+
+          assert.strictEqual(created.email, inviteeEmail);
+          assert.strictEqual(created.role, "admin");
+
+          const pending = yield* owner.invitations.list({ params });
+          assert.strictEqual(pending.length, 1);
+          assert.strictEqual(pending[0]?.id, created.id);
+          assert.strictEqual(pending[0]?.email, inviteeEmail);
+          assert.strictEqual(pending[0]?.role, "admin");
+
+          const { email: sentEmail, token } =
+            yield* invitationTokenFor(inviteeEmail);
+
+          assert.strictEqual(
+            sentEmail.subject,
+            invitationEmailSubject("Acme Newsletter")
+          );
+          assert.include(sentEmail.text, "admin");
+
+          const publicClient = yield* ApiClient;
+
+          const rawPreview = yield* send(
+            "GET",
+            `/api/invitations/preview?token=${encodeURIComponent(token)}`
+          );
+
+          assert.strictEqual(rawPreview.status, 200);
+
+          const rawPreviewJson = yield* Effect.promise(() =>
+            rawPreview.json()
+          ).pipe(
+            Effect.flatMap(
+              Schema.decodeUnknownEffect(
+                Schema.Record(Schema.String, Schema.String)
+              )
+            )
+          );
+
+          assert.deepStrictEqual(Object.keys(rawPreviewJson).toSorted(), [
+            "expiresAt",
+            "organizationName",
+            "role",
+          ]);
+
+          const preview = yield* publicClient.invitations.preview({
+            query: { token },
+          });
+
+          assert.strictEqual(preview.organizationName, "Acme Newsletter");
+          assert.strictEqual(preview.role, "admin");
+
+          const bystander = yield* signedInClient;
+
+          const mismatch = yield* bystander.invitations
+            .accept({ payload: { token } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(mismatch._tag, "InvitationEmailMismatch");
+
+          const joined = yield* invitee.invitations.accept({
+            payload: { token },
+          });
+
+          assert.strictEqual(joined.id, organization.id);
+          assert.strictEqual(joined.role, "admin");
+
+          assert.deepStrictEqual(yield* owner.invitations.list({ params }), []);
+
+          const reused = yield* invitee.invitations
+            .accept({ payload: { token } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(reused._tag, "InvitationNotFound");
+
+          const members = yield* invitee.members.list({ params });
+          assert.strictEqual(members.length, 2);
+          assert.strictEqual(members[1]?.email, inviteeEmail);
+          assert.strictEqual(members[1]?.role, "admin");
+
+          const inviteeOrgs = yield* invitee.organizations.list();
+          assert.deepStrictEqual(inviteeOrgs, [joined]);
+        })
+    );
+
+    test.effect(
+      "refuses duplicate pending invitations and invitations for existing members regardless of case",
+      () =>
+        Effect.gen(function* duplicateInvitations() {
+          const owner = yield* signedInClient;
+
+          const organization = yield* owner.organizations.create({
+            payload: { name: "Acme" },
+          });
+
+          const params = { organizationId: organization.id };
+          const email = uniqueEmail();
+
+          yield* owner.invitations.create({
+            params,
+            payload: { email, role: "member" },
+          });
+
+          const duplicate = yield* owner.invitations
+            .create({
+              params,
+              payload: { email: email.toUpperCase(), role: "admin" },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(duplicate._tag, "InvitationAlreadyExists");
+
+          const invitee = yield* signUpVerified(email);
+          const { token } = yield* invitationTokenFor(email);
+          yield* invitee.invitations.accept({ payload: { token } });
+
+          const alreadyMember = yield* owner.invitations
+            .create({
+              params,
+              payload: { email: email.toUpperCase(), role: "admin" },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(alreadyMember._tag, "MemberAlreadyExists");
+        })
+    );
+
+    test.effect(
+      "revokes a pending invitation so its token stops working and the address can be invited again",
+      () =>
+        Effect.gen(function* revokeFlow() {
+          const owner = yield* signedInClient;
+
+          const organization = yield* owner.organizations.create({
+            payload: { name: "Acme" },
+          });
+
+          const params = { organizationId: organization.id };
+          const email = uniqueEmail();
+          const invitee = yield* signUpVerified(email);
+
+          const invitation = yield* owner.invitations.create({
+            params,
+            payload: { email, role: "member" },
+          });
+
+          const { token } = yield* invitationTokenFor(email);
+
+          yield* owner.invitations.revoke({
+            params: { ...params, invitationId: invitation.id },
+          });
+
+          assert.deepStrictEqual(yield* owner.invitations.list({ params }), []);
+
+          const publicClient = yield* ApiClient;
+
+          const previewError = yield* publicClient.invitations
+            .preview({ query: { token } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(previewError._tag, "InvitationNotFound");
+
+          const acceptError = yield* invitee.invitations
+            .accept({ payload: { token } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(acceptError._tag, "InvitationNotFound");
+
+          const second = yield* owner.invitations.create({
+            params,
+            payload: { email, role: "admin" },
+          });
+
+          assert.strictEqual(second.role, "admin");
+        })
+    );
+
+    test.effect(
+      "expires invitations after 7 days and refuses tampered or wrong-purpose tokens",
+      () =>
+        Effect.gen(function* expiryAndTampering() {
+          const owner = yield* signedInClient;
+
+          const organization = yield* owner.organizations.create({
+            payload: { name: "Acme" },
+          });
+
+          const params = { organizationId: organization.id };
+          const email = uniqueEmail();
+          const invitee = yield* signUpVerified(email);
+
+          const invitation = yield* owner.invitations.create({
+            params,
+            payload: { email, role: "member" },
+          });
+
+          const { token } = yield* invitationTokenFor(email);
+
+          const publicClient = yield* ApiClient;
+
+          const tampered = yield* publicClient.invitations
+            .preview({ query: { token: `${token}x` } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(tampered._tag, "InvitationNotFound");
+
+          const wrongPurpose = yield* Effect.gen(function* signWrongPurpose() {
+            const tokens = yield* SignedTokens;
+
+            return yield* tokens.sign("confirmation", invitation.id);
+          }).pipe(Effect.provide(signedTokensLayer(TEST_ENCRYPTION_KEYS)));
+
+          const wrongPurposeError = yield* publicClient.invitations
+            .preview({ query: { token: wrongPurpose } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(wrongPurposeError._tag, "InvitationNotFound");
+
+          const expiredToken = yield* Effect.gen(function* signExpired() {
+            const tokens = yield* SignedTokens;
+
+            const past = DateTime.subtract(yield* DateTime.now, {
+              seconds: 10,
+            });
+
+            return yield* tokens.sign("invitation", invitation.id, {
+              expiresAt: past,
+            });
+          }).pipe(Effect.provide(signedTokensLayer(TEST_ENCRYPTION_KEYS)));
+
+          const expiredTokenPreview = yield* publicClient.invitations
+            .preview({ query: { token: expiredToken } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(expiredTokenPreview._tag, "InvitationNotFound");
+
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql`update invitations set expires_at = now() - interval '1 second' where id = ${invitation.id}`;
+
+          assert.deepStrictEqual(yield* owner.invitations.list({ params }), []);
+
+          const expiredPreview = yield* publicClient.invitations
+            .preview({ query: { token } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(expiredPreview._tag, "InvitationNotFound");
+
+          const expiredAccept = yield* invitee.invitations
+            .accept({ payload: { token } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(expiredAccept._tag, "InvitationNotFound");
+
+          const renewed = yield* owner.invitations.create({
+            params,
+            payload: { email, role: "admin" },
+          });
+
+          assert.strictEqual(renewed.role, "admin");
+        })
+    );
+
+    test.effect(
+      "changes member roles, removes members, and protects the last owner",
+      () =>
+        Effect.gen(function* rolesAndLastOwner() {
+          const owner = yield* signedInClient;
+
+          const organization = yield* owner.organizations.create({
+            payload: { name: "Acme" },
+          });
+
+          const params = { organizationId: organization.id };
+          const [ownerMember] = yield* owner.members.list({ params });
+
+          if (ownerMember === undefined) {
+            return yield* Effect.die(new Error("Owner membership missing"));
+          }
+
+          const demoteLast = yield* owner.members
+            .updateRole({
+              params: { ...params, memberId: ownerMember.id },
+              payload: { role: "admin" },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(demoteLast._tag, "LastOwnerRequired");
+
+          const removeLast = yield* owner.members
+            .remove({
+              params: { ...params, memberId: ownerMember.id },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(removeLast._tag, "LastOwnerRequired");
+
+          const second = yield* inviteAndAccept(
+            owner,
+            organization.id,
+            "member"
+          );
+
+          const promoted = yield* owner.members.updateRole({
+            params: { ...params, memberId: second.member.id },
+            payload: { role: "owner" },
+          });
+
+          assert.strictEqual(promoted.role, "owner");
+
+          const demotedFirst = yield* owner.members.updateRole({
+            params: { ...params, memberId: ownerMember.id },
+            payload: { role: "admin" },
+          });
+
+          assert.strictEqual(demotedFirst.role, "admin");
+
+          const demoteNewLast = yield* second.client.members
+            .updateRole({
+              params: { ...params, memberId: second.member.id },
+              payload: { role: "member" },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(demoteNewLast._tag, "LastOwnerRequired");
+
+          yield* second.client.members.remove({
+            params: { ...params, memberId: ownerMember.id },
+          });
+
+          const afterRemoval = yield* owner.organizations
+            .get({ params })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(afterRemoval._tag, "OrganizationNotFound");
+        })
+    );
+
+    test.effect(
+      "every tenant endpoint declares its required role and enforces it",
+      () =>
+        Effect.gen(function* enforceRoleMatrix() {
+          const declared: string[] = [];
+
+          HttpApi.reflect(MailquiltApi, {
+            onEndpoint: ({ endpoint }) => {
+              if (
+                endpoint.path.startsWith("/api/organizations/:organizationId")
+              ) {
+                declared.push(`${endpoint.method} ${endpoint.path}`);
+              }
+            },
+            onGroup: () => null,
+          });
+
+          assert.deepStrictEqual(
+            Object.keys(TENANT_ENDPOINT_ROLES).toSorted(),
+            declared.toSorted(),
+            "Every tenant endpoint must be listed in TENANT_ENDPOINT_ROLES"
+          );
+
+          const owner = yield* signedInClient;
+
+          const organization = yield* owner.organizations.create({
+            payload: { name: "Acme" },
+          });
+
+          const organizationId = organization.id;
+          const params = { organizationId };
+
+          const list = yield* owner.lists.create({
+            params,
+            payload: { name: "News" },
+          });
+
+          const contact = yield* owner.contacts.create({
+            params,
+            payload: { email: uniqueEmail(), listIds: [list.id] },
+          });
+
+          const connection = yield* owner.providerConnections.create({
+            params,
+            payload: sampleSmtp,
+          });
+
+          const campaign = yield* owner.campaigns.create({
+            params,
+            payload: {
+              ...sampleCampaign,
+              excludedListIds: [],
+              listIds: [list.id],
+              providerConnectionId: connection.id,
+            },
+          });
+
+          const sendingDomain = yield* owner.sendingDomains.create({
+            params,
+            payload: { dkimSelectors: ["s1"], domain: "acme.example" },
+          });
+
+          yield* owner.suppressions.add({
+            params,
+            payload: { emails: [uniqueEmail()] },
+          });
+
+          const [suppression] = (yield* owner.suppressions.list({
+            params,
+            query: {},
+          })).suppressions;
+
+          const adminUser = yield* inviteAndAccept(
+            owner,
+            organizationId,
+            "admin"
+          );
+
+          const memberUser = yield* inviteAndAccept(
+            owner,
+            organizationId,
+            "member"
+          );
+
+          const pendingInvite = yield* owner.invitations.create({
+            params,
+            payload: { email: uniqueEmail(), role: "member" },
+          });
+
+          const target: RoleTarget = {
+            campaignId: campaign.id,
+            contactId: contact.id,
+            invitationId: pendingInvite.id,
+            listId: list.id,
+            memberId: memberUser.member.id,
+            organizationId,
+            providerConnectionId: connection.id,
+            sendingDomainId: sendingDomain.id,
+            suppressionId: suppression?.id ?? assert.fail(),
+          };
+
+          const runRefused = (
+            call: EndpointCall,
+            client: Client,
+            roleTarget: RoleTarget
+          ) => Effect.flip(call(client, roleTarget));
+
+          for (const [name, { call, role }] of Object.entries(
+            TENANT_ENDPOINT_ROLES
+          )) {
+            if (role === "admin" || role === "owner") {
+              const error = yield* runRefused(call, memberUser.client, target);
+
+              assert.strictEqual(
+                error._tag,
+                "InsufficientRole",
+                `member should be refused ${name}`
+              );
+            }
+          }
+
+          for (const [name, { call, role }] of Object.entries(
+            TENANT_ENDPOINT_ROLES
+          )) {
+            if (role === "owner") {
+              const error = yield* runRefused(call, adminUser.client, target);
+
+              assert.strictEqual(
+                error._tag,
+                "InsufficientRole",
+                `admin should be refused ${name}`
+              );
+            }
+          }
+
+          const updatedOrg =
+            yield* adminUser.client.organizations.updatePostalAddress({
+              params,
+              payload: { postalAddress: "14 Mill Lane, Bristol" },
+            });
+
+          assert.strictEqual(updatedOrg.postalAddress, "14 Mill Lane, Bristol");
+
+          const adminConn = yield* adminUser.client.providerConnections.create({
+            params,
+            payload: {
+              ...sampleSmtp,
+              name: "Admin Relay",
+            },
+          });
+
+          const updatedAdminConn =
+            yield* adminUser.client.providerConnections.update({
+              params: { ...params, providerConnectionId: adminConn.id },
+              payload: {
+                ...sampleSmtp,
+                name: "Admin Relay Updated",
+              },
+            });
+
+          assert.strictEqual(updatedAdminConn.name, "Admin Relay Updated");
+
+          yield* adminUser.client.providerConnections.delete({
+            params: { ...params, providerConnectionId: adminConn.id },
+          });
+
+          const adminDomain = yield* adminUser.client.sendingDomains.create({
+            params,
+            payload: { dkimSelectors: ["s2"], domain: "admin.example" },
+          });
+
+          yield* adminUser.client.sendingDomains.remove({
+            params: { ...params, sendingDomainId: adminDomain.id },
+          });
+
+          const orgView = yield* memberUser.client.organizations.get({
+            params,
+          });
+
+          assert.strictEqual(orgView.role, "member");
+          assert.strictEqual(
+            (yield* memberUser.client.members.list({ params })).length,
+            3
+          );
+          assert.isAtLeast(
+            (yield* memberUser.client.providerConnections.list({ params }))
+              .length,
+            1
+          );
+          assert.isAtLeast(
+            (yield* memberUser.client.sendingDomains.list({ params })).length,
+            1
+          );
+
+          const memberContact = yield* memberUser.client.contacts.create({
+            params,
+            payload: { email: uniqueEmail(), listIds: [list.id] },
+          });
+
+          assert.isDefined(memberContact.id);
+
+          const outsider = yield* signedInClient;
+
+          const nonMemberError = yield* outsider.members
+            .remove({
+              params: {
+                memberId: memberUser.member.id,
+                organizationId: OrganizationIdSchema.make(organizationId),
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(nonMemberError._tag, "OrganizationNotFound");
+        })
+    );
+  }
+);
+
+layer(makeTestApp({ install: "invite-only" }), { timeout: "2 minutes" })(
+  "Invite-only sign-up with invitations",
+  (test) => {
+    test.effect(
+      "allows an invited email to sign up on an invite-only install, while still refusing uninvited emails",
+      () =>
+        Effect.gen(function* inviteOnlySignUp() {
+          const uninvitedResponse = yield* signUp(uniqueEmail());
+          assert.strictEqual(uninvitedResponse.status, 403);
+
+          const uninvitedBody = yield* Effect.promise(() =>
+            uninvitedResponse.json()
+          ).pipe(
+            Effect.flatMap(
+              Schema.decodeUnknownEffect(
+                Schema.Struct({ code: Schema.optionalKey(Schema.String) })
+              )
+            )
+          );
+
+          assert.strictEqual(uninvitedBody.code, SIGN_UP_CLOSED);
+
+          const adminCookie = sessionCookie(
+            yield* signIn(
+              INSTANCE_ADMIN.email,
+              INSTANCE_ADMIN.password,
+              uniqueIp()
+            )
+          );
+
+          const adminClient = yield* clientWithCookie(adminCookie);
+
+          const organization = yield* adminClient.organizations.create({
+            payload: { name: "Private Club" },
+          });
+
+          const invitedEmail = uniqueEmail();
+          yield* adminClient.invitations.create({
+            params: { organizationId: organization.id },
+            payload: { email: invitedEmail, role: "member" },
+          });
+
+          const inviteeClient = yield* signUpVerified(invitedEmail);
+          const { token } = yield* invitationTokenFor(invitedEmail);
+
+          const joined = yield* inviteeClient.invitations.accept({
+            payload: { token },
+          });
+
+          assert.strictEqual(joined.id, organization.id);
+          assert.strictEqual(joined.role, "member");
+
+          const revokedEmail = uniqueEmail();
+
+          const revokedInvite = yield* adminClient.invitations.create({
+            params: { organizationId: organization.id },
+            payload: { email: revokedEmail, role: "member" },
+          });
+
+          yield* adminClient.invitations.revoke({
+            params: {
+              invitationId: revokedInvite.id,
+              organizationId: organization.id,
+            },
+          });
+
+          const afterRevoke = yield* signUp(revokedEmail);
+          assert.strictEqual(afterRevoke.status, 403);
+        })
+    );
+  }
+);

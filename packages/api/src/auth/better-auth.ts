@@ -1,5 +1,10 @@
-import type { Instance, SystemMailer } from "@repo/core";
-import { RateLimiter, sendEmailVerification, setUpAndSignUp } from "@repo/core";
+import type { Instance, Invitations, SystemMailer } from "@repo/core";
+import {
+  hasPendingInvitationForEmail,
+  RateLimiter,
+  sendEmailVerification,
+  setUpAndSignUp,
+} from "@repo/core";
 import {
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
@@ -97,14 +102,19 @@ interface MailquiltAuth {
 export const makeAuth: Effect.Effect<
   MailquiltAuth,
   never,
-  AuthConfig | Instance | RateLimiter | SqlClient.SqlClient | SystemMailer
+  | AuthConfig
+  | Instance
+  | Invitations
+  | RateLimiter
+  | SqlClient.SqlClient
+  | SystemMailer
 > = Effect.gen(function* makeAuth() {
   const config = yield* AuthConfig;
   const sql = yield* SqlClient.SqlClient;
   const rateLimiter = yield* RateLimiter;
 
   const context = yield* Effect.context<
-    Instance | RateLimiter | SystemMailer
+    Instance | Invitations | RateLimiter | SystemMailer
   >();
 
   const runPromise = Effect.runPromiseWith(context);
@@ -146,13 +156,29 @@ export const makeAuth: Effect.Effect<
         if (ctx.path === "/sign-up/email") {
           const status = await runPromise(setUpAndSignUp);
 
-          if (!status.setUp || status.signUp !== "open") {
+          if (!status.setUp) {
             throw new APIError("FORBIDDEN", {
               code: SIGN_UP_CLOSED,
-              message: status.setUp
-                ? "Sign-up is invite-only on this Mailquilt."
-                : "This Mailquilt isn’t set up yet. Its first-run setup makes the first account.",
+              message:
+                "This Mailquilt isn’t set up yet. Its first-run setup makes the first account.",
             });
+          }
+
+          if (status.signUp !== "open") {
+            const signUp = Schema.decodeUnknownOption(SignInBody)(ctx.body);
+
+            const invited = Option.isSome(signUp)
+              ? await runPromise(
+                  hasPendingInvitationForEmail(signUp.value.email)
+                )
+              : false;
+
+            if (!invited) {
+              throw new APIError("FORBIDDEN", {
+                code: SIGN_UP_CLOSED,
+                message: "Sign-up is invite-only on this Mailquilt.",
+              });
+            }
           }
 
           return;

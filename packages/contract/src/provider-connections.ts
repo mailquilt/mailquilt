@@ -19,6 +19,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
   CredentialsRequiredError,
+  InsufficientRoleError,
   OrganizationNotFoundError,
   ProviderConnectionNotFoundError,
   RateLimitedError,
@@ -134,7 +135,11 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
       "create",
       "/organizations/:organizationId/provider-connections",
       {
-        error: [SignInRequiredError, OrganizationNotFoundError],
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+        ],
         params: organizationParams,
         payload: Schema.Union([
           NewSmtpConnection,
@@ -153,6 +158,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientRoleError,
           ProviderConnectionNotFoundError,
           CredentialsRequiredError,
         ],
@@ -174,6 +180,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientRoleError,
           ProviderConnectionNotFoundError,
         ],
         params: connectionParams,
@@ -189,6 +196,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientRoleError,
           ProviderConnectionNotFoundError,
         ],
         params: connectionParams,
@@ -204,6 +212,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientRoleError,
           ProviderConnectionNotFoundError,
         ],
         params: connectionParams,
@@ -219,6 +228,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientRoleError,
           ProviderConnectionNotFoundError,
           SendFailedError,
           RateLimitedError,

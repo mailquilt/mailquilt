@@ -30,6 +30,16 @@ export const RoleSchema = Schema.Literals(["owner", "admin", "member"]);
 
 export type Role = typeof RoleSchema.Type;
 
+const ROLE_RANK: Record<Role, number> = {
+  admin: 1,
+  member: 0,
+  owner: 2,
+};
+
+/** Whether `actual` meets or exceeds the `minimum` role (`owner` > `admin` > `member`). */
+export const hasRole = (actual: Role, minimum: Role) =>
+  ROLE_RANK[actual] >= ROLE_RANK[minimum];
+
 /** An Organization, as one of its members sees it. */
 export class Organization extends Schema.Class<Organization>("Organization")({
   id: OrganizationIdSchema,

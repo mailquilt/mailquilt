@@ -25,68 +25,74 @@ export const CampaignsHandlers = HttpApiBuilder.group(
   (handlers) =>
     handlers
       .handle("list", ({ params, query }) =>
-        listCampaigns(query).pipe(asMemberOf(params.organizationId), signedIn)
+        listCampaigns(query).pipe(
+          asMemberOf(params.organizationId, "member"),
+          signedIn
+        )
       )
       .handle("create", ({ params, payload }) =>
         createCampaign(payload).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
       .handle("countRecipients", ({ params, query }) =>
-        countRecipients(query).pipe(asMemberOf(params.organizationId), signedIn)
+        countRecipients(query).pipe(
+          asMemberOf(params.organizationId, "member"),
+          signedIn
+        )
       )
       .handle("get", ({ params }) =>
         getCampaign(params.campaignId).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
       .handle("report", ({ params }) =>
         getCampaignReport(params.campaignId).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
       .handle("update", ({ params, payload }) =>
         updateCampaign(params.campaignId, payload).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
       .handle("send", ({ params }) =>
         sendCampaign(params.campaignId).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
       .handle("schedule", ({ params, payload }) =>
         scheduleCampaign(params.campaignId, payload).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
       .handle("cancelSchedule", ({ params }) =>
         cancelCampaignSchedule(params.campaignId).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
       .handle("pause", ({ params }) =>
         pauseCampaign(params.campaignId).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
       .handle("resume", ({ params }) =>
         resumeCampaign(params.campaignId).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
       .handle("cancel", ({ params }) =>
         cancelCampaign(params.campaignId).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )

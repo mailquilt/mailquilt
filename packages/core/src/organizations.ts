@@ -1,5 +1,5 @@
 import type { Organization, OrganizationId, Role, UserId } from "@repo/domain";
-import { OrganizationNotFound } from "@repo/domain";
+import { hasRole, InsufficientRole, OrganizationNotFound } from "@repo/domain";
 import { Context, Effect, Option } from "effect";
 
 import { CurrentMembership } from "./current-membership.ts";
@@ -65,13 +65,18 @@ export const getOrganization = Effect.gen(function* currentOrganization() {
 
 /**
  * Runs `effect` in the Organization `organizationId`, if the signed-in person
- * is a member of it. Otherwise it fails as if the Organization didn't exist.
+ * is a member of it with at least `minimumRole`. Non-members fail with
+ * `OrganizationNotFound` (404, ADR 0007) so an ID never reveals another
+ * tenant; members below `minimumRole` fail with `InsufficientRole` (403).
  * This is the only place a request gets `CurrentOrganization` from.
  */
 export const asMemberOf =
-  (organizationId: OrganizationId) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.gen(function* asMember() {
+  <MinRole extends Role>(
+    organizationId: OrganizationId,
+    minimumRole: MinRole
+  ) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+    const checked = Effect.gen(function* asMember() {
       const user = yield* CurrentUser;
       const organizations = yield* Organizations;
       const role = yield* organizations.roleOf(user.id, organizationId);
@@ -80,11 +85,27 @@ export const asMemberOf =
         return yield* new OrganizationNotFound();
       }
 
+      if (minimumRole !== "member" && !hasRole(role.value, minimumRole)) {
+        return yield* new InsufficientRole({ required: minimumRole });
+      }
+
       return yield* effect.pipe(
         Effect.provideService(CurrentOrganization, { id: organizationId }),
         Effect.provideService(CurrentMembership, { role: role.value })
       );
     });
+
+    // SAFETY: `InsufficientRole` is only yielded when `minimumRole !== "member"`, so the `"member"` branch never produces it.
+    return checked as Effect.Effect<
+      A,
+      | E
+      | OrganizationNotFound
+      | (MinRole extends "member" ? never : InsufficientRole),
+      | Exclude<R, CurrentOrganization | CurrentMembership>
+      | CurrentUser
+      | Organizations
+    >;
+  };
 
 /** Saves the postal address every Campaign of the Organization ends with. */
 export const updatePostalAddress = (postalAddress: string) =>

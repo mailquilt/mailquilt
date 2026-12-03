@@ -11,11 +11,14 @@ export const ContactsHandlers = HttpApiBuilder.group(
   (handlers) =>
     handlers
       .handle("list", ({ params, query }) =>
-        listContacts(query).pipe(asMemberOf(params.organizationId), signedIn)
+        listContacts(query).pipe(
+          asMemberOf(params.organizationId, "member"),
+          signedIn
+        )
       )
       .handle("create", ({ params, payload }) =>
         createContact(payload.email, payload.listIds ?? []).pipe(
-          asMemberOf(params.organizationId),
+          asMemberOf(params.organizationId, "member"),
           signedIn
         )
       )
