@@ -1,4 +1,11 @@
-import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +17,7 @@ import { Effect, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { Database, DatabaseLive } from "../src/database.ts";
-import { migrateDatabase } from "../src/migrate.ts";
+import { migrateDatabase, migrateFrom } from "../src/migrate.ts";
 import { emptyDatabase, PostgresLive } from "./postgres.ts";
 
 const MIGRATIONS_DIR = fileURLToPath(new URL("../migrations", import.meta.url));
@@ -22,11 +29,40 @@ const MIGRATION_NAMES = readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
   .map((entry) => entry.name)
   .toSorted();
 
-const migrateFromOneReplica = (url: string) =>
-  migrateDatabase.pipe(
+const migrateFromOneReplica = (url: string, folder?: string) =>
+  (folder === undefined ? migrateDatabase : migrateFrom(folder)).pipe(
     Effect.provide(DatabaseLive),
     Effect.provide(PgClient.layer({ url: Redacted.make(url) }))
   );
+
+const showStatementTimeout = (url: string) =>
+  Effect.gen(function* showTimeout() {
+    const sql = yield* SqlClient.SqlClient;
+
+    const rows = yield* sql<{
+      readonly statement_timeout: string;
+    }>`show statement_timeout`;
+
+    return rows[0]?.statement_timeout;
+  }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
+
+const withSlowMigrationFolder = Effect.acquireRelease(
+  Effect.sync(() => {
+    const root = mkdtempSync(path.join(tmpdir(), "mailquilt-slow-migration-"));
+    const migration = path.join(root, "20990101000000_slow_migration");
+    mkdirSync(migration);
+    writeFileSync(
+      path.join(migration, "migration.sql"),
+      "SELECT pg_sleep(0.3);--> statement-breakpoint\nCREATE TABLE slow_migration_check (id integer);\n"
+    );
+
+    return root;
+  }),
+  (root) =>
+    Effect.sync(() => {
+      rmSync(root, { force: true, recursive: true });
+    })
+);
 
 layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
   test.effect(
@@ -178,6 +214,77 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
         } finally {
           rmSync(priorDir, { force: true, recursive: true });
         }
+      })
+  );
+
+  test.effect(
+    "sets a 30s statement_timeout for the role in that database only",
+    () =>
+      Effect.gen(function* setsDatabaseRoleTimeout() {
+        const migrated = yield* emptyDatabase;
+        const other = yield* emptyDatabase;
+
+        yield* migrateFromOneReplica(migrated);
+
+        assert.strictEqual(yield* showStatementTimeout(migrated), "30s");
+        assert.strictEqual(yield* showStatementTimeout(other), "0");
+      })
+  );
+
+  test.effect(
+    "runs a migration statement that takes longer than the role's statement_timeout, and restores the timeout afterwards",
+    () =>
+      Effect.gen(function* slowMigrationSucceeds() {
+        const url = yield* emptyDatabase;
+
+        yield* migrateFromOneReplica(url);
+
+        yield* Effect.gen(function* setShortTimeout() {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql.unsafe(
+            "do $$ begin execute format('alter role %I in database %I set statement_timeout = %L', current_user, current_database(), '100ms'); end $$"
+          );
+        }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
+
+        const slowFolder = yield* withSlowMigrationFolder;
+
+        const [after] = yield* Effect.all(
+          [
+            Effect.gen(function* migrateAndVerify() {
+              yield* migrateFrom(slowFolder);
+
+              const sql = yield* SqlClient.SqlClient;
+
+              const [setting] = yield* sql<{
+                readonly statement_timeout: string;
+              }>`show statement_timeout`;
+
+              const tables = yield* sql<{
+                readonly exists: boolean;
+              }>`select to_regclass('public.slow_migration_check') is not null as exists`;
+
+              const timedOut = yield* sql`select pg_sleep(0.3)`.pipe(
+                Effect.flip
+              );
+
+              return {
+                exists: tables[0]?.exists,
+                reason: timedOut.reason._tag,
+                timeout: setting?.statement_timeout,
+              };
+            }).pipe(
+              Effect.provide(DatabaseLive),
+              Effect.provide(PgClient.layer({ url: Redacted.make(url) }))
+            ),
+            migrateFromOneReplica(url, slowFolder),
+          ],
+          { concurrency: "unbounded" }
+        );
+
+        assert.strictEqual(after.exists, true);
+        assert.strictEqual(after.timeout, "100ms");
+        assert.strictEqual(after.reason, "StatementTimeoutError");
       })
   );
 });
