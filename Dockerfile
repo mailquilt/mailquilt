@@ -24,13 +24,14 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store,sharing=lock
   && pnpm install --frozen-lockfile --prod --ignore-scripts --filter "server..." --os=linux --libc=musl --cpu="$pnpm_cpu"
 
 FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
+ARG MAILQUILT_VERSION=dev
 LABEL org.opencontainers.image.title="Mailquilt" \
   org.opencontainers.image.description="Open-source email platform for newsletters, automations, and transactional email" \
   org.opencontainers.image.url="https://github.com/mailquilt/mailquilt" \
   org.opencontainers.image.source="https://github.com/mailquilt/mailquilt" \
   org.opencontainers.image.licenses="AGPL-3.0-only"
 WORKDIR /app
-ENV NODE_ENV=production PORT=3000
+ENV NODE_ENV=production PORT=3000 MAILQUILT_VERSION=${MAILQUILT_VERSION}
 COPY --from=server-deps /app/package.json /app/pnpm-workspace.yaml ./
 COPY --from=server-deps /app/node_modules ./node_modules
 COPY --from=server-deps /app/packages ./packages

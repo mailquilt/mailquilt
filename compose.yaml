@@ -28,6 +28,17 @@
 #                           monthly partitions drop (1 to 1200, or forever;
 #                           13 by default). Campaign totals and Contact
 #                           engagement summaries never expire.
+#   OTEL_EXPORTER_OTLP_ENDPOINT
+#                           base URL of an OTLP/HTTP collector, such as
+#                           http://otel-collector:4318. Unset, no traces or
+#                           logs are exported over OTLP; structured JSON logs
+#                           always go to stdout.
+#   OTEL_EXPORTER_OTLP_HEADERS
+#                           optional comma-separated key=value headers for the
+#                           OTLP collector, such as Authorization=Bearer%20...
+#   OTEL_SERVICE_NAME       optional OpenTelemetry service.name (mailquilt by default)
+#   DISABLE_UPDATE_CHECK    true turns off the GitHub release update check
+#                           (the only outbound call home; no usage telemetry)
 #   SYSTEM_MAILER_SMTP_HOST, SYSTEM_MAILER_SMTP_PORT,
 #   SYSTEM_MAILER_SMTP_SECURITY (tls, starttls or none),
 #   SYSTEM_MAILER_FROM_EMAIL, and optionally SYSTEM_MAILER_FROM_NAME, and
@@ -52,6 +63,10 @@ services:
       # 1.1.1.1,8.8.8.8; unset, the system's.
       DNS_SERVERS: ${DNS_SERVERS:-}
       EVENT_RETENTION_MONTHS: ${EVENT_RETENTION_MONTHS:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-}
+      DISABLE_UPDATE_CHECK: ${DISABLE_UPDATE_CHECK:-}
       SYSTEM_MAILER_SMTP_HOST: ${SYSTEM_MAILER_SMTP_HOST:-}
       SYSTEM_MAILER_SMTP_PORT: ${SYSTEM_MAILER_SMTP_PORT:-}
       SYSTEM_MAILER_SMTP_SECURITY: ${SYSTEM_MAILER_SMTP_SECURITY:-}
@@ -65,6 +80,18 @@ services:
     # it back to the queue to retry. Docker's default 10 seconds would kill it
     # first, and the batch would wait for its heartbeat to lapse instead.
     stop_grace_period: 45s
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     depends_on:
       postgres:
         condition: service_healthy

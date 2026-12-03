@@ -94,6 +94,28 @@ export type { SuppressionFilter } from "./suppressions.ts";
 export { checkHealth, DatabaseHealth } from "./health.ts";
 
 export {
+  DEFAULT_OTEL_SERVICE_NAME,
+  flushObservability,
+  JsonLoggingLive,
+  ObservabilityFromEnv,
+  parseOtlpEndpoint,
+  parseOtlpHeaders,
+} from "./observability.ts";
+
+export {
+  checkForUpdate,
+  isNewerVersion,
+  makeUpdateCheckerLayer,
+  parseReleaseVersion,
+  UPDATE_CHECK_CACHE_TTL,
+  UPDATE_CHECK_ERROR_TTL,
+  UPDATE_CHECK_URL,
+  UpdateChecker,
+  updateCheckerDisabled,
+  UpdateCheckerFromEnv,
+} from "./update-check.ts";
+
+export {
   addToList,
   createList,
   getList,

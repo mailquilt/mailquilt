@@ -5,9 +5,11 @@ import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
 import { ApiLive, AuthConfigFromEnv } from "@repo/api";
 import {
   EventRetentionFromEnv,
+  ObservabilityFromEnv,
   SystemMailerAfterResponding,
   SystemMailerConfigFromEnv,
   SystemMailerLive,
+  UpdateCheckerFromEnv,
 } from "@repo/core";
 import {
   CloudflareEmailProviderLive,
@@ -21,7 +23,12 @@ import {
   SmtpProviderLive,
 } from "@repo/runtime-node";
 import { Config, Effect, Layer } from "effect";
-import { HttpRouter, HttpServerResponse, HttpStaticServer } from "effect/http";
+import {
+  FetchHttpClient,
+  HttpRouter,
+  HttpServerResponse,
+  HttpStaticServer,
+} from "effect/http";
 
 const DASHBOARD_DIR = fileURLToPath(
   new URL("../../dashboard/dist/client", import.meta.url)
@@ -49,6 +56,14 @@ const DashboardLive = Layer.mergeAll(
   })
 );
 
+const ObservabilityLive = ObservabilityFromEnv.pipe(
+  Layer.provide(FetchHttpClient.layer)
+);
+
+const UpdateCheckerLive = UpdateCheckerFromEnv.pipe(
+  Layer.provide(FetchHttpClient.layer)
+);
+
 const PortsLive = SystemMailerAfterResponding.pipe(
   Layer.provide(SystemMailerLive),
   Layer.provideMerge(
@@ -61,7 +76,8 @@ const PortsLive = SystemMailerAfterResponding.pipe(
       SesNotificationsLive,
       SesProviderLive,
       SmtpProviderLive,
-      SystemMailerConfigFromEnv
+      SystemMailerConfigFromEnv,
+      UpdateCheckerLive
     )
   )
 );
@@ -86,4 +102,9 @@ const AppLive = Layer.mergeAll(ServerLive, QueueWorkersLive).pipe(
   Layer.provide(PortsLive)
 );
 
-NodeRuntime.runMain(migrateOnBoot.pipe(Effect.andThen(Layer.launch(AppLive))));
+NodeRuntime.runMain(
+  migrateOnBoot.pipe(
+    Effect.andThen(Layer.launch(AppLive)),
+    Effect.provide(ObservabilityLive)
+  )
+);

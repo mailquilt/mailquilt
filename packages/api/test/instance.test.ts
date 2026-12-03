@@ -241,6 +241,7 @@ layer(makeTestApp({ install: "invite-only", systemMailer: "smtp" }), {
             .updateSignUp({ payload: { signUp: "open" } })
             .pipe(Effect.flip),
           client.instance.updateSystemMailer(settings).pipe(Effect.flip),
+          client.instance.update().pipe(Effect.flip),
         ])
       );
 
@@ -250,11 +251,18 @@ layer(makeTestApp({ install: "invite-only", systemMailer: "smtp" }), {
           "SignInRequired",
           "SignInRequired",
           "SignInRequired",
+          "SignInRequired",
+          "InstanceAdminRequired",
           "InstanceAdminRequired",
           "InstanceAdminRequired",
           "InstanceAdminRequired",
         ]
       );
+
+      const update = yield* admin.instance.update();
+
+      assert.isFalse(update.updateAvailable);
+      assert.isNull(update.latestVersion);
     })
   );
 

@@ -1,9 +1,12 @@
 import { ApiLive, authConfigLayer } from "@repo/api";
 import {
   EventRetentionFromEnv,
+  flushObservability,
   maintainDeliveryEventPartitions,
+  ObservabilityFromEnv,
   SystemMailerConfigFromEnv,
   SystemMailerLive,
+  UpdateCheckerFromEnv,
 } from "@repo/core";
 import {
   BounceReportsLive,
@@ -21,8 +24,16 @@ import {
   SmtpProviderUnavailable,
 } from "@repo/runtime-cloudflare";
 import type { QueueBinding } from "@repo/runtime-cloudflare";
-import { ConfigProvider, Effect, Layer, Option, Redacted } from "effect";
-import { HttpRouter, HttpServer } from "effect/http";
+import {
+  ConfigProvider,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+} from "effect";
+import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
+import { OtlpExporter } from "effect/observability";
 
 interface Env {
   readonly HYPERDRIVE: Hyperdrive;
@@ -52,6 +63,21 @@ interface Env {
    * monthly partitions: 1 to 1200, or `"forever"`. Unset, 13 months.
    */
   readonly EVENT_RETENTION_MONTHS?: string;
+  /**
+   * Base URL of an OTLP/HTTP collector (such as `https://otlp.example.com`).
+   * Unset, no OpenTelemetry traces or logs are exported.
+   */
+  readonly OTEL_EXPORTER_OTLP_ENDPOINT?: string;
+  /** Optional comma-separated `key=value` headers sent to the OTLP collector. */
+  readonly OTEL_EXPORTER_OTLP_HEADERS?: string;
+  /** Optional OpenTelemetry `service.name` resource attribute (defaults to `mailquilt`). */
+  readonly OTEL_SERVICE_NAME?: string;
+  /** `"true"` disables OTLP export even when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. */
+  readonly OTEL_SDK_DISABLED?: string;
+  /** `"true"` disables the GitHub release update check. */
+  readonly DISABLE_UPDATE_CHECK?: string;
+  /** Running release version (such as `0.1.0`), used for OTLP resource metadata and update checks. */
+  readonly MAILQUILT_VERSION?: string;
   /**
    * The System Mailer, optional: `SYSTEM_MAILER_SMTP_HOST`, `_PORT`,
    * `_SECURITY`, `SYSTEM_MAILER_FROM_EMAIL` and the optional `_FROM_NAME`,
@@ -87,6 +113,18 @@ const eventRetentionLive = (env: Env) =>
 const sesNotificationsLive = (env: Env) =>
   SesNotificationsLive.pipe(Layer.provide(configFromEnv(env)));
 
+const observabilityLive = (env: Env) =>
+  ObservabilityFromEnv.pipe(
+    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(configFromEnv(env))
+  );
+
+const updateCheckerLive = (env: Env) =>
+  UpdateCheckerFromEnv.pipe(
+    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(configFromEnv(env))
+  );
+
 const postgresPorts = (env: Env) =>
   postgresPortsLive(
     env.HYPERDRIVE,
@@ -109,8 +147,16 @@ const authConfigLive = (env: Env) =>
     secret: Redacted.make(env.AUTH_SECRET),
   });
 
-const makeApp = (env: Env) =>
-  HttpRouter.toWebHandler(
+const makeApp = (env: Env) => {
+  let flusher: typeof OtlpExporter.Flusher.Service | undefined;
+
+  const captureFlusher = Layer.effectDiscard(
+    Effect.gen(function* capture() {
+      flusher = yield* OtlpExporter.Flusher;
+    })
+  );
+
+  const web = HttpRouter.toWebHandler(
     ApiLive.pipe(
       providePerRequest(
         Layer.mergeAll(
@@ -133,13 +179,30 @@ const makeApp = (env: Env) =>
         Layer.mergeAll(
           authConfigLive(env),
           SystemMailerConfigFromEnv.pipe(Layer.provide(configFromEnv(env))),
-          eventRetentionLive(env)
+          eventRetentionLive(env),
+          updateCheckerLive(env)
         )
       ),
       Layer.provide(HttpServer.layerServices),
-      Layer.provide(Layer.effectDiscard(Effect.logInfo("Runtime built")))
+      Layer.provide(Layer.effectDiscard(Effect.logInfo("Runtime built"))),
+      Layer.provide(captureFlusher),
+      Layer.provide(observabilityLive(env))
     )
   );
+
+  return {
+    flush: () =>
+      flusher === undefined
+        ? Promise.resolve()
+        : Effect.runPromise(
+            flusher.flush.pipe(
+              Effect.timeoutOption(Duration.seconds(2)),
+              Effect.asVoid
+            )
+          ),
+    handler: web.handler,
+  };
+};
 
 const runWithPorts = <A, E>(
   env: Env,
@@ -158,6 +221,7 @@ const runWithPorts = <A, E>(
 ) =>
   Effect.runPromise(
     effect.pipe(
+      Effect.ensuring(flushObservability),
       Effect.provide(
         Layer.mergeAll(
           postgresPorts(env),
@@ -167,7 +231,8 @@ const runWithPorts = <A, E>(
           emailLinks(env),
           dnsLive(env),
           eventRetentionLive(env),
-          BounceReportsLive
+          BounceReportsLive,
+          observabilityLive(env)
         )
       )
     )
@@ -177,10 +242,16 @@ const runWithPorts = <A, E>(
 let app: ReturnType<typeof makeApp> | undefined;
 
 export default {
-  fetch(request, env) {
+  async fetch(request, env, ctx) {
     app ??= makeApp(env);
 
-    return app.handler(request);
+    const response = await app.handler(request);
+
+    if (env.OTEL_EXPORTER_OTLP_ENDPOINT) {
+      ctx.waitUntil(app.flush());
+    }
+
+    return response;
   },
 
   async queue(batch, env) {

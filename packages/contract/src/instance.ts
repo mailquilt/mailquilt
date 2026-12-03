@@ -8,6 +8,7 @@ import {
   SignUpPolicySchema,
   SmtpCredentials,
   SmtpServer,
+  UpdateCheck,
 } from "@repo/domain";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
@@ -81,4 +82,10 @@ export class InstanceApi extends HttpApiGroup.make("instance")
         success: InstanceSettings,
       }
     )
+  )
+  .add(
+    HttpApiEndpoint.get("update", "/instance/update", {
+      error: [SignInRequiredError, InstanceAdminRequiredError],
+      success: UpdateCheck,
+    })
   ) {}

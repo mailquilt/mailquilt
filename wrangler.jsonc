@@ -70,6 +70,10 @@
   // then reach the `email` handler in apps/api-worker/src/index.ts. Its SPF
   // record doesn't list the customers' SMTP servers, so emails sent from a
   // bounce address get an SPF softfail and pass DMARC only through DKIM.
+  // OTEL_EXPORTER_OTLP_ENDPOINT (with optional OTEL_EXPORTER_OTLP_HEADERS and
+  // OTEL_SERVICE_NAME) enables OTLP/HTTP JSON export of traces and logs; unset,
+  // structured JSON logs still go to Workers Logs and nothing is exported.
+  // DISABLE_UPDATE_CHECK="true" turns off the GitHub release update check.
   "vars": {
     "APP_URL": "http://localhost:8787",
   },

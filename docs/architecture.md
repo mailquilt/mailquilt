@@ -80,9 +80,10 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
 
 ## Observability
 
-- `/health` for Docker and Coolify health checks.
-- No usage telemetry.
-- Planned (#40): structured JSON logs by default (today the apps print Effect's default text format); OpenTelemetry traces and logs through Effect, exported only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set; an update check, the only call home, which an environment variable turns off.
+- `/health` for Docker and Coolify health checks (`Dockerfile`, `compose.yaml`, `compose.coolify.yaml`).
+- Structured JSON logs by default on both Node and Cloudflare (`Logger.consoleJson`, keeping `Logger.tracerLogger`). Logs never include email addresses, message content or secrets.
+- OpenTelemetry traces (`/v1/traces`) and logs (`/v1/logs`) through Effect's OTLP/HTTP JSON exporter, exported only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (and `OTEL_SDK_DISABLED` is not `true`). On Workers, buffered spans and logs flush in `ctx.waitUntil` (and before queue, email and scheduled handlers resolve).
+- No usage telemetry. The only call home is the update check (`GET /api/instance/update`, instance admin only), which fetches GitHub's latest release with no version or instance metadata, caches results in memory for 24 hours (1 hour on failure), and is turned off completely by `DISABLE_UPDATE_CHECK=true`. The dashboard update-notice banner follows after mockup review.
 
 ## Testing
 
