@@ -71,7 +71,7 @@ export const MembersLive = Layer.effect(
         }
 
         if (actor.role !== "owner") {
-          return yield* new InsufficientRole();
+          return yield* new InsufficientRole({ required: "owner" });
         }
       });
 
