@@ -9,6 +9,7 @@ import {
   Option,
   Ref,
   Schema,
+  Semaphore,
 } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
@@ -153,6 +154,7 @@ export const makeUpdateCheckerLayer = (options: {
 
       const http = yield* HttpClient.HttpClient;
       const cache = yield* Ref.make<Option.Option<CachedCheck>>(Option.none());
+      const refreshLock = Semaphore.makeUnsafe(1);
 
       const fetchLatest = Effect.gen(function* fetchLatestRelease() {
         const request = HttpClientRequest.get(UPDATE_CHECK_URL).pipe(
@@ -160,9 +162,7 @@ export const makeUpdateCheckerLayer = (options: {
           HttpClientRequest.setHeader("User-Agent", "Mailquilt")
         );
 
-        const response = yield* http
-          .execute(request)
-          .pipe(Effect.timeout(UPDATE_CHECK_TIMEOUT));
+        const response = yield* http.execute(request);
 
         if (response.status < 200 || response.status >= 300) {
           return yield* Effect.fail(
@@ -202,31 +202,46 @@ export const makeUpdateCheckerLayer = (options: {
             return cached.value.result;
           }
 
-          const outcome = yield* fetchLatest.pipe(
-            Effect.map((result) => ({ ok: true as const, result })),
-            Effect.catchCause(() =>
-              Effect.logWarning("Update check failed").pipe(
-                Effect.as({
-                  ok: false as const,
-                  result: noUpdate(currentVersion),
+          return yield* refreshLock.withPermits(1)(
+            Effect.gen(function* refreshCache() {
+              const lockedNow = yield* Clock.currentTimeMillis;
+              const rechecked = yield* Ref.get(cache);
+
+              if (
+                Option.isSome(rechecked) &&
+                lockedNow < rechecked.value.expiresAtMs
+              ) {
+                return rechecked.value.result;
+              }
+
+              const outcome = yield* fetchLatest.pipe(
+                Effect.timeout(UPDATE_CHECK_TIMEOUT),
+                Effect.map((result) => ({ ok: true as const, result })),
+                Effect.catchCause(() =>
+                  Effect.logWarning("Update check failed").pipe(
+                    Effect.as({
+                      ok: false as const,
+                      result: noUpdate(currentVersion),
+                    })
+                  )
+                )
+              );
+
+              const ttlMs = Duration.toMillis(
+                outcome.ok ? UPDATE_CHECK_CACHE_TTL : UPDATE_CHECK_ERROR_TTL
+              );
+
+              yield* Ref.set(
+                cache,
+                Option.some({
+                  expiresAtMs: lockedNow + ttlMs,
+                  result: outcome.result,
                 })
-              )
-            )
-          );
+              );
 
-          const ttlMs = Duration.toMillis(
-            outcome.ok ? UPDATE_CHECK_CACHE_TTL : UPDATE_CHECK_ERROR_TTL
-          );
-
-          yield* Ref.set(
-            cache,
-            Option.some({
-              expiresAtMs: now + ttlMs,
-              result: outcome.result,
+              return outcome.result;
             })
           );
-
-          return outcome.result;
         }),
       };
     })

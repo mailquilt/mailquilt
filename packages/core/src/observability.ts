@@ -23,7 +23,23 @@ export const JsonLoggingLive = Logger.layer([
   Logger.tracerLogger,
 ]);
 
-const HTTP_ENDPOINT_PATTERN = /^https?:\/\/[^/\s?#]+(?:\/[^\s?#]*)?$/iu;
+const parseHttpUrl = (input: string) => {
+  try {
+    const url = new URL(input);
+
+    if (
+      (url.protocol !== "http:" && url.protocol !== "https:") ||
+      url.search !== "" ||
+      url.hash !== ""
+    ) {
+      return null;
+    }
+
+    return url;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * Parses `OTEL_EXPORTER_OTLP_ENDPOINT`. Unset or blank returns `None` (OTLP
@@ -38,7 +54,7 @@ export const parseOtlpEndpoint = (raw: string | undefined) => {
     return Effect.succeed(Option.none<string>());
   }
 
-  if (!HTTP_ENDPOINT_PATTERN.test(trimmed)) {
+  if (parseHttpUrl(trimmed) === null) {
     return Effect.fail(
       new Error(
         "OTEL_EXPORTER_OTLP_ENDPOINT must be an absolute http or https URL."
