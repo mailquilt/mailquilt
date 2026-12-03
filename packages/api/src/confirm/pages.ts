@@ -82,7 +82,7 @@ export const brokenConfirmationLinkPage = () =>
     body: h(
       "p",
       null,
-      "It may have expired or been cut short when it was copied. Ask to join the list again for a new link."
+      "It may have expired or been cut short when it was copied. Contact the sender if you still want to join."
     ),
     title: "This confirmation link doesn’t work",
   });

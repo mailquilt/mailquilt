@@ -45,19 +45,24 @@ export const ConfirmationsLive = Layer.effect(
           const organization = yield* currentOrganizationId;
 
           yield* db.execute(sql`
-            with pending as (
-              select 1 from subscriptions
+            with confirmed as (
+              update subscriptions
+              set status = 'subscribed',
+                  consent_source = 'double-opt-in',
+                  consented_at = now(),
+                  updated_at = now()
               where organization_id = ${organization}
                 and list_id = ${listId}
                 and contact_id = ${contactId}
                 and status = 'pending'
+              returning 1
             ),
             lifted as (
               update contacts set opted_out_at = null, updated_at = now()
               where organization_id = ${organization}
                 and id = ${contactId}
                 and opted_out_at is not null
-                and exists (select 1 from pending)
+                and exists (select 1 from confirmed)
               returning 1
             ),
             others as (
@@ -68,15 +73,7 @@ export const ConfirmationsLive = Layer.effect(
                 and status <> 'unsubscribed'
                 and exists (select 1 from lifted)
             )
-            update subscriptions
-            set status = 'subscribed',
-                consent_source = 'double-opt-in',
-                consented_at = now(),
-                updated_at = now()
-            where organization_id = ${organization}
-              and list_id = ${listId}
-              and contact_id = ${contactId}
-              and status = 'pending'
+            select 1
           `);
         }).pipe(Effect.orDie),
 

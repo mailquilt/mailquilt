@@ -1,3 +1,5 @@
+import { setTimeout } from "node:timers/promises";
+
 import { assert, layer } from "@effect/vitest";
 import {
   CONFIRMATION_TOKEN_LIFETIME_DAYS,
@@ -20,7 +22,8 @@ import {
   ProviderConnectionIdSchema,
   SendFailed,
 } from "@repo/domain";
-import { DateTime, Effect, Redacted } from "effect";
+import { DateTime, Duration, Effect, Fiber, Redacted } from "effect";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { ownOrganization } from "./accounts.ts";
@@ -45,10 +48,18 @@ const CONFIRM_LINK = /href="(?<url>[^"]+\/confirm\?token=[^"]+)"/u;
 
 const PREFERENCES_PATH = /href="(?<path>\/preferences\?token=[^"]+)"/u;
 
-const confirmPathOf = (email: { readonly html?: string }) =>
-  (email.html?.match(CONFIRM_LINK)?.groups?.url ?? "")
-    .replaceAll("&amp;", "&")
-    .slice(APP_URL.length);
+const confirmPathOf = (email: { readonly html?: string }) => {
+  const raw = (email.html?.match(CONFIRM_LINK)?.groups?.url ?? "").replaceAll(
+    "&amp;",
+    "&"
+  );
+
+  const parsed = new URL(raw);
+
+  assert.strictEqual(parsed.origin, APP_URL);
+
+  return `${parsed.pathname}${parsed.search}`;
+};
 
 const connectSmtp = (
   owner: Owner,
@@ -535,7 +546,7 @@ layer(TestApp, { timeout: "2 minutes" })("Double opt-in Lists", (test) => {
 
         yield* TestClock.withLive(worker.deliverAll);
 
-        const confirmation = (yield* (yield* SmtpOutbox).sent).find(
+        const confirmation = (yield* (yield* SmtpOutbox).sent).findLast(
           (entry) => entry.email.to === "ada@example.com"
         );
 
@@ -848,6 +859,107 @@ layer(TestApp, { timeout: "2 minutes" })("Double opt-in Lists", (test) => {
             query: { excludedListIds: [], listIds: [single.id] },
           })).recipients,
           0
+        );
+      })
+  );
+
+  test.effect(
+    "rechecks eligibility after waiting for a rate-limited send slot",
+    () =>
+      Effect.gen(function* recheckAfterSendSlotWait() {
+        const owner = yield* ownOrganization;
+        const { client, params } = owner;
+
+        const connection = yield* client.providerConnections.create({
+          params,
+          payload: {
+            emailsPerMinute: 10,
+            from: { email: "hello@acme.example", name: "Acme" },
+            name: "Rate-limited SMTP",
+            smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+          },
+        });
+
+        const list = yield* client.lists.create({
+          params,
+          payload: { doubleOptIn: true, name: "Rate-limited list" },
+        });
+
+        yield* client.contacts.create({
+          params,
+          payload: { email: "slot-first@example.com", listIds: [list.id] },
+        });
+        yield* client.contacts.create({
+          params,
+          payload: { email: "slot-suppressed@example.com", listIds: [list.id] },
+        });
+        yield* client.contacts.create({
+          params,
+          payload: { email: "slot-still-ok@example.com", listIds: [list.id] },
+        });
+
+        const [first, second, third] = yield* (yield* QueueInbox).takeAll;
+        const worker = yield* QueueWorker;
+        const smtp = yield* SmtpOutbox;
+        const sql = yield* SqlClient.SqlClient;
+
+        const nextSendAt = sql<{ readonly nextAt: Date | null }>`
+          select next_at as "nextAt"
+          from send_slots
+          where provider_connection_id = ${connection.id}
+        `.pipe(Effect.map((rows) => rows[0]?.nextAt?.getTime() ?? 0));
+
+        const waitForSlotTaken = (previousMs: number) =>
+          Effect.promise(() => setTimeout(10)).pipe(
+            Effect.andThen(nextSendAt),
+            Effect.repeat({
+              times: 200,
+              until: (currentMs) => currentMs > previousMs,
+            }),
+            Effect.andThen(Effect.promise(() => setTimeout(20)))
+          );
+
+        yield* Effect.gen(function* runUnderTestClock() {
+          yield* worker.deliver(first ?? assert.fail(), 1);
+
+          const afterFirst = yield* nextSendAt;
+
+          const waiting = yield* worker
+            .deliver(second ?? assert.fail(), 1)
+            .pipe(Effect.forkChild);
+
+          yield* waitForSlotTaken(afterFirst);
+
+          yield* client.suppressions.add({
+            params,
+            payload: { emails: ["slot-suppressed@example.com"] },
+          });
+
+          yield* TestClock.adjust(Duration.seconds(6));
+          yield* Fiber.join(waiting);
+
+          const afterSecond = yield* nextSendAt;
+
+          const thirdWaiting = yield* worker
+            .deliver(third ?? assert.fail(), 1)
+            .pipe(Effect.forkChild);
+
+          yield* waitForSlotTaken(afterSecond);
+
+          yield* TestClock.adjust(Duration.seconds(6));
+          yield* Fiber.join(thirdWaiting);
+        }).pipe(Effect.provide(TestClock.layer()), Effect.scoped);
+
+        const sent = yield* smtp.sent;
+
+        assert.isDefined(
+          sent.find((entry) => entry.email.to === "slot-first@example.com")
+        );
+        assert.isUndefined(
+          sent.find((entry) => entry.email.to === "slot-suppressed@example.com")
+        );
+        assert.isDefined(
+          sent.find((entry) => entry.email.to === "slot-still-ok@example.com")
         );
       })
   );

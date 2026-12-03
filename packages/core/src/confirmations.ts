@@ -244,6 +244,7 @@ export const sendConfirmationEmail = (
     }
 
     const rate = yield* sendingRateOf(opened.value);
+    let waited = false;
 
     if (Option.isSome(rate)) {
       const interval = Duration.millis(MINUTE_MILLIS / rate.value);
@@ -255,13 +256,27 @@ export const sendConfirmationEmail = (
         now
       );
 
-      if (Option.isSome(slot)) {
-        const wait = DateTime.distance(now, slot.value);
+      const reserved = yield* DateTime.now;
 
-        if (Duration.isGreaterThan(wait, Duration.zero)) {
-          yield* Effect.sleep(wait);
-        }
+      if (Option.isSome(slot) && DateTime.isGreaterThan(slot.value, reserved)) {
+        yield* Effect.sleep(DateTime.distance(reserved, slot.value));
+        waited = true;
       }
+    }
+
+    let current = pending;
+
+    if (waited) {
+      const rechecked = yield* confirmations.pendingFor(
+        message.listId,
+        message.contactId
+      );
+
+      if (Option.isNone(rechecked)) {
+        return;
+      }
+
+      current = rechecked.value;
     }
 
     const confirmUrl = yield* confirmationUrl({
@@ -271,25 +286,25 @@ export const sendConfirmationEmail = (
     });
 
     const addressLine =
-      pending.postalAddress === null
+      current.postalAddress === null
         ? null
-        : postalAddressLine(pending.organizationName, pending.postalAddress);
+        : postalAddressLine(current.organizationName, current.postalAddress);
 
     const content = {
       addressLine,
-      body: pending.body,
-      buttonLabel: pending.buttonLabel,
+      body: current.body,
+      buttonLabel: current.buttonLabel,
       confirmUrl,
-      listName: pending.listName,
-      organizationName: pending.organizationName,
+      listName: current.listName,
+      organizationName: current.organizationName,
     };
 
     yield* sendThrough(opened.value, {
       from: opened.value.connection.from,
       html: confirmationEmailHtml(content),
-      subject: pending.subject,
+      subject: current.subject,
       text: confirmationEmailText(content),
-      to: pending.email,
+      to: current.email,
     }).pipe(
       Effect.catchTag("SendDeferred", (deferred) => {
         if (attempt <= QUEUE_RETRIES) {

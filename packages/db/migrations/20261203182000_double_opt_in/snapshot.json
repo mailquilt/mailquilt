@@ -3,7 +3,7 @@
   "version": "10",
   "dialect": "postgres",
   "id": "2969423c-7bb8-4a57-a402-d2cb70dd9d6b",
-  "prevIds": ["b28d90c0-b030-457c-a794-c0c1bb17a01a"],
+  "prevIds": ["41cfa092-7969-4608-8ac3-8b718e310dbc"],
   "footprints": [
     {
       "statementType": "add_column",
