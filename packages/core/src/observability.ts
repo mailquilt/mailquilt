@@ -24,21 +24,23 @@ export const JsonLoggingLive = Logger.layer([
 ]);
 
 const parseHttpUrl = (input: string) => {
-  try {
-    const url = new URL(input);
+  const parsed = HttpClientRequest.toUrl(HttpClientRequest.get(input));
 
-    if (
-      (url.protocol !== "http:" && url.protocol !== "https:") ||
-      url.search !== "" ||
-      url.hash !== ""
-    ) {
-      return null;
-    }
-
-    return url;
-  } catch {
+  if (Option.isNone(parsed)) {
     return null;
   }
+
+  const url = parsed.value;
+
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.search !== "" ||
+    url.hash !== ""
+  ) {
+    return null;
+  }
+
+  return url;
 };
 
 /**
