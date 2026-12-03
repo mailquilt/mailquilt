@@ -16,7 +16,7 @@ import { outboxQueueLive } from "./queue.ts";
  * (ADR 0009).
  */
 export const postgresPortsLive = (
-  hyperdrive: Hyperdrive,
+  hyperdrive: Pick<Hyperdrive, "connectionString">,
   encryptionKeys: Redacted.Redacted<string>,
   queue: QueueBinding
 ) =>

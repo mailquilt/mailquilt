@@ -101,6 +101,7 @@ The larger decisions are ADRs in `docs/adr/`: Postgres only (0001), customers br
 - A rule over many rows at once, such as who receives a Campaign or which Contacts a List adds, is one SQL statement in the repository. `core` holds a use case's steps, not set logic (#43).
 - Migrations are expand-then-contract. They run on boot behind an advisory lock in Docker, and in the deploy step on Cloudflare.
 - Migrations run in one transaction, so `CREATE INDEX CONCURRENTLY` isn't available: an index on a large table, such as delivery events, holds up writes to it while it builds, at boot on Docker and in the deploy step on Cloudflare. That's accepted while tables are small; such a migration gets its own plan. Migrations don't set a `lock_timeout` yet (#158) (#43).
+- Postgres `statement_timeout` is set to 30 seconds on the role in Mailquilt's database (`ALTER ROLE … IN DATABASE …`) in a migration rather than as a connection startup parameter, so Node, pg-boss and Hyperdrive all inherit it without relying on a transaction pooler forwarding startup options, and it survives `RESET ALL`. `migrateDatabase` clears it for its own transaction (`SET LOCAL statement_timeout = 0`) before taking the advisory lock (#154).
 - A Campaign's recipients and delivery events have no TypeID: no endpoint names one, so they're keyed by the Campaign and Contact (recipients) or a sequence and the time (events) (#10).
 - An Organization's data is deleted 30 days after a hosted plan is cancelled.
 

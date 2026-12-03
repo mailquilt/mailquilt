@@ -151,7 +151,7 @@ Planned (#38): HSTS, a strict CSP on the dashboard, `frame-ancestors 'none'` and
 ### Resource limits
 
 - Request body size limits and maximum page sizes. Import size limits are planned (#28).
-- Postgres `statement_timeout` (planned, #154).
+- Postgres `statement_timeout` is set to 30 seconds for the database role in Mailquilt's database, so every pool connecting as it (Node, pg-boss and Hyperdrive) enforces it without connection startup parameters. Migrations clear it for their own transaction (`SET LOCAL statement_timeout = 0`) so a slow migration or a replica waiting behind one isn't cut short (#154).
 - Hosted runs behind Cloudflare (planned, #38).
 
 ### Visibility
