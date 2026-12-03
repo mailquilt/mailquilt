@@ -239,7 +239,14 @@ export const contacts = pgTable(
   ]
 );
 
-/** A List (`lst_…`) that an Organization's Contacts can be subscribed to. */
+/**
+ * A List (`lst_…`) that an Organization's Contacts can be subscribed to.
+ * When `double_opt_in` is true, new Subscriptions start `pending` and wait for
+ * confirmation through a signed link sent in the List's confirmation email.
+ * Deleting a chosen Provider Connection clears only
+ * `confirmation_provider_connection_id`, falling back to the Organization's
+ * default Provider Connection.
+ */
 export const lists = pgTable(
   "lists",
   {
@@ -248,18 +255,42 @@ export const lists = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    doubleOptIn: boolean("double_opt_in").notNull().default(false),
+    confirmationSubject: text("confirmation_subject")
+      .notNull()
+      .default("Confirm your subscription"),
+    confirmationBody: text("confirmation_body")
+      .notNull()
+      .default(
+        "Confirm that you want to receive emails from this list. If you didn’t ask to join, you can ignore this email."
+      ),
+    confirmationButtonLabel: text("confirmation_button_label")
+      .notNull()
+      .default("Confirm subscription"),
+    confirmationProviderConnectionId: text(
+      "confirmation_provider_connection_id"
+    ),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (table) => [
     unique("lists_organization_id_id_key").on(table.organizationId, table.id),
+    // WARNING: the migration narrows this to `on delete set null (confirmation_provider_connection_id)`, which Drizzle can't declare; a regenerated migration would null `organization_id` too.
+    foreignKey({
+      columns: [table.organizationId, table.confirmationProviderConnectionId],
+      foreignColumns: [
+        providerConnections.organizationId,
+        providerConnections.id,
+      ],
+      name: "lists_confirmation_provider_connection_fkey",
+    }).onDelete("set null"),
   ]
 );
 
 /**
- * A Contact's Subscription to one List (`sub_…`), with its status. Its
- * foreign keys include the Organization, so a List and a Contact from
- * different Organizations can't be joined.
+ * A Contact's Subscription to one List (`sub_…`), with its status and how and
+ * when consent was recorded. Its foreign keys include the Organization, so a
+ * List and a Contact from different Organizations can't be joined.
  */
 export const subscriptions = pgTable(
   "subscriptions",
@@ -269,6 +300,8 @@ export const subscriptions = pgTable(
     listId: text("list_id").notNull(),
     contactId: text("contact_id").notNull(),
     status: text("status").notNull(),
+    consentSource: text("consent_source"),
+    consentedAt: timestamp("consented_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -295,6 +328,14 @@ export const subscriptions = pgTable(
     check(
       "subscriptions_status_check",
       sql`${table.status} in ('pending', 'subscribed', 'unsubscribed')`
+    ),
+    check(
+      "subscriptions_consent_source_check",
+      sql`${table.consentSource} in ('double-opt-in', 'member', 'preferences')`
+    ),
+    check(
+      "subscriptions_consent_pair_check",
+      sql`(${table.consentSource} is null) = (${table.consentedAt} is null)`
     ),
   ]
 );

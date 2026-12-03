@@ -1,23 +1,54 @@
 import type {
   AddedToList,
+  ConfirmationEmailInput,
   ContactId,
   ContactNotFound,
   List,
   ListId,
   ListNotFound,
+  ProviderConnectionNotFound,
 } from "@repo/domain";
 import { Context, Effect } from "effect";
 
+import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
+import { Queue } from "./queue.ts";
+import { SendConfirmationEmail } from "./send-confirmation-email.ts";
+
+/** What a new List is made from. */
+export interface NewList {
+  readonly name: string;
+  readonly doubleOptIn?: boolean | undefined;
+  readonly confirmationEmail?: typeof ConfirmationEmailInput.Type | undefined;
+}
+
+/** Settings changed on an existing List. */
+export interface ListChanges {
+  readonly name: string;
+  readonly doubleOptIn: boolean;
+  readonly confirmationEmail?: typeof ConfirmationEmailInput.Type | undefined;
+}
 
 /** Port: the Lists of the Organization a request acts in. */
 export class Lists extends Context.Service<
   Lists,
   {
-    /** Creates a List. */
+    /** Creates a List. Fails if its chosen Provider Connection doesn't belong to the Organization. */
     readonly create: (
-      name: string
-    ) => Effect.Effect<List, never, CurrentOrganization>;
+      list: NewList
+    ) => Effect.Effect<List, ProviderConnectionNotFound, CurrentOrganization>;
+    /**
+     * Changes a List's name, double opt-in setting and confirmation email
+     * content. Omitted confirmation email fields keep their saved values.
+     */
+    readonly update: (
+      id: ListId,
+      changes: ListChanges
+    ) => Effect.Effect<
+      List,
+      ListNotFound | ProviderConnectionNotFound,
+      CurrentOrganization
+    >;
     /** Every List, oldest first. */
     readonly all: Effect.Effect<readonly List[], never, CurrentOrganization>;
     /** One List. */
@@ -25,13 +56,17 @@ export class Lists extends Context.Service<
       id: ListId
     ) => Effect.Effect<List, ListNotFound, CurrentOrganization>;
     /**
-     * Subscribes `contacts` to the List. Contacts that already have a
-     * Subscription to it keep it unchanged. Fails, adding nobody, if the
-     * Organization doesn't have the List or one of the Contacts.
+     * Subscribes `contacts` to the List — as `pending` when the List requires
+     * double opt-in, otherwise `subscribed`. Contacts that already have a
+     * Subscription to it keep it unchanged. `onPending` runs inside the same
+     * transaction with every Contact that just became `pending`. Fails,
+     * adding nobody, if the Organization doesn't have the List or one of the
+     * Contacts.
      */
     readonly addContacts: (
       list: ListId,
-      contacts: readonly ContactId[]
+      contacts: readonly ContactId[],
+      onPending: (contactIds: readonly ContactId[]) => Effect.Effect<void>
     ) => Effect.Effect<
       AddedToList,
       ListNotFound | ContactNotFound,
@@ -41,11 +76,19 @@ export class Lists extends Context.Service<
 >()("@repo/core/Lists") {}
 
 /** Creates a List in the Organization this request acts in. */
-export const createList = (name: string) =>
+export const createList = (list: NewList) =>
   Effect.gen(function* createOrganizationList() {
     const lists = yield* Lists;
 
-    return yield* lists.create(name);
+    return yield* lists.create(list);
+  });
+
+/** Updates a List's name, double opt-in setting and confirmation email content. */
+export const updateList = (id: ListId, changes: ListChanges) =>
+  Effect.gen(function* updateOrganizationList() {
+    const lists = yield* Lists;
+
+    return yield* lists.update(id, changes);
   });
 
 /** Every List in the Organization, oldest first. */
@@ -65,11 +108,27 @@ export const getList = (id: ListId) =>
 
 /**
  * Subscribes Contacts to a List, keeping any Subscription they already have
- * to it.
+ * to it. On a double opt-in List, new Subscriptions start `pending` and their
+ * confirmation emails are queued in the same transaction.
  */
 export const addToList = (list: ListId, contacts: readonly ContactId[]) =>
   Effect.gen(function* addContactsToList() {
     const lists = yield* Lists;
+    const queue = yield* Queue;
+    const organizationId = yield* currentOrganizationId;
 
-    return yield* lists.addContacts(list, contacts);
+    return yield* lists.addContacts(list, contacts, (pendingContactIds) =>
+      pendingContactIds.length === 0
+        ? Effect.void
+        : queue.enqueue(
+            pendingContactIds.map(
+              (contactId) =>
+                new SendConfirmationEmail({
+                  contactId,
+                  listId: list,
+                  organizationId,
+                })
+            )
+          )
+    );
   });

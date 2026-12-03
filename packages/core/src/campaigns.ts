@@ -44,6 +44,7 @@ import { BatchDeferred } from "./batch-deferred.ts";
 import { BatchStillSending } from "./batch-still-sending.ts";
 import { bounceAddressFor } from "./bounce-addresses.ts";
 import type { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
+import { sendConfirmationEmail } from "./confirmations.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { plainTextOf } from "./plain-text.ts";
 import { preferencesUrl } from "./preferences-link.ts";
@@ -889,6 +890,10 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
   Effect.gen(function* handleMessage() {
     if (message._tag === "SendCampaignBatch") {
       return yield* sendCampaignBatch(message, attempt);
+    }
+
+    if (message._tag === "SendConfirmationEmail") {
+      return yield* sendConfirmationEmail(message, attempt);
     }
 
     return yield* startScheduledCampaign(message);

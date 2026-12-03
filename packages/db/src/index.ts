@@ -2,6 +2,7 @@ import { Layer } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { CampaignsLive } from "./campaigns.ts";
+import { ConfirmationsLive } from "./confirmations.ts";
 import { ContactsLive } from "./contacts.ts";
 import { DatabaseHealthLive, DatabaseLive } from "./database.ts";
 import { DeliveryEventPartitionsLive } from "./delivery-event-partitions.ts";
@@ -17,6 +18,8 @@ import { SuppressionsLive } from "./suppressions.ts";
 import { UnsubscribesLive } from "./unsubscribes.ts";
 
 export { CampaignsLive } from "./campaigns.ts";
+
+export { ConfirmationsLive } from "./confirmations.ts";
 
 export { ContactsLive } from "./contacts.ts";
 
@@ -54,6 +57,7 @@ export { UnsubscribesLive } from "./unsubscribes.ts";
  */
 export const DatabasePortsLive = Layer.mergeAll(
   CampaignsLive,
+  ConfirmationsLive,
   ContactsLive,
   DatabaseHealthLive,
   DeliveryEventPartitionsLive,

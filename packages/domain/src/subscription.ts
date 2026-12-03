@@ -14,9 +14,24 @@ export const SubscriptionStatusSchema = Schema.Literals([
 
 export type SubscriptionStatus = typeof SubscriptionStatusSchema.Type;
 
-/** A Contact's Subscription to one List: its status, and when it began. */
+/** How a Contact's consent to a List was recorded. */
+export const ConsentSourceSchema = Schema.Literals([
+  "double-opt-in",
+  "member",
+  "preferences",
+]);
+
+export type ConsentSource = typeof ConsentSourceSchema.Type;
+
+/**
+ * A Contact's Subscription to one List: its status, how and when consent was
+ * recorded (`null` while pending or before consent tracking), and when it
+ * began.
+ */
 export class Subscription extends Schema.Class<Subscription>("Subscription")({
   listId: ListIdSchema,
   status: SubscriptionStatusSchema,
+  consentSource: Schema.NullOr(ConsentSourceSchema),
+  consentedAt: Schema.NullOr(Schema.DateTimeUtc),
   createdAt: Schema.DateTimeUtc,
 }) {}

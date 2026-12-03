@@ -28,13 +28,22 @@ const api = setupServer();
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
 const NEWS = {
+  confirmationEmail: {
+    body: "Confirm that you want to receive emails from this list. If you didn’t ask to join, you can ignore this email.",
+    buttonLabel: "Confirm subscription",
+    providerConnectionId: null,
+    subject: "Confirm your subscription",
+  },
   createdAt: "2026-11-02T09:00:00.000Z",
+  doubleOptIn: false,
   id: "lst_01h455vb4pex5vsknk084sn02q",
   name: "Weekly news",
   subscriptions: { pending: 1, subscribed: 1, unsubscribed: 1 },
 };
 
 const subscribed = (listId: string, status: string) => ({
+  consentSource: status === "pending" ? null : "member",
+  consentedAt: status === "pending" ? null : "2026-11-20T09:00:00.000Z",
   createdAt: "2026-11-20T09:00:00.000Z",
   listId,
   status,

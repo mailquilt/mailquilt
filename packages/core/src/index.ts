@@ -63,11 +63,13 @@ export type { QueueMessage } from "./queue.ts";
 
 export { SendCampaignBatch } from "./send-campaign-batch.ts";
 
+export { SendConfirmationEmail } from "./send-confirmation-email.ts";
+
 export { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
 
 export { Contacts, createContact, listContacts } from "./contacts.ts";
 
-export type { ContactFilter } from "./contacts.ts";
+export type { ContactFilter, PendingSubscription } from "./contacts.ts";
 
 export {
   addSendingDomain,
@@ -91,7 +93,31 @@ export type { SuppressionFilter } from "./suppressions.ts";
 
 export { checkHealth, DatabaseHealth } from "./health.ts";
 
-export { addToList, createList, getList, Lists, listLists } from "./lists.ts";
+export {
+  addToList,
+  createList,
+  getList,
+  Lists,
+  listLists,
+  updateList,
+} from "./lists.ts";
+
+export type { ListChanges, NewList } from "./lists.ts";
+
+export {
+  CONFIRMATION_TOKEN_LIFETIME_DAYS,
+  confirmationPage,
+  Confirmations,
+  confirmationUrl,
+  confirmSubscription,
+} from "./confirmations.ts";
+
+export type {
+  ConfirmationPage,
+  ConfirmationTarget,
+  PendingConfirmation,
+  SubscriptionConfirmation,
+} from "./confirmations.ts";
 
 export {
   asMemberOf,

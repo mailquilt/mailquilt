@@ -128,6 +128,21 @@ export type { SignUpPolicy, SystemMailerSource } from "./instance.ts";
 
 export { InstanceAdminRequired } from "./instance-admin-required.ts";
 
+export {
+  ConfirmationEmail,
+  ConfirmationEmailBody,
+  ConfirmationEmailButtonLabel,
+  ConfirmationEmailInput,
+  ConfirmationEmailSubject,
+  confirmationEmailHtml,
+  confirmationEmailText,
+  DEFAULT_CONFIRMATION_BODY,
+  DEFAULT_CONFIRMATION_BUTTON_LABEL,
+  DEFAULT_CONFIRMATION_SUBJECT,
+} from "./confirmation-email.ts";
+
+export type { ConfirmationEmailContent } from "./confirmation-email.ts";
+
 export { ListNotFound } from "./list-not-found.ts";
 
 export { List, ListName } from "./list.ts";
@@ -213,9 +228,13 @@ export { SendingDomainRequired } from "./sending-domain-required.ts";
 
 export { TestEmailSent } from "./test-email-sent.ts";
 
-export { Subscription, SubscriptionStatusSchema } from "./subscription.ts";
+export {
+  ConsentSourceSchema,
+  Subscription,
+  SubscriptionStatusSchema,
+} from "./subscription.ts";
 
-export type { SubscriptionStatus } from "./subscription.ts";
+export type { ConsentSource, SubscriptionStatus } from "./subscription.ts";
 
 export { SuppressionNotFound } from "./suppression-not-found.ts";
 

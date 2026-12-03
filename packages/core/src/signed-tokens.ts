@@ -65,6 +65,7 @@ const sameTag = (left: string, right: string) => {
 export type TokenPurpose =
   | "unsubscribe"
   | "preferences"
+  | "confirmation"
   | "ses-notifications"
   | "bounce";
 

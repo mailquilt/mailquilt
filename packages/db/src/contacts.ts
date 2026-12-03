@@ -5,6 +5,7 @@ import {
   Contact,
   ContactAlreadyExists,
   ContactPage,
+  ListNotFound,
   newContactId,
   newSubscriptionId,
 } from "@repo/domain";
@@ -15,7 +16,7 @@ import { SecureRandom } from "effect/crypto";
 import { Database } from "./database.ts";
 import { newestFirstPage } from "./newest-first-page.ts";
 import { requireLists } from "./require-lists.ts";
-import { contactEngagement, contacts, subscriptions } from "./schema.ts";
+import { contactEngagement, contacts, lists, subscriptions } from "./schema.ts";
 
 const decodeContact = Schema.decodeUnknownEffect(Contact);
 
@@ -25,6 +26,8 @@ interface SubscriptionRow {
   readonly contactId: string;
   readonly listId: string;
   readonly status: string;
+  readonly consentSource: string | null;
+  readonly consentedAt: Date | null;
   readonly createdAt: Date;
 }
 
@@ -78,6 +81,8 @@ const contactPageColumns = {
 };
 
 const subscriptionColumns = {
+  consentSource: subscriptions.consentSource,
+  consentedAt: subscriptions.consentedAt,
   contactId: subscriptions.contactId,
   createdAt: subscriptions.createdAt,
   listId: subscriptions.listId,
@@ -106,6 +111,11 @@ const toContact = (
   },
   id: row.id,
   subscriptions: subscriptionRows.map((subscription) => ({
+    consentSource: subscription.consentSource,
+    consentedAt:
+      subscription.consentedAt === null
+        ? null
+        : DateTime.fromDateUnsafe(subscription.consentedAt),
     createdAt: DateTime.fromDateUnsafe(subscription.createdAt),
     listId: subscription.listId,
     status: subscription.status,
@@ -170,23 +180,46 @@ export const ContactsLive = Layer.effect(
             );
 
     return {
-      create: (email, listIds) =>
+      create: (email, listIds, onPending) =>
         Effect.gen(function* createContact() {
           const organization = yield* currentOrganizationId;
-          const lists = [...new Set<ListId>(listIds)];
-
-          yield* requireLists(db, organization, lists);
+          const uniqueListIds = [...new Set<ListId>(listIds)];
 
           const id = yield* withRandom(newContactId);
 
           const subscriptionIds = yield* Effect.all(
-            lists.map(() => withRandom(newSubscriptionId))
+            uniqueListIds.map(() => withRandom(newSubscriptionId))
           );
 
           const { contact, subscribed } = yield* db
-            .transaction((tx) =>
+            .transaction(() =>
               Effect.gen(function* insertContact() {
-                const [created] = yield* tx
+                const chosenLists =
+                  uniqueListIds.length === 0
+                    ? []
+                    : yield* db
+                        .select({
+                          doubleOptIn: lists.doubleOptIn,
+                          id: lists.id,
+                        })
+                        .from(lists)
+                        .where(
+                          and(
+                            eq(lists.organizationId, organization),
+                            inArray(lists.id, uniqueListIds)
+                          )
+                        )
+                        .pipe(Effect.orDie);
+
+                if (chosenLists.length !== uniqueListIds.length) {
+                  return yield* new ListNotFound();
+                }
+
+                const doubleOptInById = new Map(
+                  chosenLists.map((list) => [list.id, list.doubleOptIn])
+                );
+
+                const [created] = yield* db
                   .insert(contacts)
                   .values({ email, id, organizationId: organization })
                   .onConflictDoNothing()
@@ -198,24 +231,41 @@ export const ContactsLive = Layer.effect(
                 }
 
                 const rows =
-                  lists.length === 0
+                  uniqueListIds.length === 0
                     ? []
-                    : yield* tx
+                    : yield* db
                         .insert(subscriptions)
                         .values(
-                          lists.map((listId, index) => ({
-                            contactId: id,
-                            id: subscriptionIds[index] ?? "",
-                            listId,
-                            organizationId: organization,
-                            status: "subscribed",
-                          }))
+                          uniqueListIds.map((listId, index) => {
+                            const doubleOptIn =
+                              doubleOptInById.get(listId) ?? false;
+
+                            return {
+                              consentSource: doubleOptIn ? null : "member",
+                              consentedAt: doubleOptIn ? null : sql`now()`,
+                              contactId: id,
+                              id: subscriptionIds[index] ?? "",
+                              listId,
+                              organizationId: organization,
+                              status: doubleOptIn ? "pending" : "subscribed",
+                            };
+                          })
                         )
                         .returning({
                           ...subscriptionColumns,
                           id: subscriptions.id,
                         })
                         .pipe(Effect.orDie);
+
+                const pending = uniqueListIds.flatMap((listId) =>
+                  doubleOptInById.get(listId) === true
+                    ? [{ contactId: id, listId }]
+                    : []
+                );
+
+                if (pending.length > 0) {
+                  yield* onPending(pending);
+                }
 
                 return {
                   contact: created,

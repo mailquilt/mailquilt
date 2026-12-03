@@ -161,6 +161,14 @@ const TENANT_ENDPOINTS = {
     client: Client,
     { listId, organizationId }: Target
   ) => client.lists.get({ params: { listId, organizationId } }),
+  "PUT /api/organizations/:organizationId/lists/:listId": (
+    client: Client,
+    { listId, organizationId }: Target
+  ) =>
+    client.lists.update({
+      params: { listId, organizationId },
+      payload: { doubleOptIn: true, name: "Intruder" },
+    }),
   "POST /api/organizations/:organizationId/contacts": (
     client: Client,
     { listId, organizationId }: Target
@@ -407,6 +415,36 @@ const preferencesRequests = (token: string, listId: string) =>
     };
   });
 
+const confirmationToken = (ids: readonly string[]) =>
+  Effect.gen(function* signConfirmationToken() {
+    const tokens = yield* SignedTokens;
+
+    return yield* tokens.sign("confirmation", ids.join("."));
+  }).pipe(Effect.provide(signedTokensLayer(TEST_ENCRYPTION_KEYS)));
+
+const confirmationRequests = (token: string) =>
+  Effect.gen(function* everyConfirmationRequest() {
+    const fetch = yield* AppFetch;
+    const query = `?token=${encodeURIComponent(token)}`;
+
+    const responses = yield* Effect.promise(() =>
+      Promise.all([
+        fetch(`${APP_URL}/confirm${query}`),
+        fetch(`${APP_URL}/confirm${query}`, {
+          body: "from=page",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          method: "POST",
+          redirect: "manual",
+        }),
+      ])
+    );
+
+    return {
+      page: yield* Effect.promise(() => responses[0]?.text() ?? ""),
+      statuses: responses.map((response) => response.status),
+    };
+  });
+
 const tenantEndpointsInContract = () => {
   const endpoints: string[] = [];
 
@@ -574,6 +612,39 @@ layer(TestApp, { timeout: "2 minutes" })(
             .get({ params: { ...params, listId: target.listId } })
             .pipe(Effect.flip);
 
+          const updatedForeignList = yield* outsider.lists
+            .update({
+              params: { ...params, listId: target.listId },
+              payload: { doubleOptIn: true, name: "Hijacked" },
+            })
+            .pipe(Effect.flip);
+
+          const listWithForeignConnection = yield* outsider.lists
+            .create({
+              params,
+              payload: {
+                confirmationEmail: {
+                  providerConnectionId: target.providerConnectionId,
+                },
+                doubleOptIn: true,
+                name: "Stolen connection",
+              },
+            })
+            .pipe(Effect.flip);
+
+          const updatedWithForeignConnection = yield* outsider.lists
+            .update({
+              params: { ...params, listId: own.listId },
+              payload: {
+                confirmationEmail: {
+                  providerConnectionId: target.providerConnectionId,
+                },
+                doubleOptIn: true,
+                name: "Weekly news",
+              },
+            })
+            .pipe(Effect.flip);
+
           const filteredByForeignList = yield* outsider.contacts
             .list({ params, query: { list: target.listId } })
             .pipe(Effect.flip);
@@ -603,6 +674,15 @@ layer(TestApp, { timeout: "2 minutes" })(
             .pipe(Effect.flip);
 
           assert.strictEqual(foreignList._tag, "ListNotFound");
+          assert.strictEqual(updatedForeignList._tag, "ListNotFound");
+          assert.strictEqual(
+            listWithForeignConnection._tag,
+            "ProviderConnectionNotFound"
+          );
+          assert.strictEqual(
+            updatedWithForeignConnection._tag,
+            "ProviderConnectionNotFound"
+          );
           assert.strictEqual(filteredByForeignList._tag, "ListNotFound");
           assert.strictEqual(createdOnForeignList._tag, "ListNotFound");
           assert.strictEqual(foreignContact._tag, "ContactNotFound");
@@ -805,6 +885,34 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.include(page, target.contactEmail);
           assert.include(page, "Weekly news");
           assert.include(page, "You get these");
+        })
+    );
+
+    test.effect(
+      "never shows or confirms a Subscription through a confirmation link that mixes in another Organization's IDs",
+      () =>
+        Effect.gen(function* foreignConfirmation() {
+          const owner = yield* signedInClient;
+          const outsider = yield* signedInClient;
+          const target = yield* ownedData(owner);
+          const own = yield* ownedData(outsider);
+
+          const mixed = [
+            [own.organizationId, target.listId, target.contactId],
+            [own.organizationId, own.listId, target.contactId],
+            [own.organizationId, target.listId, own.contactId],
+            [target.organizationId, own.listId, target.contactId],
+          ];
+
+          for (const ids of mixed) {
+            const token = yield* confirmationToken(ids);
+
+            const { page, statuses } = yield* confirmationRequests(token);
+
+            assert.deepStrictEqual(statuses, [404, 404], ids.join("."));
+            assert.notInclude(page, target.contactEmail);
+            assert.notInclude(page, own.contactEmail);
+          }
         })
     );
 

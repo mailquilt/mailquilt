@@ -13,6 +13,8 @@
     "run_worker_first": [
       "/health",
       "/api/*",
+      "/confirm",
+      "/confirm/*",
       "/preferences",
       "/preferences/*",
       "/unsubscribe",

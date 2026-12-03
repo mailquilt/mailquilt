@@ -1,0 +1,310 @@
+import {
+  confirmationEmailHtml,
+  confirmationEmailText,
+  ContactIdSchema,
+  ListIdSchema,
+  OrganizationIdSchema,
+  postalAddressLine,
+} from "@repo/domain";
+import type {
+  ContactId,
+  ListId,
+  OrganizationId,
+  ProviderConnectionId,
+  SubscriptionStatus,
+} from "@repo/domain";
+import { Context, DateTime, Duration, Effect, Option, Schema } from "effect";
+
+import { BatchDeferred } from "./batch-deferred.ts";
+import { CurrentOrganization } from "./current-organization.ts";
+import type { CurrentOrganization as CurrentOrganizationTag } from "./current-organization.ts";
+import { InvalidToken } from "./invalid-token.ts";
+import { preferencesPath } from "./preferences-link.ts";
+import { ProviderConnections } from "./provider-connections.ts";
+import { sendingRateOf, sendThrough } from "./provider.ts";
+import { PublicUrl } from "./public-url.ts";
+import { asQueuedFor, QUEUE_RETRIES } from "./queue.ts";
+import type { SendConfirmationEmail } from "./send-confirmation-email.ts";
+import { SignedTokens } from "./signed-tokens.ts";
+
+/** How many days a signed double opt-in confirmation link stays valid. */
+export const CONFIRMATION_TOKEN_LIFETIME_DAYS = 7;
+
+const MINUTE_MILLIS = 60_000;
+
+/** Whose pending Subscription a confirmation link acts on. */
+export interface ConfirmationTarget {
+  readonly organizationId: OrganizationId;
+  readonly listId: ListId;
+  readonly contactId: ContactId;
+}
+
+/** What the confirmation page shows a Contact who opened their link. */
+export interface SubscriptionConfirmation {
+  readonly organizationName: string;
+  readonly listName: string;
+  readonly email: string;
+  readonly status: SubscriptionStatus;
+}
+
+/** What the confirmation page shows, with the path of the Contact's preferences page. */
+export interface ConfirmationPage extends SubscriptionConfirmation {
+  readonly preferencesPath: string;
+}
+
+/** Everything needed to send one double opt-in confirmation email. */
+export interface PendingConfirmation {
+  readonly email: string;
+  readonly organizationName: string;
+  readonly postalAddress: string | null;
+  readonly listName: string;
+  readonly subject: string;
+  readonly body: string;
+  readonly buttonLabel: string;
+  /** The List's Provider Connection, or the Organization's default, or `null` if the Organization has none. */
+  readonly providerConnectionId: ProviderConnectionId | null;
+}
+
+/**
+ * Port: double opt-in confirmation reads and transitions, scoped to the
+ * Organization the token or queue message names.
+ */
+export class Confirmations extends Context.Service<
+  Confirmations,
+  {
+    /** The Subscription as the confirmation page shows it, or none when gone. */
+    readonly confirmationOf: (
+      listId: ListId,
+      contactId: ContactId
+    ) => Effect.Effect<
+      Option.Option<SubscriptionConfirmation>,
+      never,
+      CurrentOrganizationTag
+    >;
+    /**
+     * Moves a `pending` Subscription to `subscribed`, recording
+     * `double-opt-in` consent and its time. If the Contact had an Opt-out,
+     * lifts it and unsubscribes their other Lists in the same statement.
+     * Leaves `subscribed` and `unsubscribed` Subscriptions untouched.
+     */
+    readonly confirm: (
+      listId: ListId,
+      contactId: ContactId
+    ) => Effect.Effect<void, never, CurrentOrganizationTag>;
+    /**
+     * Loads what's needed to send a confirmation email, or none when the
+     * Subscription is no longer `pending`, the Contact has an Opt-out, or
+     * their address is Suppressed.
+     */
+    readonly pendingFor: (
+      listId: ListId,
+      contactId: ContactId
+    ) => Effect.Effect<
+      Option.Option<PendingConfirmation>,
+      never,
+      CurrentOrganizationTag
+    >;
+  }
+>()("@repo/core/Confirmations") {}
+
+const Target = Schema.Tuple([
+  OrganizationIdSchema,
+  ListIdSchema,
+  ContactIdSchema,
+]);
+
+const decodeTarget = Schema.decodeUnknownEffect(Target);
+
+/** The full URL of a Contact's double opt-in confirmation page, valid for 7 days. */
+export const confirmationUrl = (target: ConfirmationTarget) =>
+  Effect.gen(function* confirmationLink() {
+    const tokens = yield* SignedTokens;
+    const { origin } = yield* PublicUrl;
+    const now = yield* DateTime.now;
+
+    const token = yield* tokens.sign(
+      "confirmation",
+      [target.organizationId, target.listId, target.contactId].join("."),
+      {
+        expiresAt: DateTime.add(now, {
+          days: CONFIRMATION_TOKEN_LIFETIME_DAYS,
+        }),
+      }
+    );
+
+    return `${origin}/confirm?token=${token}`;
+  });
+
+const targetOf = (token: string) =>
+  Effect.gen(function* target() {
+    const tokens = yield* SignedTokens;
+    const payload = yield* tokens.verify("confirmation", token);
+
+    const [organizationId, listId, contactId] = yield* decodeTarget(
+      payload.split(".")
+    ).pipe(Effect.mapError(() => new InvalidToken()));
+
+    return {
+      contactId,
+      listId,
+      organizationId,
+    } satisfies ConfirmationTarget;
+  });
+
+// WARNING: the link's signature is the only check here, as an unsubscribe link's is (ADR 0016): only this install can sign one, for one Contact and List.
+const inOrganizationOf =
+  (target: ConfirmationTarget) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provideService(CurrentOrganization, { id: target.organizationId })
+    );
+
+const foundFor = (target: ConfirmationTarget) =>
+  Effect.gen(function* findConfirmation() {
+    const confirmations = yield* Confirmations;
+
+    const found = yield* confirmations
+      .confirmationOf(target.listId, target.contactId)
+      .pipe(inOrganizationOf(target));
+
+    if (Option.isNone(found)) {
+      return yield* new InvalidToken();
+    }
+
+    return found.value;
+  });
+
+/** What the confirmation page shows for a link. Changes nothing. */
+export const confirmationPage = (token: string) =>
+  Effect.gen(function* readConfirmationPage() {
+    const target = yield* targetOf(token);
+    const confirmation = yield* foundFor(target);
+
+    return {
+      ...confirmation,
+      preferencesPath: yield* preferencesPath(target),
+    } satisfies ConfirmationPage;
+  });
+
+/** Confirms a pending Subscription through its signed link. */
+export const confirmSubscription = (token: string) =>
+  Effect.gen(function* confirmPendingSubscription() {
+    const target = yield* targetOf(token);
+    const confirmations = yield* Confirmations;
+
+    yield* foundFor(target);
+    yield* confirmations
+      .confirm(target.listId, target.contactId)
+      .pipe(inOrganizationOf(target));
+  });
+
+/**
+ * Sends one double opt-in confirmation email through the Organization's
+ * Provider Connection (never the System Mailer). Skips Subscriptions that are
+ * no longer pending, opted-out Contacts, and Suppressed addresses. Retries
+ * deferred sends through the queue up to `QUEUE_RETRIES`.
+ */
+export const sendConfirmationEmail = (
+  message: SendConfirmationEmail,
+  attempt: number
+) =>
+  Effect.gen(function* sendConfirmation() {
+    const confirmations = yield* Confirmations;
+
+    const found = yield* confirmations.pendingFor(
+      message.listId,
+      message.contactId
+    );
+
+    if (Option.isNone(found)) {
+      return;
+    }
+
+    const pending = found.value;
+
+    if (pending.providerConnectionId === null) {
+      return yield* Effect.logWarning(
+        "Confirmation email couldn't be sent: the organization has no provider connection"
+      );
+    }
+
+    const connections = yield* ProviderConnections;
+
+    const opened = yield* connections
+      .withCredentials(pending.providerConnectionId)
+      .pipe(
+        Effect.map(Option.some),
+        Effect.catchTag("ProviderConnectionNotFound", () => Effect.succeedNone)
+      );
+
+    if (Option.isNone(opened)) {
+      return yield* Effect.logWarning(
+        "Confirmation email couldn't be sent: the provider connection was removed"
+      );
+    }
+
+    const rate = yield* sendingRateOf(opened.value);
+
+    if (Option.isSome(rate)) {
+      const interval = Duration.millis(MINUTE_MILLIS / rate.value);
+      const now = yield* DateTime.now;
+
+      const slot = yield* connections.takeSendSlot(
+        opened.value.connection.id,
+        interval,
+        now
+      );
+
+      if (Option.isSome(slot)) {
+        const wait = DateTime.distance(now, slot.value);
+
+        if (Duration.isGreaterThan(wait, Duration.zero)) {
+          yield* Effect.sleep(wait);
+        }
+      }
+    }
+
+    const confirmUrl = yield* confirmationUrl({
+      contactId: message.contactId,
+      listId: message.listId,
+      organizationId: message.organizationId,
+    });
+
+    const addressLine =
+      pending.postalAddress === null
+        ? null
+        : postalAddressLine(pending.organizationName, pending.postalAddress);
+
+    const content = {
+      addressLine,
+      body: pending.body,
+      buttonLabel: pending.buttonLabel,
+      confirmUrl,
+      listName: pending.listName,
+      organizationName: pending.organizationName,
+    };
+
+    yield* sendThrough(opened.value, {
+      from: opened.value.connection.from,
+      html: confirmationEmailHtml(content),
+      subject: pending.subject,
+      text: confirmationEmailText(content),
+      to: pending.email,
+    }).pipe(
+      Effect.catchTag("SendDeferred", (deferred) => {
+        if (attempt <= QUEUE_RETRIES) {
+          return Effect.fail(new BatchDeferred());
+        }
+
+        // WARNING: never log the recipient's email address or message content (docs/security.md).
+        return Effect.logWarning(
+          `Confirmation email couldn't be sent after retries (${deferred.failed.reason})`
+        );
+      }),
+      Effect.catchTag("SendFailed", (failed) =>
+        Effect.logWarning(
+          `Confirmation email couldn't be sent (${failed.reason})`
+        )
+      )
+    );
+  }).pipe(asQueuedFor(message));

@@ -93,7 +93,11 @@ export const PreferencesLive = Layer.effect(
                 and status <> 'unsubscribed'
                 and exists (select 1 from lifted)
             )
-            update subscriptions set status = 'subscribed', updated_at = now()
+            update subscriptions
+            set status = 'subscribed',
+                consent_source = 'preferences',
+                consented_at = now(),
+                updated_at = now()
             where organization_id = ${organization}
               and contact_id = ${contactId}
               and list_id = ${listId}

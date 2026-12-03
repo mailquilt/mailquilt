@@ -5,6 +5,7 @@ import {
   createList,
   getList,
   listLists,
+  updateList,
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
@@ -20,13 +21,16 @@ export const ListsHandlers = HttpApiBuilder.group(
         listLists.pipe(asMemberOf(params.organizationId), signedIn)
       )
       .handle("create", ({ params, payload }) =>
-        createList(payload.name).pipe(
-          asMemberOf(params.organizationId),
-          signedIn
-        )
+        createList(payload).pipe(asMemberOf(params.organizationId), signedIn)
       )
       .handle("get", ({ params }) =>
         getList(params.listId).pipe(asMemberOf(params.organizationId), signedIn)
+      )
+      .handle("update", ({ params, payload }) =>
+        updateList(params.listId, payload).pipe(
+          asMemberOf(params.organizationId),
+          signedIn
+        )
       )
       .handle("addContacts", ({ params, payload }) =>
         addToList(params.listId, payload.contactIds).pipe(

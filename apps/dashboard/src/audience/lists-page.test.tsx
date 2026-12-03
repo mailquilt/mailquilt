@@ -15,8 +15,17 @@ const api = setupServer();
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
+const CONFIRMATION_EMAIL = {
+  body: "Confirm that you want to receive emails from this list. If you didn’t ask to join, you can ignore this email.",
+  buttonLabel: "Confirm subscription",
+  providerConnectionId: null,
+  subject: "Confirm your subscription",
+};
+
 const NEWS = {
+  confirmationEmail: CONFIRMATION_EMAIL,
   createdAt: "2026-11-02T09:00:00.000Z",
+  doubleOptIn: false,
   id: "lst_01h455vb4pex5vsknk084sn02q",
   name: "Weekly news",
   subscriptions: { pending: 386, subscribed: 1204, unsubscribed: 52 },
@@ -54,7 +63,9 @@ describe("lists page", () => {
 
   it("draws every list's make-up to the biggest list's scale", async () => {
     const SMALL = {
+      confirmationEmail: CONFIRMATION_EMAIL,
       createdAt: "2026-11-03T09:00:00.000Z",
+      doubleOptIn: false,
       id: "lst_01h455vb4pex5vsknk084sn02r",
       name: "Small news",
       subscriptions: { pending: 0, subscribed: 821, unsubscribed: 0 },

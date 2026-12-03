@@ -5,6 +5,7 @@ import { HttpApiBuilder } from "effect/http-api";
 
 import { AuthRoutes } from "./auth/routes.ts";
 import { CampaignsHandlers } from "./campaigns.ts";
+import { ConfirmRoutes } from "./confirm/routes.ts";
 import { ContactsHandlers } from "./contacts.ts";
 import { InstanceHandlers } from "./instance.ts";
 import { ListsHandlers } from "./lists.ts";
@@ -48,6 +49,7 @@ export const ApiLive = Layer.mergeAll(
     )
   ),
   AuthRoutes,
+  ConfirmRoutes,
   PreferencesRoutes,
   SesWebhookRoutes,
   UnsubscribeRoutes

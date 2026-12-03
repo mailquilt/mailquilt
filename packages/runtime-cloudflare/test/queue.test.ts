@@ -3,6 +3,7 @@ import {
   BounceDomain,
   Campaigns,
   CloudflareEmailProvider,
+  Confirmations,
   ProviderConnections,
   PublicUrl,
   Queue,
@@ -48,6 +49,7 @@ const ports = (campaigns: Layer.Layer<Campaigns>) =>
   Layer.mergeAll(
     campaigns,
     Layer.mock(CloudflareEmailProvider, {}),
+    Layer.mock(Confirmations, {}),
     Layer.mock(ProviderConnections, {}),
     Layer.succeed(PublicUrl, { origin: "https://mail.example.com" }),
     Layer.mock(Queue, {}),
