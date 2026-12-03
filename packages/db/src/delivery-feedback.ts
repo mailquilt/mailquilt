@@ -115,7 +115,14 @@ export const DeliveryFeedbackLive = Layer.effect(
 
         yield* db.execute(sql`
           insert into delivery_events (organization_id, campaign_id, contact_id, kind, provider_message_id)
-          values (${organization}, ${recipient.campaign_id}, ${recipient.contact_id}, ${EVENT_KIND[kind]}, ${recipient.provider_message_id})
+          select ${organization}, ${recipient.campaign_id}, ${recipient.contact_id}, ${EVENT_KIND[kind]}, ${recipient.provider_message_id}
+          where not exists (
+            select 1 from delivery_events
+            where organization_id = ${organization}
+              and campaign_id = ${recipient.campaign_id}
+              and contact_id = ${recipient.contact_id}
+              and kind = ${EVENT_KIND[kind]}
+          )
         `);
 
         yield* db.execute(sql`

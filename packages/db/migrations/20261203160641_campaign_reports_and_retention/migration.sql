@@ -36,7 +36,6 @@ ALTER TABLE "campaign_recipients" ADD COLUMN "complained_at" timestamp with time
 ALTER TABLE "campaign_recipients" ADD COLUMN "unsubscribed_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "campaign_totals" ADD CONSTRAINT "campaign_totals_campaign_fkey" FOREIGN KEY ("organization_id","campaign_id") REFERENCES "campaigns"("organization_id","id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "contact_engagement" ADD CONSTRAINT "contact_engagement_contact_fkey" FOREIGN KEY ("organization_id","contact_id") REFERENCES "contacts"("organization_id","id") ON DELETE CASCADE;--> statement-breakpoint
-ALTER TABLE "delivery_events" DROP CONSTRAINT "delivery_events_kind_check", ADD CONSTRAINT "delivery_events_kind_check" CHECK ("kind" in ('sent', 'bounced', 'soft-bounced', 'complained', 'unsubscribed'));--> statement-breakpoint
 UPDATE "campaign_recipients" AS r
 SET
 	"hard_bounced_at" = e."hard_bounced_at",
@@ -108,6 +107,8 @@ WHERE r."status" = 'sent'
 	OR r."complained_at" IS NOT NULL
 GROUP BY r."organization_id", r."contact_id"
 ON CONFLICT ("contact_id") DO NOTHING;--> statement-breakpoint
+ALTER TABLE "delivery_events" DROP CONSTRAINT "delivery_events_kind_check", ADD CONSTRAINT "delivery_events_kind_check" CHECK ("kind" in ('sent', 'bounced', 'soft-bounced', 'complained', 'unsubscribed')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "delivery_events" VALIDATE CONSTRAINT "delivery_events_kind_check";--> statement-breakpoint
 CREATE FUNCTION "drop_delivery_event_partitions"("retention_months" integer) RETURNS integer LANGUAGE plpgsql AS $$
 DECLARE
 	"cutoff" timestamp;
