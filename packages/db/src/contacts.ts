@@ -1,4 +1,4 @@
-import type { ContactFilter } from "@repo/core";
+import type { ContactExportFilter } from "@repo/core";
 import { Contacts, currentOrganizationId } from "@repo/core";
 import type {
   ContactFieldFilterOperator,
@@ -6,6 +6,7 @@ import type {
   ContactFieldValue,
   ListId,
   OrganizationId,
+  SubscriptionStatus,
   TypedContactFieldValue,
 } from "@repo/domain";
 import {
@@ -13,16 +14,19 @@ import {
   ContactAlreadyExists,
   ContactFieldNotFound,
   ContactFieldTypeSchema,
+  ContactIdSchema,
   ContactNotFound,
   ContactPage,
   InvalidContactFieldValue,
+  ListIdSchema,
   ListNotFound,
   newContactId,
   newSubscriptionId,
   parseContactFieldFilterValue,
+  SubscriptionStatusSchema,
   validateContactFieldValue,
 } from "@repo/domain";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -44,6 +48,10 @@ const decodeContact = Schema.decodeUnknownEffect(Contact);
 const decodePage = Schema.decodeUnknownEffect(ContactPage);
 
 const decodeFieldType = Schema.decodeUnknownSync(ContactFieldTypeSchema);
+
+const decodeSubscriptionStatus = Schema.decodeUnknownSync(
+  SubscriptionStatusSchema
+);
 
 const LIKE_SPECIAL_CHARACTERS = /[\\%_]/gu;
 
@@ -262,7 +270,10 @@ const fieldValueCondition = (
   return sql`${contactFieldValues.valueBoolean} = ${typed.value}`;
 };
 
-const listPredicate = (organization: OrganizationId, filter: ContactFilter) => {
+const listPredicate = (
+  organization: OrganizationId,
+  filter: ContactExportFilter
+) => {
   if (filter.list === undefined) {
     return;
   }
@@ -508,6 +519,66 @@ export const ContactsLive = Layer.effect(
         }
       });
 
+    const resolveFilterPredicate = (
+      organization: OrganizationId,
+      filter: ContactExportFilter
+    ) =>
+      Effect.gen(function* buildFilterPredicate() {
+        if (filter.list !== undefined) {
+          yield* requireLists(db, organization, [filter.list]);
+        }
+
+        let fieldFilterSql: SQL | undefined;
+
+        if (filter.fieldKey !== undefined) {
+          const [definition] = yield* db
+            .select({
+              id: contactFields.id,
+              type: contactFields.type,
+            })
+            .from(contactFields)
+            .where(
+              and(
+                eq(contactFields.organizationId, organization),
+                eq(contactFields.key, filter.fieldKey)
+              )
+            )
+            .pipe(Effect.orDie);
+
+          if (definition === undefined) {
+            return yield* new ContactFieldNotFound();
+          }
+
+          const fieldType = decodeFieldType(definition.type);
+          const operator = filter.fieldOp ?? "eq";
+
+          const parsed = parseContactFieldFilterValue(
+            fieldType,
+            operator,
+            filter.fieldValue
+          );
+
+          if (!parsed.ok) {
+            return yield* new InvalidContactFieldValue({
+              detail: parsed.detail,
+              key: filter.fieldKey,
+            });
+          }
+
+          fieldFilterSql = fieldPredicate(
+            organization,
+            definition.id,
+            fieldValueCondition(operator, parsed.value)
+          );
+        }
+
+        return and(
+          listPredicate(organization, filter),
+          searchPredicate(filter.search),
+          fieldFilterSql
+        );
+      });
+
     return {
       create: (email, listIds, fields, onPending) =>
         Effect.gen(function* createContact() {
@@ -682,6 +753,84 @@ export const ContactsLive = Layer.effect(
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),
 
+      exportBatch: (filter, after, limit) =>
+        db
+          .transaction(
+            () =>
+              Effect.gen(function* contactExportBatch() {
+                const organization = yield* currentOrganizationId;
+
+                const matching = yield* resolveFilterPredicate(
+                  organization,
+                  filter
+                );
+
+                const cursorCondition =
+                  after === undefined ? undefined : lt(contacts.id, after);
+
+                const fetched = yield* db
+                  .select({
+                    ...contactColumns,
+                    optedOutAt: contacts.optedOutAt,
+                  })
+                  .from(contacts)
+                  .where(
+                    and(
+                      eq(contacts.organizationId, organization),
+                      matching,
+                      cursorCondition
+                    )
+                  )
+                  .orderBy(desc(contacts.id))
+                  .limit(limit + 1)
+                  .pipe(Effect.orDie);
+
+                const hasMore = fetched.length > limit;
+                const items = hasMore ? fetched.slice(0, limit) : fetched;
+                const ids = items.map((item) => item.id);
+
+                const subscriptionsByContact = yield* subscriptionsOf(
+                  organization,
+                  ids
+                );
+
+                const fieldsByContact = yield* fieldValuesOf(organization, ids);
+
+                const lastItem = items.at(-1);
+
+                const nextCursor =
+                  hasMore && lastItem !== undefined
+                    ? ContactIdSchema.make(lastItem.id)
+                    : null;
+
+                return {
+                  nextCursor,
+                  rows: items.map((item) => {
+                    const statusByList = new Map<ListId, SubscriptionStatus>();
+
+                    for (const subscription of subscriptionsByContact.get(
+                      item.id
+                    ) ?? []) {
+                      statusByList.set(
+                        ListIdSchema.make(subscription.listId),
+                        decodeSubscriptionStatus(subscription.status)
+                      );
+                    }
+
+                    return {
+                      createdAt: DateTime.fromDateUnsafe(item.createdAt),
+                      email: item.email,
+                      fields: fieldsByContact.get(item.id) ?? {},
+                      optedOutAt: optionalDate(item.optedOutAt),
+                      subscriptions: statusByList,
+                    };
+                  }),
+                };
+              }),
+            { accessMode: "read only", isolationLevel: "repeatable read" }
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
       page: (filter) =>
         db
           .transaction(
@@ -689,58 +838,9 @@ export const ContactsLive = Layer.effect(
               Effect.gen(function* contactPage() {
                 const organization = yield* currentOrganizationId;
 
-                if (filter.list !== undefined) {
-                  yield* requireLists(db, organization, [filter.list]);
-                }
-
-                let fieldFilterSql: SQL | undefined;
-
-                if (filter.fieldKey !== undefined) {
-                  const [definition] = yield* db
-                    .select({
-                      id: contactFields.id,
-                      type: contactFields.type,
-                    })
-                    .from(contactFields)
-                    .where(
-                      and(
-                        eq(contactFields.organizationId, organization),
-                        eq(contactFields.key, filter.fieldKey)
-                      )
-                    )
-                    .pipe(Effect.orDie);
-
-                  if (definition === undefined) {
-                    return yield* new ContactFieldNotFound();
-                  }
-
-                  const fieldType = decodeFieldType(definition.type);
-                  const operator = filter.fieldOp ?? "eq";
-
-                  const parsed = parseContactFieldFilterValue(
-                    fieldType,
-                    operator,
-                    filter.fieldValue
-                  );
-
-                  if (!parsed.ok) {
-                    return yield* new InvalidContactFieldValue({
-                      detail: parsed.detail,
-                      key: filter.fieldKey,
-                    });
-                  }
-
-                  fieldFilterSql = fieldPredicate(
-                    organization,
-                    definition.id,
-                    fieldValueCondition(operator, parsed.value)
-                  );
-                }
-
-                const matching = and(
-                  listPredicate(organization, filter),
-                  searchPredicate(filter.search),
-                  fieldFilterSql
+                const matching = yield* resolveFilterPredicate(
+                  organization,
+                  filter
                 );
 
                 const { items, next, previous, start, total } =

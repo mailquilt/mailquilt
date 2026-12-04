@@ -316,6 +316,11 @@ const TENANT_ENDPOINT_ROLES = {
       client.contacts.list({ params: { organizationId }, query: {} }),
     role: "member",
   },
+  "GET /api/organizations/:organizationId/contacts/export": {
+    call: (client, { organizationId }) =>
+      client.contacts.export({ params: { organizationId }, query: {} }),
+    role: "member",
+  },
   "POST /api/organizations/:organizationId/contacts": {
     call: (client, { organizationId }) =>
       client.contacts.create({

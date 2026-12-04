@@ -331,6 +331,12 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(deleteOrgErr._tag, "RecentSignInRequired");
 
+          const exportErr = yield* twoFactor.client.contacts
+            .export({ params: { organizationId: organization.id }, query: {} })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(exportErr._tag, "RecentSignInRequired");
+
           const disableTwoFactorStale = yield* send(
             "POST",
             "/api/auth/two-factor/disable",

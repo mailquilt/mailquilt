@@ -2,11 +2,13 @@ import { MailquiltApi } from "@repo/contract";
 import {
   asMemberOf,
   createContact,
+  exportContacts,
   getContact,
   listContacts,
   updateContact,
 } from "@repo/core";
-import { HttpApiBuilder } from "effect/http-api";
+import { Effect } from "effect";
+import { HttpApiBuilder, HttpApiSchema } from "effect/http-api";
 
 import { signedIn } from "./auth/signed-in.ts";
 
@@ -18,6 +20,21 @@ export const ContactsHandlers = HttpApiBuilder.group(
     handlers
       .handle("list", ({ params, query }) =>
         listContacts(query).pipe(
+          asMemberOf(params.organizationId, "member"),
+          signedIn
+        )
+      )
+      .handle("export", ({ params, query }) =>
+        exportContacts(query).pipe(
+          Effect.map((body) =>
+            HttpApiSchema.withHeaders({
+              body,
+              headers: {
+                "cache-control": "no-store",
+                "content-disposition": 'attachment; filename="contacts.csv"',
+              },
+            })
+          ),
           asMemberOf(params.organizationId, "member"),
           signedIn
         )

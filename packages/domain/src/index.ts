@@ -141,6 +141,21 @@ export type {
   ContactImportStatus,
 } from "./contact-import.ts";
 
+export {
+  escapeCsvCell,
+  formatContactCsvHeader,
+  formatContactCsvRow,
+  formatContactCsvRows,
+  formatContactFieldCsvValue,
+  formatCsvRow,
+} from "./csv-export.ts";
+
+export type {
+  ContactCsvFieldColumn,
+  ContactCsvListColumn,
+  ContactCsvRow,
+} from "./csv-export.ts";
+
 export { createCsvStreamParser, parseCsvText } from "./csv-parser.ts";
 
 export type {
