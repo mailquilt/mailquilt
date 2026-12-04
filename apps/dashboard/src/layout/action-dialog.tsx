@@ -1,5 +1,5 @@
-import { Drawer } from "@base-ui/react/drawer";
 import { Button, LayerDialog } from "@cloudflare/kumo";
+import { Drawer } from "@cloudflare/kumo/primitives/drawer";
 import {
   useEffect,
   useId,
