@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
 import { ApiLive, AuthConfigFromEnv } from "@repo/api";
 import {
+  CaptchaFromEnv,
+  DeploymentModeFromEnv,
   EventRetentionFromEnv,
   HibpPasswordBreachCheckerLive,
   ObservabilityFromEnv,
@@ -69,10 +71,16 @@ const PasswordBreachCheckerLive = HibpPasswordBreachCheckerLive.pipe(
   Layer.provide(FetchHttpClient.layer)
 );
 
+const CaptchaLive = CaptchaFromEnv.pipe(
+  Layer.provide(FetchHttpClient.layer),
+  Layer.provideMerge(DeploymentModeFromEnv)
+);
+
 const PortsLive = SystemMailerAfterResponding.pipe(
   Layer.provide(SystemMailerLive),
   Layer.provideMerge(
     Layer.mergeAll(
+      CaptchaLive,
       CloudflareEmailProviderLive,
       DnsFromEnv,
       EmailLinksFromEnv,

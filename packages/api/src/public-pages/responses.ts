@@ -18,6 +18,8 @@ export const PAGE_HEADERS = {
   "X-Robots-Tag": "noindex",
 };
 
+const TURNSTILE_CSP = `default-src 'none'; script-src '${THEME_SCRIPT_HASH}' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; frame-src https://challenges.cloudflare.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
+
 /** A public page's HTML, with the headers every one of them carries. */
 export const htmlPage = (html: string, status = 200) =>
   HttpServerResponse.text(html, {
@@ -25,6 +27,36 @@ export const htmlPage = (html: string, status = 200) =>
     headers: PAGE_HEADERS,
     status,
   });
+
+/** A public signup page's HTML, allowing Cloudflare Turnstile only when active. */
+export const signupHtmlPage = (
+  html: string,
+  options: {
+    readonly status?: number;
+    readonly turnstile: boolean;
+    readonly retryAfterSeconds?: number;
+  }
+) => {
+  const response = HttpServerResponse.text(html, {
+    contentType: "text/html; charset=utf-8",
+    headers: {
+      ...PAGE_HEADERS,
+      "Content-Security-Policy": options.turnstile
+        ? TURNSTILE_CSP
+        : PAGE_HEADERS["Content-Security-Policy"],
+      "X-Content-Type-Options": "nosniff",
+    },
+    status: options.status ?? 200,
+  });
+
+  return options.retryAfterSeconds === undefined
+    ? response
+    : HttpServerResponse.setHeader(
+        response,
+        "Retry-After",
+        String(options.retryAfterSeconds)
+      );
+};
 
 /** After a form's post, back to a page by `GET`, so a reload doesn't post again. */
 export const seeOther = (path: string) =>

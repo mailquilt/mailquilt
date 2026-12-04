@@ -4,8 +4,10 @@ import {
   asMemberOf,
   createList,
   getList,
+  getSignupForm,
   listLists,
   updateList,
+  updateSignupForm,
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
@@ -40,6 +42,18 @@ export const ListsHandlers = HttpApiBuilder.group(
       )
       .handle("addContacts", ({ params, payload }) =>
         addToList(params.listId, payload.contactIds).pipe(
+          asMemberOf(params.organizationId, "member"),
+          signedIn
+        )
+      )
+      .handle("getSignupForm", ({ params }) =>
+        getSignupForm(params.listId).pipe(
+          asMemberOf(params.organizationId, "member"),
+          signedIn
+        )
+      )
+      .handle("updateSignupForm", ({ params, payload }) =>
+        updateSignupForm(params.listId, payload).pipe(
           asMemberOf(params.organizationId, "member"),
           signedIn
         )

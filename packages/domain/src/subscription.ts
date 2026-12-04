@@ -20,6 +20,7 @@ export const ConsentSourceSchema = Schema.Literals([
   "import",
   "member",
   "preferences",
+  "signup-form",
 ]);
 
 export type ConsentSource = typeof ConsentSourceSchema.Type;

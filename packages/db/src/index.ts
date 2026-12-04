@@ -18,6 +18,7 @@ import { PreferencesLive } from "./preferences.ts";
 import { ProviderConnectionsLive } from "./provider-connections.ts";
 import { RateLimiterLive } from "./rate-limiter.ts";
 import { SendingDomainsLive } from "./sending-domains.ts";
+import { SignupFormsLive } from "./signup-forms.ts";
 import { SuppressionsLive } from "./suppressions.ts";
 import { UnsubscribesLive } from "./unsubscribes.ts";
 
@@ -59,6 +60,8 @@ export { RateLimiterLive } from "./rate-limiter.ts";
 
 export { SendingDomainsLive } from "./sending-domains.ts";
 
+export { SignupFormsLive } from "./signup-forms.ts";
+
 export { SuppressionsLive } from "./suppressions.ts";
 
 export { UnsubscribesLive } from "./unsubscribes.ts";
@@ -85,6 +88,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   ProviderConnectionsLive,
   RateLimiterLive,
   SendingDomainsLive,
+  SignupFormsLive,
   SuppressionsLive,
   UnsubscribesLive
 ).pipe(Layer.provide(DatabaseLive), Layer.provide(SecureRandom.layerWebCrypto));

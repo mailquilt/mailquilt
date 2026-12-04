@@ -17,6 +17,7 @@ import { OrganizationsHandlers } from "./organizations.ts";
 import { PreferencesRoutes } from "./preferences/routes.ts";
 import { ProviderConnectionsHandlers } from "./provider-connections.ts";
 import { SendingDomainsHandlers } from "./sending-domains.ts";
+import { SignupRoutes } from "./signup/routes.ts";
 import { SuppressionsHandlers } from "./suppressions.ts";
 import { SystemHandlers } from "./system.ts";
 import { UnsubscribeRoutes } from "./unsubscribe/routes.ts";
@@ -60,5 +61,6 @@ export const ApiLive = Layer.mergeAll(
   ConfirmRoutes,
   PreferencesRoutes,
   SesWebhookRoutes,
+  SignupRoutes,
   UnsubscribeRoutes
 );

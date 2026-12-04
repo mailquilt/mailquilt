@@ -361,6 +361,19 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "member",
   },
+  "GET /api/organizations/:organizationId/lists/:listId/signup-form": {
+    call: (client, { listId, organizationId }) =>
+      client.lists.getSignupForm({ params: { listId, organizationId } }),
+    role: "member",
+  },
+  "PUT /api/organizations/:organizationId/lists/:listId/signup-form": {
+    call: (client, { listId, organizationId }) =>
+      client.lists.updateSignupForm({
+        params: { listId, organizationId },
+        payload: { enabled: false, slug: null },
+      }),
+    role: "member",
+  },
   "GET /api/organizations/:organizationId/suppressions": {
     call: (client, { organizationId }) =>
       client.suppressions.list({ params: { organizationId }, query: {} }),

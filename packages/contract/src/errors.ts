@@ -37,6 +37,8 @@ import {
   SendingDomainRequired,
   SetupClosed,
   SignInRequired,
+  SignupFormSlugRequired,
+  SignupFormSlugTaken,
   SuppressionNotFound,
   SuppressionNotRemovable,
   SystemMailerFromEnvironment,
@@ -141,6 +143,16 @@ export const InvalidContactImportMappingError =
   InvalidContactImportMapping.pipe(HttpApiSchema.status(422));
 
 export const ListNotFoundError = ListNotFound.pipe(HttpApiSchema.status(404));
+
+/** Publishing a signup page requires a URL slug. */
+export const SignupFormSlugRequiredError = SignupFormSlugRequired.pipe(
+  HttpApiSchema.status(422)
+);
+
+/** Another List already uses this signup page slug. */
+export const SignupFormSlugTakenError = SignupFormSlugTaken.pipe(
+  HttpApiSchema.status(409)
+);
 
 export const ProviderConnectionNotFoundError = ProviderConnectionNotFound.pipe(
   HttpApiSchema.status(404)
