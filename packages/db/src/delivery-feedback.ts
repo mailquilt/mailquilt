@@ -45,11 +45,9 @@ const alreadyRecorded = (recipient: RecipientRow, kind: SesFeedbackKind) => {
  * `CurrentOrganization`. Each SNS message is recorded in one transaction:
  * its ID, the delivery event, Campaign totals, Contact engagement and any
  * Suppression, so a failure leaves nothing and SNS's next try records it
- * whole. A bounce to a bounce address is recorded the same way, in one
- * transaction, found by its Campaign and Contact. An email has at most one
- * event of each kind, tracked on `campaign_recipients` so duplicates stay
- * idempotent even after old `delivery_events` partitions drop. A failed
- * query is a defect.
+ * whole. An email has at most one event of each kind, tracked on
+ * `campaign_recipients` so duplicates stay idempotent even after old
+ * `delivery_events` partitions drop. A failed query is a defect.
  */
 export const DeliveryFeedbackLive = Layer.effect(
   DeliveryFeedback,
@@ -201,49 +199,6 @@ export const DeliveryFeedbackLive = Layer.effect(
       });
 
     return {
-      recordBounce: (email, failed) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* recordBounce() {
-              const organization = yield* currentOrganizationId;
-
-              // WARNING: locked, as `record` locks it, so the same bounce delivered twice at once records one event. Matched by Campaign and Contact, which the signed address names, not by message ID: an email whose send was cut off has none, and its bounce still counts.
-              const { rows: recipients } = yield* db.execute<RecipientRow>(sql`
-                select
-                  campaign_id,
-                  contact_id,
-                  email,
-                  provider_message_id,
-                  hard_bounced_at,
-                  soft_bounced_at,
-                  complained_at
-                from campaign_recipients
-                where organization_id = ${organization}
-                  and campaign_id = ${email.campaignId}
-                  and contact_id = ${email.contactId}
-                for update
-              `);
-
-              const [recipient] = recipients;
-
-              // WARNING: a report about another address, such as one member of an alias the email went to, says nothing about this one, and a Suppression can't be undone by hand.
-              const delivery = failed.find(
-                (candidate) =>
-                  candidate.recipient.toLowerCase() ===
-                  recipient?.email.toLowerCase()
-              );
-
-              if (recipient === undefined || delivery === undefined) {
-                return false;
-              }
-
-              yield* recordFor(organization, recipient, delivery.kind);
-
-              return true;
-            })
-          )
-          .pipe(Effect.orDie),
-
       record: (message, feedback) =>
         db
           .transaction(() =>

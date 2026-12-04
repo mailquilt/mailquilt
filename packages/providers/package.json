@@ -7,9 +7,7 @@
     "./ses": "./src/ses.ts",
     "./cloudflare-email": "./src/cloudflare-email.ts",
     "./sns": "./src/sns.ts",
-    "./bounces": "./src/bounces.ts",
     "./testing": "./test/sns.ts",
-    "./testing/bounces": "./test/bounces.ts",
     "./smtp": "./src/smtp.ts"
   },
   "scripts": {
@@ -21,8 +19,7 @@
     "@repo/domain": "workspace:*",
     "aws4fetch": "catalog:",
     "effect": "catalog:",
-    "nodemailer": "catalog:",
-    "postal-mime": "catalog:"
+    "nodemailer": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

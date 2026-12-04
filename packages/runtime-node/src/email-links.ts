@@ -1,6 +1,5 @@
 import {
   AbuseContact,
-  BounceDomain,
   PublicPagesUrl,
   PublicUrl,
   signedTokensLayer,
@@ -26,8 +25,7 @@ const parseHttpUrl = (value: string, name: string) => {
  * What links in emails and public pages need: `SignedTokens` keyed from
  * `ENCRYPTION_KEYS` (ADR 0016), `PublicUrl` from `APP_URL`, `PublicPagesUrl`
  * from optional `PUBLIC_PAGES_URL` (falling back to `APP_URL`), and optional
- * `AbuseContact` from `ABUSE_EMAIL`. Docker receives no bounces yet, so it has
- * no `BounceDomain` (ADR 0021).
+ * `AbuseContact` from `ABUSE_EMAIL`.
  */
 export const EmailLinksFromEnv = Layer.unwrap(
   Effect.gen(function* emailLinksFromEnv() {
@@ -62,8 +60,7 @@ export const EmailLinksFromEnv = Layer.unwrap(
         origin: publicPagesUrl.origin,
         separateDomain: publicPagesUrl.origin !== appUrl.origin,
       }),
-      Layer.succeed(AbuseContact, { email: abuseEmail }),
-      Layer.succeed(BounceDomain, { domain: Option.none() })
+      Layer.succeed(AbuseContact, { email: abuseEmail })
     );
   })
 );

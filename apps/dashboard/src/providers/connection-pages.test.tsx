@@ -2,7 +2,7 @@ import { Organization, ProviderConnectionIdSchema } from "@repo/domain";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   ACME,
@@ -10,27 +10,6 @@ import {
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { ConnectPage, EditPage } from "./connection-pages.tsx";
-
-const STATUS = "*/api/instance";
-
-const BOUNCE_DOMAIN = "bounces.mail.example.com";
-
-const installReceivingBounces = http.get(STATUS, () =>
-  HttpResponse.json({
-    bounceDomain: BOUNCE_DOMAIN,
-    setUp: true,
-    signUp: "invite-only",
-  })
-);
-
-// WARNING: the connection pages wait for the install's status; most tests are on an install that receives no bounces, so the form has no Bounces part.
-const DEFAULT_STATUS_HANDLER = http.get(STATUS, () =>
-  HttpResponse.json({
-    bounceDomain: null,
-    setUp: true,
-    signUp: "invite-only",
-  })
-);
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -41,7 +20,6 @@ const POSTMARK = {
   name: "Postmark",
   provider: "smtp",
   signsIn: true,
-  usesBounceAddress: false,
   emailsPerMinute: null,
   defaultForCampaigns: false,
   smtp: { host: "smtp.postmarkapp.com", port: 587, security: "starttls" },
@@ -84,12 +62,6 @@ const submit = () =>
       .getByRole("button", { name: /^Connect$|^Save changes$/u })
       .closest("form") ?? document.body
   );
-
-const descriptionOf = (element: HTMLElement) =>
-  (element.getAttribute("aria-describedby") ?? "")
-    .split(" ")
-    .map((id) => document.querySelector(`#${id}`)?.textContent ?? "")
-    .join(" ");
 
 const recordBody =
   (bodies: unknown[], status: number) =>
@@ -135,10 +107,6 @@ const chooseRegion = async (name: RegExp) => {
 };
 
 describe("connecting and editing an SMTP server", () => {
-  beforeEach(() => {
-    server.use(DEFAULT_STATUS_HANDLER);
-  });
-
   it("connects a server with its sign-in and sender", async () => {
     const create = answerWith(201);
     server.use(
@@ -539,106 +507,5 @@ describe("connecting and editing an SMTP server", () => {
     const alert = await screen.findByRole("alert");
 
     expect(alert.textContent).toContain("This connection no longer exists");
-  });
-
-  it("offers a bounce address on an install that receives bounces, off until ticked, and says what it changes", async () => {
-    const update = answerWith(200);
-    server.use(
-      installReceivingBounces,
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-      http.put(CONNECTION, update.handler)
-    );
-    renderEdit();
-
-    const offer = await screen.findByRole("checkbox", {
-      name: "Send bounces to Mailquilt",
-    });
-
-    const before = screen.queryByText(/no longer passes SPF/u);
-    const describedBefore = descriptionOf(offer);
-
-    // WARNING: Kumo nests a labelled checkbox in its <label>, and happy-dom then toggles it twice for a click on the box itself; a click on the label toggles it once, as in a browser.
-    fireEvent.click(screen.getByText("Send bounces to Mailquilt"));
-    await screen.findByText(/no longer passes SPF/u);
-    const describedAfter = descriptionOf(offer);
-    submit();
-
-    expect(before).toBeNull();
-    expect(describedBefore).toContain("Your From address stays the same");
-    expect(describedAfter).toContain("no longer passes SPF");
-    expect(describedBefore).toContain(BOUNCE_DOMAIN);
-    await expect(update.received).resolves.toMatchObject({
-      usesBounceAddress: true,
-    });
-  });
-
-  it("turns off a bounce address the connection was saved with", async () => {
-    const update = answerWith(200);
-    server.use(
-      installReceivingBounces,
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () =>
-        HttpResponse.json([{ ...POSTMARK, usesBounceAddress: true }])
-      ),
-      http.put(CONNECTION, update.handler)
-    );
-    renderEdit();
-
-    await screen.findByText(/no longer passes SPF/u);
-    // WARNING: a click on the label, as in "off until ticked" above.
-    fireEvent.click(screen.getByText("Send bounces to Mailquilt"));
-    submit();
-
-    await expect(update.received).resolves.toMatchObject({
-      usesBounceAddress: false,
-    });
-  });
-
-  it("offers a bounce address to an SMTP server only, not an SES account", async () => {
-    server.use(
-      installReceivingBounces,
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK]))
-    );
-    renderWithOrganizations(<ConnectPage organization={organization} />);
-
-    const offered = await screen.findByRole("checkbox", {
-      name: "Send bounces to Mailquilt",
-    });
-
-    fireEvent.click(screen.getByRole("radio", { name: /Amazon SES/u }));
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("checkbox", { name: "Send bounces to Mailquilt" })
-      ).toBeNull()
-    );
-
-    expect(offered).toBeDefined();
-  });
-
-  it("says an install that receives no bounces can't see this server's, and leaves the saved choice as it is", async () => {
-    const update = answerWith(200);
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () =>
-        HttpResponse.json([{ ...POSTMARK, usesBounceAddress: true }])
-      ),
-      http.put(CONNECTION, update.handler)
-    );
-    renderEdit();
-
-    await screen.findByDisplayValue("Postmark");
-    submit();
-
-    expect(
-      screen.queryByRole("checkbox", { name: "Send bounces to Mailquilt" })
-    ).toBeNull();
-    expect(document.body.textContent).toContain(
-      "This Mailquilt doesn’t receive bounces"
-    );
-    await expect(update.received).resolves.not.toHaveProperty(
-      "usesBounceAddress"
-    );
   });
 });

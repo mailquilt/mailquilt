@@ -2,7 +2,7 @@ import { Organization, ProviderConnectionIdSchema } from "@repo/domain";
 import { fireEvent, screen } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   ACME,
@@ -10,17 +10,6 @@ import {
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { BouncesPage } from "./bounces-page.tsx";
-
-const STATUS = "*/api/instance";
-
-// WARNING: an SMTP connection's page asks the install's status; most tests are on an install that receives no bounces.
-const DEFAULT_STATUS_HANDLER = http.get(STATUS, () =>
-  HttpResponse.json({
-    bounceDomain: null,
-    setUp: true,
-    signUp: "invite-only",
-  })
-);
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -45,7 +34,6 @@ const POSTMARK = {
   provider: "smtp",
   signsIn: true,
   smtp: { host: "smtp.postmarkapp.com", port: 587, security: "starttls" },
-  usesBounceAddress: false,
 };
 
 const ADDRESS = "https://mail.acme.example/api/webhooks/ses?token=1.abc.def";
@@ -63,10 +51,6 @@ const renderBounces = (id: string) =>
   );
 
 describe("the steps for an SES connection's bounces and complaints", () => {
-  beforeEach(() => {
-    server.use(DEFAULT_STATUS_HANDLER);
-  });
-
   it("gives the steps in the connection's Region, with its address hidden until shown", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
@@ -184,26 +168,9 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     });
 
     expect(asked).toBeFalsy();
-    expect(screen.queryByRole("link", { name: "Edit Postmark" })).toBeNull();
-  });
-
-  it("points an SMTP server to its settings on an install that receives bounces", async () => {
-    server.use(
-      http.get(STATUS, () =>
-        HttpResponse.json({
-          bounceDomain: "bounces.mail.example.com",
-          setUp: true,
-          signUp: "invite-only",
-        })
-      ),
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK]))
+    expect(document.body.textContent).toContain(
+      "SMTP servers don’t report bounces to Mailquilt yet"
     );
-    renderBounces(POSTMARK.id);
-
-    const edit = await screen.findByRole("link", { name: "Edit Postmark" });
-
-    expect(edit.getAttribute("href")).toBe(`/providers/${POSTMARK.id}/edit`);
-    expect(document.body.textContent).toContain("Send bounces to Mailquilt");
+    expect(screen.queryByRole("link", { name: "Edit Postmark" })).toBeNull();
   });
 });

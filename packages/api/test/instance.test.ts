@@ -18,7 +18,6 @@ import {
 import {
   ApiClient,
   APP_URL,
-  BOUNCE_DOMAIN,
   InstanceAdminCookie,
   makeTestApp,
   TRUSTED_IP_HEADER,
@@ -95,7 +94,6 @@ layer(makeTestApp({ install: "fresh", systemMailer: "smtp" }), {
         assert.deepStrictEqual(
           { ...(yield* client.instance.status()) },
           {
-            bounceDomain: BOUNCE_DOMAIN,
             hosted: false,
             magicLinkEnabled: false,
             setUp: false,

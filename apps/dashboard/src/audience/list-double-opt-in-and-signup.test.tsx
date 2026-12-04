@@ -226,7 +226,6 @@ describe("List double opt-in and signup form pages", () => {
                 port: 587,
                 security: "starttls",
               },
-              usesBounceAddress: false,
             },
           ]);
         }

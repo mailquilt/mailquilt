@@ -1,5 +1,4 @@
 import type {
-  BounceDomain,
   Campaigns,
   CloudflareEmailProvider,
   Confirmations,
@@ -176,7 +175,6 @@ const PgBossQueueLive = Layer.effectContext(
 export const PgBossLive = PgBossQueueLive.pipe(Layer.provideMerge(BossLive));
 
 type WorkerPorts =
-  | BounceDomain
   | Campaigns
   | CloudflareEmailProvider
   | Confirmations

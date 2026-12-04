@@ -9,8 +9,7 @@ export const SocialProvidersStatus = Schema.Struct({
 
 /**
  * What anyone may know about the install before signing in: whether its
- * first-run setup has made the instance admin, who may sign up, the domain
- * it receives bounces at (`null` when it receives none, ADR 0021), and the
+ * first-run setup has made the instance admin, who may sign up, and the
  * public sign-in capabilities (hosted mode, Turnstile site key, enabled
  * social providers, and whether magic-link email is available).
  */
@@ -19,7 +18,6 @@ export class InstanceStatus extends Schema.Class<InstanceStatus>(
 )({
   setUp: Schema.Boolean,
   signUp: SignUpPolicySchema,
-  bounceDomain: Schema.NullOr(Schema.String),
   hosted: Schema.optionalKey(Schema.Boolean),
   turnstileSiteKey: Schema.optionalKey(Schema.NullOr(Schema.String)),
   socialProviders: Schema.optionalKey(SocialProvidersStatus),

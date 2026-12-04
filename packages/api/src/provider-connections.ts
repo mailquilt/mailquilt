@@ -57,7 +57,6 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           credentials: Option.fromUndefinedOr(payload.credentials),
           provider: "smtp",
           smtp: payload.smtp,
-          usesBounceAddress: payload.usesBounceAddress ?? false,
         }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
       })
       .handle("update", ({ params, payload }) => {
@@ -98,7 +97,6 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           credentials,
           provider: "smtp",
           smtp: payload.smtp,
-          usesBounceAddress: payload.usesBounceAddress ?? "keep",
         }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
       })
       .handle("delete", ({ params }) =>
