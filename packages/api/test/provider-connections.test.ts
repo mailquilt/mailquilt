@@ -988,26 +988,50 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
     })
   );
 
-  test.effect("allows each person 10 test emails every 10 minutes", () =>
-    Effect.gen(function* testEmailLimit() {
-      const { client, params } = yield* owner;
+  test.effect(
+    "allows each person 10 test emails every 10 minutes across Organizations",
+    () =>
+      Effect.gen(function* testEmailLimit() {
+        const { client, params } = yield* owner;
 
-      const created = yield* client.providerConnections.create({
-        params,
-        payload: WITH_CREDENTIALS,
-      });
+        const secondOrganization = yield* client.organizations.create({
+          payload: { name: "Beta" },
+        });
 
-      const testEmail = client.providerConnections.sendTestEmail({
-        params: { ...params, providerConnectionId: created.id },
-        payload: { to: "ada@example.com" },
-      });
+        const secondParams = { organizationId: secondOrganization.id };
 
-      yield* Effect.replicateEffect(testEmail, 10);
+        const firstConnection = yield* client.providerConnections.create({
+          params,
+          payload: WITH_CREDENTIALS,
+        });
 
-      const error = yield* testEmail.pipe(Effect.flip);
+        const secondConnection = yield* client.providerConnections.create({
+          params: secondParams,
+          payload: WITH_CREDENTIALS,
+        });
 
-      assert.strictEqual(error._tag, "RateLimited");
-    })
+        const firstOrgTestEmail = client.providerConnections.sendTestEmail({
+          params: { ...params, providerConnectionId: firstConnection.id },
+          payload: { to: "ada@example.com" },
+        });
+
+        const secondOrgTestEmail = client.providerConnections.sendTestEmail({
+          params: {
+            ...secondParams,
+            providerConnectionId: secondConnection.id,
+          },
+          payload: { to: "grace@example.com" },
+        });
+
+        yield* Effect.replicateEffect(firstOrgTestEmail, 6);
+        yield* Effect.replicateEffect(secondOrgTestEmail, 4);
+
+        const secondOrgError = yield* secondOrgTestEmail.pipe(Effect.flip);
+        const firstOrgError = yield* firstOrgTestEmail.pipe(Effect.flip);
+
+        assert.strictEqual(secondOrgError._tag, "RateLimited");
+        assert.strictEqual(firstOrgError._tag, "RateLimited");
+      })
   );
 
   test.effect(

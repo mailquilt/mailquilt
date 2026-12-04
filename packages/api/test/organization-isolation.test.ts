@@ -1275,6 +1275,7 @@ layer(TestApp, { timeout: "2 minutes" })(
           const target = yield* ownedData(owner);
           const own = yield* ownedData(outsider);
           const params = { organizationId: own.organizationId };
+          const ownCampaign = { ...params, campaignId: own.campaignId };
           const foreign = { ...params, campaignId: target.campaignId };
 
           const draft = {
@@ -1308,6 +1309,30 @@ layer(TestApp, { timeout: "2 minutes" })(
           const throughForeignConnection = yield* outsider.campaigns
             .create({
               params,
+              payload: {
+                ...draft,
+                providerConnectionId: target.providerConnectionId,
+              },
+            })
+            .pipe(Effect.flip);
+
+          const updateToForeignList = yield* outsider.campaigns
+            .update({
+              params: ownCampaign,
+              payload: { ...draft, listIds: [target.listId] },
+            })
+            .pipe(Effect.flip);
+
+          const updateLeavingOutForeignList = yield* outsider.campaigns
+            .update({
+              params: ownCampaign,
+              payload: { ...draft, excludedListIds: [target.listId] },
+            })
+            .pipe(Effect.flip);
+
+          const updateThroughForeignConnection = yield* outsider.campaigns
+            .update({
+              params: ownCampaign,
               payload: {
                 ...draft,
                 providerConnectionId: target.providerConnectionId,
@@ -1359,6 +1384,23 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(
             throughForeignConnection._tag,
             "ProviderConnectionNotFound"
+          );
+          assert.strictEqual(updateToForeignList._tag, "ListNotFound");
+          assert.strictEqual(updateLeavingOutForeignList._tag, "ListNotFound");
+          assert.strictEqual(
+            updateThroughForeignConnection._tag,
+            "ProviderConnectionNotFound"
+          );
+
+          const ownAfter = yield* outsider.campaigns.get({
+            params: ownCampaign,
+          });
+
+          assert.deepStrictEqual(ownAfter.listIds, [own.listId]);
+          assert.deepStrictEqual(ownAfter.excludedListIds, []);
+          assert.strictEqual(
+            ownAfter.providerConnectionId,
+            own.providerConnectionId
           );
           assert.strictEqual(read._tag, "CampaignNotFound");
           assert.strictEqual(report._tag, "CampaignNotFound");

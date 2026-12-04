@@ -68,6 +68,7 @@ const HOSTS = {
   "relay.internal": ["10.0.0.25"],
   "localhost.example.com": ["127.0.0.1"],
   "metadata.example.com": ["169.254.169.254"],
+  "reserved.example.com": ["192.0.2.1"],
   "mixed.example.com": ["93.184.215.14", "10.0.0.25"],
 };
 
@@ -176,14 +177,20 @@ describe("the outbound guard on a self-hosted install", () => {
     }).pipe(Effect.provide(guardWith(false)))
   );
 
-  it.effect("still refuses cloud metadata and link-local addresses", () =>
-    Effect.gen(function* metadata() {
-      assert.strictEqual(
-        yield* refusal("metadata.example.com"),
-        "OutboundBlocked"
-      );
-      assert.strictEqual(yield* refusal("169.254.10.10"), "OutboundBlocked");
-    }).pipe(Effect.provide(guardWith(false)))
+  it.effect(
+    "still refuses cloud metadata, link-local and reserved addresses",
+    () =>
+      Effect.gen(function* metadata() {
+        assert.strictEqual(
+          yield* refusal("metadata.example.com"),
+          "OutboundBlocked"
+        );
+        assert.strictEqual(yield* refusal("169.254.10.10"), "OutboundBlocked");
+        assert.strictEqual(
+          yield* refusal("reserved.example.com"),
+          "OutboundBlocked"
+        );
+      }).pipe(Effect.provide(guardWith(false)))
   );
 });
 
