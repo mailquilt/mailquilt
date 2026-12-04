@@ -99,6 +99,7 @@ catalog:
   tailwindcss: 4.3.5
   tar: 7.5.24
   testcontainers: 12.2.1
+  tsdown: 0.23.7
   turbo: 2.11.13
   typescript: 7.0.2
   ultracite: 8.3.1

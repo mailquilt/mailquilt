@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { sql } from "drizzle-orm";
@@ -6,9 +7,27 @@ import { Effect } from "effect";
 
 import { Database } from "./database.ts";
 
-const MIGRATIONS_FOLDER = fileURLToPath(
-  new URL("../migrations", import.meta.url).href
-);
+const resolveMigrationsFolder = () => {
+  const fromPackage = fileURLToPath(
+    new URL("../migrations", import.meta.url).href
+  );
+
+  if (existsSync(fromPackage)) {
+    return fromPackage;
+  }
+
+  const fromBundledServer = fileURLToPath(
+    new URL("../../../packages/db/migrations", import.meta.url).href
+  );
+
+  if (existsSync(fromBundledServer)) {
+    return fromBundledServer;
+  }
+
+  return fromPackage;
+};
+
+const MIGRATIONS_FOLDER = resolveMigrationsFolder();
 
 const MIGRATION_ADVISORY_LOCK = 4_242_001;
 
