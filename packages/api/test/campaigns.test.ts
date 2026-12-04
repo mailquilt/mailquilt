@@ -2015,6 +2015,79 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
   );
 
   test.effect(
+    "fails the batch cleanly and finishes the Campaign when Provider Connection credentials are unreadable",
+    () =>
+      Effect.gen(function* unreadableCredentials() {
+        const owner = yield* draftCampaign;
+
+        const { campaign, campaignParams, client, connection, list, params } =
+          owner;
+
+        const sql = yield* SqlClient.SqlClient;
+        const secretPassword = "super-secret-smtp-password";
+        const secretUsername = "postmark-secret-user";
+
+        yield* client.providerConnections.update({
+          params: { ...params, providerConnectionId: connection.id },
+          payload: {
+            credentials: {
+              password: Redacted.make(secretPassword),
+              username: Redacted.make(secretUsername),
+            },
+            from: { email: "hello@acme.example" },
+            name: "Postmark",
+            smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+          },
+        });
+
+        yield* addContacts(owner, THREE_CONTACTS, [list.id]);
+        yield* client.campaigns.send({ params: campaignParams });
+
+        yield* sql`
+          update provider_connections
+          set credentials_key_version = 99
+          where id = ${connection.id}
+        `;
+
+        yield* (yield* QueueWorker).deliverAll;
+
+        const sent = yield* client.campaigns.get({ params: campaignParams });
+
+        assert.strictEqual(sent.status, "sent");
+        assert.deepStrictEqual(
+          { ...sent.recipients },
+          {
+            failed: 3,
+            sent: 0,
+            total: 3,
+          }
+        );
+        assert.isEmpty(yield* sentTo(campaign.subject));
+
+        const rows = yield* sql<{
+          readonly failure_detail: string | null;
+          readonly failure_reason: string | null;
+          readonly status: string;
+        }>`
+          select status, failure_reason, failure_detail
+          from campaign_recipients
+          where campaign_id = ${campaign.id}
+        `;
+
+        assert.strictEqual(rows.length, 3);
+
+        for (const row of rows) {
+          assert.strictEqual(row.status, "failed");
+          assert.strictEqual(row.failure_reason, "failed");
+          assert.isNotNull(row.failure_detail);
+          assert.notInclude(row.failure_detail, secretPassword);
+          assert.notInclude(row.failure_detail, secretUsername);
+          assert.notInclude(row.failure_detail, "BwcHBwc");
+        }
+      })
+  );
+
+  test.effect(
     "schedules a draft for a date and time in a chosen time zone, and cancelling the schedule makes it a draft again",
     () =>
       Effect.gen(function* scheduleAndCancel() {

@@ -234,13 +234,20 @@ export const sendConfirmationEmail = (
       .withCredentials(pending.providerConnectionId)
       .pipe(
         Effect.map(Option.some),
-        Effect.catchTag("ProviderConnectionNotFound", () => Effect.succeedNone)
+        Effect.catchTags({
+          CredentialsUnreadable: () =>
+            Effect.logWarning(
+              "Confirmation email couldn't be sent: the provider connection's credentials couldn't be read"
+            ).pipe(Effect.as(Option.none())),
+          ProviderConnectionNotFound: () =>
+            Effect.logWarning(
+              "Confirmation email couldn't be sent: the provider connection was removed"
+            ).pipe(Effect.as(Option.none())),
+        })
       );
 
     if (Option.isNone(opened)) {
-      return yield* Effect.logWarning(
-        "Confirmation email couldn't be sent: the provider connection was removed"
-      );
+      return;
     }
 
     const rate = yield* sendingRateOf(opened.value);
