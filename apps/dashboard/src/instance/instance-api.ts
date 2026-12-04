@@ -1,7 +1,9 @@
 import type {
   EmailAddress,
+  InstanceOrganization,
   InstanceSettings,
   InstanceStatus,
+  OrganizationId,
   PersonName,
   Sender,
   SignUpPolicy,
@@ -17,6 +19,10 @@ import { authClient } from "../auth/auth-client.ts";
 const STATUS_KEY = ["instance"] as const;
 
 const SETTINGS_KEY = ["instance", "settings"] as const;
+
+const UPDATE_KEY = ["instance", "update"] as const;
+
+const INSTANCE_ORGS_KEY = ["instance", "organizations"] as const;
 
 /** Whether first-run setup has run, and who may sign up. Anyone may ask. */
 export const useInstanceStatus = () =>
@@ -142,5 +148,71 @@ export const useUpdateSystemMailer = () => {
         client.instance.updateSystemMailer({ payload: mailer })
       ),
     onSuccess: save,
+  });
+};
+
+/** Checks whether a newer Mailquilt release is available (instance admin only). */
+export const useUpdateCheck = (enabled: boolean) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      callApi((client) => client.instance.update(), signal),
+    queryKey: UPDATE_KEY,
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+
+/** Lists every Organization on this install (instance admin only). */
+export const useInstanceOrganizations = () =>
+  useQuery({
+    queryFn: ({ signal }) =>
+      callApi((client) => client.instance.listOrganizations(), signal),
+    queryKey: INSTANCE_ORGS_KEY,
+    retry: (failures, error) =>
+      !Predicate.isTagged(error, "InstanceAdminRequired") &&
+      retryUnlessSignedOut(failures, error),
+  });
+
+const useKeepInstanceOrganization = () => {
+  const queryClient = useQueryClient();
+
+  return (updated: InstanceOrganization) => {
+    queryClient.setQueryData<readonly InstanceOrganization[]>(
+      INSTANCE_ORGS_KEY,
+      (organizations = []) =>
+        organizations.map((org) => (org.id === updated.id ? updated : org))
+    );
+  };
+};
+
+/** Suspends sending for an Organization (instance admin only). */
+export const useSuspendOrganization = () => {
+  const keep = useKeepInstanceOrganization();
+
+  return useMutation({
+    mutationFn: (input: {
+      readonly organizationId: OrganizationId;
+      readonly reason: string;
+    }) =>
+      callApi((client) =>
+        client.instance.suspendOrganization({
+          params: { organizationId: input.organizationId },
+          payload: { reason: input.reason },
+        })
+      ),
+    onSuccess: keep,
+  });
+};
+
+/** Lifts suspension on an Organization (instance admin only). */
+export const useUnsuspendOrganization = () => {
+  const keep = useKeepInstanceOrganization();
+
+  return useMutation({
+    mutationFn: (organizationId: OrganizationId) =>
+      callApi((client) =>
+        client.instance.unsuspendOrganization({ params: { organizationId } })
+      ),
+    onSuccess: keep,
   });
 };

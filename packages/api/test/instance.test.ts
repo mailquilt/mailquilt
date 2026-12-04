@@ -94,7 +94,15 @@ layer(makeTestApp({ install: "fresh", systemMailer: "smtp" }), {
 
         assert.deepStrictEqual(
           { ...(yield* client.instance.status()) },
-          { bounceDomain: BOUNCE_DOMAIN, setUp: false, signUp: "invite-only" }
+          {
+            bounceDomain: BOUNCE_DOMAIN,
+            hosted: false,
+            magicLinkEnabled: false,
+            setUp: false,
+            signUp: "invite-only",
+            socialProviders: { github: false, google: false },
+            turnstileSiteKey: null,
+          }
         );
 
         const refused = yield* signUp(uniqueEmail());

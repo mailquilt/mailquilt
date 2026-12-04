@@ -1,0 +1,192 @@
+import { Banner, Button, Link } from "@cloudflare/kumo";
+import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { DateTime, Predicate } from "effect";
+
+import { authClient } from "../auth/auth-client.ts";
+import { WarningCircleIcon } from "../icons/icons.tsx";
+import { AuthHeading, AuthLayout } from "../layout/auth-layout.tsx";
+import { PatchLoader } from "../layout/empty-state.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
+import { useAcceptInvitation, useInvitationPreview } from "./members-api.ts";
+import { ROLE_LABELS } from "./roles.tsx";
+
+const formatExpiry = (dt: DateTime.Utc) =>
+  new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
+    DateTime.toDateUtc(dt)
+  );
+
+const rememberOrganization = (organizationId: string) => {
+  try {
+    sessionStorage.setItem("mailquilt.organization", organizationId);
+    localStorage.setItem("mailquilt.organization", organizationId);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const acceptErrorMessage = (error: Error) => {
+  if (Predicate.isTagged(error, "InvitationEmailMismatch")) {
+    return "This invitation was sent to a different email address. Sign in with the invited email to accept it.";
+  }
+
+  if (Predicate.isTagged(error, "MemberAlreadyExists")) {
+    return "You’re already a member of this organization.";
+  }
+
+  if (Predicate.isTagged(error, "InvitationNotFound")) {
+    return "This invitation link has expired or been revoked.";
+  }
+
+  return "Mailquilt couldn’t accept this invitation. Check your connection, then try again.";
+};
+
+/**
+ * Public/signed-in invitation acceptance page (`/invitations/accept?token=…`).
+ * Previews the Organization name and role from the signed token, then lets a
+ * signed-in person accept (or points a signed-out person to sign in / sign up).
+ */
+export const AcceptInvitationPage = ({
+  token,
+}: {
+  readonly token: string | undefined;
+}) => {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const toasts = useConfirmationToast();
+  const session = authClient.useSession();
+  const preview = useInvitationPreview(token);
+  const accept = useAcceptInvitation();
+
+  if (!token) {
+    return (
+      <AuthLayout>
+        <AuthHeading description="This invitation link is missing its token. Ask an organization owner to send a fresh invite.">
+          Invitation not found
+        </AuthHeading>
+        <Link className="font-medium" href="/">
+          Go to Mailquilt
+        </Link>
+      </AuthLayout>
+    );
+  }
+
+  if (preview.isPending || session.isPending) {
+    return (
+      <AuthLayout>
+        <div className="flex flex-col items-center gap-3 py-6">
+          <PatchLoader />
+          <p className="text-sm text-kumo-subtle">Checking invitation…</p>
+        </div>
+      </AuthLayout>
+    );
+  }
+
+  if (preview.isError || !preview.data) {
+    const expired = Predicate.isTagged(preview.error, "InvitationNotFound");
+
+    return (
+      <AuthLayout>
+        <AuthHeading
+          description={
+            expired
+              ? "This invitation link has expired, was already accepted, or has been revoked. Ask an organization owner for a new one."
+              : "Mailquilt couldn’t check this invitation. Check your connection, then try again."
+          }
+        >
+          {expired ? "Invitation expired" : "Couldn’t load invitation"}
+        </AuthHeading>
+        {expired ? (
+          <Link className="font-medium" href="/">
+            Go to Mailquilt
+          </Link>
+        ) : (
+          <Button
+            onClick={() => {
+              preview.refetch();
+            }}
+            type="button"
+            variant="primary"
+          >
+            Try again
+          </Button>
+        )}
+      </AuthLayout>
+    );
+  }
+
+  const invitation = preview.data;
+
+  return (
+    <AuthLayout>
+      <AuthHeading
+        description={`You’ve been invited to join ${invitation.organizationName} as ${ROLE_LABELS[invitation.role]}. This link expires on ${formatExpiry(invitation.expiresAt)}.`}
+      >
+        Join {invitation.organizationName}
+      </AuthHeading>
+      {session.data ? (
+        <div className="flex flex-col gap-4">
+          <p className="text-sm text-kumo-subtle">
+            Signed in as{" "}
+            <strong className="font-medium text-kumo-strong">
+              {session.data.user.email}
+            </strong>
+            .
+          </p>
+          {accept.isError ? (
+            <Banner
+              icon={<WarningCircleIcon />}
+              role="alert"
+              title={acceptErrorMessage(accept.error)}
+              variant="error"
+            />
+          ) : null}
+          <Button
+            aria-busy={accept.isPending}
+            className="w-full justify-center"
+            onClick={() => {
+              if (accept.isPending) {
+                return;
+              }
+
+              accept.mutate(token, {
+                onSuccess: (joined) => {
+                  rememberOrganization(joined.id);
+                  queryClient.invalidateQueries({
+                    queryKey: ["organizations"],
+                  });
+                  toasts.add({ title: `Joined ${joined.name}` });
+                  navigate({ to: "/" });
+                },
+              });
+            }}
+            type="button"
+            variant="primary"
+          >
+            {accept.isPending ? "Joining…" : "Accept invitation"}
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <p className="text-sm text-kumo-subtle">
+            Sign in or create an account with the email address this invitation
+            was sent to, then return to this link to join.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link className="font-medium" href="/sign-in">
+              Sign in
+            </Link>
+            <span aria-hidden="true" className="text-kumo-subtle">
+              ·
+            </span>
+            <Link className="font-medium" href="/sign-up">
+              Create an account
+            </Link>
+          </div>
+        </div>
+      )}
+    </AuthLayout>
+  );
+};

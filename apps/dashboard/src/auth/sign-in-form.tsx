@@ -3,6 +3,7 @@ import { EmailAddress, Password } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
+import { useCallback, useState } from "react";
 
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
@@ -10,6 +11,7 @@ import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
 import {
   authClient,
   authErrorMessage,
+  TURNSTILE_TOKEN_HEADER,
   UNREACHABLE_MESSAGE,
 } from "./auth-client.ts";
 import { PasswordField } from "./password-field.tsx";
@@ -19,8 +21,37 @@ import {
   SEND_LINK_LABEL,
   useSendVerificationLink,
 } from "./send-verification-link.ts";
+import { TurnstileWidget } from "./turnstile-widget.tsx";
 
 const Credentials = Schema.Struct({ email: EmailAddress, password: Password });
+const MagicLinkInput = Schema.Struct({ email: EmailAddress });
+
+const TotpCodeInput = Schema.Struct({
+  code: Schema.Trim.check(
+    Schema.isNonEmpty({ message: "Enter the 6-digit code from your app." }),
+    Schema.makeFilter(
+      (value) => /^\d{6}$/u.test(value.replaceAll(/\s+/gu, "")),
+      {
+        message: "Enter a 6-digit verification code.",
+      }
+    )
+  ),
+});
+
+const BackupCodeInput = Schema.Struct({
+  code: Schema.Trim.check(
+    Schema.isNonEmpty({ message: "Enter one of your backup codes." })
+  ),
+});
+
+const TwoFactorRedirectReply = Schema.Struct({
+  twoFactorRedirect: Schema.Literal(true),
+});
+
+const isTwoFactorRedirect = Schema.is(TwoFactorRedirectReply);
+
+const turnstileFetchOptions = (token: string | null) =>
+  token ? { headers: { [TURNSTILE_TOKEN_HEADER]: token } } : undefined;
 
 const VerifyFirst = ({ email }: { email: string }) => {
   const send = useSendVerificationLink();
@@ -57,28 +88,50 @@ const VerifyFirst = ({ email }: { email: string }) => {
   );
 };
 
-/**
- * Email and password sign-in. On success the session changes, and the page's
- * `SignedOutOnly` gate takes the person into the app.
- */
-export const SignInForm = () => {
-  const signIn = useMutation({
-    mutationFn: (credentials: typeof Credentials.Type) =>
-      authClient.signIn.email(credentials),
+const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
+  const [method, setMethod] = useState<"backup" | "totp">("totp");
+
+  const verify = useMutation({
+    mutationFn: async (input: {
+      readonly code: string;
+      readonly method: "backup" | "totp";
+    }) => {
+      const normalized =
+        input.method === "totp"
+          ? input.code.replaceAll(/\s+/gu, "")
+          : input.code.trim();
+
+      const result =
+        input.method === "totp"
+          ? await authClient.twoFactor.verifyTotp({ code: normalized })
+          : await authClient.twoFactor.verifyBackupCode({ code: normalized });
+
+      if (!result.error) {
+        await authClient.$store.atoms.session?.get().refetch();
+      }
+
+      return result;
+    },
   });
 
   const form = useForm({
-    defaultValues: { email: "", password: "" },
-    onSubmit: ({ value }) => signIn.mutate(value),
-    validators: { onSubmit: Schema.toStandardSchemaV1(Credentials) },
+    defaultValues: { code: "" },
+    onSubmit: ({ value }) => {
+      if (!verify.isPending) {
+        verify.mutate({ code: value.code, method });
+      }
+    },
+    validators: {
+      onSubmit: Schema.toStandardSchemaV1(
+        method === "totp" ? TotpCodeInput : BackupCodeInput
+      ),
+    },
   });
 
-  const error = signIn.data?.error;
+  const error = verify.data?.error;
   let problem: React.ReactNode = null;
 
-  if (error?.code === "EMAIL_NOT_VERIFIED" && signIn.variables) {
-    problem = <VerifyFirst email={signIn.variables.email} />;
-  } else if (error) {
+  if (error) {
     problem = (
       <Banner
         icon={<WarningCircleIcon />}
@@ -87,7 +140,192 @@ export const SignInForm = () => {
         variant="error"
       />
     );
-  } else if (signIn.isError) {
+  } else if (verify.isError) {
+    problem = (
+      <Banner
+        icon={<WarningCircleIcon />}
+        role="alert"
+        title={UNREACHABLE_MESSAGE}
+        variant="error"
+      />
+    );
+  }
+
+  return (
+    <form
+      className="flex flex-col gap-5"
+      noValidate
+      onSubmit={(event) => submitForm(event, form)}
+    >
+      {problem}
+      <p className="text-sm text-kumo-subtle">
+        {method === "totp"
+          ? "Enter the 6-digit code from your authenticator app to finish signing in."
+          : "Enter one of your unused one-time backup codes to finish signing in."}
+      </p>
+      <form.Field name="code">
+        {(field) => (
+          <FormField
+            autoComplete="one-time-code"
+            className="font-mono"
+            field={field}
+            inputMode={method === "totp" ? "numeric" : "text"}
+            label={method === "totp" ? "Verification code" : "Backup code"}
+            placeholder={method === "totp" ? "000000" : "xxxx-xxxx"}
+            required
+          />
+        )}
+      </form.Field>
+      <Button
+        aria-busy={verify.isPending}
+        className="mt-1 w-full justify-center"
+        type="submit"
+        variant="primary"
+      >
+        {verify.isPending ? "Verifying…" : "Verify"}
+      </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <button
+          className="font-medium text-kumo-default underline"
+          onClick={() => {
+            verify.reset();
+            form.setFieldValue("code", "");
+            setMethod((current) => (current === "totp" ? "backup" : "totp"));
+          }}
+          type="button"
+        >
+          {method === "totp"
+            ? "Use a backup code instead"
+            : "Use authenticator app code"}
+        </button>
+        <button
+          className="text-kumo-subtle underline"
+          onClick={onBack}
+          type="button"
+        >
+          Back to sign in
+        </button>
+      </div>
+    </form>
+  );
+};
+
+const MagicLinkStep = ({
+  onBackToPassword,
+  turnstileSiteKey,
+}: {
+  readonly onBackToPassword: () => void;
+  readonly turnstileSiteKey: string | null | undefined;
+}) => {
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileError, setTurnstileError] = useState<string | null>(null);
+  const [resetSignal, setResetSignal] = useState(0);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+
+  const handleToken = useCallback((token: string | null) => {
+    setTurnstileToken(token);
+
+    if (token !== null) {
+      setTurnstileError(null);
+    }
+  }, []);
+
+  const sendMagicLink = useMutation({
+    mutationFn: (input: {
+      readonly email: string;
+      readonly token: string | null;
+    }) =>
+      authClient.signIn.magicLink({
+        callbackURL: "/",
+        email: input.email,
+        fetchOptions: turnstileFetchOptions(input.token),
+      }),
+    onSuccess: (result, variables) => {
+      if (result.error) {
+        if (turnstileSiteKey) {
+          setResetSignal((count) => count + 1);
+        }
+
+        return;
+      }
+
+      setSentTo(variables.email);
+    },
+    onError: () => {
+      if (turnstileSiteKey) {
+        setResetSignal((count) => count + 1);
+      }
+    },
+  });
+
+  const form = useForm({
+    defaultValues: { email: "" },
+    onSubmit: ({ value }) => {
+      if (sendMagicLink.isPending) {
+        return;
+      }
+
+      if (turnstileSiteKey && !turnstileToken) {
+        setTurnstileError("Complete the verification challenge and try again.");
+
+        return;
+      }
+
+      sendMagicLink.mutate({ email: value.email, token: turnstileToken });
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(MagicLinkInput) },
+  });
+
+  if (sentTo !== null) {
+    return (
+      <div className="flex flex-col gap-5">
+        <output>
+          <Banner
+            className="wrap-anywhere"
+            description="Open the link in your email to sign in. It expires shortly."
+            title={`We sent a sign-in link to ${sentTo}.`}
+          />
+        </output>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <button
+            className="font-medium text-kumo-default underline"
+            onClick={() => {
+              setSentTo(null);
+              sendMagicLink.reset();
+
+              if (turnstileSiteKey) {
+                setResetSignal((count) => count + 1);
+              }
+            }}
+            type="button"
+          >
+            Send another link
+          </button>
+          <button
+            className="text-kumo-subtle underline"
+            onClick={onBackToPassword}
+            type="button"
+          >
+            Sign in with password instead
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const error = sendMagicLink.data?.error;
+  let problem: React.ReactNode = null;
+
+  if (error) {
+    problem = (
+      <Banner
+        icon={<WarningCircleIcon />}
+        role="alert"
+        title={authErrorMessage(error)}
+        variant="error"
+      />
+    );
+  } else if (sendMagicLink.isError) {
     problem = (
       <Banner
         icon={<WarningCircleIcon />}
@@ -116,19 +354,284 @@ export const SignInForm = () => {
           />
         )}
       </form.Field>
-      <form.Field name="password">
-        {(field) => (
-          <PasswordField autoComplete="current-password" field={field} />
-        )}
-      </form.Field>
+      <TurnstileWidget
+        error={turnstileError}
+        onToken={handleToken}
+        resetSignal={resetSignal}
+        siteKey={turnstileSiteKey}
+      />
       <Button
+        aria-busy={sendMagicLink.isPending}
         className="mt-1 w-full justify-center"
-        loading={signIn.isPending}
         type="submit"
         variant="primary"
       >
-        Sign in
+        {sendMagicLink.isPending ? "Sending link…" : "Send sign-in link"}
       </Button>
+      <button
+        className="text-center text-sm font-medium text-kumo-default underline"
+        onClick={onBackToPassword}
+        type="button"
+      >
+        Sign in with password instead
+      </button>
     </form>
+  );
+};
+
+interface SocialProvidersCapability {
+  readonly github: boolean;
+  readonly google: boolean;
+}
+
+const SocialButtons = ({
+  providers,
+}: {
+  readonly providers: SocialProvidersCapability;
+}) => {
+  const social = useMutation({
+    mutationFn: (provider: "github" | "google") =>
+      authClient.signIn.social({ callbackURL: "/", provider }),
+  });
+
+  const activeProvider = social.isPending ? social.variables : null;
+  const both = providers.google && providers.github;
+
+  return (
+    <div className="flex flex-col gap-4">
+      {social.data?.error ? (
+        <Banner
+          icon={<WarningCircleIcon />}
+          role="alert"
+          title={authErrorMessage(social.data.error)}
+          variant="error"
+        />
+      ) : null}
+      {social.isError ? (
+        <Banner
+          icon={<WarningCircleIcon />}
+          role="alert"
+          title={UNREACHABLE_MESSAGE}
+          variant="error"
+        />
+      ) : null}
+      <div className={both ? "grid grid-cols-2 gap-2" : "flex flex-col gap-2"}>
+        {providers.google ? (
+          <Button
+            aria-busy={activeProvider === "google"}
+            className="w-full justify-center"
+            onClick={() => {
+              if (!social.isPending) {
+                social.mutate("google");
+              }
+            }}
+            type="button"
+            variant="secondary"
+          >
+            {activeProvider === "google"
+              ? "Continuing…"
+              : "Continue with Google"}
+          </Button>
+        ) : null}
+        {providers.github ? (
+          <Button
+            aria-busy={activeProvider === "github"}
+            className="w-full justify-center"
+            onClick={() => {
+              if (!social.isPending) {
+                social.mutate("github");
+              }
+            }}
+            type="button"
+            variant="secondary"
+          >
+            {activeProvider === "github"
+              ? "Continuing…"
+              : "Continue with GitHub"}
+          </Button>
+        ) : null}
+      </div>
+      <div className="flex items-center gap-3 text-xs text-kumo-subtle">
+        <span className="h-px flex-1 bg-kumo-hairline" />
+        <span>or with email</span>
+        <span className="h-px flex-1 bg-kumo-hairline" />
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Email and password sign-in, with optional OAuth providers, magic-link
+ * sign-in, hosted Turnstile challenge, and two-factor verification (#32, #33, #38).
+ */
+export const SignInForm = ({
+  initialTwoFactor = false,
+  magicLinkEnabled = false,
+  socialProviders,
+  turnstileSiteKey = null,
+}: {
+  readonly initialTwoFactor?: boolean;
+  readonly magicLinkEnabled?: boolean;
+  readonly socialProviders?: SocialProvidersCapability | undefined;
+  readonly turnstileSiteKey?: string | null | undefined;
+}) => {
+  const [mode, setMode] = useState<"magic-link" | "password" | "two-factor">(
+    initialTwoFactor ? "two-factor" : "password"
+  );
+
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileError, setTurnstileError] = useState<string | null>(null);
+  const [resetSignal, setResetSignal] = useState(0);
+
+  const handleToken = useCallback((token: string | null) => {
+    setTurnstileToken(token);
+
+    if (token !== null) {
+      setTurnstileError(null);
+    }
+  }, []);
+
+  const signIn = useMutation({
+    mutationFn: (input: {
+      readonly credentials: typeof Credentials.Type;
+      readonly token: string | null;
+    }) =>
+      authClient.signIn.email({
+        ...input.credentials,
+        fetchOptions: turnstileFetchOptions(input.token),
+      }),
+    onSuccess: (result) => {
+      if (result.error) {
+        if (turnstileSiteKey) {
+          setResetSignal((count) => count + 1);
+        }
+
+        return;
+      }
+
+      if (isTwoFactorRedirect(result.data)) {
+        setMode("two-factor");
+      }
+    },
+    onError: () => {
+      if (turnstileSiteKey) {
+        setResetSignal((count) => count + 1);
+      }
+    },
+  });
+
+  const form = useForm({
+    defaultValues: { email: "", password: "" },
+    onSubmit: ({ value }) => {
+      if (signIn.isPending) {
+        return;
+      }
+
+      if (turnstileSiteKey && !turnstileToken) {
+        setTurnstileError("Complete the verification challenge and try again.");
+
+        return;
+      }
+
+      signIn.mutate({ credentials: value, token: turnstileToken });
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(Credentials) },
+  });
+
+  if (mode === "two-factor") {
+    return <TwoFactorStep onBack={() => setMode("password")} />;
+  }
+
+  const hasSocial =
+    socialProviders !== undefined &&
+    (socialProviders.google || socialProviders.github);
+
+  if (mode === "magic-link") {
+    return (
+      <div className="flex flex-col gap-5">
+        {hasSocial ? <SocialButtons providers={socialProviders} /> : null}
+        <MagicLinkStep
+          onBackToPassword={() => setMode("password")}
+          turnstileSiteKey={turnstileSiteKey}
+        />
+      </div>
+    );
+  }
+
+  const error = signIn.data?.error;
+  let problem: React.ReactNode = null;
+
+  if (error?.code === "EMAIL_NOT_VERIFIED" && signIn.variables) {
+    problem = <VerifyFirst email={signIn.variables.credentials.email} />;
+  } else if (error) {
+    problem = (
+      <Banner
+        icon={<WarningCircleIcon />}
+        role="alert"
+        title={authErrorMessage(error)}
+        variant="error"
+      />
+    );
+  } else if (signIn.isError) {
+    problem = (
+      <Banner
+        icon={<WarningCircleIcon />}
+        role="alert"
+        title={UNREACHABLE_MESSAGE}
+        variant="error"
+      />
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      {hasSocial ? <SocialButtons providers={socialProviders} /> : null}
+      <form
+        className="flex flex-col gap-5"
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        {problem}
+        <form.Field name="email">
+          {(field) => (
+            <FormField
+              autoComplete="email"
+              field={field}
+              label="Email"
+              required
+              type="email"
+            />
+          )}
+        </form.Field>
+        <form.Field name="password">
+          {(field) => (
+            <PasswordField autoComplete="current-password" field={field} />
+          )}
+        </form.Field>
+        <TurnstileWidget
+          error={turnstileError}
+          onToken={handleToken}
+          resetSignal={resetSignal}
+          siteKey={turnstileSiteKey}
+        />
+        <Button
+          className="mt-1 w-full justify-center"
+          loading={signIn.isPending}
+          type="submit"
+          variant="primary"
+        >
+          Sign in
+        </Button>
+        {magicLinkEnabled ? (
+          <button
+            className="text-center text-sm font-medium text-kumo-default underline"
+            onClick={() => setMode("magic-link")}
+            type="button"
+          >
+            Email me a sign-in link instead
+          </button>
+        ) : null}
+      </form>
+    </div>
   );
 };

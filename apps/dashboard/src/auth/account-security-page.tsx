@@ -1,0 +1,1004 @@
+import { Badge, Banner, Button, LayerCard } from "@cloudflare/kumo";
+import { Password } from "@repo/domain";
+import { useForm } from "@tanstack/react-form";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { Schema } from "effect";
+import { useId, useMemo, useRef, useState } from "react";
+
+import { FormField } from "../forms/form-field.tsx";
+import { submitForm } from "../forms/submit-form.ts";
+import {
+  CopyIcon,
+  LockSimpleIcon,
+  WarningCircleIcon,
+} from "../icons/icons.tsx";
+import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
+import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
+import { PageFrame } from "../layout/page-frame.tsx";
+import { PageHeader } from "../layout/page-header.tsx";
+import { PageAreaLoading } from "../layout/page-states.tsx";
+import { useAccount } from "../layout/session-gates.tsx";
+import { SettingsSection } from "../layout/settings-section.tsx";
+import { TableRegion } from "../layout/table-region.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
+import {
+  authClient,
+  authErrorMessage,
+  UNREACHABLE_MESSAGE,
+} from "./auth-client.ts";
+import { PasswordField } from "./password-field.tsx";
+import { encodeQrMatrix } from "./qr-code.ts";
+
+export type AccountSecurityTab = "sessions" | "two-factor";
+
+const SESSIONS_QUERY_KEY = ["account", "sessions"] as const;
+
+const PasswordOnly = Schema.Struct({ password: Password });
+
+const TotpVerifyInput = Schema.Struct({
+  code: Schema.Trim.check(
+    Schema.isNonEmpty({ message: "Enter the 6-digit code from your app." }),
+    Schema.makeFilter(
+      (value) => /^\d{6}$/u.test(value.replaceAll(/\s+/gu, "")),
+      { message: "Enter a 6-digit verification code." }
+    )
+  ),
+});
+
+interface SessionRecord {
+  readonly id: string;
+  readonly token: string;
+  readonly ipAddress?: string | null | undefined;
+  readonly userAgent?: string | null | undefined;
+  readonly createdAt: Date | string;
+  readonly updatedAt: Date | string;
+}
+
+const extractSecret = (totpURI: string) => {
+  const parsed = URL.parse(totpURI);
+  const raw = parsed?.searchParams.get("secret") ?? "";
+
+  return raw.replaceAll(/(?<chunk>.{4})/gu, "$<chunk> ").trim();
+};
+
+const copyText = async (
+  text: string,
+  onSuccess: () => void,
+  onError: () => void
+) => {
+  try {
+    await navigator.clipboard.writeText(text);
+    onSuccess();
+  } catch {
+    onError();
+  }
+};
+
+const downloadBackupCodes = (codes: readonly string[]) => {
+  const blob = new Blob(
+    [
+      `Mailquilt two-factor backup codes\nStore these somewhere safe. Each code can be used once.\n\n${codes.join("\n")}\n`,
+    ],
+    { type: "text/plain;charset=utf-8" }
+  );
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "mailquilt-backup-codes.txt";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+};
+
+const describeUserAgent = (userAgent: string | null | undefined) => {
+  if (!userAgent) {
+    return "Unknown device";
+  }
+
+  let os = "Unknown OS";
+
+  if (/iPhone|iPad|iPod/u.test(userAgent)) {
+    os = "iOS";
+  } else if (/Android/u.test(userAgent)) {
+    os = "Android";
+  } else if (/Mac OS X|Macintosh/u.test(userAgent)) {
+    os = "macOS";
+  } else if (/Windows/u.test(userAgent)) {
+    os = "Windows";
+  } else if (/Linux/u.test(userAgent)) {
+    os = "Linux";
+  }
+
+  let browser = "Browser";
+
+  if (/Edg\//u.test(userAgent)) {
+    browser = "Edge";
+  } else if (/Firefox\//u.test(userAgent)) {
+    browser = "Firefox";
+  } else if (/Chrome\//u.test(userAgent)) {
+    browser = "Chrome";
+  } else if (/Safari\//u.test(userAgent)) {
+    browser = /Mobile/u.test(userAgent) ? "Mobile Safari" : "Safari";
+  }
+
+  return `${os} · ${browser}`;
+};
+
+const formatTimestamp = (value: Date | string) => {
+  const date = value instanceof Date ? value : new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date);
+};
+
+const QrCodeSvg = ({ value }: { readonly value: string }) => {
+  const matrix = useMemo(() => encodeQrMatrix(value), [value]);
+
+  if (matrix === null) {
+    return null;
+  }
+
+  const quiet = 2;
+  const total = matrix.size + quiet * 2;
+  const rects: React.ReactNode[] = [];
+
+  for (let row = 0; row < matrix.size; row += 1) {
+    for (let col = 0; col < matrix.size; col += 1) {
+      if (matrix.modules[row * matrix.size + col]) {
+        rects.push(
+          <rect
+            height={1}
+            key={`${row}-${col}`}
+            width={1}
+            x={col + quiet}
+            y={row + quiet}
+          />
+        );
+      }
+    }
+  }
+
+  return (
+    <div className="flex size-36 shrink-0 items-center justify-center rounded-xl border border-kumo-line bg-white p-2">
+      <svg
+        aria-label="Authenticator app QR code"
+        className="size-full text-black"
+        fill="currentColor"
+        role="img"
+        viewBox={`0 0 ${total} ${total}`}
+      >
+        {rects}
+      </svg>
+    </div>
+  );
+};
+
+const BackupCodesPanel = ({
+  codes,
+  onDone,
+}: {
+  readonly codes: readonly string[];
+  readonly onDone?: () => void;
+}) => {
+  const toasts = useConfirmationToast();
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-kumo-line bg-kumo-elevated p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-semibold text-kumo-strong">
+          Backup codes — save these now, they won’t be shown again
+        </span>
+        <div className="flex items-center gap-2">
+          <Button
+            onClick={() => {
+              copyText(
+                codes.join("\n"),
+                () => toasts.add({ title: "Copied backup codes" }),
+                () =>
+                  toasts.add({
+                    description: "Copy the codes by hand instead.",
+                    title: "Couldn’t reach the clipboard",
+                  })
+              );
+            }}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            <CopyIcon aria-hidden="true" className="size-3.5" />
+            Copy codes
+          </Button>
+          <Button
+            onClick={() => downloadBackupCodes(codes)}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Download
+          </Button>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 rounded-lg bg-kumo-recessed px-3.5 py-3 font-mono text-xs text-kumo-strong sm:grid-cols-4">
+        {codes.map((code) => (
+          <span key={code}>{code}</span>
+        ))}
+      </div>
+      {onDone ? (
+        <div className="flex justify-end">
+          <Button onClick={onDone} size="sm" type="button" variant="primary">
+            I’ve saved these codes
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+const EnableTwoFactorSection = ({
+  onEnabled,
+}: {
+  readonly onEnabled: (backupCodes: readonly string[]) => void;
+}) => {
+  const toasts = useConfirmationToast();
+
+  const [setup, setSetup] = useState<{
+    readonly backupCodes: readonly string[];
+    readonly totpURI: string;
+  } | null>(null);
+
+  const startFormId = useId();
+  const verifyFormId = useId();
+
+  const start = useMutation({
+    mutationFn: (password: string) => authClient.twoFactor.enable({ password }),
+    onSuccess: (result) => {
+      if (
+        !result.error &&
+        result.data &&
+        "totpURI" in result.data &&
+        "backupCodes" in result.data
+      ) {
+        setSetup({
+          backupCodes: result.data.backupCodes,
+          totpURI: result.data.totpURI,
+        });
+      }
+    },
+  });
+
+  const verify = useMutation({
+    mutationFn: async (code: string) => {
+      const result = await authClient.twoFactor.verifyTotp({
+        code: code.replaceAll(/\s+/gu, ""),
+      });
+
+      if (!result.error) {
+        await authClient.$store.atoms.session?.get().refetch();
+      }
+
+      return result;
+    },
+    onSuccess: (result) => {
+      if (!result.error && setup) {
+        toasts.add({ title: "Enabled two-factor authentication" });
+        onEnabled(setup.backupCodes);
+      }
+    },
+  });
+
+  const startForm = useForm({
+    defaultValues: { password: "" },
+    onSubmit: ({ value }) => {
+      if (!start.isPending) {
+        start.mutate(value.password);
+      }
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(PasswordOnly) },
+  });
+
+  const verifyForm = useForm({
+    defaultValues: { code: "" },
+    onSubmit: ({ value }) => {
+      if (!verify.isPending) {
+        verify.mutate(value.code);
+      }
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(TotpVerifyInput) },
+  });
+
+  if (setup === null) {
+    const startError = start.data?.error;
+
+    return (
+      <SettingsSection
+        about="Protect your account with an authenticator app such as 1Password, Apple Passwords, or Google Authenticator."
+        footer={
+          <Button
+            aria-busy={start.isPending}
+            form={startFormId}
+            type="submit"
+            variant="primary"
+          >
+            {start.isPending ? "Starting setup…" : "Set up authenticator app"}
+          </Button>
+        }
+        title="Two-factor authentication"
+      >
+        <form
+          className="flex flex-col gap-4"
+          id={startFormId}
+          noValidate
+          onSubmit={(event) => submitForm(event, startForm)}
+        >
+          <p className="text-sm text-kumo-subtle">
+            Confirm your current password to generate a QR code and backup
+            codes.
+          </p>
+          <startForm.Field name="password">
+            {(field) => (
+              <PasswordField
+                autoComplete="current-password"
+                field={field}
+                label="Current password"
+              />
+            )}
+          </startForm.Field>
+          {startError ? (
+            <Banner
+              icon={<WarningCircleIcon />}
+              role="alert"
+              title={authErrorMessage(startError)}
+              variant="error"
+            />
+          ) : null}
+          {start.isError ? (
+            <Banner
+              icon={<WarningCircleIcon />}
+              role="alert"
+              title={UNREACHABLE_MESSAGE}
+              variant="error"
+            />
+          ) : null}
+        </form>
+      </SettingsSection>
+    );
+  }
+
+  const secret = extractSecret(setup.totpURI);
+  const verifyError = verify.data?.error;
+
+  return (
+    <SettingsSection
+      about="Scan the QR code with your authenticator app, then enter the 6-digit code to confirm setup."
+      footer={
+        <div className="flex items-center gap-2">
+          <Button
+            onClick={() => {
+              setSetup(null);
+              start.reset();
+              verify.reset();
+            }}
+            type="button"
+            variant="secondary"
+          >
+            Cancel
+          </Button>
+          <Button
+            aria-busy={verify.isPending}
+            form={verifyFormId}
+            type="submit"
+            variant="primary"
+          >
+            {verify.isPending ? "Verifying…" : "Verify and enable"}
+          </Button>
+        </div>
+      }
+      title="Authenticator app"
+    >
+      <form
+        className="flex flex-col gap-5"
+        id={verifyFormId}
+        noValidate
+        onSubmit={(event) => submitForm(event, verifyForm)}
+      >
+        <div className="flex flex-wrap items-center gap-5">
+          <QrCodeSvg value={setup.totpURI} />
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <span className="text-xs font-medium text-kumo-subtle">
+              Manual setup key
+            </span>
+            <div className="flex items-center gap-2">
+              <code className="rounded-lg bg-kumo-recessed px-3 py-2 font-mono text-xs break-all text-kumo-strong">
+                {secret}
+              </code>
+              <Button
+                onClick={() => {
+                  copyText(
+                    secret.replaceAll(/\s+/gu, ""),
+                    () => toasts.add({ title: "Copied setup key" }),
+                    () =>
+                      toasts.add({
+                        description: "Copy the key by hand instead.",
+                        title: "Couldn’t reach the clipboard",
+                      })
+                  );
+                }}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                <CopyIcon aria-hidden="true" className="size-3.5" />
+                Copy
+              </Button>
+            </div>
+          </div>
+        </div>
+        <verifyForm.Field name="code">
+          {(field) => (
+            <FormField
+              autoComplete="one-time-code"
+              className="max-w-44 font-mono"
+              field={field}
+              inputMode="numeric"
+              label="Verification code"
+              placeholder="000000"
+              required
+            />
+          )}
+        </verifyForm.Field>
+        {verifyError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={authErrorMessage(verifyError)}
+            variant="error"
+          />
+        ) : null}
+        {verify.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={UNREACHABLE_MESSAGE}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </SettingsSection>
+  );
+};
+
+const RegenerateCodesDialog = ({
+  finalFocus,
+  onGenerated,
+  onOpenChange,
+  open,
+  onExited,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onExited: () => void;
+  readonly finalFocus: React.RefObject<HTMLButtonElement | null>;
+  readonly onGenerated: (codes: readonly string[]) => void;
+}) => {
+  const formId = useId();
+  const passwordRef = useRef<HTMLInputElement>(null);
+
+  const regenerate = useMutation({
+    mutationFn: (password: string) =>
+      authClient.twoFactor.generateBackupCodes({ password }),
+    onSuccess: (result) => {
+      if (!result.error && result.data) {
+        onGenerated(result.data.backupCodes);
+        onOpenChange(false);
+      }
+    },
+  });
+
+  const form = useForm({
+    defaultValues: { password: "" },
+    onSubmit: ({ value }) => {
+      if (!regenerate.isPending) {
+        regenerate.mutate(value.password);
+      }
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(PasswordOnly) },
+  });
+
+  const error = regenerate.data?.error;
+
+  return (
+    <ActionDialog
+      actionLabel="Generate new codes"
+      busy={regenerate.isPending}
+      description="Generating new backup codes invalidates all previous unused codes."
+      finalFocus={finalFocus}
+      formId={formId}
+      initialFocus={passwordRef}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Regenerate backup codes"
+    >
+      <form
+        className="flex flex-col gap-4"
+        id={formId}
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        <form.Field name="password">
+          {(field) => (
+            <PasswordField
+              autoComplete="current-password"
+              field={field}
+              label="Current password"
+              ref={passwordRef}
+            />
+          )}
+        </form.Field>
+        {error ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={authErrorMessage(error)}
+            variant="error"
+          />
+        ) : null}
+        {regenerate.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={UNREACHABLE_MESSAGE}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};
+
+const DisableTwoFactorDialog = ({
+  finalFocus,
+  onDisabled,
+  onExited,
+  onOpenChange,
+  open,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onExited: () => void;
+  readonly finalFocus: React.RefObject<HTMLButtonElement | null>;
+  readonly onDisabled: () => void;
+}) => {
+  const formId = useId();
+  const passwordRef = useRef<HTMLInputElement>(null);
+
+  const disable = useMutation({
+    mutationFn: async (password: string) => {
+      const result = await authClient.twoFactor.disable({ password });
+
+      if (!result.error) {
+        await authClient.$store.atoms.session?.get().refetch();
+      }
+
+      return result;
+    },
+    onSuccess: (result) => {
+      if (!result.error) {
+        onDisabled();
+        onOpenChange(false);
+      }
+    },
+  });
+
+  const form = useForm({
+    defaultValues: { password: "" },
+    onSubmit: ({ value }) => {
+      if (!disable.isPending) {
+        disable.mutate(value.password);
+      }
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(PasswordOnly) },
+  });
+
+  const error = disable.data?.error;
+
+  return (
+    <ActionDialog
+      actionLabel="Disable two-factor"
+      busy={disable.isPending}
+      description="Your account will only require a password or magic link to sign in. Organization owners are notified when two-factor is turned off."
+      destructive
+      finalFocus={finalFocus}
+      formId={formId}
+      initialFocus={passwordRef}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Disable two-factor authentication"
+    >
+      <form
+        className="flex flex-col gap-4"
+        id={formId}
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        <form.Field name="password">
+          {(field) => (
+            <PasswordField
+              autoComplete="current-password"
+              field={field}
+              label="Current password"
+              ref={passwordRef}
+            />
+          )}
+        </form.Field>
+        {error ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={authErrorMessage(error)}
+            variant="error"
+          />
+        ) : null}
+        {disable.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={UNREACHABLE_MESSAGE}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};
+
+const TwoFactorTab = () => {
+  const account = useAccount();
+  const toasts = useConfirmationToast();
+
+  const [revealedCodes, setRevealedCodes] = useState<readonly string[] | null>(
+    null
+  );
+
+  const [localEnabled, setLocalEnabled] = useState<boolean | null>(null);
+  const regenDialog = useDialog();
+  const disableDialog = useDialog();
+  const regenButtonRef = useRef<HTMLButtonElement>(null);
+  const disableButtonRef = useRef<HTMLButtonElement>(null);
+
+  const isEnabled = localEnabled ?? account.twoFactorEnabled === true;
+
+  if (!isEnabled) {
+    return (
+      <div className="mt-6 flex flex-col gap-6">
+        <EnableTwoFactorSection
+          onEnabled={(codes) => {
+            setLocalEnabled(true);
+            setRevealedCodes(codes);
+          }}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-6 flex flex-col gap-6">
+      {revealedCodes ? (
+        <BackupCodesPanel
+          codes={revealedCodes}
+          onDone={() => setRevealedCodes(null)}
+        />
+      ) : null}
+      <SettingsSection
+        about="Your account requires a 6-digit authenticator code or backup code whenever you sign in."
+        footer={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              onClick={() => regenDialog.setOpen(true)}
+              ref={regenButtonRef}
+              type="button"
+              variant="secondary"
+            >
+              Regenerate backup codes
+            </Button>
+            <Button
+              onClick={() => disableDialog.setOpen(true)}
+              ref={disableButtonRef}
+              type="button"
+              variant="destructive"
+            >
+              Disable two-factor
+            </Button>
+          </div>
+        }
+        title="Two-factor authentication"
+      >
+        <div className="flex items-center gap-2">
+          <Badge variant="outline">Enabled</Badge>
+          <span className="text-sm text-kumo-subtle">
+            Authenticator app active
+          </span>
+        </div>
+      </SettingsSection>
+      <RegenerateCodesDialog
+        finalFocus={regenButtonRef}
+        key={regenDialog.key}
+        onExited={regenDialog.handleExited}
+        onGenerated={(codes) => {
+          setRevealedCodes(codes);
+          toasts.add({ title: "Generated new backup codes" });
+        }}
+        onOpenChange={regenDialog.handleOpenChange}
+        open={regenDialog.open}
+      />
+      <DisableTwoFactorDialog
+        finalFocus={disableButtonRef}
+        key={disableDialog.key}
+        onDisabled={() => {
+          setLocalEnabled(false);
+          setRevealedCodes(null);
+          toasts.add({ title: "Disabled two-factor authentication" });
+        }}
+        onExited={disableDialog.handleExited}
+        onOpenChange={disableDialog.handleOpenChange}
+        open={disableDialog.open}
+      />
+    </div>
+  );
+};
+
+const SessionsTab = () => {
+  const account = useAccount();
+  const toasts = useConfirmationToast();
+  const queryClient = useQueryClient();
+  const { data: currentSession } = authClient.useSession();
+  const [retrying, setRetrying] = useState(false);
+
+  const sessionsQuery = useQuery({
+    queryFn: async () => {
+      const result = await authClient.listSessions();
+
+      if (result.error) {
+        throw new Error(result.error.message ?? "Could not load sessions");
+      }
+
+      // SAFETY: Better Auth's listSessions returns session records matching SessionRecord.
+      return (result.data ?? []) as readonly SessionRecord[];
+    },
+    queryKey: SESSIONS_QUERY_KEY,
+  });
+
+  const revokeOne = useMutation({
+    mutationFn: async (token: string) => {
+      const result = await authClient.revokeSession({ token });
+
+      if (result.error) {
+        throw new Error(result.error.message ?? "Could not revoke session");
+      }
+    },
+    onSuccess: () => {
+      toasts.add({ title: "Revoked session" });
+      queryClient.invalidateQueries({ queryKey: SESSIONS_QUERY_KEY });
+    },
+  });
+
+  const revokeOthers = useMutation({
+    mutationFn: async () => {
+      const result = await authClient.revokeOtherSessions();
+
+      if (result.error) {
+        throw new Error(
+          result.error.message ?? "Could not revoke other sessions"
+        );
+      }
+    },
+    onSuccess: () => {
+      toasts.add({ title: "Revoked all other sessions" });
+      queryClient.invalidateQueries({ queryKey: SESSIONS_QUERY_KEY });
+    },
+  });
+
+  if (sessionsQuery.isPending && !retrying) {
+    return <PageAreaLoading label="Loading active sessions" />;
+  }
+
+  if (sessionsQuery.isError || retrying) {
+    return (
+      <div className="mt-6">
+        <TableRegion label="Active sessions">
+          <LoadFailed
+            onRetry={async () => {
+              setRetrying(true);
+              await sessionsQuery.refetch();
+              setRetrying(false);
+            }}
+            retrying={retrying || sessionsQuery.isFetching}
+            title="Active sessions didn’t load"
+          />
+        </TableRegion>
+      </div>
+    );
+  }
+
+  const sessions = sessionsQuery.data ?? [];
+  const currentToken = currentSession?.session.token;
+
+  const hasOtherSessions = sessions.some(
+    (session) => session.token !== currentToken
+  );
+
+  if (sessions.length === 0) {
+    return (
+      <div className="mt-6">
+        <TableRegion label="Active sessions">
+          <EmptyState
+            description="No active sessions were found for your account."
+            title="No active sessions"
+          />
+        </TableRegion>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-6 flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-kumo-subtle">
+          Devices currently signed in to {account.email}.
+        </p>
+        {hasOtherSessions ? (
+          <Button
+            aria-busy={revokeOthers.isPending}
+            onClick={() => {
+              if (!revokeOthers.isPending) {
+                revokeOthers.mutate();
+              }
+            }}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            {revokeOthers.isPending ? "Revoking…" : "Revoke other sessions"}
+          </Button>
+        ) : null}
+      </div>
+      {revokeOne.isError || revokeOthers.isError ? (
+        <Banner
+          icon={<WarningCircleIcon />}
+          role="alert"
+          title="Mailquilt couldn’t revoke that session. Check your connection, then try again."
+          variant="error"
+        />
+      ) : null}
+      <LayerCard className="overflow-hidden">
+        <div className="divide-y divide-kumo-hairline">
+          {sessions.map((session) => {
+            const isCurrent = session.token === currentToken;
+
+            const revoking =
+              revokeOne.isPending && revokeOne.variables === session.token;
+
+            return (
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                key={session.id}
+              >
+                <div className="flex flex-col gap-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium text-kumo-strong">
+                      {describeUserAgent(session.userAgent)}
+                    </span>
+                    {isCurrent ? (
+                      <Badge variant="outline">This device</Badge>
+                    ) : null}
+                  </div>
+                  <span className="text-xs text-kumo-subtle">
+                    {[
+                      session.ipAddress ?? "Unknown IP",
+                      `Signed in ${formatTimestamp(session.createdAt)}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </div>
+                {isCurrent ? (
+                  <span className="inline-flex items-center gap-1 text-xs text-kumo-subtle">
+                    <LockSimpleIcon aria-hidden="true" className="size-3.5" />
+                    Current session
+                  </span>
+                ) : (
+                  <Button
+                    aria-busy={revoking}
+                    onClick={() => {
+                      if (!revokeOne.isPending) {
+                        revokeOne.mutate(session.token);
+                      }
+                    }}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    {revoking ? "Revoking…" : "Revoke"}
+                  </Button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </LayerCard>
+    </div>
+  );
+};
+
+const TABS: readonly {
+  readonly id: AccountSecurityTab;
+  readonly label: string;
+}[] = [
+  { id: "two-factor", label: "Sign-in & 2FA" },
+  { id: "sessions", label: "Sessions" },
+];
+
+/**
+ * Account security page (`/account`): two-factor authentication setup/management
+ * and active sessions list with single and bulk revocation (#32, #33).
+ */
+export const AccountSecurityPage = ({
+  activeTab = "two-factor",
+}: {
+  readonly activeTab?: AccountSecurityTab;
+}) => {
+  const navigate = useNavigate();
+
+  return (
+    <PageFrame>
+      <div className="mq-capped">
+        <PageHeader
+          description="Protect your account with two-factor authentication and manage signed-in devices."
+          title="Account security"
+        />
+        <div
+          aria-label="Account security sections"
+          className="mt-6 flex gap-6 overflow-x-auto border-b border-kumo-hairline"
+          role="tablist"
+        >
+          {TABS.map((tab) => {
+            const selected = tab.id === activeTab;
+
+            return (
+              <button
+                aria-selected={selected}
+                className={`shrink-0 pb-2.5 text-sm ${
+                  selected
+                    ? "border-b-2 border-(--mq-block-ink) font-semibold text-kumo-strong"
+                    : "text-kumo-subtle hover:text-kumo-strong"
+                }`}
+                key={tab.id}
+                onClick={() => {
+                  navigate({
+                    search: tab.id === "two-factor" ? {} : { tab: tab.id },
+                    to: "/account",
+                  });
+                }}
+                role="tab"
+                type="button"
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+        {activeTab === "two-factor" ? <TwoFactorTab /> : <SessionsTab />}
+      </div>
+    </PageFrame>
+  );
+};

@@ -15,6 +15,7 @@ export const PasswordField = ({
   description,
   field,
   label = "Password",
+  ref,
   size,
 }: {
   autoComplete: "current-password" | "new-password";
@@ -23,6 +24,7 @@ export const PasswordField = ({
   field: AnyFieldApi;
   /** What the field is called, such as "Secret access key"; "Password" by default. */
   label?: string;
+  ref?: React.Ref<HTMLInputElement>;
   size?: React.ComponentProps<typeof FormField>["size"];
 }) => {
   const [visible, setVisible] = useState(false);
@@ -46,6 +48,7 @@ export const PasswordField = ({
       description={description}
       field={field}
       label={label}
+      ref={ref}
       required
       size={size}
       type={visible ? "text" : "password"}

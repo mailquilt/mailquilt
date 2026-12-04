@@ -1,21 +1,26 @@
 import { MailquiltApi } from "@repo/contract";
 import {
   asInstanceAdmin,
+  Captcha,
   checkForUpdate,
+  DeploymentMode,
   getInstanceSettings,
+  Instance,
   instanceStatus,
   listAllOrganizations,
   setUpInstance,
   suspendOrganization,
+  SystemMailerConfig,
   unsuspendOrganization,
   updateSignUp,
   updateSystemMailer,
 } from "@repo/core";
-import { SetupClosed } from "@repo/domain";
+import { InstanceStatus, SetupClosed } from "@repo/domain";
 import { hashPassword } from "better-auth/crypto";
 import { Effect, Option, Redacted } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
+import { AuthConfig } from "./auth/config.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
 /**
@@ -28,7 +33,36 @@ export const InstanceHandlers = HttpApiBuilder.group(
   "instance",
   (handlers) =>
     handlers
-      .handle("status", () => instanceStatus)
+      .handle("status", () =>
+        Effect.gen(function* statusWithCapabilities() {
+          const base = yield* instanceStatus;
+          const authConfig = yield* AuthConfig;
+          const captcha = yield* Captcha;
+          const { hosted } = yield* DeploymentMode;
+          const envMailer = yield* SystemMailerConfig;
+          const instance = yield* Instance;
+
+          const magicLinkEnabled =
+            Option.isSome(envMailer) ||
+            Option.isSome(yield* instance.systemMailerWithCredentials);
+
+          const turnstileSiteKey =
+            hosted && captcha.challenge.kind === "turnstile"
+              ? captcha.challenge.siteKey
+              : null;
+
+          return new InstanceStatus({
+            ...base,
+            hosted,
+            magicLinkEnabled,
+            socialProviders: {
+              github: Option.isSome(authConfig.socialProviders.github),
+              google: Option.isSome(authConfig.socialProviders.google),
+            },
+            turnstileSiteKey,
+          });
+        })
+      )
       .handle("setUp", ({ payload }) =>
         Effect.gen(function* setUp() {
           if ((yield* instanceStatus).setUp) {

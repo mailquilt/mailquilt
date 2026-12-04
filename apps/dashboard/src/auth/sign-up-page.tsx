@@ -26,7 +26,7 @@ const SignUpClosed = () => (
  */
 export const SignUpPage = () => {
   const navigate = useNavigate();
-  const { signUp } = useInstanceStatusOfGate();
+  const { signUp, turnstileSiteKey } = useInstanceStatusOfGate();
 
   if (signUp !== "open") {
     return <SignUpClosed />;
@@ -44,6 +44,7 @@ export const SignUpPage = () => {
             to: "/check-your-inbox",
           })
         }
+        turnstileSiteKey={turnstileSiteKey}
       />
       <p className="mt-7 text-base text-kumo-subtle">
         Already have an account?{" "}

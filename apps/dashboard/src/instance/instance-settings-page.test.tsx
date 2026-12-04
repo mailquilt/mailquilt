@@ -276,4 +276,70 @@ describe("Instance settings", () => {
     );
     expect(screen.queryByLabelText("Host")).toBeNull();
   });
+
+  it("lists organizations and lets an instance admin suspend and unsuspend them", async () => {
+    let suspendPayload: unknown;
+    let unsuspended = false;
+
+    const activeOrg = {
+      createdAt: "2026-12-01T10:00:00.000Z",
+      id: "org_01h455vb4pex5vsknk084sn02q",
+      name: "Fernhill Coffee",
+      postalAddress: null,
+      suspendedAt: null,
+      suspendedReason: null,
+      trackingDomain: "track.fernhillcoffee.com",
+    };
+
+    const suspendedOrg = {
+      ...activeOrg,
+      suspendedAt: "2026-12-04T10:00:00.000Z",
+      suspendedReason: "High spam complaint rate",
+    };
+
+    answerSettings({ signUp: "invite-only", systemMailer: SAVED });
+    api.use(
+      http.get("*/api/instance/organizations", () =>
+        HttpResponse.json([activeOrg])
+      ),
+      http.post(
+        `*/api/instance/organizations/${activeOrg.id}/suspend`,
+        async ({ request }) => {
+          suspendPayload = await request.json();
+
+          return HttpResponse.json(suspendedOrg);
+        }
+      ),
+      http.post(
+        `*/api/instance/organizations/${activeOrg.id}/unsuspend`,
+        () => {
+          unsuspended = true;
+
+          return HttpResponse.json(activeOrg);
+        }
+      )
+    );
+
+    renderPage();
+
+    await expect(screen.findByText("Fernhill Coffee")).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Suspend" }));
+    fireEvent.change(await screen.findByLabelText("Suspension reason"), {
+      target: { value: "High spam complaint rate" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Suspend organization" })
+    );
+
+    await expect
+      .poll(() => suspendPayload)
+      .toStrictEqual({
+        reason: "High spam complaint rate",
+      });
+    await expect(screen.findByText("Suspended")).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Unsuspend" }));
+    await expect.poll(() => unsuspended).toBe(true);
+  });
 });

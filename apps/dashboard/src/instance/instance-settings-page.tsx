@@ -1,17 +1,29 @@
-import { Banner, Button, Link, Radio } from "@cloudflare/kumo";
-import { SignUpPolicySchema } from "@repo/domain";
+import {
+  Badge,
+  Banner,
+  Button,
+  LayerCard,
+  Link,
+  Radio,
+} from "@cloudflare/kumo";
+import { SignUpPolicySchema, SuspensionReason } from "@repo/domain";
 import type {
+  InstanceOrganization,
   InstanceSettings,
   SignUpPolicy,
   SystemMailerSettings,
 } from "@repo/domain";
+import { useForm } from "@tanstack/react-form";
 import { useLocation } from "@tanstack/react-router";
 import { Predicate, Schema } from "effect";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
-import { WarningIcon } from "../icons/icons.tsx";
+import { FormField } from "../forms/form-field.tsx";
+import { submitForm } from "../forms/submit-form.ts";
+import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
+import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
-import { LoadFailed } from "../layout/empty-state.tsx";
+import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
@@ -23,7 +35,10 @@ import {
   serverFailureMessage,
 } from "../providers/connection-form.tsx";
 import {
+  useInstanceOrganizations,
   useInstanceSettings,
+  useSuspendOrganization,
+  useUnsuspendOrganization,
   useUpdateSignUp,
   useUpdateSystemMailer,
 } from "./instance-api.ts";
@@ -79,7 +94,7 @@ const SignUpSection = ({ current }: { current: SignUpPolicy }) => {
         >
           <Radio.Legend className="sr-only">Who can sign up</Radio.Legend>
           <Radio.Item
-            description="Nobody can make an account on their own. Invitations aren’t built yet, so for now nobody new can join."
+            description="Only people invited by an organization owner can make an account."
             label="Invite only"
             value="invite-only"
           />
@@ -225,6 +240,244 @@ const SystemMailerSection = ({
   );
 };
 
+const SuspendFormSchema = Schema.Struct({ reason: SuspensionReason });
+
+const SuspendOrganizationDialog = ({
+  onExited,
+  onOpenChange,
+  open,
+  organization,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onExited: () => void;
+  readonly organization: InstanceOrganization | null;
+}) => {
+  const suspend = useSuspendOrganization();
+  const toasts = useConfirmationToast();
+  const formId = useId();
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
+
+  const form = useForm({
+    defaultValues: { reason: "" },
+    onSubmit: ({ value }) => {
+      if (!organization || suspend.isPending) {
+        return;
+      }
+
+      const { reason } = Schema.decodeSync(SuspendFormSchema)(value);
+
+      suspend.mutate(
+        { organizationId: organization.id, reason },
+        {
+          onSuccess: () => {
+            toasts.add({ title: `Suspended ${organization.name}` });
+            onOpenChange(false);
+          },
+        }
+      );
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(SuspendFormSchema) },
+  });
+
+  return (
+    <ActionDialog
+      actionLabel="Suspend organization"
+      busy={suspend.isPending}
+      description={
+        organization
+          ? `Suspending ${organization.name} immediately blocks all campaign sends until unsuspended.`
+          : ""
+      }
+      destructive
+      formId={formId}
+      initialFocus={reasonRef}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Suspend organization"
+    >
+      <form
+        className="flex flex-col gap-4"
+        id={formId}
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        <form.Field name="reason">
+          {(field) => (
+            <FormField
+              areaRef={reasonRef}
+              description="Shown in the instance organizations list and recorded in the security log."
+              field={field}
+              label="Suspension reason"
+              placeholder="High spam complaint rate"
+              required
+              rows={3}
+            />
+          )}
+        </form.Field>
+        {suspend.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title="Mailquilt couldn’t suspend this organization. Check your connection, then try again."
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};
+
+const organizationStatusDetail = (org: InstanceOrganization) => {
+  if (org.suspendedAt !== null) {
+    return `Reason: ${org.suspendedReason ?? "Suspended by admin"} · Sending blocked`;
+  }
+
+  return org.trackingDomain ? `Active · ${org.trackingDomain}` : "Active";
+};
+
+const InstanceOrganizationsSection = () => {
+  const orgsQuery = useInstanceOrganizations();
+  const unsuspend = useUnsuspendOrganization();
+  const toasts = useConfirmationToast();
+  const [retrying, setRetrying] = useState(false);
+  const [target, setTarget] = useState<InstanceOrganization | null>(null);
+  const suspendDialog = useDialog();
+
+  const organizations = orgsQuery.data ?? [];
+
+  const body = (() => {
+    if (orgsQuery.isPending && !retrying) {
+      return <p className="text-sm text-kumo-subtle">Loading organizations…</p>;
+    }
+
+    if (orgsQuery.isError || retrying) {
+      return (
+        <TableRegion label="Organizations">
+          <LoadFailed
+            onRetry={async () => {
+              setRetrying(true);
+              await orgsQuery.refetch();
+              setRetrying(false);
+            }}
+            retrying={retrying || orgsQuery.isFetching}
+            title="Organizations didn’t load"
+          />
+        </TableRegion>
+      );
+    }
+
+    if (organizations.length === 0) {
+      return (
+        <TableRegion label="Organizations">
+          <EmptyState
+            description="No organizations have been created on this install yet."
+            title="No organizations"
+          />
+        </TableRegion>
+      );
+    }
+
+    return (
+      <div className="flex flex-col gap-3">
+        {unsuspend.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title="Mailquilt couldn’t unsuspend that organization. Check your connection, then try again."
+            variant="error"
+          />
+        ) : null}
+        <LayerCard className="overflow-hidden">
+          <div className="divide-y divide-kumo-hairline">
+            {organizations.map((org) => {
+              const suspended = org.suspendedAt !== null;
+
+              const unsuspending =
+                unsuspend.isPending && unsuspend.variables === org.id;
+
+              return (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                  key={org.id}
+                >
+                  <div className="flex flex-col gap-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium text-kumo-strong">
+                        {org.name}
+                      </span>
+                      {suspended ? (
+                        <Badge variant="destructive">Suspended</Badge>
+                      ) : (
+                        <Badge variant="outline">Active</Badge>
+                      )}
+                    </div>
+                    <span className="text-xs text-kumo-subtle">
+                      {organizationStatusDetail(org)}
+                    </span>
+                  </div>
+                  {suspended ? (
+                    <Button
+                      aria-busy={unsuspending}
+                      onClick={() => {
+                        if (!unsuspend.isPending) {
+                          unsuspend.mutate(org.id, {
+                            onSuccess: () =>
+                              toasts.add({
+                                title: `Unsuspended ${org.name}`,
+                              }),
+                          });
+                        }
+                      }}
+                      size="sm"
+                      type="button"
+                      variant="primary"
+                    >
+                      {unsuspending ? "Unsuspending…" : "Unsuspend"}
+                    </Button>
+                  ) : (
+                    <Button
+                      onClick={() => {
+                        setTarget(org);
+                        suspendDialog.setOpen(true);
+                      }}
+                      size="sm"
+                      type="button"
+                      variant="secondary"
+                    >
+                      Suspend
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </LayerCard>
+      </div>
+    );
+  })();
+
+  return (
+    <SettingsSection
+      about="Every organization on this install. Suspending an organization immediately blocks its campaign sends."
+      title={`Organizations${orgsQuery.data ? ` (${organizations.length})` : ""}`}
+    >
+      {body}
+      <SuspendOrganizationDialog
+        key={suspendDialog.key}
+        onExited={() => {
+          setTarget(null);
+          suspendDialog.handleExited();
+        }}
+        onOpenChange={suspendDialog.handleOpenChange}
+        open={suspendDialog.open}
+        organization={target}
+      />
+    </SettingsSection>
+  );
+};
+
 const Settings = ({ settings }: { settings: InstanceSettings }) => {
   const { state } = useLocation();
 
@@ -249,6 +502,7 @@ const Settings = ({ settings }: { settings: InstanceSettings }) => {
       <div>
         <SignUpSection current={settings.signUp} />
         <SystemMailerSection mailer={settings.systemMailer} />
+        <InstanceOrganizationsSection />
       </div>
     </>
   );

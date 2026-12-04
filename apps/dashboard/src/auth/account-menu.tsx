@@ -1,7 +1,12 @@
 import { DropdownMenu, useSidebar } from "@cloudflare/kumo";
 import { useMutation } from "@tanstack/react-query";
 
-import { CaretUpDownIcon, GearSixIcon, SignOutIcon } from "../icons/icons.tsx";
+import {
+  CaretUpDownIcon,
+  GearSixIcon,
+  LockSimpleIcon,
+  SignOutIcon,
+} from "../icons/icons.tsx";
 import type { Account } from "../layout/session-gates.tsx";
 import { ThemePicker } from "../theme/theme-picker.tsx";
 import { authClient } from "./auth-client.ts";
@@ -102,14 +107,15 @@ export const AccountMenu = ({ account }: { account: Account }) => {
             <DropdownMenu.Separator />
           </>
         ) : null}
+        <DropdownMenu.Item href="/account" icon={LockSimpleIcon}>
+          Account security
+        </DropdownMenu.Item>
         {account.instanceAdmin ? (
-          <>
-            <DropdownMenu.Item href="/instance" icon={GearSixIcon}>
-              Instance settings
-            </DropdownMenu.Item>
-            <DropdownMenu.Separator />
-          </>
+          <DropdownMenu.Item href="/instance" icon={GearSixIcon}>
+            Instance settings
+          </DropdownMenu.Item>
         ) : null}
+        <DropdownMenu.Separator />
         <ThemePicker opensAbove={isMobile} />
         <DropdownMenu.Separator />
         <DropdownMenu.Item
