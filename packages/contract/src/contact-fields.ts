@@ -12,7 +12,9 @@ import {
   ContactFieldAlreadyExistsError,
   ContactFieldLimitReachedError,
   ContactFieldNotFoundError,
+  InsufficientScopeError,
   OrganizationNotFoundError,
+  RateLimitedError,
   SignInRequiredError,
 } from "./errors.ts";
 import { organizationParams } from "./params.ts";
@@ -33,7 +35,12 @@ export class ContactFieldsApi extends HttpApiGroup.make("contactFields")
       "list",
       "/organizations/:organizationId/contact-fields",
       {
-        error: [SignInRequiredError, OrganizationNotFoundError],
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+        ],
         params: organizationParams,
         success: Schema.Array(ContactField),
       }
@@ -47,6 +54,8 @@ export class ContactFieldsApi extends HttpApiGroup.make("contactFields")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           ContactFieldAlreadyExistsError,
           ContactFieldLimitReachedError,
         ],
@@ -68,6 +77,8 @@ export class ContactFieldsApi extends HttpApiGroup.make("contactFields")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           ContactFieldNotFoundError,
         ],
         params: contactFieldParams,
@@ -83,6 +94,8 @@ export class ContactFieldsApi extends HttpApiGroup.make("contactFields")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           ContactFieldNotFoundError,
         ],
         params: contactFieldParams,
@@ -101,6 +114,8 @@ export class ContactFieldsApi extends HttpApiGroup.make("contactFields")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           ContactFieldNotFoundError,
         ],
         params: contactFieldParams,

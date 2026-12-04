@@ -3,6 +3,7 @@ import { ByteSize, Layer } from "effect";
 import { HttpIncomingMessage, HttpRouter } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
+import { ApiKeysHandlers } from "./api-keys.ts";
 import { AuthRoutes } from "./auth/routes.ts";
 import { CampaignsHandlers } from "./campaigns.ts";
 import { ConfirmRoutes } from "./confirm/routes.ts";
@@ -13,6 +14,7 @@ import { InstanceHandlers } from "./instance.ts";
 import { InvitationsHandlers } from "./invitations.ts";
 import { ListsHandlers } from "./lists.ts";
 import { MembersHandlers } from "./members.ts";
+import { OpenApiRoutes } from "./openapi.ts";
 import { OrganizationsHandlers } from "./organizations.ts";
 import { PreferencesRoutes } from "./preferences/routes.ts";
 import { ProviderConnectionsHandlers } from "./provider-connections.ts";
@@ -39,6 +41,7 @@ export const ApiLive = Layer.mergeAll(
   HttpApiBuilder.layer(MailquiltApi).pipe(
     Layer.provide(
       Layer.mergeAll(
+        ApiKeysHandlers,
         CampaignsHandlers,
         ContactFieldsHandlers,
         ContactImportsHandlers,
@@ -61,6 +64,7 @@ export const ApiLive = Layer.mergeAll(
   ),
   AuthRoutes,
   ConfirmRoutes,
+  OpenApiRoutes,
   PreferencesRoutes,
   SesWebhookRoutes,
   SignupRoutes,

@@ -1,6 +1,5 @@
 import { MailquiltApi } from "@repo/contract";
 import {
-  asMemberOf,
   getContactImport,
   listContactImports,
   listContactImportSkippedRows,
@@ -10,9 +9,9 @@ import {
 import { Stream } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { signedIn } from "./auth/signed-in.ts";
+import { authorizeOrganization } from "./auth/authorize.ts";
 
-/** An Organization's Contact CSV imports, for its members (ADR 0007). */
+/** An Organization's Contact CSV imports, for its members or scoped API keys (ADR 0007). */
 export const ContactImportsHandlers = HttpApiBuilder.group(
   MailquiltApi,
   "contactImports",
@@ -20,20 +19,26 @@ export const ContactImportsHandlers = HttpApiBuilder.group(
     handlers
       .handle("list", ({ params, query }) =>
         listContactImports(query).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:read",
+          })
         )
       )
       .handle("upload", ({ params, payload, query }) =>
         uploadContactImport(query.filename ?? null, Stream.orDie(payload)).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:write",
+          })
         )
       )
       .handle("get", ({ params }) =>
         getContactImport(params.importId).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:read",
+          })
         )
       )
       .handle("start", ({ params, payload }) =>
@@ -41,12 +46,19 @@ export const ContactImportsHandlers = HttpApiBuilder.group(
           params.importId,
           payload.listIds ?? [],
           payload.mapping
-        ).pipe(asMemberOf(params.organizationId, "member"), signedIn)
+        ).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:write",
+          })
+        )
       )
       .handle("skippedRows", ({ params, query }) =>
         listContactImportSkippedRows(params.importId, query).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:read",
+          })
         )
       )
 );

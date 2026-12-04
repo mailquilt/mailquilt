@@ -1099,3 +1099,41 @@ export const securityEvents = pgTable(
     ),
   ]
 );
+
+/**
+ * An Organization's API key (`key_…`) for server-to-server access to the
+ * public API. Only the SHA-256 hash of the `mq_…` secret token is stored at
+ * rest, along with a short non-secret display prefix (`mq_` + 8 characters).
+ * Revoked keys remain listed with `revoked_at` set and can no longer
+ * authenticate requests.
+ */
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    prefix: text("prefix").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    scopes: text("scopes").array().notNull(),
+    createdByUserId: text("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("api_keys_organization_id_idx").on(table.organizationId),
+    check(
+      "api_keys_scopes_non_empty_check",
+      sql`cardinality(${table.scopes}) > 0`
+    ),
+    check(
+      "api_keys_scopes_valid_check",
+      sql`${table.scopes} <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write']::text[]`
+    ),
+  ]
+);

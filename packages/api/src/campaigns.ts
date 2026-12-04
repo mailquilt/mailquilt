@@ -1,6 +1,5 @@
 import { MailquiltApi } from "@repo/contract";
 import {
-  asMemberOf,
   cancelCampaign,
   cancelCampaignSchedule,
   countRecipients,
@@ -16,9 +15,9 @@ import {
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { signedIn } from "./auth/signed-in.ts";
+import { authorizeOrganization } from "./auth/authorize.ts";
 
-/** An Organization's Campaigns, for its members (ADR 0007). */
+/** An Organization's Campaigns, for its members or scoped API keys (ADR 0007). */
 export const CampaignsHandlers = HttpApiBuilder.group(
   MailquiltApi,
   "campaigns",
@@ -26,74 +25,98 @@ export const CampaignsHandlers = HttpApiBuilder.group(
     handlers
       .handle("list", ({ params, query }) =>
         listCampaigns(query).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "campaigns:read",
+          })
         )
       )
       .handle("create", ({ params, payload }) =>
         createCampaign(payload).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
         )
       )
       .handle("countRecipients", ({ params, query }) =>
         countRecipients(query).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "campaigns:read",
+          })
         )
       )
       .handle("get", ({ params }) =>
         getCampaign(params.campaignId).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "campaigns:read",
+          })
         )
       )
       .handle("report", ({ params }) =>
         getCampaignReport(params.campaignId).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "campaigns:read",
+          })
         )
       )
       .handle("update", ({ params, payload }) =>
         updateCampaign(params.campaignId, payload).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
         )
       )
       .handle("send", ({ params }) =>
         sendCampaign(params.campaignId).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
         )
       )
       .handle("schedule", ({ params, payload }) =>
         scheduleCampaign(params.campaignId, payload).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
         )
       )
       .handle("cancelSchedule", ({ params }) =>
         cancelCampaignSchedule(params.campaignId).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
         )
       )
       .handle("pause", ({ params }) =>
         pauseCampaign(params.campaignId).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
         )
       )
       .handle("resume", ({ params }) =>
         resumeCampaign(params.campaignId).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
         )
       )
       .handle("cancel", ({ params }) =>
         cancelCampaign(params.campaignId).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
         )
       )
 );

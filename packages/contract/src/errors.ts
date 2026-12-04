@@ -1,4 +1,5 @@
 import {
+  ApiKeyNotFound,
   CampaignNotDraft,
   CampaignNotFound,
   CampaignNotSending,
@@ -14,6 +15,7 @@ import {
   DnsLookupFailed,
   InstanceAdminRequired,
   InsufficientRole,
+  InsufficientScope,
   InvalidContactFieldValue,
   InvalidContactImportMapping,
   InvalidCsvFile,
@@ -63,6 +65,16 @@ export const InstanceAdminRequiredError = InstanceAdminRequired.pipe(
 /** The member's role in the Organization is too low for this action. */
 export const InsufficientRoleError = InsufficientRole.pipe(
   HttpApiSchema.status(403)
+);
+
+/** The API key does not grant the scope required by this endpoint. */
+export const InsufficientScopeError = InsufficientScope.pipe(
+  HttpApiSchema.status(403)
+);
+
+/** No active API key with this ID exists in the Organization. */
+export const ApiKeyNotFoundError = ApiKeyNotFound.pipe(
+  HttpApiSchema.status(404)
 );
 
 /** This sensitive action requires a sign-in within the last 10 minutes. */

@@ -18,9 +18,11 @@ import {
   ContactAlreadyExistsError,
   ContactFieldNotFoundError,
   ContactNotFoundError,
+  InsufficientScopeError,
   InvalidContactFieldValueError,
   ListNotFoundError,
   OrganizationNotFoundError,
+  RateLimitedError,
   RecentSignInRequiredError,
   SignInRequiredError,
 } from "./errors.ts";
@@ -117,6 +119,8 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        InsufficientScopeError,
+        RateLimitedError,
         ListNotFoundError,
         ContactFieldNotFoundError,
         InvalidContactFieldValueError,
@@ -158,6 +162,8 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        InsufficientScopeError,
+        RateLimitedError,
         ContactAlreadyExistsError,
         ListNotFoundError,
         InvalidContactFieldValueError,
@@ -183,6 +189,8 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           ContactNotFoundError,
         ],
         params: contactParams,
@@ -198,6 +206,8 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           ContactNotFoundError,
           InvalidContactFieldValueError,
         ],

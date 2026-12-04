@@ -8,8 +8,19 @@ export interface RateLimitRule {
 }
 
 export type RateLimitDecision =
-  | { readonly allowed: true }
-  | { readonly allowed: false; readonly retryAfter: Duration.Duration };
+  | {
+      readonly allowed: true;
+      readonly limit: number;
+      readonly remaining: number;
+      readonly resetSeconds: number;
+    }
+  | {
+      readonly allowed: false;
+      readonly limit: number;
+      readonly remaining: 0;
+      readonly resetSeconds: number;
+      readonly retryAfter: Duration.Duration;
+    };
 
 /**
  * Port: counts requests against a key, such as an IP address or an account,

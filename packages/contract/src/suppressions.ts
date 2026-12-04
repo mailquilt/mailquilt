@@ -9,7 +9,9 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  InsufficientScopeError,
   OrganizationNotFoundError,
+  RateLimitedError,
   SignInRequiredError,
   SuppressionNotFoundError,
   SuppressionNotRemovableError,
@@ -36,7 +38,12 @@ export const SuppressionQuery = Schema.Struct({
 export class SuppressionsApi extends HttpApiGroup.make("suppressions")
   .add(
     HttpApiEndpoint.get("list", "/organizations/:organizationId/suppressions", {
-      error: [SignInRequiredError, OrganizationNotFoundError],
+      error: [
+        SignInRequiredError,
+        OrganizationNotFoundError,
+        InsufficientScopeError,
+        RateLimitedError,
+      ],
       params: organizationParams,
       query: SuppressionQuery,
       success: SuppressionPage,
@@ -44,7 +51,12 @@ export class SuppressionsApi extends HttpApiGroup.make("suppressions")
   )
   .add(
     HttpApiEndpoint.post("add", "/organizations/:organizationId/suppressions", {
-      error: [SignInRequiredError, OrganizationNotFoundError],
+      error: [
+        SignInRequiredError,
+        OrganizationNotFoundError,
+        InsufficientScopeError,
+        RateLimitedError,
+      ],
       params: organizationParams,
       payload: Schema.Struct({
         emails: Schema.NonEmptyArray(ContactEmail).check(
@@ -62,6 +74,8 @@ export class SuppressionsApi extends HttpApiGroup.make("suppressions")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           SuppressionNotFoundError,
           SuppressionNotRemovableError,
         ],
