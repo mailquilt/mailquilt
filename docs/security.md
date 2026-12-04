@@ -77,9 +77,9 @@ One `RateLimiter` port is used everywhere, including by Better Auth through its 
 | User | Test emails through a Provider Connection | 10 per 10 minutes | Built |
 | Email address | Password reset, magic link | 3 per hour | Built |
 | IP | Public signup form | 10 per minute | Built |
-| API key | Public API | 600 per minute | Planned, #37 |
-| User | Dashboard API | Generous; stops runaway clients | Planned, #153 |
-| Organization | Imports and sending | Bounded by plan fair use and the Provider's sending limit | Planned, #18, #153 |
+| API key | Public API | 600 per minute | Built |
+| User | Dashboard API | 300 per minute | Built |
+| Organization | Imports and sending | Self-hosted: Provider Connection sending rate (#18) and per-import limits (#28), no extra cap; hosted fair-use caps wait for hosted plans | Built (self-hosted); hosted plans TBD |
 
 Backends are listed in [architecture.md](architecture.md#deployment-targets).
 

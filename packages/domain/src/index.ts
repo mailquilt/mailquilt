@@ -411,7 +411,7 @@ export { SesConnection } from "./ses-connection.ts";
 
 export { SmtpConnection } from "./smtp-connection.ts";
 
-export { RateLimited } from "./rate-limited.ts";
+export { DASHBOARD_API_RATE_LIMIT, RateLimited } from "./rate-limited.ts";
 
 export { RecentSignInRequired } from "./recent-sign-in-required.ts";
 

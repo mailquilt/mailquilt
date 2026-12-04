@@ -125,7 +125,11 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
       "list",
       "/organizations/:organizationId/provider-connections",
       {
-        error: [SignInRequiredError, OrganizationNotFoundError],
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          RateLimitedError,
+        ],
         params: organizationParams,
         success: Schema.Array(ProviderConnectionSchema),
       }
@@ -141,6 +145,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           OrganizationNotFoundError,
           InsufficientRoleError,
           RecentSignInRequiredError,
+          RateLimitedError,
         ],
         params: organizationParams,
         payload: Schema.Union([
@@ -164,6 +169,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           RecentSignInRequiredError,
           ProviderConnectionNotFoundError,
           CredentialsRequiredError,
+          RateLimitedError,
         ],
         params: connectionParams,
         payload: Schema.Union([
@@ -186,6 +192,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           InsufficientRoleError,
           RecentSignInRequiredError,
           ProviderConnectionNotFoundError,
+          RateLimitedError,
         ],
         params: connectionParams,
         success: HttpApiSchema.NoContent,
@@ -203,6 +210,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           InsufficientRoleError,
           RecentSignInRequiredError,
           ProviderConnectionNotFoundError,
+          RateLimitedError,
         ],
         params: connectionParams,
         success: ProviderConnectionSchema,
@@ -219,6 +227,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           OrganizationNotFoundError,
           InsufficientRoleError,
           ProviderConnectionNotFoundError,
+          RateLimitedError,
         ],
         params: connectionParams,
         success: SesNotificationsUrl,

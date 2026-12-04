@@ -24,7 +24,7 @@ import {
   uniqueEmail,
   uniqueIp,
 } from "./accounts.ts";
-import { APP_URL, TestApp, TRUSTED_IP_HEADER } from "./harness.ts";
+import { APP_URL, AppFetch, TestApp, TRUSTED_IP_HEADER } from "./harness.ts";
 
 const URL_IN_TEXT = /https?:\/\/\S+/u;
 const INVITATION_LINK = /https?:\/\/\S+\/invitations\/accept\?token=\S+/u;
@@ -779,6 +779,112 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(survivorLists.length, 1);
           assert.strictEqual(survivorLists[0]?.name, "Keep Me");
+        })
+    );
+
+    test.effect(
+      "rate-limits signed-in Dashboard API requests per user with RateLimit-* and Retry-After headers without affecting other users or API keys",
+      () =>
+        Effect.gen(function* dashboardApiRateLimit() {
+          const sql = yield* SqlClient.SqlClient;
+          const userA = yield* signUpAndSignIn(uniqueEmail());
+          const userB = yield* signUpAndSignIn(uniqueEmail());
+
+          const unauthenticated = yield* send("GET", "/api/organizations");
+          assert.strictEqual(unauthenticated.status, 401);
+          assert.isNull(unauthenticated.headers.get("ratelimit-limit"));
+
+          const firstA = yield* send("GET", "/api/organizations", {
+            headers: { cookie: userA.cookie },
+          });
+
+          assert.strictEqual(firstA.status, 200);
+          assert.strictEqual(firstA.headers.get("ratelimit-limit"), "300");
+          assert.strictEqual(firstA.headers.get("ratelimit-remaining"), "299");
+          assert.isNotNull(firstA.headers.get("ratelimit-reset"));
+          assert.isNull(firstA.headers.get("retry-after"));
+
+          const org = yield* userA.client.organizations.create({
+            payload: { name: "Rate Limit Org" },
+          });
+
+          const createdKey = yield* userA.client.apiKeys.create({
+            params: { organizationId: org.id },
+            payload: { name: "Separate bucket key", scopes: ["contacts:read"] },
+          });
+
+          const [userRow] = yield* sql<{ id: string }>`
+            select id from users where email = ${userA.email}
+          `;
+
+          if (userRow === undefined) {
+            return yield* Effect.die(new Error("Expected user A row"));
+          }
+
+          const rateLimitKey = `dashboard-api:user:${userRow.id}`;
+
+          yield* sql`
+            update rate_limits
+            set count = 300
+            where key = ${rateLimitKey}
+          `;
+
+          const blocked = yield* send("GET", "/api/organizations", {
+            headers: { cookie: userA.cookie },
+          });
+
+          assert.strictEqual(blocked.status, 429);
+          assert.strictEqual(blocked.headers.get("ratelimit-limit"), "300");
+          assert.strictEqual(blocked.headers.get("ratelimit-remaining"), "0");
+          assert.isNotNull(blocked.headers.get("ratelimit-reset"));
+          assert.isAbove(Number(blocked.headers.get("retry-after")), 0);
+
+          const blockedErr = yield* userA.client.organizations
+            .list()
+            .pipe(Effect.flip);
+
+          assert.strictEqual(blockedErr._tag, "RateLimited");
+
+          const allowedB = yield* send("GET", "/api/organizations", {
+            headers: { cookie: userB.cookie },
+          });
+
+          assert.strictEqual(allowedB.status, 200);
+          assert.strictEqual(allowedB.headers.get("ratelimit-limit"), "300");
+          assert.strictEqual(
+            allowedB.headers.get("ratelimit-remaining"),
+            "299"
+          );
+
+          const appFetch = yield* AppFetch;
+
+          const apiKeyRes = yield* Effect.promise(() =>
+            appFetch(`${APP_URL}/api/organizations/${org.id}/contacts`, {
+              headers: {
+                authorization: `Bearer ${createdKey.token}`,
+              },
+              method: "GET",
+            })
+          );
+
+          assert.strictEqual(apiKeyRes.status, 200);
+          assert.strictEqual(apiKeyRes.headers.get("ratelimit-limit"), "600");
+
+          yield* sql`
+            update rate_limits
+            set reset_at = now() - interval '1 second'
+            where key = ${rateLimitKey}
+          `;
+
+          const recovered = yield* send("GET", "/api/organizations", {
+            headers: { cookie: userA.cookie },
+          });
+
+          assert.strictEqual(recovered.status, 200);
+          assert.strictEqual(
+            recovered.headers.get("ratelimit-remaining"),
+            "299"
+          );
         })
     );
   }

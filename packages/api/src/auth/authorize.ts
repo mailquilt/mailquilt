@@ -1,34 +1,13 @@
-import type { ApiKeyRateLimitInfo } from "@repo/core";
 import { asApiKeyOf, asMemberOf } from "@repo/core";
 import type { ApiKeyScope, OrganizationId, Role } from "@repo/domain";
 import { SignInRequired } from "@repo/domain";
 import { Effect } from "effect";
-import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { HttpServerRequest } from "effect/http";
 
+import { attachRateLimitHeaders } from "./rate-limit-headers.ts";
 import { signedIn } from "./signed-in.ts";
 
 const BEARER_HEADER = /^bearer\s+(?<token>\S+)$/iu;
-
-const attachRateLimitHeaders = (info: ApiKeyRateLimitInfo) =>
-  HttpEffect.appendPreResponseHandler((_request, response) =>
-    Effect.succeed(
-      HttpServerResponse.setHeaders(
-        response,
-        info.retryAfterSeconds === undefined
-          ? {
-              "RateLimit-Limit": String(info.limit),
-              "RateLimit-Remaining": String(info.remaining),
-              "RateLimit-Reset": String(info.resetSeconds),
-            }
-          : {
-              "RateLimit-Limit": String(info.limit),
-              "RateLimit-Remaining": String(info.remaining),
-              "RateLimit-Reset": String(info.resetSeconds),
-              "Retry-After": String(info.retryAfterSeconds),
-            }
-      )
-    )
-  );
 
 /**
  * Authorizes an Organization-scoped public API endpoint via either a Bearer

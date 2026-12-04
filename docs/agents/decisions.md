@@ -123,6 +123,8 @@ The larger decisions are ADRs in `docs/adr/`: Postgres only (0001), customers br
 - Self-hosted installs send no usage telemetry. The only call home allowed is an update check (`GET /api/instance/update`, instance admin only) that fetches GitHub's latest release with a static `User-Agent: Mailquilt` (no version, instance ID or usage data), caches for 24 hours (1 hour on failure), skips unversioned builds, and is disabled by `DISABLE_UPDATE_CHECK=true` (#40).
 - Both Node and Cloudflare emit structured JSON logs by default (`Logger.consoleJson`) and export OpenTelemetry traces and logs over OTLP/HTTP JSON only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (invalid values fail fast; `OTEL_SDK_DISABLED=true` overrides it) (#40).
 - A refused cross-origin write in `signedIn` keeps its unchanged 401 `SignInRequired` response and logs one structured warning naming `expectedOrigin` and `receivedOrigin`, with no user data, cookies or request path (#114).
+- Signed-in Dashboard API requests are rate-limited in `signedIn` to 300 requests per minute per user across Organizations through `RateLimiter` (code constant, no env var), emitting `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` on every signed-in response plus `Retry-After` on 429 (`RateLimited`), matching the Public API's per-key headers without sharing buckets with Bearer API keys or Better Auth (#153).
+- Self-hosted installs enforce no extra per-Organization cap on sending or imports beyond each Provider Connection's sending rate (ADR 0018, #18) and per-import structural limits (10 MiB, 100 columns, 100,000 rows, #28), since the instance owner chooses the members; hosted plan fair-use caps wait for hosted plans (#153).
 
 ## Building and testing
 

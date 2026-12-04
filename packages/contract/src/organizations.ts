@@ -10,6 +10,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 import {
   InsufficientRoleError,
   OrganizationNotFoundError,
+  RateLimitedError,
   RecentSignInRequiredError,
   SignInRequiredError,
 } from "./errors.ts";
@@ -23,20 +24,20 @@ import { organizationParams } from "./params.ts";
 export class OrganizationsApi extends HttpApiGroup.make("organizations")
   .add(
     HttpApiEndpoint.get("list", "/organizations", {
-      error: SignInRequiredError,
+      error: [SignInRequiredError, RateLimitedError],
       success: Schema.Array(Organization),
     })
   )
   .add(
     HttpApiEndpoint.post("create", "/organizations", {
-      error: SignInRequiredError,
+      error: [SignInRequiredError, RateLimitedError],
       payload: Schema.Struct({ name: OrganizationName }),
       success: Organization.pipe(HttpApiSchema.status(201)),
     })
   )
   .add(
     HttpApiEndpoint.get("get", "/organizations/:organizationId", {
-      error: [SignInRequiredError, OrganizationNotFoundError],
+      error: [SignInRequiredError, OrganizationNotFoundError, RateLimitedError],
       params: organizationParams,
       success: Organization,
     })
@@ -50,6 +51,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          RateLimitedError,
         ],
         params: organizationParams,
         payload: Schema.Struct({ postalAddress: PostalAddress }),
@@ -66,6 +68,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          RateLimitedError,
         ],
         params: organizationParams,
         payload: Schema.Struct({ trackingDomain: Schema.NullOr(DomainName) }),
@@ -80,6 +83,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         OrganizationNotFoundError,
         InsufficientRoleError,
         RecentSignInRequiredError,
+        RateLimitedError,
       ],
       params: organizationParams,
       success: HttpApiSchema.NoContent,
