@@ -8,7 +8,7 @@ Mailquilt has three test seams. Use the highest one that can see the rule.
 
 1. **The public API, in process.** Most tests live here. The test calls the app through the typed client generated from `contract`, with the `HttpApi` running in the test process and a real Postgres from Testcontainers. Every other port uses its fake: the recording Provider, the in-process Queue, `TestClock`, the System Mailer outbox. Write these with `@effect/vitest` (`it.effect`, `it.layer`), so waits, retries and rate-limit windows run without real time passing.
 2. **The Provider port.** One shared contract suite runs against every Provider adapter: recorded HTTP responses and webhook payloads, and Mailpit for SMTP.
-3. **The deployment.** One Playwright smoke test per deployment target signs in, sends a Campaign and checks it arrives in Mailpit. It proves the pieces are wired together. Don't add rules to it.
+3. **The deployment.** One Playwright smoke test against the Docker image signs in, sends a Campaign and checks it arrives in Mailpit. It proves the pieces are wired together. Don't add rules to it.
 
 Dashboard tests render a component in happy-dom with Testing Library. They keep the typed client real and answer its requests with MSW, so they show how the UI handles each result the API can return, not the rules behind it.
 

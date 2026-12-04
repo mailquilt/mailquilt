@@ -1,5 +1,7 @@
 # A bounce address carries a compact signed token naming the email
 
+> **Superseded for P1 by [ADR 0022](0022-mailquilt-runs-on-docker-and-postgres-only.md):** The Workers Email Routing handler, `BOUNCE_DOMAIN`, `usesBounceAddress`, compact `bounce` tokens, and `postal-mime` parsing were removed (#262, #263). SMTP bounce handling waits for P2 bounce-mailbox polling.
+
 A receiving server sends a bounce to an email's envelope sender (`MAIL FROM`, which it writes as `Return-Path`), not to its From address. SES reports its bounces through SNS (ADR 0019), but an SMTP server reports nothing back. So for SMTP, Mailquilt makes each Campaign email's envelope sender an address it can receive at and trust: a bounce address (VERP), one per Contact and Campaign (#21).
 
 A bounce address is `<token>@<bounce domain>`. The bounce domain is `BOUNCE_DOMAIN`, a domain on the install's Cloudflare account whose Email Routing catch-all rule sends every email to the Worker's `email()` handler. Docker has no bounce domain, as it can't receive email until bounce-mailbox polling (P2). An SMTP Provider Connection uses a bounce address only when a member turns it on (`usesBounceAddress`), because:

@@ -1,5 +1,7 @@
 # Queued work acts in the Organization its message names
 
+> **Partially superseded by [ADR 0022](0022-mailquilt-runs-on-docker-and-postgres-only.md):** Cloudflare Queues, `queue_outbox`, and the outbox-forwarding Cron Trigger were removed. `pg-boss` on Postgres is the sole queue; `asQueuedFor`, transactional enqueue, and at-most-once recipient claiming remain unchanged.
+
 Work that runs after a request, such as sending a Campaign's batches, goes through the `Queue` port (`packages/core/src/queue.ts`). Every `QueueMessage` names the Organization it acts in, and its handler runs inside `asQueuedFor(message)`, which provides `CurrentOrganization` from that ID. The message is trusted because only the app sends queue messages, from a request that already passed `asMemberOf` for that Organization; nobody outside the app can write to pg-boss's tables or a Cloudflare Queue. So the same repositories, scoped by `CurrentOrganization` (ADR 0007), serve requests and queued work, and there's still no unscoped query path for tenant data.
 
 `CurrentOrganization` now holds only the Organization's ID. The signed-in person's role moved to `CurrentMembership`, which only `asMemberOf` provides, because queued work acts for the Organization, not for a member: a role copied into a message would be stale by the time it runs.

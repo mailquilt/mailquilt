@@ -2,34 +2,22 @@
 
 Mailquilt is an open-source email platform for newsletters, automations and transactional email. It provides the interface and logic; every email is delivered through a sending service you connect yourself, such as your own SMTP server.
 
-It runs fully on Cloudflare or anywhere Docker runs, from the same code.
+It runs anywhere Docker runs, backed by Postgres and optional S3-compatible object storage.
 
 ## Status
 
 Mailquilt isn't released yet. P1, the first release, is being built; [ROADMAP.md](ROADMAP.md) lists what it includes.
 
-What works today, on Docker and on Cloudflare:
+What works today:
 
 - First-run setup, which creates the instance admin. Sign-up is invite-only by default.
-- Sign-up and sign-in with email and password, with email verification. On Cloudflare, account emails aren't sent yet, so only the instance admin, verified at setup, can sign in there.
+- Sign-up and sign-in with email and password, with email verification.
 - Organizations, each with its own Contacts, Lists, Provider Connections and Campaigns.
 - Adding Contacts and Lists.
 - SMTP Provider Connections, with a test email.
 - Sending a Campaign to several Lists, leaving out others, in the background.
 
 Unsubscribe links, Suppressions, scheduling, templates, imports and the other P1 features are still to come, so don't send to real audiences yet.
-
-## Deploy to Cloudflare
-
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/mailquilt/mailquilt)
-
-The button clones the repository into your GitHub account and reads [wrangler.jsonc](wrangler.jsonc) to provision the Worker (with static dashboard assets), Cloudflare Queue (`mailquilt`), R2 bucket (`mailquilt-storage`), Cron Triggers (`* * * * *` and `0 3 * * *`), and Hyperdrive (`HYPERDRIVE`) against your Postgres database (such as Neon or Supabase).
-
-During setup:
-
-1. Enter your Postgres connection string for **HYPERDRIVE**, set the Workers Builds **Deploy command** to `pnpm run deploy`, and add the same direct Postgres connection string as a `DATABASE_URL` build secret under Workers Builds (**Settings → Build → Build variables and secrets**) so `pnpm run deploy` applies migrations before deploying the Worker. If your external Postgres role lacks `CREATE` on the database, have a database owner or superuser run `CREATE EXTENSION IF NOT EXISTS pg_trgm;` once before the first deploy (an already-installed extension is left unchanged).
-2. Set `APP_URL` to your Worker's `https://` URL, and enter `AUTH_SECRET` (`openssl rand -base64 32`) and `ENCRYPTION_KEYS` (`echo "1:$(openssl rand -base64 32)"`) when prompted.
-3. Turn off Hyperdrive's query cache (`wrangler hyperdrive update <id> --caching-disabled`) so sends and sign-outs never read cached rows.
 
 ## Run it with Docker
 

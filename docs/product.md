@@ -9,7 +9,7 @@ What Mailquilt is, who it's for, how it makes money, and what it deliberately wo
 Three pillars:
 
 1. **Polish.** The UI and UX match the paid tools. Most open-source email tools lose here.
-2. **Freedom.** Any Provider (SES, SMTP, Cloudflare Email, Resend, Postmark…), any host (Cloudflare or Docker), AGPL source code, data that can always be exported.
+2. **Freedom.** Any Provider (SES, SMTP, Cloudflare Email, Resend, Postmark…), any host that runs Docker, AGPL source code, data that can always be exported.
 3. **One flat price.** No per-contact pricing and no feature tiers. Customers pay their Provider's wholesale rate directly, plus a flat app fee.
 
 Mailquilt never sends an Organization's email itself; see [ADR 0002](adr/0002-customers-bring-their-own-provider.md).
@@ -87,7 +87,7 @@ Researched 2026-11-21. Prices change often, so check before quoting them publicl
 
 ## Data policy
 
-The policy P1 ships with. Not built yet: the security event log (#35) and the update check (#40).
+The policy P1 ships with.
 
 | Data | Kept |
 | --- | --- |
@@ -110,6 +110,6 @@ The policy P1 ships with. Not built yet: the security event log (#35) and the up
 
 ## Open decisions
 
-- **Where the hosted service runs.** Cloudflare (Workers, Queues, R2, Hyperdrive and managed Postgres) or your own servers. Decide after comparing real costs; the architecture supports both.
+- **Which container host runs the hosted service.** Mailquilt runs on Docker (Node.js 24) with PostgreSQL and an S3-compatible object store (such as R2 or S3), behind a reverse proxy for TLS and custom domains ([ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md)). Decide on the specific host after comparing real costs.
 - **Automation vocabulary** (Trigger, Step, Event). Settle when core Automations are planned in P2.
 - **Exact prices.** The figures above are placeholders.

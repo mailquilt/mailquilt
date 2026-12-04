@@ -40,7 +40,7 @@ A control marked **planned** isn't built yet and names the issue that builds it.
 - **Responses don't reveal whether an account exists.**
 - **Cookies:** httpOnly, Secure, SameSite=Lax. Better Auth's origin and CSRF checks are pinned on, because Better Auth turns both off when `NODE_ENV` is `test` or `TEST` is set, and `trustedOrigins` is explicit. API tests show a signed-in change from another site, such as a sign-out, is refused, and so is a sign-in that would send the person to another site (#155).
 - **Sessions:** members can list their active sessions (`GET /api/auth/list-sessions`) and sign out individual sessions (`POST /api/auth/revoke-session`) or all other sessions (`POST /api/auth/revoke-other-sessions`), with cross-origin writes refused and revocation scoped to the signed-in user (#32).
-- **Client IP header** is set explicitly: `cf-connecting-ip` on Cloudflare, the reverse proxy's header (`CLIENT_IP_HEADER`) on Docker, and the directly connected peer when Docker has no proxy. The default `x-forwarded-for` can be forged by clients, so Better Auth never reads it.
+- **Client IP header** is set explicitly via `CLIENT_IP_HEADER` (such as `X-Real-IP` behind Traefik or `CF-Connecting-IP` behind a Cloudflare proxy), falling back to the directly connected peer when unset. The default `x-forwarded-for` can be forged by clients, so Better Auth never reads it.
 - **Re-confirmation** (#35): sensitive actions require a sign-in within the last 10 minutes (`RecentSignInRequired`, 403), and Organization owners receive a security alert email:
   - adding, changing, setting default on, or deleting a Provider Connection
   - creating an API key
@@ -81,11 +81,11 @@ One `RateLimiter` port is used everywhere, including by Better Auth through its 
 | User | Dashboard API | 300 per minute | Built |
 | Organization | Imports and sending | Self-hosted: Provider Connection sending rate (#18) and per-import limits (#28), no extra cap; hosted fair-use caps wait for hosted plans | Built (self-hosted); hosted plans TBD |
 
-Backends are listed in [architecture.md](architecture.md#deployment-targets).
+Backends are listed in [architecture.md](architecture.md#deployment).
 
 ### Public endpoints
 
-- **Signed tokens:** a link in an email carries a token signed with HMAC-SHA-256 under a key derived from `ENCRYPTION_KEYS` for its purpose, so it rotates with that setting (ADR 0016). Its base64url payload is readable (not encrypted); IDs aren't sequential, and all purposes except `track-click` hold IDs only (never an email address). A `track-click` payload also carries the normalized destination URL, so any address embedded in a destination link (for example through a merge tag) is readable from the token. All 8 purposes are built and tested: `unsubscribe` (#12), `preferences` (#13), `confirmation` (#29), `invitation` (#34), `ses-notifications` (#19), compact `bounce` (#21, lowercase with an 80-bit tag per ADR 0021), `track-open`, and `track-click` (#23).
+- **Signed tokens:** a link in an email carries a token signed with HMAC-SHA-256 under a key derived from `ENCRYPTION_KEYS` for its purpose, so it rotates with that setting (ADR 0016). Its base64url payload is readable (not encrypted); IDs aren't sequential, and all purposes except `track-click` hold IDs only (never an email address). A `track-click` payload also carries the normalized destination URL, so any address embedded in a destination link (for example through a merge tag) is readable from the token. All 7 purposes are built and tested: `unsubscribe` (#12), `preferences` (#13), `confirmation` (#29), `invitation` (#34), `ses-notifications` (#19), `track-open`, and `track-click` (#23).
 - **Click redirects** (#23) go only to the `http:` or `https:` URL inside the signed `track-click` token (re-validated on verification), so they can't be used as open redirects.
 - **Unsubscribe, preferences and confirmation pages** send `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex` and a Content Security Policy that loads nothing from elsewhere, because the token is in the address. They escape every value they show.
 - **Public signup pages (`/subscribe/:slug`)** (#30):
@@ -112,13 +112,6 @@ SES's bounces and complaints arrive through SNS at a URL per SES Provider Connec
 - A message's ID, delivery event and Suppression are written in one transaction, so a failure leaves nothing and SNS's next try records it whole.
 - A bounce or complaint acts only on an email the Organization sent, found by the message ID SES gave it.
 
-Bounces to an SMTP connection's bounce address arrive by email, through Email Routing on `BOUNCE_DOMAIN`, at the Worker's `email()` handler (#21, [ADR 0021](adr/0021-a-bounce-address-carries-a-compact-signed-token-naming-the-email.md)).
-
-- The address's token names the Organization, Campaign and Contact, signed for the purpose `bounce`. It's the only credential: an address that's forged, unsigned or at another domain changes nothing.
-- Only a delivery status report saying delivery failed counts, and only for a recipient whose `Final-Recipient` is the address the email went to, so one member of an alias bouncing doesn't Suppress the alias. Auto-replies, delay reports and anything else are ignored, and so is any email over 1 MiB, unread.
-- A bounce records one event per email and kind, so a copy changes nothing, and acts only on the email its address names.
-- The handler logs what it did with each email, never the address, which holds the token.
-
 ### Outbound requests (SSRF)
 
 All of these go through one outbound guard:
@@ -129,7 +122,7 @@ All of these go through one outbound guard:
 
 SES requests don't need it: they go only to SES's own endpoint for the connection's Region, `https://email.<region>.amazonaws.com`, and a Region is checked to be letters, hyphens and a number before it's saved, so a member can't point one at another host (#18). Neither do Cloudflare Email requests: they go only to Cloudflare's API, `https://api.cloudflare.com/client/v4/accounts/<account ID>/email/sending/send`, and an account ID is checked to be 32 hexadecimal characters before it's saved, so it can't change the path (#20).
 
-The guard blocks private, link-local, loopback and cloud metadata addresses. It checks every address after DNS resolution, and the connection goes to the address it checked, so a second DNS answer can't redirect it ([ADR 0010](adr/0010-outbound-connections-go-to-the-address-the-guard-checked.md)). On Workers, SMTP connects by name after the check, because Cloudflare starts TLS only on a socket opened by name; a deployed Worker reaches only the public internet (`wrangler dev` can reach the local network), so a second answer can't lead anywhere the check would have refused. It limits how long a connection may take; HTTP fetches, once there are any, also get limits on redirects and response size.
+The guard blocks private, link-local, loopback, cloud metadata and reserved addresses. It checks every address after DNS resolution, and outbound SMTP connects to the address it checked, so a second DNS answer can't redirect it ([ADR 0010](adr/0010-outbound-connections-go-to-the-address-the-guard-checked.md), [ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md)). It limits how long a connection may take; HTTP fetches, once there are any, also get limits on redirects and response size.
 
 - **Hosted** (#38): always on (`MAILQUILT_HOSTED=true` forces private-network blocking).
 - **Self-hosted:** private networks and loopback are allowed by default (internal SMTP relays are normal), and `BLOCK_PRIVATE_NETWORKS=true` turns the block on. Cloud metadata, link-local and reserved addresses are refused either way.
@@ -153,7 +146,7 @@ Outgoing webhooks, once built, are HMAC-signed with a timestamp.
 
 ### Transport and headers
 
-Both the Node server (`SecurityHeadersMiddleware` in `packages/api/src/security-headers.ts`) and the Cloudflare Worker (`applySecurityHeadersToResponse`) attach security headers to every response while preserving stricter per-route overrides:
+`SecurityHeadersMiddleware` (`packages/api/src/security-headers.ts`) attaches security headers to every response while preserving stricter per-route overrides:
 
 - `Strict-Transport-Security: max-age=31536000; includeSubDomains` on HTTPS requests (`https:` URL or `x-forwarded-proto: https`)
 - `Content-Security-Policy`: `default-src 'none'; frame-ancestors 'none'` on `/api` routes, a strict dashboard CSP with `frame-ancestors 'none'` on the SPA, and a zero-external-origin CSP on token-bearing public pages
@@ -161,13 +154,13 @@ Both the Node server (`SecurityHeadersMiddleware` in `packages/api/src/security-
 - `X-Content-Type-Options: nosniff`
 - `Referrer-Policy: strict-origin-when-cross-origin` (overridden to `no-referrer` on token-bearing public pages)
 
-Neither app sends CORS headers, so other origins can't read API responses.
+The server sends no CORS headers, so other origins can't read API responses.
 
 ### Resource limits
 
 - Request body size limits (64 KiB on JSON APIs, 10 MiB on CSV imports, 5 MiB on image uploads) and maximum page sizes (#25, #28).
-- Postgres `statement_timeout` is set to 30 seconds for the database role in Mailquilt's database, so every pool connecting as it (Node, pg-boss and Hyperdrive) enforces it without connection startup parameters. Migrations clear it for their own transaction (`SET LOCAL statement_timeout = 0`) so a slow migration or a replica waiting behind one isn't cut short (#154).
-- Hosted runs behind Cloudflare (#38).
+- Postgres `statement_timeout` is set to 30 seconds for the database role in Mailquilt's database, so every pool connecting as it (the Node app and pg-boss) enforces it without connection startup parameters. Migrations clear it for their own transaction (`SET LOCAL statement_timeout = 0`) so a slow migration or a replica waiting behind one isn't cut short (#154).
+- Hosted runs behind a reverse proxy for TLS termination and edge protection (#38).
 
 ### Visibility
 
@@ -191,13 +184,13 @@ Neither app sends CORS headers, so other origins can't read API responses.
   | V3 Session Management | Pass — `HttpOnly`/`Secure`/`SameSite=Lax` cookies, pinned CSRF & Origin checks, session list/revocation, cookieless public pages |
   | V4 Access Control | Pass — path-scoped `CurrentOrganization`, `asMemberOf` RBAC, CI cross-Organization & foreign-resource-ID isolation suite, scoped hashed `mq_` API keys, suspension blocking all outbound sends |
   | V5 Validation & Encoding | Pass — Effect Schema decoding, HTML-escaped merge tags & public pages, CSV formula escaping, magic-byte image sniffing with SVG blocked, sandboxed preview iframes |
-  | V6 Cryptography | Pass — AES-256-GCM row-bound credential sealing (ADR 0009), HKDF-derived HMAC-SHA-256 tokens across all 8 purposes with cross-purpose refusal and key rotation, `AUTH_SECRET` exception documented for `two_factors` |
+  | V6 Cryptography | Pass — AES-256-GCM row-bound credential sealing (ADR 0009), HKDF-derived HMAC-SHA-256 tokens across all 7 purposes with cross-purpose refusal and key rotation, `AUTH_SECRET` exception documented for `two_factors` |
   | V7 Error Handling & Logging | Pass — scrubbed Better Auth error-only logging (`packages/api/src/auth/log-message.ts`), redacted credentials, 90-day owner-visible security event log |
   | V8 Data Protection | Pass — no-store/no-referrer headers on token pages, write-only credentials, no PII in logs or ID-only token URLs (`track-click` carries the author's destination URL in its readable payload) |
   | V9 Communications | Pass — HSTS on HTTPS, TLS/STARTTLS enforcement on SMTP connections configured with `tls` or `starttls` (self-hosted connections may opt into `none` for local relays), HTTPS-only SNS cert validation |
   | V10–V12 Files, Business Logic & SSRF | Pass — single DNS-checked outbound guard (ADR 0010), 64 KiB/5 MiB/10 MiB body limits, 30s Postgres `statement_timeout`, strict `http:`/`https:` click-tracking redirect validation |
   | V13–V14 API & Configuration | Pass — strict CSP, `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff`, no CORS, pinned catalog with 7-day release age, CodeQL/audit/SBOM/Cosign |
   - Follow-up non-release-blocking hardening items are tracked in #227; hosted fair-use plan caps wait for hosted plans (#153).
-- **CI security suites:** tenant isolation (including foreign resource IDs and mixed-org signed tokens), signed-token tampering and cross-purpose refusal across all 8 purposes, rate limits, 10-minute re-confirmation across all 6 sensitive actions, SSRF blocking, Better Auth allow list, and suspension enforcement across all outbound send paths.
+- **CI security suites:** tenant isolation (including foreign resource IDs and mixed-org signed tokens), signed-token tampering and cross-purpose refusal across all 7 purposes, rate limits, 10-minute re-confirmation across all 6 sensitive actions, SSRF blocking, Better Auth allow list, and suspension enforcement across all outbound send paths.
 - A security review on every pull request that touches authentication, public endpoints or outbound requests.
 - A paid external penetration test once paid revenue can cover it (P4).
