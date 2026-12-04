@@ -1,7 +1,7 @@
 import {
   currentOrganizationId,
   currentRole,
-  CurrentUser,
+  currentUserId,
   Organizations,
 } from "@repo/core";
 import {
@@ -405,7 +405,7 @@ export const OrganizationsLive = Layer.effect(
 
       remove: Effect.gen(function* removeOrganization() {
         const organizationId = yield* currentOrganizationId;
-        const actor = yield* CurrentUser;
+        const actorId = yield* currentUserId;
 
         return yield* db
           .transaction(() =>
@@ -430,7 +430,7 @@ export const OrganizationsLive = Layer.effect(
                 .where(
                   and(
                     eq(members.organizationId, organizationId),
-                    eq(members.userId, actor.id)
+                    eq(members.userId, actorId)
                   )
                 )
                 .pipe(Effect.orDie);

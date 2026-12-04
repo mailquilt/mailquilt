@@ -367,7 +367,13 @@ export type { CurrentOrganization } from "./current-organization.ts";
 
 export { currentOrganizationId } from "./current-organization.ts";
 
-export { CurrentUser } from "./current-user.ts";
+export type { CurrentUser, SessionUser } from "./current-user.ts";
+
+export { currentUserId } from "./current-user.ts";
+
+export { asSignedIn, Sessions } from "./sessions.ts";
+
+export type { SessionRateLimitInfo } from "./sessions.ts";
 
 export {
   sendEmailVerification,

@@ -1,4 +1,4 @@
-import { currentOrganizationId, CurrentUser, Members } from "@repo/core";
+import { currentOrganizationId, currentUserId, Members } from "@repo/core";
 import {
   InsufficientRole,
   LastOwnerRequired,
@@ -99,7 +99,7 @@ export const MembersLive = Layer.effect(
       remove: (memberId) =>
         Effect.gen(function* removeOrganizationMember() {
           const organizationId = yield* currentOrganizationId;
-          const actor = yield* CurrentUser;
+          const actorId = yield* currentUserId;
 
           yield* db
             .transaction(() =>
@@ -111,7 +111,7 @@ export const MembersLive = Layer.effect(
                   .for("update")
                   .pipe(Effect.orDie);
 
-                yield* requireActingOwner(organizationId, actor.id);
+                yield* requireActingOwner(organizationId, actorId);
 
                 const [target] = yield* db
                   .select({ id: members.id, role: members.role })
@@ -152,7 +152,7 @@ export const MembersLive = Layer.effect(
       updateRole: (memberId, role) =>
         Effect.gen(function* updateOrganizationMemberRole() {
           const organizationId = yield* currentOrganizationId;
-          const actor = yield* CurrentUser;
+          const actorId = yield* currentUserId;
 
           return yield* db
             .transaction(() =>
@@ -164,7 +164,7 @@ export const MembersLive = Layer.effect(
                   .for("update")
                   .pipe(Effect.orDie);
 
-                yield* requireActingOwner(organizationId, actor.id);
+                yield* requireActingOwner(organizationId, actorId);
 
                 const [target] = yield* db
                   .select({ id: members.id, role: members.role })
