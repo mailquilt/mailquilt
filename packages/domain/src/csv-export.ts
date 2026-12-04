@@ -99,7 +99,11 @@ export const formatContactCsvRow = (
     DateTime.formatIso(contact.createdAt),
     contact.optedOutAt === null ? "" : DateTime.formatIso(contact.optedOutAt),
     ...fields.map((field) =>
-      formatContactFieldCsvValue(contact.fields[field.key])
+      formatContactFieldCsvValue(
+        Object.hasOwn(contact.fields, field.key)
+          ? contact.fields[field.key]
+          : undefined
+      )
     ),
     ...lists.map((list) => contact.subscriptions.get(list.id) ?? ""),
   ]);

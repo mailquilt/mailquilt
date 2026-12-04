@@ -180,4 +180,23 @@ describe("CSV export escaping and serialization", () => {
       "plain@example.com,2026-06-01T12:00:00.000Z,\r\n"
     );
   });
+
+  it("ignores inherited Object.prototype properties such as constructor when a custom field is unset", () => {
+    const createdAt = DateTime.makeUnsafe("2026-06-01T12:00:00.000Z");
+
+    assert.strictEqual(
+      formatContactCsvRow(
+        {
+          createdAt,
+          email: "proto@example.com",
+          fields: {},
+          optedOutAt: null,
+          subscriptions: new Map(),
+        },
+        [{ key: "constructor" }, { key: "toString" }],
+        []
+      ),
+      "proto@example.com,2026-06-01T12:00:00.000Z,,,\r\n"
+    );
+  });
 });
