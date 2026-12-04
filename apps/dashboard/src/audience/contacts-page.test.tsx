@@ -366,6 +366,49 @@ describe("contacts page", () => {
     );
   });
 
+  it("shows a filtered-empty state with Clear filters when a search matches no contacts", async () => {
+    server.use(...audience({ contacts: page([]) }));
+
+    const onSearch = renderPage({ search: "nobody@example.com" });
+
+    await expect(
+      screen.findByRole("heading", { name: "No matching contacts" })
+    ).resolves.toBeTruthy();
+    expect(
+      screen.getByText(
+        "No contacts match your current search or custom field filter."
+      )
+    ).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByLabelText("Search contacts")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+
+    expect(onSearch).toHaveBeenCalledWith({});
+  });
+
+  it("shows a status-filtered empty state and resets to everyone on the list", async () => {
+    server.use(...audience({ contacts: page([]) }));
+
+    const onSearch = renderPage({
+      listId: ListIdSchema.make(NEWS.id),
+      status: "pending",
+    });
+
+    await expect(
+      screen.findByRole("heading", { name: "No pending contacts" })
+    ).resolves.toBeTruthy();
+    expect(
+      screen.getByText("Nobody on Weekly news is pending right now.")
+    ).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show everyone on Weekly news" })
+    );
+
+    expect(onSearch).toHaveBeenCalledWith({ listId: NEWS.id });
+  });
+
   it("doesn't offer Add contact beside contacts that didn't load", async () => {
     server.use(
       http.get("*/api/organizations/:organizationId/contacts", () =>

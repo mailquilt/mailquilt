@@ -19,6 +19,7 @@ import {
   ready,
   RECIPIENT_COUNT,
   ROAST,
+  SENT,
 } from "./test-campaigns.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
@@ -56,6 +57,16 @@ const CUSTOMERS = {
   ...OFFERS,
   id: "lst_01h455vb4pex5vsknk084sn02s",
   name: "Customers",
+};
+
+const SCHEDULED = {
+  ...DRAFT,
+  schedule: {
+    at: "2026-11-30T14:00:00.000Z",
+    missed: null,
+    timeZone: "America/New_York",
+  },
+  status: "scheduled",
 };
 
 const reachLine = () => document.querySelector(".mq-reach")?.textContent ?? "";
@@ -345,4 +356,158 @@ describe("writing and editing a campaign", () => {
 
     await expect.poll(reachLine).toContain("3 contacts would get it now");
   });
+
+  it.each([
+    [
+      "a chosen list was deleted",
+      () => HttpResponse.json({ _tag: "ListNotFound" }, { status: 404 }),
+      "A list you chose was deleted. Choose another.",
+    ],
+    [
+      "the chosen provider connection was deleted",
+      () =>
+        HttpResponse.json(
+          { _tag: "ProviderConnectionNotFound" },
+          { status: 404 }
+        ),
+      "The provider connection you chose was deleted. Choose another.",
+    ],
+    [
+      "hosted tracking needs a tracking domain",
+      () =>
+        HttpResponse.json({ _tag: "TrackingDomainRequired" }, { status: 409 }),
+      "Hosted installs require your organization’s own tracking domain before open or click tracking can be turned on.",
+    ],
+    [
+      "the server can't be reached",
+      () => HttpResponse.error(),
+      "Mailquilt couldn’t save the draft. Check your connection, then try again.",
+    ],
+  ])(
+    "says why a new draft couldn't be saved when %s",
+    async (_, fail, message) => {
+      server.use(...ready(), http.post(CAMPAIGNS, fail));
+
+      const router = renderWithOrganizations(
+        <NewCampaignPage organization={organization} />
+      );
+
+      await screen.findByLabelText("Subject");
+      writeTheEmail();
+      submit("Save draft");
+
+      await expect(screen.findByRole("alert")).resolves.toHaveProperty(
+        "textContent",
+        message
+      );
+      expect(router.state.location.pathname).toBe("/");
+    }
+  );
+
+  it.each([
+    [
+      "the campaign was deleted",
+      () => HttpResponse.json({ _tag: "CampaignNotFound" }, { status: 404 }),
+      "This campaign was deleted, so it can’t be saved.",
+    ],
+    [
+      "the campaign is no longer a draft",
+      () => HttpResponse.json({ _tag: "CampaignNotDraft" }, { status: 409 }),
+      "This campaign was scheduled or has started sending, so it can’t be changed now.",
+    ],
+    [
+      "the server can't be reached",
+      () => HttpResponse.error(),
+      "Mailquilt couldn’t save your changes. Check your connection, then try again.",
+    ],
+  ])(
+    "says why draft changes couldn't be saved when %s",
+    async (_, fail, message) => {
+      server.use(
+        ...ready(),
+        http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+        http.put(CAMPAIGN, fail)
+      );
+
+      const router = renderWithOrganizations(
+        <EditCampaignPage
+          campaignId={CampaignIdSchema.make(DRAFT.id)}
+          organization={organization}
+        />
+      );
+
+      await screen.findByDisplayValue(DRAFT.subject);
+      type("Subject", "Updated subject");
+      submit("Save changes");
+
+      await expect(screen.findByRole("alert")).resolves.toHaveProperty(
+        "textContent",
+        message
+      );
+      expect(router.state.location.pathname).toBe("/");
+    }
+  );
+
+  it("says when the draft to edit isn't in the Organization", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({ _tag: "CampaignNotFound" }, { status: 404 })
+      )
+    );
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />
+    );
+
+    await expect(
+      screen.findByRole("heading", { name: "This campaign isn’t here" })
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "Go to Campaigns" }).getAttribute("href")
+    ).toBe("/campaigns");
+    expect(screen.queryByLabelText("Subject")).toBeNull();
+  });
+
+  it.each([
+    [
+      "scheduled",
+      SCHEDULED,
+      "This campaign is scheduled",
+      "It’s scheduled. Cancel its schedule on its page to change it.",
+    ],
+    [
+      "already sent",
+      SENT,
+      "This campaign can’t be changed",
+      "A campaign can be changed only while it’s a draft. Once it starts sending, it stays as it went out.",
+    ],
+  ])(
+    "refuses to edit a campaign that is %s and links back to its page",
+    async (_, campaign, heading, description) => {
+      server.use(
+        ...ready(),
+        http.get(CAMPAIGN, () => HttpResponse.json(campaign))
+      );
+      renderWithOrganizations(
+        <EditCampaignPage
+          campaignId={CampaignIdSchema.make(DRAFT.id)}
+          organization={organization}
+        />
+      );
+
+      await expect(
+        screen.findByRole("heading", { name: heading })
+      ).resolves.toBeDefined();
+      expect(screen.getByText(description)).toBeDefined();
+      expect(
+        screen
+          .getByRole("link", { name: "Go to the campaign" })
+          .getAttribute("href")
+      ).toBe(`/campaigns/${DRAFT.id}`);
+      expect(screen.queryByLabelText("Subject")).toBeNull();
+    }
+  );
 });
