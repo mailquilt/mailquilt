@@ -4,9 +4,13 @@ import {
   CampaignIdSchema,
   CampaignLists,
   CampaignPage,
+  CampaignPreview,
+  CampaignPreviewRequest,
   CampaignReport,
+  CampaignTestSendRequest,
   Count,
   ScheduleRequest,
+  TestEmailSent,
 } from "@repo/domain";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
@@ -15,6 +19,7 @@ import {
   CampaignNotDraftError,
   CampaignNotFoundError,
   CampaignNotSendingError,
+  ContactNotFoundError,
   DnsLookupFailedError,
   InsufficientScopeError,
   ListNotFoundError,
@@ -24,6 +29,7 @@ import {
   ProviderConnectionNotFoundError,
   RateLimitedError,
   ScheduleInPastError,
+  SendFailedError,
   SendingDomainNotReadyError,
   SendingDomainRequiredError,
   SignInRequiredError,
@@ -303,6 +309,48 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         ],
         params: campaignParams,
         success: Campaign,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "preview",
+      "/organizations/:organizationId/campaigns/:campaignId/preview",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          CampaignNotFoundError,
+          ContactNotFoundError,
+        ],
+        params: campaignParams,
+        payload: CampaignPreviewRequest,
+        success: CampaignPreview,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "testSend",
+      "/organizations/:organizationId/campaigns/:campaignId/test-send",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          RateLimitedError,
+          CampaignNotFoundError,
+          ContactNotFoundError,
+          ProviderConnectionNotFoundError,
+          SendingDomainRequiredError,
+          SendingDomainNotReadyError,
+          DnsLookupFailedError,
+          SendFailedError,
+        ],
+        params: campaignParams,
+        payload: CampaignTestSendRequest,
+        success: TestEmailSent,
       }
     )
   ) {}

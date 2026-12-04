@@ -79,6 +79,20 @@ export { CampaignNotFound } from "./campaign-not-found.ts";
 
 export { CampaignPage } from "./campaign-page.ts";
 
+export {
+  CampaignPreview,
+  CampaignPreviewRequest,
+  CampaignTestSendRequest,
+} from "./campaign-preview.ts";
+
+export {
+  renderMergeTagsHtml,
+  renderMergeTagsSubject,
+  renderMergeTagsText,
+} from "./merge-tags.ts";
+
+export type { MergeTagContext } from "./merge-tags.ts";
+
 export { CampaignReport } from "./campaign-report.ts";
 
 export { NoSubscribedContacts } from "./no-subscribed-contacts.ts";

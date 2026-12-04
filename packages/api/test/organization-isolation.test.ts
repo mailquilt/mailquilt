@@ -165,6 +165,22 @@ const TENANT_ENDPOINTS = {
     client: Client,
     { campaignId, organizationId }: Target
   ) => client.campaigns.cancel({ params: { campaignId, organizationId } }),
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/preview": (
+    client: Client,
+    { campaignId, organizationId }: Target
+  ) =>
+    client.campaigns.preview({
+      params: { campaignId, organizationId },
+      payload: {},
+    }),
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/test-send": (
+    client: Client,
+    { campaignId, organizationId }: Target
+  ) =>
+    client.campaigns.testSend({
+      params: { campaignId, organizationId },
+      payload: {},
+    }),
   "GET /api/organizations/:organizationId": (
     client: Client,
     { organizationId }: Target

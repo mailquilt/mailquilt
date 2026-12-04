@@ -4,6 +4,7 @@ import type {
   CampaignDraft,
   CampaignId,
   CampaignLists,
+  ContactFieldValue,
   OrganizationId,
   ProviderConnectionId,
 } from "@repo/domain";
@@ -36,6 +37,8 @@ import {
   campaignTotals,
   campaigns,
   contactEngagement,
+  contactFields,
+  contactFieldValues,
   contacts,
   organizations,
   providerConnections,
@@ -633,6 +636,72 @@ export const CampaignsLive = Layer.effect(
             )
             .orderBy(asc(campaignRecipients.contactId));
 
+          const fieldsByContact = new Map<
+            string,
+            Record<string, ContactFieldValue>
+          >();
+
+          if (recipients.length > 0) {
+            const contactIds = recipients.map(
+              (recipient) => recipient.contactId
+            );
+
+            const fieldRows = yield* db
+              .select({
+                contactId: contactFieldValues.contactId,
+                key: contactFields.key,
+                type: contactFields.type,
+                valueBoolean: contactFieldValues.valueBoolean,
+                valueDate: contactFieldValues.valueDate,
+                valueNumber: contactFieldValues.valueNumber,
+                valueText: contactFieldValues.valueText,
+              })
+              .from(contactFieldValues)
+              .innerJoin(
+                contactFields,
+                and(
+                  eq(
+                    contactFields.organizationId,
+                    contactFieldValues.organizationId
+                  ),
+                  eq(contactFields.id, contactFieldValues.fieldId)
+                )
+              )
+              .where(
+                and(
+                  eq(contactFieldValues.organizationId, organization),
+                  inArray(contactFieldValues.contactId, contactIds)
+                )
+              );
+
+            for (const row of fieldRows) {
+              let value: ContactFieldValue | null;
+
+              if (row.type === "text") {
+                value = row.valueText;
+              } else if (row.type === "number") {
+                value = row.valueNumber;
+              } else if (row.type === "date") {
+                value = row.valueDate;
+              } else {
+                value = row.valueBoolean;
+              }
+
+              if (value === null) {
+                continue;
+              }
+
+              let map = fieldsByContact.get(row.contactId);
+
+              if (map === undefined) {
+                map = {};
+                fieldsByContact.set(row.contactId, map);
+              }
+
+              map[row.key] = value;
+            }
+          }
+
           return Option.some({
             from:
               campaign.fromName === null
@@ -650,6 +719,7 @@ export const CampaignsLive = Layer.effect(
             recipients: recipients.map((recipient) => ({
               contactId: ContactIdSchema.make(recipient.contactId),
               email: recipient.email,
+              fields: fieldsByContact.get(recipient.contactId) ?? {},
             })),
             replyTo: campaign.replyTo,
             subject: campaign.subject,

@@ -1,5 +1,6 @@
 import { MailquiltApi } from "@repo/contract";
 import {
+  asMemberOf,
   cancelCampaign,
   cancelCampaignSchedule,
   countRecipients,
@@ -8,14 +9,17 @@ import {
   getCampaignReport,
   listCampaigns,
   pauseCampaign,
+  previewCampaign,
   resumeCampaign,
   scheduleCampaign,
   sendCampaign,
+  sendCampaignTest,
   updateCampaign,
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { authorizeOrganization } from "./auth/authorize.ts";
+import { signedIn } from "./auth/signed-in.ts";
 
 /** An Organization's Campaigns, for its members or scoped API keys (ADR 0007). */
 export const CampaignsHandlers = HttpApiBuilder.group(
@@ -117,6 +121,20 @@ export const CampaignsHandlers = HttpApiBuilder.group(
             role: "member",
             scope: "campaigns:write",
           })
+        )
+      )
+      .handle("preview", ({ params, payload }) =>
+        previewCampaign(params.campaignId, payload).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "campaigns:read",
+          })
+        )
+      )
+      .handle("testSend", ({ params, payload }) =>
+        sendCampaignTest(params.campaignId, payload).pipe(
+          asMemberOf(params.organizationId, "member"),
+          signedIn
         )
       )
 );

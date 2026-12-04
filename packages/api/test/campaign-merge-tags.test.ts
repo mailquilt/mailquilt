@@ -1,0 +1,434 @@
+import { assert, layer } from "@effect/vitest";
+import { MailquiltApi } from "@repo/contract";
+import { QueueInbox, SmtpOutbox } from "@repo/core/testing";
+import { TEST_EMAIL_LIMIT } from "@repo/domain";
+import { Effect } from "effect";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
+import { SqlClient } from "effect/sql";
+
+import {
+  clientWithCookie,
+  ownOrganization,
+  PASSWORD,
+  send as request,
+  sessionCookie,
+  signIn,
+  signUp,
+  uniqueEmail,
+  uniqueIp,
+  verificationLinkFor,
+} from "./accounts.ts";
+import { APP_URL, AppFetch, QueueWorker, TestApp } from "./harness.ts";
+import { addReadySendingDomain } from "./ready-sending-domain.ts";
+
+const POSTAL_ADDRESS = "14 Mill Lane\nBristol BS1 4XE";
+
+const signInAsNewOwner = Effect.gen(function* newOwnerWithEmail() {
+  const email = uniqueEmail();
+  yield* signUp(email);
+
+  const link = yield* verificationLinkFor(email);
+
+  if (link === undefined) {
+    return yield* Effect.die(new Error("No verification email was sent"));
+  }
+
+  yield* request("GET", link.slice(APP_URL.length));
+  const cookie = sessionCookie(yield* signIn(email, PASSWORD, uniqueIp()));
+  const client = yield* clientWithCookie(cookie);
+
+  const organization = yield* client.organizations.create({
+    payload: { name: "Acme Merge Co" },
+  });
+
+  const params = { organizationId: organization.id };
+
+  yield* client.organizations.updatePostalAddress({
+    params,
+    payload: { postalAddress: POSTAL_ADDRESS },
+  });
+
+  yield* addReadySendingDomain({ client, params });
+
+  const list = yield* client.lists.create({
+    params,
+    payload: { name: "Newsletter" },
+  });
+
+  const connection = yield* client.providerConnections.create({
+    params,
+    payload: {
+      from: { email: "news@acme.example", name: "Acme News" },
+      name: "SMTP Relay",
+      smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+    },
+  });
+
+  return { client, connection, email, list, organization, params };
+});
+
+const clientWithApiKey = (token: string) =>
+  Effect.gen(function* makeApiKeyClient() {
+    const fetch = yield* AppFetch;
+
+    return yield* HttpApiClient.make(MailquiltApi, {
+      baseUrl: APP_URL,
+      transformClient: HttpClient.mapRequest(
+        HttpClientRequest.setHeader("authorization", `Bearer ${token}`)
+      ),
+    }).pipe(
+      Effect.provide(FetchHttpClient.layer),
+      Effect.provideService(FetchHttpClient.Fetch, fetch)
+    );
+  });
+
+layer(TestApp, { timeout: "2 minutes" })(
+  "Campaign merge tags, previews, and test sends",
+  (test) => {
+    test.effect(
+      "personalizes Campaign subject, HTML, and plain-text per Contact with HTML escaping, fallbacks, and safe click tracking",
+      () =>
+        Effect.gen(function* sendPersonalizedCampaign() {
+          const { client, connection, list, params } = yield* signInAsNewOwner;
+          const smtp = yield* SmtpOutbox;
+          const inbox = yield* QueueInbox;
+          const worker = yield* QueueWorker;
+
+          yield* client.contactFields.create({
+            params,
+            payload: { key: "first_name", name: "First name", type: "text" },
+          });
+
+          yield* client.contactFields.create({
+            params,
+            payload: { key: "promo_code", name: "Promo code", type: "text" },
+          });
+
+          yield* client.contacts.create({
+            params,
+            payload: {
+              email: "ada@example.com",
+              fields: {
+                first_name: `Ada <script>alert("x")</script> & Co`,
+                promo_code: "ADA2026",
+              },
+              listIds: [list.id],
+            },
+          });
+
+          yield* client.contacts.create({
+            params,
+            payload: {
+              email: "alan@example.com",
+              fields: {},
+              listIds: [list.id],
+            },
+          });
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              from: { email: "news@acme.example", name: "Acme News" },
+              html: `<p>Hi {{ first_name | default: "there" }} ({{ email }})!</p><p><a href="https://example.com/offer/{{ promo_code | default: 'WELCOME' }}">Claim offer</a></p>`,
+              listIds: [list.id],
+              providerConnectionId: connection.id,
+              subject: `Hello {{ first_name | default: "friend" }} — {{ field.promo_code | default: "WELCOME" }}`,
+              trackClicks: true,
+              trackOpens: false,
+            },
+          });
+
+          yield* client.campaigns.send({
+            params: { ...params, campaignId: campaign.id },
+          });
+
+          const queued = yield* inbox.takeAll;
+
+          for (const message of queued) {
+            yield* worker.deliver(message);
+          }
+
+          const sent = (yield* smtp.sent).filter(
+            (entry) =>
+              entry.email.to === "ada@example.com" ||
+              entry.email.to === "alan@example.com"
+          );
+
+          assert.strictEqual(sent.length, 2);
+
+          const ada = sent.find(
+            (entry) => entry.email.to === "ada@example.com"
+          );
+
+          const alan = sent.find(
+            (entry) => entry.email.to === "alan@example.com"
+          );
+
+          assert.isDefined(ada);
+          assert.isDefined(alan);
+
+          assert.strictEqual(
+            ada.email.subject,
+            `Hello Ada <script>alert("x")</script> & Co — ADA2026`
+          );
+          assert.isTrue(
+            ada.email.html?.includes(
+              "Hi Ada &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; Co (ada@example.com)!"
+            )
+          );
+          assert.isFalse(ada.email.html?.includes("<script>"));
+          assert.isTrue(
+            ada.email.text?.includes(
+              `Hi Ada <script>alert("x")</script> & Co (ada@example.com)!`
+            )
+          );
+          assert.isTrue(ada.email.text?.includes("/offer/ADA2026"));
+          assert.isTrue(ada.email.html?.includes(`${APP_URL}/t/c?token=`));
+
+          assert.strictEqual(alan.email.subject, "Hello friend — WELCOME");
+          assert.isTrue(
+            alan.email.html?.includes("Hi there (alan@example.com)!")
+          );
+          assert.isTrue(alan.email.text?.includes("/offer/WELCOME"));
+        })
+    );
+
+    test.effect(
+      "previews a Campaign with sample data, Contact data, and unsaved overrides with HTML escaping",
+      () =>
+        Effect.gen(function* previewCampaignCases() {
+          const { client, connection, list, params } = yield* signInAsNewOwner;
+
+          yield* client.contactFields.create({
+            params,
+            payload: { key: "first_name", name: "First name", type: "text" },
+          });
+
+          const contact = yield* client.contacts.create({
+            params,
+            payload: {
+              email: "grace@example.com",
+              fields: { first_name: "Grace" },
+              listIds: [list.id],
+            },
+          });
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              from: { email: "news@acme.example" },
+              html: `<p>Welcome {{ first_name | default: "friend" }} ({{ email }})</p>`,
+              listIds: [list.id],
+              providerConnectionId: connection.id,
+              subject: `Update for {{ first_name | default: "you" }}`,
+            },
+          });
+
+          const samplePreview = yield* client.campaigns.preview({
+            params: { ...params, campaignId: campaign.id },
+            payload: {
+              email: "sample@example.com",
+              fields: { first_name: "<img src=x onerror=alert(1)>" },
+            },
+          });
+
+          assert.strictEqual(
+            samplePreview.subject,
+            "Update for <img src=x onerror=alert(1)>"
+          );
+          assert.isTrue(
+            samplePreview.html.includes(
+              "Welcome &lt;img src=x onerror=alert(1)&gt; (sample@example.com)"
+            )
+          );
+          assert.isFalse(samplePreview.html.includes("<img src=x"));
+          assert.isTrue(
+            samplePreview.html.includes(
+              "Acme Merge Co, 14 Mill Lane, Bristol BS1 4XE"
+            )
+          );
+          assert.isTrue(
+            samplePreview.text.includes(
+              "Welcome <img src=x onerror=alert(1)> (sample@example.com)"
+            )
+          );
+
+          const contactPreview = yield* client.campaigns.preview({
+            params: { ...params, campaignId: campaign.id },
+            payload: {
+              contactId: contact.id,
+              html: "<p>Draft for {{ first_name }} at {{ email }}</p>",
+              subject: "Draft: {{ first_name }}",
+            },
+          });
+
+          assert.strictEqual(contactPreview.subject, "Draft: Grace");
+          assert.isTrue(
+            contactPreview.html.includes("Draft for Grace at grace@example.com")
+          );
+
+          const other = yield* ownOrganization;
+
+          const otherContact = yield* other.client.contacts.create({
+            params: other.params,
+            payload: { email: "intruder-target@example.com", listIds: [] },
+          });
+
+          const crossOrgError = yield* client.campaigns
+            .preview({
+              params: { ...params, campaignId: campaign.id },
+              payload: { contactId: otherContact.id },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(crossOrgError._tag, "ContactNotFound");
+        })
+    );
+
+    test.effect(
+      "sends a test copy only to the signed-in member's own email without mutating draft status or totals, enforces Sending Domain and rate limits, and refuses API keys",
+      () =>
+        Effect.gen(function* testSendFlow() {
+          const {
+            client,
+            connection,
+            email: memberEmail,
+            list,
+            params,
+          } = yield* signInAsNewOwner;
+
+          const smtp = yield* SmtpOutbox;
+          const sql = yield* SqlClient.SqlClient;
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              from: { email: "news@acme.example", name: "Acme News" },
+              html: `<p>Hello {{ first_name | default: "member" }} ({{ email }})</p>`,
+              listIds: [list.id],
+              providerConnectionId: connection.id,
+              replyTo: "replies@acme.example",
+              subject: `Weekly digest for {{ first_name | default: "you" }}`,
+            },
+          });
+
+          const sent = yield* client.campaigns.testSend({
+            params: { ...params, campaignId: campaign.id },
+            payload: {
+              fields: { first_name: "<b>Boss</b>" },
+            },
+          });
+
+          assert.isTrue(sent.messageId.length > 0);
+
+          const delivered = (yield* smtp.sent).filter(
+            (entry) => entry.email.to === memberEmail
+          );
+
+          assert.strictEqual(delivered.length, 1);
+
+          const [firstDelivered] = delivered;
+          assert.isDefined(firstDelivered);
+          const testEmail = firstDelivered.email;
+
+          assert.strictEqual(testEmail.to, memberEmail);
+          assert.strictEqual(testEmail.replyTo, "replies@acme.example");
+          assert.strictEqual(
+            testEmail.subject,
+            "[Test] Weekly digest for <b>Boss</b>"
+          );
+          assert.isTrue(
+            testEmail.html?.includes(
+              `Hello &lt;b&gt;Boss&lt;/b&gt; (${memberEmail})`
+            )
+          );
+          assert.isFalse(testEmail.html?.includes("<b>Boss</b>"));
+          assert.isTrue(
+            testEmail.text?.includes(`Hello <b>Boss</b> (${memberEmail})`)
+          );
+
+          const reloaded = yield* client.campaigns.get({
+            params: { ...params, campaignId: campaign.id },
+          });
+
+          assert.strictEqual(reloaded.status, "draft");
+          assert.deepStrictEqual(reloaded.recipients, {
+            failed: 0,
+            sent: 0,
+            total: 0,
+          });
+
+          const report = yield* client.campaigns.report({
+            params: { ...params, campaignId: campaign.id },
+          });
+
+          assert.strictEqual(report.sent, 0);
+
+          const recipientRows = yield* sql<{ readonly count: number }>`
+            select count(*)::int as count
+            from campaign_recipients
+            where campaign_id = ${campaign.id}
+          `;
+
+          assert.strictEqual(recipientRows[0]?.count, 0);
+
+          const unverifiedCampaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              from: { email: "news@unverified.example" },
+              html: "<p>Test</p>",
+              listIds: [list.id],
+              providerConnectionId: connection.id,
+              subject: "Unverified",
+            },
+          });
+
+          const missingDomain = yield* client.campaigns
+            .testSend({
+              params: { ...params, campaignId: unverifiedCampaign.id },
+              payload: {},
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(missingDomain._tag, "SendingDomainRequired");
+
+          const apiKey = yield* client.apiKeys.create({
+            params,
+            payload: { name: "Bot", scopes: ["campaigns:write"] },
+          });
+
+          const bot = yield* clientWithApiKey(apiKey.token);
+
+          const botError = yield* bot.campaigns
+            .testSend({
+              params: { ...params, campaignId: campaign.id },
+              payload: {},
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(botError._tag, "SignInRequired");
+
+          for (let attempt = 2; attempt < TEST_EMAIL_LIMIT.max; attempt += 1) {
+            yield* client.campaigns.testSend({
+              params: { ...params, campaignId: campaign.id },
+              payload: {},
+            });
+          }
+
+          const limited = yield* client.campaigns
+            .testSend({
+              params: { ...params, campaignId: campaign.id },
+              payload: {},
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(limited._tag, "RateLimited");
+        })
+    );
+  }
+);
