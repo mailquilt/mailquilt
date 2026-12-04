@@ -1872,11 +1872,18 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
         const { campaign, campaignParams, client, connection, list } = owner;
 
         yield* addContacts(owner, ["ada@example.com"], [list.id]);
-        yield* client.campaigns.send({ params: campaignParams });
 
-        const again = yield* client.campaigns
-          .send({ params: campaignParams })
-          .pipe(Effect.flip);
+        const sendResults = yield* Effect.all(
+          [
+            client.campaigns
+              .send({ params: campaignParams })
+              .pipe(Effect.result),
+            client.campaigns
+              .send({ params: campaignParams })
+              .pipe(Effect.result),
+          ],
+          { concurrency: "unbounded" }
+        );
 
         const edit = yield* client.campaigns
           .update({
@@ -1892,7 +1899,17 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
 
         yield* (yield* QueueWorker).deliverAll;
 
-        assert.strictEqual(again._tag, "CampaignNotDraft");
+        const successes = sendResults.filter(
+          (result) => result._tag === "Success"
+        );
+
+        const failures = sendResults.filter(
+          (result) => result._tag === "Failure"
+        );
+
+        assert.lengthOf(successes, 1);
+        assert.lengthOf(failures, 1);
+        assert.strictEqual(failures[0]?.failure._tag, "CampaignNotDraft");
         assert.strictEqual(edit._tag, "CampaignNotDraft");
         assert.deepStrictEqual(yield* sentTo(campaign.subject), [
           "ada@example.com",

@@ -9,7 +9,15 @@ import {
 } from "@repo/core";
 import type { QueueMessage } from "@repo/core";
 import { CampaignIdSchema, OrganizationIdSchema } from "@repo/domain";
-import { DateTime, Effect, Layer, Redacted, Ref, Schema } from "effect";
+import {
+  DateTime,
+  Deferred,
+  Effect,
+  Layer,
+  Redacted,
+  Ref,
+  Schema,
+} from "effect";
 
 import { Database, DatabaseLive } from "../src/database.ts";
 import { migrateDatabase } from "../src/migrate.ts";
@@ -162,6 +170,69 @@ layer(PostgresLive, { timeout: "2 minutes" })("Queue outbox", (test) => {
           );
 
           assert.deepStrictEqual(forwarded, [startAt(due)]);
+          assert.deepStrictEqual(yield* forwardAll, []);
+        }).pipe(Effect.provide(database));
+      })
+  );
+
+  test.effect(
+    "forwards each outbox row once when two forwarders run concurrently",
+    () =>
+      Effect.gen(function* concurrentForwarders() {
+        const database = yield* migratedDatabase;
+        const count = 150;
+
+        yield* Effect.gen(function* forwardConcurrently() {
+          yield* enqueueIn(
+            "commits",
+            Array.from({ length: count }, (_, index) => batch(index))
+          );
+
+          const firstBatchClaimed = yield* Deferred.make<undefined>();
+          const secondDone = yield* Deferred.make<undefined>();
+          const forwardedByFirst = yield* Ref.make<readonly unknown[]>([]);
+          const forwardedBySecond = yield* Ref.make<readonly unknown[]>([]);
+
+          const firstForwarder = forwardQueueOutbox((messages) =>
+            Effect.gen(function* sendFirst() {
+              yield* Ref.update(forwardedByFirst, (earlier) => [
+                ...earlier,
+                ...messages,
+              ]);
+              yield* Deferred.succeed(firstBatchClaimed, undefined);
+              yield* Deferred.await(secondDone);
+            })
+          );
+
+          const secondForwarder = Effect.gen(function* runSecond() {
+            yield* Deferred.await(firstBatchClaimed);
+            yield* forwardQueueOutbox((messages) =>
+              Ref.update(forwardedBySecond, (earlier) => [
+                ...earlier,
+                ...messages,
+              ])
+            );
+          }).pipe(Effect.ensuring(Deferred.succeed(secondDone, undefined)));
+
+          yield* Effect.all([firstForwarder, secondForwarder], {
+            concurrency: "unbounded",
+          });
+
+          const first = yield* Ref.get(forwardedByFirst);
+          const second = yield* Ref.get(forwardedBySecond);
+
+          assert.deepStrictEqual(
+            batchNumbers(first),
+            Array.from({ length: 100 }, (_, index) => index)
+          );
+          assert.deepStrictEqual(
+            batchNumbers(second),
+            Array.from({ length: 50 }, (_, index) => index + 100)
+          );
+          assert.deepStrictEqual(
+            batchNumbers([...first, ...second]),
+            Array.from({ length: count }, (_, index) => index)
+          );
           assert.deepStrictEqual(yield* forwardAll, []);
         }).pipe(Effect.provide(database));
       })
