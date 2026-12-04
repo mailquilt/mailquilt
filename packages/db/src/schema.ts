@@ -1137,3 +1137,38 @@ export const apiKeys = pgTable(
     ),
   ]
 );
+
+/**
+ * Metadata for an uploaded image (`img_…`) owned by an Organization. Binary
+ * bytes live in object storage under `storage_key` (namespaced by
+ * `organization_id`), while `content_type` holds the magic-byte-sniffed MIME
+ * type.
+ */
+export const images = pgTable(
+  "images",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    storageKey: text("storage_key").notNull().unique(),
+    contentType: text("content_type").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    filename: text("filename").notNull(),
+    uploadedByUserId: text("uploaded_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("images_organization_id_id_idx").on(table.organizationId, table.id),
+    check(
+      "images_content_type_check",
+      sql`${table.contentType} in ('image/png', 'image/jpeg', 'image/gif', 'image/webp')`
+    ),
+    check(
+      "images_byte_size_check",
+      sql`${table.byteSize} > 0 and ${table.byteSize} <= 5242880`
+    ),
+  ]
+);

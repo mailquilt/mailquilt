@@ -30,6 +30,7 @@ import {
   SesProviderLive,
   SmtpProviderLive,
   SmtpProviderUnavailable,
+  storageLive,
 } from "@repo/runtime-cloudflare";
 import type { QueueBinding } from "@repo/runtime-cloudflare";
 import {
@@ -232,6 +233,7 @@ const makeApp = (env: Env) => {
           passwordBreachCheckerLive,
           SystemMailerConfigFromEnv.pipe(Layer.provide(configFromEnv(env))),
           eventRetentionLive(env),
+          storageLive(env.STORAGE),
           updateCheckerLive(env)
         )
       ),

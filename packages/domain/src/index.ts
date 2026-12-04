@@ -208,12 +208,36 @@ export { DnsLookupFailed } from "./dns-lookup-failed.ts";
 export { Health } from "./health.ts";
 
 export {
+  Image,
+  IMAGE_CONTENT_TYPES,
+  ImageContentTypeSchema,
+  ImageFilename,
+  imagePublicPath,
+  imageStorageKey,
+  MAX_IMAGE_BYTES,
+  MAX_IMAGE_FILENAME_LENGTH,
+  sanitizeImageFilename,
+  sniffImageContentType,
+} from "./image.ts";
+
+export type { ImageContentType } from "./image.ts";
+
+export { ImageNotFound } from "./image-not-found.ts";
+
+export { ImagePage } from "./image-page.ts";
+
+export { InvalidImageFile } from "./invalid-image-file.ts";
+
+export { StorageUnavailable } from "./storage-unavailable.ts";
+
+export {
   ApiKeyIdSchema,
   CampaignIdSchema,
   ContactFieldIdSchema,
   ContactIdSchema,
   ContactImportIdSchema,
   encodeTypeId,
+  ImageIdSchema,
   InvitationIdSchema,
   ListIdSchema,
   MemberIdSchema,
@@ -222,6 +246,7 @@ export {
   newContactFieldId,
   newContactId,
   newContactImportId,
+  newImageId,
   newInvitationId,
   newListId,
   newMemberId,
@@ -246,6 +271,7 @@ export type {
   ContactFieldId,
   ContactId,
   ContactImportId,
+  ImageId,
   InvitationId,
   ListId,
   MemberId,

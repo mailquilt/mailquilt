@@ -21,3 +21,5 @@ export { SesProviderLive } from "./ses.ts";
 export { SmtpProviderLive, SmtpProviderUnavailable } from "./smtp.ts";
 
 export { SesNotificationsLive } from "./sns.ts";
+
+export { storageLive } from "./storage.ts";

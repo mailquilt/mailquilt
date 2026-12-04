@@ -10,6 +10,7 @@ import { ContactsLive } from "./contacts.ts";
 import { DatabaseHealthLive, DatabaseLive } from "./database.ts";
 import { DeliveryEventPartitionsLive } from "./delivery-event-partitions.ts";
 import { DeliveryFeedbackLive } from "./delivery-feedback.ts";
+import { ImagesLive } from "./images.ts";
 import { InstanceLive } from "./instance.ts";
 import { InvitationsLive } from "./invitations.ts";
 import { ListsLive } from "./lists.ts";
@@ -41,6 +42,8 @@ export { Database, DatabaseHealthLive, DatabaseLive } from "./database.ts";
 export { DeliveryEventPartitionsLive } from "./delivery-event-partitions.ts";
 
 export { DeliveryFeedbackLive } from "./delivery-feedback.ts";
+
+export { ImagesLive } from "./images.ts";
 
 export { InstanceLive } from "./instance.ts";
 
@@ -86,6 +89,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   DatabaseHealthLive,
   DeliveryEventPartitionsLive,
   DeliveryFeedbackLive,
+  ImagesLive,
   InstanceLive,
   InvitationsLive,
   ListsLive,

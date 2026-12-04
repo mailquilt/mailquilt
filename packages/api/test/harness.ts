@@ -32,17 +32,20 @@ import type {
   CloudflareEmailProvider,
   SesProvider,
   SmtpProvider,
+  Storage,
   SystemMailer,
   SystemMailerSmtp,
 } from "@repo/core";
 import type {
   DnsZone,
   CloudflareEmailOutbox,
+  InMemoryStorage,
   SesOutbox,
   SmtpOutbox,
   SystemMailerOutbox,
 } from "@repo/core/testing";
 import {
+  InMemoryStorageLive,
   InProcessQueueLive,
   QueueInbox,
   RecordingCloudflareEmailProviderLive,
@@ -123,6 +126,8 @@ type Fakes =
   | Dns.Dns
   | DnsZone
   | PasswordBreachChecker
+  | Storage
+  | InMemoryStorage
   | UpdateChecker;
 
 const startPostgres = Effect.acquireRelease(
@@ -362,6 +367,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           RecordingCloudflareEmailProviderLive,
           sesNotificationsFor(snsSigner),
           InProcessQueueLive,
+          InMemoryStorageLive,
           ScriptedDnsLive,
           BounceReportsLive,
           Layer.succeed(BounceDomain, {

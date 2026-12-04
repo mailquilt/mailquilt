@@ -24,6 +24,7 @@ import {
   SesNotificationsLive,
   SesProviderLive,
   SmtpProviderLive,
+  StorageFromEnv,
 } from "@repo/runtime-node";
 import { Config, Effect, Layer } from "effect";
 import {
@@ -47,6 +48,7 @@ const HttpServerLive = Layer.unwrap(
 
 const DashboardLive = Layer.mergeAll(
   HttpRouter.add("*", "/api/*", HttpServerResponse.empty({ status: 404 })),
+  HttpRouter.add("*", "/images/*", HttpServerResponse.empty({ status: 404 })),
   HttpStaticServer.layer({
     cacheControl: "no-cache",
     root: DASHBOARD_DIR,
@@ -76,6 +78,8 @@ const CaptchaLive = CaptchaFromEnv.pipe(
   Layer.provideMerge(DeploymentModeFromEnv)
 );
 
+const StorageLive = StorageFromEnv.pipe(Layer.provide(FetchHttpClient.layer));
+
 const PortsLive = SystemMailerAfterResponding.pipe(
   Layer.provide(SystemMailerLive),
   Layer.provideMerge(
@@ -90,6 +94,7 @@ const PortsLive = SystemMailerAfterResponding.pipe(
       SesNotificationsLive,
       SesProviderLive,
       SmtpProviderLive,
+      StorageLive,
       SystemMailerConfigFromEnv,
       UpdateCheckerLive
     )

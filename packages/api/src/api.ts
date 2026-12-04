@@ -10,6 +10,7 @@ import { ConfirmRoutes } from "./confirm/routes.ts";
 import { ContactFieldsHandlers } from "./contact-fields.ts";
 import { ContactImportsHandlers } from "./contact-imports.ts";
 import { ContactsHandlers } from "./contacts.ts";
+import { ImageServeRoutes, ImagesHandlers } from "./images.ts";
 import { InstanceHandlers } from "./instance.ts";
 import { InvitationsHandlers } from "./invitations.ts";
 import { ListsHandlers } from "./lists.ts";
@@ -46,6 +47,7 @@ export const ApiLive = Layer.mergeAll(
         ContactFieldsHandlers,
         ContactImportsHandlers,
         ContactsHandlers,
+        ImagesHandlers,
         InstanceHandlers,
         InvitationsHandlers,
         ListsHandlers,
@@ -64,6 +66,7 @@ export const ApiLive = Layer.mergeAll(
   ),
   AuthRoutes,
   ConfirmRoutes,
+  ImageServeRoutes,
   OpenApiRoutes,
   PreferencesRoutes,
   SesWebhookRoutes,

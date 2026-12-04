@@ -8,6 +8,7 @@ import type {
   ContactFieldId,
   ContactId,
   ContactImportId,
+  ImageId,
   InvitationId,
   ListId,
   MemberId,
@@ -151,6 +152,7 @@ interface RoleTarget {
   readonly contactFieldId: ContactFieldId;
   readonly contactId: ContactId;
   readonly contactImportId: ContactImportId;
+  readonly imageId: ImageId;
   readonly invitationId: InvitationId;
   readonly listId: ListId;
   readonly memberId: MemberId;
@@ -175,6 +177,10 @@ const sampleCampaign = {
   html: "<p>Hello</p>",
   subject: "Hello",
 } as const;
+
+const samplePng = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+]);
 
 // WARNING: every endpoint under /organizations/:organizationId must declare its required role here; the coverage test fails if any endpoint is missing.
 const TENANT_ENDPOINT_ROLES = {
@@ -365,6 +371,25 @@ const TENANT_ENDPOINT_ROLES = {
   "GET /api/organizations/:organizationId/lists": {
     call: (client, { organizationId }) =>
       client.lists.list({ params: { organizationId } }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/images": {
+    call: (client, { organizationId }) =>
+      client.images.list({ params: { organizationId }, query: {} }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/images": {
+    call: (client, { organizationId }) =>
+      client.images.upload({
+        params: { organizationId },
+        payload: Stream.make(samplePng),
+        query: { filename: "banner.png" },
+      }),
+    role: "member",
+  },
+  "DELETE /api/organizations/:organizationId/images/:imageId": {
+    call: (client, { imageId, organizationId }) =>
+      client.images.remove({ params: { imageId, organizationId } }),
     role: "member",
   },
   "POST /api/organizations/:organizationId/lists": {
@@ -1099,12 +1124,19 @@ layer(TestApp, { timeout: "2 minutes" })(
             payload: { name: "Role test key", scopes: ["contacts:read"] },
           });
 
+          const image = yield* owner.images.upload({
+            params,
+            payload: Stream.make(samplePng),
+            query: { filename: "banner.png" },
+          });
+
           const target: RoleTarget = {
             apiKeyId: createdApiKey.apiKey.id,
             campaignId: campaign.id,
             contactFieldId: contactField.id,
             contactId: contact.id,
             contactImportId: contactImport.id,
+            imageId: image.id,
             invitationId: pendingInvite.id,
             listId: list.id,
             memberId: memberUser.member.id,

@@ -680,6 +680,9 @@ importers:
       '@repo/providers':
         specifier: workspace:*
         version: link:../providers
+      aws4fetch:
+        specifier: 'catalog:'
+        version: 1.0.20
       effect:
         specifier: 'catalog:'
         version: 4.1.4

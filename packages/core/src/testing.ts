@@ -41,4 +41,6 @@ export type { RecordedSesSend } from "./ses-outbox.ts";
 
 export { InProcessQueueLive, QueueInbox } from "./in-process-queue.ts";
 
+export { InMemoryStorage, InMemoryStorageLive } from "./in-memory-storage.ts";
+
 export { DnsZone, ScriptedDnsLive, txtRecord } from "./scripted-dns.ts";
