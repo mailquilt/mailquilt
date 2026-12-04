@@ -1,4 +1,10 @@
-import { Organization, TemplateDraft, TemplateIdSchema } from "@repo/domain";
+import {
+  ImageIdSchema,
+  MAX_IMAGE_BYTES,
+  Organization,
+  TemplateDraft,
+  TemplateIdSchema,
+} from "@repo/domain";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
@@ -20,6 +26,7 @@ import {
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
 import { NewTemplatePage } from "./template-editor-page.tsx";
+import { uploadEditorImage } from "./templates-api.ts";
 import { TemplatesPage } from "./templates-page.tsx";
 
 const api = setupServer();
@@ -27,7 +34,9 @@ const organization = Schema.decodeUnknownSync(Organization)(ACME);
 const decodeDraft = Schema.decodeUnknownSync(TemplateDraft);
 
 const TEMPLATES_URL = `*/api/organizations/${ACME.id}/templates`;
+const IMAGES_URL = `*/api/organizations/${ACME.id}/images`;
 const TEMPLATE_ID = TemplateIdSchema.make("tpl_01h455vb4pex5vsknk084sn02q");
+const IMAGE_ID = ImageIdSchema.make("img_01h455vb4pex5vsknk084sn02q");
 
 const VISUAL_SUMMARY = {
   createdAt: "2026-12-04T10:00:00.000Z",
@@ -237,5 +246,131 @@ describe("templates dashboard UI", () => {
         .getByRole("link", { name: "Start blank campaign" })
         .getAttribute("href")
     ).toBe("/campaigns/new");
+  });
+
+  it("uploads an editor image through the typed client and returns its hosted URL", async () => {
+    let seenFilename: string | null = null;
+    let seenBytes = 0;
+
+    api.use(
+      http.post(IMAGES_URL, async ({ request }) => {
+        seenFilename = new URL(request.url).searchParams.get("filename");
+        const body = await request.arrayBuffer();
+        seenBytes = body.byteLength;
+
+        return HttpResponse.json(
+          {
+            byteSize: seenBytes,
+            contentType: "image/png",
+            createdAt: "2026-12-04T10:00:00.000Z",
+            filename: "hero.png",
+            id: IMAGE_ID,
+            url: `https://mail.example.com/images/${ACME.id}/${IMAGE_ID}`,
+          },
+          { status: 201 }
+        );
+      })
+    );
+
+    const file = new File(
+      [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
+      "hero.png",
+      { type: "image/png" }
+    );
+
+    const result = await uploadEditorImage(organization.id, file);
+
+    expect(seenFilename).toBe("hero.png");
+    expect(seenBytes).toBe(8);
+    expect(result).toStrictEqual({
+      url: `https://mail.example.com/images/${ACME.id}/${IMAGE_ID}`,
+    });
+  });
+
+  it("omits empty filenames and fails fast before uploading oversized files", async () => {
+    let seenHasFilename: boolean | null = null;
+
+    api.use(
+      http.post(IMAGES_URL, async ({ request }) => {
+        await request.arrayBuffer();
+        seenHasFilename = new URL(request.url).searchParams.has("filename");
+
+        return HttpResponse.json(
+          {
+            byteSize: 4,
+            contentType: "image/png",
+            createdAt: "2026-12-04T10:00:00.000Z",
+            filename: "image.png",
+            id: IMAGE_ID,
+            url: `https://mail.example.com/images/${ACME.id}/${IMAGE_ID}`,
+          },
+          { status: 201 }
+        );
+      })
+    );
+
+    const unnamed = new File([new Uint8Array([1, 2, 3, 4])], "   ", {
+      type: "image/png",
+    });
+
+    await uploadEditorImage(organization.id, unnamed);
+    expect(seenHasFilename).toBeFalsy();
+
+    const oversized = new File(
+      [new Uint8Array(MAX_IMAGE_BYTES + 1)],
+      "huge.png",
+      { type: "image/png" }
+    );
+
+    await expect(uploadEditorImage(organization.id, oversized)).rejects.toThrow(
+      "Image exceeds the 5 MB limit."
+    );
+  });
+
+  it("surfaces clear error messages when the API rejects an image or storage is unavailable", async () => {
+    api.use(
+      http.post(IMAGES_URL, async ({ request }) => {
+        await request.arrayBuffer();
+
+        return HttpResponse.json(
+          {
+            _tag: "InvalidImageFile",
+            detail:
+              "Unsupported file type. Only PNG, JPEG, GIF, and WebP images are allowed.",
+          },
+          { status: 422 }
+        );
+      })
+    );
+
+    const svg = new File(["<svg></svg>"], "icon.svg", {
+      type: "image/svg+xml",
+    });
+
+    await expect(uploadEditorImage(organization.id, svg)).rejects.toThrow(
+      "Unsupported file type. Only PNG, JPEG, GIF, and WebP images are allowed."
+    );
+
+    api.use(
+      http.post(IMAGES_URL, async ({ request }) => {
+        await request.arrayBuffer();
+
+        return HttpResponse.json(
+          {
+            _tag: "StorageUnavailable",
+            detail: "S3 PUT returned HTTP 503.",
+          },
+          { status: 503 }
+        );
+      })
+    );
+
+    const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "a.png", {
+      type: "image/png",
+    });
+
+    await expect(uploadEditorImage(organization.id, png)).rejects.toThrow(
+      "Image storage isn’t available right now. Ask your instance admin to check object storage settings."
+    );
   });
 });
