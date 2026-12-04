@@ -2,6 +2,7 @@ import type { InstanceStatus } from "@repo/domain";
 import { Navigate, useLocation } from "@tanstack/react-router";
 import { createContext, useContext } from "react";
 
+import { loadingFirstTime } from "../api.ts";
 import { PageLoadFailed, PageLoading } from "../layout/page-states.tsx";
 import { useInstanceStatus } from "./instance-api.ts";
 
@@ -26,10 +27,11 @@ export const useInstanceStatusOfGate = () => {
  * signed-out page sends the person to setup.
  */
 export const SetupGate = ({ children }: { children: React.ReactNode }) => {
-  const { data: status, isPending, refetch } = useInstanceStatus();
+  const statusQuery = useInstanceStatus();
+  const { data: status, refetch } = statusQuery;
   const { pathname } = useLocation();
 
-  if (isPending) {
+  if (loadingFirstTime(statusQuery)) {
     return <PageLoading />;
   }
 

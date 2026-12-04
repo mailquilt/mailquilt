@@ -1,19 +1,48 @@
+import { LinkProvider, Toasty } from "@cloudflare/kumo";
 import { ListIdSchema, Organization } from "@repo/domain";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { delay, http, HttpResponse } from "msw";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { RouterLink } from "../layout/router-link.tsx";
+import { AccountContext } from "../layout/session-gates.tsx";
+import {
+  OrganizationsProvider,
+  useOrganizations,
+} from "../organizations/organizations.tsx";
 import {
   ACME,
+  BOLT,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { Route as ContactsRoute } from "../routes/_app/contacts/index.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
-import { consistentSearch } from "./contact-search.ts";
+import { consistentSearch, decodeContactSearch } from "./contact-search.ts";
 import type { ContactSearch } from "./contact-search.ts";
 import { ContactsPage } from "./contacts-page.tsx";
 import { WRAP_POINT } from "./format.ts";
+
+const SwitchToBolt = () => {
+  const { switchTo } = useOrganizations();
+
+  return (
+    <button onClick={() => switchTo(BOLT.id)} type="button">
+      Switch to Bolt
+    </button>
+  );
+};
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -645,5 +674,136 @@ describe("contacts page", () => {
       )
     ).toBeTruthy();
     expect(added).toStrictEqual({ contactIds: [ADA.id, ALAN.id] });
+  });
+
+  it("does not request the new Organization's contacts with the previous Organization's list filter or cursor", async () => {
+    const ContactsComponent = ContactsRoute.options.component;
+
+    if (ContactsComponent === undefined) {
+      throw new Error("Expected Contacts route component");
+    }
+
+    const requests: { organizationId: string; search: string }[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME, BOLT])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contacts",
+        ({ params, request }) => {
+          const url = new URL(request.url);
+
+          requests.push({
+            organizationId: String(params.organizationId),
+            search: url.search,
+          });
+
+          return HttpResponse.json(page([ADA]));
+        }
+      )
+    );
+
+    const root = createRootRoute({
+      component: () => (
+        <LinkProvider component={RouterLink}>
+          <Toasty>
+            <AccountContext
+              value={{
+                email: "ada@example.com",
+                id: "u1",
+                instanceAdmin: false,
+                name: "Ada",
+              }}
+            >
+              <OrganizationsProvider>
+                <SwitchToBolt />
+                <Outlet />
+              </OrganizationsProvider>
+            </AccountContext>
+          </Toasty>
+        </LinkProvider>
+      ),
+    });
+
+    const appRoute = createRoute({
+      component: Outlet,
+      getParentRoute: () => root,
+      id: "/_app",
+    });
+
+    const contactsRoute = createRoute({
+      component: ContactsComponent,
+      getParentRoute: () => appRoute,
+      path: "/contacts/",
+      validateSearch: (search) => consistentSearch(decodeContactSearch(search)),
+    });
+
+    const router = createRouter({
+      history: createMemoryHistory({
+        initialEntries: [`/contacts?listId=${NEWS.id}&after=${ADA.id}`],
+      }),
+      routeTree: root.addChildren([appRoute.addChildren([contactsRoute])]),
+    });
+
+    const queryClient = createTestQueryClient();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    );
+
+    await expect(screen.findByText(ADA.email)).resolves.toBeDefined();
+
+    expect(
+      requests.some(
+        (request) =>
+          request.organizationId === ACME.id &&
+          request.search.includes(`listId=${NEWS.id}`) &&
+          request.search.includes(`after=${ADA.id}`)
+      )
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to Bolt" }));
+
+    await expect
+      .poll(() =>
+        requests.some((request) => request.organizationId === BOLT.id)
+      )
+      .toBeTruthy();
+
+    const boltRequests = requests.filter(
+      (request) => request.organizationId === BOLT.id
+    );
+
+    expect(boltRequests).not.toHaveLength(0);
+
+    for (const request of boltRequests) {
+      expect(request.search).toBe("");
+    }
+
+    const boltContactQueries = queryClient.getQueryCache().findAll({
+      queryKey: ["organizations", BOLT.id, "audience", "contacts"],
+    });
+
+    expect(boltContactQueries).not.toHaveLength(0);
+
+    for (const query of boltContactQueries) {
+      expect(query.queryKey).toStrictEqual([
+        "organizations",
+        BOLT.id,
+        "audience",
+        "contacts",
+        {},
+      ]);
+    }
+
+    localStorage.clear();
+    sessionStorage.clear();
   });
 });

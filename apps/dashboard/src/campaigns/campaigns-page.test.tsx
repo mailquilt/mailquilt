@@ -1,14 +1,34 @@
+import { LinkProvider, Toasty } from "@cloudflare/kumo";
 import { Organization } from "@repo/domain";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
+import { RouterLink } from "../layout/router-link.tsx";
+import { AccountContext } from "../layout/session-gates.tsx";
+import {
+  OrganizationsProvider,
+  useOrganizations,
+} from "../organizations/organizations.tsx";
 import {
   ACME,
+  BOLT,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { Route as CampaignsRoute } from "../routes/_app/campaigns/index.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
+import { readCampaignSearch } from "./campaign-search.ts";
 import type { CampaignSearch } from "./campaign-search.ts";
 import { CampaignsPage } from "./campaigns-page.tsx";
 import {
@@ -19,6 +39,16 @@ import {
   ROAST,
   SENT,
 } from "./test-campaigns.ts";
+
+const SwitchToBolt = () => {
+  const { switchTo } = useOrganizations();
+
+  return (
+    <button onClick={() => switchTo(BOLT.id)} type="button">
+      Switch to Bolt
+    </button>
+  );
+};
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -197,5 +227,130 @@ describe("campaigns page", () => {
       screen.findByRole("heading", { name: "Your campaigns didn’t load" })
     ).resolves.toBeDefined();
     expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
+  });
+
+  it("does not request the new Organization's campaigns with the previous Organization's cursor", async () => {
+    const CampaignsComponent = CampaignsRoute.options.component;
+
+    if (CampaignsComponent === undefined) {
+      throw new Error("Expected Campaigns route component");
+    }
+
+    const requests: { organizationId: string; search: string }[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME, BOLT])),
+      ...ready(),
+      http.get(
+        "*/api/organizations/:organizationId/campaigns",
+        ({ params, request }) => {
+          const url = new URL(request.url);
+
+          requests.push({
+            organizationId: String(params.organizationId),
+            search: url.search,
+          });
+
+          return HttpResponse.json(page([DRAFT]));
+        }
+      )
+    );
+
+    const root = createRootRoute({
+      component: () => (
+        <LinkProvider component={RouterLink}>
+          <Toasty>
+            <AccountContext
+              value={{
+                email: "ada@example.com",
+                id: "u1",
+                instanceAdmin: false,
+                name: "Ada",
+              }}
+            >
+              <OrganizationsProvider>
+                <SwitchToBolt />
+                <Outlet />
+              </OrganizationsProvider>
+            </AccountContext>
+          </Toasty>
+        </LinkProvider>
+      ),
+    });
+
+    const appRoute = createRoute({
+      component: Outlet,
+      getParentRoute: () => root,
+      id: "/_app",
+    });
+
+    const campaignsRoute = createRoute({
+      component: CampaignsComponent,
+      getParentRoute: () => appRoute,
+      path: "/campaigns/",
+      validateSearch: readCampaignSearch,
+    });
+
+    const router = createRouter({
+      history: createMemoryHistory({
+        initialEntries: [`/campaigns?after=${OLDER}`],
+      }),
+      routeTree: root.addChildren([appRoute.addChildren([campaignsRoute])]),
+    });
+
+    const queryClient = createTestQueryClient();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    );
+
+    await expect(screen.findByText(DRAFT.subject)).resolves.toBeDefined();
+
+    expect(
+      requests.some(
+        (request) =>
+          request.organizationId === ACME.id &&
+          request.search.includes(`after=${OLDER}`)
+      )
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to Bolt" }));
+
+    await expect
+      .poll(() =>
+        requests.some((request) => request.organizationId === BOLT.id)
+      )
+      .toBeTruthy();
+
+    const boltRequests = requests.filter(
+      (request) => request.organizationId === BOLT.id
+    );
+
+    expect(boltRequests).not.toHaveLength(0);
+
+    for (const request of boltRequests) {
+      expect(request.search).toBe("");
+    }
+
+    const boltCampaignQueries = queryClient
+      .getQueryCache()
+      .findAll({ queryKey: ["organizations", BOLT.id, "campaigns", "pages"] });
+
+    expect(boltCampaignQueries).not.toHaveLength(0);
+
+    for (const query of boltCampaignQueries) {
+      expect(query.queryKey).toStrictEqual([
+        "organizations",
+        BOLT.id,
+        "campaigns",
+        "pages",
+        {},
+      ]);
+    }
+
+    localStorage.clear();
+    sessionStorage.clear();
   });
 });

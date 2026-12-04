@@ -364,4 +364,54 @@ describe("first-run setup", () => {
       screen.findByRole("link", { name: "Create an account" })
     ).resolves.toBeDefined();
   });
+
+  it("keeps Try again focused while retrying a failed install status check", async () => {
+    let attempts = 0;
+    let releaseRetry: ((value: undefined) => void) | undefined;
+
+    // oxlint-disable-next-line promise/avoid-new -- the test holds the retry response open and releases it itself.
+    const retryReady = new Promise<undefined>((resolve) => {
+      releaseRetry = resolve;
+    });
+
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
+      http.get("*/api/instance", async () => {
+        attempts += 1;
+
+        if (attempts <= 2) {
+          return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
+        }
+
+        await retryReady;
+
+        return HttpResponse.json({
+          bounceDomain: null,
+          setUp: true,
+          signUp: "invite-only",
+        });
+      })
+    );
+
+    const queryClient = createTestQueryClient({ retry: true });
+
+    renderAt("/sign-in", queryClient);
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
+
+    fireEvent.click(retry);
+
+    await expect.poll(() => attempts).toBe(3);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(document.activeElement).toBe(retry);
+
+    releaseRetry?.(undefined);
+
+    await expect(
+      screen.findByRole("heading", { name: "Sign in" })
+    ).resolves.toBeDefined();
+  });
 });

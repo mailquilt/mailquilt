@@ -1,6 +1,6 @@
 import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
 import { flow } from "effect";
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 
 import {
   consistentSearch,
@@ -11,19 +11,29 @@ import { ContactsPage } from "../../../audience/contacts-page.tsx";
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
 
+const EMPTY_SEARCH: ContactSearch = {};
+
 const Contacts = () => {
   const { active } = useOrganizations();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  const shownFor = useRef(active?.id);
+  const [shownFor, setShownFor] = useState(active?.id);
+  const organizationChanged = shownFor !== active?.id;
 
-  // WARNING: a List and cursors belong to one Organization; switching keeps the page but must drop them.
+  const searchIsEmpty = Object.values(search).every(
+    (value) => value === undefined
+  );
+
+  if (organizationChanged && searchIsEmpty) {
+    setShownFor(active?.id);
+  }
+
+  // WARNING: a List and cursors belong to one Organization; switching keeps the page, clears the URL, and holds back the old search until the URL catches up.
   useEffect(() => {
-    if (shownFor.current !== active?.id) {
-      shownFor.current = active?.id;
-      navigate({ replace: true, search: {} });
+    if (organizationChanged && !searchIsEmpty) {
+      void navigate({ replace: true, search: {} });
     }
-  }, [active?.id, navigate]);
+  }, [navigate, organizationChanged, searchIsEmpty]);
 
   if (!active) {
     return <NeedsOrganization title="Contacts" />;
@@ -34,7 +44,7 @@ const Contacts = () => {
       key={active.id}
       onSearch={(next: ContactSearch) => navigate({ search: next })}
       organization={active}
-      search={search}
+      search={organizationChanged ? EMPTY_SEARCH : search}
     />
   );
 };
