@@ -21,6 +21,8 @@ import {
 } from "@repo/domain";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { deleteSessionCookie } from "better-auth/cookies";
+import { generateRandomString } from "better-auth/crypto";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { Duration, Effect, Option, Redacted, Schema } from "effect";
@@ -48,6 +50,12 @@ const EMAIL_LINK_PER_ADDRESS = { max: 3, window: Duration.hours(1) };
 const EmailBody = Schema.Struct({ email: Schema.String });
 const SignUpPasswordBody = Schema.Struct({ password: Schema.String });
 const ResetPasswordBody = Schema.Struct({ newPassword: Schema.String });
+
+const TwoFactorUser = Schema.Struct({
+  twoFactorEnabled: Schema.optional(Schema.NullOr(Schema.Boolean)),
+});
+
+const TWO_FACTOR_COOKIE_MAX_AGE_SECONDS = 600;
 
 const sha256Hex = (text: string) =>
   Effect.promise(() =>
@@ -277,6 +285,73 @@ export const makeAuth: Effect.Effect<
         runPromise(sendPasswordResetEmail(user.email, url)),
     },
     hooks: {
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/magic-link/verify") {
+          return;
+        }
+
+        const sessionData = ctx.context.newSession;
+
+        if (!sessionData) {
+          return;
+        }
+
+        const twoFactorUser = Schema.decodeUnknownOption(TwoFactorUser)(
+          sessionData.user
+        );
+
+        if (
+          Option.isNone(twoFactorUser) ||
+          twoFactorUser.value.twoFactorEnabled !== true
+        ) {
+          return;
+        }
+
+        deleteSessionCookie(ctx, true);
+        await ctx.context.internalAdapter.deleteSession(
+          sessionData.session.token
+        );
+        ctx.context.setNewSession(null);
+
+        const maxAge = TWO_FACTOR_COOKIE_MAX_AGE_SECONDS;
+
+        const twoFactorCookie = ctx.context.createAuthCookie("two_factor", {
+          maxAge,
+        });
+
+        const identifier = `2fa-${generateRandomString(20)}`;
+        const expiresAt = new Date(Date.now() + maxAge * 1000);
+
+        await ctx.context.internalAdapter.createVerificationValue({
+          expiresAt,
+          identifier,
+          value: sessionData.user.id,
+        });
+        await ctx.context.internalAdapter.createVerificationValue({
+          expiresAt,
+          identifier: `2fa-attempts-${identifier}`,
+          value: "0",
+        });
+        await ctx.setSignedCookie(
+          twoFactorCookie.name,
+          identifier,
+          ctx.context.secret,
+          twoFactorCookie.attributes
+        );
+
+        const hasCallbackUrl =
+          Schema.is(Schema.Struct({ callbackURL: Schema.String }))(ctx.query) &&
+          ctx.query.callbackURL.length > 0;
+
+        if (hasCallbackUrl) {
+          throw ctx.redirect(`${config.appUrl}/sign-in?twoFactorRedirect=true`);
+        }
+
+        return ctx.json({
+          twoFactorMethods: ["totp"],
+          twoFactorRedirect: true,
+        });
+      }),
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path === "/sign-up/email") {
           const email = Schema.decodeUnknownOption(EmailBody)(ctx.body);

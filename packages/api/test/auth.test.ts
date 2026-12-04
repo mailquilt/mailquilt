@@ -1324,6 +1324,109 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
   );
 
   test.effect(
+    "requires the second factor before magic-link sign-in grants a session for an enrolled user",
+    () =>
+      Effect.gen(function* magicLinkRequiresTwoFactor() {
+        const { email, totpURI } = yield* enrolledTwoFactorAccount;
+
+        const requestedWithCallback = yield* send(
+          "POST",
+          "/api/auth/sign-in/magic-link",
+          {
+            body: { callbackURL: `${APP_URL}/`, email },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(requestedWithCallback.status, 200);
+
+        const callbackLink = yield* linkInEmailsFor(
+          email,
+          MAGIC_LINK_EMAIL_SUBJECT
+        );
+
+        assert.isDefined(callbackLink);
+
+        const redirected = yield* send(
+          "GET",
+          callbackLink.slice(APP_URL.length),
+          {
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(redirected.status, 302);
+        assert.strictEqual(
+          redirected.headers.get("location"),
+          `${APP_URL}/sign-in?twoFactorRedirect=true`
+        );
+
+        const redirectCookies = activeCookies(redirected);
+
+        assert.isNull(yield* sessionFor(redirectCookies));
+
+        const requestedJson = yield* send(
+          "POST",
+          "/api/auth/sign-in/magic-link",
+          {
+            body: { email },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(requestedJson.status, 200);
+
+        const jsonLink = yield* linkInEmailsFor(
+          email,
+          MAGIC_LINK_EMAIL_SUBJECT
+        );
+
+        assert.isDefined(jsonLink);
+
+        const rawJsonToken = new URL(jsonLink).searchParams.get("token") ?? "";
+
+        const verified = yield* send(
+          "GET",
+          `/api/auth/magic-link/verify?token=${encodeURIComponent(rawJsonToken)}`,
+          {
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(verified.status, 200);
+
+        const challenge = yield* Effect.promise(() => verified.json()).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(TwoFactorRedirectResponse))
+        );
+
+        assert.strictEqual(challenge.twoFactorRedirect, true);
+        assert.deepStrictEqual(challenge.twoFactorMethods, ["totp"]);
+
+        const pendingCookies = activeCookies(verified);
+
+        assert.isNull(yield* sessionFor(pendingCookies));
+
+        const completed = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-totp",
+          {
+            body: { code: totpFromUri(totpURI) },
+            headers: {
+              cookie: pendingCookies,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(completed.status, 200);
+        assert.strictEqual(
+          (yield* sessionFor(activeCookies(completed)))?.user.email,
+          email
+        );
+      })
+  );
+
+  test.effect(
     "rate-limits magic link requests to 3 per hour per email across IPs",
     () =>
       Effect.gen(function* magicLinkRateLimit() {
