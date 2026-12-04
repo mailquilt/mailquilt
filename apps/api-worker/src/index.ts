@@ -4,6 +4,8 @@ import {
   parseOptionalOAuthProvider,
 } from "@repo/api";
 import {
+  CaptchaFromEnv,
+  DeploymentModeFromEnv,
   EventRetentionFromEnv,
   flushObservability,
   HibpPasswordBreachCheckerLive,
@@ -83,6 +85,12 @@ interface Env {
   readonly DISABLE_UPDATE_CHECK?: string;
   /** Running release version (such as `0.1.0`), used for OTLP resource metadata and update checks. */
   readonly MAILQUILT_VERSION?: string;
+  /** `"true"` runs in hosted mode: Turnstile is required and new Lists default to double opt-in. */
+  readonly MAILQUILT_HOSTED?: string;
+  /** Optional Cloudflare Turnstile site key for public signup forms. Must be paired with `TURNSTILE_SECRET_KEY`. */
+  readonly TURNSTILE_SITE_KEY?: string;
+  /** Optional Cloudflare Turnstile secret key for public signup forms. Must be paired with `TURNSTILE_SITE_KEY`. */
+  readonly TURNSTILE_SECRET_KEY?: string;
   /** Optional Google OAuth client ID for social sign-in. Must be paired with `GOOGLE_CLIENT_SECRET`. */
   readonly GOOGLE_CLIENT_ID?: string;
   /** Optional Google OAuth client secret for social sign-in. */
@@ -181,6 +189,13 @@ const passwordBreachCheckerLive = HibpPasswordBreachCheckerLive.pipe(
   Layer.provide(FetchHttpClient.layer)
 );
 
+const captchaLive = (env: Env) =>
+  CaptchaFromEnv.pipe(
+    Layer.provide(FetchHttpClient.layer),
+    Layer.provideMerge(DeploymentModeFromEnv),
+    Layer.provide(configFromEnv(env))
+  );
+
 const makeApp = (env: Env) => {
   let flusher: typeof OtlpExporter.Flusher.Service | undefined;
 
@@ -212,6 +227,7 @@ const makeApp = (env: Env) => {
       HttpRouter.provideRequest(
         Layer.mergeAll(
           authConfigLive(env),
+          captchaLive(env),
           passwordBreachCheckerLive,
           SystemMailerConfigFromEnv.pipe(Layer.provide(configFromEnv(env))),
           eventRetentionLive(env),

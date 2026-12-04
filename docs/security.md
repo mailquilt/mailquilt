@@ -55,7 +55,7 @@ A control marked **planned** isn't built yet and names the issue that builds it.
 
 - Every Organization-scoped endpoint declares its required role (`owner`, `admin`, or `member`) in `asMemberOf`. A non-member gets 404 (`OrganizationNotFound`); a member below the required role gets 403 (`InsufficientRole`). Owners manage members, roles and invitations (an Organization always keeps at least one owner); admins and owners manage Provider Connections, Sending Domains and the Organization's postal address; all members read the Organization and manage Contacts, Lists, Suppressions and Campaigns (#34; dashboard UI follows).
 - Invitations are sent through the System Mailer with an HMAC-signed token (`purpose: "invitation"`, holding only the invitation ID, expiring after 7 days). Accepting an invitation requires a signed-in account whose email address matches the invitation. On an invite-only install, sign-up is permitted only for an email address with a pending, unexpired invitation (#34).
-- Every endpoint for one Organization's data names it in the path and checks the caller's membership on every request. A non-member gets the same 404 as for an Organization that doesn't exist ([ADR 0007](adr/0007-tenant-endpoints-name-the-organization-in-the-path.md)). The exceptions are unsubscribe, preferences, double opt-in confirmation, and invitation preview and acceptance, which are reached before a caller is a member: the signed token governs access (accepting an invitation also requires a signed-in account whose email matches the invitation). An unsubscribe link changes only the named Contact's Subscriptions to that Campaign's Lists and their Opt-out; a preferences link changes only that Contact's existing Subscriptions and their Opt-out, and can lift it; a confirmation link expires after 7 days and confirms only a pending Subscription (ADR 0016).
+- Every endpoint for one Organization's data names it in the path and checks the caller's membership on every request. A non-member gets the same 404 as for an Organization that doesn't exist ([ADR 0007](adr/0007-tenant-endpoints-name-the-organization-in-the-path.md)). The exceptions are unsubscribe, preferences, double opt-in confirmation, public signup pages (`/subscribe/:slug`), and invitation preview and acceptance, which are reached before a caller is a member: for unsubscribe, preferences, confirmation and invitations the signed token governs access (accepting an invitation also requires a signed-in account whose email matches the invitation), and a public signup page acts only on a List whose signup form a member explicitly enabled, never reveals whether an address is already subscribed, opted out or Suppressed, and never re-subscribes opted-out Contacts. An unsubscribe link changes only the named Contact's Subscriptions to that Campaign's Lists and their Opt-out; a preferences link changes only that Contact's existing Subscriptions and their Opt-out, and can lift it; a confirmation link expires after 7 days and confirms only a pending Subscription (ADR 0016).
 - Every repository method for tenant data requires the Organization from the request context.
 - A CI test suite attempts cross-Organization reads and writes, and fails when an endpoint for one Organization's data has no case in it.
 - A write that uses the session cookie is refused when its `Origin` is another site.
@@ -76,7 +76,7 @@ One `RateLimiter` port is used everywhere, including by Better Auth through its 
 | IP | Two-factor endpoints | 3 per 10 seconds | Built |
 | User | Test emails through a Provider Connection | 10 per 10 minutes | Built |
 | Email address | Password reset, magic link | 3 per hour | Built |
-| IP | Public signup form | 10 per minute | Planned, #30 |
+| IP | Public signup form | 10 per minute | Built |
 | API key | Public API | 600 per minute | Planned, #37 |
 | User | Dashboard API | Generous; stops runaway clients | Planned, #153 |
 | Organization | Imports and sending | Bounded by plan fair use and the Provider's sending limit | Planned, #18, #153 |
@@ -87,14 +87,17 @@ Backends are listed in [architecture.md](architecture.md#deployment-targets).
 
 - **Signed tokens:** a link in an email carries a token signed with HMAC-SHA-256 under a key derived from `ENCRYPTION_KEYS` for its purpose, so it rotates with that setting (ADR 0016). Its payload holds IDs only, never an address, and IDs aren't sequential. Unsubscribe, preferences, double opt-in confirmation and Organization invitation links use it now (#12, #13, #29, #34), and so do SES notifications URLs (#19) and bounce addresses (#21), whose compact form is lowercase with an 80-bit tag (ADR 0021); tracking tokens will (#23).
 - **Unsubscribe, preferences and confirmation pages** send `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex` and a Content Security Policy that loads nothing from elsewhere, because the token is in the address. They escape every value they show.
+- **Public signup pages (`/subscribe/:slug`)** (#30):
+  - Act only on Lists whose signup form a member explicitly enabled; unpublished slugs return 404.
+  - Protected by the `Captcha` port: Cloudflare Turnstile when configured (`TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY`, required when `MAILQUILT_HOSTED=true`), and a hidden honeypot field otherwise.
+  - Rate-limited to 10 submissions per minute per client IP (read from the configured trusted proxy header or peer address).
+  - Double opt-in is on by default for new Lists on hosted installs (`MAILQUILT_HOSTED=true`); members can turn it off per List.
+  - All List, Organization and form content is HTML-escaped, CSP allows `https://challenges.cloudflare.com` only when Turnstile is active, and responses never reveal whether an email is already subscribed, opted out or Suppressed (and never re-subscribe opted-out Contacts).
 
 Planned, with the features they protect.
 
 - **Click redirects** (#23) go only to the URL inside the signed token, so they can't be used as open redirects.
-- **Signup forms** (#30):
-  - Turnstile, with hCaptcha as an alternative from P2. No reCAPTCHA.
-  - A honeypot field when no captcha is configured.
-  - Double opt-in on by default on hosted.
+- **hCaptcha** as an alternative to Turnstile from P2. No reCAPTCHA.
 - **Separate public domain on hosted** (#38): public pages are served from a domain that never receives cookies. On a single-domain self-host, archive pages are sent with `Content-Security-Policy: sandbox`.
 - **"Report abuse"** (#38) link on hosted public pages; a super-admin can suspend an Organization.
 

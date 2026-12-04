@@ -17,6 +17,8 @@
       "/confirm/*",
       "/preferences",
       "/preferences/*",
+      "/subscribe",
+      "/subscribe/*",
       "/unsubscribe",
       "/unsubscribe/*",
     ],

@@ -44,6 +44,11 @@ body { margin: 0; min-height: 100vh; min-height: 100svh; display: flex; flex-dir
 .mq-notice { width: 100%; display: flex; gap: 10px; align-items: flex-start; text-align: left; border-radius: 10px; padding: 12px 14px; background: var(--color-kumo-recessed); }
 .mq-public .mq-notice p { color: var(--text-color-kumo-strong); font-size: var(--text-base); line-height: var(--text-base--line-height); }
 .mq-notice svg { flex: none; width: 20px; height: 20px; color: var(--mq-block-ink); }
+.mq-signup-field { width: 100%; max-width: 20rem; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.mq-signup-label { font-size: var(--text-sm); font-weight: 500; color: var(--text-color-kumo-strong); }
+.mq-signup-input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--color-kumo-line); background: var(--color-kumo-base); color: var(--text-color-kumo-strong); font: inherit; font-size: var(--text-base); }
+.mq-signup-input:focus-visible { outline: 2px solid var(--mq-block-ink); outline-offset: 2px; }
+.mq-signup-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 @media (min-width: 768px) { .mq-public { padding-top: 120px; } .mq-public h1 { font-size: var(--text-display-lg); line-height: var(--text-display-lg--line-height); } .mq-public-block { width: 104px; height: 104px; } }
 `;
 
@@ -181,6 +186,7 @@ export const PostButton = ({
 export const page = ({
   block,
   body,
+  extraHead,
   lead,
   sender,
   tabTitle,
@@ -188,6 +194,8 @@ export const page = ({
 }: {
   readonly block?: BlockKind;
   readonly body: ReactNode;
+  /** Optional raw `<head>` tags (e.g. Cloudflare Turnstile widget script). */
+  readonly extraHead?: string | undefined;
   readonly lead?: ReactNode;
   readonly sender?: string;
   /** What the browser's tab says, and a screen reader reads first on load, when it isn't the title, such as what just changed. */
@@ -203,6 +211,7 @@ export const page = ({
     ),
     '<link rel="icon" href="/favicon.svg" type="image/svg+xml">',
     `<script>${THEME_SCRIPT}</script>`,
+    extraHead ?? "",
     `<link rel="stylesheet" href="${STYLESHEET}">`,
     `<style>${STYLES}</style></head>`,
     renderToStaticMarkup(

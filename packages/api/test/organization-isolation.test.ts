@@ -313,6 +313,18 @@ const TENANT_ENDPOINTS = {
       params: { listId, organizationId },
       payload: { contactIds: [contactId] },
     }),
+  "GET /api/organizations/:organizationId/lists/:listId/signup-form": (
+    client: Client,
+    { listId, organizationId }: Target
+  ) => client.lists.getSignupForm({ params: { listId, organizationId } }),
+  "PUT /api/organizations/:organizationId/lists/:listId/signup-form": (
+    client: Client,
+    { listId, organizationId }: Target
+  ) =>
+    client.lists.updateSignupForm({
+      params: { listId, organizationId },
+      payload: { enabled: false, slug: null },
+    }),
   "GET /api/organizations/:organizationId/provider-connections": (
     client: Client,
     { organizationId }: Target

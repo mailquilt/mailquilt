@@ -6,6 +6,7 @@ import {
   HttpServerResponse,
 } from "effect/http";
 
+import { clientIpFromHeaderOrPeer } from "../client-ip.ts";
 import { AUTH_BASE_PATH, isAllowedAuthEndpoint } from "./allow-list.ts";
 import { CLIENT_IP_HEADER, makeAuth } from "./better-auth.ts";
 import { AuthConfig } from "./config.ts";
@@ -13,15 +14,6 @@ import { AuthConfig } from "./config.ts";
 const notFound = HttpServerResponse.empty({ status: 404 });
 
 const MAX_AUTH_BODY_SIZE = ByteSize.kibibytes(64);
-
-const clientIpFromHeaderOrPeer = (
-  request: HttpServerRequest.HttpServerRequest,
-  header: Option.Option<string>
-) =>
-  Option.match(header, {
-    onNone: () => request.remoteAddress,
-    onSome: (name) => Option.fromNullishOr(request.headers[name]),
-  });
 
 const forwardedHeaders = (
   request: HttpServerRequest.HttpServerRequest,

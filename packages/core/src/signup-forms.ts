@@ -1,0 +1,279 @@
+import type {
+  ContactId,
+  ListId,
+  ListNotFound,
+  OrganizationId,
+  SignupFormChallenge,
+  SignupFormSlugTaken,
+} from "@repo/domain";
+import {
+  ContactEmail,
+  RateLimited,
+  SignupForm,
+  signupFormEmbedHtml,
+  SignupFormSlugRequired,
+} from "@repo/domain";
+import { Context, Duration, Effect, Option, Schema } from "effect";
+
+import { CaptchaFailed } from "./captcha-failed.ts";
+import { Captcha } from "./captcha.ts";
+import type { CurrentOrganization } from "./current-organization.ts";
+import { InvalidSignupEmail } from "./invalid-signup-email.ts";
+import { PublicUrl } from "./public-url.ts";
+import { Queue } from "./queue.ts";
+import type { RateLimitRule } from "./rate-limiter.ts";
+import { RateLimiter } from "./rate-limiter.ts";
+import { SendConfirmationEmail } from "./send-confirmation-email.ts";
+import { SignupFormNotFound } from "./signup-form-not-found.ts";
+
+/** Public signup form rate limit: 10 submissions per minute per IP (`docs/security.md`). */
+export const SIGNUP_FORM_RATE_LIMIT: RateLimitRule = {
+  max: 10,
+  window: Duration.minutes(1),
+};
+
+const decodeEmail = Schema.decodeUnknownEffect(ContactEmail);
+
+/** Saved signup form settings for a List in Postgres. */
+export interface SavedSignupForm {
+  readonly listId: ListId;
+  readonly enabled: boolean;
+  readonly slug: string | null;
+  readonly heading: string | null;
+  readonly description: string | null;
+  readonly buttonLabel: string;
+  readonly successMessage: string | null;
+}
+
+/** What a member sends when saving a List's signup form settings. */
+export interface SignupFormChanges {
+  readonly enabled: boolean;
+  readonly slug: string | null;
+  readonly heading?: string | null | undefined;
+  readonly description?: string | null | undefined;
+  readonly buttonLabel?: string | undefined;
+  readonly successMessage?: string | null | undefined;
+}
+
+/** Public view of a published signup page, loaded by slug without a session. */
+export interface PublicSignupForm {
+  readonly listId: ListId;
+  readonly organizationId: OrganizationId;
+  readonly organizationName: string;
+  readonly listName: string;
+  readonly doubleOptIn: boolean;
+  readonly slug: string;
+  readonly heading: string | null;
+  readonly description: string | null;
+  readonly buttonLabel: string;
+  readonly successMessage: string | null;
+}
+
+/** A pending Subscription created by a double opt-in signup form submission. */
+export interface PendingSignupSubscription {
+  readonly organizationId: OrganizationId;
+  readonly listId: ListId;
+  readonly contactId: ContactId;
+}
+
+/** Result of submitting a public signup form. */
+export interface SignupSubmissionResult {
+  readonly doubleOptIn: boolean;
+  readonly slug: string;
+}
+
+/** Inputs to submit a public signup form. */
+export interface SubmitSignupFormInput {
+  readonly slug: string;
+  readonly email: string;
+  readonly captchaToken: string;
+  readonly honeypot: string;
+  readonly remoteIp: string | null;
+}
+
+/**
+ * Port: manages a List's signup form settings (tenant-scoped) and handles
+ * public signup page lookups and submissions (unauthenticated, scoped to
+ * Lists whose signup form a member explicitly enabled).
+ */
+export class SignupForms extends Context.Service<
+  SignupForms,
+  {
+    /** Reads one List's signup form settings. */
+    readonly get: (
+      listId: ListId
+    ) => Effect.Effect<SavedSignupForm, ListNotFound, CurrentOrganization>;
+    /** Updates one List's signup form settings. */
+    readonly update: (
+      listId: ListId,
+      changes: SignupFormChanges
+    ) => Effect.Effect<
+      SavedSignupForm,
+      ListNotFound | SignupFormSlugTaken,
+      CurrentOrganization
+    >;
+    /** Loads an enabled signup page by slug (case-insensitive), or `None` if absent/disabled. */
+    readonly findPublishedBySlug: (
+      slug: string
+    ) => Effect.Effect<Option.Option<PublicSignupForm>>;
+    /**
+     * Records a public signup submission inside one transaction. Returns `None`
+     * when the slug doesn't match an enabled signup form. Skips Suppressed
+     * addresses, opted-out Contacts, and Contacts that already have any
+     * Subscription to the List without revealing their state. Calls `onPending`
+     * inside the same transaction when a new `pending` Subscription is created.
+     */
+    readonly subscribe: (
+      slug: string,
+      email: string,
+      onPending: (pending: PendingSignupSubscription) => Effect.Effect<void>
+    ) => Effect.Effect<Option.Option<SignupSubmissionResult>>;
+  }
+>()("@repo/core/SignupForms") {}
+
+const toSignupForm = (
+  saved: SavedSignupForm,
+  origin: string,
+  challenge: SignupFormChallenge
+) => {
+  const hostedUrl =
+    saved.slug === null
+      ? null
+      : `${origin}/subscribe/${encodeURIComponent(saved.slug)}`;
+
+  return new SignupForm({
+    buttonLabel: saved.buttonLabel,
+    captchaMode: challenge.kind,
+    description: saved.description,
+    embedHtml:
+      hostedUrl === null
+        ? null
+        : signupFormEmbedHtml({
+            actionUrl: hostedUrl,
+            buttonLabel: saved.buttonLabel,
+            challenge,
+          }),
+    enabled: saved.enabled,
+    heading: saved.heading,
+    hostedUrl,
+    listId: saved.listId,
+    slug: saved.slug,
+    successMessage: saved.successMessage,
+  });
+};
+
+/** Reads a List's signup form settings, hosted URL and embed snippet. */
+export const getSignupForm = (listId: ListId) =>
+  Effect.gen(function* readSignupForm() {
+    const signupForms = yield* SignupForms;
+    const { origin } = yield* PublicUrl;
+    const { challenge } = yield* Captcha;
+    const saved = yield* signupForms.get(listId);
+
+    return toSignupForm(saved, origin, challenge);
+  });
+
+/** Saves a List's signup form settings, hosted URL and embed snippet. */
+export const updateSignupForm = (listId: ListId, changes: SignupFormChanges) =>
+  Effect.gen(function* saveSignupForm() {
+    if (changes.enabled && changes.slug === null) {
+      return yield* new SignupFormSlugRequired();
+    }
+
+    const signupForms = yield* SignupForms;
+    const { origin } = yield* PublicUrl;
+    const { challenge } = yield* Captcha;
+    const saved = yield* signupForms.update(listId, changes);
+
+    return toSignupForm(saved, origin, challenge);
+  });
+
+/** What the public signup page renders for an enabled slug. */
+export interface PublicSignupPage {
+  readonly form: PublicSignupForm;
+  readonly challenge: SignupFormChallenge;
+}
+
+/** Loads a published signup page and its active bot-protection challenge. */
+export const publicSignupPage = (slug: string) =>
+  Effect.gen(function* loadPublicSignupPage() {
+    const signupForms = yield* SignupForms;
+    const { challenge } = yield* Captcha;
+    const found = yield* signupForms.findPublishedBySlug(slug);
+
+    if (Option.isNone(found)) {
+      return yield* new SignupFormNotFound();
+    }
+
+    return {
+      challenge,
+      form: found.value,
+    } satisfies PublicSignupPage;
+  });
+
+/**
+ * Handles a public signup form submission: enforces the 10/minute/IP rate
+ * limit, verifies the slug is published, validates the email address, checks
+ * the active `Captcha` port (Turnstile or honeypot), and subscribes the
+ * Contact while respecting double opt-in, Opt-outs and Suppressions.
+ */
+export const submitSignupForm = (input: SubmitSignupFormInput) =>
+  Effect.gen(function* handleSignupSubmission() {
+    const rateLimiter = yield* RateLimiter;
+    const ipKey = input.remoteIp?.trim() || "unknown";
+
+    const decision = yield* rateLimiter.consume(
+      `signup-form:ip:${ipKey}`,
+      SIGNUP_FORM_RATE_LIMIT
+    );
+
+    if (!decision.allowed) {
+      return yield* new RateLimited({
+        retryAfterSeconds: Math.max(
+          1,
+          Math.ceil(Duration.toSeconds(decision.retryAfter))
+        ),
+      });
+    }
+
+    const signupForms = yield* SignupForms;
+    const found = yield* signupForms.findPublishedBySlug(input.slug);
+
+    if (Option.isNone(found)) {
+      return yield* new SignupFormNotFound();
+    }
+
+    const email = yield* decodeEmail(input.email).pipe(
+      Effect.mapError(() => new InvalidSignupEmail())
+    );
+
+    const captcha = yield* Captcha;
+
+    const passed = yield* captcha.verify({
+      honeypot: input.honeypot,
+      remoteIp: input.remoteIp,
+      token: input.captchaToken,
+    });
+
+    if (!passed) {
+      return yield* new CaptchaFailed();
+    }
+
+    const queue = yield* Queue;
+
+    const result = yield* signupForms.subscribe(input.slug, email, (pending) =>
+      queue.enqueue([
+        new SendConfirmationEmail({
+          contactId: pending.contactId,
+          listId: pending.listId,
+          organizationId: pending.organizationId,
+        }),
+      ])
+    );
+
+    if (Option.isNone(result)) {
+      return yield* new SignupFormNotFound();
+    }
+
+    return result.value;
+  });

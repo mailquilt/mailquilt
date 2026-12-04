@@ -4,7 +4,9 @@ import {
   BounceDomain,
   credentialCipherLayer,
   DeliveryEventPartitions,
+  deploymentModeLayer,
   handleQueueMessage,
+  HoneypotCaptchaLive,
   passwordBreachCheckerDisabled,
   PublicUrl,
   receiveBounce,
@@ -19,6 +21,8 @@ import type {
   BounceOutcome,
   BounceReports,
   BatchStillSending,
+  Captcha,
+  DeploymentMode,
   PasswordBreachChecker,
   Queue,
   QueueMessage,
@@ -101,6 +105,8 @@ type DatabasePorts =
 type Fakes =
   | BounceDomain
   | BounceReports
+  | Captcha
+  | DeploymentMode
   | SystemMailer
   | SystemMailerOutbox
   | SmtpProvider
@@ -145,6 +151,10 @@ interface TestAppOptions {
   readonly passwordBreachChecker?: Layer.Layer<PasswordBreachChecker>;
   /** Optional Google/GitHub OAuth credentials for testing social sign-in. */
   readonly socialProviders?: SocialProvidersConfig;
+  /** Override for the `Captcha` port (defaults to `HoneypotCaptchaLive`). */
+  readonly captcha?: Layer.Layer<Captcha>;
+  /** Whether the test install runs in hosted mode (defaults to `false`). */
+  readonly hosted?: boolean;
 }
 
 /** The instance admin first-run setup makes in tests. */
@@ -356,6 +366,8 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           Layer.succeed(BounceDomain, {
             domain: Option.some(BOUNCE_DOMAIN),
           }),
+          options.captcha ?? HoneypotCaptchaLive,
+          deploymentModeLayer(options.hosted ?? false),
           options.passwordBreachChecker ?? passwordBreachCheckerDisabled,
           options.updateCheck === undefined
             ? updateCheckerDisabled()

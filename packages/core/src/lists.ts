@@ -12,6 +12,7 @@ import { Context, Effect } from "effect";
 
 import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
+import { DeploymentMode } from "./deployment-mode.ts";
 import { Queue } from "./queue.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
 
@@ -75,12 +76,20 @@ export class Lists extends Context.Service<
   }
 >()("@repo/core/Lists") {}
 
-/** Creates a List in the Organization this request acts in. */
+/**
+ * Creates a List in the Organization this request acts in. When `doubleOptIn`
+ * is omitted, hosted installs default it to `true` and self-hosted installs
+ * default it to `false`; members can always override or change it later.
+ */
 export const createList = (list: NewList) =>
   Effect.gen(function* createOrganizationList() {
     const lists = yield* Lists;
+    const { hosted } = yield* DeploymentMode;
 
-    return yield* lists.create(list);
+    return yield* lists.create({
+      ...list,
+      doubleOptIn: list.doubleOptIn ?? hosted,
+    });
   });
 
 /** Updates a List's name, double opt-in setting and confirmation email content. */

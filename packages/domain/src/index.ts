@@ -383,6 +383,31 @@ export { SetupClosed } from "./setup-closed.ts";
 
 export { SignInRequired } from "./sign-in-required.ts";
 
+export {
+  CaptchaModeSchema,
+  DEFAULT_SIGNUP_BUTTON_LABEL,
+  DEFAULT_SIGNUP_CONFIRMATION_MESSAGE,
+  DEFAULT_SIGNUP_SUCCESS_MESSAGE,
+  SignupForm,
+  SignupFormButtonLabel,
+  SignupFormDescription,
+  SignupFormHeading,
+  SignupFormInput,
+  SignupFormSlug,
+  SignupFormSuccessMessage,
+  signupFormEmbedHtml,
+} from "./signup-form.ts";
+
+export type {
+  CaptchaMode,
+  SignupFormChallenge,
+  SignupFormEmbedContent,
+} from "./signup-form.ts";
+
+export { SignupFormSlugRequired } from "./signup-form-slug-required.ts";
+
+export { SignupFormSlugTaken } from "./signup-form-slug-taken.ts";
+
 export { SystemMailerFromEnvironment } from "./system-mailer-from-environment.ts";
 
 export {

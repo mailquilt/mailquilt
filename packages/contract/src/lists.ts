@@ -6,6 +6,8 @@ import {
   ListIdSchema,
   ListName,
   MAX_CONTACTS_ADDED_AT_ONCE,
+  SignupForm,
+  SignupFormInput,
 } from "@repo/domain";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
@@ -16,6 +18,8 @@ import {
   OrganizationNotFoundError,
   ProviderConnectionNotFoundError,
   SignInRequiredError,
+  SignupFormSlugRequiredError,
+  SignupFormSlugTakenError,
 } from "./errors.ts";
 import { organizationParams } from "./params.ts";
 
@@ -102,6 +106,39 @@ export class ListsApi extends HttpApiGroup.make("lists")
           ),
         }),
         success: AddedToList,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "getSignupForm",
+      "/organizations/:organizationId/lists/:listId/signup-form",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          ListNotFoundError,
+        ],
+        params: listParams,
+        success: SignupForm,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "updateSignupForm",
+      "/organizations/:organizationId/lists/:listId/signup-form",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          ListNotFoundError,
+          SignupFormSlugRequiredError,
+          SignupFormSlugTakenError,
+        ],
+        params: listParams,
+        payload: SignupFormInput,
+        success: SignupForm,
       }
     )
   ) {}

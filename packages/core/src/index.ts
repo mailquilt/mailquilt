@@ -382,3 +382,48 @@ export type {
 export { InvalidSnsMessage } from "./invalid-sns-message.ts";
 
 export { SnsUnreachable } from "./sns-unreachable.ts";
+
+export {
+  Captcha,
+  CaptchaFromEnv,
+  HONEYPOT_FIELD_NAME,
+  HoneypotCaptchaLive,
+  parseOptionalTurnstile,
+  TURNSTILE_RESPONSE_FIELD,
+  TURNSTILE_SCRIPT_URL,
+  TURNSTILE_VERIFY_URL,
+  turnstileCaptchaLayer,
+} from "./captcha.ts";
+
+export type { CaptchaSubmission, TurnstileConfig } from "./captcha.ts";
+
+export { CaptchaFailed } from "./captcha-failed.ts";
+
+export {
+  DeploymentMode,
+  DeploymentModeFromEnv,
+  deploymentModeLayer,
+} from "./deployment-mode.ts";
+
+export { InvalidSignupEmail } from "./invalid-signup-email.ts";
+
+export { SignupFormNotFound } from "./signup-form-not-found.ts";
+
+export {
+  getSignupForm,
+  publicSignupPage,
+  SIGNUP_FORM_RATE_LIMIT,
+  SignupForms,
+  submitSignupForm,
+  updateSignupForm,
+} from "./signup-forms.ts";
+
+export type {
+  PendingSignupSubscription,
+  PublicSignupForm,
+  PublicSignupPage,
+  SavedSignupForm,
+  SignupFormChanges,
+  SignupSubmissionResult,
+  SubmitSignupFormInput,
+} from "./signup-forms.ts";

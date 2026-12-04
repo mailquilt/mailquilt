@@ -423,11 +423,26 @@ export const lists = pgTable(
     confirmationProviderConnectionId: text(
       "confirmation_provider_connection_id"
     ),
+    signupFormEnabled: boolean("signup_form_enabled").notNull().default(false),
+    signupFormSlug: text("signup_form_slug"),
+    signupFormHeading: text("signup_form_heading"),
+    signupFormDescription: text("signup_form_description"),
+    signupFormButtonLabel: text("signup_form_button_label")
+      .notNull()
+      .default("Subscribe"),
+    signupFormSuccessMessage: text("signup_form_success_message"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (table) => [
     unique("lists_organization_id_id_key").on(table.organizationId, table.id),
+    uniqueIndex("lists_signup_form_slug_key")
+      .on(sql`lower(${table.signupFormSlug})`)
+      .where(sql`${table.signupFormSlug} is not null`),
+    check(
+      "lists_signup_form_slug_required_check",
+      sql`not ${table.signupFormEnabled} or ${table.signupFormSlug} is not null`
+    ),
     // WARNING: the migration narrows this to `on delete set null (confirmation_provider_connection_id)`, which Drizzle can't declare; a regenerated migration would null `organization_id` too.
     foreignKey({
       columns: [table.organizationId, table.confirmationProviderConnectionId],
@@ -484,7 +499,7 @@ export const subscriptions = pgTable(
     ),
     check(
       "subscriptions_consent_source_check",
-      sql`${table.consentSource} in ('double-opt-in', 'import', 'member', 'preferences')`
+      sql`${table.consentSource} in ('double-opt-in', 'import', 'member', 'preferences', 'signup-form')`
     ),
     check(
       "subscriptions_consent_pair_check",

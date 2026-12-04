@@ -1,0 +1,268 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "34fe7120-6326-4113-968f-85cb5a938cee",
+  "prevIds": ["6710a5e5-c855-4e28-893f-ffd7ef73a754"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "lists", "signup_form_enabled"],
+      "writes": [
+        "s|col|public.lists.signup_form_enabled",
+        "n|col|public.lists.signup_form_enabled",
+        "e|col|public.lists.signup_form_enabled"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "lists", "signup_form_slug"],
+      "writes": [
+        "s|col|public.lists.signup_form_slug",
+        "n|col|public.lists.signup_form_slug",
+        "e|col|public.lists.signup_form_slug"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "lists", "signup_form_heading"],
+      "writes": [
+        "s|col|public.lists.signup_form_heading",
+        "n|col|public.lists.signup_form_heading",
+        "e|col|public.lists.signup_form_heading"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "signup_form_description"
+      ],
+      "writes": [
+        "s|col|public.lists.signup_form_description",
+        "n|col|public.lists.signup_form_description",
+        "e|col|public.lists.signup_form_description"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "signup_form_button_label"
+      ],
+      "writes": [
+        "s|col|public.lists.signup_form_button_label",
+        "n|col|public.lists.signup_form_button_label",
+        "e|col|public.lists.signup_form_button_label"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "signup_form_success_message"
+      ],
+      "writes": [
+        "s|col|public.lists.signup_form_success_message",
+        "n|col|public.lists.signup_form_success_message",
+        "e|col|public.lists.signup_form_success_message"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "lists",
+        "lists_signup_form_slug_key"
+      ],
+      "writes": [
+        "s|idx|public.lists_signup_form_slug_key",
+        "n|idx|public.lists_signup_form_slug_key",
+        "e|idx|public.lists_signup_form_slug_key",
+        "n|rel|public.lists_signup_form_slug_key"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_signup_form_slug_required_check",
+        "n|ck|public.lists.lists_signup_form_slug_required_check",
+        "e|ck|public.lists.lists_signup_form_slug_required_check",
+        "n|con|public.lists.lists_signup_form_slug_required_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.signup_form_enabled",
+        "n|col|public.lists.signup_form_slug"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "subscriptions"],
+      "writes": [
+        "s|ck|public.subscriptions.subscriptions_consent_source_check"
+      ],
+      "reads": [
+        "n|tbl|public.subscriptions",
+        "n|sch|public",
+        "n|col|public.subscriptions.consent_source",
+        "e|col|public.subscriptions.consent_source"
+      ],
+      "sqlHash": "f13397017a9e54f3"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "signup_form_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "signup_form_slug",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "signup_form_heading",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "signup_form_description",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "signup_form_button_label",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'Subscribe'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "signup_form_success_message",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_signup_form_slug_key",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "lower(\"signup_form_slug\")",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"signup_form_slug\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_signup_form_slug_required_check",
+        "value": "not \"signup_form_enabled\" or \"signup_form_slug\" is not null",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"subscriptions\",\"subscriptions_consent_source_check\"]",
+      "set": {
+        "value": "\"consent_source\" in ('double-opt-in', 'import', 'member', 'preferences', 'signup-form')"
+      }
+    }
+  ]
+}
