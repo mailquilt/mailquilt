@@ -26,6 +26,7 @@ import {
   ScheduleInPast,
   scheduledInstant,
   SendFailed,
+  TrackingDomainRequired,
   withFooterHtml,
   withFooterText,
 } from "@repo/domain";
@@ -47,6 +48,8 @@ import type { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import { sendConfirmationEmail } from "./confirmations.ts";
 import { processContactImport } from "./contact-imports.ts";
 import { CurrentOrganization } from "./current-organization.ts";
+import { DeploymentMode } from "./deployment-mode.ts";
+import { Organizations } from "./organizations.ts";
 import { plainTextOf } from "./plain-text.ts";
 import { preferencesUrl } from "./preferences-link.ts";
 import { ProviderConnections } from "./provider-connections.ts";
@@ -61,6 +64,11 @@ import { requireReadySendingDomain } from "./sending-domains.ts";
 import type { SesProvider } from "./ses-provider.ts";
 import type { SmtpProvider } from "./smtp-provider.ts";
 import { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
+import {
+  injectOpenPixel,
+  openTrackingUrl,
+  rewriteLinksForTracking,
+} from "./tracking.ts";
 import { unsubscribeHeaders, unsubscribeUrl } from "./unsubscribe.ts";
 
 /** How many of a Campaign's recipients one queue message sends to. */
@@ -93,6 +101,9 @@ export interface CampaignBatch {
   readonly organizationName: string;
   /** `null` only for a Campaign that started sending before Organizations had one. */
   readonly postalAddress: string | null;
+  readonly trackingDomain: string | null;
+  readonly trackOpens: boolean;
+  readonly trackClicks: boolean;
   readonly providerConnectionId: ProviderConnectionId | null;
   readonly recipients: readonly QueuedRecipient[];
 }
@@ -319,9 +330,36 @@ export const countRecipients = (lists: typeof CampaignLists.Type) =>
     return { recipients: yield* campaigns.countRecipients(lists) };
   });
 
+const requireTrackingDomainIfHosted = (
+  trackOpens: boolean,
+  trackClicks: boolean
+) =>
+  Effect.gen(function* checkTrackingDomain() {
+    if (!trackOpens && !trackClicks) {
+      return;
+    }
+
+    const { hosted } = yield* DeploymentMode;
+
+    if (!hosted) {
+      return;
+    }
+
+    const organizations = yield* Organizations;
+    const trackingDomain = yield* organizations.trackingDomain;
+
+    if (trackingDomain === null) {
+      return yield* new TrackingDomainRequired();
+    }
+  });
+
 /** Creates a draft Campaign in the Organization this request acts in. */
 export const createCampaign = (draft: typeof CampaignDraft.Type) =>
   Effect.gen(function* createOrganizationCampaign() {
+    yield* requireTrackingDomainIfHosted(
+      draft.trackOpens ?? false,
+      draft.trackClicks ?? false
+    );
     const campaigns = yield* Campaigns;
 
     return yield* campaigns.create(draft);
@@ -333,6 +371,10 @@ export const updateCampaign = (
   draft: typeof CampaignDraft.Type
 ) =>
   Effect.gen(function* updateOrganizationCampaign() {
+    yield* requireTrackingDomainIfHosted(
+      draft.trackOpens ?? false,
+      draft.trackClicks ?? false
+    );
     const campaigns = yield* Campaigns;
 
     return yield* campaigns.update(id, draft);
@@ -400,6 +442,10 @@ export const scheduleCampaign = (
     const campaign = yield* campaigns.get(id);
 
     if (campaign.status === "draft" || campaign.status === "scheduled") {
+      yield* requireTrackingDomainIfHosted(
+        campaign.trackOpens,
+        campaign.trackClicks
+      );
       yield* requireReadySendingDomain(campaign.from.email);
     }
 
@@ -431,6 +477,10 @@ export const sendCampaign = (id: CampaignId) =>
     const campaign = yield* campaigns.get(id);
 
     if (campaign.status === "draft") {
+      yield* requireTrackingDomainIfHosted(
+        campaign.trackOpens,
+        campaign.trackClicks
+      );
       yield* requireReadySendingDomain(campaign.from.email);
     }
 
@@ -612,6 +662,8 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
     }
 
     const batch = found.value;
+    const { hosted } = yield* DeploymentMode;
+    const canTrack = !hosted || batch.trackingDomain !== null;
     const text = plainTextOf(batch.html);
 
     const addressLine =
@@ -674,10 +726,36 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           unsubscribeUrl: unsubscribe,
         };
 
+        let bodyHtml = batch.html;
+
+        if (canTrack && batch.trackClicks) {
+          bodyHtml = yield* rewriteLinksForTracking(bodyHtml, {
+            campaignId: message.campaignId,
+            contactId: recipient.contactId,
+            organizationId: message.organizationId,
+            trackingDomain: batch.trackingDomain,
+          });
+        }
+
+        let html = withFooterHtml(bodyHtml, footer);
+
+        if (canTrack && batch.trackOpens) {
+          const openUrl = yield* openTrackingUrl(
+            {
+              campaignId: message.campaignId,
+              contactId: recipient.contactId,
+              organizationId: message.organizationId,
+            },
+            batch.trackingDomain
+          );
+
+          html = injectOpenPixel(html, openUrl);
+        }
+
         const email: Types.Mutable<OutgoingEmail> = {
           from: batch.from,
           headers: unsubscribeHeaders(unsubscribe),
-          html: withFooterHtml(batch.html, footer),
+          html,
           subject: batch.subject,
           text: withFooterText(text, footer),
           to: recipient.email,

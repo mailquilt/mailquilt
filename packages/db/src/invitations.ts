@@ -151,6 +151,7 @@ export const InvitationsLive = Layer.effect(
                     id: organizations.id,
                     name: organizations.name,
                     postalAddress: organizations.postalAddress,
+                    trackingDomain: organizations.trackingDomain,
                   })
                   .from(organizations)
                   .where(eq(organizations.id, row.organizationId))

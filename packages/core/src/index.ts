@@ -205,6 +205,7 @@ export {
   listOrganizations,
   Organizations,
   updatePostalAddress,
+  updateTrackingDomain,
 } from "./organizations.ts";
 
 export type { OrganizationOwnerAlertTarget } from "./organizations.ts";
@@ -488,3 +489,23 @@ export { Storage, StorageUnconfigured } from "./storage.ts";
 export { StorageError } from "./storage-error.ts";
 
 export type { StoredObject } from "./storage.ts";
+
+export {
+  clickTrackingUrl,
+  injectOpenPixel,
+  MAX_TRACKABLE_URL_LENGTH,
+  openTrackingUrl,
+  parseTrackableUrl,
+  recordOpen,
+  recordVerifiedClick,
+  recordVerifiedOpen,
+  rewriteLinksForTracking,
+  signClickToken,
+  signOpenToken,
+  TrackingEvents,
+  trackingOriginFor,
+  verifyClickToken,
+  verifyOpenToken,
+} from "./tracking.ts";
+
+export type { ClickTrackingTarget, OpenTrackingTarget } from "./tracking.ts";

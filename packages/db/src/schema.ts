@@ -178,6 +178,8 @@ export const organizations = pgTable("organizations", {
   name: text("name").notNull(),
   /** Where it can be reached by post; every Campaign ends with it. `null` until a member adds it. */
   postalAddress: text("postal_address"),
+  /** Custom hostname for open and click tracking links, or `null` when unset. */
+  trackingDomain: text("tracking_domain"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -695,6 +697,8 @@ export const campaigns = pgTable(
     replyTo: text("reply_to"),
     providerConnectionId: text("provider_connection_id"),
     html: text("html").notNull(),
+    trackOpens: boolean("track_opens").notNull().default(false),
+    trackClicks: boolean("track_clicks").notNull().default(false),
     status: text("status").notNull().default("draft"),
     recipientsTotal: integer("recipients_total").notNull().default(0),
     recipientsSent: integer("recipients_sent").notNull().default(0),
@@ -792,6 +796,8 @@ export const campaignRecipients = pgTable(
     softBouncedAt: timestamp("soft_bounced_at", { withTimezone: true }),
     complainedAt: timestamp("complained_at", { withTimezone: true }),
     unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+    clickedAt: timestamp("clicked_at", { withTimezone: true }),
   },
   (table) => [
     primaryKey({ columns: [table.campaignId, table.contactId] }),
@@ -832,6 +838,8 @@ export const campaignTotals = pgTable(
     softBounced: integer("soft_bounced").notNull().default(0),
     complained: integer("complained").notNull().default(0),
     unsubscribed: integer("unsubscribed").notNull().default(0),
+    opened: integer("opened").notNull().default(0),
+    clicked: integer("clicked").notNull().default(0),
     updatedAt: updatedAt(),
   },
   (table) => [
@@ -842,7 +850,7 @@ export const campaignTotals = pgTable(
     }).onDelete("cascade"),
     check(
       "campaign_totals_non_negative_check",
-      sql`${table.sent} >= 0 and ${table.bounced} >= 0 and ${table.hardBounced} >= 0 and ${table.softBounced} >= 0 and ${table.complained} >= 0 and ${table.unsubscribed} >= 0`
+      sql`${table.sent} >= 0 and ${table.bounced} >= 0 and ${table.hardBounced} >= 0 and ${table.softBounced} >= 0 and ${table.complained} >= 0 and ${table.unsubscribed} >= 0 and ${table.opened} >= 0 and ${table.clicked} >= 0`
     ),
   ]
 );
@@ -917,7 +925,7 @@ export const deliveryEvents = pgTable(
       .where(sql`${table.kind} = 'soft-bounced'`),
     check(
       "delivery_events_kind_check",
-      sql`${table.kind} in ('sent', 'bounced', 'soft-bounced', 'complained', 'unsubscribed')`
+      sql`${table.kind} in ('sent', 'bounced', 'soft-bounced', 'complained', 'unsubscribed', 'opened', 'clicked')`
     ),
   ]
 );

@@ -164,9 +164,12 @@ layer(TestApp, { timeout: "2 minutes" })(
             { ...report },
             {
               bounced: 0,
+              clicked: 0,
               complained: 0,
               delivered: 0,
               hardBounced: 0,
+              opened: 0,
+              opensInflatedByPrivacyProtection: true,
               sent: 0,
               softBounced: 0,
               unsubscribed: 0,
@@ -285,9 +288,12 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           const expectedReport = {
             bounced: 3,
+            clicked: 0,
             complained: 1,
             delivered: 3,
             hardBounced: 2,
+            opened: 0,
+            opensInflatedByPrivacyProtection: true,
             sent: 6,
             softBounced: 2,
             unsubscribed: 1,
@@ -563,9 +569,12 @@ layer(TestApp, { timeout: "2 minutes" })(
             { ...report },
             {
               bounced: 1,
+              clicked: 0,
               complained: 0,
               delivered: 1,
               hardBounced: 1,
+              opened: 0,
+              opensInflatedByPrivacyProtection: true,
               sent: 2,
               softBounced: 0,
               unsubscribed: 1,

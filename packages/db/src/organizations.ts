@@ -56,6 +56,7 @@ export const OrganizationsLive = Layer.effect(
                 name,
                 postalAddress: null,
                 role: "owner",
+                trackingDomain: null,
               });
             })
           )
@@ -70,6 +71,7 @@ export const OrganizationsLive = Layer.effect(
             id: organizations.id,
             name: organizations.name,
             postalAddress: organizations.postalAddress,
+            trackingDomain: organizations.trackingDomain,
           })
           .from(organizations)
           .where(eq(organizations.id, organizationId));
@@ -84,6 +86,7 @@ export const OrganizationsLive = Layer.effect(
             name: organizations.name,
             postalAddress: organizations.postalAddress,
             role: members.role,
+            trackingDomain: organizations.trackingDomain,
           })
           .from(members)
           .innerJoin(
@@ -110,10 +113,41 @@ export const OrganizationsLive = Layer.effect(
               id: organizations.id,
               name: organizations.name,
               postalAddress: organizations.postalAddress,
+              trackingDomain: organizations.trackingDomain,
             });
 
           return yield* decodeOrganization({ ...row, role });
         }).pipe(Effect.orDie),
+
+      updateTrackingDomain: (trackingDomain) =>
+        Effect.gen(function* updateTrackingDomain() {
+          const organizationId = yield* currentOrganizationId;
+          const role = yield* currentRole;
+
+          const [row] = yield* db
+            .update(organizations)
+            .set({ trackingDomain, updatedAt: sql`now()` })
+            .where(eq(organizations.id, organizationId))
+            .returning({
+              id: organizations.id,
+              name: organizations.name,
+              postalAddress: organizations.postalAddress,
+              trackingDomain: organizations.trackingDomain,
+            });
+
+          return yield* decodeOrganization({ ...row, role });
+        }).pipe(Effect.orDie),
+
+      trackingDomain: Effect.gen(function* currentOrganizationTrackingDomain() {
+        const organizationId = yield* currentOrganizationId;
+
+        const [row] = yield* db
+          .select({ trackingDomain: organizations.trackingDomain })
+          .from(organizations)
+          .where(eq(organizations.id, organizationId));
+
+        return row?.trackingDomain ?? null;
+      }).pipe(Effect.orDie),
 
       roleOf: (user, organization) =>
         db

@@ -48,6 +48,7 @@ import {
   SuppressionNotFound,
   SuppressionNotRemovable,
   SystemMailerFromEnvironment,
+  TrackingDomainRequired,
 } from "@repo/domain";
 import { HttpApiSchema } from "effect/http-api";
 
@@ -257,4 +258,9 @@ export const InvalidImageFileError = InvalidImageFile.pipe(
 /** Object storage is not configured or could not be reached. */
 export const StorageUnavailableError = StorageUnavailable.pipe(
   HttpApiSchema.status(503)
+);
+
+/** On hosted installs, enabling open or click tracking requires the Organization to configure a tracking domain first. */
+export const TrackingDomainRequiredError = TrackingDomainRequired.pipe(
+  HttpApiSchema.status(409)
 );

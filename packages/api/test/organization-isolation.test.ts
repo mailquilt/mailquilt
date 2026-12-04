@@ -177,6 +177,14 @@ const TENANT_ENDPOINTS = {
       params: { organizationId },
       payload: { postalAddress: "1 Intruder Way" },
     }),
+  "PUT /api/organizations/:organizationId/tracking-domain": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.organizations.updateTrackingDomain({
+      params: { organizationId },
+      payload: { trackingDomain: "track.intruder.example" },
+    }),
   "DELETE /api/organizations/:organizationId": (
     client: Client,
     { organizationId }: Target

@@ -21,6 +21,7 @@
       "/preferences/*",
       "/subscribe",
       "/subscribe/*",
+      "/t/*",
       "/unsubscribe",
       "/unsubscribe/*",
     ],

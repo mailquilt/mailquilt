@@ -33,6 +33,8 @@ export class CampaignSummary extends Schema.Class<CampaignSummary>(
   listIds: CampaignListIds,
   excludedListIds: ExcludedListIds,
   providerConnectionId: Schema.NullOr(ProviderConnectionIdSchema),
+  trackOpens: Schema.Boolean,
+  trackClicks: Schema.Boolean,
   status: CampaignStatusSchema,
   recipients: Schema.Struct({ total: Count, sent: Count, failed: Count }),
   schedule: Schema.NullOr(CampaignSchedule),

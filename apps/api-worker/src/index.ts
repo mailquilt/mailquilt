@@ -133,6 +133,9 @@ const dnsLive = (env: Env) => DnsLive.pipe(Layer.provide(configFromEnv(env)));
 const eventRetentionLive = (env: Env) =>
   EventRetentionFromEnv.pipe(Layer.provide(configFromEnv(env)));
 
+const deploymentModeLive = (env: Env) =>
+  DeploymentModeFromEnv.pipe(Layer.provide(configFromEnv(env)));
+
 const sesNotificationsLive = (env: Env) =>
   SesNotificationsLive.pipe(Layer.provide(configFromEnv(env)));
 
@@ -269,6 +272,7 @@ const runWithPorts = <A, E>(
     | Layer.Success<typeof CloudflareEmailProviderLive>
     | Layer.Success<ReturnType<typeof emailLinks>>
     | Layer.Success<ReturnType<typeof dnsLive>>
+    | Layer.Success<ReturnType<typeof deploymentModeLive>>
     | Layer.Success<ReturnType<typeof eventRetentionLive>>
     | Layer.Success<typeof BounceReportsLive>
   >
@@ -284,6 +288,7 @@ const runWithPorts = <A, E>(
           CloudflareEmailProviderLive,
           emailLinks(env),
           dnsLive(env),
+          deploymentModeLive(env),
           eventRetentionLive(env),
           BounceReportsLive,
           observabilityLive(env)

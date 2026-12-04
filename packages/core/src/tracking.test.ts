@@ -1,0 +1,295 @@
+import { assert, describe, it } from "@effect/vitest";
+import {
+  CampaignIdSchema,
+  ContactIdSchema,
+  OrganizationIdSchema,
+} from "@repo/domain";
+import { Effect, Layer, Redacted } from "effect";
+
+import { PublicUrl } from "./public-url.ts";
+import { SignedTokens, signedTokensLayer } from "./signed-tokens.ts";
+import {
+  clickTrackingUrl,
+  injectOpenPixel,
+  MAX_TRACKABLE_URL_LENGTH,
+  openTrackingUrl,
+  parseTrackableUrl,
+  rewriteLinksForTracking,
+  signClickToken,
+  signOpenToken,
+  verifyClickToken,
+  verifyOpenToken,
+} from "./tracking.ts";
+
+const TEST_KEYS = Redacted.make(
+  "1:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
+);
+
+const TEST_PUBLIC_URL = "https://mail.example.com";
+
+const TestLayer = Layer.mergeAll(
+  signedTokensLayer(TEST_KEYS),
+  Layer.succeed(PublicUrl, { origin: TEST_PUBLIC_URL })
+);
+
+const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
+
+const CAMPAIGN_ID = CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02r");
+
+const CONTACT_ID = ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn02s");
+
+const TARGET = {
+  campaignId: CAMPAIGN_ID,
+  contactId: CONTACT_ID,
+  organizationId: ORG_ID,
+} as const;
+
+const JS_ALERT_URL = ["javascript", "alert(1)"].join(":");
+
+const JS_VOID_URL = ["javascript", "void(0)"].join(":");
+
+describe("trackable URL validation", () => {
+  it("accepts absolute http and https URLs", () => {
+    assert.strictEqual(
+      parseTrackableUrl("https://example.com/path?a=1&b=2#top"),
+      "https://example.com/path?a=1&b=2#top"
+    );
+    assert.strictEqual(
+      parseTrackableUrl("  HTTP://EXAMPLE.COM/news  "),
+      "http://example.com/news"
+    );
+  });
+
+  it.each([
+    ["empty string", ""],
+    ["whitespace only", "   "],
+    ["javascript scheme", JS_ALERT_URL],
+    ["data scheme", "data:text/html,<script>alert(1)</script>"],
+    ["vbscript scheme", "vbscript:msgbox(1)"],
+    ["mailto link", "mailto:hello@example.com"],
+    ["tel link", "tel:+15551234567"],
+    ["fragment only", "#section"],
+    ["protocol-relative URL", "//evil.example/phish"],
+    ["relative path", "/dashboard/campaigns"],
+    ["embedded newline", "https://example.com/a\r\nSet-Cookie: x=1"],
+    ["embedded null byte", "https://example.com/a\u0000b"],
+    [
+      "over max length",
+      `https://example.com/${"a".repeat(MAX_TRACKABLE_URL_LENGTH)}`,
+    ],
+  ])("rejects %s", (_label, candidate) => {
+    assert.isNull(parseTrackableUrl(candidate));
+  });
+});
+
+describe("signed open and click tokens", () => {
+  it.effect(
+    "signs and verifies open tokens, rejecting tampering and wrong purposes",
+    () =>
+      Effect.gen(function* testOpenTokens() {
+        const token = yield* signOpenToken(TARGET);
+        const verified = yield* verifyOpenToken(token);
+
+        assert.deepStrictEqual(verified, TARGET);
+
+        const tampered = `${token.slice(0, -1)}${token.endsWith("a") ? "b" : "a"}`;
+
+        const tamperedError = yield* verifyOpenToken(tampered).pipe(
+          Effect.flip
+        );
+
+        assert.strictEqual(tamperedError._tag, "InvalidToken");
+
+        const clickToken = yield* signClickToken({
+          ...TARGET,
+          url: "https://example.com/article",
+        });
+
+        const wrongPurpose = yield* verifyOpenToken(clickToken).pipe(
+          Effect.flip
+        );
+
+        assert.strictEqual(wrongPurpose._tag, "InvalidToken");
+      }).pipe(Effect.provide(TestLayer))
+  );
+
+  it.effect(
+    "signs and verifies click tokens, rejecting tampered tokens, wrong purposes, and non-http URLs",
+    () =>
+      Effect.gen(function* testClickTokens() {
+        const destination = "https://example.com/promo?utm_source=email&id=42";
+        const token = yield* signClickToken({ ...TARGET, url: destination });
+        const verified = yield* verifyClickToken(token);
+
+        assert.deepStrictEqual(verified, { ...TARGET, url: destination });
+
+        const tampered = `${token.slice(0, -1)}${token.endsWith("a") ? "b" : "a"}`;
+
+        const tamperedError = yield* verifyClickToken(tampered).pipe(
+          Effect.flip
+        );
+
+        assert.strictEqual(tamperedError._tag, "InvalidToken");
+
+        const openToken = yield* signOpenToken(TARGET);
+
+        const wrongPurpose = yield* verifyClickToken(openToken).pipe(
+          Effect.flip
+        );
+
+        assert.strictEqual(wrongPurpose._tag, "InvalidToken");
+
+        const badSign = yield* signClickToken({
+          ...TARGET,
+          url: JS_ALERT_URL,
+        }).pipe(Effect.flip);
+
+        assert.strictEqual(badSign._tag, "InvalidToken");
+
+        const tokens = yield* SignedTokens;
+
+        for (const dangerous of [
+          JS_ALERT_URL,
+          "data:text/html,hi",
+          "//evil.example/redirect",
+        ]) {
+          const forged = yield* tokens.sign(
+            "track-click",
+            JSON.stringify([ORG_ID, CAMPAIGN_ID, CONTACT_ID, dangerous])
+          );
+
+          const rejected = yield* verifyClickToken(forged).pipe(Effect.flip);
+
+          assert.strictEqual(rejected._tag, "InvalidToken");
+        }
+      }).pipe(Effect.provide(TestLayer))
+  );
+
+  it.effect(
+    "uses custom trackingDomain when set and falls back to PublicUrl",
+    () =>
+      Effect.gen(function* testOrigins() {
+        const defaultOpen = yield* openTrackingUrl(TARGET, null);
+        const customOpen = yield* openTrackingUrl(TARGET, "track.acme.example");
+
+        const defaultClick = yield* clickTrackingUrl(
+          { ...TARGET, url: "https://example.com" },
+          null
+        );
+
+        const customClick = yield* clickTrackingUrl(
+          { ...TARGET, url: "https://example.com" },
+          "track.acme.example"
+        );
+
+        assert.isTrue(defaultOpen.startsWith(`${TEST_PUBLIC_URL}/t/o?token=`));
+        assert.isTrue(
+          customOpen.startsWith("https://track.acme.example/t/o?token=")
+        );
+        assert.isTrue(defaultClick.startsWith(`${TEST_PUBLIC_URL}/t/c?token=`));
+        assert.isTrue(
+          customClick.startsWith("https://track.acme.example/t/c?token=")
+        );
+      }).pipe(Effect.provide(TestLayer))
+  );
+});
+
+describe("HTML link rewriting and open pixel injection", () => {
+  it.effect(
+    "rewrites trackable links while preserving mailto, tel, anchors, comments, and Mailquilt links",
+    () =>
+      Effect.gen(function* testRewrite() {
+        const html = [
+          "<html><body>",
+          '<p><a href="https://example.com/a?x=1&amp;y=2">Read more</a></p>',
+          "<p><A HREF='http://blog.example.org/post'>Blog</A></p>",
+          "<p><a href=https://example.com/unquoted>Unquoted</a></p>",
+          '<p><a href="mailto:hi@example.com">Email us</a></p>',
+          '<p><a href="tel:+15551234567">Call us</a></p>',
+          '<p><a href="#top">Back to top</a></p>',
+          `<p><a href="${JS_VOID_URL}">Ignore JS</a></p>`,
+          '<p><a href="//protocol-relative.example/x">Ignore protocol-relative</a></p>',
+          `<p><a href="${TEST_PUBLIC_URL}/unsubscribe?token=abc">Unsubscribe</a></p>`,
+          `<p><a href="${TEST_PUBLIC_URL}/preferences?token=abc">Preferences</a></p>`,
+          `<p><a href="${TEST_PUBLIC_URL}/confirm?token=abc">Confirm</a></p>`,
+          '<!-- <a href="https://commented.example.com">Hidden</a> -->',
+          "<article>Not an anchor</article>",
+          "</body></html>",
+        ].join("\n");
+
+        const rewritten = yield* rewriteLinksForTracking(html, {
+          ...TARGET,
+          trackingDomain: "track.acme.example",
+        });
+
+        const trackedMatches = [
+          ...rewritten.matchAll(
+            /href="(?<tracked>https:\/\/track\.acme\.example\/t\/c\?token=[^"]+)"/gu
+          ),
+        ];
+
+        assert.strictEqual(trackedMatches.length, 3);
+
+        const decodedDestinations: string[] = [];
+
+        for (const match of trackedMatches) {
+          const url = match.groups?.tracked ?? "";
+
+          const token = url.slice(
+            "https://track.acme.example/t/c?token=".length
+          );
+
+          const verified = yield* verifyClickToken(token);
+
+          decodedDestinations.push(verified.url);
+        }
+
+        assert.deepStrictEqual(decodedDestinations, [
+          "https://example.com/a?x=1&y=2",
+          "http://blog.example.org/post",
+          "https://example.com/unquoted",
+        ]);
+
+        assert.include(rewritten, 'href="mailto:hi@example.com"');
+        assert.include(rewritten, 'href="tel:+15551234567"');
+        assert.include(rewritten, 'href="#top"');
+        assert.include(rewritten, `href="${JS_VOID_URL}"`);
+        assert.include(rewritten, 'href="//protocol-relative.example/x"');
+        assert.include(
+          rewritten,
+          `href="${TEST_PUBLIC_URL}/unsubscribe?token=abc"`
+        );
+        assert.include(
+          rewritten,
+          `href="${TEST_PUBLIC_URL}/preferences?token=abc"`
+        );
+        assert.include(
+          rewritten,
+          `href="${TEST_PUBLIC_URL}/confirm?token=abc"`
+        );
+        assert.include(
+          rewritten,
+          '<!-- <a href="https://commented.example.com">Hidden</a> -->'
+        );
+      }).pipe(Effect.provide(TestLayer))
+  );
+
+  it("injects the 1x1 pixel before the last real </body>, ignoring commented </body>", () => {
+    const pixelUrl = "https://track.acme.example/t/o?token=1.abc.def";
+
+    const withBody = "<html><body><p>Hello</p><!-- </body> --></body></html>";
+
+    const injected = injectOpenPixel(withBody, pixelUrl);
+
+    assert.isTrue(
+      injected.endsWith(
+        `<img src="${pixelUrl}" alt="" width="1" height="1" style="display:block;width:1px;height:1px;border:0;margin:0;padding:0;overflow:hidden" /></body></html>`
+      )
+    );
+
+    const withoutBody = "<p>Hello</p>";
+    const appended = injectOpenPixel(withoutBody, pixelUrl);
+
+    assert.isTrue(appended.startsWith("<p>Hello</p><img src="));
+  });
+});

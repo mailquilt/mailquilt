@@ -5,6 +5,7 @@ import {
   CloudflareEmailProvider,
   Confirmations,
   ContactImports,
+  deploymentModeLayer,
   ProviderConnections,
   PublicUrl,
   Queue,
@@ -60,7 +61,8 @@ const ports = (campaigns: Layer.Layer<Campaigns>) =>
     Layer.mock(SesProvider, {}),
     Layer.mock(SignedTokens, {}),
     Layer.mock(SmtpProvider, {}),
-    Layer.succeed(BounceDomain, { domain: Option.none() })
+    Layer.succeed(BounceDomain, { domain: Option.none() }),
+    deploymentModeLayer(false)
   );
 
 const CampaignGone = Layer.mock(Campaigns, {

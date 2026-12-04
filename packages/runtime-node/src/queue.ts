@@ -5,6 +5,7 @@ import type {
   Confirmations,
   ContactImports,
   DeliveryEventPartitions,
+  DeploymentMode,
   EventRetention,
   ProviderConnections,
   PublicUrl,
@@ -177,6 +178,7 @@ type WorkerPorts =
   | Confirmations
   | ContactImports
   | DeliveryEventPartitions
+  | DeploymentMode
   | Dns.Dns
   | EventRetention
   | ProviderConnections

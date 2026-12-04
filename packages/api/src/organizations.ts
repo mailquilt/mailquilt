@@ -6,6 +6,7 @@ import {
   getOrganization,
   listOrganizations,
   updatePostalAddress,
+  updateTrackingDomain,
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
@@ -33,6 +34,12 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       )
       .handle("updatePostalAddress", ({ params, payload }) =>
         updatePostalAddress(payload.postalAddress).pipe(
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("updateTrackingDomain", ({ params, payload }) =>
+        updateTrackingDomain(payload.trackingDomain).pipe(
           asMemberOf(params.organizationId, "admin"),
           signedIn
         )

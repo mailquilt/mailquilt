@@ -27,6 +27,7 @@ import {
   SendingDomainNotReadyError,
   SendingDomainRequiredError,
   SignInRequiredError,
+  TrackingDomainRequiredError,
 } from "./errors.ts";
 import { organizationParams } from "./params.ts";
 
@@ -100,6 +101,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         RateLimitedError,
         ListNotFoundError,
         ProviderConnectionNotFoundError,
+        TrackingDomainRequiredError,
       ],
       params: organizationParams,
       payload: CampaignDraft,
@@ -172,6 +174,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
           CampaignNotDraftError,
           ListNotFoundError,
           ProviderConnectionNotFoundError,
+          TrackingDomainRequiredError,
         ],
         params: campaignParams,
         payload: CampaignDraft,
@@ -197,6 +200,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
           SendingDomainRequiredError,
           SendingDomainNotReadyError,
           DnsLookupFailedError,
+          TrackingDomainRequiredError,
         ],
         params: campaignParams,
         success: Campaign,
@@ -221,6 +225,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
           SendingDomainRequiredError,
           SendingDomainNotReadyError,
           DnsLookupFailedError,
+          TrackingDomainRequiredError,
           ScheduleInPastError,
         ],
         params: campaignParams,
