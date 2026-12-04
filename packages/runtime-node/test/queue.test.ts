@@ -1,6 +1,16 @@
 import { PgClient } from "@effect/sql-pg";
-import { assert, layer } from "@effect/vitest";
+import { assert, describe, it as vitestIt, layer } from "@effect/vitest";
 import {
+  BounceDomain,
+  Campaigns,
+  CloudflareEmailProvider,
+  Confirmations,
+  ContactImports,
+  deploymentModeLayer,
+  Organizations,
+  ProviderConnections,
+  PublicPagesUrl,
+  PublicUrl,
   Queue,
   QUEUE_RETRIES,
   QUEUE_RETRY_DELAY_SECONDS,
@@ -8,16 +18,31 @@ import {
   Scheduler,
   SEND_BATCH_SIZE,
   SendCampaignBatch,
+  SendingDomains,
+  SesProvider,
+  SignedTokens,
+  SmtpProvider,
   StartScheduledCampaign,
 } from "@repo/core";
 import { emptyDatabase, PostgresLive } from "@repo/db/testing";
 import { CampaignIdSchema, OrganizationIdSchema } from "@repo/domain";
 import { SEND_TIMEOUT_SECONDS } from "@repo/providers/smtp";
-import { ConfigProvider, DateTime, Effect, Layer, Redacted } from "effect";
+import {
+  ConfigProvider,
+  DateTime,
+  Effect,
+  Exit,
+  Layer,
+  Logger,
+  Option,
+  Redacted,
+  Schema,
+} from "effect";
+import { Dns } from "effect/net";
 import { SqlClient } from "effect/sql";
 import { PgBoss, TestClock } from "pg-boss";
 
-import { PgBossLive } from "../src/queue.ts";
+import { consumeQueueJobs, PgBossLive } from "../src/queue.ts";
 
 const MESSAGES_QUEUE = "mailquilt";
 
@@ -274,6 +299,185 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           [],
           ["cmp_01h455vb4pex5vsknk084sn02q"],
         ]);
+      })
+  );
+});
+
+const ENCODED_BATCH = Schema.encodeSync(SendCampaignBatch)(batch(0));
+
+const LogEntrySchema = Schema.fromJsonString(
+  Schema.Struct({
+    annotations: Schema.Struct({
+      attempt: Schema.optional(Schema.Number),
+      jobId: Schema.optional(Schema.String),
+      messageType: Schema.optional(Schema.String),
+      organizationId: Schema.optional(Schema.String),
+      queue: Schema.optional(Schema.String),
+      reason: Schema.optional(Schema.String),
+    }),
+    level: Schema.String,
+    message: Schema.String,
+  })
+);
+
+const decodeLogEntry = Schema.decodeUnknownSync(LogEntrySchema);
+
+const recordingLogger = () => {
+  const lines: string[] = [];
+
+  const logger = Logger.formatJson.pipe(Logger.map((line) => lines.push(line)));
+
+  return { layer: Logger.layer([logger]), lines };
+};
+
+const consumerPorts = (campaigns: Layer.Layer<Campaigns>) =>
+  Layer.mergeAll(
+    campaigns,
+    Layer.mock(CloudflareEmailProvider, {}),
+    Layer.mock(Confirmations, {}),
+    Layer.mock(ContactImports, {}),
+    Layer.mock(Organizations, { isSuspended: Effect.succeed(false) }),
+    Layer.mock(ProviderConnections, {}),
+    Layer.succeed(PublicPagesUrl, {
+      origin: "https://mail.example.com",
+      separateDomain: false,
+    }),
+    Layer.succeed(PublicUrl, { origin: "https://mail.example.com" }),
+    Layer.mock(Queue, {}),
+    Layer.mock(Dns.Dns, {}),
+    Layer.mock(SendingDomains, {}),
+    Layer.mock(SesProvider, {}),
+    Layer.mock(SignedTokens, {}),
+    Layer.mock(SmtpProvider, {}),
+    Layer.succeed(BounceDomain, { domain: Option.none() }),
+    deploymentModeLayer(false)
+  );
+
+describe("Node queue consumer", () => {
+  vitestIt.effect(
+    "logs a structured error without leaking secrets or email addresses and fails the job so pg-boss retries it",
+    () =>
+      Effect.gen(function* failedJob() {
+        const { layer: loggerLayer, lines } = recordingLogger();
+
+        const databaseDown = Layer.mock(Campaigns, {
+          queuedBatch: () =>
+            Effect.die(
+              new Error(
+                "connection refused for alice@example.com on postgres://admin:s3cr3t@db.internal:5432/mailquilt with Bearer tok_secret and mq_live_123"
+              )
+            ),
+        });
+
+        const exit = yield* consumeQueueJobs([
+          { data: ENCODED_BATCH, id: "job-failed-1", retryCount: 2 },
+        ]).pipe(
+          Effect.provide(consumerPorts(databaseDown)),
+          Effect.provide(loggerLayer),
+          Effect.exit
+        );
+
+        assert.isTrue(Exit.isFailure(exit));
+        assert.strictEqual(lines.length, 1);
+
+        const [line = ""] = lines;
+        const entry = decodeLogEntry(line);
+
+        assert.strictEqual(entry.level, "ERROR");
+        assert.strictEqual(entry.annotations.jobId, "job-failed-1");
+        assert.strictEqual(entry.annotations.attempt, 3);
+        assert.strictEqual(entry.annotations.messageType, "SendCampaignBatch");
+        assert.strictEqual(
+          entry.annotations.organizationId,
+          "org_01h455vb4pex5vsknk084sn02q"
+        );
+        assert.strictEqual(entry.annotations.queue, MESSAGES_QUEUE);
+        assert.include(entry.annotations.reason ?? "", "connection refused");
+
+        assert.notInclude(line, "alice@example.com");
+        assert.notInclude(line, "s3cr3t");
+        assert.notInclude(line, "tok_secret");
+        assert.notInclude(line, "mq_live_123");
+      })
+  );
+
+  vitestIt.effect(
+    "logs a structured warning for an intentional deferral and fails the job so pg-boss retries it",
+    () =>
+      Effect.gen(function* deferredJob() {
+        const { layer: loggerLayer, lines } = recordingLogger();
+
+        const stillSending = Layer.mock(Campaigns, {
+          queuedBatch: () =>
+            Effect.succeed(
+              // SAFETY: sendCampaignBatch returns early when recipients is empty and only calls settleBatch.
+              Option.some({ recipients: [] } as never)
+            ),
+          settleBatch: () => Effect.succeed({ unsettled: true }),
+        });
+
+        const exit = yield* consumeQueueJobs([
+          { data: ENCODED_BATCH, id: "job-deferred-1", retryCount: 0 },
+        ]).pipe(
+          Effect.provide(consumerPorts(stillSending)),
+          Effect.provide(loggerLayer),
+          Effect.exit
+        );
+
+        assert.isTrue(Exit.isFailure(exit));
+        assert.strictEqual(lines.length, 1);
+
+        const [line = ""] = lines;
+        const entry = decodeLogEntry(line);
+
+        assert.strictEqual(entry.level, "WARN");
+        assert.strictEqual(entry.annotations.jobId, "job-deferred-1");
+        assert.strictEqual(entry.annotations.attempt, 1);
+        assert.strictEqual(entry.annotations.messageType, "SendCampaignBatch");
+        assert.strictEqual(entry.annotations.reason, "BatchStillSending");
+      })
+  );
+
+  vitestIt.effect(
+    "logs a structured error without leaking payload values and drops an undecodable message without retrying",
+    () =>
+      Effect.gen(function* undecodableJob() {
+        const { layer: loggerLayer, lines } = recordingLogger();
+
+        const neverCalled = Layer.mock(Campaigns, {
+          queuedBatch: () => Effect.die(new Error("should not run")),
+        });
+
+        const exit = yield* consumeQueueJobs([
+          {
+            data: {
+              _tag: "NoSuchWork",
+              email: "alice@example.com",
+              secret: "sk_live_secret",
+            },
+            id: "job-bad-1",
+            retryCount: 0,
+          },
+        ]).pipe(
+          Effect.provide(consumerPorts(neverCalled)),
+          Effect.provide(loggerLayer),
+          Effect.exit
+        );
+
+        assert.isTrue(Exit.isSuccess(exit));
+        assert.strictEqual(lines.length, 1);
+
+        const [line = ""] = lines;
+        const entry = decodeLogEntry(line);
+
+        assert.strictEqual(entry.level, "ERROR");
+        assert.strictEqual(entry.annotations.jobId, "job-bad-1");
+        assert.strictEqual(entry.annotations.attempt, 1);
+        assert.strictEqual(entry.annotations.queue, MESSAGES_QUEUE);
+        assert.isString(entry.annotations.reason);
+
+        assert.notInclude(line, "alice@example.com");
+        assert.notInclude(line, "sk_live_secret");
       })
   );
 });

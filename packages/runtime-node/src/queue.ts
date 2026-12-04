@@ -19,6 +19,8 @@ import type {
   SendingDomains,
 } from "@repo/core";
 import {
+  BatchDeferred,
+  BatchStillSending,
   createDeliveryEventPartitions,
   handleQueueMessage,
   maintainDeliveryEventPartitions,
@@ -194,6 +196,106 @@ type WorkerPorts =
   | SignedTokens
   | SmtpProvider;
 
+export interface NodeQueueJob {
+  readonly data: unknown;
+  readonly id: string;
+  readonly retryCount: number;
+}
+
+const URL_CREDENTIALS_PATTERN =
+  /(?<scheme>[a-z][a-z0-9+.-]*:\/\/)(?:[^/\s@]+)@/giu;
+
+const BEARER_TOKEN_PATTERN = /\bBearer\s+\S+/giu;
+
+const API_KEY_PATTERN = /\bmq_[A-Za-z0-9_-]+/gu;
+
+const EMAIL_ADDRESS_PATTERN = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/giu;
+
+const scrubLogText = (text: string) =>
+  text
+    .replaceAll(URL_CREDENTIALS_PATTERN, "$<scheme>[redacted]@")
+    .replaceAll(BEARER_TOKEN_PATTERN, "Bearer [redacted]")
+    .replaceAll(API_KEY_PATTERN, "[redacted]")
+    .replaceAll(EMAIL_ADDRESS_PATTERN, "[redacted-email]");
+
+const isDeferred = (cause: Cause.Cause<unknown>) => {
+  const error = Cause.squash(cause);
+
+  return error instanceof BatchDeferred || error instanceof BatchStillSending;
+};
+
+const isTagged = Schema.is(Schema.Struct({ _tag: Schema.String }));
+
+const failureReason = (cause: Cause.Cause<unknown>) => {
+  const error = Cause.squash(cause);
+
+  if (isTagged(error)) {
+    if (error instanceof Error && error.message.length > 0) {
+      return scrubLogText(`${error._tag}: ${error.message}`);
+    }
+
+    return error._tag;
+  }
+
+  if (error instanceof Error) {
+    return error.message.length > 0
+      ? scrubLogText(`${error.name}: ${error.message}`)
+      : error.name;
+  }
+
+  return scrubLogText(String(error));
+};
+
+const consumeQueueJob = (job: NodeQueueJob) => {
+  const attempt = job.retryCount + 1;
+
+  return decodeMessage(job.data).pipe(
+    Effect.matchEffect({
+      onFailure: (error) =>
+        Effect.logError("A queue message didn't decode; it was dropped").pipe(
+          Effect.annotateLogs({
+            attempt,
+            jobId: job.id,
+            queue: MESSAGES_QUEUE,
+            reason: scrubLogText(error.message),
+          })
+        ),
+      onSuccess: (decoded) =>
+        handleQueueMessage(decoded, attempt).pipe(
+          Effect.tapCause((cause) => {
+            const annotations = {
+              attempt,
+              jobId: job.id,
+              messageType: decoded._tag,
+              organizationId: decoded.organizationId,
+              queue: MESSAGES_QUEUE,
+              reason: failureReason(cause),
+            };
+
+            if (isDeferred(cause)) {
+              return Effect.logWarning(
+                "A queue message was deferred; pg-boss will deliver it again"
+              ).pipe(Effect.annotateLogs(annotations));
+            }
+
+            return Effect.logError(
+              "A queue message failed; pg-boss will deliver it again"
+            ).pipe(Effect.annotateLogs(annotations));
+          })
+        ),
+    })
+  );
+};
+
+/**
+ * Does the work each job from pg-boss asks for. A message that doesn't decode
+ * never will, so it's logged and resolved (dropped) without retrying, matching
+ * Cloudflare Workers. A job whose work fails is logged with structured context
+ * and fails so pg-boss retries it.
+ */
+export const consumeQueueJobs = (jobs: readonly NodeQueueJob[]) =>
+  Effect.forEach(jobs, consumeQueueJob, { discard: true });
+
 /**
  * Starts consuming queued messages, and schedules the daily maintenance job,
  * which makes delivery events' coming partitions and drops expired ones past
@@ -209,29 +311,27 @@ export const QueueWorkersLive = Layer.effectDiscard(
     yield* createDeliveryEventPartitions;
 
     yield* Effect.promise(() =>
-      boss.work(MESSAGES_QUEUE, (jobs) =>
-        run(
-          pipe(
-            jobs,
-            Effect.forEach((job) =>
-              decodeMessage(job.data).pipe(
-                Effect.flatMap((message) =>
-                  handleQueueMessage(message, job.retryCount + 1)
-                )
-              )
-            )
-          )
-        )
-      )
+      boss.work(MESSAGES_QUEUE, (jobs) => run(consumeQueueJobs(jobs)))
     );
 
     yield* Effect.promise(() =>
-      boss.work(MAINTENANCE_QUEUE, () =>
+      boss.work(MAINTENANCE_QUEUE, (jobs) =>
         run(
           Effect.all([
             maintainDeliveryEventPartitions,
             pruneExpiredSecurityEvents,
-          ]).pipe(Effect.asVoid)
+          ]).pipe(
+            Effect.asVoid,
+            Effect.tapCause((cause) =>
+              Effect.logError("A maintenance job failed").pipe(
+                Effect.annotateLogs({
+                  jobId: jobs[0]?.id ?? "unknown",
+                  queue: MAINTENANCE_QUEUE,
+                  reason: failureReason(cause),
+                })
+              )
+            )
+          )
         )
       )
     );
