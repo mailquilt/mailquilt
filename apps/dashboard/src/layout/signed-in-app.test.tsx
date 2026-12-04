@@ -1,0 +1,539 @@
+import { LinkProvider, Toasty } from "@cloudflare/kumo";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import { authClient } from "../auth/auth-client.ts";
+import {
+  useCreateOrganization,
+  useOrganizations,
+} from "../organizations/organizations.tsx";
+import { ACME, BOLT } from "../organizations/test-organizations.tsx";
+import { createQueryClient } from "../router.tsx";
+import { AppShell } from "./app-shell.tsx";
+import { RouterLink } from "./router-link.tsx";
+import { SignedOutOnly, useAccount } from "./session-gates.tsx";
+import { SignedInApp } from "./signed-in-app.tsx";
+
+const api = setupServer();
+
+const ADA_SESSION = {
+  session: { expiresAt: "2026-12-01T00:00:00.000Z", id: "s1", userId: "u1" },
+  user: {
+    email: "ada@example.com",
+    emailVerified: true,
+    id: "u1",
+    instanceAdmin: false,
+    name: "Ada",
+  },
+};
+
+const GRACE_SESSION = {
+  session: { expiresAt: "2026-12-01T00:00:00.000Z", id: "s2", userId: "u2" },
+  user: {
+    email: "grace@example.com",
+    emailVerified: true,
+    id: "u2",
+    instanceAdmin: false,
+    name: "Grace",
+  },
+};
+
+const LATE = {
+  id: "org_01h455vb4pex5vsknk084sn02s",
+  name: "Late Gazette",
+  postalAddress: null,
+  role: "owner",
+  suspendedAt: null,
+  suspendedReason: null,
+  trackingDomain: null,
+} as const;
+
+const emptyOrgEndpoints = [
+  http.get("*/api/organizations/:organizationId/campaigns", () =>
+    HttpResponse.json({
+      campaigns: [],
+      next: null,
+      previous: null,
+      start: 0,
+      total: 0,
+    })
+  ),
+  http.get("*/api/organizations/:organizationId/contacts", () =>
+    HttpResponse.json({
+      contacts: [],
+      next: null,
+      previous: null,
+      start: 0,
+      total: 0,
+    })
+  ),
+  http.get("*/api/organizations/:organizationId/lists", () =>
+    HttpResponse.json([])
+  ),
+  http.get("*/api/organizations/:organizationId/provider-connections", () =>
+    HttpResponse.json([])
+  ),
+  http.get("*/api/organizations/:organizationId/sending-domains", () =>
+    HttpResponse.json([])
+  ),
+  http.get("*/api/organizations/:organizationId/suppressions", () =>
+    HttpResponse.json({
+      next: null,
+      previous: null,
+      start: 0,
+      suppressions: [],
+      total: 0,
+    })
+  ),
+];
+
+const resetSessionAtom = () => {
+  const sessionAtom = authClient.$store.atoms.session;
+
+  if (!sessionAtom) {
+    throw new Error("Expected Better Auth session atom to exist");
+  }
+
+  const current = sessionAtom.get();
+
+  sessionAtom.set({
+    ...current,
+    data: null,
+    error: null,
+    isPending: true,
+    isRefetching: false,
+  });
+};
+
+const SignedInHome = () => {
+  const account = useAccount();
+  const { active } = useOrganizations();
+
+  return (
+    <p>
+      Signed in as {account.name} in {active?.name ?? "no organization"}
+    </p>
+  );
+};
+
+const renderAppAt = (path: string, queryClient = createQueryClient()) => {
+  const root = createRootRoute({
+    component: () => (
+      <LinkProvider component={RouterLink}>
+        <Toasty>
+          <Outlet />
+        </Toasty>
+      </LinkProvider>
+    ),
+  });
+
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: [path] }),
+    routeTree: root.addChildren([
+      createRoute({
+        component: () => (
+          <SignedInApp>
+            <AppShell>
+              <SignedInHome />
+            </AppShell>
+          </SignedInApp>
+        ),
+        getParentRoute: () => root,
+        path: "/",
+      }),
+      createRoute({
+        component: () => (
+          <SignedOutOnly>
+            <p>Sign in page</p>
+          </SignedOutOnly>
+        ),
+        getParentRoute: () => root,
+        path: "/sign-in",
+      }),
+      createRoute({
+        component: () => (
+          <SignedOutOnly>
+            <p>Sign up page</p>
+          </SignedOutOnly>
+        ),
+        getParentRoute: () => root,
+        path: "/sign-up",
+      }),
+      createRoute({
+        component: () => <p>Setup page</p>,
+        getParentRoute: () => root,
+        path: "/setup",
+      }),
+    ]),
+  });
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  );
+  act(() => authClient.$store.notify("$sessionSignal"));
+
+  return { queryClient };
+};
+
+describe("signed-in app loading", () => {
+  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
+
+  afterEach(() => {
+    cleanup();
+    api.resetHandlers();
+    localStorage.clear();
+    sessionStorage.clear();
+    resetSessionAtom();
+  });
+
+  afterAll(() => api.close());
+
+  it("loads the session and organizations in parallel on a signed-in route without a second organizations request", async () => {
+    let sessionAsked = false;
+    let orgsAsked = false;
+    let orgsCount = 0;
+    let resolveSession = false;
+    let resolveOrgs = false;
+
+    api.use(
+      ...emptyOrgEndpoints,
+      http.get("*/api/auth/get-session", async () => {
+        sessionAsked = true;
+        await vi.waitUntil(() => resolveSession, { timeout: 5000 });
+
+        return HttpResponse.json(ADA_SESSION);
+      }),
+      http.get("*/api/organizations", async () => {
+        orgsAsked = true;
+        orgsCount += 1;
+        await vi.waitUntil(() => resolveOrgs, { timeout: 5000 });
+
+        return HttpResponse.json([ACME]);
+      })
+    );
+
+    renderAppAt("/");
+
+    await vi.waitUntil(() => sessionAsked && orgsAsked, { timeout: 2000 });
+
+    resolveOrgs = true;
+    resolveSession = true;
+
+    await expect(
+      screen.findByText(`Signed in as Ada in ${ACME.name}`)
+    ).resolves.toBeDefined();
+    expect(orgsCount).toBe(1);
+  });
+
+  it("keeps one FrameLoading instance mounted across the session and organizations waits", async () => {
+    let resolveSession = false;
+    let resolveOrgs = false;
+
+    api.use(
+      ...emptyOrgEndpoints,
+      http.get("*/api/auth/get-session", async () => {
+        await vi.waitUntil(() => resolveSession, { timeout: 5000 });
+
+        return HttpResponse.json(ADA_SESSION);
+      }),
+      http.get("*/api/organizations", async () => {
+        await vi.waitUntil(() => resolveOrgs, { timeout: 5000 });
+
+        return HttpResponse.json([ACME]);
+      })
+    );
+
+    renderAppAt("/");
+
+    const initialStatuses = await screen.findAllByRole("status");
+    expect(initialStatuses).toHaveLength(1);
+
+    const [initialStatus] = initialStatuses;
+    const initialMain = screen.getByRole("main");
+
+    resolveSession = true;
+    await expect
+      .poll(() => authClient.$store.atoms.session?.get().data?.user.id)
+      .toBe(ADA_SESSION.user.id);
+
+    const afterSessionStatuses = screen.getAllByRole("status");
+    expect(afterSessionStatuses).toHaveLength(1);
+    expect(afterSessionStatuses[0]).toBe(initialStatus);
+    expect(screen.getByRole("main")).toBe(initialMain);
+
+    resolveOrgs = true;
+
+    await expect(
+      screen.findByText(`Signed in as Ada in ${ACME.name}`)
+    ).resolves.toBeDefined();
+  });
+
+  it.each(["/sign-in", "/sign-up", "/setup"])(
+    "never requests organizations on signed-out route %s",
+    async (path) => {
+      let orgsCount = 0;
+
+      api.use(
+        http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
+        http.get("*/api/organizations", () => {
+          orgsCount += 1;
+
+          return HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 });
+        })
+      );
+
+      renderAppAt(path);
+
+      await expect(
+        screen.findByText(/Sign in page|Sign up page|Setup page/u)
+      ).resolves.toBeDefined();
+      expect(orgsCount).toBe(0);
+    }
+  );
+
+  it("shows PageLoadFailed when the session check fails, and retries both on Try again", async () => {
+    let available = false;
+
+    api.use(
+      ...emptyOrgEndpoints,
+      http.get("*/api/auth/get-session", () =>
+        available
+          ? HttpResponse.json(ADA_SESSION)
+          : HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      ),
+      http.get("*/api/organizations", () =>
+        available ? HttpResponse.json([ACME]) : HttpResponse.error()
+      )
+    );
+
+    renderAppAt("/");
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(
+      screen.getByRole("heading", {
+        name: "Mailquilt couldn’t check your session",
+      })
+    ).toBeDefined();
+    expect(
+      screen.queryByRole("heading", {
+        name: "Your organizations didn’t load",
+      })
+    ).toBeNull();
+
+    available = true;
+    fireEvent.click(retry);
+
+    await expect(
+      screen.findByText(`Signed in as Ada in ${ACME.name}`)
+    ).resolves.toBeDefined();
+  });
+
+  it("redirects signed-out visitors without flashing OrganizationsUnavailable or re-fetching session on 401", async () => {
+    let sessionRequests = 0;
+    let resolveSession = false;
+    let orgsAnswered = false;
+    let sawUnavailable = false;
+
+    api.use(
+      http.get("*/api/auth/get-session", async () => {
+        sessionRequests += 1;
+        await vi.waitUntil(() => resolveSession, { timeout: 5000 });
+
+        return HttpResponse.json(null);
+      }),
+      http.get("*/api/organizations", () => {
+        orgsAnswered = true;
+
+        return HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 });
+      })
+    );
+
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(["stale"], "old");
+
+    renderAppAt("/", queryClient);
+
+    await vi.waitUntil(() => orgsAnswered, { timeout: 2000 });
+
+    if (screen.queryByText("Your organizations didn’t load")) {
+      sawUnavailable = true;
+    }
+
+    resolveSession = true;
+
+    await expect(screen.findByText("Sign in page")).resolves.toBeDefined();
+    expect(sawUnavailable).toBeFalsy();
+    expect(sessionRequests).toBe(1);
+    expect(queryClient.getQueryData(["stale"])).toBeUndefined();
+  });
+
+  it("mounts the app shell with OrganizationsUnavailable when session succeeds and organizations fail", async () => {
+    const queryClient = createQueryClient();
+    queryClient.setDefaultOptions({ queries: { retry: false } });
+
+    api.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(ADA_SESSION)),
+      http.get("*/api/organizations", () => HttpResponse.error())
+    );
+
+    renderAppAt("/", queryClient);
+
+    await expect(
+      screen.findByRole("heading", { name: "Your organizations didn’t load" })
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByRole("button", { name: "Account: Ada, ada@example.com" })
+    ).toBeDefined();
+  });
+
+  it("re-checks the session and redirects to sign-in when session succeeds but organizations return SignInRequired", async () => {
+    let sessionCalls = 0;
+
+    api.use(
+      http.get("*/api/auth/get-session", () => {
+        sessionCalls += 1;
+
+        return HttpResponse.json(sessionCalls === 1 ? ADA_SESSION : null);
+      }),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 })
+      )
+    );
+
+    renderAppAt("/");
+
+    await expect(screen.findByText("Sign in page")).resolves.toBeDefined();
+    expect(sessionCalls).toBe(2);
+    expect(
+      screen.queryByRole("heading", { name: "Your organizations didn’t load" })
+    ).toBeNull();
+  });
+
+  it("keeps organizations isolated per account across sign-out and a late create", async () => {
+    let session: typeof ADA_SESSION | typeof GRACE_SESSION | null = ADA_SESSION;
+    let createAsked = false;
+    let answerCreate = false;
+    let createSettled = false;
+    const shown = new Set<string>();
+
+    api.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(session)),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json(session === ADA_SESSION ? [ACME] : [BOLT])
+      ),
+      http.post("*/api/organizations", async () => {
+        createAsked = true;
+        await vi.waitUntil(() => answerCreate, { timeout: 5000 });
+
+        return HttpResponse.json(LATE, { status: 201 });
+      })
+    );
+
+    const Organizations = () => {
+      const { organizations } = useOrganizations();
+      const create = useCreateOrganization();
+
+      for (const organization of organizations) {
+        shown.add(organization.name);
+      }
+
+      return (
+        <>
+          <ul aria-label="Organizations">
+            {organizations.map((organization) => (
+              <li key={organization.id}>{organization.name}</li>
+            ))}
+          </ul>
+          <button
+            onClick={async () => {
+              await create.mutateAsync(LATE.name);
+              createSettled = true;
+            }}
+            type="button"
+          >
+            Create
+          </button>
+        </>
+      );
+    };
+
+    const root = createRootRoute({ component: Outlet });
+
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+      routeTree: root.addChildren([
+        createRoute({
+          component: () => (
+            <SignedInApp>
+              <Organizations />
+            </SignedInApp>
+          ),
+          getParentRoute: () => root,
+          path: "/",
+        }),
+        createRoute({
+          component: () => <p>Sign in page</p>,
+          getParentRoute: () => root,
+          path: "/sign-in",
+        }),
+      ]),
+    });
+
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    );
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    await screen.findByText(ACME.name);
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await vi.waitUntil(() => createAsked);
+
+    session = null;
+    act(() => authClient.$store.notify("$sessionSignal"));
+    await screen.findByText("Sign in page");
+
+    session = GRACE_SESSION;
+    act(() => {
+      void router.navigate({ to: "/" });
+      authClient.$store.notify("$sessionSignal");
+    });
+    await screen.findByText(BOLT.name);
+
+    answerCreate = true;
+    await vi.waitUntil(() => createSettled);
+
+    expect(shown).not.toContain(LATE.name);
+    expect(
+      screen.getByRole("list", { name: "Organizations" }).textContent
+    ).toBe(BOLT.name);
+  });
+});

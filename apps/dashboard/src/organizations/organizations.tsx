@@ -5,6 +5,7 @@ import type {
   SendingDomain,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Predicate } from "effect";
 import {
   createContext,
   useCallback,
@@ -67,7 +68,9 @@ interface OrganizationsState {
 
 const NO_ORGANIZATIONS_KNOWN: readonly Organization[] = [];
 
-const OrganizationsContext = createContext<OrganizationsState | null>(null);
+export const OrganizationsContext = createContext<OrganizationsState | null>(
+  null
+);
 
 const useOrganizationsState = () => {
   const state = useContext(OrganizationsContext);
@@ -83,29 +86,30 @@ const useOrganizationsState = () => {
 
 /**
  * Loads the signed-in person's Organizations and holds which one this tab
- * works in. Wraps the signed-in pages, and shows them only once the list has
- * loaded, so no page draws "no Organization yet" and then changes its mind.
- * If it can't be loaded, the app shell stays and its page area says so
- * (`OrganizationsUnavailable`), with Try again.
- *
- * The choice is remembered per tab in session storage, so two tabs can work
- * in two Organizations (ADR 0007), and as the last choice in local storage,
- * for new tabs. A tab keeps whichever Organization it shows, chosen or not,
- * so another tab's later choice never moves it on reload. Where storage is
- * blocked, the choice lasts until the page reloads.
+ * works in. When `accountId` is `null`, the query stays idle until the session
+ * resolves; `consumeBootFetch` lets the signed-in app hand off an in-flight
+ * Organizations request started in parallel with the session check.
  */
-export const OrganizationsProvider = ({
-  children,
-}: {
-  children: React.ReactNode;
-}) => {
+export const useOrganizationsController = (
+  accountId: string | null,
+  consumeBootFetch?: (
+    signal: AbortSignal
+  ) => Promise<readonly Organization[]> | null
+) => {
   const [chosenId, setChosenId] = useState(readRemembered);
-  const account = useAccount();
 
   const query = useQuery({
-    queryFn: ({ signal }) =>
-      callApi((client) => client.organizations.list(), signal),
-    queryKey: organizationsQueryKey(account.id),
+    enabled: accountId !== null,
+    queryFn: ({ signal }) => {
+      const boot = consumeBootFetch?.(signal);
+
+      if (boot !== null && boot !== undefined) {
+        return boot;
+      }
+
+      return callApi((client) => client.organizations.list(), signal);
+    },
+    queryKey: organizationsQueryKey(accountId ?? ""),
   });
 
   const choose = useCallback((organizationId: string) => {
@@ -149,9 +153,38 @@ export const OrganizationsProvider = ({
     [active, choose, organizations, retry, retrying]
   );
 
-  const neverAnswered = loadingFirstTime(query);
+  // WARNING: keep showing the loading frame while a 401 SignInRequired triggers the session re-check, so OrganizationsUnavailable never flashes before sign-in.
+  const awaitingSignOut =
+    organizations === undefined &&
+    Predicate.isTagged(query.error, "SignInRequired");
 
-  if (neverAnswered) {
+  const loading = loadingFirstTime(query) || awaitingSignOut;
+
+  return { loading, state };
+};
+
+/**
+ * Loads the signed-in person's Organizations and holds which one this tab
+ * works in. Wraps the signed-in pages, and shows them only once the list has
+ * loaded, so no page draws "no Organization yet" and then changes its mind.
+ * If it can't be loaded, the app shell stays and its page area says so
+ * (`OrganizationsUnavailable`), with Try again.
+ *
+ * The choice is remembered per tab in session storage, so two tabs can work
+ * in two Organizations (ADR 0007), and as the last choice in local storage,
+ * for new tabs. A tab keeps whichever Organization it shows, chosen or not,
+ * so another tab's later choice never moves it on reload. Where storage is
+ * blocked, the choice lasts until the page reloads.
+ */
+export const OrganizationsProvider = ({
+  children,
+}: {
+  children: React.ReactNode;
+}) => {
+  const account = useAccount();
+  const { loading, state } = useOrganizationsController(account.id);
+
+  if (loading) {
     return <FrameLoading />;
   }
 
