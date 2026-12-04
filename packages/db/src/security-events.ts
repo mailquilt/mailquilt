@@ -96,6 +96,11 @@ export const SecurityEventsLive = Layer.effect(
           });
         }).pipe(Effect.orDie),
 
+      withTransaction: (effect) =>
+        db
+          .transaction(() => effect)
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
       recordForEmailOrganizations: (email, event) =>
         Effect.gen(function* recordEmailSecurityEvents() {
           const memberships = yield* db

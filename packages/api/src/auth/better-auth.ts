@@ -378,6 +378,26 @@ export const makeAuth: Effect.Effect<
     const { newSession, returned } = ctx.context;
 
     if (newSession) {
+      const twoFactorUser = Schema.decodeUnknownOption(TwoFactorUser)(
+        newSession.user
+      );
+
+      if (
+        Option.isSome(twoFactorUser) &&
+        twoFactorUser.value.twoFactorEnabled === true
+      ) {
+        const trustDeviceCookie = ctx.context.createAuthCookie("trust_device");
+
+        const trusted = await ctx.getSignedCookie(
+          trustDeviceCookie.name,
+          ctx.context.secret
+        );
+
+        if (trusted === null || trusted === false) {
+          return;
+        }
+      }
+
       await recordSignIn(
         newSession.user.id,
         newSession.user.email,
@@ -467,16 +487,25 @@ export const makeAuth: Effect.Effect<
     }
 
     if (ctx.path === "/two-factor/verify-totp" && session) {
-      const userId = UserIdSchema.make(session.user.id);
-      await runPromise(
-        securityEvents.recordForUserOrganizations(userId, {
-          actorEmail: session.user.email,
-          actorUserId: userId,
-          ipAddress,
-          kind: "two_factor_enabled",
-          summary: "Enabled two-factor sign-in.",
-        })
+      const sessionTwoFactor = Schema.decodeUnknownOption(TwoFactorUser)(
+        session.user
       );
+
+      if (
+        Option.isNone(sessionTwoFactor) ||
+        sessionTwoFactor.value.twoFactorEnabled !== true
+      ) {
+        const userId = UserIdSchema.make(session.user.id);
+        await runPromise(
+          securityEvents.recordForUserOrganizations(userId, {
+            actorEmail: session.user.email,
+            actorUserId: userId,
+            ipAddress,
+            kind: "two_factor_enabled",
+            summary: "Enabled two-factor sign-in.",
+          })
+        );
+      }
 
       return;
     }

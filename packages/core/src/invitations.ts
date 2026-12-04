@@ -23,6 +23,7 @@ import { checkRecentSignIn } from "./recent-sign-in.ts";
 import {
   notifyOrganizationOwners,
   recordSecurityEvent,
+  withSecurityEventTransaction,
 } from "./security-events.ts";
 import { SignedTokens } from "./signed-tokens.ts";
 import { sendInvitationEmail } from "./system-mailer.ts";
@@ -107,12 +108,26 @@ export const inviteMember = (email: string, role: Role) =>
     const now = yield* DateTime.now;
     const expiresAt = DateTime.add(now, { days: INVITATION_LIFETIME_DAYS });
 
-    const { invitation, organizationName } = yield* invitations.create({
-      email,
-      expiresAt,
-      invitedBy: user.id,
-      role,
-    });
+    const { detail, invitation, organizationName } =
+      yield* withSecurityEventTransaction(
+        Effect.gen(function* createAndRecordInvitation() {
+          const created = yield* invitations.create({
+            email,
+            expiresAt,
+            invitedBy: user.id,
+            role,
+          });
+
+          const summary = `Invited ${created.invitation.email} with role ${created.invitation.role}.`;
+          yield* recordSecurityEvent("member_invited", summary);
+
+          return {
+            detail: summary,
+            invitation: created.invitation,
+            organizationName: created.organizationName,
+          };
+        })
+      );
 
     const token = yield* tokens.sign("invitation", invitation.id, {
       expiresAt: invitation.expiresAt,
@@ -127,8 +142,6 @@ export const inviteMember = (email: string, role: Role) =>
       url,
     });
 
-    const detail = `Invited ${invitation.email} with role ${invitation.role}.`;
-    yield* recordSecurityEvent("member_invited", detail);
     yield* notifyOrganizationOwners({
       action: "Member invited",
       detail,
@@ -142,10 +155,14 @@ export const revokeInvitation = (invitationId: InvitationId) =>
   Effect.gen(function* revokeOrganizationInvitation() {
     const invitations = yield* Invitations;
 
-    yield* invitations.revoke(invitationId);
-    yield* recordSecurityEvent(
-      "invitation_revoked",
-      `Revoked invitation ${invitationId}.`
+    yield* withSecurityEventTransaction(
+      Effect.gen(function* revokeAndRecordInvitation() {
+        yield* invitations.revoke(invitationId);
+        yield* recordSecurityEvent(
+          "invitation_revoked",
+          `Revoked invitation ${invitationId}.`
+        );
+      })
     );
   });
 

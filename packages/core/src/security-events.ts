@@ -58,8 +58,22 @@ export class SecurityEvents extends Context.Service<
     ) => Effect.Effect<SecurityEventPage, never, CurrentOrganization>;
     /** Deletes security events recorded before `cutoff`, returning how many were removed. */
     readonly pruneOlderThan: (cutoff: DateTime.Utc) => Effect.Effect<number>;
+    /** Runs `effect` in one database transaction so a mutation and its security event commit together. */
+    readonly withTransaction: <A, E, R>(
+      effect: Effect.Effect<A, E, R>
+    ) => Effect.Effect<A, E, R>;
   }
 >()("@repo/core/SecurityEvents") {}
+
+/** Runs a mutation and its security event insert in one database transaction. */
+export const withSecurityEventTransaction = <A, E, R>(
+  effect: Effect.Effect<A, E, R>
+) =>
+  Effect.gen(function* runInSecurityEventTransaction() {
+    const events = yield* SecurityEvents;
+
+    return yield* events.withTransaction(effect);
+  });
 
 /** Lists one page of the current Organization's security events, newest first. */
 export const listSecurityEvents = (filter: SecurityEventFilter) =>

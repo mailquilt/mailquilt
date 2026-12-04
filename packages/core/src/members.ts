@@ -15,6 +15,7 @@ import { checkRecentSignIn } from "./recent-sign-in.ts";
 import {
   notifyOrganizationOwners,
   recordSecurityEvent,
+  withSecurityEventTransaction,
 } from "./security-events.ts";
 
 /** Port: an Organization's members and their roles. */
@@ -61,10 +62,17 @@ export const updateMemberRole = (memberId: MemberId, role: Role) =>
   Effect.gen(function* changeMemberRole() {
     yield* checkRecentSignIn;
     const members = yield* Members;
-    const updated = yield* members.updateRole(memberId, role);
 
-    const detail = `Changed role of ${updated.email} to ${updated.role}.`;
-    yield* recordSecurityEvent("member_role_changed", detail);
+    const { detail, updated } = yield* withSecurityEventTransaction(
+      Effect.gen(function* updateRoleAndRecord() {
+        const saved = yield* members.updateRole(memberId, role);
+        const summary = `Changed role of ${saved.email} to ${saved.role}.`;
+        yield* recordSecurityEvent("member_role_changed", summary);
+
+        return { detail: summary, updated: saved };
+      })
+    );
+
     yield* notifyOrganizationOwners({
       action: "Member role changed",
       detail,
@@ -78,11 +86,15 @@ export const removeMember = (memberId: MemberId) =>
   Effect.gen(function* removeOrganizationMember() {
     yield* checkRecentSignIn;
     const members = yield* Members;
-
-    yield* members.remove(memberId);
-
     const detail = `Removed member ${memberId}.`;
-    yield* recordSecurityEvent("member_removed", detail);
+
+    yield* withSecurityEventTransaction(
+      Effect.gen(function* removeAndRecord() {
+        yield* members.remove(memberId);
+        yield* recordSecurityEvent("member_removed", detail);
+      })
+    );
+
     yield* notifyOrganizationOwners({
       action: "Member removed",
       detail,

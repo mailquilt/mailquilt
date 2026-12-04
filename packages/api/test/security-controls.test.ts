@@ -430,6 +430,13 @@ layer(TestApp, { timeout: "2 minutes" })(
             payload: smtpPayload("Postmark"),
           });
 
+          const newInviteeEmail = uniqueEmail();
+
+          yield* owner1.client.invitations.create({
+            params: { organizationId: organization.id },
+            payload: { email: newInviteeEmail, role: "member" },
+          });
+
           yield* owner1.client.members.updateRole({
             params: {
               memberId: admin.member.id,
@@ -461,6 +468,7 @@ layer(TestApp, { timeout: "2 minutes" })(
               "Alert Corp",
               "Provider connection added"
             ),
+            securityAlertEmailSubject("Alert Corp", "Member invited"),
             securityAlertEmailSubject("Alert Corp", "Member role changed"),
             securityAlertEmailSubject(
               "Alert Corp",
@@ -482,6 +490,15 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(
             alerts.some((email) => email.to === admin.email),
+            false
+          );
+          assert.strictEqual(
+            alerts.some(
+              (email) =>
+                email.to === newInviteeEmail &&
+                email.subject ===
+                  securityAlertEmailSubject("Alert Corp", "Member invited")
+            ),
             false
           );
 
@@ -606,9 +623,15 @@ layer(TestApp, { timeout: "2 minutes" })(
             query: { kind: "sign_in_failed" },
           });
 
-          assert.isAbove(onlyFailed.total, 0);
-          assert.isTrue(
-            onlyFailed.events.every((event) => event.kind === "sign_in_failed")
+          const expectedFailedIds = page.events
+            .filter((event) => event.kind === "sign_in_failed")
+            .map((event) => event.id);
+
+          assert.isAbove(expectedFailedIds.length, 0);
+          assert.strictEqual(onlyFailed.total, expectedFailedIds.length);
+          assert.deepStrictEqual(
+            onlyFailed.events.map((event) => event.id),
+            expectedFailedIds
           );
 
           const oldest = page.events.at(-1);
