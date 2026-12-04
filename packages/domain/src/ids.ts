@@ -215,3 +215,15 @@ export type ApiKeyId = typeof ApiKeyIdSchema.Type;
 export const newApiKeyId = newId("key").pipe(
   Effect.map((id) => ApiKeyIdSchema.make(id))
 );
+
+/** An uploaded image's ID, `img_…`. */
+export const ImageIdSchema = Schema.String.check(hasPrefix("img")).pipe(
+  Schema.brand("ImageId")
+);
+
+export type ImageId = typeof ImageIdSchema.Type;
+
+/** A new Image ID. IDs made later sort after earlier ones. */
+export const newImageId = newId("img").pipe(
+  Effect.map((id) => ImageIdSchema.make(id))
+);

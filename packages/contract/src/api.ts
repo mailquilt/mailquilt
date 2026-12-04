@@ -5,6 +5,7 @@ import { CampaignsApi } from "./campaigns.ts";
 import { ContactFieldsApi } from "./contact-fields.ts";
 import { ContactImportsApi } from "./contact-imports.ts";
 import { ContactsApi } from "./contacts.ts";
+import { ImagesApi } from "./images.ts";
 import { InstanceApi } from "./instance.ts";
 import { InvitationsApi } from "./invitations.ts";
 import { ListsApi } from "./lists.ts";
@@ -35,6 +36,7 @@ export class MailquiltApi extends HttpApi.make("mailquilt")
   .add(SecurityEventsApi)
   .add(SendingDomainsApi)
   .add(CampaignsApi)
+  .add(ImagesApi)
   .add(InstanceApi)
   .prefix("/api")
   .add(SystemApi)

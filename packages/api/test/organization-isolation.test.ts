@@ -8,6 +8,7 @@ import type {
   ContactFieldId,
   ContactId,
   ContactImportId,
+  ImageId,
   InvitationId,
   ListId,
   MemberId,
@@ -33,6 +34,7 @@ interface Target {
   readonly listId: ListId;
   readonly contactId: ContactId;
   readonly contactEmail: string;
+  readonly imageId: ImageId;
   readonly invitationId: InvitationId;
   readonly memberId: MemberId;
   readonly providerConnectionId: ProviderConnectionId;
@@ -65,6 +67,10 @@ const intruderConnection = {
   name: "Intruder",
   smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
 } as const;
+
+const intruderPng = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+]);
 
 // WARNING: every endpoint under /organizations/:organizationId needs a case here; the first test fails until it has one.
 const TENANT_ENDPOINTS = {
@@ -446,6 +452,23 @@ const TENANT_ENDPOINTS = {
     { organizationId, suppressionId }: Target
   ) =>
     client.suppressions.remove({ params: { organizationId, suppressionId } }),
+  "GET /api/organizations/:organizationId/images": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.images.list({ params: { organizationId }, query: {} }),
+  "POST /api/organizations/:organizationId/images": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.images.upload({
+      params: { organizationId },
+      payload: Stream.make(intruderPng),
+      query: { filename: "intruder.png" },
+    }),
+  "DELETE /api/organizations/:organizationId/images/:imageId": (
+    client: Client,
+    { imageId, organizationId }: Target
+  ) => client.images.remove({ params: { imageId, organizationId } }),
 } satisfies Record<string, TenantCall>;
 
 const NO_SUCH_ORGANIZATION = OrganizationIdSchema.make(
@@ -538,6 +561,12 @@ const ownedData = (owner: Client) =>
       payload: { name: "CI", scopes: ["contacts:read"] },
     });
 
+    const image = yield* owner.images.upload({
+      params,
+      payload: Stream.make(intruderPng),
+      query: { filename: "logo.png" },
+    });
+
     return {
       apiKeyId: createdApiKey.apiKey.id,
       campaignId: campaign.id,
@@ -545,6 +574,7 @@ const ownedData = (owner: Client) =>
       contactFieldId: contactField.id,
       contactId: contact.id,
       contactImportId: contactImport.id,
+      imageId: image.id,
       invitationId: invitation.id,
       listId: list.id,
       memberId: membersList[0]?.id ?? assert.fail(),

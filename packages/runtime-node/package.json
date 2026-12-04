@@ -17,6 +17,7 @@
     "@repo/db": "workspace:*",
     "@repo/domain": "workspace:*",
     "@repo/providers": "workspace:*",
+    "aws4fetch": "catalog:",
     "effect": "catalog:",
     "pg-boss": "catalog:"
   },

@@ -13,12 +13,14 @@ import {
   CredentialsRequired,
   DatabaseUnreachable,
   DnsLookupFailed,
+  ImageNotFound,
   InstanceAdminRequired,
   InsufficientRole,
   InsufficientScope,
   InvalidContactFieldValue,
   InvalidContactImportMapping,
   InvalidCsvFile,
+  InvalidImageFile,
   InvitationAlreadyExists,
   InvitationEmailMismatch,
   InvitationNotFound,
@@ -42,6 +44,7 @@ import {
   SignInRequired,
   SignupFormSlugRequired,
   SignupFormSlugTaken,
+  StorageUnavailable,
   SuppressionNotFound,
   SuppressionNotRemovable,
   SystemMailerFromEnvironment,
@@ -241,4 +244,17 @@ export const SendingDomainNotReadyError = SendingDomainNotReady.pipe(
 /** A DNS lookup failed, so a Sending Domain couldn't be checked; trying again may work. */
 export const DnsLookupFailedError = DnsLookupFailed.pipe(
   HttpApiSchema.status(502)
+);
+
+/** No uploaded image with this ID exists in the Organization. */
+export const ImageNotFoundError = ImageNotFound.pipe(HttpApiSchema.status(404));
+
+/** The uploaded image is empty, too large, or not a supported PNG, JPEG, GIF, or WebP image. */
+export const InvalidImageFileError = InvalidImageFile.pipe(
+  HttpApiSchema.status(422)
+);
+
+/** Object storage is not configured or could not be reached. */
+export const StorageUnavailableError = StorageUnavailable.pipe(
+  HttpApiSchema.status(503)
 );

@@ -466,3 +466,25 @@ export type {
   SignupSubmissionResult,
   SubmitSignupFormInput,
 } from "./signup-forms.ts";
+
+export {
+  deleteImage,
+  Images,
+  listImages,
+  serveImage,
+  uploadImage,
+} from "./images.ts";
+
+export type {
+  ImageFilter,
+  ImageRecord,
+  ImageRecordPage,
+  NewImageRecord,
+  ServedImage,
+} from "./images.ts";
+
+export { Storage, StorageUnconfigured } from "./storage.ts";
+
+export { StorageError } from "./storage-error.ts";
+
+export type { StoredObject } from "./storage.ts";
