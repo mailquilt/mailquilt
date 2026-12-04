@@ -343,6 +343,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationSuspendedError,
           RateLimitedError,
           CampaignNotFoundError,
           ContactNotFoundError,

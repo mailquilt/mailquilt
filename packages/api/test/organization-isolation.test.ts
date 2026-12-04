@@ -1,6 +1,11 @@
 import { assert, layer } from "@effect/vitest";
 import { MailquiltApi } from "@repo/contract";
-import { SignedTokens, signedTokensLayer } from "@repo/core";
+import {
+  signClickToken,
+  SignedTokens,
+  signedTokensLayer,
+  signOpenToken,
+} from "@repo/core";
 import { OrganizationIdSchema } from "@repo/domain";
 import type {
   ApiKeyId,
@@ -19,6 +24,7 @@ import type {
 } from "@repo/domain";
 import { Effect, Redacted, Stream } from "effect";
 import { HttpApi } from "effect/http-api";
+import { SqlClient } from "effect/sql";
 
 import { signedInClient } from "./accounts.ts";
 import { APP_URL, AppFetch, TEST_ENCRYPTION_KEYS, TestApp } from "./harness.ts";
@@ -882,6 +888,17 @@ layer(TestApp, { timeout: "2 minutes" })(
             })
             .pipe(Effect.flip);
 
+          const foreignSignupForm = yield* outsider.lists
+            .getSignupForm({ params: { ...params, listId: target.listId } })
+            .pipe(Effect.flip);
+
+          const updatedForeignSignupForm = yield* outsider.lists
+            .updateSignupForm({
+              params: { ...params, listId: target.listId },
+              payload: { enabled: false, slug: null },
+            })
+            .pipe(Effect.flip);
+
           const listWithForeignConnection = yield* outsider.lists
             .create({
               params,
@@ -942,6 +959,8 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(foreignList._tag, "ListNotFound");
           assert.strictEqual(updatedForeignList._tag, "ListNotFound");
+          assert.strictEqual(foreignSignupForm._tag, "ListNotFound");
+          assert.strictEqual(updatedForeignSignupForm._tag, "ListNotFound");
           assert.strictEqual(
             listWithForeignConnection._tag,
             "ProviderConnectionNotFound"
@@ -1263,6 +1282,14 @@ layer(TestApp, { timeout: "2 minutes" })(
             outsider.campaigns.cancel({ params: foreign }).pipe(Effect.flip),
           ]);
 
+          const previewForeign = yield* outsider.campaigns
+            .preview({ params: foreign, payload: {} })
+            .pipe(Effect.flip);
+
+          const testSendForeign = yield* outsider.campaigns
+            .testSend({ params: foreign, payload: {} })
+            .pipe(Effect.flip);
+
           assert.strictEqual(toForeignList._tag, "ListNotFound");
           assert.strictEqual(leavingOutForeignList._tag, "ListNotFound");
           assert.strictEqual(countingForeignList._tag, "ListNotFound");
@@ -1280,6 +1307,8 @@ layer(TestApp, { timeout: "2 minutes" })(
             stoppedOrResumed.map((error) => error._tag),
             ["CampaignNotFound", "CampaignNotFound", "CampaignNotFound"]
           );
+          assert.strictEqual(previewForeign._tag, "CampaignNotFound");
+          assert.strictEqual(testSendForeign._tag, "CampaignNotFound");
           assert.deepStrictEqual(
             (yield* outsider.campaigns.list({
               params,
@@ -1532,6 +1561,139 @@ layer(TestApp, { timeout: "2 minutes" })(
             testSendWithForeignContact._tag,
             "ContactNotFound"
           );
+        })
+    );
+
+    test.effect(
+      "never revokes another Organization's API keys or removes/serves its images from its own",
+      () =>
+        Effect.gen(function* foreignApiKeysAndImages() {
+          const owner = yield* signedInClient;
+          const outsider = yield* signedInClient;
+          const target = yield* ownedData(owner);
+          const own = yield* ownedData(outsider);
+          const params = { organizationId: own.organizationId };
+          const fetch = yield* AppFetch;
+
+          const revokeForeignKey = yield* outsider.apiKeys
+            .revoke({ params: { ...params, apiKeyId: target.apiKeyId } })
+            .pipe(Effect.flip);
+
+          const removeForeignImage = yield* outsider.images
+            .remove({ params: { ...params, imageId: target.imageId } })
+            .pipe(Effect.flip);
+
+          const mixedImageResponse = yield* Effect.promise(() =>
+            fetch(`${APP_URL}/images/${own.organizationId}/${target.imageId}`)
+          );
+
+          assert.strictEqual(revokeForeignKey._tag, "ApiKeyNotFound");
+          assert.strictEqual(removeForeignImage._tag, "ImageNotFound");
+          assert.strictEqual(mixedImageResponse.status, 404);
+
+          const ownerKeys = yield* owner.apiKeys.list({
+            params: { organizationId: target.organizationId },
+          });
+
+          assert.strictEqual(ownerKeys[0]?.id, target.apiKeyId);
+          assert.isNull(ownerKeys[0]?.revokedAt);
+
+          const ownerImages = yield* owner.images.list({
+            params: { organizationId: target.organizationId },
+            query: {},
+          });
+
+          assert.deepStrictEqual(
+            ownerImages.items.map((image) => image.id),
+            [target.imageId]
+          );
+        })
+    );
+
+    test.effect(
+      "never records open or click tracking events when a signed token mixes another Organization's IDs",
+      () =>
+        Effect.gen(function* foreignTrackingTokens() {
+          const owner = yield* signedInClient;
+          const outsider = yield* signedInClient;
+          const target = yield* ownedData(owner);
+          const own = yield* ownedData(outsider);
+          const fetch = yield* AppFetch;
+          const sql = yield* SqlClient.SqlClient;
+
+          const mixed = [
+            {
+              campaignId: target.campaignId,
+              contactId: target.contactId,
+              organizationId: own.organizationId,
+            },
+            {
+              campaignId: own.campaignId,
+              contactId: target.contactId,
+              organizationId: own.organizationId,
+            },
+            {
+              campaignId: target.campaignId,
+              contactId: own.contactId,
+              organizationId: own.organizationId,
+            },
+            {
+              campaignId: own.campaignId,
+              contactId: target.contactId,
+              organizationId: target.organizationId,
+            },
+          ];
+
+          const tokenLayer = signedTokensLayer(TEST_ENCRYPTION_KEYS);
+
+          for (const ids of mixed) {
+            const openToken = yield* signOpenToken(ids).pipe(
+              Effect.provide(tokenLayer)
+            );
+
+            const clickToken = yield* signClickToken({
+              ...ids,
+              url: "https://example.com/cross-org",
+            }).pipe(Effect.provide(tokenLayer));
+
+            const openResponse = yield* Effect.promise(() =>
+              fetch(`${APP_URL}/t/o?token=${encodeURIComponent(openToken)}`)
+            );
+
+            const clickResponse = yield* Effect.promise(() =>
+              fetch(`${APP_URL}/t/c?token=${encodeURIComponent(clickToken)}`, {
+                redirect: "manual",
+              })
+            );
+
+            assert.strictEqual(openResponse.status, 200);
+            assert.strictEqual(clickResponse.status, 302);
+          }
+
+          const events = yield* sql<{ readonly count: string }>`
+            select count(*)::text as count
+            from delivery_events
+            where organization_id in (${own.organizationId}, ${target.organizationId})
+              and kind in ('opened', 'clicked')
+          `;
+
+          const totals = yield* sql<{ readonly count: string }>`
+            select count(*)::text as count
+            from campaign_totals
+            where organization_id in (${own.organizationId}, ${target.organizationId})
+              and (opened > 0 or clicked > 0)
+          `;
+
+          const engagement = yield* sql<{ readonly count: string }>`
+            select count(*)::text as count
+            from contact_engagement
+            where organization_id in (${own.organizationId}, ${target.organizationId})
+              and (opened_count > 0 or clicked_count > 0)
+          `;
+
+          assert.strictEqual(events[0]?.count, "0");
+          assert.strictEqual(totals[0]?.count, "0");
+          assert.strictEqual(engagement[0]?.count, "0");
         })
     );
   }

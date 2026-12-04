@@ -1,6 +1,7 @@
 import { ClipboardText, Collapsible, LinkButton } from "@cloudflare/kumo";
 import {
   MailAddress,
+  OrganizationSuspended,
   ProviderConnectionNotFound,
   RateLimited,
   SendFailed,
@@ -179,6 +180,14 @@ const failureOf = (connection: ProviderConnection, error: Error) => {
       canEdit: false,
       fix: `Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`,
       title: `You’ve sent ${TEST_EMAIL_LIMIT.max} test emails in the last ${TEST_EMAIL_LIMIT.minutes} minutes`,
+    } satisfies Failure;
+  }
+
+  if (error instanceof OrganizationSuspended) {
+    return {
+      canEdit: false,
+      fix: "Contact your instance administrator to lift the suspension before sending test emails.",
+      title: "Sending for this organization is suspended",
     } satisfies Failure;
   }
 

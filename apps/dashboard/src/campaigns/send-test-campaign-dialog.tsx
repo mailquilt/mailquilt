@@ -32,6 +32,10 @@ const failureMessageOf = (error: Error, campaign: Campaign) => {
     return `You’ve sent ${TEST_EMAIL_LIMIT.max} test emails in the last ${TEST_EMAIL_LIMIT.minutes} minutes. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
   }
 
+  if (Predicate.isTagged(error, "OrganizationSuspended")) {
+    return "Sending for this organization is suspended. Contact your instance administrator before sending test emails.";
+  }
+
   if (Predicate.isTagged(error, "SendingDomainRequired")) {
     return `Add ${domainOf(campaign.from.email)} as a sending domain before sending a test email.`;
   }

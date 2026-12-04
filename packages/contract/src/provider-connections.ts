@@ -21,6 +21,7 @@ import {
   CredentialsRequiredError,
   InsufficientRoleError,
   OrganizationNotFoundError,
+  OrganizationSuspendedError,
   ProviderConnectionNotFoundError,
   RateLimitedError,
   RecentSignInRequiredError,
@@ -242,6 +243,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationSuspendedError,
           InsufficientRoleError,
           ProviderConnectionNotFoundError,
           SendFailedError,

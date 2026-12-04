@@ -98,7 +98,7 @@ const readySendingOrg = Effect.gen(function* setupSendingOrg() {
       },
     });
 
-  return { client, contact, createDraft, list, org };
+  return { client, connection, contact, createDraft, list, org };
 });
 
 layer(
@@ -256,10 +256,10 @@ layer(
   );
 
   test.effect(
-    "lets only an instance admin suspend and unsuspend an Organization, blocking sends, schedules, resumes, and in-flight batches",
+    "lets only an instance admin suspend and unsuspend an Organization, blocking sends, schedules, resumes, test emails, and in-flight batches",
     () =>
       Effect.gen(function* suspensionLifecycle() {
-        const { client, createDraft, org } = yield* readySendingOrg;
+        const { client, connection, createDraft, org } = yield* readySendingOrg;
         const admin = yield* adminClient;
         const worker = yield* QueueWorker;
         const outbox = yield* SmtpOutbox;
@@ -380,6 +380,28 @@ layer(
           .pipe(Effect.flip);
 
         assert.strictEqual(resumeError._tag, "OrganizationSuspended");
+
+        const providerTestError = yield* client.providerConnections
+          .sendTestEmail({
+            params: {
+              organizationId: org.id,
+              providerConnectionId: connection.id,
+            },
+            payload: { to: "blocked@example.com" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(providerTestError._tag, "OrganizationSuspended");
+
+        const campaignTestError = yield* client.campaigns
+          .testSend({
+            params: { campaignId: blockedDraft.id, organizationId: org.id },
+            payload: {},
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(campaignTestError._tag, "OrganizationSuspended");
+        assert.strictEqual((yield* outbox.sent).length, sentCountBefore);
 
         const unsuspended = yield* admin.instance.unsuspendOrganization({
           params: { organizationId: org.id },
