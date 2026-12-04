@@ -1,5 +1,6 @@
 import { MailquiltApi } from "@repo/contract";
 import {
+  asMemberOf,
   createContact,
   exportContacts,
   getContact,
@@ -10,6 +11,7 @@ import { Effect } from "effect";
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api";
 
 import { authorizeOrganization } from "./auth/authorize.ts";
+import { signedIn } from "./auth/signed-in.ts";
 
 /** An Organization's Contacts, for its members or scoped API keys (ADR 0007). */
 export const ContactsHandlers = HttpApiBuilder.group(
