@@ -2,6 +2,7 @@ import { MailquiltApi } from "@repo/contract";
 import {
   asMemberOf,
   createOrganization,
+  deleteOrganization,
   getOrganization,
   listOrganizations,
   updatePostalAddress,
@@ -33,6 +34,12 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       .handle("updatePostalAddress", ({ params, payload }) =>
         updatePostalAddress(payload.postalAddress).pipe(
           asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("delete", ({ params }) =>
+        deleteOrganization.pipe(
+          asMemberOf(params.organizationId, "owner"),
           signedIn
         )
       )

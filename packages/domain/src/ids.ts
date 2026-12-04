@@ -191,3 +191,15 @@ export type ContactImportId = typeof ContactImportIdSchema.Type;
 export const newContactImportId = newId("imp").pipe(
   Effect.map((id) => ContactImportIdSchema.make(id))
 );
+
+/** A Security Event's ID, `sec_…`. */
+export const SecurityEventIdSchema = Schema.String.check(hasPrefix("sec")).pipe(
+  Schema.brand("SecurityEventId")
+);
+
+export type SecurityEventId = typeof SecurityEventIdSchema.Type;
+
+/** A new Security Event ID. IDs made later sort after earlier ones. */
+export const newSecurityEventId = newId("sec").pipe(
+  Effect.map((id) => SecurityEventIdSchema.make(id))
+);

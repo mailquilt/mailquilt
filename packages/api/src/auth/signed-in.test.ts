@@ -2,8 +2,10 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   Instance,
   Invitations,
+  Organizations,
   passwordBreachCheckerDisabled,
   RateLimiter,
+  SecurityEvents,
   SystemMailer,
 } from "@repo/core";
 import { Effect, Layer, Logger, Option, Redacted, Schema } from "effect";
@@ -51,9 +53,13 @@ describe("signedIn cross-origin refusal", () => {
           Layer.succeed(Instance, {} as typeof Instance.Service),
           // SAFETY: signedIn returns SignInRequired before touching Invitations.
           Layer.succeed(Invitations, {} as typeof Invitations.Service),
+          // SAFETY: signedIn returns SignInRequired before touching Organizations.
+          Layer.succeed(Organizations, {} as typeof Organizations.Service),
           passwordBreachCheckerDisabled,
           // SAFETY: signedIn returns SignInRequired before touching RateLimiter.
           Layer.succeed(RateLimiter, {} as typeof RateLimiter.Service),
+          // SAFETY: signedIn returns SignInRequired before touching SecurityEvents.
+          Layer.succeed(SecurityEvents, {} as typeof SecurityEvents.Service),
           // SAFETY: signedIn returns SignInRequired before touching SqlClient.
           Layer.succeed(SqlClient.SqlClient, {} as SqlClient.SqlClient),
           // SAFETY: signedIn returns SignInRequired before touching SystemMailer.

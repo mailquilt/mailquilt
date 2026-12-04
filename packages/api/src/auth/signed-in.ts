@@ -1,12 +1,21 @@
 import { CurrentUser } from "@repo/core";
 import { SignInRequired, UserIdSchema } from "@repo/domain";
-import { Effect } from "effect";
+import { DateTime, Effect, Option } from "effect";
 import { HttpServerRequest } from "effect/http";
 
 import { makeAuth } from "./better-auth.ts";
 import { AuthConfig } from "./config.ts";
 
 const READ_ONLY_METHODS = new Set(["GET", "HEAD"]);
+
+const clientIpFromHeaderOrPeer = (
+  request: HttpServerRequest.HttpServerRequest,
+  header: Option.Option<string>
+) =>
+  Option.match(header, {
+    onNone: () => request.remoteAddress,
+    onSome: (name) => Option.fromNullishOr(request.headers[name]),
+  });
 
 const isCrossOriginWrite = (
   request: HttpServerRequest.HttpServerRequest,
@@ -54,7 +63,10 @@ export const signedIn = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
     return yield* effect.pipe(
       Effect.provideService(CurrentUser, {
+        email: session.user.email,
         id: UserIdSchema.make(session.user.id),
+        ipAddress: clientIpFromHeaderOrPeer(request, config.clientIpHeader),
+        signedInAt: DateTime.fromDateUnsafe(session.session.createdAt),
       })
     );
   });

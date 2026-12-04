@@ -189,6 +189,16 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "admin",
   },
+  "DELETE /api/organizations/:organizationId": {
+    call: (client, { organizationId }) =>
+      client.organizations.delete({ params: { organizationId } }),
+    role: "owner",
+  },
+  "GET /api/organizations/:organizationId/security-events": {
+    call: (client, { organizationId }) =>
+      client.securityEvents.list({ params: { organizationId }, query: {} }),
+    role: "owner",
+  },
   "GET /api/organizations/:organizationId/members": {
     call: (client, { organizationId }) =>
       client.members.list({ params: { organizationId } }),

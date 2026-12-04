@@ -153,6 +153,18 @@ const TENANT_ENDPOINTS = {
       params: { organizationId },
       payload: { postalAddress: "1 Intruder Way" },
     }),
+  "DELETE /api/organizations/:organizationId": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.organizations.delete({ params: { organizationId } }),
+  "GET /api/organizations/:organizationId/security-events": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.securityEvents.list({
+      params: { organizationId },
+      query: {},
+    }),
   "GET /api/organizations/:organizationId/members": (
     client: Client,
     { organizationId }: Target

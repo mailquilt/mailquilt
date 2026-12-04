@@ -29,6 +29,7 @@ import {
   PostalAddressRequired,
   ProviderConnectionNotFound,
   RateLimited,
+  RecentSignInRequired,
   ScheduleInPast,
   SendFailed,
   SendingDomainAlreadyExists,
@@ -61,6 +62,11 @@ export const InstanceAdminRequiredError = InstanceAdminRequired.pipe(
 
 /** The member's role in the Organization is too low for this action. */
 export const InsufficientRoleError = InsufficientRole.pipe(
+  HttpApiSchema.status(403)
+);
+
+/** This sensitive action requires a sign-in within the last 10 minutes. */
+export const RecentSignInRequiredError = RecentSignInRequired.pipe(
   HttpApiSchema.status(403)
 );
 

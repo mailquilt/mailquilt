@@ -5,6 +5,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 import {
   InsufficientRoleError,
   OrganizationNotFoundError,
+  RecentSignInRequiredError,
   SignInRequiredError,
 } from "./errors.ts";
 import { organizationParams } from "./params.ts";
@@ -50,4 +51,16 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         success: Organization,
       }
     )
+  )
+  .add(
+    HttpApiEndpoint.delete("delete", "/organizations/:organizationId", {
+      error: [
+        SignInRequiredError,
+        OrganizationNotFoundError,
+        InsufficientRoleError,
+        RecentSignInRequiredError,
+      ],
+      params: organizationParams,
+      success: HttpApiSchema.NoContent,
+    })
   ) {}

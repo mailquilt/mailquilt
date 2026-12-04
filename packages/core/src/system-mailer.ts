@@ -3,6 +3,7 @@ import {
   invitationEmailSubject,
   MAGIC_LINK_EMAIL_SUBJECT,
   PASSWORD_RESET_EMAIL_SUBJECT,
+  securityAlertEmailSubject,
   VERIFICATION_EMAIL_SUBJECT,
 } from "@repo/domain";
 import type { Role } from "@repo/domain";
@@ -187,5 +188,38 @@ export const sendPasswordResetEmail = (to: string, url: string) =>
         "If you didn't ask to reset your password, you can ignore this email.",
       ].join("\n"),
       to,
+    });
+  });
+
+/**
+ * Sends a security alert email to an Organization owner through the System
+ * Mailer. Never includes secrets, passwords, tokens, or credentials.
+ */
+export const sendSecurityAlertEmail = (input: {
+  readonly to: string;
+  readonly organizationName: string;
+  readonly action: string;
+  readonly detail: string;
+  readonly actorEmail: string | null;
+}) =>
+  Effect.gen(function* sendSecurityAlert() {
+    const mailer = yield* SystemMailer;
+
+    const lines = [
+      `A security-sensitive action was performed in ${input.organizationName} on Mailquilt:`,
+      "",
+      `Action: ${input.action}`,
+      `Details: ${input.detail}`,
+      ...(input.actorEmail === null
+        ? []
+        : [`Performed by: ${input.actorEmail}`]),
+      "",
+      "If you didn't expect this change, review your Organization's security event log and active sessions immediately.",
+    ];
+
+    yield* mailer.send({
+      subject: securityAlertEmailSubject(input.organizationName, input.action),
+      text: lines.join("\n"),
+      to: input.to,
     });
   });

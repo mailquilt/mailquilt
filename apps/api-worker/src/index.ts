@@ -11,6 +11,7 @@ import {
   HibpPasswordBreachCheckerLive,
   maintainDeliveryEventPartitions,
   ObservabilityFromEnv,
+  pruneExpiredSecurityEvents,
   SystemMailerConfigFromEnv,
   SystemMailerLive,
   UpdateCheckerFromEnv,
@@ -317,7 +318,10 @@ export default {
     await runWithPorts(
       env,
       controller.cron === EVERY_DAY_AT_3_UTC
-        ? maintainDeliveryEventPartitions.pipe(Effect.asVoid)
+        ? Effect.all([
+            maintainDeliveryEventPartitions,
+            pruneExpiredSecurityEvents,
+          ]).pipe(Effect.asVoid)
         : forwardOutboxTo(env.QUEUE).pipe(Effect.asVoid)
     );
   },

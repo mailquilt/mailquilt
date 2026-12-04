@@ -5,6 +5,14 @@ import { Context, Effect, Option } from "effect";
 import { CurrentMembership } from "./current-membership.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
+import { checkRecentSignIn } from "./recent-sign-in.ts";
+import { sendSecurityAlertEmail } from "./system-mailer.ts";
+
+/** An Organization's name and its owners' email addresses, for security alerts. */
+export interface OrganizationOwnerAlertTarget {
+  readonly organizationName: string;
+  readonly ownerEmails: readonly string[];
+}
 
 /** Port: Organizations and who belongs to them. */
 export class Organizations extends Context.Service<
@@ -35,6 +43,26 @@ export class Organizations extends Context.Service<
       Organization,
       never,
       CurrentOrganization | CurrentMembership
+    >;
+    /** The current Organization's name and the email addresses of all its owners. */
+    readonly ownerEmails: Effect.Effect<
+      OrganizationOwnerAlertTarget,
+      never,
+      CurrentOrganization
+    >;
+    /** Every Organization `user` belongs to, with its name and owners' email addresses. */
+    readonly ownerAlertTargetsForUser: (
+      user: UserId
+    ) => Effect.Effect<readonly OrganizationOwnerAlertTarget[]>;
+    /**
+     * Permanently removes the current Organization and all of its tenant data,
+     * rechecking that the acting user is still an owner under lock. Returns the
+     * deleted Organization's name and its owners' email addresses for alerting.
+     */
+    readonly remove: Effect.Effect<
+      OrganizationOwnerAlertTarget,
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
     >;
   }
 >()("@repo/core/Organizations") {}
@@ -114,3 +142,27 @@ export const updatePostalAddress = (postalAddress: string) =>
 
     return yield* organizations.updatePostalAddress(postalAddress);
   });
+
+/**
+ * Deletes the current Organization and all of its tenant data. Owner-only,
+ * requires a sign-in within the last 10 minutes, and alerts all owners via the
+ * System Mailer.
+ */
+export const deleteOrganization = Effect.gen(
+  function* deleteCurrentOrganization() {
+    yield* checkRecentSignIn;
+    const user = yield* CurrentUser;
+    const organizations = yield* Organizations;
+    const { organizationName, ownerEmails } = yield* organizations.remove;
+
+    for (const to of ownerEmails) {
+      yield* sendSecurityAlertEmail({
+        action: "Organization deleted",
+        actorEmail: user.email,
+        detail: `The organization "${organizationName}" and all of its data were permanently deleted.`,
+        organizationName,
+        to,
+      });
+    }
+  }
+);
