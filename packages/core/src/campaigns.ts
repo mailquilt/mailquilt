@@ -7,7 +7,10 @@ import type {
   CampaignNotFound,
   CampaignNotSending,
   CampaignPage,
+  CampaignPreviewRequest,
   CampaignReport,
+  CampaignTestSendRequest,
+  ContactFields,
   ContactId,
   ListNotFound,
   MissedScheduleReason,
@@ -16,16 +19,22 @@ import type {
   PostalAddressRequired,
   ProviderConnection,
   ProviderConnectionId,
-  ProviderConnectionNotFound,
   ScheduleRequest,
   SendFailureReason,
   Sender,
 } from "@repo/domain";
 import {
+  CampaignPreview,
   postalAddressLine,
+  ProviderConnectionNotFound,
+  RateLimited,
+  renderMergeTagsHtml,
+  renderMergeTagsSubject,
   ScheduleInPast,
   scheduledInstant,
   SendFailed,
+  TEST_EMAIL_LIMIT,
+  TestEmailSent,
   TrackingDomainRequired,
   withFooterHtml,
   withFooterText,
@@ -47,7 +56,9 @@ import { bounceAddressFor } from "./bounce-addresses.ts";
 import type { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import { sendConfirmationEmail } from "./confirmations.ts";
 import { processContactImport } from "./contact-imports.ts";
+import { Contacts } from "./contacts.ts";
 import { CurrentOrganization } from "./current-organization.ts";
+import { CurrentUser } from "./current-user.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
 import { Organizations } from "./organizations.ts";
 import { plainTextOf } from "./plain-text.ts";
@@ -57,6 +68,7 @@ import type { OutgoingEmail, SentEmail } from "./provider-port.ts";
 import { sendingRateOf, sendThrough } from "./provider.ts";
 import { asQueuedFor, Queue, QUEUE_RETRIES } from "./queue.ts";
 import type { QueueMessage } from "./queue.ts";
+import { RateLimiter } from "./rate-limiter.ts";
 import { Scheduler } from "./scheduler.ts";
 import { SendCampaignBatch } from "./send-campaign-batch.ts";
 import type { SendDeferred } from "./send-deferred.ts";
@@ -90,6 +102,7 @@ export interface CampaignFilter {
 export interface QueuedRecipient {
   readonly contactId: ContactId;
   readonly email: string;
+  readonly fields: ContactFields;
 }
 
 /** What one queue message sends: the Campaign's content, and its recipients in that batch still queued. */
@@ -404,6 +417,202 @@ export const listCampaigns = (filter: CampaignFilter) =>
     return yield* campaigns.page(filter);
   });
 
+const PREVIEW_DEFAULT_EMAIL = "preview@example.com";
+
+const TEST_EMAIL_RULE = {
+  max: TEST_EMAIL_LIMIT.max,
+  window: Duration.minutes(TEST_EMAIL_LIMIT.minutes),
+};
+
+const resolvePreviewContext = (
+  request: {
+    readonly contactId?: ContactId;
+    readonly email?: string;
+    readonly fields?: ContactFields;
+  },
+  defaultEmail: string
+) =>
+  Effect.gen(function* resolveContext() {
+    if (request.contactId === undefined) {
+      return {
+        email: request.email ?? defaultEmail,
+        fields: request.fields ?? {},
+      };
+    }
+
+    const contacts = yield* Contacts;
+    const contact = yield* contacts.get(request.contactId);
+
+    return {
+      email: request.email ?? contact.email,
+      fields: {
+        ...contact.fields,
+        ...request.fields,
+      },
+    };
+  });
+
+const renderPreviewParts = (
+  subjectTemplate: string,
+  htmlTemplate: string,
+  context: {
+    readonly email: string;
+    readonly fields: ContactFields;
+  },
+  organization: {
+    readonly name: string;
+    readonly postalAddress: string | null;
+  }
+) => {
+  const subject = renderMergeTagsSubject(subjectTemplate, context);
+  const bodyHtml = renderMergeTagsHtml(htmlTemplate, context);
+  const bodyText = plainTextOf(bodyHtml);
+
+  const addressLine =
+    organization.postalAddress === null
+      ? null
+      : postalAddressLine(organization.name, organization.postalAddress);
+
+  const footer = {
+    addressLine,
+    preferencesUrl: null,
+    unsubscribeUrl: null,
+  };
+
+  return {
+    html: withFooterHtml(bodyHtml, footer),
+    subject,
+    text: withFooterText(bodyText, footer),
+  };
+};
+
+/**
+ * Renders a Campaign preview with merge tags substituted (HTML-escaped in
+ * `html`, raw in `text`, CR/LF-stripped in `subject`) and the Campaign footer
+ * appended. Accepts optional sample/Contact data and unsaved draft overrides.
+ */
+export const previewCampaign = (
+  id: CampaignId,
+  request: typeof CampaignPreviewRequest.Type
+) =>
+  Effect.gen(function* previewOrganizationCampaign() {
+    const campaigns = yield* Campaigns;
+    const organizations = yield* Organizations;
+
+    const campaign = yield* campaigns.get(id);
+    const organization = yield* organizations.current;
+
+    const context = yield* resolvePreviewContext(
+      request,
+      PREVIEW_DEFAULT_EMAIL
+    );
+
+    const rendered = renderPreviewParts(
+      request.subject ?? campaign.subject,
+      request.html ?? campaign.html,
+      context,
+      organization
+    );
+
+    return new CampaignPreview(rendered);
+  });
+
+/**
+ * Sends a test copy of a Campaign exclusively to the signed-in member's own
+ * email address (`CurrentUser.email`) through the Campaign's configured
+ * Provider Connection. Enforces rate limits and Sending Domain readiness
+ * without mutating Campaign status, recipients, or delivery totals.
+ */
+export const sendCampaignTest = (
+  id: CampaignId,
+  request: typeof CampaignTestSendRequest.Type
+) =>
+  Effect.gen(function* sendOrganizationCampaignTest() {
+    const user = yield* CurrentUser;
+    const limiter = yield* RateLimiter;
+
+    const decision = yield* limiter.consume(
+      `test-email:user:${user.id}`,
+      TEST_EMAIL_RULE
+    );
+
+    if (!decision.allowed) {
+      return yield* new RateLimited({
+        retryAfterSeconds: Math.max(
+          1,
+          Math.ceil(Duration.toSeconds(decision.retryAfter))
+        ),
+      });
+    }
+
+    const campaigns = yield* Campaigns;
+    const connections = yield* ProviderConnections;
+    const organizations = yield* Organizations;
+
+    const campaign = yield* campaigns.get(id);
+    const context = yield* resolvePreviewContext(request, user.email);
+
+    yield* requireReadySendingDomain(campaign.from.email);
+
+    if (campaign.providerConnectionId === null) {
+      return yield* new ProviderConnectionNotFound();
+    }
+
+    const opened = yield* connections.withCredentials(
+      campaign.providerConnectionId
+    );
+
+    const organization = yield* organizations.current;
+
+    const rendered = renderPreviewParts(
+      request.subject ?? campaign.subject,
+      request.html ?? campaign.html,
+      context,
+      organization
+    );
+
+    const subject = rendered.subject.startsWith("[Test]")
+      ? rendered.subject
+      : `[Test] ${rendered.subject}`;
+
+    const email: Types.Mutable<OutgoingEmail> = {
+      from: campaign.from,
+      html: rendered.html,
+      subject,
+      text: rendered.text,
+      to: user.email,
+    };
+
+    if (campaign.replyTo !== null) {
+      email.replyTo = campaign.replyTo;
+    }
+
+    const rate = yield* sendingRateOf(opened);
+
+    if (Option.isSome(rate)) {
+      const interval = Duration.millis(MINUTE_MS / rate.value);
+      const now = yield* DateTime.now;
+
+      const slot = yield* connections.takeSendSlot(
+        campaign.providerConnectionId,
+        interval,
+        now
+      );
+
+      const reserved = yield* DateTime.now;
+
+      if (Option.isSome(slot) && DateTime.isGreaterThan(slot.value, reserved)) {
+        yield* Effect.sleep(DateTime.distance(reserved, slot.value));
+      }
+    }
+
+    const sent = yield* sendThrough(opened, email).pipe(
+      Effect.catchTag("SendDeferred", ({ failed }) => Effect.fail(failed))
+    );
+
+    return new TestEmailSent({ messageId: sent.messageId });
+  });
+
 const batchMessages = (
   organizationId: OrganizationId,
   campaignId: CampaignId,
@@ -664,7 +873,8 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
     const batch = found.value;
     const { hosted } = yield* DeploymentMode;
     const canTrack = !hosted || batch.trackingDomain !== null;
-    const text = plainTextOf(batch.html);
+    const htmlHasMergeTags = batch.html.includes("{{");
+    const sharedText = htmlHasMergeTags ? null : plainTextOf(batch.html);
 
     const addressLine =
       batch.postalAddress === null
@@ -726,7 +936,17 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           unsubscribeUrl: unsubscribe,
         };
 
-        let bodyHtml = batch.html;
+        const mergeContext = {
+          email: recipient.email,
+          fields: recipient.fields,
+        };
+
+        let bodyHtml = htmlHasMergeTags
+          ? renderMergeTagsHtml(batch.html, mergeContext)
+          : batch.html;
+
+        const text = sharedText ?? plainTextOf(bodyHtml);
+        const subject = renderMergeTagsSubject(batch.subject, mergeContext);
 
         if (canTrack && batch.trackClicks) {
           bodyHtml = yield* rewriteLinksForTracking(bodyHtml, {
@@ -756,7 +976,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           from: batch.from,
           headers: unsubscribeHeaders(unsubscribe),
           html,
-          subject: batch.subject,
+          subject,
           text: withFooterText(text, footer),
           to: recipient.email,
         };

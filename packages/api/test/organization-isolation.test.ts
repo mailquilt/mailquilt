@@ -165,6 +165,22 @@ const TENANT_ENDPOINTS = {
     client: Client,
     { campaignId, organizationId }: Target
   ) => client.campaigns.cancel({ params: { campaignId, organizationId } }),
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/preview": (
+    client: Client,
+    { campaignId, organizationId }: Target
+  ) =>
+    client.campaigns.preview({
+      params: { campaignId, organizationId },
+      payload: {},
+    }),
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/test-send": (
+    client: Client,
+    { campaignId, organizationId }: Target
+  ) =>
+    client.campaigns.testSend({
+      params: { campaignId, organizationId },
+      payload: {},
+    }),
   "GET /api/organizations/:organizationId": (
     client: Client,
     { organizationId }: Target
@@ -1475,6 +1491,43 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(
             startWithForeignField._tag,
             "InvalidContactImportMapping"
+          );
+        })
+    );
+
+    test.effect(
+      "refuses foreign Contact IDs in Campaign preview and test-send",
+      () =>
+        Effect.gen(function* foreignPreviewAndTestSendContacts() {
+          const owner = yield* signedInClient;
+          const outsider = yield* signedInClient;
+          const target = yield* ownedData(owner);
+          const own = yield* ownedData(outsider);
+
+          const previewWithForeignContact = yield* outsider.campaigns
+            .preview({
+              params: {
+                campaignId: own.campaignId,
+                organizationId: own.organizationId,
+              },
+              payload: { contactId: target.contactId },
+            })
+            .pipe(Effect.flip);
+
+          const testSendWithForeignContact = yield* outsider.campaigns
+            .testSend({
+              params: {
+                campaignId: own.campaignId,
+                organizationId: own.organizationId,
+              },
+              payload: { contactId: target.contactId },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(previewWithForeignContact._tag, "ContactNotFound");
+          assert.strictEqual(
+            testSendWithForeignContact._tag,
+            "ContactNotFound"
           );
         })
     );

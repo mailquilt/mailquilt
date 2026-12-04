@@ -641,6 +641,22 @@ const TENANT_ENDPOINT_ROLES = {
       client.campaigns.cancel({ params: { campaignId, organizationId } }),
     role: "member",
   },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/preview": {
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.preview({
+        params: { campaignId, organizationId },
+        payload: {},
+      }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/test-send": {
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.testSend({
+        params: { campaignId, organizationId },
+        payload: {},
+      }),
+    role: "member",
+  },
 } satisfies Record<
   string,
   { readonly role: Role; readonly call: EndpointCall }
