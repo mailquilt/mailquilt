@@ -409,7 +409,7 @@ export const SignupFormPage = ({
           title="Signup form"
         />
         <SignupFormEditor
-          key={`${list.id}-${formQuery.data.slug ?? ""}-${formQuery.data.enabled}`}
+          key={list.id}
           list={list}
           organization={organization}
           signupForm={formQuery.data}

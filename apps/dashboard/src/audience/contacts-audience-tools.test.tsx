@@ -9,6 +9,7 @@ import {
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
+import { useState } from "react";
 import {
   afterAll,
   afterEach,
@@ -284,6 +285,154 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     expect(exportUrl).toContain("search=ada");
     expect(exportUrl).toContain("fieldKey=plan");
     expect(exportUrl).toContain("fieldValue=pro");
+  });
+
+  it("moves focus to the search input when clearing search and to the filter button when removing a field filter", async () => {
+    api.use(...baseHandlers());
+
+    const onSearch = vi.fn<(next: ContactSearch) => void>();
+
+    renderWithOrganizations(
+      <ContactsPage
+        onSearch={onSearch}
+        organization={organization}
+        search={{ fieldKey: "plan", fieldValue: "pro", search: "ada" }}
+      />
+    );
+
+    const searchInput = await screen.findByLabelText("Search contacts");
+
+    const clearSearchButton = screen.getByRole("button", {
+      name: "Clear search",
+    });
+
+    fireEvent.click(clearSearchButton);
+
+    expect(document.activeElement).toBe(searchInput);
+
+    const filterButton = screen.getByRole("button", {
+      name: "+ Filter by field",
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove field filter" })
+    );
+
+    expect(document.activeElement).toBe(filterButton);
+  });
+
+  it("announces filter validation errors, focuses the invalid input, and refreshes drafts on reopen", async () => {
+    const seatsField = {
+      createdAt: "2026-11-01T09:00:00.000Z",
+      id: "fld_01h455vb4pex5vsknk084sn02r",
+      key: "seats",
+      name: "Seats",
+      type: "number",
+    };
+
+    api.use(...baseHandlers([seatsField]));
+
+    const onSearch = vi.fn<(next: ContactSearch) => void>();
+
+    const NavigatedContacts = () => {
+      const [search, setSearch] = useState<ContactSearch>({
+        fieldKey: "seats",
+        fieldValue: "5",
+      });
+
+      return (
+        <>
+          <button
+            onClick={() => setSearch({ fieldKey: "seats", fieldValue: "10" })}
+            type="button"
+          >
+            Change filter URL
+          </button>
+          <ContactsPage
+            onSearch={onSearch}
+            organization={organization}
+            search={search}
+          />
+        </>
+      );
+    };
+
+    renderWithOrganizations(<NavigatedContacts />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "+ Filter by field" })
+    );
+
+    const valueInput = await screen.findByLabelText("Value");
+
+    expect(valueInput instanceof HTMLInputElement ? valueInput.value : "").toBe(
+      "5"
+    );
+
+    fireEvent.change(valueInput, { target: { value: "" } });
+    fireEvent.submit(valueInput.closest("form") ?? document.body);
+
+    const alert = await screen.findByRole("alert");
+
+    expect(valueInput.getAttribute("aria-invalid")).toBe("true");
+    expect(valueInput.getAttribute("aria-describedby")).toBe(alert.id);
+    expect(document.activeElement).toBe(valueInput);
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      screen.getByRole("button", { hidden: true, name: "Change filter URL" })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "+ Filter by field" }));
+
+    const refreshedInput = await screen.findByLabelText("Value");
+
+    expect(
+      refreshedInput instanceof HTMLInputElement ? refreshedInput.value : ""
+    ).toBe("10");
+  });
+
+  it("shows an error state with retry when custom fields fail to load", async () => {
+    let attempts = 0;
+
+    api.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () => {
+        attempts += 1;
+
+        if (attempts === 1) {
+          return HttpResponse.json(
+            { _tag: "InternalError", message: "boom" },
+            { status: 500 }
+          );
+        }
+
+        return HttpResponse.json([PLAN_FIELD]);
+      }),
+      http.get("*/api/organizations/:organizationId/contacts", () =>
+        HttpResponse.json(contactsPage())
+      )
+    );
+
+    renderWithOrganizations(
+      <ContactsPage
+        onSearch={vi.fn<(next: ContactSearch) => void>()}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    await expect(
+      screen.findByText("Your contacts didn’t load")
+    ).resolves.toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await expect(
+      screen.findByRole("button", { name: "+ Filter by field" })
+    ).resolves.toBeTruthy();
   });
 
   it("confirms export with a toast when the CSV endpoint succeeds", async () => {

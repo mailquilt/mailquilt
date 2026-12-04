@@ -19,10 +19,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { loadingFirstTime } from "../api.ts";
 import { FileArrowUpIcon, FileCsvIcon } from "../icons/icons.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
+import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
+import { PageAreaLoading } from "../layout/page-states.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
   useContactFields,
@@ -118,9 +121,11 @@ const sampleValuesFor = (
 };
 
 const StepUpload = ({
+  headingRef,
   onUploaded,
   organization,
 }: {
+  headingRef: React.Ref<HTMLHeadingElement>;
   onUploaded: (job: ContactImport) => void;
   organization: Organization;
 }) => {
@@ -175,7 +180,11 @@ const StepUpload = ({
               <FileCsvIcon className="size-5" />
             </span>
             <div className="flex flex-col gap-0.5">
-              <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
+              <h2
+                className="font-display text-display-xs font-semibold text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                ref={headingRef}
+                tabIndex={-1}
+              >
                 Choose a CSV file
               </h2>
               <p className="text-sm text-kumo-subtle">
@@ -223,6 +232,7 @@ const StepUpload = ({
 
 const StepMapping = ({
   customFields,
+  headingRef,
   job,
   lists,
   onCancel,
@@ -230,6 +240,7 @@ const StepMapping = ({
   organization,
 }: {
   customFields: readonly ContactField[];
+  headingRef: React.Ref<HTMLHeadingElement>;
   job: ContactImport;
   lists: readonly List[];
   onCancel: () => void;
@@ -274,7 +285,7 @@ const StepMapping = ({
         continue;
       }
 
-      if (target in fields) {
+      if (Object.hasOwn(fields, target)) {
         const name = customFields.find((f) => f.key === target)?.name ?? target;
 
         setValidationError(`Map only one CSV column to ${name}.`);
@@ -322,6 +333,13 @@ const StepMapping = ({
 
   return (
     <form className="flex flex-col gap-6" noValidate onSubmit={handleStart}>
+      <h2
+        className="font-display text-display-xs font-semibold text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
+        ref={headingRef}
+        tabIndex={-1}
+      >
+        Map CSV columns
+      </h2>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-kumo-recessed px-4 py-3 text-sm">
         <div>
           <span className="font-medium text-kumo-strong">
@@ -452,11 +470,13 @@ const progressPercentage = (job: ContactImport) => {
 };
 
 const StepProgress = ({
+  headingRef,
   importId,
   initialJob,
   onStartAnother,
   organization,
 }: {
+  headingRef: React.Ref<HTMLHeadingElement>;
   importId: ContactImportId;
   initialJob: ContactImport;
   onStartAnother: () => void;
@@ -522,9 +542,13 @@ const StepProgress = ({
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-          <span className="font-medium text-kumo-strong">
+          <h2
+            className="font-medium text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            ref={headingRef}
+            tabIndex={-1}
+          >
             {statusHeadline()}
-          </span>
+          </h2>
           <span className="font-mono text-xs text-kumo-subtle tabular-nums">
             {formatCount(job.processedRows)} / {formatCount(job.totalRows)} rows
             ({percentage}%)
@@ -634,10 +658,7 @@ const StepProgress = ({
   );
 };
 
-type ImportStep =
-  | { readonly kind: "upload" }
-  | { readonly kind: "mapping"; readonly job: ContactImport }
-  | { readonly kind: "progress"; readonly job: ContactImport };
+type RenderedImportStep = "upload" | "mapping" | "progress";
 
 /**
  * Stepped 3-step CSV contact import page (Direction A):
@@ -646,24 +667,220 @@ type ImportStep =
  * 3. Watch background progress and inspect paginated skipped rows
  */
 export const ContactImportPage = ({
+  importId: routeImportId,
+  onImportIdChange,
   organization,
 }: {
+  importId?: ContactImportId;
+  onImportIdChange?: (importId: ContactImportId | undefined) => void;
   organization: Organization;
 }) => {
   const listsQuery = useLists(organization.id);
   const customFieldsQuery = useContactFields(organization.id);
-  const [step, setStep] = useState<ImportStep>({ kind: "upload" });
+
+  const [localImportId, setLocalImportId] = useState<
+    ContactImportId | undefined
+  >(routeImportId);
+
+  const [localJob, setLocalJob] = useState<ContactImport | undefined>();
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const previousStepRef = useRef<RenderedImportStep | undefined>(undefined);
+
+  const activeImportId =
+    onImportIdChange === undefined ? localImportId : routeImportId;
+
+  const hasLocalJob =
+    activeImportId !== undefined && localJob?.id === activeImportId;
+
+  const activeImportQuery = useContactImport(
+    organization.id,
+    hasLocalJob ? undefined : activeImportId
+  );
+
+  const setActiveImportId = (next: ContactImportId | undefined) => {
+    setLocalImportId(next);
+    onImportIdChange?.(next);
+  };
+
+  const handleUploaded = (job: ContactImport) => {
+    setLocalJob(job);
+    setActiveImportId(job.id);
+  };
+
+  const handleStarted = (started: ContactImport) => {
+    setLocalJob(started);
+    setActiveImportId(started.id);
+  };
+
+  const clearImport = () => {
+    setLocalJob(undefined);
+    setActiveImportId(undefined);
+  };
+
+  const job =
+    activeImportId === undefined
+      ? undefined
+      : (activeImportQuery.data ??
+        (localJob?.id === activeImportId ? localJob : undefined));
+
+  const stepKind = () => {
+    if (activeImportId === undefined) {
+      return "upload" as const;
+    }
+
+    if (job === undefined) {
+      return "loading" as const;
+    }
+
+    if (job.status === "pending_mapping") {
+      return "mapping" as const;
+    }
+
+    return "progress" as const;
+  };
+
+  const currentStep = stepKind();
+
+  const mappingReady =
+    listsQuery.data !== undefined && customFieldsQuery.data !== undefined;
+
+  const renderedStep = () => {
+    if (currentStep === "upload") {
+      return "upload" as const;
+    }
+
+    if (currentStep === "mapping") {
+      return mappingReady ? ("mapping" as const) : undefined;
+    }
+
+    if (currentStep === "progress") {
+      return "progress" as const;
+    }
+  };
+
+  const visibleStep = renderedStep();
+
+  useEffect(() => {
+    if (visibleStep === undefined) {
+      return;
+    }
+
+    if (
+      previousStepRef.current !== undefined &&
+      previousStepRef.current !== visibleStep
+    ) {
+      stepHeadingRef.current?.focus();
+    }
+
+    previousStepRef.current = visibleStep;
+  }, [visibleStep]);
 
   const descriptionFor = () => {
-    if (step.kind === "upload") {
+    if (currentStep === "upload") {
       return "Step 1 of 3: upload a CSV file of contacts to import into your audience.";
     }
 
-    if (step.kind === "mapping") {
+    if (currentStep === "mapping") {
       return "Step 2 of 3: match your CSV columns to Contact fields and choose target Lists.";
     }
 
     return "Step 3 of 3: runs in the background — you can leave this page and check back anytime.";
+  };
+
+  const retryMappingDependencies = () => {
+    if (listsQuery.isError) {
+      listsQuery.refetch();
+    }
+
+    if (customFieldsQuery.isError) {
+      customFieldsQuery.refetch();
+    }
+  };
+
+  const body = () => {
+    if (activeImportId === undefined) {
+      return (
+        <StepUpload
+          headingRef={stepHeadingRef}
+          onUploaded={handleUploaded}
+          organization={organization}
+        />
+      );
+    }
+
+    if (job === undefined) {
+      if (loadingFirstTime(activeImportQuery)) {
+        return <PageAreaLoading label="Loading import" />;
+      }
+
+      if (
+        activeImportQuery.isError &&
+        Predicate.isTagged(activeImportQuery.error, "ContactImportNotFound")
+      ) {
+        return (
+          <EmptyState
+            actions={
+              <Button onClick={clearImport} variant="secondary">
+                Start a new import
+              </Button>
+            }
+            description="It may have expired or belong to another organization."
+            title="That import wasn’t found"
+          />
+        );
+      }
+
+      return (
+        <LoadFailed
+          onRetry={() => activeImportQuery.refetch()}
+          retrying={activeImportQuery.isFetching}
+          title="This import didn’t load"
+        />
+      );
+    }
+
+    if (job.status === "pending_mapping") {
+      if (loadingFirstTime(listsQuery) || loadingFirstTime(customFieldsQuery)) {
+        return <PageAreaLoading label="Loading import options" />;
+      }
+
+      if (
+        listsQuery.data === undefined ||
+        customFieldsQuery.data === undefined
+      ) {
+        return (
+          <LoadFailed
+            onRetry={retryMappingDependencies}
+            retrying={listsQuery.isFetching || customFieldsQuery.isFetching}
+            title="Import options didn’t load"
+          />
+        );
+      }
+
+      return (
+        <StepMapping
+          customFields={customFieldsQuery.data}
+          headingRef={stepHeadingRef}
+          job={job}
+          key={job.id}
+          lists={listsQuery.data}
+          onCancel={clearImport}
+          onStarted={handleStarted}
+          organization={organization}
+        />
+      );
+    }
+
+    return (
+      <StepProgress
+        headingRef={stepHeadingRef}
+        importId={job.id}
+        initialJob={job}
+        key={job.id}
+        onStartAnother={clearImport}
+        organization={organization}
+      />
+    );
   };
 
   return (
@@ -673,36 +890,10 @@ export const ContactImportPage = ({
           crumbs={[{ href: "/contacts", label: "Contacts" }]}
           description={descriptionFor()}
           title={
-            step.kind === "progress" ? "Import progress" : "Import contacts"
+            currentStep === "progress" ? "Import progress" : "Import contacts"
           }
         />
-
-        {step.kind === "upload" ? (
-          <StepUpload
-            onUploaded={(job) => setStep({ job, kind: "mapping" })}
-            organization={organization}
-          />
-        ) : null}
-
-        {step.kind === "mapping" ? (
-          <StepMapping
-            customFields={customFieldsQuery.data ?? []}
-            job={step.job}
-            lists={listsQuery.data ?? []}
-            onCancel={() => setStep({ kind: "upload" })}
-            onStarted={(started) => setStep({ job: started, kind: "progress" })}
-            organization={organization}
-          />
-        ) : null}
-
-        {step.kind === "progress" ? (
-          <StepProgress
-            importId={step.job.id}
-            initialJob={step.job}
-            onStartAnother={() => setStep({ kind: "upload" })}
-            organization={organization}
-          />
-        ) : null}
+        {body()}
       </div>
     </PageFrame>
   );

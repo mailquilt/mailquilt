@@ -1,0 +1,246 @@
+import { Contact, ContactField, Organization } from "@repo/domain";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { DateTime, Schema } from "effect";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+import { useState } from "react";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import {
+  ACME,
+  renderWithOrganizations,
+} from "../organizations/test-organizations.tsx";
+import {
+  draftsFromFields,
+  parseCustomFieldDrafts,
+} from "./contact-field-inputs.tsx";
+import { EditContactDialog } from "./edit-contact-dialog.tsx";
+
+const api = setupServer();
+
+const organization = Schema.decodeUnknownSync(Organization)(ACME);
+
+const CREATED_AT = DateTime.makeUnsafe("2026-11-01T09:00:00.000Z");
+
+const makeField = (overrides: {
+  id: string;
+  key: string;
+  name: string;
+  type: "boolean" | "date" | "number" | "text";
+}) =>
+  Schema.decodeUnknownSync(ContactField)({
+    createdAt: CREATED_AT,
+    ...overrides,
+  });
+
+const CONSTRUCTOR_FIELD = makeField({
+  id: "fld_01h455vb4pex5vsknk084sn02a",
+  key: "constructor",
+  name: "Constructor",
+  type: "text",
+});
+
+const PLAN_FIELD = makeField({
+  id: "fld_01h455vb4pex5vsknk084sn02b",
+  key: "plan",
+  name: "Plan",
+  type: "text",
+});
+
+const SEATS_FIELD = makeField({
+  id: "fld_01h455vb4pex5vsknk084sn02c",
+  key: "seats",
+  name: "Seats",
+  type: "number",
+});
+
+const RENEWAL_FIELD = makeField({
+  id: "fld_01h455vb4pex5vsknk084sn02d",
+  key: "renewal",
+  name: "Renewal",
+  type: "date",
+});
+
+const ADA = Schema.decodeUnknownSync(Contact)({
+  createdAt: CREATED_AT,
+  email: "ada@example.com",
+  engagement: {
+    bounced: 0,
+    clicked: 0,
+    complained: 0,
+    lastClickedAt: null,
+    lastOpenedAt: null,
+    lastSentAt: null,
+    opened: 0,
+    sent: 0,
+    unsubscribed: 0,
+  },
+  fields: { plan: "pro", seats: 5 },
+  id: "cnt_01h455vb4pex5vsknk084sn02q",
+  subscriptions: [],
+});
+
+const ExpandingEditDialog = () => {
+  const [fields, setFields] = useState<readonly ContactField[]>([PLAN_FIELD]);
+
+  return (
+    <>
+      <button
+        onClick={() => setFields([PLAN_FIELD, SEATS_FIELD])}
+        type="button"
+      >
+        Load more fields
+      </button>
+      <EditContactDialog
+        contact={ADA}
+        customFields={fields}
+        onOpenChange={vi.fn<(open: boolean) => void>()}
+        open
+        organization={organization}
+      />
+    </>
+  );
+};
+
+describe("contact custom field drafts and parsing", () => {
+  it("ignores inherited Object.prototype keys like constructor", () => {
+    const drafts = draftsFromFields([CONSTRUCTOR_FIELD], {});
+
+    expect(drafts.constructor).toBe("");
+
+    const parsed = parseCustomFieldDrafts(
+      [CONSTRUCTOR_FIELD],
+      {},
+      {
+        includeCleared: true,
+      }
+    );
+
+    expect(parsed).toStrictEqual({ ok: true, patch: {} });
+  });
+
+  it("preserves whitespace in text fields while trimming typed conversions", () => {
+    const parsed = parseCustomFieldDrafts(
+      [PLAN_FIELD, SEATS_FIELD, RENEWAL_FIELD],
+      {
+        plan: "  pro tier  ",
+        renewal: " 2026-12-01 ",
+        seats: " 42 ",
+      },
+      { includeCleared: true }
+    );
+
+    expect(parsed).toStrictEqual({
+      ok: true,
+      patch: {
+        plan: "  pro tier  ",
+        renewal: "2026-12-01",
+        seats: 42,
+      },
+    });
+  });
+
+  it("clears empty string in edit mode but skips keys missing from drafts", () => {
+    const parsed = parseCustomFieldDrafts(
+      [PLAN_FIELD, SEATS_FIELD],
+      { plan: "" },
+      { includeCleared: true }
+    );
+
+    expect(parsed).toStrictEqual({
+      ok: true,
+      patch: { plan: null },
+    });
+  });
+});
+
+describe("edit contact dialog", () => {
+  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
+
+  afterEach(() => {
+    cleanup();
+    api.resetHandlers();
+  });
+
+  afterAll(() => api.close());
+
+  it("extends drafts when customFields expand without overwriting user edits", async () => {
+    let savedPayload: unknown;
+
+    api.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.put(
+        "*/api/organizations/:organizationId/contacts/:contactId",
+        async ({ request }) => {
+          savedPayload = await request.json();
+
+          return HttpResponse.json({
+            ...ADA,
+            createdAt: "2026-11-01T09:00:00.000Z",
+            fields: { plan: "enterprise", seats: 5 },
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(<ExpandingEditDialog />);
+
+    const planInput = await screen.findByLabelText("Plan");
+
+    fireEvent.change(planInput, { target: { value: "enterprise" } });
+    fireEvent.click(
+      screen.getByRole("button", { hidden: true, name: "Load more fields" })
+    );
+
+    const seatsInput = await screen.findByLabelText("Seats");
+
+    expect(seatsInput instanceof HTMLInputElement ? seatsInput.value : "").toBe(
+      "5"
+    );
+    expect(planInput instanceof HTMLInputElement ? planInput.value : "").toBe(
+      "enterprise"
+    );
+
+    fireEvent.submit(planInput.closest("form") ?? document.body);
+
+    await waitFor(() => {
+      expect(savedPayload).toStrictEqual({
+        fields: { plan: "enterprise", seats: 5 },
+      });
+    });
+  });
+
+  it("associates validation errors and focuses the first invalid custom field", async () => {
+    api.use(http.get("*/api/organizations", () => HttpResponse.json([ACME])));
+
+    renderWithOrganizations(
+      <EditContactDialog
+        contact={ADA}
+        customFields={[PLAN_FIELD, SEATS_FIELD]}
+        onOpenChange={vi.fn<(open: boolean) => void>()}
+        open
+        organization={organization}
+      />
+    );
+
+    const seatsInput = await screen.findByLabelText("Seats");
+
+    fireEvent.change(seatsInput, { target: { value: "1e999" } });
+    fireEvent.submit(seatsInput.closest("form") ?? document.body);
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toBe("Enter a valid number.");
+    expect(seatsInput.getAttribute("aria-invalid")).toBe("true");
+    expect(seatsInput.getAttribute("aria-describedby")).toBe(alert.id);
+    expect(document.activeElement).toBe(seatsInput);
+  });
+});

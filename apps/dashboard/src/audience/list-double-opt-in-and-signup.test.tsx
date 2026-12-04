@@ -201,4 +201,114 @@ describe("List double opt-in and signup form pages", () => {
       screen.findByText("That page address is already in use. Choose another.")
     ).resolves.toBeTruthy();
   });
+
+  it("keeps List settings available with retry when provider connections fail to load and preserves focus on save", async () => {
+    let connectionAttempts = 0;
+
+    api.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json(NEWS)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/provider-connections",
+        () => {
+          connectionAttempts += 1;
+
+          if (connectionAttempts === 1) {
+            return HttpResponse.json(
+              { _tag: "InternalError", message: "boom" },
+              { status: 500 }
+            );
+          }
+
+          return HttpResponse.json([
+            {
+              createdAt: "2026-11-22T09:00:00.000Z",
+              defaultForCampaigns: false,
+              emailsPerMinute: null,
+              from: { email: "news@acme.example", name: "Acme News" },
+              id: "pcn_01h455vb4pex5vsknk084sn02q",
+              name: "Postmark",
+              provider: "smtp",
+              signsIn: true,
+              smtp: {
+                host: "smtp.postmarkapp.com",
+                port: 587,
+                security: "starttls",
+              },
+              usesBounceAddress: false,
+            },
+          ]);
+        }
+      ),
+      http.put("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json({
+          ...NEWS,
+          doubleOptIn: true,
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <ListSettingsPage listId={LIST_ID} organization={organization} />
+    );
+
+    const subjectInput = await screen.findByLabelText("Confirmation subject");
+
+    await expect(
+      screen.findByText("Provider connections didn’t load.")
+    ).resolves.toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await expect(
+      screen.findByRole("combobox", { name: "Send confirmation through" })
+    ).resolves.toBeTruthy();
+
+    const saveButton = screen.getByRole("button", { name: "Save changes" });
+
+    saveButton.focus();
+    fireEvent.submit(subjectInput.closest("form") ?? document.body);
+
+    await expect(
+      screen.findByText("Saved settings for Roast of the month")
+    ).resolves.toBeTruthy();
+    expect(document.activeElement).toBe(saveButton);
+  });
+
+  it("preserves keyboard focus when saving signup form settings", async () => {
+    api.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json(NEWS)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/lists/:listId/signup-form",
+        () => HttpResponse.json(SIGNUP_FORM)
+      ),
+      http.put(
+        "*/api/organizations/:organizationId/lists/:listId/signup-form",
+        () =>
+          HttpResponse.json({
+            ...SIGNUP_FORM,
+            slug: "new-slug",
+          })
+      )
+    );
+
+    renderWithOrganizations(
+      <SignupFormPage listId={LIST_ID} organization={organization} />
+    );
+
+    const saveButton = await screen.findByRole("button", { name: "Save form" });
+
+    saveButton.focus();
+    fireEvent.submit(
+      screen.getByLabelText("Page address").closest("form") ?? document.body
+    );
+
+    await expect(screen.findByText("Saved signup form")).resolves.toBeTruthy();
+    expect(document.activeElement).toBe(saveButton);
+  });
 });

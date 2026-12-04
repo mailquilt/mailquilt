@@ -8,7 +8,6 @@ import type {
   List,
   ListId,
   Organization,
-  ProviderConnection,
   ProviderConnectionId,
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
@@ -35,12 +34,99 @@ const DoubleOptInFormSchema = Schema.Struct({
   subject: ConfirmationEmailSubject,
 });
 
+const ProviderConnectionField = ({
+  connectionsQuery,
+  onChange,
+  value,
+}: {
+  connectionsQuery: ReturnType<typeof useProviderConnections>;
+  onChange: (next: ProviderConnectionId | null) => void;
+  value: ProviderConnectionId | null;
+}) => {
+  if (loadingFirstTime(connectionsQuery)) {
+    return (
+      <div className="flex flex-col gap-1">
+        <span className="text-sm font-medium text-kumo-strong">
+          Send confirmation through
+        </span>
+        <output className="text-sm text-kumo-subtle">
+          Loading provider connections…
+        </output>
+      </div>
+    );
+  }
+
+  if (connectionsQuery.data === undefined) {
+    return (
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium text-kumo-strong">
+          Send confirmation through
+        </span>
+        <Banner
+          role="alert"
+          title="Provider connections didn’t load."
+          variant="error"
+        />
+        <div>
+          <Button
+            aria-busy={connectionsQuery.isFetching}
+            onClick={() => connectionsQuery.refetch()}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            {connectionsQuery.isFetching ? "Retrying…" : "Try again"}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (connectionsQuery.data.length === 0) {
+    return null;
+  }
+
+  const connections = connectionsQuery.data;
+
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-sm font-medium text-kumo-strong">
+        Send confirmation through
+      </span>
+      <Select
+        aria-label="Send confirmation through"
+        className="w-full"
+        onValueChange={(next) => {
+          if (next === DEFAULT_CONNECTION) {
+            onChange(null);
+
+            return;
+          }
+
+          const found = connections.find((item) => item.id === next);
+          onChange(found?.id ?? null);
+        }}
+        value={value ?? DEFAULT_CONNECTION}
+      >
+        <Select.Option value={DEFAULT_CONNECTION}>
+          Default for new campaigns
+        </Select.Option>
+        {connections.map((connection) => (
+          <Select.Option key={connection.id} value={connection.id}>
+            {connection.name}
+          </Select.Option>
+        ))}
+      </Select>
+    </div>
+  );
+};
+
 const DoubleOptInSection = ({
-  connections,
+  connectionsQuery,
   list,
   organization,
 }: {
-  connections: readonly ProviderConnection[];
+  connectionsQuery: ReturnType<typeof useProviderConnections>;
   list: List;
   organization: Organization;
 }) => {
@@ -165,37 +251,11 @@ const DoubleOptInSection = ({
           )}
         </form.Field>
 
-        {connections.length === 0 ? null : (
-          <div className="flex flex-col gap-1">
-            <span className="text-sm font-medium text-kumo-strong">
-              Send confirmation through
-            </span>
-            <Select
-              aria-label="Send confirmation through"
-              className="w-full"
-              onValueChange={(next) => {
-                if (next === DEFAULT_CONNECTION) {
-                  setProviderConnectionId(null);
-
-                  return;
-                }
-
-                const found = connections.find((item) => item.id === next);
-                setProviderConnectionId(found?.id ?? null);
-              }}
-              value={providerConnectionId ?? DEFAULT_CONNECTION}
-            >
-              <Select.Option value={DEFAULT_CONNECTION}>
-                Default for new campaigns
-              </Select.Option>
-              {connections.map((connection) => (
-                <Select.Option key={connection.id} value={connection.id}>
-                  {connection.name}
-                </Select.Option>
-              ))}
-            </Select>
-          </div>
-        )}
+        <ProviderConnectionField
+          connectionsQuery={connectionsQuery}
+          onChange={setProviderConnectionId}
+          value={providerConnectionId}
+        />
 
         {update.isError ? (
           <Banner
@@ -221,7 +281,10 @@ export const ListSettingsPage = ({
   organization: Organization;
 }) => {
   const listQuery = useList(organization.id, listId);
-  const connectionsQuery = useProviderConnections(organization.id);
+
+  const connectionsQuery = useProviderConnections(organization.id, {
+    retryWhenFailed: false,
+  });
 
   if (loadingFirstTime(listQuery)) {
     return <PageAreaLoading label="Loading list settings" />;
@@ -278,8 +341,8 @@ export const ListSettingsPage = ({
           title={list.name}
         />
         <DoubleOptInSection
-          connections={connectionsQuery.data ?? []}
-          key={`${list.id}-${list.doubleOptIn}-${list.confirmationEmail.subject}`}
+          connectionsQuery={connectionsQuery}
+          key={list.id}
           list={list}
           organization={organization}
         />

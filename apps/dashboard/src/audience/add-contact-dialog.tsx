@@ -13,8 +13,10 @@ import { useCreateContact } from "./audience-api.ts";
 import {
   CustomFieldInputs,
   draftsFromFields,
+  firstInvalidFieldKey,
   parseCustomFieldDrafts,
 } from "./contact-field-inputs.tsx";
+import type { CustomFieldInputsHandle } from "./contact-field-inputs.tsx";
 import { formatCount, wrappableAddress } from "./format.ts";
 
 const NO_CUSTOM_FIELDS: readonly ContactField[] = [];
@@ -58,6 +60,8 @@ export const AddContactDialog = ({
   const toasts = useConfirmationToast();
   const formId = useId();
   const emailField = useRef<HTMLInputElement>(null);
+  const customFieldInputs = useRef<CustomFieldInputsHandle>(null);
+  const [submissionAttempt, setSubmissionAttempt] = useState(0);
 
   const [fieldDrafts, setFieldDrafts] = useState<Record<string, string>>(() =>
     draftsFromFields(customFields)
@@ -79,7 +83,17 @@ export const AddContactDialog = ({
       });
 
       if (!parsedFields.ok) {
+        setSubmissionAttempt((count) => count + 1);
         setFieldErrors(parsedFields.errors);
+
+        const firstInvalid = firstInvalidFieldKey(
+          customFields,
+          parsedFields.errors
+        );
+
+        if (firstInvalid !== undefined) {
+          customFieldInputs.current?.focusField(firstInvalid);
+        }
 
         return;
       }
@@ -221,6 +235,8 @@ export const AddContactDialog = ({
               )
             );
           }}
+          ref={customFieldInputs}
+          submissionAttempt={submissionAttempt}
         />
       </form>
     </ActionDialog>

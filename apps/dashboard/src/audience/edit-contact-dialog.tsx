@@ -1,7 +1,7 @@
 import { Banner } from "@cloudflare/kumo";
 import type { Contact, ContactField, Organization } from "@repo/domain";
 import { Predicate } from "effect";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -9,8 +9,10 @@ import { useUpdateContact } from "./audience-api.ts";
 import {
   CustomFieldInputs,
   draftsFromFields,
+  firstInvalidFieldKey,
   parseCustomFieldDrafts,
 } from "./contact-field-inputs.tsx";
+import type { CustomFieldInputsHandle } from "./contact-field-inputs.tsx";
 import { wrappableAddress } from "./format.ts";
 
 /**
@@ -38,10 +40,15 @@ export const EditContactDialog = ({
   const update = useUpdateContact(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
+  const customFieldInputs = useRef<CustomFieldInputsHandle>(null);
+  const [submissionAttempt, setSubmissionAttempt] = useState(0);
 
-  const [drafts, setDrafts] = useState<Record<string, string>>(() =>
-    draftsFromFields(customFields, contact.fields)
-  );
+  const [edits, setEdits] = useState<Record<string, string>>({});
+
+  const drafts = {
+    ...draftsFromFields(customFields, contact.fields),
+    ...edits,
+  };
 
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
 
@@ -57,7 +64,14 @@ export const EditContactDialog = ({
     });
 
     if (!parsed.ok) {
+      setSubmissionAttempt((count) => count + 1);
       setErrors(parsed.errors);
+
+      const firstInvalid = firstInvalidFieldKey(customFields, parsed.errors);
+
+      if (firstInvalid !== undefined) {
+        customFieldInputs.current?.focusField(firstInvalid);
+      }
 
       return;
     }
@@ -122,7 +136,7 @@ export const EditContactDialog = ({
             drafts={drafts}
             errors={errors}
             onChange={(key, value) => {
-              setDrafts((current) => ({ ...current, [key]: value }));
+              setEdits((current) => ({ ...current, [key]: value }));
               setErrors((current) =>
                 Object.fromEntries(
                   Object.entries(current).filter(
@@ -131,6 +145,8 @@ export const EditContactDialog = ({
                 )
               );
             }}
+            ref={customFieldInputs}
+            submissionAttempt={submissionAttempt}
           />
         )}
       </form>

@@ -125,6 +125,7 @@ export const ExportContactsDialog = ({
   open,
   organization,
   search,
+  stale = false,
 }: {
   count: number;
   customFields: readonly ContactField[];
@@ -135,6 +136,7 @@ export const ExportContactsDialog = ({
   open: boolean;
   organization: Organization;
   search: ContactSearch;
+  stale?: boolean;
 }) => {
   const formId = useId();
   const toasts = useConfirmationToast();
@@ -152,7 +154,7 @@ export const ExportContactsDialog = ({
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
 
-    if (busy) {
+    if (busy || stale) {
       return;
     }
 
@@ -204,7 +206,7 @@ export const ExportContactsDialog = ({
   return (
     <ActionDialog
       actionLabel="Download CSV"
-      busy={busy}
+      busy={busy || stale}
       description={description}
       finalFocus={finalFocus}
       formId={formId}

@@ -409,6 +409,7 @@ const EmailSearchInput = ({
 }) => {
   const [draft, setDraft] = useState(value ?? "");
   const [syncedValue, setSyncedValue] = useState(value);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   if (syncedValue !== value) {
     setSyncedValue(value);
@@ -447,6 +448,7 @@ const EmailSearchInput = ({
           className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
           onChange={(event) => setDraft(event.target.value)}
           placeholder="Search by email"
+          ref={inputRef}
           type="search"
           value={draft}
         />
@@ -457,6 +459,7 @@ const EmailSearchInput = ({
             onClick={() => {
               setDraft("");
               onApply(undefined);
+              inputRef.current?.focus();
             }}
             type="button"
           >
@@ -689,6 +692,7 @@ const ContactsTable = ({
               } = withoutCursors(search);
 
               onSearch(rest);
+              filterFieldButton.current?.focus();
             }}
             type="button"
           >
@@ -873,6 +877,57 @@ const countOf = (
     : `${formatCount(count)} on this list`;
 };
 
+const ContactsHeaderActions = ({
+  addContactButton,
+  exportButton,
+  isPlaceholderData,
+  lists,
+  onAddContact,
+  onExport,
+  page,
+  shownSearch,
+}: {
+  addContactButton: React.RefObject<HTMLButtonElement | null>;
+  exportButton: React.RefObject<HTMLButtonElement | null>;
+  isPlaceholderData: boolean;
+  lists: readonly List[];
+  onAddContact: () => void;
+  onExport: () => void;
+  page: ContactPage;
+  shownSearch: ContactSearch;
+}) => (
+  <>
+    <LinkButton href="/contacts/fields" variant="secondary">
+      Custom fields
+    </LinkButton>
+    {page.total > 0 ? (
+      <Button
+        disabled={isPlaceholderData}
+        onClick={onExport}
+        ref={exportButton}
+        variant="secondary"
+      >
+        Export CSV
+      </Button>
+    ) : null}
+    {headerAddsContact(lists, page, shownSearch) ? (
+      <>
+        <LinkButton href="/contacts/import" variant="secondary">
+          Import CSV
+        </LinkButton>
+        <Button
+          icon={PlusIcon}
+          onClick={onAddContact}
+          ref={addContactButton}
+          variant="primary"
+        >
+          Add contact
+        </Button>
+      </>
+    ) : null}
+  </>
+);
+
 /**
  * Everyone in the Organization, as a table. Supports email search, List and
  * Subscription status filtering, custom field filtering, CSV export, and
@@ -917,20 +972,28 @@ export const ContactsPage = ({
     setShownSearch(search);
   }
 
-  const customFields = customFieldsQuery.data ?? [];
+  const customFields = customFieldsQuery.data;
   const list = lists.data?.find((candidate) => candidate.id === search.list);
 
   const shownList = lists.data?.find(
     (candidate) => candidate.id === shownSearch.list
   );
 
-  if (loadingFirstTime(lists) || loadingFirstTime(page)) {
+  if (
+    loadingFirstTime(lists) ||
+    loadingFirstTime(customFieldsQuery) ||
+    loadingFirstTime(page)
+  ) {
     return <PageAreaLoading label="Loading contacts" />;
   }
 
   const retry = () => {
     if (lists.isError) {
       lists.refetch();
+    }
+
+    if (customFieldsQuery.isError) {
+      customFieldsQuery.refetch();
     }
 
     page.refetch();
@@ -953,12 +1016,20 @@ export const ContactsPage = ({
       );
     }
 
-    if (lists.data === undefined || page.data === undefined) {
+    if (
+      lists.data === undefined ||
+      customFields === undefined ||
+      page.data === undefined
+    ) {
       return (
         <TableRegion bordered label="Contacts">
           <LoadFailed
             onRetry={retry}
-            retrying={lists.isFetching || page.isFetching}
+            retrying={
+              lists.isFetching ||
+              customFieldsQuery.isFetching ||
+              page.isFetching
+            }
             title="Your contacts didn’t load"
           />
         </TableRegion>
@@ -988,40 +1059,28 @@ export const ContactsPage = ({
 
   const loadedPage = page.data;
 
-  const actions =
+  const ready =
     lists.data !== undefined &&
+    customFields !== undefined &&
     loadedPage !== undefined &&
-    loadedPage !== null ? (
-      <>
-        <LinkButton href="/contacts/fields" variant="secondary">
-          Custom fields
-        </LinkButton>
-        {loadedPage.total > 0 ? (
-          <Button
-            onClick={() => exporting.setOpen(true)}
-            ref={exportButton}
-            variant="secondary"
-          >
-            Export CSV
-          </Button>
-        ) : null}
-        {headerAddsContact(lists.data, loadedPage, shownSearch) ? (
-          <>
-            <LinkButton href="/contacts/import" variant="secondary">
-              Import CSV
-            </LinkButton>
-            <Button
-              icon={PlusIcon}
-              onClick={startAdding}
-              ref={addContactButton}
-              variant="primary"
-            >
-              Add contact
-            </Button>
-          </>
-        ) : null}
-      </>
-    ) : undefined;
+    loadedPage !== null;
+
+  const actions = ready ? (
+    <ContactsHeaderActions
+      addContactButton={addContactButton}
+      exportButton={exportButton}
+      isPlaceholderData={page.isPlaceholderData}
+      lists={lists.data}
+      onAddContact={startAdding}
+      onExport={() => {
+        if (!page.isPlaceholderData) {
+          exporting.setOpen(true);
+        }
+      }}
+      page={loadedPage}
+      shownSearch={shownSearch}
+    />
+  ) : undefined;
 
   return (
     <TablePage
@@ -1032,7 +1091,7 @@ export const ContactsPage = ({
     >
       {body()}
       <AddContactDialog
-        customFields={customFields}
+        customFields={customFields ?? []}
         finalFocus={addContactButton}
         lists={lists.data ?? []}
         key={adding.key}
@@ -1042,24 +1101,25 @@ export const ContactsPage = ({
         organization={organization}
         preselected={list === undefined ? [] : [list.id]}
       />
-      {page.data !== undefined && page.data !== null ? (
+      {ready ? (
         <ExportContactsDialog
-          count={page.data.total}
+          count={loadedPage.total}
           customFields={customFields}
           finalFocus={exportButton}
           key={exporting.key}
-          list={list}
+          list={shownList}
           onExited={exporting.handleExited}
           onOpenChange={exporting.handleOpenChange}
           open={exporting.open}
           organization={organization}
-          search={search}
+          search={shownSearch}
+          stale={page.isPlaceholderData}
         />
       ) : null}
       {editingContact === undefined ? null : (
         <EditContactDialog
           contact={editingContact}
-          customFields={customFields}
+          customFields={customFields ?? []}
           key={editing.key}
           onExited={() => {
             editing.handleExited();

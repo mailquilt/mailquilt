@@ -1,7 +1,7 @@
 import { Input, Select } from "@cloudflare/kumo";
 import { parseContactFieldFilterValue } from "@repo/domain";
 import type { ContactField, ContactFieldFilterOperator } from "@repo/domain";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { ActionDialog } from "../layout/action-dialog.tsx";
 
@@ -80,15 +80,20 @@ export const formatFieldFilterChip = (
 const FilterValueField = ({
   error,
   field,
+  inputRef,
   onChange,
+  submissionAttempt,
   value,
 }: {
   error: string | undefined;
   field: ContactField;
+  inputRef: React.Ref<HTMLInputElement>;
   onChange: (value: string) => void;
+  submissionAttempt: number;
   value: string;
 }) => {
   const inputId = useId();
+  const errorId = error === undefined ? undefined : `${inputId}-error`;
 
   return (
     <div className="flex flex-col gap-1">
@@ -97,8 +102,11 @@ const FilterValueField = ({
       </label>
       {field.type === "boolean" ? (
         <Select
+          aria-describedby={errorId}
+          aria-invalid={error !== undefined || undefined}
           aria-label="Value"
           className="w-full"
+          id={inputId}
           onValueChange={(next) => onChange(String(next))}
           value={value === "false" ? "false" : "true"}
         >
@@ -107,21 +115,53 @@ const FilterValueField = ({
         </Select>
       ) : (
         <Input
+          aria-describedby={errorId}
           aria-invalid={error !== undefined || undefined}
           className="w-full max-sm:text-lg pointer-coarse:text-lg"
           id={inputId}
           onChange={(event) => onChange(event.target.value)}
           placeholder={field.type === "date" ? "YYYY-MM-DD" : "Enter a value"}
+          ref={inputRef}
           step={field.type === "number" ? "any" : undefined}
           type={FILTER_INPUT_TYPES[field.type]}
           value={value}
         />
       )}
       {error === undefined ? null : (
-        <p className="text-sm text-kumo-danger">{error}</p>
+        <p
+          className="text-sm text-kumo-danger"
+          id={errorId}
+          key={submissionAttempt}
+          role="alert"
+        >
+          {error}
+        </p>
       )}
     </div>
   );
+};
+
+const initialFilterState = (
+  fields: readonly ContactField[],
+  initialKey: string | undefined,
+  initialOp: ContactFieldFilterOperator | undefined,
+  initialValue: string | undefined
+) => {
+  const key = initialKey ?? fields[0]?.key ?? "";
+  const field = fields.find((item) => item.key === key) ?? fields[0];
+
+  const allowedOperators =
+    field === undefined ? (["eq"] as const) : operatorsForType(field.type);
+
+  const operator: ContactFieldFilterOperator =
+    initialOp !== undefined &&
+    allowedOperators.some((candidate) => candidate === initialOp)
+      ? initialOp
+      : "eq";
+
+  const value = initialValue ?? (field?.type === "boolean" ? "true" : "");
+
+  return { key, operator, value };
 };
 
 /**
@@ -154,10 +194,36 @@ export const FieldFilterDialog = ({
   open: boolean;
 }) => {
   const formId = useId();
+  const valueInputRef = useRef<HTMLInputElement>(null);
 
-  const [selectedKey, setSelectedKey] = useState(
-    initialKey ?? fields[0]?.key ?? ""
+  const initial = initialFilterState(
+    fields,
+    initialKey,
+    initialOp,
+    initialValue
   );
+
+  const [selectedKey, setSelectedKey] = useState(initial.key);
+
+  const [operator, setOperator] = useState<ContactFieldFilterOperator>(
+    initial.operator
+  );
+
+  const [rawValue, setRawValue] = useState(initial.value);
+  const [error, setError] = useState<string | undefined>();
+  const [submissionAttempt, setSubmissionAttempt] = useState(0);
+  const [wasOpen, setWasOpen] = useState(open);
+
+  if (open !== wasOpen) {
+    setWasOpen(open);
+
+    if (open) {
+      setSelectedKey(initial.key);
+      setOperator(initial.operator);
+      setRawValue(initial.value);
+      setError(undefined);
+    }
+  }
 
   const selectedField =
     fields.find((field) => field.key === selectedKey) ?? fields[0];
@@ -166,19 +232,6 @@ export const FieldFilterDialog = ({
     selectedField === undefined
       ? (["eq"] as const)
       : operatorsForType(selectedField.type);
-
-  const [operator, setOperator] = useState<ContactFieldFilterOperator>(
-    initialOp !== undefined &&
-      allowedOperators.some((candidate) => candidate === initialOp)
-      ? initialOp
-      : "eq"
-  );
-
-  const [rawValue, setRawValue] = useState(
-    initialValue ?? (selectedField?.type === "boolean" ? "true" : "")
-  );
-
-  const [error, setError] = useState<string | undefined>();
 
   const handleFieldChange = (nextKey: string) => {
     setSelectedKey(nextKey);
@@ -218,7 +271,9 @@ export const FieldFilterDialog = ({
     );
 
     if (!parsed.ok) {
+      setSubmissionAttempt((count) => count + 1);
       setError(parsed.detail);
+      valueInputRef.current?.focus();
 
       return;
     }
@@ -294,10 +349,12 @@ export const FieldFilterDialog = ({
           <FilterValueField
             error={error}
             field={selectedField}
+            inputRef={valueInputRef}
             onChange={(nextValue) => {
               setRawValue(nextValue);
               setError(undefined);
             }}
+            submissionAttempt={submissionAttempt}
             value={rawValue}
           />
         )}
