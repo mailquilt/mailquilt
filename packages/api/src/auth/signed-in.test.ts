@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Instance, RateLimiter, SystemMailer } from "@repo/core";
+import { Instance, Invitations, RateLimiter, SystemMailer } from "@repo/core";
 import { Effect, Layer, Logger, Option, Redacted, Schema } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -43,6 +43,8 @@ describe("signedIn cross-origin refusal", () => {
         const unusedServices = Layer.mergeAll(
           // SAFETY: signedIn returns SignInRequired on the origin check before calling Better Auth or any of these ports.
           Layer.succeed(Instance, {} as typeof Instance.Service),
+          // SAFETY: signedIn returns SignInRequired before touching Invitations.
+          Layer.succeed(Invitations, {} as typeof Invitations.Service),
           // SAFETY: signedIn returns SignInRequired before touching RateLimiter.
           Layer.succeed(RateLimiter, {} as typeof RateLimiter.Service),
           // SAFETY: signedIn returns SignInRequired before touching SqlClient.
