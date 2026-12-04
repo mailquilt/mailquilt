@@ -26,6 +26,7 @@ import { SendingDomainsHandlers } from "./sending-domains.ts";
 import { SignupRoutes } from "./signup/routes.ts";
 import { SuppressionsHandlers } from "./suppressions.ts";
 import { SystemHandlers } from "./system.ts";
+import { TemplatesHandlers } from "./templates.ts";
 import { TrackingRoutes } from "./tracking/routes.ts";
 import { UnsubscribeRoutes } from "./unsubscribe/routes.ts";
 import { SesWebhookRoutes } from "./webhooks/ses.ts";
@@ -60,7 +61,8 @@ export const ApiLive = Layer.mergeAll(
         SecurityEventsHandlers,
         SendingDomainsHandlers,
         SuppressionsHandlers,
-        SystemHandlers
+        SystemHandlers,
+        TemplatesHandlers
       )
     ),
     HttpRouter.provideRequest(

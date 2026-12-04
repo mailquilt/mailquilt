@@ -21,6 +21,7 @@ import type {
   ProviderConnectionId,
   SendingDomainId,
   SuppressionId,
+  TemplateId,
 } from "@repo/domain";
 import { Effect, Redacted, Stream } from "effect";
 import { HttpApi } from "effect/http-api";
@@ -46,6 +47,7 @@ interface Target {
   readonly providerConnectionId: ProviderConnectionId;
   readonly sendingDomainId: SendingDomainId;
   readonly suppressionId: SuppressionId;
+  readonly templateId: TemplateId;
 }
 
 type TenantCall = (
@@ -499,6 +501,56 @@ const TENANT_ENDPOINTS = {
     client: Client,
     { imageId, organizationId }: Target
   ) => client.images.remove({ params: { imageId, organizationId } }),
+  "GET /api/organizations/:organizationId/templates": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.templates.list({ params: { organizationId }, query: {} }),
+  "POST /api/organizations/:organizationId/templates": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.templates.create({
+      params: { organizationId },
+      payload: {
+        format: "html",
+        html: "<p>Intruder</p>",
+        name: "Intruder",
+      },
+    }),
+  "GET /api/organizations/:organizationId/templates/:templateId": (
+    client: Client,
+    { organizationId, templateId }: Target
+  ) => client.templates.get({ params: { organizationId, templateId } }),
+  "PUT /api/organizations/:organizationId/templates/:templateId": (
+    client: Client,
+    { organizationId, templateId }: Target
+  ) =>
+    client.templates.update({
+      params: { organizationId, templateId },
+      payload: {
+        format: "html",
+        html: "<p>Intruder</p>",
+        name: "Intruder",
+      },
+    }),
+  "DELETE /api/organizations/:organizationId/templates/:templateId": (
+    client: Client,
+    { organizationId, templateId }: Target
+  ) => client.templates.remove({ params: { organizationId, templateId } }),
+  "POST /api/organizations/:organizationId/templates/:templateId/campaigns": (
+    client: Client,
+    { listId, organizationId, providerConnectionId, templateId }: Target
+  ) =>
+    client.templates.createCampaign({
+      params: { organizationId, templateId },
+      payload: {
+        excludedListIds: [],
+        from: { email: "intruder@example.com" },
+        listIds: [listId],
+        providerConnectionId,
+        subject: "Intruder",
+      },
+    }),
 } satisfies Record<string, TenantCall>;
 
 const NO_SUCH_ORGANIZATION = OrganizationIdSchema.make(
@@ -597,6 +649,16 @@ const ownedData = (owner: Client) =>
       query: { filename: "logo.png" },
     });
 
+    const template = yield* owner.templates.create({
+      params,
+      payload: {
+        format: "html",
+        html: "<p>Acme template</p>",
+        name: "Acme newsletter",
+        subject: "Acme news",
+      },
+    });
+
     return {
       apiKeyId: createdApiKey.apiKey.id,
       campaignId: campaign.id,
@@ -612,6 +674,7 @@ const ownedData = (owner: Client) =>
       providerConnectionId: connection.id,
       sendingDomainId: sendingDomain.id,
       suppressionId: suppressions.suppressions[0]?.id ?? assert.fail(),
+      templateId: template.id,
     } satisfies Target;
   });
 
@@ -1606,6 +1669,103 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.deepStrictEqual(
             ownerImages.items.map((image) => image.id),
             [target.imageId]
+          );
+
+          const getForeignTemplate = yield* Effect.flip(
+            outsider.templates.get({
+              params: {
+                organizationId: own.organizationId,
+                templateId: target.templateId,
+              },
+            })
+          );
+
+          const updateForeignTemplate = yield* Effect.flip(
+            outsider.templates.update({
+              params: {
+                organizationId: own.organizationId,
+                templateId: target.templateId,
+              },
+              payload: {
+                format: "html",
+                html: "<p>Hijacked</p>",
+                name: "Hijacked",
+              },
+            })
+          );
+
+          const removeForeignTemplate = yield* Effect.flip(
+            outsider.templates.remove({
+              params: {
+                organizationId: own.organizationId,
+                templateId: target.templateId,
+              },
+            })
+          );
+
+          const campaignFromForeignTemplate = yield* Effect.flip(
+            outsider.templates.createCampaign({
+              params: {
+                organizationId: own.organizationId,
+                templateId: target.templateId,
+              },
+              payload: {
+                excludedListIds: [],
+                from: { email: "intruder@example.com" },
+                listIds: [own.listId],
+                providerConnectionId: own.providerConnectionId,
+                subject: "Hijacked",
+              },
+            })
+          );
+
+          const campaignFromOwnTemplateWithForeignList = yield* Effect.flip(
+            outsider.templates.createCampaign({
+              params: {
+                organizationId: own.organizationId,
+                templateId: own.templateId,
+              },
+              payload: {
+                excludedListIds: [],
+                from: { email: "intruder@example.com" },
+                listIds: [target.listId],
+                providerConnectionId: own.providerConnectionId,
+                subject: "Foreign list",
+              },
+            })
+          );
+
+          const campaignFromOwnTemplateWithForeignConnection =
+            yield* Effect.flip(
+              outsider.templates.createCampaign({
+                params: {
+                  organizationId: own.organizationId,
+                  templateId: own.templateId,
+                },
+                payload: {
+                  excludedListIds: [],
+                  from: { email: "intruder@example.com" },
+                  listIds: [own.listId],
+                  providerConnectionId: target.providerConnectionId,
+                  subject: "Foreign connection",
+                },
+              })
+            );
+
+          assert.strictEqual(getForeignTemplate._tag, "TemplateNotFound");
+          assert.strictEqual(updateForeignTemplate._tag, "TemplateNotFound");
+          assert.strictEqual(removeForeignTemplate._tag, "TemplateNotFound");
+          assert.strictEqual(
+            campaignFromForeignTemplate._tag,
+            "TemplateNotFound"
+          );
+          assert.strictEqual(
+            campaignFromOwnTemplateWithForeignList._tag,
+            "ListNotFound"
+          );
+          assert.strictEqual(
+            campaignFromOwnTemplateWithForeignConnection._tag,
+            "ProviderConnectionNotFound"
           );
         })
     );

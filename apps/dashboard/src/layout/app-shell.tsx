@@ -16,6 +16,7 @@ import {
   useOrganizationsStatus,
 } from "../organizations/organizations.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
+import { useTemplatePage } from "../templates/templates-api.ts";
 import { CrashPlaceContext } from "./crash-place.ts";
 import { Frame, Navigation } from "./frame.tsx";
 import { useAccount } from "./session-gates.tsx";
@@ -31,6 +32,7 @@ const OrganizationNavigation = ({
   const domains = useSendingDomains(organizationId);
   const providers = useProviderConnections(organizationId);
   const suppressions = useSuppressionPage(organizationId, {});
+  const templates = useTemplatePage(organizationId, {});
 
   return (
     <Navigation
@@ -41,6 +43,7 @@ const OrganizationNavigation = ({
         lists: lists.data?.length,
         providers: providers.data?.length,
         suppressions: suppressions.data?.total,
+        templates: templates.data?.total,
       }}
     />
   );

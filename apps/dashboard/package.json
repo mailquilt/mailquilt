@@ -20,6 +20,9 @@
     "@fontsource-variable/space-grotesk": "catalog:",
     "@hugeicons/core-free-icons": "catalog:",
     "@hugeicons/react": "catalog:",
+    "@mailquilt/core": "catalog:",
+    "@mailquilt/editor": "catalog:",
+    "@mailquilt/react": "catalog:",
     "@phosphor-icons/react": "catalog:",
     "@repo/contract": "workspace:*",
     "@repo/domain": "workspace:*",
@@ -33,6 +36,7 @@
     "@tanstack/react-table": "catalog:",
     "better-auth": "catalog:",
     "effect": "catalog:",
+    "mjml-browser": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "tailwindcss": "catalog:"

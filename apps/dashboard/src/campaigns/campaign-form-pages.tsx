@@ -1,7 +1,13 @@
-import { LinkButton } from "@cloudflare/kumo";
-import type { CampaignId, Organization } from "@repo/domain";
+import { Banner, LinkButton } from "@cloudflare/kumo";
+import type {
+  CampaignId,
+  Organization,
+  Template,
+  TemplateId,
+} from "@repo/domain";
 import { useNavigate } from "@tanstack/react-router";
 import { Predicate } from "effect";
+import { useState } from "react";
 
 import { loadingFirstTime } from "../api.ts";
 import { useLists } from "../audience/audience-api.ts";
@@ -12,6 +18,7 @@ import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
+import { useTemplate } from "../templates/templates-api.ts";
 import { CampaignForm } from "./campaign-form.tsx";
 import { CampaignSetupNeeded, isReadyToWrite } from "./campaign-setup.tsx";
 import {
@@ -143,15 +150,35 @@ const useChoices = (organization: Organization) => {
 /** Writes a new Campaign and saves it as a draft, then opens its page to check and send it. */
 export const NewCampaignPage = ({
   organization,
+  templateId,
 }: {
   organization: Organization;
+  templateId?: TemplateId | undefined;
 }) => {
   const choices = useChoices(organization);
+  const template = useTemplate(organization.id, templateId);
+  const [lockedTemplate, setLockedTemplate] = useState<Template | null>(null);
   const create = useCreateCampaign(organization.id);
   const navigate = useNavigate();
   const toasts = useConfirmationToast();
 
-  if (choices.loading) {
+  if (
+    templateId !== undefined &&
+    lockedTemplate === null &&
+    template.data !== undefined &&
+    template.data !== null
+  ) {
+    setLockedTemplate(template.data);
+  }
+
+  const copiedTemplate = templateId === undefined ? null : lockedTemplate;
+
+  if (
+    choices.loading ||
+    (templateId !== undefined &&
+      copiedTemplate === null &&
+      loadingFirstTime(template))
+  ) {
     return <PageAreaLoading label="Loading the form" />;
   }
 
@@ -168,17 +195,74 @@ export const NewCampaignPage = ({
     );
   }
 
+  if (templateId !== undefined && copiedTemplate === null && template.isError) {
+    return (
+      <FormPage
+        description="Write the email, choose who gets it, and save it as a draft."
+        title="New campaign"
+      >
+        <InPlaceOfForm>
+          <LoadFailed
+            onRetry={() => template.refetch()}
+            retrying={template.isFetching}
+            title="The template didn’t load"
+          />
+        </InPlaceOfForm>
+      </FormPage>
+    );
+  }
+
+  if (
+    templateId !== undefined &&
+    copiedTemplate === null &&
+    template.data === null
+  ) {
+    return (
+      <FormPage
+        description="Write the email, choose who gets it, and save it as a draft."
+        title="New campaign"
+      >
+        <InPlaceOfForm>
+          <EmptyState
+            actions={
+              <div className="flex flex-wrap justify-center gap-2">
+                <LinkButton href="/templates" variant="primary">
+                  Choose a template
+                </LinkButton>
+                <LinkButton href="/campaigns/new" variant="secondary">
+                  Start blank campaign
+                </LinkButton>
+              </div>
+            }
+            description="This template may have been deleted. Choose another template or start a blank campaign."
+            title="Template not found"
+          />
+        </InPlaceOfForm>
+      </FormPage>
+    );
+  }
+
   return (
     <FormPage
       description="Save it as a draft. You’ll check it and send it from the next page."
       title="New campaign"
     >
+      {copiedTemplate === null ? null : (
+        <div className="mq-capped mb-5">
+          <Banner
+            description="Mailquilt copied this template’s rendered HTML into the draft below. Editing or deleting the template later won’t change this campaign."
+            title={`Starting from “${copiedTemplate.name}”`}
+            variant="default"
+          />
+        </div>
+      )}
       <CampaignForm
         busy={create.isPending}
         busyLabel="Saving draft…"
         cancelHref="/campaigns"
         connections={choices.connections}
         failureMessage={saveFailureMessage(create.error, "the draft")}
+        key={templateId ?? "blank"}
         lists={choices.lists}
         onSubmit={(draft) =>
           create.mutate(draft, {
@@ -194,6 +278,7 @@ export const NewCampaignPage = ({
         }
         organization={organization}
         submitLabel="Save draft"
+        template={copiedTemplate}
         trackingDomainRequired={Predicate.isTagged(
           create.error,
           "TrackingDomainRequired"

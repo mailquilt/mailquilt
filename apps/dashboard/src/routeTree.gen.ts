@@ -33,6 +33,9 @@ import { Route as AppDomainsNewRouteImport } from './routes/_app/domains/new'
 import { Route as AppListsIndexRouteImport } from './routes/_app/lists/index'
 import { Route as AppProvidersIndexRouteImport } from './routes/_app/providers/index'
 import { Route as AppProvidersNewRouteImport } from './routes/_app/providers/new'
+import { Route as AppTemplatesIndexRouteImport } from './routes/_app/templates/index'
+import { Route as AppTemplatesTemplateIdRouteImport } from './routes/_app/templates/$templateId'
+import { Route as AppTemplatesNewRouteImport } from './routes/_app/templates/new'
 import { Route as AppCampaignsCampaignIdIndexRouteImport } from './routes/_app/campaigns/$campaignId/index'
 import { Route as AppCampaignsCampaignIdEditRouteImport } from './routes/_app/campaigns/$campaignId/edit'
 import { Route as AppListsListIdIndexRouteImport } from './routes/_app/lists/$listId/index'
@@ -159,6 +162,21 @@ const AppProvidersNewRoute = AppProvidersNewRouteImport.update({
   path: '/providers/new',
   getParentRoute: () => AppRoute,
 } as any)
+const AppTemplatesIndexRoute = AppTemplatesIndexRouteImport.update({
+  id: '/templates/',
+  path: '/templates/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTemplatesTemplateIdRoute = AppTemplatesTemplateIdRouteImport.update({
+  id: '/templates/$templateId',
+  path: '/templates/$templateId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTemplatesNewRoute = AppTemplatesNewRouteImport.update({
+  id: '/templates/new',
+  path: '/templates/new',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppCampaignsCampaignIdIndexRoute =
   AppCampaignsCampaignIdIndexRouteImport.update({
     id: '/campaigns/$campaignId/',
@@ -213,11 +231,14 @@ export interface FileRoutesByFullPath {
   '/domains/$sendingDomainId': typeof AppDomainsSendingDomainIdRoute
   '/domains/new': typeof AppDomainsNewRoute
   '/providers/new': typeof AppProvidersNewRoute
+  '/templates/$templateId': typeof AppTemplatesTemplateIdRoute
+  '/templates/new': typeof AppTemplatesNewRoute
   '/campaigns/': typeof AppCampaignsIndexRoute
   '/contacts/': typeof AppContactsIndexRoute
   '/domains/': typeof AppDomainsIndexRoute
   '/lists/': typeof AppListsIndexRoute
   '/providers/': typeof AppProvidersIndexRoute
+  '/templates/': typeof AppTemplatesIndexRoute
   '/campaigns/$campaignId/edit': typeof AppCampaignsCampaignIdEditRoute
   '/lists/$listId/signup-form': typeof AppListsListIdSignupFormRoute
   '/providers/$providerConnectionId/bounces': typeof AppProvidersProviderConnectionIdBouncesRoute
@@ -243,11 +264,14 @@ export interface FileRoutesByTo {
   '/domains/$sendingDomainId': typeof AppDomainsSendingDomainIdRoute
   '/domains/new': typeof AppDomainsNewRoute
   '/providers/new': typeof AppProvidersNewRoute
+  '/templates/$templateId': typeof AppTemplatesTemplateIdRoute
+  '/templates/new': typeof AppTemplatesNewRoute
   '/campaigns': typeof AppCampaignsIndexRoute
   '/contacts': typeof AppContactsIndexRoute
   '/domains': typeof AppDomainsIndexRoute
   '/lists': typeof AppListsIndexRoute
   '/providers': typeof AppProvidersIndexRoute
+  '/templates': typeof AppTemplatesIndexRoute
   '/campaigns/$campaignId/edit': typeof AppCampaignsCampaignIdEditRoute
   '/lists/$listId/signup-form': typeof AppListsListIdSignupFormRoute
   '/providers/$providerConnectionId/bounces': typeof AppProvidersProviderConnectionIdBouncesRoute
@@ -276,11 +300,14 @@ export interface FileRoutesById {
   '/_app/domains/$sendingDomainId': typeof AppDomainsSendingDomainIdRoute
   '/_app/domains/new': typeof AppDomainsNewRoute
   '/_app/providers/new': typeof AppProvidersNewRoute
+  '/_app/templates/$templateId': typeof AppTemplatesTemplateIdRoute
+  '/_app/templates/new': typeof AppTemplatesNewRoute
   '/_app/campaigns/': typeof AppCampaignsIndexRoute
   '/_app/contacts/': typeof AppContactsIndexRoute
   '/_app/domains/': typeof AppDomainsIndexRoute
   '/_app/lists/': typeof AppListsIndexRoute
   '/_app/providers/': typeof AppProvidersIndexRoute
+  '/_app/templates/': typeof AppTemplatesIndexRoute
   '/_app/campaigns/$campaignId/edit': typeof AppCampaignsCampaignIdEditRoute
   '/_app/lists/$listId/signup-form': typeof AppListsListIdSignupFormRoute
   '/_app/providers/$providerConnectionId/bounces': typeof AppProvidersProviderConnectionIdBouncesRoute
@@ -308,11 +335,14 @@ export interface FileRouteTypes {
     | '/domains/$sendingDomainId'
     | '/domains/new'
     | '/providers/new'
+    | '/templates/$templateId'
+    | '/templates/new'
     | '/campaigns/'
     | '/contacts/'
     | '/domains/'
     | '/lists/'
     | '/providers/'
+    | '/templates/'
     | '/campaigns/$campaignId/edit'
     | '/lists/$listId/signup-form'
     | '/providers/$providerConnectionId/bounces'
@@ -338,11 +368,14 @@ export interface FileRouteTypes {
     | '/domains/$sendingDomainId'
     | '/domains/new'
     | '/providers/new'
+    | '/templates/$templateId'
+    | '/templates/new'
     | '/campaigns'
     | '/contacts'
     | '/domains'
     | '/lists'
     | '/providers'
+    | '/templates'
     | '/campaigns/$campaignId/edit'
     | '/lists/$listId/signup-form'
     | '/providers/$providerConnectionId/bounces'
@@ -370,11 +403,14 @@ export interface FileRouteTypes {
     | '/_app/domains/$sendingDomainId'
     | '/_app/domains/new'
     | '/_app/providers/new'
+    | '/_app/templates/$templateId'
+    | '/_app/templates/new'
     | '/_app/campaigns/'
     | '/_app/contacts/'
     | '/_app/domains/'
     | '/_app/lists/'
     | '/_app/providers/'
+    | '/_app/templates/'
     | '/_app/campaigns/$campaignId/edit'
     | '/_app/lists/$listId/signup-form'
     | '/_app/providers/$providerConnectionId/bounces'
@@ -559,6 +595,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppProvidersNewRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/templates/': {
+      id: '/_app/templates/'
+      path: '/templates'
+      fullPath: '/templates/'
+      preLoaderRoute: typeof AppTemplatesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/templates/$templateId': {
+      id: '/_app/templates/$templateId'
+      path: '/templates/$templateId'
+      fullPath: '/templates/$templateId'
+      preLoaderRoute: typeof AppTemplatesTemplateIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/templates/new': {
+      id: '/_app/templates/new'
+      path: '/templates/new'
+      fullPath: '/templates/new'
+      preLoaderRoute: typeof AppTemplatesNewRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/campaigns/$campaignId/': {
       id: '/_app/campaigns/$campaignId/'
       path: '/campaigns/$campaignId'
@@ -616,11 +673,14 @@ interface AppRouteChildren {
   AppDomainsSendingDomainIdRoute: typeof AppDomainsSendingDomainIdRoute
   AppDomainsNewRoute: typeof AppDomainsNewRoute
   AppProvidersNewRoute: typeof AppProvidersNewRoute
+  AppTemplatesTemplateIdRoute: typeof AppTemplatesTemplateIdRoute
+  AppTemplatesNewRoute: typeof AppTemplatesNewRoute
   AppCampaignsIndexRoute: typeof AppCampaignsIndexRoute
   AppContactsIndexRoute: typeof AppContactsIndexRoute
   AppDomainsIndexRoute: typeof AppDomainsIndexRoute
   AppListsIndexRoute: typeof AppListsIndexRoute
   AppProvidersIndexRoute: typeof AppProvidersIndexRoute
+  AppTemplatesIndexRoute: typeof AppTemplatesIndexRoute
   AppCampaignsCampaignIdEditRoute: typeof AppCampaignsCampaignIdEditRoute
   AppListsListIdSignupFormRoute: typeof AppListsListIdSignupFormRoute
   AppProvidersProviderConnectionIdBouncesRoute: typeof AppProvidersProviderConnectionIdBouncesRoute
@@ -641,11 +701,14 @@ const AppRouteChildren: AppRouteChildren = {
   AppDomainsSendingDomainIdRoute: AppDomainsSendingDomainIdRoute,
   AppDomainsNewRoute: AppDomainsNewRoute,
   AppProvidersNewRoute: AppProvidersNewRoute,
+  AppTemplatesTemplateIdRoute: AppTemplatesTemplateIdRoute,
+  AppTemplatesNewRoute: AppTemplatesNewRoute,
   AppCampaignsIndexRoute: AppCampaignsIndexRoute,
   AppContactsIndexRoute: AppContactsIndexRoute,
   AppDomainsIndexRoute: AppDomainsIndexRoute,
   AppListsIndexRoute: AppListsIndexRoute,
   AppProvidersIndexRoute: AppProvidersIndexRoute,
+  AppTemplatesIndexRoute: AppTemplatesIndexRoute,
   AppCampaignsCampaignIdEditRoute: AppCampaignsCampaignIdEditRoute,
   AppListsListIdSignupFormRoute: AppListsListIdSignupFormRoute,
   AppProvidersProviderConnectionIdBouncesRoute:

@@ -1,0 +1,850 @@
+import { Badge, Banner, Button, Input, LinkButton } from "@cloudflare/kumo";
+import { createEmail, loadDocument } from "@mailquilt/core";
+import { MailQuilt } from "@mailquilt/react";
+import type { BlocksDocument, MailQuiltElement } from "@mailquilt/react";
+import type {
+  Organization,
+  Template,
+  TemplateDraft,
+  TemplateFormat,
+  TemplateId,
+} from "@repo/domain";
+import {
+  MAX_TEMPLATE_CONTENT_BYTES,
+  TemplateDocument,
+  TemplateIdSchema,
+  templateContentBytes,
+} from "@repo/domain";
+import { useNavigate } from "@tanstack/react-router";
+import { Option, Predicate, Schema, Stream } from "effect";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+
+import { callApi } from "../api.ts";
+import { useContactFields } from "../audience/audience-api.ts";
+import { EmailPreview } from "../campaigns/email-preview.tsx";
+import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
+import { PageFrame } from "../layout/page-frame.tsx";
+import { PageAreaLoading } from "../layout/page-states.tsx";
+import { TableRegion } from "../layout/table-region.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
+import { compileMjml } from "./mjml.ts";
+import {
+  useCreateTemplate,
+  useTemplate,
+  useUpdateTemplate,
+} from "./templates-api.ts";
+
+const DEFAULT_HTML = `<h1>Hello {{ email }}</h1>
+<p>Write your email HTML here. Mailquilt generates the plain-text part automatically when you save.</p>`;
+
+const DEFAULT_MJML = `<mjml>
+  <mj-body background-color="#f4f4f5">
+    <mj-section background-color="#ffffff" padding="24px">
+      <mj-column>
+        <mj-text font-size="20px" font-weight="600" color="#111113">
+          Hello {{ email }}
+        </mj-text>
+        <mj-text font-size="15px" line-height="1.6" color="#3f3f46">
+          Edit this MJML template. Mailquilt compiles it to responsive email HTML and plain text when you save.
+        </mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>`;
+
+const PLACEHOLDER_TEMPLATE_ID = TemplateIdSchema.make(
+  "tpl_00000000000000000000000000"
+);
+
+const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
+
+const readMode = () => {
+  if (typeof document === "undefined") {
+    return "light" as const;
+  }
+
+  return document.documentElement.dataset.mode === "dark"
+    ? ("dark" as const)
+    : ("light" as const);
+};
+
+const subscribeToMode = (onChange: () => void) => {
+  const observer =
+    typeof document === "undefined" ? null : new MutationObserver(onChange);
+
+  if (observer !== null) {
+    observer.observe(document.documentElement, {
+      attributeFilter: ["data-mode"],
+      attributes: true,
+    });
+  }
+
+  return () => observer?.disconnect();
+};
+
+const useResolvedMode = () =>
+  useSyncExternalStore(subscribeToMode, readMode, () => "light" as const);
+
+const formatLabel = (format: TemplateFormat) => {
+  if (format === "visual") {
+    return "Visual";
+  }
+
+  return format === "mjml" ? "MJML" : "HTML";
+};
+
+const initialBlocksDocument = (initial: Template | null) => {
+  if (initial?.format === "visual" && initial.document !== null) {
+    const loaded = loadDocument(initial.document);
+
+    if (loaded.ok) {
+      return loaded.document;
+    }
+  }
+
+  return createEmail();
+};
+
+const saveErrorMessage = (failure: Error | null) => {
+  if (failure === null) {
+    return null;
+  }
+
+  if (Predicate.isTagged(failure, "InvalidTemplateContent")) {
+    const detail = "detail" in failure ? String(failure.detail) : "";
+
+    return detail === "" ? "The template content isn’t valid." : detail;
+  }
+
+  if (Predicate.isTagged(failure, "TemplateNotFound")) {
+    return "This template was deleted, so it can’t be saved.";
+  }
+
+  if (failure.message !== "") {
+    return failure.message;
+  }
+
+  return "Mailquilt couldn’t save this template. Check your connection, then try again.";
+};
+
+type BuildPayloadResult =
+  | { readonly ok: true; readonly payload: typeof TemplateDraft.Type }
+  | { readonly ok: false; readonly error: string };
+
+const buildTemplatePayload = async ({
+  documentValue,
+  editorElement,
+  format,
+  htmlSource,
+  mjmlSource,
+  name,
+  subject,
+}: {
+  readonly documentValue: BlocksDocument;
+  readonly editorElement: MailQuiltElement | null;
+  readonly format: TemplateFormat;
+  readonly htmlSource: string;
+  readonly mjmlSource: string;
+  readonly name: string;
+  readonly subject: string;
+}) => {
+  const trimmedName = name.trim();
+
+  if (trimmedName === "") {
+    return {
+      error: "Enter a template name.",
+      ok: false,
+    } satisfies BuildPayloadResult;
+  }
+
+  const trimmedSubject = subject.trim();
+  const subjectOrNull = trimmedSubject === "" ? null : trimmedSubject;
+
+  let payload: typeof TemplateDraft.Type;
+
+  if (format === "visual") {
+    if (editorElement === null) {
+      return {
+        error: "The visual editor is still loading. Try again.",
+        ok: false,
+      } satisfies BuildPayloadResult;
+    }
+
+    const decoded = decodeTemplateDocument(documentValue);
+
+    if (Option.isNone(decoded)) {
+      return {
+        error: "The visual editor document isn’t valid.",
+        ok: false,
+      } satisfies BuildPayloadResult;
+    }
+
+    const exportedText = editorElement.exportText();
+    const renderedHtml = await editorElement.exportHtml();
+
+    payload = {
+      document: decoded.value,
+      format: "visual",
+      html: renderedHtml,
+      name: trimmedName,
+      subject: subjectOrNull,
+      text: exportedText,
+    };
+  } else if (format === "mjml") {
+    const compiled = await compileMjml(mjmlSource);
+
+    if (!compiled.ok) {
+      return { error: compiled.error, ok: false } satisfies BuildPayloadResult;
+    }
+
+    payload = {
+      format: "mjml",
+      html: compiled.html,
+      mjml: mjmlSource,
+      name: trimmedName,
+      subject: subjectOrNull,
+    };
+  } else {
+    if (htmlSource.trim() === "") {
+      return {
+        error: "Paste the email’s HTML.",
+        ok: false,
+      } satisfies BuildPayloadResult;
+    }
+
+    payload = {
+      format: "html",
+      html: htmlSource,
+      name: trimmedName,
+      subject: subjectOrNull,
+    };
+  }
+
+  if (templateContentBytes(payload) > MAX_TEMPLATE_CONTENT_BYTES) {
+    return {
+      error:
+        "The template content is too large to save. Keep the combined content under 60 KB.",
+      ok: false,
+    } satisfies BuildPayloadResult;
+  }
+
+  return { ok: true, payload } satisfies BuildPayloadResult;
+};
+
+const FormatSwitcher = ({
+  format,
+  locked,
+  onChange,
+}: {
+  readonly format: TemplateFormat;
+  readonly locked: boolean;
+  readonly onChange: (next: TemplateFormat) => void;
+}) => {
+  if (locked) {
+    return <Badge variant="outline">{formatLabel(format)}</Badge>;
+  }
+
+  return (
+    <fieldset
+      aria-label="Template editor format"
+      className="inline-flex rounded-md border border-kumo-line bg-kumo-recessed p-0.5"
+    >
+      {(["visual", "mjml", "html"] as const).map((option) => (
+        <button
+          aria-pressed={format === option}
+          className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+            format === option
+              ? "bg-kumo-base text-kumo-strong shadow-xs"
+              : "text-kumo-subtle hover:text-kumo-default"
+          }`}
+          key={option}
+          onClick={() => onChange(option)}
+          type="button"
+        >
+          {formatLabel(option)}
+        </button>
+      ))}
+    </fieldset>
+  );
+};
+
+const CodeTemplatePane = ({
+  compiledMjmlHtml,
+  format,
+  htmlSource,
+  mjmlError,
+  mjmlSource,
+  onChangeHtml,
+  onChangeMjml,
+  plainTextPreview,
+}: {
+  readonly compiledMjmlHtml: string;
+  readonly format: "html" | "mjml";
+  readonly htmlSource: string;
+  readonly mjmlError: string | null;
+  readonly mjmlSource: string;
+  readonly onChangeHtml: (value: string) => void;
+  readonly onChangeMjml: (value: string) => void;
+  readonly plainTextPreview: string;
+}) => {
+  const [previewTab, setPreviewTab] = useState<"html" | "text">("html");
+
+  return (
+    <div className="flex-1 p-4 sm:p-6">
+      {format === "mjml" && mjmlError !== null ? (
+        <div className="mb-4">
+          <Banner
+            description={mjmlError}
+            role="alert"
+            title="MJML didn’t compile"
+            variant="error"
+          />
+        </div>
+      ) : null}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="flex flex-col gap-2">
+          <label
+            className="text-xs font-medium text-kumo-subtle"
+            htmlFor="template-code-source"
+          >
+            {format === "mjml" ? "MJML source" : "HTML source"}
+          </label>
+          <textarea
+            className="focus:outline-kumo-ring min-h-[460px] w-full resize-y rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-6 text-kumo-default focus:outline-2 focus:outline-offset-2 max-sm:text-lg pointer-coarse:text-lg"
+            id="template-code-source"
+            onChange={(event) => {
+              if (format === "mjml") {
+                onChangeMjml(event.target.value);
+              } else {
+                onChangeHtml(event.target.value);
+              }
+            }}
+            spellCheck={false}
+            value={format === "mjml" ? mjmlSource : htmlSource}
+          />
+        </div>
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-kumo-subtle">
+              {previewTab === "html"
+                ? "Live preview (sandboxed)"
+                : "Stored plain text"}
+            </span>
+            <div className="flex gap-1">
+              <Button
+                onClick={() => setPreviewTab("html")}
+                size="sm"
+                variant={previewTab === "html" ? "secondary" : "ghost"}
+              >
+                HTML preview
+              </Button>
+              <Button
+                onClick={() => setPreviewTab("text")}
+                size="sm"
+                variant={previewTab === "text" ? "secondary" : "ghost"}
+              >
+                Plain text
+              </Button>
+            </div>
+          </div>
+          {previewTab === "html" ? (
+            <EmailPreview
+              className="min-h-[460px] rounded-lg border border-kumo-line"
+              html={format === "mjml" ? compiledMjmlHtml : htmlSource}
+            />
+          ) : (
+            <pre className="min-h-[460px] overflow-auto rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-6 whitespace-pre-wrap text-kumo-default">
+              {plainTextPreview === ""
+                ? "Plain text is generated automatically from the rendered HTML when you save."
+                : plainTextPreview}
+            </pre>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const VisualTemplatePane = ({
+  documentValue,
+  editorRef,
+  mergeTags,
+  mode,
+  onChangeDocument,
+  onClosePlainText,
+  onError,
+  organizationName,
+  plainTextPreview,
+  showPlainText,
+  subject,
+  uploadImage,
+}: {
+  readonly documentValue: BlocksDocument;
+  readonly editorRef: React.RefObject<MailQuiltElement | null>;
+  readonly mergeTags: readonly {
+    readonly label: string;
+    readonly name: string;
+    readonly sample: string;
+  }[];
+  readonly mode: "light" | "dark";
+  readonly onChangeDocument: (doc: BlocksDocument) => void;
+  readonly onClosePlainText: () => void;
+  readonly onError: (reason: string) => void;
+  readonly organizationName: string;
+  readonly plainTextPreview: string;
+  readonly showPlainText: boolean;
+  readonly subject: string;
+  readonly uploadImage: (
+    file: File,
+    options: { readonly signal: AbortSignal }
+  ) => Promise<{ readonly url: string }>;
+}) => (
+  <div className="relative flex flex-1 flex-col">
+    {showPlainText ? (
+      <div className="border-b border-kumo-line bg-kumo-recessed px-4 py-3">
+        <div className="mb-1.5 flex items-center justify-between">
+          <span className="text-xs font-medium text-kumo-subtle">
+            Generated plain text
+          </span>
+          <Button onClick={onClosePlainText} size="sm" variant="ghost">
+            Close
+          </Button>
+        </div>
+        <pre className="max-h-48 overflow-auto rounded-md border border-kumo-line bg-kumo-base p-3 font-mono text-xs whitespace-pre-wrap text-kumo-default">
+          {plainTextPreview === ""
+            ? "(Empty plain-text preview)"
+            : plainTextPreview}
+        </pre>
+      </div>
+    ) : null}
+    <div className="min-h-[560px] flex-1">
+      <MailQuilt
+        chrome="docked"
+        className="block h-full min-h-[560px] w-full"
+        mergeTags={mergeTags}
+        onChange={onChangeDocument}
+        onError={onError}
+        ref={editorRef}
+        sender={organizationName}
+        subject={subject === "" ? undefined : subject}
+        theme={mode}
+        uploadImage={uploadImage}
+        value={documentValue}
+      />
+    </div>
+  </div>
+);
+
+const useMjmlCompiler = (
+  format: TemplateFormat,
+  mjmlSource: string,
+  initialHtml: string
+) => {
+  const [compiledHtml, setCompiledHtml] = useState(initialHtml);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (format !== "mjml") {
+      return;
+    }
+
+    let cancelled = false;
+
+    const run = async () => {
+      const result = await compileMjml(mjmlSource);
+
+      if (cancelled) {
+        return;
+      }
+
+      if (result.ok) {
+        setCompiledHtml(result.html);
+        setError(null);
+      } else {
+        setError(result.error);
+      }
+    };
+
+    const timer = setTimeout(() => {
+      void run();
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [format, mjmlSource]);
+
+  return {
+    compiledHtml,
+    error,
+    setCompiledHtml,
+    setError,
+  };
+};
+
+const initialSourcesFor = (initial: Template | null) => ({
+  compiledHtml: initial?.format === "mjml" ? initial.html : "",
+  html: initial?.format === "html" ? initial.html : DEFAULT_HTML,
+  mjml:
+    initial?.format === "mjml" && initial.mjml !== null
+      ? initial.mjml
+      : DEFAULT_MJML,
+});
+
+const StudioTopBar = ({
+  format,
+  name,
+  onChangeFormat,
+  onChangeName,
+  onChangeSubject,
+  onSave,
+  onTogglePlainText,
+  savedId,
+  saving,
+  showPlainText,
+  subject,
+}: {
+  readonly format: TemplateFormat;
+  readonly name: string;
+  readonly onChangeFormat: (next: TemplateFormat) => void;
+  readonly onChangeName: (value: string) => void;
+  readonly onChangeSubject: (value: string) => void;
+  readonly onSave: () => void;
+  readonly onTogglePlainText: () => void;
+  readonly savedId: TemplateId | null;
+  readonly saving: boolean;
+  readonly showPlainText: boolean;
+  readonly subject: string;
+}) => (
+  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-line bg-kumo-base px-4 py-3">
+    <div className="flex flex-wrap items-center gap-2.5">
+      <LinkButton href="/templates" size="sm" variant="ghost">
+        ← Templates
+      </LinkButton>
+      <Input
+        aria-label="Template name"
+        className="w-52 max-sm:text-lg sm:w-64 pointer-coarse:text-lg"
+        onValueChange={onChangeName}
+        placeholder="Template name"
+        size="sm"
+        value={name}
+      />
+      <Input
+        aria-label="Default subject (optional)"
+        className="w-52 max-sm:text-lg sm:w-64 pointer-coarse:text-lg"
+        onValueChange={onChangeSubject}
+        placeholder="Default subject (optional)"
+        size="sm"
+        value={subject}
+      />
+      <FormatSwitcher
+        format={format}
+        locked={savedId !== null}
+        onChange={onChangeFormat}
+      />
+    </div>
+    <div className="flex flex-wrap items-center gap-2">
+      {format === "visual" ? (
+        <Button onClick={onTogglePlainText} size="sm" variant="ghost">
+          {showPlainText ? "Hide plain text" : "Plain text"}
+        </Button>
+      ) : null}
+      {savedId === null ? null : (
+        <LinkButton
+          href={`/campaigns/new?templateId=${savedId}`}
+          size="sm"
+          variant="secondary"
+        >
+          Use in campaign
+        </LinkButton>
+      )}
+      <Button
+        aria-busy={saving}
+        aria-disabled={saving}
+        onClick={onSave}
+        size="sm"
+        variant="primary"
+      >
+        {saving ? "Saving…" : "Save template"}
+      </Button>
+    </div>
+  </div>
+);
+
+const TemplateStudio = ({
+  initial,
+  organization,
+}: {
+  readonly initial: Template | null;
+  readonly organization: Organization;
+}) => {
+  const navigate = useNavigate();
+  const toast = useConfirmationToast();
+  const mode = useResolvedMode();
+  const fieldsQuery = useContactFields(organization.id);
+  const createTemplate = useCreateTemplate(organization.id);
+
+  const updateTemplate = useUpdateTemplate(
+    organization.id,
+    initial?.id ?? PLACEHOLDER_TEMPLATE_ID
+  );
+
+  const initialSources = initialSourcesFor(initial);
+  const editorRef = useRef<MailQuiltElement>(null);
+  const [name, setName] = useState(initial?.name ?? "");
+  const [subject, setSubject] = useState(initial?.subject ?? "");
+
+  const [format, setFormat] = useState<TemplateFormat>(
+    initial?.format ?? "visual"
+  );
+
+  const [documentValue, setDocumentValue] = useState<BlocksDocument>(() =>
+    initialBlocksDocument(initial)
+  );
+
+  const [htmlSource, setHtmlSource] = useState(initialSources.html);
+  const [mjmlSource, setMjmlSource] = useState(initialSources.mjml);
+  const mjml = useMjmlCompiler(format, mjmlSource, initialSources.compiledHtml);
+  const [showPlainText, setShowPlainText] = useState(false);
+  const [plainTextPreview, setPlainTextPreview] = useState(initial?.text ?? "");
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  const mergeTags = useMemo(
+    () => [
+      { label: "Email", name: "email", sample: "reader@example.com" },
+      ...(fieldsQuery.data ?? []).map((field) => ({
+        label: field.name,
+        name: field.key,
+        sample: field.name,
+      })),
+    ],
+    [fieldsQuery.data]
+  );
+
+  const uploadImage = useMemo(
+    () => async (file: File, options: { readonly signal: AbortSignal }) => {
+      const buffer = await file.arrayBuffer();
+
+      const uploaded = await callApi(
+        (client) =>
+          client.images.upload({
+            params: { organizationId: organization.id },
+            payload: Stream.make(new Uint8Array(buffer)),
+            query: { filename: file.name },
+          }),
+        options.signal
+      );
+
+      return { url: uploaded.url };
+    },
+    [organization.id]
+  );
+
+  const saving =
+    exporting || createTemplate.isPending || updateTemplate.isPending;
+
+  const activeError =
+    localError ??
+    saveErrorMessage(
+      initial === null ? createTemplate.error : updateTemplate.error
+    );
+
+  const handleTogglePlainText = () => {
+    if (!showPlainText && format === "visual" && editorRef.current !== null) {
+      setPlainTextPreview(editorRef.current.exportText());
+    }
+
+    setShowPlainText((open) => !open);
+  };
+
+  const handleSave = async () => {
+    if (saving) {
+      return;
+    }
+
+    setLocalError(null);
+    setExporting(true);
+
+    try {
+      const built = await buildTemplatePayload({
+        documentValue,
+        editorElement: editorRef.current,
+        format,
+        htmlSource,
+        mjmlSource,
+        name,
+        subject,
+      });
+
+      if (!built.ok) {
+        if (format === "mjml") {
+          mjml.setError(built.error);
+        }
+
+        setLocalError(built.error);
+        setExporting(false);
+
+        return;
+      }
+
+      if (format === "mjml") {
+        mjml.setCompiledHtml(built.payload.html);
+        mjml.setError(null);
+      } else if (
+        built.payload.text !== undefined &&
+        built.payload.text !== null
+      ) {
+        setPlainTextPreview(built.payload.text);
+      }
+
+      if (initial === null) {
+        const created = await createTemplate.mutateAsync(built.payload);
+        setExporting(false);
+        toast.add({ title: `Saved “${created.name}”.` });
+        void navigate({
+          params: { templateId: created.id },
+          to: "/templates/$templateId",
+        });
+      } else {
+        const updated = await updateTemplate.mutateAsync(built.payload);
+        setPlainTextPreview(updated.text);
+        setExporting(false);
+        toast.add({ title: `Saved “${updated.name}”.` });
+      }
+    } catch (error) {
+      setExporting(false);
+      setLocalError(saveErrorMessage(error instanceof Error ? error : null));
+    }
+  };
+
+  return (
+    <div className="flex h-full min-h-[calc(100dvh-2rem)] flex-col">
+      <StudioTopBar
+        format={format}
+        name={name}
+        onChangeFormat={(next) => {
+          setFormat(next);
+          setLocalError(null);
+        }}
+        onChangeName={setName}
+        onChangeSubject={setSubject}
+        onSave={() => {
+          void handleSave();
+        }}
+        onTogglePlainText={handleTogglePlainText}
+        savedId={initial?.id ?? null}
+        saving={saving}
+        showPlainText={showPlainText}
+        subject={subject}
+      />
+
+      {activeError === null ? null : (
+        <div className="border-b border-kumo-line px-4 py-3">
+          <Banner role="alert" title={activeError} variant="error" />
+        </div>
+      )}
+
+      {format === "visual" ? (
+        <VisualTemplatePane
+          documentValue={documentValue}
+          editorRef={editorRef}
+          mergeTags={mergeTags}
+          mode={mode}
+          onChangeDocument={setDocumentValue}
+          onClosePlainText={() => setShowPlainText(false)}
+          onError={(reason) => setLocalError(reason)}
+          organizationName={organization.name}
+          plainTextPreview={plainTextPreview}
+          showPlainText={showPlainText}
+          subject={subject}
+          uploadImage={uploadImage}
+        />
+      ) : (
+        <CodeTemplatePane
+          compiledMjmlHtml={mjml.compiledHtml}
+          format={format}
+          htmlSource={htmlSource}
+          mjmlError={mjml.error}
+          mjmlSource={mjmlSource}
+          onChangeHtml={setHtmlSource}
+          onChangeMjml={setMjmlSource}
+          plainTextPreview={plainTextPreview}
+        />
+      )}
+    </div>
+  );
+};
+
+/** Creates a new Template in the Visual, MJML, or raw HTML editor. */
+export const NewTemplatePage = ({
+  organization,
+}: {
+  readonly organization: Organization;
+}) => <TemplateStudio initial={null} organization={organization} />;
+
+/** Edits an existing Template in its Visual, MJML, or raw HTML editor. */
+export const EditTemplatePage = ({
+  organization,
+  templateId,
+}: {
+  readonly organization: Organization;
+  readonly templateId: TemplateId;
+}) => {
+  const query = useTemplate(organization.id, templateId);
+
+  if (query.isPending) {
+    return (
+      <PageFrame>
+        <PageAreaLoading label="Template" />
+      </PageFrame>
+    );
+  }
+
+  if (query.isError) {
+    return (
+      <PageFrame>
+        <TableRegion bordered label="Template">
+          <LoadFailed
+            onRetry={() => query.refetch()}
+            retrying={query.isFetching}
+            title="This template didn’t load"
+          />
+        </TableRegion>
+      </PageFrame>
+    );
+  }
+
+  if (query.data === null) {
+    return (
+      <PageFrame>
+        <TableRegion bordered label="Template">
+          <EmptyState
+            actions={
+              <LinkButton href="/templates" variant="primary">
+                Back to templates
+              </LinkButton>
+            }
+            description="It may have been deleted."
+            title="Template not found"
+          />
+        </TableRegion>
+      </PageFrame>
+    );
+  }
+
+  return (
+    <TemplateStudio
+      initial={query.data}
+      key={query.data.id}
+      organization={organization}
+    />
+  );
+};

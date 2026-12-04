@@ -271,12 +271,14 @@ export {
   newProviderConnectionId,
   newSecurityEventId,
   newSendingDomainId,
+  newTemplateId,
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
   SecurityEventIdSchema,
   SendingDomainIdSchema,
   SubscriptionIdSchema,
   SuppressionIdSchema,
+  TemplateIdSchema,
   UserIdSchema,
 } from "./ids.ts";
 
@@ -296,6 +298,7 @@ export type {
   SendingDomainId,
   SubscriptionId,
   SuppressionId,
+  TemplateId,
   UserId,
 } from "./ids.ts";
 
@@ -456,6 +459,36 @@ export { SendingDomainRequired } from "./sending-domain-required.ts";
 export { TrackingDomainRequired } from "./tracking-domain-required.ts";
 
 export { TestEmailSent } from "./test-email-sent.ts";
+
+export { InvalidTemplateContent } from "./invalid-template-content.ts";
+
+export { TemplateNotFound } from "./template-not-found.ts";
+
+export { TemplatePage } from "./template-page.ts";
+
+export { Template } from "./template.ts";
+
+export { TemplateSummary } from "./template-summary.ts";
+
+export {
+  CampaignFromTemplateDraft,
+  MAX_TEMPLATE_CONTENT_BYTES,
+  MAX_TEMPLATE_NAME_LENGTH,
+  TEMPLATE_FORMATS,
+  TemplateDocument,
+  TemplateDraft,
+  TemplateFormatSchema,
+  TemplateHtml,
+  TemplateMjml,
+  TemplateName,
+  TemplateText,
+  templateContentBytes,
+} from "./template-content.ts";
+
+export type {
+  TemplateDocumentValue,
+  TemplateFormat,
+} from "./template-content.ts";
 
 export {
   ConsentSourceSchema,

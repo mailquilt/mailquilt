@@ -227,3 +227,15 @@ export type ImageId = typeof ImageIdSchema.Type;
 export const newImageId = newId("img").pipe(
   Effect.map((id) => ImageIdSchema.make(id))
 );
+
+/** A Template's ID, `tpl_…`. */
+export const TemplateIdSchema = Schema.String.check(hasPrefix("tpl")).pipe(
+  Schema.brand("TemplateId")
+);
+
+export type TemplateId = typeof TemplateIdSchema.Type;
+
+/** A new Template ID. IDs made later sort after earlier ones. */
+export const newTemplateId = newId("tpl").pipe(
+  Effect.map((id) => TemplateIdSchema.make(id))
+);

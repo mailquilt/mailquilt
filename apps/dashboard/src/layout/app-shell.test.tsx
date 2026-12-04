@@ -75,6 +75,15 @@ const quietOrganization = [
       total: 0,
     })
   ),
+  http.get(`${ORGANIZATION}/templates`, () =>
+    HttpResponse.json({
+      next: null,
+      previous: null,
+      start: 0,
+      templates: [],
+      total: 0,
+    })
+  ),
 ];
 
 const contactsPage = (total: number) => ({
@@ -155,19 +164,18 @@ describe("app shell", () => {
     expect(screen.getByRole("link", { name: "Providers" })).toBeDefined();
   });
 
-  it("marks a page that isn't built as Soon, and doesn't link it", async () => {
+  it("links to Templates in the navigation alongside Home", async () => {
     api.use(...signedIn, ...quietOrganization);
 
     renderShell();
 
     const templates = await screen.findByRole(
-      "button",
-      { name: "Templates Soon" },
+      "link",
+      { name: "Templates" },
       { timeout: 3000 }
     );
 
-    expect(templates.hasAttribute("disabled")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: /Templates/u })).toBeNull();
+    expect(templates.getAttribute("href")).toBe("/templates");
     expect(screen.getByRole("link", { name: "Home" })).toBeDefined();
   });
 
