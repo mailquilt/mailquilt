@@ -25,6 +25,7 @@ import type {
 } from "@repo/domain";
 import {
   CampaignPreview,
+  OrganizationSuspended,
   postalAddressLine,
   ProviderConnectionNotFound,
   RateLimited,
@@ -199,6 +200,7 @@ export class Campaigns extends Context.Service<
       Campaign,
       | CampaignNotFound
       | CampaignNotDraft
+      | OrganizationSuspended
       | ProviderConnectionNotFound
       | PostalAddressRequired
       | NoSubscribedContacts,
@@ -218,6 +220,7 @@ export class Campaigns extends Context.Service<
       Campaign,
       | CampaignNotFound
       | CampaignNotDraft
+      | OrganizationSuspended
       | ProviderConnectionNotFound
       | PostalAddressRequired
       | NoSubscribedContacts,
@@ -259,7 +262,7 @@ export class Campaigns extends Context.Service<
       enqueue: (batches: readonly number[]) => Effect.Effect<void>
     ) => Effect.Effect<
       Campaign,
-      CampaignNotFound | CampaignNotSending,
+      CampaignNotFound | CampaignNotSending | OrganizationSuspended,
       CurrentOrganization
     >;
     /** Makes a sending or paused Campaign `cancelled`; one already cancelled stays so. */
@@ -342,6 +345,16 @@ export const countRecipients = (lists: typeof CampaignLists.Type) =>
 
     return { recipients: yield* campaigns.countRecipients(lists) };
   });
+
+const requireOrganizationNotSuspended = Effect.gen(
+  function* checkOrganizationNotSuspended() {
+    const organizations = yield* Organizations;
+
+    if (yield* organizations.isSuspended) {
+      return yield* new OrganizationSuspended();
+    }
+  }
+);
 
 const requireTrackingDomainIfHosted = (
   trackOpens: boolean,
@@ -651,6 +664,7 @@ export const scheduleCampaign = (
     const campaign = yield* campaigns.get(id);
 
     if (campaign.status === "draft" || campaign.status === "scheduled") {
+      yield* requireOrganizationNotSuspended;
       yield* requireTrackingDomainIfHosted(
         campaign.trackOpens,
         campaign.trackClicks
@@ -686,6 +700,7 @@ export const sendCampaign = (id: CampaignId) =>
     const campaign = yield* campaigns.get(id);
 
     if (campaign.status === "draft") {
+      yield* requireOrganizationNotSuspended;
       yield* requireTrackingDomainIfHosted(
         campaign.trackOpens,
         campaign.trackClicks
@@ -717,6 +732,7 @@ export const pauseCampaign = (id: CampaignId) =>
 /** Sends a paused Campaign's emails not yet sent, queuing again each batch that has any. */
 export const resumeCampaign = (id: CampaignId) =>
   Effect.gen(function* resumeOrganizationCampaign() {
+    yield* requireOrganizationNotSuspended;
     const campaigns = yield* Campaigns;
     const queue = yield* Queue;
     const organization = yield* CurrentOrganization;
@@ -762,6 +778,14 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
       DateTime.toEpochMillis(campaign.value.schedule.at) ===
         DateTime.toEpochMillis(message.at)
     ) {
+      const organizations = yield* Organizations;
+
+      if (yield* organizations.isSuspended) {
+        yield* missed("organization-suspended")();
+
+        return;
+      }
+
       const domainReady = yield* requireReadySendingDomain(
         campaign.value.from.email
       ).pipe(
@@ -797,6 +821,7 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
           CampaignNotDraft: () => Effect.void,
           CampaignNotFound: () => Effect.void,
           NoSubscribedContacts: missed("no-subscribed-contacts"),
+          OrganizationSuspended: missed("organization-suspended"),
           ProviderConnectionNotFound: missed("no-provider-connection"),
         }),
         // WARNING: scheduling needs a postal address, and one can't be removed, so its absence now is a defect.
@@ -837,6 +862,12 @@ const CUT_OFF = new SendFailed({
 
 const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
   Effect.gen(function* sendBatch() {
+    const organizations = yield* Organizations;
+
+    if (yield* organizations.isSuspended) {
+      return;
+    }
+
     const campaigns = yield* Campaigns;
     const connections = yield* ProviderConnections;
 

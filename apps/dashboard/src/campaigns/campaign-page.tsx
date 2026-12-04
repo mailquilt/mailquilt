@@ -631,8 +631,9 @@ const MISSED_AS_PROBLEM = {
   "no-provider-connection": "connection",
   "no-sending-domain": "domain",
   "no-subscribed-contacts": "nobody",
+  "organization-suspended": null,
   "sending-domain-not-ready": "domain-held",
-} as const satisfies Record<MissedScheduleReason, Problem>;
+} as const satisfies Record<MissedScheduleReason, Problem | null>;
 
 const MISSED_WHY = {
   "no-provider-connection":
@@ -641,6 +642,8 @@ const MISSED_WHY = {
     "Its from address’s domain was no longer a sending domain then, so it went back to being a draft.",
   "no-subscribed-contacts":
     "No one would have got it then, so it went back to being a draft.",
+  "organization-suspended":
+    "Sending for this organization was suspended then, so it went back to being a draft.",
   "sending-domain-not-ready":
     "Its sending domain failed its DKIM or DMARC check then, so Gmail and Yahoo would have rejected it, and it went back to being a draft.",
 } as const satisfies Record<MissedScheduleReason, string>;
@@ -673,6 +676,8 @@ const MissedBanner = ({
         "Edit it to choose another connection, then schedule it again or send it now.",
       "no-sending-domain": `Add ${domainOf(campaign.from.email)} as a sending domain, then schedule it again or send it now.`,
       "no-subscribed-contacts": nobodyWhy(campaign, lists),
+      "organization-suspended":
+        "Contact the instance administrator before scheduling or sending it again.",
       "sending-domain-not-ready":
         "Fix its DKIM and DMARC records, then schedule it again or send it now.",
     }[schedule.missed ?? "no-subscribed-contacts"];

@@ -10,6 +10,7 @@ import { HttpClientRequest } from "effect/http";
 import { CurrentOrganization } from "./current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "./current-organization.ts";
 import { InvalidToken } from "./invalid-token.ts";
+import { PublicPagesUrl } from "./public-pages-url.ts";
 import { PublicUrl } from "./public-url.ts";
 import { SignedTokens } from "./signed-tokens.ts";
 
@@ -405,8 +406,15 @@ export const rewriteLinksForTracking = (
 ) =>
   Effect.gen(function* rewriteLinks() {
     const { origin: publicOrigin } = yield* PublicUrl;
+    const { origin: publicPagesOrigin } = yield* PublicPagesUrl;
     const trackingOrigin = yield* trackingOriginFor(options.trackingDomain);
-    const internalOrigins = new Set([publicOrigin, trackingOrigin]);
+
+    const internalOrigins = new Set([
+      publicOrigin,
+      publicPagesOrigin,
+      trackingOrigin,
+    ]);
+
     const comments = commentRanges(html);
 
     const matches = [...html.matchAll(ANCHOR_TAG)];

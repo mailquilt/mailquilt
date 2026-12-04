@@ -4,7 +4,10 @@ import {
   checkForUpdate,
   getInstanceSettings,
   instanceStatus,
+  listAllOrganizations,
   setUpInstance,
+  suspendOrganization,
+  unsuspendOrganization,
   updateSignUp,
   updateSystemMailer,
 } from "@repo/core";
@@ -60,4 +63,19 @@ export const InstanceHandlers = HttpApiBuilder.group(
         }).pipe(asInstanceAdmin, signedIn)
       )
       .handle("update", () => checkForUpdate.pipe(asInstanceAdmin, signedIn))
+      .handle("listOrganizations", () =>
+        listAllOrganizations.pipe(asInstanceAdmin, signedIn)
+      )
+      .handle("suspendOrganization", ({ params, payload }) =>
+        suspendOrganization(params.organizationId, payload.reason).pipe(
+          asInstanceAdmin,
+          signedIn
+        )
+      )
+      .handle("unsuspendOrganization", ({ params }) =>
+        unsuspendOrganization(params.organizationId).pipe(
+          asInstanceAdmin,
+          signedIn
+        )
+      )
 );

@@ -6,6 +6,7 @@ import {
 } from "@repo/domain";
 import { Effect, Layer, Redacted } from "effect";
 
+import { PublicPagesUrl } from "./public-pages-url.ts";
 import { PublicUrl } from "./public-url.ts";
 import { SignedTokens, signedTokensLayer } from "./signed-tokens.ts";
 import {
@@ -29,7 +30,11 @@ const TEST_PUBLIC_URL = "https://mail.example.com";
 
 const TestLayer = Layer.mergeAll(
   signedTokensLayer(TEST_KEYS),
-  Layer.succeed(PublicUrl, { origin: TEST_PUBLIC_URL })
+  Layer.succeed(PublicUrl, { origin: TEST_PUBLIC_URL }),
+  Layer.succeed(PublicPagesUrl, {
+    origin: TEST_PUBLIC_URL,
+    separateDomain: false,
+  })
 );
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");

@@ -18,6 +18,7 @@ import {
   ContactIdSchema,
   newCampaignId,
   NoSubscribedContacts,
+  OrganizationSuspended,
   PostalAddressRequired,
   ProviderConnectionIdSchema,
   ProviderConnectionNotFound,
@@ -241,6 +242,23 @@ const requireConnection = (
       Effect.flatMap(([row]) =>
         row === undefined
           ? Effect.fail(new ProviderConnectionNotFound())
+          : Effect.void
+      )
+    );
+
+const requireNotSuspended = (
+  db: EffectPgDatabase,
+  organization: OrganizationId
+) =>
+  db
+    .select({ suspendedAt: organizations.suspendedAt })
+    .from(organizations)
+    .where(eq(organizations.id, organization))
+    .pipe(
+      Effect.orDie,
+      Effect.flatMap(([row]) =>
+        row !== undefined && row.suspendedAt !== null
+          ? Effect.fail(new OrganizationSuspended())
           : Effect.void
       )
     );
@@ -545,6 +563,8 @@ export const CampaignsLive = Layer.effect(
             Effect.gen(function* resume() {
               const organization = yield* currentOrganizationId;
 
+              yield* requireNotSuspended(db, organization);
+
               const [resumed] = yield* db
                 .update(campaigns)
                 .set({ status: "sending", updatedAt: sql`now()` })
@@ -741,8 +761,12 @@ export const CampaignsLive = Layer.effect(
           }>(sql`
             with campaign as (
               select exists (
-                select 1 from ${campaigns}
-                where organization_id = ${organization} and id = ${id} and status = 'sending'
+                select 1 from ${campaigns} c
+                join ${organizations} o on o.id = c.organization_id
+                where c.organization_id = ${organization}
+                  and c.id = ${id}
+                  and c.status = 'sending'
+                  and o.suspended_at is null
               ) as sending
             ),
             claimed as (
@@ -965,6 +989,7 @@ export const CampaignsLive = Layer.effect(
                 yield* decodeProvider(connection.provider).pipe(Effect.orDie)
               );
 
+              yield* requireNotSuspended(db, organization);
               yield* requirePostalAddress(db, organization);
 
               const snapshot = yield* db
@@ -1033,6 +1058,7 @@ export const CampaignsLive = Layer.effect(
                 return yield* new ProviderConnectionNotFound();
               }
 
+              yield* requireNotSuspended(db, organization);
               yield* requirePostalAddress(db, organization);
 
               const { rows } = yield* db

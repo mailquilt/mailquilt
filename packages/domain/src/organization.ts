@@ -15,6 +15,18 @@ export const OrganizationName = Schema.Trim.check(
 
 const MAX_POSTAL_ADDRESS_LENGTH = 300;
 
+const MAX_SUSPENSION_REASON_LENGTH = 500;
+
+/** Why an instance admin suspended an Organization. */
+export const SuspensionReason = Schema.Trim.check(
+  Schema.isNonEmpty({
+    message: "Enter a reason for suspending the organization.",
+  }),
+  Schema.isMaxLength(MAX_SUSPENSION_REASON_LENGTH, {
+    message: `Use at most ${MAX_SUSPENSION_REASON_LENGTH} characters.`,
+  })
+);
+
 /**
  * Where the Organization can be reached by post, which every Campaign ends
  * with. One or more lines; spaces around it are trimmed.
@@ -49,6 +61,10 @@ export class Organization extends Schema.Class<Organization>("Organization")({
   postalAddress: Schema.NullOr(PostalAddress),
   /** Custom hostname used for open and click tracking URLs, or `null` when unset. Required on hosted installs to enable tracking. */
   trackingDomain: Schema.NullOr(DomainName),
+  /** When an instance admin suspended sending for this Organization, or `null` when active. */
+  suspendedAt: Schema.NullOr(Schema.DateTimeUtc),
+  /** Why an instance admin suspended this Organization, or `null` when active. */
+  suspendedReason: Schema.NullOr(Schema.String),
   /** The role of the person asking. */
   role: RoleSchema,
 }) {}

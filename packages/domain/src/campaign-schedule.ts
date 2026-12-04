@@ -61,6 +61,7 @@ export const MissedScheduleReasonSchema = Schema.Literals([
   "no-subscribed-contacts",
   "no-sending-domain",
   "sending-domain-not-ready",
+  "organization-suspended",
 ]);
 
 export type MissedScheduleReason = typeof MissedScheduleReasonSchema.Type;

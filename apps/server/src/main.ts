@@ -2,7 +2,11 @@ import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 
 import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
-import { ApiLive, AuthConfigFromEnv } from "@repo/api";
+import {
+  ApiLive,
+  AuthConfigFromEnv,
+  SecurityHeadersMiddleware,
+} from "@repo/api";
 import {
   CaptchaFromEnv,
   DeploymentModeFromEnv,
@@ -113,7 +117,8 @@ const ServerLive = HttpRouter.serve(
         )
       )
     ),
-    DashboardLive
+    DashboardLive,
+    SecurityHeadersMiddleware
   )
 ).pipe(Layer.provide(HttpServerLive));
 

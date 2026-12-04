@@ -180,6 +180,10 @@ export const organizations = pgTable("organizations", {
   postalAddress: text("postal_address"),
   /** Custom hostname for open and click tracking links, or `null` when unset. */
   trackingDomain: text("tracking_domain"),
+  /** When an instance admin suspended sending for this Organization, or `null` when active. */
+  suspendedAt: timestamp("suspended_at", { withTimezone: true }),
+  /** Why an instance admin suspended this Organization, or `null` when active. */
+  suspendedReason: text("suspended_reason"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -737,7 +741,7 @@ export const campaigns = pgTable(
     ),
     check(
       "campaigns_schedule_missed_check",
-      sql`${table.scheduleMissed} in ('no-provider-connection', 'no-subscribed-contacts', 'no-sending-domain', 'sending-domain-not-ready')`
+      sql`${table.scheduleMissed} in ('no-provider-connection', 'no-subscribed-contacts', 'no-sending-domain', 'sending-domain-not-ready', 'organization-suspended')`
     ),
   ]
 );
@@ -1103,7 +1107,7 @@ export const securityEvents = pgTable(
     index("security_events_occurred_at_idx").on(table.occurredAt),
     check(
       "security_events_kind_check",
-      sql`${table.kind} in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'api_key_created', 'api_key_revoked', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted')`
+      sql`${table.kind} in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'api_key_created', 'api_key_revoked', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_unsuspended')`
     ),
   ]
 );

@@ -1,6 +1,7 @@
 import { PgClient } from "@effect/sql-pg";
 import { MailquiltApi } from "@repo/contract";
 import {
+  AbuseContact,
   BounceDomain,
   credentialCipherLayer,
   DeliveryEventPartitions,
@@ -8,6 +9,7 @@ import {
   handleQueueMessage,
   HoneypotCaptchaLive,
   passwordBreachCheckerDisabled,
+  PublicPagesUrl,
   PublicUrl,
   receiveBounce,
   SecurityEvents,
@@ -103,6 +105,8 @@ type DatabasePorts =
   | Layer.Success<typeof DatabasePortsLive>
   | PgClient.PgClient
   | SqlClient.SqlClient
+  | AbuseContact
+  | PublicPagesUrl
   | PublicUrl
   | Layer.Success<ReturnType<typeof signedTokensLayer>>;
 
@@ -161,6 +165,12 @@ interface TestAppOptions {
   readonly captcha?: Layer.Layer<Captcha>;
   /** Whether the test install runs in hosted mode (defaults to `false`). */
   readonly hosted?: boolean;
+  /** Optional separate public-pages origin (`PUBLIC_PAGES_URL`); defaults to `APP_URL`. */
+  readonly publicPagesUrl?: string;
+  /** Optional abuse contact email (`ABUSE_EMAIL`). */
+  readonly abuseEmail?: string;
+  /** Optional Turnstile token sent by the harness when signing in `INSTANCE_ADMIN` in hosted mode. */
+  readonly setupTurnstileToken?: string;
 }
 
 /** The instance admin first-run setup makes in tests. */
@@ -260,7 +270,8 @@ export const InstanceAdminCookie = Context.Service<string>(
 const setUpInstance = (
   fetch: typeof globalThis.fetch,
   client: HttpApiClient.ForApi<typeof MailquiltApi>,
-  signUp: SignUpPolicy
+  signUp: SignUpPolicy,
+  setupTurnstileToken?: string
 ) =>
   Effect.gen(function* setUpTestInstance() {
     yield* client.instance.setUp({
@@ -270,17 +281,23 @@ const setUpInstance = (
       },
     });
 
+    const signInHeaders = new Headers({
+      "content-type": "application/json",
+      origin: APP_URL,
+      [TRUSTED_IP_HEADER]: "192.0.2.1",
+    });
+
+    if (setupTurnstileToken !== undefined) {
+      signInHeaders.set("x-turnstile-token", setupTurnstileToken);
+    }
+
     const signedIn = yield* Effect.promise(() =>
       fetch(`${APP_URL}/api/auth/sign-in/email`, {
         body: JSON.stringify({
           email: INSTANCE_ADMIN.email,
           password: INSTANCE_ADMIN.password,
         }),
-        headers: {
-          "content-type": "application/json",
-          origin: APP_URL,
-          [TRUSTED_IP_HEADER]: "192.0.2.1",
-        },
+        headers: signInHeaders,
         method: "POST",
       })
     );
@@ -384,6 +401,8 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
         )
       );
 
+      const publicPagesOrigin = options.publicPagesUrl ?? APP_URL;
+
       const databasePorts = yield* Layer.build(
         DatabasePortsLive.pipe(
           Layer.provideMerge(
@@ -391,7 +410,18 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           ),
           Layer.provide(credentialCipherLayer(TEST_ENCRYPTION_KEYS)),
           Layer.provideMerge(signedTokensLayer(TEST_ENCRYPTION_KEYS)),
-          Layer.provideMerge(Layer.succeed(PublicUrl, { origin: APP_URL }))
+          Layer.provideMerge(Layer.succeed(PublicUrl, { origin: APP_URL })),
+          Layer.provideMerge(
+            Layer.succeed(PublicPagesUrl, {
+              origin: publicPagesOrigin,
+              separateDomain: publicPagesOrigin !== APP_URL,
+            })
+          ),
+          Layer.provideMerge(
+            Layer.succeed(AbuseContact, {
+              email: Option.fromNullishOr(options.abuseEmail),
+            })
+          )
         )
       );
 
@@ -447,7 +477,12 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
         InstanceAdminCookie,
         install === "fresh"
           ? ""
-          : yield* setUpInstance(fetchInProcess, client, install)
+          : yield* setUpInstance(
+              fetchInProcess,
+              client,
+              install,
+              options.setupTurnstileToken
+            )
       );
     })
   );

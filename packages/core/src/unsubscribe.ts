@@ -10,7 +10,7 @@ import { CurrentOrganization } from "./current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "./current-organization.ts";
 import { InvalidToken } from "./invalid-token.ts";
 import { preferencesPath } from "./preferences-link.ts";
-import { PublicUrl } from "./public-url.ts";
+import { PublicPagesUrl } from "./public-pages-url.ts";
 import { SignedTokens } from "./signed-tokens.ts";
 
 /** Whom an unsubscribe link is for: one Contact, from one Campaign, in one Organization. */
@@ -71,7 +71,7 @@ const decodeTarget = Schema.decodeUnknownEffect(Target);
 export const unsubscribeUrl = (target: UnsubscribeTarget) =>
   Effect.gen(function* unsubscribeLink() {
     const tokens = yield* SignedTokens;
-    const { origin } = yield* PublicUrl;
+    const { origin } = yield* PublicPagesUrl;
 
     const token = yield* tokens.sign(
       "unsubscribe",

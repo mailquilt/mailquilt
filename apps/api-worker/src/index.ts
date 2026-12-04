@@ -1,5 +1,6 @@
 import {
   ApiLive,
+  applySecurityHeadersToResponse,
   authConfigLayer,
   parseOptionalOAuthProvider,
 } from "@repo/api";
@@ -52,6 +53,10 @@ interface Env {
   readonly STORAGE?: R2Bucket;
   /** Where the dashboard is served, such as `https://mail.example.com`. */
   readonly APP_URL: string;
+  /** Optional separate cookieless origin for public pages, such as `https://pages.mailquilt.com`. Falls back to `APP_URL`. */
+  readonly PUBLIC_PAGES_URL?: string;
+  /** Optional email address shown on `/abuse` for reporting email abuse. */
+  readonly ABUSE_EMAIL?: string;
   /** A secret, set with `wrangler secret put AUTH_SECRET` (`.dev.vars` locally). */
   readonly AUTH_SECRET: string;
   /** Keys that seal Provider Connection credentials, a secret like AUTH_SECRET (ADR 0009). Unset, every request fails saying so. */
@@ -162,7 +167,9 @@ const emailLinks = (env: Env) =>
   emailLinksLive(
     env.APP_URL,
     Redacted.make(env.ENCRYPTION_KEYS ?? ""),
-    env.BOUNCE_DOMAIN
+    env.BOUNCE_DOMAIN,
+    env.PUBLIC_PAGES_URL,
+    env.ABUSE_EMAIL
   );
 
 // WARNING: trust only `cf-connecting-ip`, which Cloudflare sets itself; a client can forge any other IP header.
@@ -304,7 +311,10 @@ export default {
   async fetch(request, env, ctx) {
     app ??= makeApp(env);
 
-    const response = await app.handler(request);
+    const response = applySecurityHeadersToResponse(
+      request,
+      await app.handler(request)
+    );
 
     if (env.OTEL_EXPORTER_OTLP_ENDPOINT) {
       ctx.waitUntil(app.flush());

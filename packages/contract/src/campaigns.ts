@@ -26,6 +26,7 @@ import {
   NoSubscribedContactsError,
   PostalAddressRequiredError,
   OrganizationNotFoundError,
+  OrganizationSuspendedError,
   ProviderConnectionNotFoundError,
   RateLimitedError,
   ScheduleInPastError,
@@ -196,6 +197,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationSuspendedError,
           InsufficientScopeError,
           RateLimitedError,
           CampaignNotFoundError,
@@ -221,6 +223,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationSuspendedError,
           InsufficientScopeError,
           RateLimitedError,
           CampaignNotFoundError,
@@ -284,6 +287,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationSuspendedError,
           InsufficientScopeError,
           RateLimitedError,
           CampaignNotFoundError,

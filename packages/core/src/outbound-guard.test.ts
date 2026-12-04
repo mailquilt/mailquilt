@@ -6,6 +6,7 @@ import {
   classifyAddress,
   OutboundGuard,
   outboundGuardLayer,
+  resolveBlockPrivateNetworks,
 } from "./outbound-guard.ts";
 import type { AddressClass } from "./outbound-guard.ts";
 
@@ -184,4 +185,24 @@ describe("the outbound guard on a self-hosted install", () => {
       assert.strictEqual(yield* refusal("169.254.10.10"), "OutboundBlocked");
     }).pipe(Effect.provide(guardWith(false)))
   );
+});
+
+describe("hosted mode outbound guard default", () => {
+  it("always blocks private networks in hosted mode even when blockPrivateNetworks is false", () => {
+    assert.isTrue(
+      resolveBlockPrivateNetworks({ blockPrivateNetworks: false, hosted: true })
+    );
+    assert.isTrue(
+      resolveBlockPrivateNetworks({ blockPrivateNetworks: true, hosted: true })
+    );
+    assert.isFalse(
+      resolveBlockPrivateNetworks({
+        blockPrivateNetworks: false,
+        hosted: false,
+      })
+    );
+    assert.isTrue(
+      resolveBlockPrivateNetworks({ blockPrivateNetworks: true, hosted: false })
+    );
+  });
 });

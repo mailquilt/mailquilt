@@ -139,6 +139,7 @@ export const ConfirmationsLive = Layer.effect(
             where s.organization_id = ${organization}
               and s.list_id = ${listId}
               and s.contact_id = ${contactId}
+              and o.suspended_at is null
               and s.status = 'pending'
               and c.opted_out_at is null
               and not exists (

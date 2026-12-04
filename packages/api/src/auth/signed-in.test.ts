@@ -1,5 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
+  deploymentModeLayer,
+  HoneypotCaptchaLive,
   Instance,
   Invitations,
   Organizations,
@@ -49,6 +51,8 @@ describe("signedIn cross-origin refusal", () => {
         );
 
         const unusedServices = Layer.mergeAll(
+          HoneypotCaptchaLive,
+          deploymentModeLayer(false),
           // SAFETY: signedIn returns SignInRequired on the origin check before calling Better Auth or any of these ports.
           Layer.succeed(Instance, {} as typeof Instance.Service),
           // SAFETY: signedIn returns SignInRequired before touching Invitations.

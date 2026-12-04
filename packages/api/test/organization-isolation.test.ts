@@ -710,7 +710,10 @@ const tenantEndpointsInContract = () => {
 
   HttpApi.reflect(MailquiltApi, {
     onEndpoint: ({ endpoint }) => {
-      if (endpoint.path.includes(":organizationId")) {
+      if (
+        endpoint.path.startsWith("/api/organizations/") &&
+        endpoint.path.includes(":organizationId")
+      ) {
         endpoints.push(`${endpoint.method} ${endpoint.path}`);
       }
     },

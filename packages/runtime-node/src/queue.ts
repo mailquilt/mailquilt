@@ -7,7 +7,9 @@ import type {
   DeliveryEventPartitions,
   DeploymentMode,
   EventRetention,
+  Organizations,
   ProviderConnections,
+  PublicPagesUrl,
   PublicUrl,
   QueueMessage,
   SecurityEvents,
@@ -181,7 +183,9 @@ type WorkerPorts =
   | DeploymentMode
   | Dns.Dns
   | EventRetention
+  | Organizations
   | ProviderConnections
+  | PublicPagesUrl
   | PublicUrl
   | Queue
   | SecurityEvents

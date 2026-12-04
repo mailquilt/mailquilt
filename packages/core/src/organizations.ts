@@ -1,10 +1,17 @@
-import type { Organization, OrganizationId, Role, UserId } from "@repo/domain";
+import type {
+  InstanceOrganization,
+  Organization,
+  OrganizationId,
+  Role,
+  UserId,
+} from "@repo/domain";
 import { hasRole, InsufficientRole, OrganizationNotFound } from "@repo/domain";
 import { Context, Effect, Option } from "effect";
 
 import { CurrentMembership } from "./current-membership.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
+import type { InstanceAdmin } from "./instance-admin.ts";
 import { checkRecentSignIn } from "./recent-sign-in.ts";
 import { sendSecurityAlertEmail } from "./system-mailer.ts";
 
@@ -51,6 +58,31 @@ export class Organizations extends Context.Service<
       string | null,
       never,
       CurrentOrganization
+    >;
+    /** Whether the current Organization is currently suspended by an instance admin. */
+    readonly isSuspended: Effect.Effect<boolean, never, CurrentOrganization>;
+    /** Every Organization on this install, newest first, for instance-admin oversight. */
+    readonly listAll: Effect.Effect<
+      readonly InstanceOrganization[],
+      never,
+      InstanceAdmin
+    >;
+    /** Suspends an Organization so it cannot send email until unsuspended. */
+    readonly suspend: (
+      organizationId: OrganizationId,
+      reason: string
+    ) => Effect.Effect<
+      InstanceOrganization,
+      OrganizationNotFound,
+      InstanceAdmin
+    >;
+    /** Lifts an Organization's suspension so it can send email again. */
+    readonly unsuspend: (
+      organizationId: OrganizationId
+    ) => Effect.Effect<
+      InstanceOrganization,
+      OrganizationNotFound,
+      InstanceAdmin
     >;
     /** The Organization this request acts in, with the signed-in person's role. */
     readonly current: Effect.Effect<
