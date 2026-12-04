@@ -316,14 +316,34 @@ layer(TestApp, { timeout: "2 minutes" })(
             },
           });
 
+          yield* client.contactFields.create({
+            params,
+            payload: { key: "first_name", name: "First name", type: "text" },
+          });
+
+          const contact = yield* client.contacts.create({
+            params,
+            payload: {
+              email: "subscriber@example.com",
+              fields: { first_name: "<b>Boss</b>" },
+              listIds: [list.id],
+            },
+          });
+
           const sent = yield* client.campaigns.testSend({
             params: { ...params, campaignId: campaign.id },
             payload: {
-              fields: { first_name: "<b>Boss</b>" },
+              contactId: contact.id,
             },
           });
 
           assert.isTrue(sent.messageId.length > 0);
+
+          const deliveredToContact = (yield* smtp.sent).filter(
+            (entry) => entry.email.to === contact.email
+          );
+
+          assert.strictEqual(deliveredToContact.length, 0);
 
           const delivered = (yield* smtp.sent).filter(
             (entry) => entry.email.to === memberEmail
@@ -343,12 +363,12 @@ layer(TestApp, { timeout: "2 minutes" })(
           );
           assert.isTrue(
             testEmail.html?.includes(
-              `Hello &lt;b&gt;Boss&lt;/b&gt; (${memberEmail})`
+              `Hello &lt;b&gt;Boss&lt;/b&gt; (${contact.email})`
             )
           );
           assert.isFalse(testEmail.html?.includes("<b>Boss</b>"));
           assert.isTrue(
-            testEmail.text?.includes(`Hello <b>Boss</b> (${memberEmail})`)
+            testEmail.text?.includes(`Hello <b>Boss</b> (${contact.email})`)
           );
 
           const reloaded = yield* client.campaigns.get({

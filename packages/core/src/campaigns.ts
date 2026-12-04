@@ -66,7 +66,6 @@ import { preferencesUrl } from "./preferences-link.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type { OutgoingEmail, SentEmail } from "./provider-port.ts";
 import { sendingRateOf, sendThrough } from "./provider.ts";
-import { PublicUrl } from "./public-url.ts";
 import { asQueuedFor, Queue, QUEUE_RETRIES } from "./queue.ts";
 import type { QueueMessage } from "./queue.ts";
 import { RateLimiter } from "./rate-limiter.ts";
@@ -463,8 +462,7 @@ const renderPreviewParts = (
   organization: {
     readonly name: string;
     readonly postalAddress: string | null;
-  },
-  origin: string
+  }
 ) => {
   const subject = renderMergeTagsSubject(subjectTemplate, context);
   const bodyHtml = renderMergeTagsHtml(htmlTemplate, context);
@@ -477,8 +475,8 @@ const renderPreviewParts = (
 
   const footer = {
     addressLine,
-    preferencesUrl: `${origin}/preferences`,
-    unsubscribeUrl: `${origin}/unsubscribe`,
+    preferencesUrl: null,
+    unsubscribeUrl: null,
   };
 
   return {
@@ -500,7 +498,6 @@ export const previewCampaign = (
   Effect.gen(function* previewOrganizationCampaign() {
     const campaigns = yield* Campaigns;
     const organizations = yield* Organizations;
-    const { origin } = yield* PublicUrl;
 
     const campaign = yield* campaigns.get(id);
     const organization = yield* organizations.current;
@@ -514,8 +511,7 @@ export const previewCampaign = (
       request.subject ?? campaign.subject,
       request.html ?? campaign.html,
       context,
-      organization,
-      origin
+      organization
     );
 
     return new CampaignPreview(rendered);
@@ -552,9 +548,9 @@ export const sendCampaignTest = (
     const campaigns = yield* Campaigns;
     const connections = yield* ProviderConnections;
     const organizations = yield* Organizations;
-    const { origin } = yield* PublicUrl;
 
     const campaign = yield* campaigns.get(id);
+    const context = yield* resolvePreviewContext(request, user.email);
 
     yield* requireReadySendingDomain(campaign.from.email);
 
@@ -567,14 +563,12 @@ export const sendCampaignTest = (
     );
 
     const organization = yield* organizations.current;
-    const context = yield* resolvePreviewContext(request, user.email);
 
     const rendered = renderPreviewParts(
       request.subject ?? campaign.subject,
       request.html ?? campaign.html,
       context,
-      organization,
-      origin
+      organization
     );
 
     const subject = rendered.subject.startsWith("[Test]")
@@ -591,6 +585,25 @@ export const sendCampaignTest = (
 
     if (campaign.replyTo !== null) {
       email.replyTo = campaign.replyTo;
+    }
+
+    const rate = yield* sendingRateOf(opened);
+
+    if (Option.isSome(rate)) {
+      const interval = Duration.millis(MINUTE_MS / rate.value);
+      const now = yield* DateTime.now;
+
+      const slot = yield* connections.takeSendSlot(
+        campaign.providerConnectionId,
+        interval,
+        now
+      );
+
+      const reserved = yield* DateTime.now;
+
+      if (Option.isSome(slot) && DateTime.isGreaterThan(slot.value, reserved)) {
+        yield* Effect.sleep(DateTime.distance(reserved, slot.value));
+      }
     }
 
     const sent = yield* sendThrough(opened, email).pipe(

@@ -100,19 +100,38 @@ describe("merge-tag rendering", () => {
     assert.isFalse(rendered.includes("\n"));
   });
 
-  it("ignores prototype-chain and prototype-pollution keys via Object.hasOwn", () => {
-    const polluted: Record<string, string> = Object.fromEntries([
-      ["__proto__", "evil"],
-      ["constructor", "evil"],
-      ["prototype", "evil"],
-    ]);
-
-    const rendered = renderMergeTagsText(
-      "[{{ constructor | safe }}][{{ __proto__ | safe }}][{{ prototype | safe }}][{{ toString | safe }}][{{ valueOf | safe }}][{{ hasOwnProperty }}]",
-      { fields: polluted }
+  it("keeps Contact values inside unquoted HTML attributes", () => {
+    const rendered = renderMergeTagsHtml(
+      `<p title={{ first_name }} data-name=prefix-{{ first_name }} class="{{ first_name }}">{{ first_name }}</p>`,
+      { fields: { first_name: "Ada Lovelace onclick=alert(1)" } }
     );
 
-    assert.strictEqual(rendered, "[safe][safe][safe][safe][safe][]");
+    assert.strictEqual(
+      rendered,
+      `<p title=Ada&#32;Lovelace&#32;onclick&#61;alert(1) data-name=prefix-Ada&#32;Lovelace&#32;onclick&#61;alert(1) class="Ada Lovelace onclick=alert(1)">Ada Lovelace onclick=alert(1)</p>`
+    );
+  });
+
+  it("ignores inherited prototype properties via Object.hasOwn while rendering own saved fields", () => {
+    const proto = {
+      inherited_name: "from-prototype",
+      constructor: "from-prototype",
+    };
+
+    const fields: Record<string, string> = Object.assign(Object.create(proto), {
+      constructor: "own-constructor",
+      prototype: "own-prototype",
+    });
+
+    const rendered = renderMergeTagsText(
+      "[{{ inherited_name | safe }}][{{ constructor | safe }}][{{ prototype | safe }}][{{ toString | safe }}][{{ valueOf | safe }}]",
+      { fields }
+    );
+
+    assert.strictEqual(
+      rendered,
+      "[safe][own-constructor][own-prototype][safe][safe]"
+    );
   });
 
   it("leaves malformed, unclosed, and non-tag expressions untouched without executing code", () => {

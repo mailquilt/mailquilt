@@ -22,8 +22,6 @@ interface ParsedTag {
   readonly key: string;
 }
 
-const PROTOTYPE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-
 const HTML_ESCAPES = new Map([
   ['"', "&quot;"],
   ["&", "&amp;"],
@@ -34,12 +32,31 @@ const HTML_ESCAPES = new Map([
 
 const HTML_SPECIAL = /["&'<>]/gu;
 
+const UNQUOTED_ATTR_ESCAPES = new Map([
+  ...HTML_ESCAPES,
+  ["\t", "&#9;"],
+  ["\n", "&#10;"],
+  ["\f", "&#12;"],
+  ["\r", "&#13;"],
+  [" ", "&#32;"],
+  ["=", "&#61;"],
+  ["`", "&#96;"],
+]);
+
+const UNQUOTED_ATTR_SPECIAL = /["&'<>\t\n\f\r =`]/gu;
+
 const LINE_BREAKS = /[\r\n]+/gu;
 
 const escapeHtml = (text: string) =>
   text.replaceAll(
     HTML_SPECIAL,
     (character) => HTML_ESCAPES.get(character) ?? character
+  );
+
+const escapeHtmlUnquotedAttr = (text: string) =>
+  text.replaceAll(
+    UNQUOTED_ATTR_SPECIAL,
+    (character) => UNQUOTED_ATTR_ESCAPES.get(character) ?? character
   );
 
 const isSpace = (code: number) => code === 0x20 || code === 0x09;
@@ -253,10 +270,6 @@ const resolveTagValue = (tag: ParsedTag, context: MergeTagContext) => {
     return email ?? tag.fallback ?? "";
   }
 
-  if (PROTOTYPE_KEYS.has(tag.key)) {
-    return tag.fallback ?? "";
-  }
-
   const { fields } = context;
 
   if (fields !== undefined && Object.hasOwn(fields, tag.key)) {
@@ -270,10 +283,165 @@ const resolveTagValue = (tag: ParsedTag, context: MergeTagContext) => {
   return tag.fallback ?? "";
 };
 
+type HtmlScanState =
+  | "outside"
+  | "tag-open"
+  | "tag-space"
+  | "attr-name"
+  | "after-attr-name"
+  | "before-attr-value"
+  | "dq-attr"
+  | "sq-attr"
+  | "unquoted-attr";
+
+const isHtmlWhitespace = (char: string) =>
+  char === " " ||
+  char === "\t" ||
+  char === "\n" ||
+  char === "\r" ||
+  char === "\f";
+
+const stepOutside = (char: string) =>
+  (char === "<" ? "tag-open" : "outside") satisfies HtmlScanState;
+
+const stepTagOpen = (char: string) => {
+  if (char === ">") {
+    return "outside" satisfies HtmlScanState;
+  }
+
+  return (
+    isHtmlWhitespace(char) ? "tag-space" : "tag-open"
+  ) satisfies HtmlScanState;
+};
+
+const stepTagSpace = (char: string) => {
+  if (char === ">") {
+    return "outside" satisfies HtmlScanState;
+  }
+
+  return (
+    isHtmlWhitespace(char) || char === "/" ? "tag-space" : "attr-name"
+  ) satisfies HtmlScanState;
+};
+
+const stepAttrName = (char: string) => {
+  if (char === ">") {
+    return "outside" satisfies HtmlScanState;
+  }
+
+  if (char === "=") {
+    return "before-attr-value" satisfies HtmlScanState;
+  }
+
+  return (
+    isHtmlWhitespace(char) ? "after-attr-name" : "attr-name"
+  ) satisfies HtmlScanState;
+};
+
+const stepAfterAttrName = (char: string) => {
+  if (char === ">") {
+    return "outside" satisfies HtmlScanState;
+  }
+
+  if (char === "=") {
+    return "before-attr-value" satisfies HtmlScanState;
+  }
+
+  return (
+    isHtmlWhitespace(char) ? "after-attr-name" : "attr-name"
+  ) satisfies HtmlScanState;
+};
+
+const stepBeforeAttrValue = (char: string) => {
+  if (char === ">") {
+    return "outside" satisfies HtmlScanState;
+  }
+
+  if (isHtmlWhitespace(char)) {
+    return "before-attr-value" satisfies HtmlScanState;
+  }
+
+  if (char === '"') {
+    return "dq-attr" satisfies HtmlScanState;
+  }
+
+  return (char === "'" ? "sq-attr" : "unquoted-attr") satisfies HtmlScanState;
+};
+
+const stepUnquotedAttr = (char: string) => {
+  if (char === ">") {
+    return "outside" satisfies HtmlScanState;
+  }
+
+  return (
+    isHtmlWhitespace(char) ? "tag-space" : "unquoted-attr"
+  ) satisfies HtmlScanState;
+};
+
+const stepHtmlChar = (state: HtmlScanState, char: string) => {
+  switch (state) {
+    case "outside": {
+      return stepOutside(char);
+    }
+
+    case "tag-open": {
+      return stepTagOpen(char);
+    }
+
+    case "tag-space": {
+      return stepTagSpace(char);
+    }
+
+    case "attr-name": {
+      return stepAttrName(char);
+    }
+
+    case "after-attr-name": {
+      return stepAfterAttrName(char);
+    }
+
+    case "before-attr-value": {
+      return stepBeforeAttrValue(char);
+    }
+
+    case "dq-attr": {
+      return (char === '"' ? "tag-space" : "dq-attr") satisfies HtmlScanState;
+    }
+
+    case "sq-attr": {
+      return (char === "'" ? "tag-space" : "sq-attr") satisfies HtmlScanState;
+    }
+
+    case "unquoted-attr": {
+      return stepUnquotedAttr(char);
+    }
+
+    default: {
+      return "outside" satisfies HtmlScanState;
+    }
+  }
+};
+
+const advanceHtmlState = (
+  state: HtmlScanState,
+  input: string,
+  from: number,
+  to: number
+) => {
+  let current = state;
+
+  for (let i = from; i < to; i += 1) {
+    current = stepHtmlChar(current, input[i] ?? "");
+  }
+
+  return current;
+};
+
 const renderMergeTags = (
   template: string,
   context: MergeTagContext,
-  formatOutput: (value: string) => string
+  formatOutput: (value: string, state: HtmlScanState) => string,
+  trackHtmlState = false
 ) => {
   if (!template.includes("{{")) {
     return template;
@@ -281,6 +449,7 @@ const renderMergeTags = (
 
   const parts: string[] = [];
   let cursor = 0;
+  let htmlState: HtmlScanState = "outside";
 
   while (cursor < template.length) {
     const open = template.indexOf("{{", cursor);
@@ -293,16 +462,29 @@ const renderMergeTags = (
     const parsed = scanTag(template, open);
 
     if (parsed === null) {
+      if (trackHtmlState) {
+        htmlState = advanceHtmlState(htmlState, template, cursor, open + 2);
+      }
+
       parts.push(template.slice(cursor, open + 2));
       cursor = open + 2;
       continue;
     }
 
     if (open > cursor) {
+      if (trackHtmlState) {
+        htmlState = advanceHtmlState(htmlState, template, cursor, open);
+      }
+
       parts.push(template.slice(cursor, open));
     }
 
-    parts.push(formatOutput(resolveTagValue(parsed, context)));
+    parts.push(formatOutput(resolveTagValue(parsed, context), htmlState));
+
+    if (trackHtmlState && htmlState === "before-attr-value") {
+      htmlState = "unquoted-attr";
+    }
+
     cursor = parsed.end;
   }
 
@@ -312,14 +494,25 @@ const renderMergeTags = (
 /**
  * Renders non-executable merge tags in an HTML email body. Every substituted
  * Contact value and fallback string is HTML-escaped to prevent XSS and HTML
- * injection. Supported syntax: `{{ email }}`, `{{ first_name }}`,
+ * injection, and values placed inside unquoted HTML attributes also escape
+ * whitespace, `=`, and backticks so they cannot break out into new attributes.
+ * Supported syntax: `{{ email }}`, `{{ first_name }}`,
  * `{{ field.first_name }}`, and optional fallbacks such as
  * `{{ first_name | default: "there" }}` or `{{ first_name | "there" }}`.
  */
 export const renderMergeTagsHtml = (
   template: string,
   context: MergeTagContext
-) => renderMergeTags(template, context, escapeHtml);
+) =>
+  renderMergeTags(
+    template,
+    context,
+    (value, state) =>
+      state === "before-attr-value" || state === "unquoted-attr"
+        ? escapeHtmlUnquotedAttr(value)
+        : escapeHtml(value),
+    true
+  );
 
 /**
  * Renders non-executable merge tags in a plain-text email body without HTML
