@@ -64,7 +64,7 @@ export const DISABLED_AUTH_PATHS = [
   "/account-info",
   "/change-email",
   "/change-password",
-  // WARNING: deleting a user cascades to their memberships and can leave an Organization with no owner; fix #115 before allowing /delete-user.
+  // WARNING: account deletion is not shipped yet (needs UI, re-confirmation, and last instance-admin handling); keep /delete-user disabled until then.
   "/delete-user",
   "/delete-user/callback",
   "/error",
