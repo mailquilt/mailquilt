@@ -246,8 +246,8 @@ const toConnection = (row: ConnectionRow) => {
  * An Organization's Provider Connections in Postgres. Credentials are sealed
  * before they are written and opened only by `withCredentials`, so nothing
  * else ever holds them in plain text. Every query is scoped to the request's
- * `CurrentOrganization`. A failed query, or credentials that no longer open,
- * is a defect.
+ * `CurrentOrganization`. A failed query is a defect; credentials that no
+ * longer open fail with `CredentialsUnreadable`.
  */
 export const ProviderConnectionsLive = Layer.effect(
   ProviderConnections,
@@ -539,15 +539,13 @@ export const ProviderConnectionsLive = Layer.effect(
               ? Option.none<string>()
               : Option.some(
                   Redacted.value(
-                    yield* cipher
-                      .open(
-                        {
-                          keyVersion: row.credentialsKeyVersion,
-                          value: row.credentials,
-                        },
-                        sealedFor(organization, row.id)
-                      )
-                      .pipe(Effect.orDie)
+                    yield* cipher.open(
+                      {
+                        keyVersion: row.credentialsKeyVersion,
+                        value: row.credentials,
+                      },
+                      sealedFor(organization, row.id)
+                    )
                   )
                 );
 

@@ -13,6 +13,7 @@ import type {
 } from "@repo/domain";
 import {
   RateLimited,
+  SendFailed,
   TEST_EMAIL_LIMIT,
   TEST_EMAIL_SUBJECT,
   TestEmailSent,
@@ -20,6 +21,7 @@ import {
 import { Context, Duration, Effect } from "effect";
 import type { DateTime, Option } from "effect";
 
+import type { CredentialsUnreadable } from "./credentials-unreadable.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
 import { requireOrganizationNotSuspended } from "./organizations.ts";
@@ -144,7 +146,7 @@ export class ProviderConnections extends Context.Service<
       id: ProviderConnectionId
     ) => Effect.Effect<
       ProviderConnectionWithCredentials,
-      ProviderConnectionNotFound,
+      ProviderConnectionNotFound | CredentialsUnreadable,
       CurrentOrganization
     >;
     /**
@@ -314,7 +316,19 @@ export const sendTestEmail = (id: ProviderConnectionId, to: string) =>
     }
 
     const connections = yield* ProviderConnections;
-    const opened = yield* connections.withCredentials(id);
+
+    const opened = yield* connections.withCredentials(id).pipe(
+      Effect.catchTag("CredentialsUnreadable", () =>
+        Effect.fail(
+          new SendFailed({
+            detail:
+              "The provider connection's credentials couldn't be read. Re-enter them and try again.",
+            reason: "failed",
+          })
+        )
+      )
+    );
+
     const { connection } = opened;
 
     const sent = yield* sendThrough(opened, {

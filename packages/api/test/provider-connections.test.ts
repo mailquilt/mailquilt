@@ -281,6 +281,42 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
   );
 
   test.effect(
+    "answers a test email with SendFailed when saved credentials can't be read",
+    () =>
+      Effect.gen(function* unreadableCredentials() {
+        const { client, params } = yield* owner;
+        const sql = yield* SqlClient.SqlClient;
+
+        const created = yield* client.providerConnections.create({
+          params,
+          payload: WITH_CREDENTIALS,
+        });
+
+        yield* sql`
+          update provider_connections
+          set credentials_key_version = 99
+          where id = ${created.id}
+        `;
+
+        const error = yield* client.providerConnections
+          .sendTestEmail({
+            params: { ...params, providerConnectionId: created.id },
+            payload: { to: "ada@example.com" },
+          })
+          .pipe(Effect.flip);
+
+        if (error._tag !== "SendFailed") {
+          return assert.fail(`Expected SendFailed, got ${error._tag}`);
+        }
+
+        assert.strictEqual(error.reason, "failed");
+        assert.notInclude(error.detail, PASSWORD);
+        assert.notInclude(error.detail, USERNAME);
+        assert.notInclude(error.detail, "BwcHBwc");
+      })
+  );
+
+  test.effect(
     "edits a connection and keeps its credentials when they're left out",
     () =>
       Effect.gen(function* editKeepingCredentials() {

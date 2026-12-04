@@ -70,6 +70,7 @@ import { preferencesUrl } from "./preferences-link.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type { OutgoingEmail, SentEmail } from "./provider-port.ts";
 import { sendingRateOf, sendThrough } from "./provider.ts";
+import type { ProviderConnectionWithCredentials } from "./provider.ts";
 import { asQueuedFor, Queue, QUEUE_RETRIES } from "./queue.ts";
 import type { QueueMessage } from "./queue.ts";
 import { RateLimiter } from "./rate-limiter.ts";
@@ -565,9 +566,13 @@ export const sendCampaignTest = (
       return yield* new ProviderConnectionNotFound();
     }
 
-    const opened = yield* connections.withCredentials(
-      campaign.providerConnectionId
-    );
+    const opened = yield* connections
+      .withCredentials(campaign.providerConnectionId)
+      .pipe(
+        Effect.catchTag("CredentialsUnreadable", () =>
+          Effect.fail(UNREADABLE_CREDENTIALS)
+        )
+      );
 
     const organization = yield* organizations.current;
 
@@ -845,6 +850,19 @@ const NO_CONNECTION = new SendFailed({
   reason: "failed",
 });
 
+const UNREADABLE_CREDENTIALS = new SendFailed({
+  detail:
+    "The Campaign's provider connection credentials couldn't be read. Re-enter them in Provider settings.",
+  reason: "failed",
+});
+
+type LoadedConnection =
+  | {
+      readonly _tag: "ready";
+      readonly opened: ProviderConnectionWithCredentials;
+    }
+  | { readonly _tag: "unavailable"; readonly failure: SendFailed };
+
 const MINUTE_MS = 60_000;
 
 // WARNING: a claim older than this is taken to be a delivery that stopped, and its recipient is recorded as failed, so it must outlast any one email's send (60 seconds over SMTP) and the write after it; one that expires too soon only mislabels a recipient, never sends twice.
@@ -908,12 +926,33 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         ? null
         : postalAddressLine(batch.organizationName, batch.postalAddress);
 
-    const connection =
+    const loaded: LoadedConnection =
       batch.providerConnectionId === null
-        ? Option.none()
-        : yield* connections
-            .withCredentials(batch.providerConnectionId)
-            .pipe(Effect.option);
+        ? { _tag: "unavailable", failure: NO_CONNECTION }
+        : yield* connections.withCredentials(batch.providerConnectionId).pipe(
+            Effect.map(
+              (opened) => ({ _tag: "ready", opened }) satisfies LoadedConnection
+            ),
+            Effect.catchTags({
+              CredentialsUnreadable: () =>
+                Effect.logWarning(
+                  "Provider connection credentials couldn't be read; failing campaign batch"
+                ).pipe(
+                  Effect.as<LoadedConnection>({
+                    _tag: "unavailable",
+                    failure: UNREADABLE_CREDENTIALS,
+                  })
+                ),
+              ProviderConnectionNotFound: () =>
+                Effect.succeed<LoadedConnection>({
+                  _tag: "unavailable",
+                  failure: NO_CONNECTION,
+                }),
+            })
+          );
+
+    const connection =
+      loaded._tag === "ready" ? Option.some(loaded.opened) : Option.none();
 
     const rate = Option.isSome(connection)
       ? yield* sendingRateOf(connection.value)
@@ -1044,7 +1083,13 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
 
     // WARNING: the queue drops a batch after its last delivery, so an email put off then would never be sent or recorded, and the Campaign would never finish; it's recorded failed instead.
     const lastDelivery = attempt > QUEUE_RETRIES;
-    const serverFailure = yield* Ref.make(Option.none<SendFailed>());
+
+    const serverFailure = yield* Ref.make(
+      loaded._tag === "unavailable"
+        ? Option.some(loaded.failure)
+        : Option.none<SendFailed>()
+    );
+
     const serverPutOff = yield* Ref.make(false);
     const anyPutOff = yield* Ref.make(false);
     const stopped = yield* Ref.make(false);
