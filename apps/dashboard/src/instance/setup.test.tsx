@@ -116,9 +116,7 @@ const renderAt = (path: string, queryClient = createTestQueryClient()) => {
 
 const answerStatus = (status: { setUp: boolean; signUp: string }) =>
   server.use(
-    http.get("*/api/instance", () =>
-      HttpResponse.json({ bounceDomain: null, ...status })
-    ),
+    http.get("*/api/instance", () => HttpResponse.json(status)),
     http.get("*/api/auth/get-session", () => HttpResponse.json(null))
   );
 
@@ -150,7 +148,6 @@ describe("first-run setup", () => {
         await answered;
 
         return HttpResponse.json({
-          bounceDomain: null,
           setUp: true,
           signUp: "invite-only",
         });
@@ -232,7 +229,6 @@ describe("first-run setup", () => {
         }
 
         return HttpResponse.json({
-          bounceDomain: null,
           setUp: false,
           signUp: "invite-only",
         });
@@ -386,7 +382,6 @@ describe("first-run setup", () => {
         await retryReady;
 
         return HttpResponse.json({
-          bounceDomain: null,
           setUp: true,
           signUp: "invite-only",
         });

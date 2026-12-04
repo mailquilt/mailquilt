@@ -4,20 +4,13 @@ import { SesOutbox } from "@repo/core/testing";
 import { CampaignIdSchema } from "@repo/domain";
 import { sesBounce, sesComplaint } from "@repo/providers/testing";
 import type { UnsignedSnsMessage } from "@repo/providers/testing";
-import { deliveryStatusReport } from "@repo/providers/testing/bounces";
 import { DateTime, Effect, Layer, pipe, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { ownOrganization } from "./accounts.ts";
-import { newList, post, sentWith, unsubscribePath } from "./campaign-emails.ts";
-import {
-  AppFetch,
-  BounceInbox,
-  QueueWorker,
-  SnsSigner,
-  TestApp,
-} from "./harness.ts";
+import { newList, post, unsubscribePath } from "./campaign-emails.ts";
+import { AppFetch, QueueWorker, SnsSigner, TestApp } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
 
 const NO_SUCH_CAMPAIGN = CampaignIdSchema.make(
@@ -34,13 +27,6 @@ const SES_ACCOUNT = {
   name: "Amazon SES",
   provider: "ses",
   ses: { region: "eu-west-1" },
-} as const;
-
-const SMTP_SERVER = {
-  from: { email: "hello@acme.example" },
-  name: "Fernhill relay",
-  smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
-  usesBounceAddress: true,
 } as const;
 
 const ONE_CLICK = "List-Unsubscribe=One-Click";
@@ -469,31 +455,18 @@ layer(TestApp, { timeout: "2 minutes" })(
     );
 
     test.effect(
-      "counts SMTP bounce-address bounces, direct opt-outs, and accumulates Contact engagement across Campaigns",
+      "counts SES bounces and complaints, direct opt-outs, and accumulates Contact engagement across Campaigns",
       () =>
-        Effect.gen(function* smtpAndMultiCampaign() {
-          const owner = yield* ownOrganization;
+        Effect.gen(function* sesMultiCampaign() {
+          const owner = yield* sesSetup;
           const { client, params } = owner;
 
-          const connection = yield* client.providerConnections.create({
-            params,
-            payload: SMTP_SERVER,
-          });
-
-          const list = yield* newList(owner, "Weekly");
-
-          yield* client.organizations.updatePostalAddress({
-            params,
-            payload: { postalAddress: "14 Mill Lane\nBristol BS1 4XE" },
-          });
-          yield* addReadySendingDomain(owner);
-
           yield* pipe(
-            ["ada@example.com", "grace@example.com"],
+            ["ada@example.com", "lin@example.com", "grace@example.com"],
             Effect.forEach((email) =>
               client.contacts.create({
                 params,
-                payload: { email, listIds: [list.id] },
+                payload: { email, listIds: [owner.listId] },
               })
             )
           );
@@ -506,8 +479,8 @@ layer(TestApp, { timeout: "2 minutes" })(
                   excludedListIds: [],
                   from: { email: "news@acme.example" },
                   html: "<p>Hello!</p>",
-                  listIds: [list.id],
-                  providerConnectionId: connection.id,
+                  listIds: [owner.listId],
+                  providerConnectionId: owner.connectionId,
                   subject,
                 },
               });
@@ -515,9 +488,16 @@ layer(TestApp, { timeout: "2 minutes" })(
               yield* client.campaigns.send({
                 params: { ...params, campaignId: campaign.id },
               });
-              yield* (yield* QueueWorker).deliverAll;
+              yield* TestClock.withLive((yield* QueueWorker).deliverAll);
 
-              return { campaign, sent: yield* sentWith(subject) };
+              const sent = (yield* (yield* SesOutbox).sent).flatMap(
+                ({ email }, index) =>
+                  email.subject === subject
+                    ? [{ email, messageId: `ses-${index + 1}` }]
+                    : []
+              );
+
+              return { campaign, sent };
             });
 
           const first = yield* sendOne("Issue 1");
@@ -529,27 +509,32 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           const second = yield* sendOne("Issue 2");
 
-          const adaEmail = second.sent.find(
-            (each) => each.to === "ada@example.com"
+          const adaRecord = second.sent.find(
+            (each) => each.email.to === "ada@example.com"
           );
 
-          yield* (yield* BounceInbox).receive(
-            adaEmail?.bounceAddress ?? "none",
-            deliveryStatusReport({
-              action: "failed",
-              recipient: "ada@example.com",
-              status: "5.1.1",
-            })
+          const linRecord = second.sent.find(
+            (each) => each.email.to === "lin@example.com"
           );
 
-          const graceEmail = second.sent.find(
-            (each) => each.to === "grace@example.com"
+          yield* postSignedSns(
+            owner.url,
+            notification(
+              sesBounce(adaRecord?.messageId ?? "missing", "Permanent")
+            )
+          );
+          yield* postSignedSns(
+            owner.url,
+            notification(sesComplaint(linRecord?.messageId ?? "missing"))
           );
 
-          const graceOptOutPath = unsubscribePath(graceEmail ?? {}).replace(
-            "/unsubscribe?",
-            "/unsubscribe/all?"
+          const graceRecord = second.sent.find(
+            (each) => each.email.to === "grace@example.com"
           );
+
+          const graceOptOutPath = unsubscribePath(
+            graceRecord?.email ?? {}
+          ).replace("/unsubscribe?", "/unsubscribe/all?");
 
           yield* post(graceOptOutPath, ONE_CLICK);
 
@@ -563,6 +548,7 @@ layer(TestApp, { timeout: "2 minutes" })(
           });
 
           const ada = contacts.find((c) => c.email === "ada@example.com");
+          const lin = contacts.find((c) => c.email === "lin@example.com");
           const grace = contacts.find((c) => c.email === "grace@example.com");
 
           assert.deepStrictEqual(
@@ -570,18 +556,20 @@ layer(TestApp, { timeout: "2 minutes" })(
             {
               bounced: 1,
               clicked: 0,
-              complained: 0,
-              delivered: 1,
+              complained: 1,
+              delivered: 2,
               hardBounced: 1,
               opened: 0,
               opensInflatedByPrivacyProtection: true,
-              sent: 2,
+              sent: 3,
               softBounced: 0,
               unsubscribed: 1,
             }
           );
           assert.strictEqual(ada?.engagement.sent, 2);
           assert.strictEqual(ada?.engagement.bounced, 1);
+          assert.strictEqual(lin?.engagement.sent, 2);
+          assert.strictEqual(lin?.engagement.complained, 1);
           const firstSentAt = firstAda?.engagement.lastSentAt ?? null;
           const secondSentAt = ada?.engagement.lastSentAt ?? null;
 
@@ -598,7 +586,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             (yield* client.campaigns.report({
               params: { ...params, campaignId: first.campaign.id },
             })).delivered,
-            2
+            3
           );
         })
     );

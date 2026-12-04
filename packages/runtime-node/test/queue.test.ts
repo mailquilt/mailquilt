@@ -1,7 +1,6 @@
 import { PgClient } from "@effect/sql-pg";
 import { assert, describe, it as vitestIt, layer } from "@effect/vitest";
 import {
-  BounceDomain,
   Campaigns,
   CloudflareEmailProvider,
   Confirmations,
@@ -349,7 +348,6 @@ const consumerPorts = (campaigns: Layer.Layer<Campaigns>) =>
     Layer.mock(SesProvider, {}),
     Layer.mock(SignedTokens, {}),
     Layer.mock(SmtpProvider, {}),
-    Layer.succeed(BounceDomain, { domain: Option.none() }),
     deploymentModeLayer(false)
   );
 

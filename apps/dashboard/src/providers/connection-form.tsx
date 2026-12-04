@@ -34,7 +34,6 @@ import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { SettingsSection } from "../layout/settings-section.tsx";
-import { BounceAddressChoice } from "./bounce-address-choice.tsx";
 import type { ConnectionToSave } from "./providers-api.ts";
 import { SES_REGIONS, sesRegionLabel } from "./ses-regions.ts";
 
@@ -63,7 +62,6 @@ const ConnectionFormValues = Schema.Struct({
   apiTokenChoice: AccessKeySchema,
   apiToken: Schema.String,
   emailsPerMinute: Schema.String,
-  usesBounceAddress: Schema.Boolean,
 });
 
 type SignIn = typeof SignInSchema.Type;
@@ -140,7 +138,6 @@ export interface SavedServer {
   readonly smtp: typeof SmtpServer.Type;
   readonly signsIn: boolean;
   readonly emailsPerMinute?: number | null;
-  readonly usesBounceAddress?: boolean;
 }
 
 /** An SES account already saved, as the API shows it: its Region, never its access key. */
@@ -279,17 +276,12 @@ const defaultsFor = (connection?: SavedConnection) => {
     security: server?.smtp.security ?? "starttls",
     signIn: signInFor(server),
     username: "",
-    usesBounceAddress: server?.usesBounceAddress ?? false,
   };
 
   return values;
 };
 
-// WARNING: the choice is sent only when the form offered it, so saving on an install that receives no bounces keeps a connection's saved one.
-const resultFrom = (
-  value: typeof ConnectionFormValues.Type,
-  offersBounceAddress: boolean
-) => {
+const resultFrom = (value: typeof ConnectionFormValues.Type) => {
   const from = { email: value.fromEmail, name: value.fromName };
 
   const emailsPerMinute =
@@ -336,7 +328,7 @@ const resultFrom = (
     } satisfies ConnectionFormResult;
   }
 
-  const smtp = {
+  const server = {
     ...basics,
     provider: "smtp" as const,
     smtp: {
@@ -345,10 +337,6 @@ const resultFrom = (
       security: value.security,
     },
   };
-
-  const server = offersBounceAddress
-    ? { ...smtp, usesBounceAddress: value.usesBounceAddress }
-    : smtp;
 
   const credentials = {
     keep: undefined,
@@ -557,13 +545,11 @@ const PROVIDERS = [
  * its choice says). Editing one with saved credentials offers to keep them,
  * unless where they go changes (the server, the Region or the account): then
  * they must be entered again, as the API requires. With `sendingRate`, it
- * asks for the most emails a minute, empty for none. With `bounceDomain`, an
- * SMTP server can send its Campaign emails from a bounce address there, and
- * the form says what that changes; a Cloudflare Email account says Cloudflare
- * keeps its bounces. Fields are checked with the same rules the API uses.
+ * asks for the most emails a minute, empty for none. A Cloudflare Email
+ * account says Cloudflare keeps its bounces. Fields are checked with the same
+ * rules the API uses.
  */
 export const ConnectionForm = ({
-  bounceDomain,
   busy,
   busyLabel,
   cancelHref,
@@ -579,13 +565,6 @@ export const ConnectionForm = ({
   sendingRate = false,
   submitLabel,
 }: {
-  /**
-   * The domain the install receives bounces at, as its status says, so an
-   * SMTP server can use a bounce address; `null` when it receives none, which
-   * the form says. Left out, as for the System Mailer, bounces aren't
-   * mentioned.
-   */
-  bounceDomain?: string | null;
   busy: boolean;
   /** The submit button's label while saving, such as "Connecting…". */
   busyLabel: string;
@@ -614,21 +593,11 @@ export const ConnectionForm = ({
   const savedServer = isServer(connection) ? connection : undefined;
   const saved = savedServer?.signsIn ?? false;
 
-  const domain = bounceDomain ?? null;
-
-  const offersBounceAddressFor = (provider: Provider) =>
-    provider === "smtp" && domain !== null;
-
   const form = useForm({
     defaultValues: defaultsFor(connection),
     onSubmit: ({ value }) => {
       if (!busy) {
-        onSubmit(
-          resultFrom(
-            Schema.decodeSync(ConnectionFormValues)(value),
-            offersBounceAddressFor(value.provider)
-          )
-        );
+        onSubmit(resultFrom(Schema.decodeSync(ConnectionFormValues)(value)));
       }
     },
   });
@@ -676,46 +645,18 @@ export const ConnectionForm = ({
   const serverListeners = { onChange: requireNewSignInIfServerChanged };
 
   const bouncesPart = (provider: Provider) => {
-    if (provider === "cloudflare") {
-      return (
-        <Part about={BOUNCES_ABOUT} nested={nested} title="Bounces">
-          <p className="text-sm leading-5 text-pretty text-kumo-subtle">
-            Cloudflare keeps them and sends Mailquilt no bounce reports. For a
-            while after an address bounces, Cloudflare won’t send to it, and
-            Mailquilt records those emails as failed. To stop Campaigns to an
-            address for good, Suppress it on the Suppressions page.
-          </p>
-        </Part>
-      );
-    }
-
-    if (provider !== "smtp" || bounceDomain === undefined) {
+    if (provider !== "cloudflare") {
       return null;
-    }
-
-    if (domain === null) {
-      return (
-        <Part about={BOUNCES_ABOUT} nested={nested} title="Bounces">
-          <p className="text-sm leading-5 text-pretty text-kumo-subtle">
-            This Mailquilt doesn’t receive bounces, so it can’t see this
-            server’s. Suppress an address that bounces by hand, on the
-            Suppressions page.
-          </p>
-        </Part>
-      );
     }
 
     return (
       <Part about={BOUNCES_ABOUT} nested={nested} title="Bounces">
-        <form.Field name="usesBounceAddress">
-          {(field) => (
-            <BounceAddressChoice
-              checked={field.state.value}
-              domain={domain}
-              onCheckedChange={(checked) => field.handleChange(checked)}
-            />
-          )}
-        </form.Field>
+        <p className="text-sm leading-5 text-pretty text-kumo-subtle">
+          Cloudflare keeps them and sends Mailquilt no bounce reports. For a
+          while after an address bounces, Cloudflare won’t send to it, and
+          Mailquilt records those emails as failed. To stop Campaigns to an
+          address for good, Suppress it on the Suppressions page.
+        </p>
       </Part>
     );
   };

@@ -16,7 +16,6 @@ import {
 } from "@repo/domain";
 import { Context, Effect, Option } from "effect";
 
-import { BounceDomain } from "./bounce-domain.ts";
 import { CurrentUser } from "./current-user.ts";
 import { InstanceAdmin } from "./instance-admin.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
@@ -98,17 +97,15 @@ export const setUpAndSignUp = Effect.gen(function* setUpAndSignUp() {
 });
 
 /**
- * Whether setup has run, who may sign up, and the domain the install
- * receives bounces at, if any. Anyone may ask.
+ * Whether setup has run, who may sign up, and public sign-in capabilities.
+ * Anyone may ask.
  */
 export const instanceStatus = Effect.gen(function* instanceStatus() {
   const instance = yield* Instance;
-  const { domain } = yield* BounceDomain;
   const envMailer = yield* SystemMailerConfig;
   const status = yield* instance.status;
 
   return new InstanceStatus({
-    bounceDomain: Option.getOrNull(domain),
     magicLinkEnabled: Option.isSome(envMailer) || status.hasSystemMailer,
     setUp: status.setUp,
     signUp: status.signUp,
