@@ -1,7 +1,6 @@
 import { MailquiltApi } from "@repo/contract";
 import {
   addToList,
-  asMemberOf,
   createList,
   getList,
   getSignupForm,
@@ -11,51 +10,68 @@ import {
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { signedIn } from "./auth/signed-in.ts";
+import { authorizeOrganization } from "./auth/authorize.ts";
 
-/** An Organization's Lists, for its members (ADR 0007). */
+/** An Organization's Lists, for its members or scoped API keys (ADR 0007). */
 export const ListsHandlers = HttpApiBuilder.group(
   MailquiltApi,
   "lists",
   (handlers) =>
     handlers
       .handle("list", ({ params }) =>
-        listLists.pipe(asMemberOf(params.organizationId, "member"), signedIn)
+        listLists.pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "lists:read",
+          })
+        )
       )
       .handle("create", ({ params, payload }) =>
         createList(payload).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "lists:write",
+          })
         )
       )
       .handle("get", ({ params }) =>
         getList(params.listId).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "lists:read",
+          })
         )
       )
       .handle("update", ({ params, payload }) =>
         updateList(params.listId, payload).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "lists:write",
+          })
         )
       )
       .handle("addContacts", ({ params, payload }) =>
         addToList(params.listId, payload.contactIds).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "lists:write",
+          })
         )
       )
       .handle("getSignupForm", ({ params }) =>
         getSignupForm(params.listId).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "lists:read",
+          })
         )
       )
       .handle("updateSignupForm", ({ params, payload }) =>
         updateSignupForm(params.listId, payload).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "lists:write",
+          })
         )
       )
 );

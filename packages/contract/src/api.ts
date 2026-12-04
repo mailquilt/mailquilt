@@ -1,5 +1,6 @@
-import { HttpApi } from "effect/http-api";
+import { HttpApi, OpenApi } from "effect/http-api";
 
+import { ApiKeysApi } from "./api-keys.ts";
 import { CampaignsApi } from "./campaigns.ts";
 import { ContactFieldsApi } from "./contact-fields.ts";
 import { ContactImportsApi } from "./contact-imports.ts";
@@ -22,6 +23,7 @@ import { SystemApi } from "./system.ts";
  */
 export class MailquiltApi extends HttpApi.make("mailquilt")
   .add(OrganizationsApi)
+  .add(ApiKeysApi)
   .add(MembersApi)
   .add(InvitationsApi)
   .add(ContactFieldsApi)
@@ -35,4 +37,10 @@ export class MailquiltApi extends HttpApi.make("mailquilt")
   .add(CampaignsApi)
   .add(InstanceApi)
   .prefix("/api")
-  .add(SystemApi) {}
+  .add(SystemApi)
+  .annotate(OpenApi.Title, "Mailquilt API")
+  .annotate(OpenApi.Version, "1.0.0")
+  .annotate(
+    OpenApi.Description,
+    "Mailquilt public HTTP API. Authenticate server-to-server requests with `Authorization: Bearer mq_...` using a scoped Organization API key (600 requests/minute per key; CORS disabled)."
+  ) {}

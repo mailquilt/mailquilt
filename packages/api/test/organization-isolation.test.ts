@@ -3,6 +3,7 @@ import { MailquiltApi } from "@repo/contract";
 import { SignedTokens, signedTokensLayer } from "@repo/core";
 import { OrganizationIdSchema } from "@repo/domain";
 import type {
+  ApiKeyId,
   CampaignId,
   ContactFieldId,
   ContactId,
@@ -24,6 +25,7 @@ import { APP_URL, AppFetch, TEST_ENCRYPTION_KEYS, TestApp } from "./harness.ts";
 type Client = Effect.Success<typeof signedInClient>;
 
 interface Target {
+  readonly apiKeyId: ApiKeyId;
   readonly organizationId: OrganizationId;
   readonly campaignId: CampaignId;
   readonly contactFieldId: ContactFieldId;
@@ -66,6 +68,22 @@ const intruderConnection = {
 
 // WARNING: every endpoint under /organizations/:organizationId needs a case here; the first test fails until it has one.
 const TENANT_ENDPOINTS = {
+  "GET /api/organizations/:organizationId/api-keys": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.apiKeys.list({ params: { organizationId } }),
+  "POST /api/organizations/:organizationId/api-keys": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.apiKeys.create({
+      params: { organizationId },
+      payload: { name: "Intruder", scopes: ["contacts:read"] },
+    }),
+  "DELETE /api/organizations/:organizationId/api-keys/:apiKeyId": (
+    client: Client,
+    { apiKeyId, organizationId }: Target
+  ) => client.apiKeys.revoke({ params: { apiKeyId, organizationId } }),
   "GET /api/organizations/:organizationId/campaigns": (
     client: Client,
     { organizationId }: Target
@@ -515,7 +533,13 @@ const ownedData = (owner: Client) =>
       payload: { email: `invitee-${readers}@example.com`, role: "member" },
     });
 
+    const createdApiKey = yield* owner.apiKeys.create({
+      params,
+      payload: { name: "CI", scopes: ["contacts:read"] },
+    });
+
     return {
+      apiKeyId: createdApiKey.apiKey.id,
       campaignId: campaign.id,
       contactEmail: contact.email,
       contactFieldId: contactField.id,

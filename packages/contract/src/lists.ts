@@ -14,9 +14,11 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
   ContactNotFoundError,
+  InsufficientScopeError,
   ListNotFoundError,
   OrganizationNotFoundError,
   ProviderConnectionNotFoundError,
+  RateLimitedError,
   SignInRequiredError,
   SignupFormSlugRequiredError,
   SignupFormSlugTakenError,
@@ -35,7 +37,12 @@ const listParams = { ...organizationParams, listId: ListIdSchema };
 export class ListsApi extends HttpApiGroup.make("lists")
   .add(
     HttpApiEndpoint.get("list", "/organizations/:organizationId/lists", {
-      error: [SignInRequiredError, OrganizationNotFoundError],
+      error: [
+        SignInRequiredError,
+        OrganizationNotFoundError,
+        InsufficientScopeError,
+        RateLimitedError,
+      ],
       params: organizationParams,
       success: Schema.Array(List),
     })
@@ -45,6 +52,8 @@ export class ListsApi extends HttpApiGroup.make("lists")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        InsufficientScopeError,
+        RateLimitedError,
         ProviderConnectionNotFoundError,
       ],
       params: organizationParams,
@@ -61,6 +70,8 @@ export class ListsApi extends HttpApiGroup.make("lists")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        InsufficientScopeError,
+        RateLimitedError,
         ListNotFoundError,
       ],
       params: listParams,
@@ -75,6 +86,8 @@ export class ListsApi extends HttpApiGroup.make("lists")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           ListNotFoundError,
           ProviderConnectionNotFoundError,
         ],
@@ -96,6 +109,8 @@ export class ListsApi extends HttpApiGroup.make("lists")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           ListNotFoundError,
           ContactNotFoundError,
         ],
@@ -117,6 +132,8 @@ export class ListsApi extends HttpApiGroup.make("lists")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           ListNotFoundError,
         ],
         params: listParams,
@@ -132,6 +149,8 @@ export class ListsApi extends HttpApiGroup.make("lists")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           ListNotFoundError,
           SignupFormSlugRequiredError,
           SignupFormSlugTakenError,

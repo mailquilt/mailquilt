@@ -16,11 +16,13 @@ import {
   CampaignNotFoundError,
   CampaignNotSendingError,
   DnsLookupFailedError,
+  InsufficientScopeError,
   ListNotFoundError,
   NoSubscribedContactsError,
   PostalAddressRequiredError,
   OrganizationNotFoundError,
   ProviderConnectionNotFoundError,
+  RateLimitedError,
   ScheduleInPastError,
   SendingDomainNotReadyError,
   SendingDomainRequiredError,
@@ -78,7 +80,12 @@ export const RecipientCount = Schema.Struct({ recipients: Count });
 export class CampaignsApi extends HttpApiGroup.make("campaigns")
   .add(
     HttpApiEndpoint.get("list", "/organizations/:organizationId/campaigns", {
-      error: [SignInRequiredError, OrganizationNotFoundError],
+      error: [
+        SignInRequiredError,
+        OrganizationNotFoundError,
+        InsufficientScopeError,
+        RateLimitedError,
+      ],
       params: organizationParams,
       query: CampaignQuery,
       success: CampaignPage,
@@ -89,6 +96,8 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        InsufficientScopeError,
+        RateLimitedError,
         ListNotFoundError,
         ProviderConnectionNotFoundError,
       ],
@@ -105,6 +114,8 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           ListNotFoundError,
         ],
         params: organizationParams,
@@ -121,6 +132,8 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           CampaignNotFoundError,
         ],
         params: campaignParams,
@@ -136,6 +149,8 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           CampaignNotFoundError,
         ],
         params: campaignParams,
@@ -151,6 +166,8 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           CampaignNotFoundError,
           CampaignNotDraftError,
           ListNotFoundError,
@@ -170,6 +187,8 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           CampaignNotFoundError,
           CampaignNotDraftError,
           ProviderConnectionNotFoundError,
@@ -192,6 +211,8 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           CampaignNotFoundError,
           CampaignNotDraftError,
           ProviderConnectionNotFoundError,
@@ -216,6 +237,8 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           CampaignNotFoundError,
           CampaignNotDraftError,
         ],
@@ -232,6 +255,8 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           CampaignNotFoundError,
           CampaignNotSendingError,
         ],
@@ -248,6 +273,8 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           CampaignNotFoundError,
           CampaignNotSendingError,
         ],
@@ -264,6 +291,8 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           CampaignNotFoundError,
           CampaignNotSendingError,
         ],

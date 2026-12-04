@@ -203,3 +203,15 @@ export type SecurityEventId = typeof SecurityEventIdSchema.Type;
 export const newSecurityEventId = newId("sec").pipe(
   Effect.map((id) => SecurityEventIdSchema.make(id))
 );
+
+/** An API Key's ID, `key_…`. */
+export const ApiKeyIdSchema = Schema.String.check(hasPrefix("key")).pipe(
+  Schema.brand("ApiKeyId")
+);
+
+export type ApiKeyId = typeof ApiKeyIdSchema.Type;
+
+/** A new API Key ID. IDs made later sort after earlier ones. */
+export const newApiKeyId = newId("key").pipe(
+  Effect.map((id) => ApiKeyIdSchema.make(id))
+);

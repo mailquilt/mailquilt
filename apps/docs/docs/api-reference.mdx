@@ -1,0 +1,61 @@
+---
+title: Public API Reference
+description: Authenticate server-to-server requests with scoped Mailquilt API keys and explore the OpenAPI 3.1 specification.
+---
+
+Mailquilt exposes a typed HTTP API under `/api` backed by an OpenAPI 3.1 document generated directly from `@repo/contract`.
+
+## OpenAPI specification
+
+Every Mailquilt deployment serves its machine-readable OpenAPI 3.1 schema at:
+
+```text
+GET /api/openapi.json
+```
+
+Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types.
+
+## Authentication
+
+Create an API key for an Organization as an **admin** or **owner**. Each key:
+
+- Starts with the `mq_` prefix so secret scanners can detect accidental leaks.
+- Is shown **once** at creation time and stored only as a SHA-256 hash.
+- Is scoped to a single Organization and an explicit set of permissions.
+- Tracks `lastUsedAt` and can be revoked at any time.
+
+Pass the key in the `Authorization` header:
+
+```bash
+curl https://your-mailquilt-host/api/organizations/org_.../contacts \
+  -H "Authorization: Bearer mq_..."
+```
+
+### Browser and CORS policy
+
+API keys are strictly for **server-to-server** use. Mailquilt does not send `Access-Control-Allow-Origin` headers and rejects API-key requests carrying a browser `Origin` header.
+
+### Scopes
+
+| Scope | Grants access to |
+| --- | --- |
+| `contacts:read` | List and read Contacts, Contact custom fields, and Contact imports |
+| `contacts:write` | Create and update Contacts, manage Contact custom fields, upload and start Contact imports |
+| `lists:read` | List and read Lists and List signup forms |
+| `lists:write` | Create and update Lists, add Contacts to Lists, update signup forms |
+| `campaigns:read` | List and read Campaigns, Campaign reports, and recipient counts |
+| `campaigns:write` | Create, update, send, schedule, pause, resume, and cancel Campaigns |
+| `suppressions:read` | List Suppressions |
+| `suppressions:write` | Add manual Suppressions and remove manual Suppressions |
+
+Session-only administrative actions (creating or revoking API keys, inviting or removing members, changing roles, managing Provider Connections or Sending Domains, viewing security events, and deleting an Organization) cannot be performed with an API key.
+
+## Rate limits
+
+Each API key is limited to **600 requests per minute**. Every authenticated API-key response includes standard rate-limit headers:
+
+- `RateLimit-Limit` — maximum requests allowed in the current window (`600`).
+- `RateLimit-Remaining` — requests remaining in the current window.
+- `RateLimit-Reset` — seconds until the window resets.
+
+When the limit is exceeded, Mailquilt responds with HTTP `429 Too Many Requests` and includes a `Retry-After` header indicating how many seconds to wait before retrying.

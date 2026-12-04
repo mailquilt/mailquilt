@@ -1,4 +1,16 @@
 export {
+  ApiKeys,
+  asApiKeyOf,
+  createApiKey,
+  generateApiKeyToken,
+  hashApiKeyToken,
+  listApiKeys,
+  revokeApiKey,
+} from "./api-keys.ts";
+
+export type { ActiveApiKey, ApiKeyRateLimitInfo } from "./api-keys.ts";
+
+export {
   Campaigns,
   cancelCampaign,
   cancelCampaignSchedule,

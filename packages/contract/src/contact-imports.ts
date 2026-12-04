@@ -14,10 +14,12 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 import {
   ContactImportNotFoundError,
   ContactImportNotStartableError,
+  InsufficientScopeError,
   InvalidContactImportMappingError,
   InvalidCsvFileError,
   ListNotFoundError,
   OrganizationNotFoundError,
+  RateLimitedError,
   SignInRequiredError,
 } from "./errors.ts";
 import { organizationParams } from "./params.ts";
@@ -65,7 +67,12 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
       "list",
       "/organizations/:organizationId/contact-imports",
       {
-        error: [SignInRequiredError, OrganizationNotFoundError],
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+        ],
         params: organizationParams,
         query: ContactImportQuery,
         success: ContactImportPage,
@@ -80,6 +87,8 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           InvalidCsvFileError,
         ],
         params: organizationParams,
@@ -102,6 +111,8 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           ContactImportNotFoundError,
         ],
         params: importParams,
@@ -117,6 +128,8 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           ContactImportNotFoundError,
           ContactImportNotStartableError,
           ListNotFoundError,
@@ -136,6 +149,8 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
           ContactImportNotFoundError,
         ],
         params: importParams,

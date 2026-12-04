@@ -13,6 +13,26 @@ export {
 
 export { AddedToList, MAX_CONTACTS_ADDED_AT_ONCE } from "./added-to-list.ts";
 
+export {
+  API_KEY_DISPLAY_PREFIX_LENGTH,
+  API_KEY_RATE_LIMIT,
+  API_KEY_SCOPES,
+  API_KEY_TOKEN_PREFIX,
+  ApiKey,
+  ApiKeyName,
+  ApiKeyScopes,
+  ApiKeyScopeSchema,
+  MAX_API_KEY_NAME_LENGTH,
+} from "./api-key.ts";
+
+export type { ApiKeyScope } from "./api-key.ts";
+
+export { ApiKeyNotFound } from "./api-key-not-found.ts";
+
+export { CreatedApiKey } from "./created-api-key.ts";
+
+export { InsufficientScope } from "./insufficient-scope.ts";
+
 export { Campaign } from "./campaign.ts";
 
 export {
@@ -188,6 +208,7 @@ export { DnsLookupFailed } from "./dns-lookup-failed.ts";
 export { Health } from "./health.ts";
 
 export {
+  ApiKeyIdSchema,
   CampaignIdSchema,
   ContactFieldIdSchema,
   ContactIdSchema,
@@ -196,6 +217,7 @@ export {
   InvitationIdSchema,
   ListIdSchema,
   MemberIdSchema,
+  newApiKeyId,
   newCampaignId,
   newContactFieldId,
   newContactId,
@@ -219,6 +241,7 @@ export {
 } from "./ids.ts";
 
 export type {
+  ApiKeyId,
   CampaignId,
   ContactFieldId,
   ContactId,

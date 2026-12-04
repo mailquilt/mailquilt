@@ -1,6 +1,5 @@
 import { MailquiltApi } from "@repo/contract";
 import {
-  asMemberOf,
   createContactField,
   getContactField,
   listContactFields,
@@ -9,9 +8,9 @@ import {
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { signedIn } from "./auth/signed-in.ts";
+import { authorizeOrganization } from "./auth/authorize.ts";
 
-/** An Organization's Contact custom field definitions, for its members (ADR 0007). */
+/** An Organization's Contact custom field definitions, for its members or scoped API keys (ADR 0007). */
 export const ContactFieldsHandlers = HttpApiBuilder.group(
   MailquiltApi,
   "contactFields",
@@ -19,32 +18,42 @@ export const ContactFieldsHandlers = HttpApiBuilder.group(
     handlers
       .handle("list", ({ params }) =>
         listContactFields.pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:read",
+          })
         )
       )
       .handle("create", ({ params, payload }) =>
         createContactField(payload).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:write",
+          })
         )
       )
       .handle("get", ({ params }) =>
         getContactField(params.contactFieldId).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:read",
+          })
         )
       )
       .handle("update", ({ params, payload }) =>
         updateContactField(params.contactFieldId, payload.name).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:write",
+          })
         )
       )
       .handle("remove", ({ params }) =>
         removeContactField(params.contactFieldId).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:write",
+          })
         )
       )
 );

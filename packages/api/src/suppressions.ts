@@ -1,15 +1,14 @@
 import { MailquiltApi } from "@repo/contract";
 import {
   addSuppressions,
-  asMemberOf,
   listSuppressions,
   removeSuppression,
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { signedIn } from "./auth/signed-in.ts";
+import { authorizeOrganization } from "./auth/authorize.ts";
 
-/** An Organization's Suppressions, for its members (ADR 0007). */
+/** An Organization's Suppressions, for its members or scoped API keys (ADR 0007). */
 export const SuppressionsHandlers = HttpApiBuilder.group(
   MailquiltApi,
   "suppressions",
@@ -17,20 +16,26 @@ export const SuppressionsHandlers = HttpApiBuilder.group(
     handlers
       .handle("list", ({ params, query }) =>
         listSuppressions(query).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "suppressions:read",
+          })
         )
       )
       .handle("add", ({ params, payload }) =>
         addSuppressions(payload.emails).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "suppressions:write",
+          })
         )
       )
       .handle("remove", ({ params }) =>
         removeSuppression(params.suppressionId).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "suppressions:write",
+          })
         )
       )
 );

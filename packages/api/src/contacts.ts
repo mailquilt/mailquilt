@@ -10,9 +10,10 @@ import {
 import { Effect } from "effect";
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api";
 
+import { authorizeOrganization } from "./auth/authorize.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
-/** An Organization's Contacts, for its members (ADR 0007). */
+/** An Organization's Contacts, for its members or scoped API keys (ADR 0007). */
 export const ContactsHandlers = HttpApiBuilder.group(
   MailquiltApi,
   "contacts",
@@ -20,8 +21,10 @@ export const ContactsHandlers = HttpApiBuilder.group(
     handlers
       .handle("list", ({ params, query }) =>
         listContacts(query).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:read",
+          })
         )
       )
       .handle("export", ({ params, query }) =>
@@ -44,18 +47,27 @@ export const ContactsHandlers = HttpApiBuilder.group(
           payload.email,
           payload.listIds ?? [],
           payload.fields ?? {}
-        ).pipe(asMemberOf(params.organizationId, "member"), signedIn)
+        ).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:write",
+          })
+        )
       )
       .handle("get", ({ params }) =>
         getContact(params.contactId).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:read",
+          })
         )
       )
       .handle("update", ({ params, payload }) =>
         updateContact(params.contactId, payload.fields).pipe(
-          asMemberOf(params.organizationId, "member"),
-          signedIn
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:write",
+          })
         )
       )
 );

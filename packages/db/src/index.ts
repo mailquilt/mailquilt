@@ -1,6 +1,7 @@
 import { Layer } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { ApiKeysLive } from "./api-keys.ts";
 import { CampaignsLive } from "./campaigns.ts";
 import { ConfirmationsLive } from "./confirmations.ts";
 import { ContactFieldsLive } from "./contact-fields.ts";
@@ -22,6 +23,8 @@ import { SendingDomainsLive } from "./sending-domains.ts";
 import { SignupFormsLive } from "./signup-forms.ts";
 import { SuppressionsLive } from "./suppressions.ts";
 import { UnsubscribesLive } from "./unsubscribes.ts";
+
+export { ApiKeysLive } from "./api-keys.ts";
 
 export { CampaignsLive } from "./campaigns.ts";
 
@@ -74,6 +77,7 @@ export { UnsubscribesLive } from "./unsubscribes.ts";
  * `CredentialCipher`, which each runtime provides.
  */
 export const DatabasePortsLive = Layer.mergeAll(
+  ApiKeysLive,
   CampaignsLive,
   ConfirmationsLive,
   ContactFieldsLive,

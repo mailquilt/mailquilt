@@ -3,6 +3,7 @@ import { MailquiltApi } from "@repo/contract";
 import { SignedTokens, signedTokensLayer } from "@repo/core";
 import { SystemMailerOutbox } from "@repo/core/testing";
 import type {
+  ApiKeyId,
   CampaignId,
   ContactFieldId,
   ContactId,
@@ -144,6 +145,7 @@ const inviteAndAccept = (
   });
 
 interface RoleTarget {
+  readonly apiKeyId: ApiKeyId;
   readonly organizationId: OrganizationId;
   readonly campaignId: CampaignId;
   readonly contactFieldId: ContactFieldId;
@@ -176,6 +178,24 @@ const sampleCampaign = {
 
 // WARNING: every endpoint under /organizations/:organizationId must declare its required role here; the coverage test fails if any endpoint is missing.
 const TENANT_ENDPOINT_ROLES = {
+  "GET /api/organizations/:organizationId/api-keys": {
+    call: (client, { organizationId }) =>
+      client.apiKeys.list({ params: { organizationId } }),
+    role: "admin",
+  },
+  "POST /api/organizations/:organizationId/api-keys": {
+    call: (client, { organizationId }) =>
+      client.apiKeys.create({
+        params: { organizationId },
+        payload: { name: "Key", scopes: ["contacts:read"] },
+      }),
+    role: "admin",
+  },
+  "DELETE /api/organizations/:organizationId/api-keys/:apiKeyId": {
+    call: (client, { apiKeyId, organizationId }) =>
+      client.apiKeys.revoke({ params: { apiKeyId, organizationId } }),
+    role: "admin",
+  },
   "GET /api/organizations/:organizationId": {
     call: (client, { organizationId }) =>
       client.organizations.get({ params: { organizationId } }),
@@ -1074,7 +1094,13 @@ layer(TestApp, { timeout: "2 minutes" })(
             payload: { email: uniqueEmail(), role: "member" },
           });
 
+          const createdApiKey = yield* owner.apiKeys.create({
+            params,
+            payload: { name: "Role test key", scopes: ["contacts:read"] },
+          });
+
           const target: RoleTarget = {
+            apiKeyId: createdApiKey.apiKey.id,
             campaignId: campaign.id,
             contactFieldId: contactField.id,
             contactId: contact.id,

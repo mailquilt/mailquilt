@@ -55,15 +55,29 @@ export const RateLimiterLive = Layer.effect(
               resetAt: rateLimits.resetAt,
             });
 
+          const resetAtMs =
+            counted === undefined
+              ? nextReset.getTime()
+              : counted.resetAt.getTime();
+
+          const remainingMs = Math.max(0, resetAtMs - now);
+          const resetSeconds = Math.ceil(remainingMs / 1000);
+
           if (counted === undefined || counted.count <= rule.max) {
-            return { allowed: true } as const;
+            return {
+              allowed: true,
+              limit: rule.max,
+              remaining: Math.max(0, rule.max - (counted?.count ?? 1)),
+              resetSeconds,
+            } as const;
           }
 
           return {
             allowed: false,
-            retryAfter: Duration.millis(
-              Math.max(0, counted.resetAt.getTime() - now)
-            ),
+            limit: rule.max,
+            remaining: 0,
+            resetSeconds,
+            retryAfter: Duration.millis(remainingMs),
           } as const;
         }).pipe(Effect.orDie),
     };
