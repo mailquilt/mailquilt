@@ -1,4 +1,4 @@
-import { Button } from "@cloudflare/kumo";
+import { Button, DropdownMenu } from "@cloudflare/kumo";
 import type { List, Organization } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 import {
@@ -9,7 +9,13 @@ import {
 import { useMemo, useRef } from "react";
 
 import { loadingFirstTime } from "../api.ts";
-import { CaretRightIcon, PlusIcon } from "../icons/icons.tsx";
+import {
+  ArrowSquareOutIcon,
+  CaretRightIcon,
+  DotsThreeIcon,
+  EnvelopeSimpleIcon,
+  PlusIcon,
+} from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
@@ -137,13 +143,46 @@ const listColumns = (biggest: number) =>
       id: "summary",
     }),
     helper.display({
-      cell: () => (
-        <CaretRightIcon
-          aria-hidden="true"
-          className="ml-auto size-4 text-kumo-subtle"
-        />
+      cell: ({ row }) => (
+        <span className="relative z-10 flex items-center justify-end gap-1">
+          <DropdownMenu>
+            <DropdownMenu.Trigger
+              className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+              render={
+                <button
+                  aria-label={`More for ${row.original.name}`}
+                  type="button"
+                />
+              }
+            >
+              <DotsThreeIcon
+                aria-hidden="true"
+                className="size-5"
+                weight="bold"
+              />
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
+              <DropdownMenu.Item
+                href={`/lists/${row.original.id}`}
+                icon={EnvelopeSimpleIcon}
+              >
+                Double opt-in
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                href={`/lists/${row.original.id}/signup-form`}
+                icon={ArrowSquareOutIcon}
+              >
+                Signup form
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu>
+          <CaretRightIcon
+            aria-hidden="true"
+            className="size-4 text-kumo-subtle"
+          />
+        </span>
       ),
-      header: () => <span className="sr-only">Open</span>,
+      header: () => <span className="sr-only">Actions</span>,
       id: "open",
     }),
   ]);
@@ -152,7 +191,7 @@ const COLUMN_CLASSES = {
   created: "whitespace-nowrap max-xl:hidden",
   makeUp: "w-[32%] max-xl:hidden",
   name: "mq-name-with-bar max-w-[24rem] wrap-anywhere max-xl:max-w-64 xl:truncate xl:whitespace-nowrap",
-  open: "w-8",
+  open: "w-16",
   pending: NUMBER,
   subscribed: NUMBER,
   summary: "sm:hidden",

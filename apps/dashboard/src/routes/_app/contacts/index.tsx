@@ -5,11 +5,11 @@ import { useEffect, useRef } from "react";
 import {
   consistentSearch,
   decodeContactSearch,
-} from "../../audience/contact-search.ts";
-import type { ContactSearch } from "../../audience/contact-search.ts";
-import { ContactsPage } from "../../audience/contacts-page.tsx";
-import { NeedsOrganization } from "../../audience/needs-organization.tsx";
-import { useOrganizations } from "../../organizations/organizations.tsx";
+} from "../../../audience/contact-search.ts";
+import type { ContactSearch } from "../../../audience/contact-search.ts";
+import { ContactsPage } from "../../../audience/contacts-page.tsx";
+import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
+import { useOrganizations } from "../../../organizations/organizations.tsx";
 
 const Contacts = () => {
   const { active } = useOrganizations();
@@ -41,7 +41,7 @@ const Contacts = () => {
 
 const readSearch = flow(decodeContactSearch, consistentSearch);
 
-export const Route = createFileRoute("/_app/contacts")({
+export const Route = createFileRoute("/_app/contacts/")({
   // WARNING: the router keeps every key validateSearch leaves out, so an address with a part it drops is replaced with the cleaned one (ADR 0012).
   beforeLoad: ({ search }) => {
     const cleaned = readSearch(search);

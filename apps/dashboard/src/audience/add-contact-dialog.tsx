@@ -1,16 +1,23 @@
 import { Banner, Checkbox } from "@cloudflare/kumo";
 import { ContactEmail, ListIdSchema } from "@repo/domain";
-import type { List, ListId, Organization } from "@repo/domain";
+import type { ContactField, List, ListId, Organization } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Predicate, Schema } from "effect";
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
 
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useCreateContact } from "./audience-api.ts";
+import {
+  CustomFieldInputs,
+  draftsFromFields,
+  parseCustomFieldDrafts,
+} from "./contact-field-inputs.tsx";
 import { formatCount, wrappableAddress } from "./format.ts";
+
+const NO_CUSTOM_FIELDS: readonly ContactField[] = [];
 
 const NewContact = Schema.Struct({
   email: ContactEmail,
@@ -22,11 +29,13 @@ const listNames = (lists: readonly List[], ids: readonly ListId[]) =>
 
 /**
  * Adds one Contact, optionally subscribed to Lists, which start as
- * `preselected` (the List the table is filtered by). An address the
- * Organization already has is reported on the field, whatever its case.
- * Give it `useDialog`'s `key` and `handleExited`, so each opening starts empty.
+ * `preselected` (the List the table is filtered by), and with optional custom
+ * field values. An address the Organization already has is reported on the
+ * field, whatever its case. Give it `useDialog`'s `key` and `handleExited`, so
+ * each opening starts empty.
  */
 export const AddContactDialog = ({
+  customFields = NO_CUSTOM_FIELDS,
   finalFocus,
   lists,
   onExited,
@@ -35,6 +44,7 @@ export const AddContactDialog = ({
   organization,
   preselected,
 }: {
+  customFields?: readonly ContactField[];
   finalFocus?: React.RefObject<HTMLElement | null>;
   lists: readonly List[];
   /** `useDialog`'s `handleExited`, so it starts fresh after each close. */
@@ -49,6 +59,14 @@ export const AddContactDialog = ({
   const formId = useId();
   const emailField = useRef<HTMLInputElement>(null);
 
+  const [fieldDrafts, setFieldDrafts] = useState<Record<string, string>>(() =>
+    draftsFromFields(customFields)
+  );
+
+  const [fieldErrors, setFieldErrors] = useState<
+    Readonly<Record<string, string>>
+  >({});
+
   const blank: typeof NewContact.Encoded = { email: "", listIds: preselected };
 
   const form = useForm({
@@ -56,8 +74,23 @@ export const AddContactDialog = ({
     onSubmit: ({ value }) => {
       const { email, listIds } = Schema.decodeSync(NewContact)(value);
 
+      const parsedFields = parseCustomFieldDrafts(customFields, fieldDrafts, {
+        includeCleared: false,
+      });
+
+      if (!parsedFields.ok) {
+        setFieldErrors(parsedFields.errors);
+
+        return;
+      }
+
+      setFieldErrors({});
+      const hasFields = Object.keys(parsedFields.patch).length > 0;
+
       create.mutate(
-        { email, listIds },
+        hasFields
+          ? { email, fields: parsedFields.patch, listIds }
+          : { email, listIds },
         {
           onError: (error) => {
             const stillTheSameAddress =
@@ -176,6 +209,19 @@ export const AddContactDialog = ({
             )}
           </form.Field>
         )}
+        <CustomFieldInputs
+          definitions={customFields}
+          drafts={fieldDrafts}
+          errors={fieldErrors}
+          onChange={(key, value) => {
+            setFieldDrafts((current) => ({ ...current, [key]: value }));
+            setFieldErrors((current) =>
+              Object.fromEntries(
+                Object.entries(current).filter(([entryKey]) => entryKey !== key)
+              )
+            );
+          }}
+        />
       </form>
     </ActionDialog>
   );

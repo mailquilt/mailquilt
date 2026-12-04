@@ -1,6 +1,7 @@
-import { Button, Checkbox, Select } from "@cloudflare/kumo";
+import { Button, Checkbox, Input, LinkButton, Select } from "@cloudflare/kumo";
 import type {
   Contact,
+  ContactField,
   ContactId,
   ContactPage,
   List,
@@ -17,10 +18,15 @@ import {
 import type { RowSelectionState } from "@tanstack/react-table";
 import { Array as Arr } from "effect";
 import type { DateTime } from "effect";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { loadingFirstTime } from "../api.ts";
-import { PlusIcon } from "../icons/icons.tsx";
+import {
+  MagnifyingGlassIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  XIcon,
+} from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
@@ -29,10 +35,16 @@ import { TablePage } from "../layout/table-page.tsx";
 import { SelectionBar, TableRegion, Toolbar } from "../layout/table-region.tsx";
 import { AddContactDialog } from "./add-contact-dialog.tsx";
 import { AddToListDialog } from "./add-to-list-dialog.tsx";
-import { useContactPage, useLists } from "./audience-api.ts";
+import { useContactFields, useContactPage, useLists } from "./audience-api.ts";
 import type { ContactSearch } from "./contact-search.ts";
 import { DataTable } from "./data-table.tsx";
 import type { StackedArea } from "./data-table.tsx";
+import { EditContactDialog } from "./edit-contact-dialog.tsx";
+import { ExportContactsDialog } from "./export-contacts-dialog.tsx";
+import {
+  FieldFilterDialog,
+  formatFieldFilterChip,
+} from "./field-filter-dialog.tsx";
 import { formatCount, formatDay } from "./format.ts";
 import {
   ListChip,
@@ -43,6 +55,8 @@ import {
 const ALL_CONTACTS = "all";
 
 const ALL_STATUSES = "all";
+
+const SEARCH_DEBOUNCE_MS = 250;
 
 const STATUSES: readonly SubscriptionStatus[] = [
   "subscribed",
@@ -59,7 +73,20 @@ const totalOf = (list: List) =>
   list.subscriptions.pending +
   list.subscriptions.unsubscribed;
 
+const hasActiveFilter = (search: ContactSearch) =>
+  search.list !== undefined ||
+  search.status !== undefined ||
+  search.search !== undefined ||
+  search.fieldKey !== undefined;
+
+const withoutCursors = (next: ContactSearch) => {
+  const { after: _a, before: _b, ...rest } = next;
+
+  return rest satisfies ContactSearch;
+};
+
 const COLUMN_CLASSES = {
+  actions: "w-10 text-right",
   added: "whitespace-nowrap sm:max-md:hidden",
   email: "max-w-[26rem] truncate whitespace-nowrap sm:max-xl:max-w-[16rem]",
   joined: "whitespace-nowrap",
@@ -69,6 +96,7 @@ const COLUMN_CLASSES = {
 };
 
 const AREAS = {
+  actions: "side",
   added: "side",
   email: "main",
   joined: "side",
@@ -125,11 +153,31 @@ const quietDate = (date: DateTime.Utc) => (
   </span>
 );
 
-const allContactsColumns = (lists: readonly List[]) => {
+const editActionColumn = (onEdit: (contact: Contact) => void) =>
+  helper.display({
+    cell: ({ row }) => (
+      <button
+        aria-label={`Edit ${row.original.email}`}
+        className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+        onClick={() => onEdit(row.original)}
+        type="button"
+      >
+        <PencilSimpleIcon aria-hidden="true" className="size-4" />
+      </button>
+    ),
+    header: () => <span className="sr-only">Actions</span>,
+    id: "actions",
+  });
+
+const allContactsColumns = (
+  lists: readonly List[],
+  showEdit: boolean,
+  onEdit: (contact: Contact) => void
+) => {
   const names = new Map(lists.map((list) => [list.id, list.name]));
   const nameOf = (listId: ListId) => names.get(listId) ?? "List";
 
-  return helper.columns([
+  const cols = [
     selectColumn,
     emailColumn,
     helper.accessor("subscriptions", {
@@ -194,14 +242,24 @@ const allContactsColumns = (lists: readonly List[]) => {
       header: "Added",
       id: "added",
     }),
-  ]);
+  ];
+
+  if (showEdit) {
+    cols.push(editActionColumn(onEdit));
+  }
+
+  return helper.columns(cols);
 };
 
-const listColumns = (list: List) => {
+const listColumns = (
+  list: List,
+  showEdit: boolean,
+  onEdit: (contact: Contact) => void
+) => {
   const onList = (contact: Contact) =>
     contact.subscriptions.find((s) => s.listId === list.id);
 
-  return helper.columns([
+  const cols = [
     selectColumn,
     emailColumn,
     helper.display({
@@ -226,7 +284,13 @@ const listColumns = (list: List) => {
       header: "Joined list",
       id: "joined",
     }),
-  ]);
+  ];
+
+  if (showEdit) {
+    cols.push(editActionColumn(onEdit));
+  }
+
+  return helper.columns(cols);
 };
 
 const ListFilter = ({
@@ -336,17 +400,89 @@ const StatusFilter = ({
   </Select>
 );
 
+const EmailSearchInput = ({
+  onApply,
+  value,
+}: {
+  onApply: (next: string | undefined) => void;
+  value: string | undefined;
+}) => {
+  const [draft, setDraft] = useState(value ?? "");
+  const [syncedValue, setSyncedValue] = useState(value);
+
+  if (syncedValue !== value) {
+    setSyncedValue(value);
+    setDraft(value ?? "");
+  }
+
+  useEffect(() => {
+    const trimmed = draft.trim();
+    const normalized = trimmed === "" ? undefined : trimmed;
+
+    if (normalized === value) {
+      return;
+    }
+
+    const timer = setTimeout(() => onApply(normalized), SEARCH_DEBOUNCE_MS);
+
+    return () => clearTimeout(timer);
+  }, [draft, onApply, value]);
+
+  return (
+    <search className="min-w-56 flex-1 max-sm:w-full sm:max-w-xs">
+      <form
+        className="relative w-full"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const trimmed = draft.trim();
+          onApply(trimmed === "" ? undefined : trimmed);
+        }}
+      >
+        <MagnifyingGlassIcon
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
+        />
+        <Input
+          aria-label="Search contacts"
+          className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder="Search by email"
+          type="search"
+          value={draft}
+        />
+        {draft === "" ? null : (
+          <button
+            aria-label="Clear search"
+            className="absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            onClick={() => {
+              setDraft("");
+              onApply(undefined);
+            }}
+            type="button"
+          >
+            <XIcon aria-hidden="true" className="size-3.5" />
+          </button>
+        )}
+      </form>
+    </search>
+  );
+};
+
 const NoContacts = ({
   addButton,
   list,
   onAdd,
+  onClearFilters,
   onShowAll,
+  search,
   status,
 }: {
   addButton: React.RefObject<HTMLButtonElement | null>;
   list: List | undefined;
   onAdd: () => void;
+  onClearFilters: () => void;
   onShowAll: () => void;
+  search: ContactSearch;
   status: SubscriptionStatus | undefined;
 }) => {
   const add = (
@@ -355,20 +491,32 @@ const NoContacts = ({
     </Button>
   );
 
+  if (search.search !== undefined || search.fieldKey !== undefined) {
+    return (
+      <EmptyState
+        actions={
+          <Button onClick={onClearFilters} variant="secondary">
+            Clear filters
+          </Button>
+        }
+        description="No contacts match your current search or custom field filter."
+        title="No matching contacts"
+      />
+    );
+  }
+
   if (list === undefined) {
     return (
       <EmptyState
         actions={
-          <Button
-            icon={PlusIcon}
-            onClick={onAdd}
-            ref={addButton}
-            variant="primary"
-          >
-            Add contact
-          </Button>
+          <>
+            {add}
+            <LinkButton href="/contacts/import" variant="secondary">
+              Import CSV
+            </LinkButton>
+          </>
         }
-        description="Add people one at a time for now. Importing a CSV from the tool you use today arrives in a later Mailquilt update."
+        description="Add contacts one at a time or import a CSV from the tool you use today."
         title="No contacts yet"
       />
     );
@@ -406,34 +554,42 @@ const NoContacts = ({
 
 const ContactsTable = ({
   addContactButton,
+  customFields,
   list,
   lists,
   onAddContact,
+  onEditContact,
   onSearch,
   organization,
   page,
   query,
   search,
   shownList,
+  shownSearch,
   shownSearchKey,
   totalContacts,
 }: {
   addContactButton: React.RefObject<HTMLButtonElement | null>;
+  customFields: readonly ContactField[];
   list: List | undefined;
   lists: readonly List[];
   onAddContact: () => void;
+  onEditContact: (contact: Contact) => void;
   onSearch: (search: ContactSearch) => void;
   organization: Organization;
   page: ContactPage;
   query: ReturnType<typeof useContactPage>;
   search: ContactSearch;
   shownList: List | undefined;
+  shownSearch: ContactSearch;
   shownSearchKey: string;
   totalContacts: number | undefined;
 }) => {
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [selectionFor, setSelectionFor] = useState(shownSearchKey);
   const addingToList = useDialog();
+  const filteringField = useDialog();
+  const filterFieldButton = useRef<HTMLButtonElement>(null);
 
   if (selectionFor !== shownSearchKey) {
     setSelectionFor(shownSearchKey);
@@ -442,13 +598,14 @@ const ContactsTable = ({
   }
 
   const addToListButton = useRef<HTMLButtonElement>(null);
+  const showEdit = customFields.length > 0;
 
   const columns = useMemo(
     () =>
       shownList === undefined
-        ? allContactsColumns(lists)
-        : listColumns(shownList),
-    [shownList, lists]
+        ? allContactsColumns(lists, showEdit, onEditContact)
+        : listColumns(shownList, showEdit, onEditContact),
+    [shownList, lists, showEdit, onEditContact]
   );
 
   const table = useTable({
@@ -467,29 +624,87 @@ const ContactsTable = ({
 
   const filters = (
     <>
+      <EmailSearchInput
+        onApply={(emailQuery) => {
+          const base = withoutCursors(search);
+
+          if (emailQuery === undefined) {
+            const { search: _removed, ...rest } = base;
+            onSearch(rest);
+          } else {
+            onSearch({ ...base, search: emailQuery });
+          }
+        }}
+        value={search.search}
+      />
       <ListFilter
         list={list}
         lists={lists}
         totalContacts={totalContacts}
-        onChange={(value) =>
+        onChange={(value) => {
+          const { list: _l, status: _s, ...rest } = withoutCursors(search);
+
           onSearch(
             value === ALL_CONTACTS
-              ? {}
-              : { list: lists.find((l) => l.id === value)?.id }
-          )
-        }
+              ? rest
+              : { ...rest, list: lists.find((l) => l.id === value)?.id }
+          );
+        }}
       />
       {list === undefined ? null : (
         <StatusFilter
           list={list}
-          onChange={(value) =>
-            onSearch({
-              list: list.id,
-              status: STATUSES.find((status) => status === value),
-            })
-          }
+          onChange={(value) => {
+            const { status: _s, ...rest } = withoutCursors(search);
+            const nextStatus = STATUSES.find((status) => status === value);
+
+            onSearch(
+              nextStatus === undefined
+                ? { ...rest, list: list.id }
+                : { ...rest, list: list.id, status: nextStatus }
+            );
+          }}
           status={search.status}
         />
+      )}
+      {search.fieldKey === undefined ? null : (
+        <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-kumo-line bg-kumo-elevated px-3 text-sm text-kumo-strong">
+          <span>
+            {formatFieldFilterChip(
+              customFields,
+              search.fieldKey,
+              search.fieldOp,
+              search.fieldValue
+            )}
+          </span>
+          <button
+            aria-label="Remove field filter"
+            className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            onClick={() => {
+              const {
+                fieldKey: _fk,
+                fieldOp: _fo,
+                fieldValue: _fv,
+                ...rest
+              } = withoutCursors(search);
+
+              onSearch(rest);
+            }}
+            type="button"
+          >
+            <XIcon aria-hidden="true" className="size-3.5" />
+          </button>
+        </span>
+      )}
+      {customFields.length === 0 ? null : (
+        <button
+          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-(--mq-logo-slot) px-3 text-sm text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          onClick={() => filteringField.setOpen(true)}
+          ref={filterFieldButton}
+          type="button"
+        >
+          + Filter by field
+        </button>
       )}
     </>
   );
@@ -497,9 +712,11 @@ const ContactsTable = ({
   const showAll = () =>
     onSearch(search.status === undefined ? {} : { list: list?.id });
 
+  const clearFilters = () => onSearch({});
+
   return (
     <>
-      {page.total === 0 && shownList === undefined ? null : (
+      {page.total === 0 && !hasActiveFilter(shownSearch) ? null : (
         <Toolbar>{filters}</Toolbar>
       )}
       <SelectionBar
@@ -537,8 +754,7 @@ const ContactsTable = ({
               next={page.next}
               onPage={(cursor) =>
                 onSearch({
-                  list: search.list,
-                  status: search.status,
+                  ...withoutCursors(search),
                   ...cursor,
                 })
               }
@@ -556,7 +772,9 @@ const ContactsTable = ({
             addButton={addContactButton}
             list={shownList}
             onAdd={onAddContact}
+            onClearFilters={clearFilters}
             onShowAll={showAll}
+            search={search}
             status={search.status}
           />
         ) : (
@@ -585,6 +803,29 @@ const ContactsTable = ({
           organization={organization}
         />
       ) : null}
+      {customFields.length === 0 ? null : (
+        <FieldFilterDialog
+          fields={customFields}
+          finalFocus={filterFieldButton}
+          initialKey={search.fieldKey}
+          initialOp={search.fieldOp}
+          initialValue={search.fieldValue}
+          key={filteringField.key}
+          onApply={(filter) => {
+            const {
+              fieldKey: _fk,
+              fieldOp: _fo,
+              fieldValue: _fv,
+              ...rest
+            } = withoutCursors(search);
+
+            onSearch({ ...rest, ...filter });
+          }}
+          onExited={filteringField.handleExited}
+          onOpenChange={filteringField.handleOpenChange}
+          open={filteringField.open}
+        />
+      )}
     </>
   );
 };
@@ -598,7 +839,11 @@ const headerAddsContact = (
     return false;
   }
 
-  const emptyStateOffersAdd = page.total === 0 && search.status === undefined;
+  const emptyStateOffersAdd =
+    page.total === 0 &&
+    search.status === undefined &&
+    search.search === undefined &&
+    search.fieldKey === undefined;
 
   return !emptyStateOffersAdd;
 };
@@ -606,27 +851,32 @@ const headerAddsContact = (
 const countOf = (
   lists: readonly List[] | undefined,
   page: ContactPage | null | undefined,
-  shownList: List | undefined
+  shownList: List | undefined,
+  shownSearch: ContactSearch
 ) => {
   if (lists === undefined || page === undefined || page === null) {
     return;
   }
 
-  const count = shownList === undefined ? page.total : totalOf(shownList);
+  const filtered =
+    shownSearch.search !== undefined || shownSearch.fieldKey !== undefined;
+
+  const count =
+    shownList === undefined || filtered ? page.total : totalOf(shownList);
 
   if (count === 0) {
     return;
   }
 
-  return shownList === undefined
+  return shownList === undefined || filtered
     ? formatCount(count)
     : `${formatCount(count)} on this list`;
 };
 
 /**
- * Everyone in the Organization, as a table. The List filter narrows it to
- * one List and adds each Contact's status on it, with a status filter; both
- * live in the URL. Rows can be selected and added to a List together.
+ * Everyone in the Organization, as a table. Supports email search, List and
+ * Subscription status filtering, custom field filtering, CSV export, and
+ * linking to Custom fields and CSV import.
  */
 export const ContactsPage = ({
   onSearch,
@@ -638,13 +888,23 @@ export const ContactsPage = ({
   search: ContactSearch;
 }) => {
   const lists = useLists(organization.id);
+  const customFieldsQuery = useContactFields(organization.id);
   const page = useContactPage(organization.id, search);
   const everyone = useContactPage(organization.id, {});
   const adding = useDialog();
+  const exporting = useDialog();
+  const editing = useDialog();
+  const [editingContact, setEditingContact] = useState<Contact | undefined>();
 
   const startAdding = () => adding.setOpen(true);
 
+  const startEditing = (contact: Contact) => {
+    setEditingContact(contact);
+    editing.setOpen(true);
+  };
+
   const addContactButton = useRef<HTMLButtonElement>(null);
+  const exportButton = useRef<HTMLButtonElement>(null);
   const [shownSearch, setShownSearch] = useState(search);
 
   const searchKey = JSON.stringify(search);
@@ -657,6 +917,7 @@ export const ContactsPage = ({
     setShownSearch(search);
   }
 
+  const customFields = customFieldsQuery.data ?? [];
   const list = lists.data?.find((candidate) => candidate.id === search.list);
 
   const shownList = lists.data?.find(
@@ -707,41 +968,71 @@ export const ContactsPage = ({
     return (
       <ContactsTable
         addContactButton={addContactButton}
+        customFields={customFields}
         list={list}
         lists={lists.data}
         onAddContact={startAdding}
+        onEditContact={startEditing}
         onSearch={onSearch}
         organization={organization}
         page={page.data}
         query={page}
         search={search}
         shownList={shownList}
+        shownSearch={shownSearch}
         shownSearchKey={JSON.stringify(shownSearch)}
         totalContacts={everyone.data?.total}
       />
     );
   };
 
+  const loadedPage = page.data;
+
+  const actions =
+    lists.data !== undefined &&
+    loadedPage !== undefined &&
+    loadedPage !== null ? (
+      <>
+        <LinkButton href="/contacts/fields" variant="secondary">
+          Custom fields
+        </LinkButton>
+        {loadedPage.total > 0 ? (
+          <Button
+            onClick={() => exporting.setOpen(true)}
+            ref={exportButton}
+            variant="secondary"
+          >
+            Export CSV
+          </Button>
+        ) : null}
+        {headerAddsContact(lists.data, loadedPage, shownSearch) ? (
+          <>
+            <LinkButton href="/contacts/import" variant="secondary">
+              Import CSV
+            </LinkButton>
+            <Button
+              icon={PlusIcon}
+              onClick={startAdding}
+              ref={addContactButton}
+              variant="primary"
+            >
+              Add contact
+            </Button>
+          </>
+        ) : null}
+      </>
+    ) : undefined;
+
   return (
     <TablePage
-      actions={
-        headerAddsContact(lists.data, page.data, shownSearch) ? (
-          <Button
-            icon={PlusIcon}
-            onClick={startAdding}
-            ref={addContactButton}
-            variant="primary"
-          >
-            Add contact
-          </Button>
-        ) : undefined
-      }
+      actions={actions}
       description={`Everyone in ${organization.name}’s audience. Each address appears once.`}
       title="Contacts"
-      titleDetail={countOf(lists.data, page.data, shownList)}
+      titleDetail={countOf(lists.data, page.data, shownList, shownSearch)}
     >
       {body()}
       <AddContactDialog
+        customFields={customFields}
         finalFocus={addContactButton}
         lists={lists.data ?? []}
         key={adding.key}
@@ -751,6 +1042,34 @@ export const ContactsPage = ({
         organization={organization}
         preselected={list === undefined ? [] : [list.id]}
       />
+      {page.data !== undefined && page.data !== null ? (
+        <ExportContactsDialog
+          count={page.data.total}
+          customFields={customFields}
+          finalFocus={exportButton}
+          key={exporting.key}
+          list={list}
+          onExited={exporting.handleExited}
+          onOpenChange={exporting.handleOpenChange}
+          open={exporting.open}
+          organization={organization}
+          search={search}
+        />
+      ) : null}
+      {editingContact === undefined ? null : (
+        <EditContactDialog
+          contact={editingContact}
+          customFields={customFields}
+          key={editing.key}
+          onExited={() => {
+            editing.handleExited();
+            setEditingContact(undefined);
+          }}
+          onOpenChange={editing.handleOpenChange}
+          open={editing.open}
+          organization={organization}
+        />
+      )}
     </TablePage>
   );
 };

@@ -1,5 +1,9 @@
 import {
+  ContactFieldFilterOperatorSchema,
+  ContactFieldFilterValue,
+  ContactFieldKey,
   ContactIdSchema,
+  ContactSearch as ContactEmailSearch,
   ListIdSchema,
   SubscriptionStatusSchema,
 } from "@repo/domain";
@@ -11,15 +15,22 @@ import { droppedIfInvalid, oneCursor } from "../search-in-url.ts";
 const ContactSearchInUrl = Schema.Struct({
   after: Schema.optionalKey(droppedIfInvalid(ContactIdSchema)),
   before: Schema.optionalKey(droppedIfInvalid(ContactIdSchema)),
+  fieldKey: Schema.optionalKey(droppedIfInvalid(ContactFieldKey)),
+  fieldOp: Schema.optionalKey(
+    droppedIfInvalid(ContactFieldFilterOperatorSchema)
+  ),
+  fieldValue: Schema.optionalKey(droppedIfInvalid(ContactFieldFilterValue)),
   list: Schema.optionalKey(droppedIfInvalid(ListIdSchema)),
+  search: Schema.optionalKey(droppedIfInvalid(ContactEmailSearch)),
   status: Schema.optionalKey(droppedIfInvalid(SubscriptionStatusSchema)),
 });
 
 /**
  * What the Contacts table shows, kept in the page's URL so a reload, the back
  * button or a shared link shows the same thing: the List it's filtered by, the
- * status on that List, and which page (ADR 0008). A part that doesn't parse,
- * such as an edited or out-of-date ID, is dropped rather than failing.
+ * status on that List, email search, custom field filter, and which page
+ * (ADR 0008). A part that doesn't parse, such as an edited or out-of-date ID,
+ * is dropped rather than failing.
  */
 export type ContactSearch = typeof ContactSearchInUrl.Type;
 
@@ -27,24 +38,47 @@ export type ContactSearch = typeof ContactSearchInUrl.Type;
 export const decodeContactSearch = Schema.decodeUnknownSync(ContactSearchInUrl);
 
 /**
- * Keeps a search the API accepts: a status only with its List, and one
- * cursor, the forward one if both are given.
+ * Keeps a search the API accepts: a status only with its List, a custom field
+ * filter only when complete, and one cursor, the forward one if both are given.
  */
 export const consistentSearch = ({
   after,
   before,
+  fieldKey,
+  fieldOp,
+  fieldValue,
   list,
+  search: emailQuery,
   status,
 }: ContactSearch) => {
-  const search: Types.Mutable<ContactSearch> = {};
+  const result: Types.Mutable<ContactSearch> = {};
 
   if (list !== undefined) {
-    search.list = list;
+    result.list = list;
 
     if (status !== undefined) {
-      search.status = status;
+      result.status = status;
     }
   }
 
-  return { ...search, ...oneCursor({ after, before }) } satisfies ContactSearch;
+  if (emailQuery !== undefined) {
+    result.search = emailQuery;
+  }
+
+  if (fieldKey !== undefined) {
+    if (fieldOp === "exists") {
+      result.fieldKey = fieldKey;
+      result.fieldOp = "exists";
+    } else if (fieldValue !== undefined) {
+      result.fieldKey = fieldKey;
+
+      if (fieldOp !== undefined) {
+        result.fieldOp = fieldOp;
+      }
+
+      result.fieldValue = fieldValue;
+    }
+  }
+
+  return { ...result, ...oneCursor({ after, before }) } satisfies ContactSearch;
 };
