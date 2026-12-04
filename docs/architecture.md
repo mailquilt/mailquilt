@@ -10,7 +10,7 @@ This is the design P1 builds toward. Where a part isn't built yet, it says **pla
 | --- | --- | --- |
 | Entry app | `apps/api-worker` | `apps/server` (one Node process) |
 | Database | Postgres through Hyperdrive, or a serverless Postgres such as Neon | Postgres in the compose file |
-| Storage (planned, #25) | R2 | Any S3-compatible store (R2, S3, MinIO) |
+| Storage | R2 | Any S3-compatible store (R2, S3, MinIO) |
 | Queue | Cloudflare Queues, fed from an outbox table ([ADR 0014](adr/0014-queued-work-acts-in-the-organization-its-message-names.md)) | pg-boss on Postgres |
 | Scheduler | Outbox rows forwarded by the every-minute Cron Trigger once due ([ADR 0017](adr/0017-a-scheduled-campaign-starts-from-a-delayed-queue-message.md)) | pg-boss jobs with `startAfter` |
 | Rate limiting | Postgres counters | Postgres counters; a Redis adapter only if several replicas or measured load need it |
@@ -68,7 +68,7 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
 - A page that keeps what it shows in the address reads only the search its route decodes; a route redirects an address with a part that doesn't parse to the cleaned one ([ADR 0012](adr/0012-a-page-reads-only-the-search-its-route-decodes.md)).
 - TanStack Query for queries and mutations, through the typed client generated from `contract`.
 - TanStack Form for forms, validated with the Effect schemas in `domain` through Standard Schema, so the dashboard and the API check the same rules.
-- Kumo (Base UI and Tailwind v4) for components; `@mailquilt/editor` (through `@mailquilt/react`) for email design (planned, #24).
+- Kumo (Base UI and Tailwind v4) for components; `@mailquilt/editor` (through `@mailquilt/react`) for email design.
 
 ## Public pages
 

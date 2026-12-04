@@ -48,9 +48,8 @@
       },
     ],
   },
-  // Object storage for uploaded media (used once image uploads ship in #25).
-  // Provisioned by "Deploy to Cloudflare" so installs include the bucket from
-  // day one.
+  // Object storage for uploaded images (#25). Provisioned by "Deploy to
+  // Cloudflare" so installs include the bucket from day one.
   "r2_buckets": [
     {
       "binding": "STORAGE",

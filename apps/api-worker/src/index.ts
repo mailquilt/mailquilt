@@ -49,7 +49,7 @@ interface Env {
   readonly HYPERDRIVE: Hyperdrive;
   /** The Cloudflare Queue a Campaign's batches are sent through. */
   readonly QUEUE: QueueBinding;
-  /** Object storage bucket provisioned for uploaded media (image uploads in #25). */
+  /** Object storage bucket for uploaded images (#25). */
   readonly STORAGE?: R2Bucket;
   /** Where the dashboard is served, such as `https://mail.example.com`. */
   readonly APP_URL: string;

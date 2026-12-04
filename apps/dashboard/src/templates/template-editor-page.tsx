@@ -16,7 +16,7 @@ import {
   templateContentBytes,
 } from "@repo/domain";
 import { useNavigate } from "@tanstack/react-router";
-import { Option, Predicate, Schema, Stream } from "effect";
+import { Option, Predicate, Schema } from "effect";
 import {
   useEffect,
   useMemo,
@@ -25,7 +25,6 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { callApi } from "../api.ts";
 import { useContactFields } from "../audience/audience-api.ts";
 import { EmailPreview } from "../campaigns/email-preview.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
@@ -35,6 +34,7 @@ import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { compileMjml } from "./mjml.ts";
 import {
+  uploadEditorImage,
   useCreateTemplate,
   useTemplate,
   useUpdateTemplate,
@@ -630,21 +630,8 @@ const TemplateStudio = ({
   );
 
   const uploadImage = useMemo(
-    () => async (file: File, options: { readonly signal: AbortSignal }) => {
-      const buffer = await file.arrayBuffer();
-
-      const uploaded = await callApi(
-        (client) =>
-          client.images.upload({
-            params: { organizationId: organization.id },
-            payload: Stream.make(new Uint8Array(buffer)),
-            query: { filename: file.name },
-          }),
-        options.signal
-      );
-
-      return { url: uploaded.url };
-    },
+    () => (file: File, options: { readonly signal: AbortSignal }) =>
+      uploadEditorImage(organization.id, file, options),
     [organization.id]
   );
 

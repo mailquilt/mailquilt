@@ -5,13 +5,14 @@ import type {
   TemplateDraft,
   TemplateId,
 } from "@repo/domain";
+import { MAX_IMAGE_BYTES, MAX_IMAGE_FILENAME_LENGTH } from "@repo/domain";
 import {
   keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Effect } from "effect";
+import { Effect, Predicate, Stream } from "effect";
 
 import { callApi } from "../api.ts";
 import type { TemplateSearch } from "./template-search.ts";
@@ -157,4 +158,83 @@ export const useCreateCampaignFromTemplate = (
       });
     },
   });
+};
+
+const imageUploadErrorMessage = (error: Error | null) => {
+  if (error === null) {
+    return "Couldn’t upload that image. Try again.";
+  }
+
+  if (Predicate.isTagged(error, "InvalidImageFile")) {
+    const detail = "detail" in error ? String(error.detail) : "";
+
+    return detail === ""
+      ? "Only PNG, JPEG, GIF, and WebP images up to 5 MB are supported."
+      : detail;
+  }
+
+  if (Predicate.isTagged(error, "StorageUnavailable")) {
+    return "Image storage isn’t available right now. Ask your instance admin to check object storage settings.";
+  }
+
+  if (Predicate.isTagged(error, "RateLimited")) {
+    return "Too many uploads right now. Wait a moment and try again.";
+  }
+
+  if (Predicate.isTagged(error, "SignInRequired")) {
+    return "Your session expired. Sign in again to upload images.";
+  }
+
+  return "Couldn’t upload that image. Try again.";
+};
+
+/**
+ * Uploads an image from the email editor to the Organization's image store
+ * and returns its hosted URL. Rejects with a human-readable `Error` so the
+ * editor displays a clear message without leaking internal storage details.
+ */
+export const uploadEditorImage = async (
+  organizationId: OrganizationId,
+  file: File,
+  options: { readonly signal?: AbortSignal } = {}
+) => {
+  if (file.size === 0) {
+    throw new Error("The selected image file is empty.");
+  }
+
+  if (file.size > MAX_IMAGE_BYTES) {
+    throw new Error("Image exceeds the 5 MB limit.");
+  }
+
+  const trimmedName = file.name.trim();
+
+  const filename =
+    trimmedName === ""
+      ? undefined
+      : trimmedName.slice(0, MAX_IMAGE_FILENAME_LENGTH);
+
+  const buffer = await file.arrayBuffer();
+
+  try {
+    const uploaded = await callApi(
+      (client) =>
+        client.images.upload({
+          params: { organizationId },
+          payload: Stream.make(new Uint8Array(buffer)),
+          query: filename === undefined ? {} : { filename },
+        }),
+      options.signal
+    );
+
+    return { url: uploaded.url } satisfies { readonly url: string };
+  } catch (error) {
+    if (options.signal?.aborted) {
+      throw error;
+    }
+
+    throw new Error(
+      imageUploadErrorMessage(error instanceof Error ? error : null),
+      { cause: error }
+    );
+  }
 };
