@@ -6,6 +6,7 @@ import type {
   CampaignId,
   ContactFieldId,
   ContactId,
+  ContactImportId,
   InvitationId,
   ListId,
   MemberId,
@@ -14,7 +15,7 @@ import type {
   SendingDomainId,
   SuppressionId,
 } from "@repo/domain";
-import { Effect, Redacted } from "effect";
+import { Effect, Redacted, Stream } from "effect";
 import { HttpApi } from "effect/http-api";
 
 import { signedInClient } from "./accounts.ts";
@@ -26,6 +27,7 @@ interface Target {
   readonly organizationId: OrganizationId;
   readonly campaignId: CampaignId;
   readonly contactFieldId: ContactFieldId;
+  readonly contactImportId: ContactImportId;
   readonly listId: ListId;
   readonly contactId: ContactId;
   readonly contactEmail: string;
@@ -212,6 +214,45 @@ const TENANT_ENDPOINTS = {
     { contactFieldId, organizationId }: Target
   ) =>
     client.contactFields.remove({ params: { contactFieldId, organizationId } }),
+  "GET /api/organizations/:organizationId/contact-imports": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.contactImports.list({ params: { organizationId }, query: {} }),
+  "POST /api/organizations/:organizationId/contact-imports": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.contactImports.upload({
+      params: { organizationId },
+      payload: Stream.make(
+        new TextEncoder().encode("email\nintruder@example.com\n")
+      ),
+      query: { filename: "intruder.csv" },
+    }),
+  "GET /api/organizations/:organizationId/contact-imports/:importId": (
+    client: Client,
+    { contactImportId, organizationId }: Target
+  ) =>
+    client.contactImports.get({
+      params: { importId: contactImportId, organizationId },
+    }),
+  "POST /api/organizations/:organizationId/contact-imports/:importId/start": (
+    client: Client,
+    { contactImportId, listId, organizationId }: Target
+  ) =>
+    client.contactImports.start({
+      params: { importId: contactImportId, organizationId },
+      payload: {
+        listIds: [listId],
+        mapping: { emailColumn: 0, fields: {} },
+      },
+    }),
+  "GET /api/organizations/:organizationId/contact-imports/:importId/skipped-rows":
+    (client: Client, { contactImportId, organizationId }: Target) =>
+      client.contactImports.skippedRows({
+        params: { importId: contactImportId, organizationId },
+        query: {},
+      }),
   "GET /api/organizations/:organizationId/contacts": (
     client: Client,
     { listId, organizationId }: Target
@@ -383,6 +424,16 @@ const ownedData = (owner: Client) =>
       payload: { key: "company", name: "Company", type: "text" },
     });
 
+    const contactImport = yield* owner.contactImports.upload({
+      params,
+      payload: Stream.make(
+        new TextEncoder().encode(
+          `email,company\nimport-${readers}@example.com,Acme\n`
+        )
+      ),
+      query: { filename: "contacts.csv" },
+    });
+
     const contact = yield* owner.contacts.create({
       params,
       payload: {
@@ -437,6 +488,7 @@ const ownedData = (owner: Client) =>
       contactEmail: contact.email,
       contactFieldId: contactField.id,
       contactId: contact.id,
+      contactImportId: contactImport.id,
       invitationId: invitation.id,
       listId: list.id,
       memberId: membersList[0]?.id ?? assert.fail(),
@@ -1255,6 +1307,76 @@ layer(TestApp, { timeout: "2 minutes" })(
           });
 
           assert.deepStrictEqual(ownerContact.fields, { company: "Acme" });
+        })
+    );
+
+    test.effect(
+      "refuses foreign Contact import IDs, foreign target Lists, and foreign custom field keys",
+      () =>
+        Effect.gen(function* foreignContactImports() {
+          const owner = yield* signedInClient;
+          const outsider = yield* signedInClient;
+          const target = yield* ownedData(owner);
+          const own = yield* ownedData(outsider);
+          const params = { organizationId: own.organizationId };
+
+          yield* owner.contactFields.create({
+            params: { organizationId: target.organizationId },
+            payload: { key: "owner_only", name: "Owner Only", type: "text" },
+          });
+
+          const getForeignImport = yield* outsider.contactImports
+            .get({ params: { ...params, importId: target.contactImportId } })
+            .pipe(Effect.flip);
+
+          const startForeignImport = yield* outsider.contactImports
+            .start({
+              params: { ...params, importId: target.contactImportId },
+              payload: {
+                listIds: [own.listId],
+                mapping: { emailColumn: 0, fields: {} },
+              },
+            })
+            .pipe(Effect.flip);
+
+          const skippedForeignImport = yield* outsider.contactImports
+            .skippedRows({
+              params: { ...params, importId: target.contactImportId },
+              query: {},
+            })
+            .pipe(Effect.flip);
+
+          const startWithForeignList = yield* outsider.contactImports
+            .start({
+              params: { ...params, importId: own.contactImportId },
+              payload: {
+                listIds: [target.listId],
+                mapping: { emailColumn: 0, fields: {} },
+              },
+            })
+            .pipe(Effect.flip);
+
+          const startWithForeignField = yield* outsider.contactImports
+            .start({
+              params: { ...params, importId: own.contactImportId },
+              payload: {
+                listIds: [own.listId],
+                mapping: { emailColumn: 0, fields: { owner_only: 1 } },
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(getForeignImport._tag, "ContactImportNotFound");
+          assert.strictEqual(startForeignImport._tag, "ContactImportNotFound");
+          assert.strictEqual(
+            skippedForeignImport._tag,
+            "ContactImportNotFound"
+          );
+          assert.strictEqual(startWithForeignList._tag, "ListNotFound");
+          assert.strictEqual(
+            startWithForeignField._tag,
+            "InvalidContactImportMapping"
+          );
         })
     );
   }

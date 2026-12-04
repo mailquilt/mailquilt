@@ -6,6 +6,8 @@ import {
   ContactFieldAlreadyExists,
   ContactFieldLimitReached,
   ContactFieldNotFound,
+  ContactImportNotFound,
+  ContactImportNotStartable,
   ContactNotFound,
   CredentialsRequired,
   DatabaseUnreachable,
@@ -13,6 +15,8 @@ import {
   InstanceAdminRequired,
   InsufficientRole,
   InvalidContactFieldValue,
+  InvalidContactImportMapping,
+  InvalidCsvFile,
   InvitationAlreadyExists,
   InvitationEmailMismatch,
   InvitationNotFound,
@@ -117,6 +121,24 @@ export const ContactFieldLimitReachedError = ContactFieldLimitReached.pipe(
 export const InvalidContactFieldValueError = InvalidContactFieldValue.pipe(
   HttpApiSchema.status(422)
 );
+
+export const ContactImportNotFoundError = ContactImportNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** The Contact CSV import has already started or finished and cannot be started again. */
+export const ContactImportNotStartableError = ContactImportNotStartable.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** The uploaded CSV file is empty, malformed, or exceeds structural limits. */
+export const InvalidCsvFileError = InvalidCsvFile.pipe(
+  HttpApiSchema.status(422)
+);
+
+/** The column-to-field mapping references an out-of-range column or an unknown custom field. */
+export const InvalidContactImportMappingError =
+  InvalidContactImportMapping.pipe(HttpApiSchema.status(422));
 
 export const ListNotFoundError = ListNotFound.pipe(HttpApiSchema.status(404));
 

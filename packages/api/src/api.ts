@@ -7,6 +7,7 @@ import { AuthRoutes } from "./auth/routes.ts";
 import { CampaignsHandlers } from "./campaigns.ts";
 import { ConfirmRoutes } from "./confirm/routes.ts";
 import { ContactFieldsHandlers } from "./contact-fields.ts";
+import { ContactImportsHandlers } from "./contact-imports.ts";
 import { ContactsHandlers } from "./contacts.ts";
 import { InstanceHandlers } from "./instance.ts";
 import { InvitationsHandlers } from "./invitations.ts";
@@ -38,6 +39,7 @@ export const ApiLive = Layer.mergeAll(
       Layer.mergeAll(
         CampaignsHandlers,
         ContactFieldsHandlers,
+        ContactImportsHandlers,
         ContactsHandlers,
         InstanceHandlers,
         InvitationsHandlers,

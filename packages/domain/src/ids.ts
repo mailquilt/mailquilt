@@ -179,3 +179,15 @@ export type ContactFieldId = typeof ContactFieldIdSchema.Type;
 export const newContactFieldId = newId("fld").pipe(
   Effect.map((id) => ContactFieldIdSchema.make(id))
 );
+
+/** A Contact CSV import job's ID, `imp_…`. */
+export const ContactImportIdSchema = Schema.String.check(hasPrefix("imp")).pipe(
+  Schema.brand("ContactImportId")
+);
+
+export type ContactImportId = typeof ContactImportIdSchema.Type;
+
+/** A new Contact CSV import ID. IDs made later sort after earlier ones. */
+export const newContactImportId = newId("imp").pipe(
+  Effect.map((id) => ContactImportIdSchema.make(id))
+);

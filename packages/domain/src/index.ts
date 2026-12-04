@@ -102,6 +102,56 @@ export type {
 
 export { ContactNotFound } from "./contact-not-found.ts";
 
+export { ContactImportNotFound } from "./contact-import-not-found.ts";
+
+export { ContactImportNotStartable } from "./contact-import-not-startable.ts";
+
+export {
+  ContactImport,
+  ContactImportColumnIndex,
+  ContactImportFilename,
+  ContactImportMappingSchema,
+  ContactImportStartInput,
+  ContactImportStatusSchema,
+  MAX_CSV_IMPORT_BYTES,
+  MAX_CSV_IMPORT_CELL_LENGTH,
+  MAX_CSV_IMPORT_COLUMNS,
+  MAX_CSV_IMPORT_FILENAME_LENGTH,
+  MAX_CSV_IMPORT_LISTS,
+  MAX_CSV_IMPORT_ROWS,
+  MAX_CSV_IMPORT_SAMPLE_ROWS,
+  parseCsvFieldValue,
+} from "./contact-import.ts";
+
+export { ContactImportSummary } from "./contact-import-summary.ts";
+
+export { ContactImportPage } from "./contact-import-page.ts";
+
+export {
+  ContactImportRowNumber,
+  ContactImportSkippedRow,
+} from "./contact-import-skipped-row.ts";
+
+export { ContactImportSkippedRowPage } from "./contact-import-skipped-row-page.ts";
+
+export type {
+  ContactImportMapping,
+  ContactImportStatus,
+} from "./contact-import.ts";
+
+export { createCsvStreamParser, parseCsvText } from "./csv-parser.ts";
+
+export type {
+  CsvParseFailure,
+  CsvParseResult,
+  CsvParseRows,
+  CsvStreamParser,
+} from "./csv-parser.ts";
+
+export { InvalidContactImportMapping } from "./invalid-contact-import-mapping.ts";
+
+export { InvalidCsvFile } from "./invalid-csv-file.ts";
+
 export { InvalidContactFieldValue } from "./invalid-contact-field-value.ts";
 
 export { ContactPage, PAGE_SIZE } from "./contact-page.ts";
@@ -124,6 +174,7 @@ export {
   CampaignIdSchema,
   ContactFieldIdSchema,
   ContactIdSchema,
+  ContactImportIdSchema,
   encodeTypeId,
   InvitationIdSchema,
   ListIdSchema,
@@ -131,6 +182,7 @@ export {
   newCampaignId,
   newContactFieldId,
   newContactId,
+  newContactImportId,
   newInvitationId,
   newListId,
   newMemberId,
@@ -151,6 +203,7 @@ export type {
   CampaignId,
   ContactFieldId,
   ContactId,
+  ContactImportId,
   InvitationId,
   ListId,
   MemberId,

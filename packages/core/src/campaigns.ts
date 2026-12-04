@@ -45,6 +45,7 @@ import { BatchStillSending } from "./batch-still-sending.ts";
 import { bounceAddressFor } from "./bounce-addresses.ts";
 import type { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import { sendConfirmationEmail } from "./confirmations.ts";
+import { processContactImport } from "./contact-imports.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { plainTextOf } from "./plain-text.ts";
 import { preferencesUrl } from "./preferences-link.ts";
@@ -888,6 +889,10 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
  */
 export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
   Effect.gen(function* handleMessage() {
+    if (message._tag === "ProcessContactImport") {
+      return yield* processContactImport(message);
+    }
+
     if (message._tag === "SendCampaignBatch") {
       return yield* sendCampaignBatch(message, attempt);
     }

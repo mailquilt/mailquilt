@@ -17,6 +17,7 @@ export type SubscriptionStatus = typeof SubscriptionStatusSchema.Type;
 /** How a Contact's consent to a List was recorded. */
 export const ConsentSourceSchema = Schema.Literals([
   "double-opt-in",
+  "import",
   "member",
   "preferences",
 ]);

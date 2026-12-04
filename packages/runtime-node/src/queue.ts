@@ -3,6 +3,7 @@ import type {
   Campaigns,
   CloudflareEmailProvider,
   Confirmations,
+  ContactImports,
   DeliveryEventPartitions,
   EventRetention,
   ProviderConnections,
@@ -172,6 +173,7 @@ type WorkerPorts =
   | Campaigns
   | CloudflareEmailProvider
   | Confirmations
+  | ContactImports
   | DeliveryEventPartitions
   | Dns.Dns
   | EventRetention
