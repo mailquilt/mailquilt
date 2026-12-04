@@ -7,7 +7,7 @@ import {
   newApiKeyId,
   OrganizationIdSchema,
 } from "@repo/domain";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -159,12 +159,20 @@ export const ApiKeysLive = Layer.effect(
           return yield* decodeApiKey(toApiKey(revoked)).pipe(Effect.orDie);
         }),
 
-      touchLastUsed: (id, at) =>
-        db
+      touchLastUsed: (id, at) => {
+        const timestamp = DateTime.toDateUtc(at);
+
+        return db
           .update(apiKeys)
-          .set({ lastUsedAt: DateTime.toDateUtc(at) })
-          .where(eq(apiKeys.id, id))
-          .pipe(Effect.asVoid, Effect.orDie),
+          .set({ lastUsedAt: timestamp })
+          .where(
+            and(
+              eq(apiKeys.id, id),
+              or(isNull(apiKeys.lastUsedAt), lt(apiKeys.lastUsedAt, timestamp))
+            )
+          )
+          .pipe(Effect.asVoid, Effect.orDie);
+      },
     };
   })
 );
