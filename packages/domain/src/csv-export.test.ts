@@ -1,0 +1,183 @@
+import { DateTime } from "effect";
+import { assert, describe, it } from "vitest";
+
+import {
+  escapeCsvCell,
+  formatContactCsvHeader,
+  formatContactCsvRow,
+  formatContactCsvRows,
+  formatContactFieldCsvValue,
+  formatCsvRow,
+} from "./csv-export.ts";
+import { parseCsvText } from "./csv-parser.ts";
+import { ListIdSchema } from "./ids.ts";
+
+const LIST_NEWSLETTER = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
+const LIST_UPDATES = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02r");
+const LIST_ANNOUNCEMENTS = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02s");
+
+describe("CSV export escaping and serialization", () => {
+  it.each([
+    ["=SUM(A1:A10)", "'=SUM(A1:A10)"],
+    ["+cmd|' /C calc'!A0", "'+cmd|' /C calc'!A0"],
+    ["-2+3+cmd|' /C calc'!A0", "'-2+3+cmd|' /C calc'!A0"],
+    ["@SUM(1+1)*cmd|' /C calc'!A0", "'@SUM(1+1)*cmd|' /C calc'!A0"],
+    ["\t=1+1", "'\t=1+1"],
+    ["\r=1+1", '"\'\r=1+1"'],
+  ])("escapes formula-injection cell %j as %j", (input, expected) => {
+    assert.strictEqual(escapeCsvCell(input), expected);
+  });
+
+  it("leaves ordinary cells unquoted and unchanged", () => {
+    assert.strictEqual(escapeCsvCell("ada@example.com"), "ada@example.com");
+    assert.strictEqual(escapeCsvCell("Acme Corp"), "Acme Corp");
+    assert.strictEqual(escapeCsvCell("a=b+c-d@e"), "a=b+c-d@e");
+    assert.strictEqual(escapeCsvCell(""), "");
+  });
+
+  it("quotes cells with commas, double quotes, and newlines per RFC 4180", () => {
+    assert.strictEqual(escapeCsvCell("Acme, Inc."), '"Acme, Inc."');
+    assert.strictEqual(escapeCsvCell('Say "hello"'), '"Say ""hello"""');
+    assert.strictEqual(escapeCsvCell("Line 1\nLine 2"), '"Line 1\nLine 2"');
+    assert.strictEqual(escapeCsvCell("Line 1\r\nLine 2"), '"Line 1\r\nLine 2"');
+  });
+
+  it("applies both formula-injection escaping and RFC 4180 quoting together", () => {
+    assert.strictEqual(
+      escapeCsvCell('=HYPERLINK("http://evil.example","Click")'),
+      '"\'=HYPERLINK(""http://evil.example"",""Click"")"'
+    );
+    assert.strictEqual(escapeCsvCell("+1,234"), '"\'+1,234"');
+    assert.strictEqual(escapeCsvCell("-foo\nbar"), '"\'-foo\nbar"');
+  });
+
+  it("formats every custom field value type", () => {
+    assert.strictEqual(formatContactFieldCsvValue(undefined), "");
+    assert.strictEqual(formatContactFieldCsvValue("Enterprise"), "Enterprise");
+    assert.strictEqual(formatContactFieldCsvValue(42), "42");
+    assert.strictEqual(formatContactFieldCsvValue(-7.5), "-7.5");
+    assert.strictEqual(formatContactFieldCsvValue("2026-05-01"), "2026-05-01");
+    assert.strictEqual(formatContactFieldCsvValue(true), "true");
+    assert.strictEqual(formatContactFieldCsvValue(false), "false");
+  });
+
+  it("formats a CSV row with CRLF line ending", () => {
+    assert.strictEqual(
+      formatCsvRow(["a", "b,c", "=evil"]),
+      'a,"b,c",\'=evil\r\n'
+    );
+  });
+
+  it("serializes Contact headers, custom fields, and Subscription statuses round-tripping through RFC 4180 parsing", () => {
+    const fields = [
+      { key: "company" },
+      { key: "seats" },
+      { key: "joined_on" },
+      { key: "vip" },
+    ];
+
+    const lists = [
+      { id: LIST_NEWSLETTER, name: "Weekly Newsletter" },
+      { id: LIST_UPDATES, name: 'Product "Beta", Updates' },
+      { id: LIST_ANNOUNCEMENTS, name: "Announcements" },
+    ];
+
+    const createdAt = DateTime.makeUnsafe("2026-06-01T12:00:00.000Z");
+    const optedOutAt = DateTime.makeUnsafe("2026-06-02T08:30:00.000Z");
+
+    const csv =
+      formatContactCsvHeader(fields, lists) +
+      formatContactCsvRows(
+        [
+          {
+            createdAt,
+            email: "ada@example.com",
+            fields: {
+              company: '=IMPORTXML("http://evil.example","//a")',
+              joined_on: "2026-05-15",
+              seats: -12,
+              vip: true,
+            },
+            optedOutAt: null,
+            subscriptions: new Map([
+              [LIST_NEWSLETTER, "subscribed"],
+              [LIST_UPDATES, "pending"],
+            ]),
+          },
+          {
+            createdAt,
+            email: "grace@example.com",
+            fields: {
+              company: "Hopper, Inc.\nLine 2",
+              vip: false,
+            },
+            optedOutAt,
+            subscriptions: new Map([[LIST_ANNOUNCEMENTS, "unsubscribed"]]),
+          },
+        ],
+        fields,
+        lists
+      );
+
+    const parsed = parseCsvText(csv);
+    assert.isTrue(parsed.ok);
+
+    if (!parsed.ok) {
+      return;
+    }
+
+    assert.deepStrictEqual(parsed.rows, [
+      [
+        "email",
+        "created_at",
+        "opted_out_at",
+        "company",
+        "seats",
+        "joined_on",
+        "vip",
+        "list:Weekly Newsletter",
+        'list:Product "Beta", Updates',
+        "list:Announcements",
+      ],
+      [
+        "ada@example.com",
+        "2026-06-01T12:00:00.000Z",
+        "",
+        '\'=IMPORTXML("http://evil.example","//a")',
+        "'-12",
+        "2026-05-15",
+        "true",
+        "subscribed",
+        "pending",
+        "",
+      ],
+      [
+        "grace@example.com",
+        "2026-06-01T12:00:00.000Z",
+        "2026-06-02T08:30:00.000Z",
+        "Hopper, Inc.\nLine 2",
+        "",
+        "",
+        "false",
+        "",
+        "",
+        "unsubscribed",
+      ],
+    ]);
+
+    assert.strictEqual(
+      formatContactCsvRow(
+        {
+          createdAt,
+          email: "plain@example.com",
+          fields: {},
+          optedOutAt: null,
+          subscriptions: new Map(),
+        },
+        [],
+        []
+      ),
+      "plain@example.com,2026-06-01T12:00:00.000Z,\r\n"
+    );
+  });
+});

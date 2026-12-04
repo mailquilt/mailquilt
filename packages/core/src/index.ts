@@ -99,14 +99,21 @@ export type {
 } from "./contact-imports.ts";
 
 export {
+  CONTACT_EXPORT_BATCH_SIZE,
   Contacts,
   createContact,
+  exportContacts,
   getContact,
   listContacts,
   updateContact,
 } from "./contacts.ts";
 
-export type { ContactFilter, PendingSubscription } from "./contacts.ts";
+export type {
+  ContactExportBatch,
+  ContactExportFilter,
+  ContactFilter,
+  PendingSubscription,
+} from "./contacts.ts";
 
 export {
   addSendingDomain,

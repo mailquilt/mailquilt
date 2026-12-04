@@ -273,6 +273,14 @@ const TENANT_ENDPOINTS = {
       params: { organizationId },
       query: { list: listId },
     }),
+  "GET /api/organizations/:organizationId/contacts/export": (
+    client: Client,
+    { listId, organizationId }: Target
+  ) =>
+    client.contacts.export({
+      params: { organizationId },
+      query: { list: listId },
+    }),
   "GET /api/organizations/:organizationId/contacts/:contactId": (
     client: Client,
     { contactId, organizationId }: Target
@@ -823,6 +831,10 @@ layer(TestApp, { timeout: "2 minutes" })(
             .list({ params, query: { list: target.listId } })
             .pipe(Effect.flip);
 
+          const exportedByForeignList = yield* outsider.contacts
+            .export({ params, query: { list: target.listId } })
+            .pipe(Effect.flip);
+
           const createdOnForeignList = yield* outsider.contacts
             .create({
               params,
@@ -858,6 +870,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             "ProviderConnectionNotFound"
           );
           assert.strictEqual(filteredByForeignList._tag, "ListNotFound");
+          assert.strictEqual(exportedByForeignList._tag, "ListNotFound");
           assert.strictEqual(createdOnForeignList._tag, "ListNotFound");
           assert.strictEqual(foreignContact._tag, "ContactNotFound");
           assert.strictEqual(ontoForeignList._tag, "ListNotFound");

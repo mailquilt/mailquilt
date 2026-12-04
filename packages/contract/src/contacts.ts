@@ -21,6 +21,7 @@ import {
   InvalidContactFieldValueError,
   ListNotFoundError,
   OrganizationNotFoundError,
+  RecentSignInRequiredError,
   SignInRequiredError,
 } from "./errors.ts";
 import { organizationParams } from "./params.ts";
@@ -74,6 +75,41 @@ export const ContactQuery = Schema.Struct({
   )
 );
 
+/**
+ * Which Contacts to export as CSV. Supports the same List, Subscription
+ * status, email search, and custom field filters as listing Contacts.
+ */
+export const ContactExportQuery = Schema.Struct({
+  fieldKey: Schema.optionalKey(ContactFieldKey),
+  fieldOp: Schema.optionalKey(ContactFieldFilterOperatorSchema),
+  fieldValue: Schema.optionalKey(ContactFieldFilterValue),
+  list: Schema.optionalKey(ListIdSchema),
+  search: Schema.optionalKey(ContactSearch),
+  status: Schema.optionalKey(SubscriptionStatusSchema),
+}).check(
+  Schema.makeFilter(
+    (query) => query.status === undefined || query.list !== undefined,
+    { message: "Choose a list to filter by status." }
+  ),
+  Schema.makeFilter(
+    (query) =>
+      (query.fieldValue === undefined && query.fieldOp === undefined) ||
+      query.fieldKey !== undefined,
+    { message: "Choose a custom field key to filter by field." }
+  ),
+  Schema.makeFilter(
+    (query) =>
+      query.fieldKey === undefined ||
+      query.fieldOp === "exists" ||
+      query.fieldValue !== undefined,
+    { message: "Provide a value to filter this custom field." }
+  ),
+  Schema.makeFilter(
+    (query) => query.fieldOp !== "exists" || query.fieldValue === undefined,
+    { message: "The exists filter does not take a value." }
+  )
+);
+
 /** An Organization's Contacts. */
 export class ContactsApi extends HttpApiGroup.make("contacts")
   .add(
@@ -89,6 +125,33 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
       query: ContactQuery,
       success: ContactPage,
     })
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "export",
+      "/organizations/:organizationId/contacts/export",
+      {
+        error: [
+          SignInRequiredError,
+          RecentSignInRequiredError,
+          OrganizationNotFoundError,
+          ListNotFoundError,
+          ContactFieldNotFoundError,
+          InvalidContactFieldValueError,
+        ],
+        params: organizationParams,
+        query: ContactExportQuery,
+        success: HttpApiSchema.WithHeaders(
+          HttpApiSchema.StreamUint8Array({
+            contentType: "text/csv; charset=utf-8",
+          }),
+          {
+            "cache-control": Schema.String,
+            "content-disposition": Schema.String,
+          }
+        ),
+      }
+    )
   )
   .add(
     HttpApiEndpoint.post("create", "/organizations/:organizationId/contacts", {
