@@ -1,7 +1,13 @@
 import { Banner, LinkButton } from "@cloudflare/kumo";
-import type { CampaignId, Organization, TemplateId } from "@repo/domain";
+import type {
+  CampaignId,
+  Organization,
+  Template,
+  TemplateId,
+} from "@repo/domain";
 import { useNavigate } from "@tanstack/react-router";
 import { Predicate } from "effect";
+import { useState } from "react";
 
 import { loadingFirstTime } from "../api.ts";
 import { useLists } from "../audience/audience-api.ts";
@@ -151,13 +157,27 @@ export const NewCampaignPage = ({
 }) => {
   const choices = useChoices(organization);
   const template = useTemplate(organization.id, templateId);
+  const [lockedTemplate, setLockedTemplate] = useState<Template | null>(null);
   const create = useCreateCampaign(organization.id);
   const navigate = useNavigate();
   const toasts = useConfirmationToast();
 
   if (
+    templateId !== undefined &&
+    lockedTemplate === null &&
+    template.data !== undefined &&
+    template.data !== null
+  ) {
+    setLockedTemplate(template.data);
+  }
+
+  const copiedTemplate = templateId === undefined ? null : lockedTemplate;
+
+  if (
     choices.loading ||
-    (templateId !== undefined && loadingFirstTime(template))
+    (templateId !== undefined &&
+      copiedTemplate === null &&
+      loadingFirstTime(template))
   ) {
     return <PageAreaLoading label="Loading the form" />;
   }
@@ -175,7 +195,7 @@ export const NewCampaignPage = ({
     );
   }
 
-  if (templateId !== undefined && template.isError) {
+  if (templateId !== undefined && copiedTemplate === null && template.isError) {
     return (
       <FormPage
         description="Write the email, choose who gets it, and save it as a draft."
@@ -192,8 +212,35 @@ export const NewCampaignPage = ({
     );
   }
 
-  const copiedTemplate =
-    templateId === undefined ? null : (template.data ?? null);
+  if (
+    templateId !== undefined &&
+    copiedTemplate === null &&
+    template.data === null
+  ) {
+    return (
+      <FormPage
+        description="Write the email, choose who gets it, and save it as a draft."
+        title="New campaign"
+      >
+        <InPlaceOfForm>
+          <EmptyState
+            actions={
+              <div className="flex flex-wrap justify-center gap-2">
+                <LinkButton href="/templates" variant="primary">
+                  Choose a template
+                </LinkButton>
+                <LinkButton href="/campaigns/new" variant="secondary">
+                  Start blank campaign
+                </LinkButton>
+              </div>
+            }
+            description="This template may have been deleted. Choose another template or start a blank campaign."
+            title="Template not found"
+          />
+        </InPlaceOfForm>
+      </FormPage>
+    );
+  }
 
   return (
     <FormPage
@@ -215,7 +262,7 @@ export const NewCampaignPage = ({
         cancelHref="/campaigns"
         connections={choices.connections}
         failureMessage={saveFailureMessage(create.error, "the draft")}
-        key={copiedTemplate?.id ?? "blank"}
+        key={templateId ?? "blank"}
         lists={choices.lists}
         onSubmit={(draft) =>
           create.mutate(draft, {

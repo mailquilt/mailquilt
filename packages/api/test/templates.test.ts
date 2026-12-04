@@ -192,6 +192,22 @@ layer(TestApp, { timeout: "120 seconds" })("templates", (it) => {
         );
 
         assert.strictEqual(missing._tag, "TemplateNotFound");
+
+        const oversizedGeneratedText = yield* Effect.flip(
+          client.templates.create({
+            params,
+            payload: {
+              format: "html",
+              html: `<p>${"a".repeat(35_000)}</p>`,
+              name: "Too large with generated text",
+            },
+          })
+        );
+
+        assert.strictEqual(
+          oversizedGeneratedText._tag,
+          "InvalidTemplateContent"
+        );
       })
   );
 

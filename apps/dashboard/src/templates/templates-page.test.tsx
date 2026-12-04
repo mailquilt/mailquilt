@@ -210,4 +210,32 @@ describe("templates dashboard UI", () => {
       screen.getByPlaceholderText<HTMLTextAreaElement>("<!doctype html>").value
     ).toBe("<p>Copied template HTML</p>");
   });
+
+  it("shows a missing-template state when creating a Campaign from a deleted Template", async () => {
+    api.use(
+      organizationsHandler,
+      ...ready(),
+      http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
+        HttpResponse.json({ _tag: "TemplateNotFound" }, { status: 404 })
+      )
+    );
+
+    renderWithOrganizations(
+      <NewCampaignPage organization={organization} templateId={TEMPLATE_ID} />
+    );
+
+    await expect(
+      screen.findByRole("heading", { name: "Template not found" })
+    ).resolves.toBeDefined();
+    expect(
+      screen
+        .getByRole("link", { name: "Choose a template" })
+        .getAttribute("href")
+    ).toBe("/templates");
+    expect(
+      screen
+        .getByRole("link", { name: "Start blank campaign" })
+        .getAttribute("href")
+    ).toBe("/campaigns/new");
+  });
 });

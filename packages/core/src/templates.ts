@@ -9,7 +9,12 @@ import type {
   TemplateNotFound,
   TemplatePage,
 } from "@repo/domain";
-import { InvalidTemplateContent, TemplateDocument } from "@repo/domain";
+import {
+  InvalidTemplateContent,
+  MAX_TEMPLATE_CONTENT_BYTES,
+  TemplateDocument,
+  templateContentBytes,
+} from "@repo/domain";
 import { Context, Effect, Option, Schema } from "effect";
 
 import { createCampaign } from "./campaigns.ts";
@@ -114,7 +119,7 @@ const normalizeTemplateDraft = (draft: typeof TemplateDraft.Type) =>
         ? providedText
         : plainTextOf(draft.html);
 
-    return {
+    const normalized = {
       document,
       format: draft.format,
       html: draft.html,
@@ -123,6 +128,15 @@ const normalizeTemplateDraft = (draft: typeof TemplateDraft.Type) =>
       subject: draft.subject ?? null,
       text,
     } satisfies NormalizedTemplateInput;
+
+    if (templateContentBytes(normalized) > MAX_TEMPLATE_CONTENT_BYTES) {
+      return yield* new InvalidTemplateContent({
+        detail:
+          "The template content is too large to save. Keep the combined content under 60 KB.",
+      });
+    }
+
+    return normalized;
   });
 
 /** Lists one page of the current Organization's Templates, newest first. */

@@ -185,8 +185,8 @@ const buildTemplatePayload = async ({
       } satisfies BuildPayloadResult;
     }
 
-    const renderedHtml = await editorElement.exportHtml();
     const exportedText = editorElement.exportText();
+    const renderedHtml = await editorElement.exportHtml();
 
     payload = {
       document: decoded.value,
@@ -316,7 +316,7 @@ const CodeTemplatePane = ({
             {format === "mjml" ? "MJML source" : "HTML source"}
           </label>
           <textarea
-            className="focus:outline-kumo-ring min-h-[460px] w-full resize-y rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-6 text-kumo-default focus:outline-2 focus:outline-offset-2"
+            className="focus:outline-kumo-ring min-h-[460px] w-full resize-y rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-6 text-kumo-default focus:outline-2 focus:outline-offset-2 max-sm:text-lg pointer-coarse:text-lg"
             id="template-code-source"
             onChange={(event) => {
               if (format === "mjml") {
@@ -498,6 +498,86 @@ const initialSourcesFor = (initial: Template | null) => ({
       : DEFAULT_MJML,
 });
 
+const StudioTopBar = ({
+  format,
+  name,
+  onChangeFormat,
+  onChangeName,
+  onChangeSubject,
+  onSave,
+  onTogglePlainText,
+  savedId,
+  saving,
+  showPlainText,
+  subject,
+}: {
+  readonly format: TemplateFormat;
+  readonly name: string;
+  readonly onChangeFormat: (next: TemplateFormat) => void;
+  readonly onChangeName: (value: string) => void;
+  readonly onChangeSubject: (value: string) => void;
+  readonly onSave: () => void;
+  readonly onTogglePlainText: () => void;
+  readonly savedId: TemplateId | null;
+  readonly saving: boolean;
+  readonly showPlainText: boolean;
+  readonly subject: string;
+}) => (
+  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-line bg-kumo-base px-4 py-3">
+    <div className="flex flex-wrap items-center gap-2.5">
+      <LinkButton href="/templates" size="sm" variant="ghost">
+        ← Templates
+      </LinkButton>
+      <Input
+        aria-label="Template name"
+        className="w-52 max-sm:text-lg sm:w-64 pointer-coarse:text-lg"
+        onValueChange={onChangeName}
+        placeholder="Template name"
+        size="sm"
+        value={name}
+      />
+      <Input
+        aria-label="Default subject (optional)"
+        className="w-52 max-sm:text-lg sm:w-64 pointer-coarse:text-lg"
+        onValueChange={onChangeSubject}
+        placeholder="Default subject (optional)"
+        size="sm"
+        value={subject}
+      />
+      <FormatSwitcher
+        format={format}
+        locked={savedId !== null}
+        onChange={onChangeFormat}
+      />
+    </div>
+    <div className="flex flex-wrap items-center gap-2">
+      {format === "visual" ? (
+        <Button onClick={onTogglePlainText} size="sm" variant="ghost">
+          {showPlainText ? "Hide plain text" : "Plain text"}
+        </Button>
+      ) : null}
+      {savedId === null ? null : (
+        <LinkButton
+          href={`/campaigns/new?templateId=${savedId}`}
+          size="sm"
+          variant="secondary"
+        >
+          Use in campaign
+        </LinkButton>
+      )}
+      <Button
+        aria-busy={saving}
+        aria-disabled={saving}
+        onClick={onSave}
+        size="sm"
+        variant="primary"
+      >
+        {saving ? "Saving…" : "Save template"}
+      </Button>
+    </div>
+  </div>
+);
+
 const TemplateStudio = ({
   initial,
   organization,
@@ -593,38 +673,38 @@ const TemplateStudio = ({
     setLocalError(null);
     setExporting(true);
 
-    const built = await buildTemplatePayload({
-      documentValue,
-      editorElement: editorRef.current,
-      format,
-      htmlSource,
-      mjmlSource,
-      name,
-      subject,
-    });
+    try {
+      const built = await buildTemplatePayload({
+        documentValue,
+        editorElement: editorRef.current,
+        format,
+        htmlSource,
+        mjmlSource,
+        name,
+        subject,
+      });
 
-    if (!built.ok) {
-      if (format === "mjml") {
-        mjml.setError(built.error);
+      if (!built.ok) {
+        if (format === "mjml") {
+          mjml.setError(built.error);
+        }
+
+        setLocalError(built.error);
+        setExporting(false);
+
+        return;
       }
 
-      setLocalError(built.error);
-      setExporting(false);
+      if (format === "mjml") {
+        mjml.setCompiledHtml(built.payload.html);
+        mjml.setError(null);
+      } else if (
+        built.payload.text !== undefined &&
+        built.payload.text !== null
+      ) {
+        setPlainTextPreview(built.payload.text);
+      }
 
-      return;
-    }
-
-    if (format === "mjml") {
-      mjml.setCompiledHtml(built.payload.html);
-      mjml.setError(null);
-    } else if (
-      built.payload.text !== undefined &&
-      built.payload.text !== null
-    ) {
-      setPlainTextPreview(built.payload.text);
-    }
-
-    try {
       if (initial === null) {
         const created = await createTemplate.mutateAsync(built.payload);
         setExporting(false);
@@ -647,63 +727,24 @@ const TemplateStudio = ({
 
   return (
     <div className="flex h-full min-h-[calc(100dvh-2rem)] flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-line bg-kumo-base px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <LinkButton href="/templates" size="sm" variant="ghost">
-            ← Templates
-          </LinkButton>
-          <Input
-            aria-label="Template name"
-            className="w-52 sm:w-64"
-            onValueChange={setName}
-            placeholder="Template name"
-            size="sm"
-            value={name}
-          />
-          <Input
-            aria-label="Default subject (optional)"
-            className="w-52 sm:w-64"
-            onValueChange={setSubject}
-            placeholder="Default subject (optional)"
-            size="sm"
-            value={subject}
-          />
-          <FormatSwitcher
-            format={format}
-            locked={initial !== null}
-            onChange={(next) => {
-              setFormat(next);
-              setLocalError(null);
-            }}
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {format === "visual" ? (
-            <Button onClick={handleTogglePlainText} size="sm" variant="ghost">
-              {showPlainText ? "Hide plain text" : "Plain text"}
-            </Button>
-          ) : null}
-          {initial === null ? null : (
-            <LinkButton
-              href={`/campaigns/new?templateId=${initial.id}`}
-              size="sm"
-              variant="secondary"
-            >
-              Use in campaign
-            </LinkButton>
-          )}
-          <Button
-            loading={saving}
-            onClick={() => {
-              void handleSave();
-            }}
-            size="sm"
-            variant="primary"
-          >
-            Save template
-          </Button>
-        </div>
-      </div>
+      <StudioTopBar
+        format={format}
+        name={name}
+        onChangeFormat={(next) => {
+          setFormat(next);
+          setLocalError(null);
+        }}
+        onChangeName={setName}
+        onChangeSubject={setSubject}
+        onSave={() => {
+          void handleSave();
+        }}
+        onTogglePlainText={handleTogglePlainText}
+        savedId={initial?.id ?? null}
+        saving={saving}
+        showPlainText={showPlainText}
+        subject={subject}
+      />
 
       {activeError === null ? null : (
         <div className="border-b border-kumo-line px-4 py-3">

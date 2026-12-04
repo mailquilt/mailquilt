@@ -6,7 +6,7 @@ import type {
 } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 import { Predicate } from "effect";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { formatCount, formatDay } from "../audience/format.ts";
 import { PlusIcon } from "../icons/icons.tsx";
@@ -45,6 +45,7 @@ const deleteErrorMessage = (error: Error | null) => {
 };
 
 const DeleteTemplateDialog = ({
+  finalFocus,
   onDeleted,
   onExited,
   onOpenChange,
@@ -52,6 +53,7 @@ const DeleteTemplateDialog = ({
   organization,
   template,
 }: {
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly onDeleted: () => void;
   readonly onExited: () => void;
   readonly onOpenChange: (open: boolean) => void;
@@ -84,6 +86,7 @@ const DeleteTemplateDialog = ({
       description="Campaigns already created from this template keep their own copy of the content and won’t be affected."
       destructive
       dismissLabel="Keep template"
+      finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}
       onOpenChange={onOpenChange}
@@ -122,6 +125,7 @@ export const TemplatesPage = ({
   const page = useTemplatePage(organization.id, search);
   const toast = useConfirmationToast();
   const deleteDialog = useDialog();
+  const newTemplateRef = useRef<HTMLAnchorElement>(null);
   const [deleting, setDeleting] = useState<TemplateSummary | null>(null);
 
   const openDelete = (template: TemplateSummary) => {
@@ -132,7 +136,12 @@ export const TemplatesPage = ({
   const count = page.data?.total;
 
   const newButton = (
-    <LinkButton href="/templates/new" icon={PlusIcon} variant="primary">
+    <LinkButton
+      href="/templates/new"
+      icon={PlusIcon}
+      ref={newTemplateRef}
+      variant="primary"
+    >
       New template
     </LinkButton>
   );
@@ -182,75 +191,76 @@ export const TemplatesPage = ({
         }
         label="Templates"
       >
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-kumo-line text-xs font-medium text-kumo-subtle">
-                <th className="py-2.5 pr-4 pl-5">Template</th>
-                <th className="px-4 py-2.5">Editor</th>
-                <th className="hidden px-4 py-2.5 md:table-cell">
-                  Default subject
-                </th>
-                <th className="hidden px-4 py-2.5 sm:table-cell">Updated</th>
-                <th className="py-2.5 pr-5 pl-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-kumo-line">
-              {page.data.templates.map((template) => (
-                <tr key={template.id}>
-                  <td className="py-3 pr-4 pl-5 font-medium text-kumo-strong">
-                    <Link
-                      className="hover:underline"
-                      params={{ templateId: template.id }}
-                      to="/templates/$templateId"
-                    >
-                      {template.name}
-                    </Link>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Badge variant="outline">
-                      {formatLabel(template.format)}
-                    </Badge>
-                  </td>
-                  <td className="hidden max-w-xs truncate px-4 py-3 text-kumo-subtle md:table-cell">
-                    {template.subject ?? "—"}
-                  </td>
-                  <td className="hidden px-4 py-3 text-kumo-subtle sm:table-cell">
-                    {formatDay(template.updatedAt)}
-                  </td>
-                  <td
-                    aria-label={`Actions for ${template.name}`}
-                    className="py-3 pr-5 pl-4 text-right"
+        <table className="w-full border-collapse text-left text-sm">
+          <thead className="max-sm:hidden">
+            <tr className="border-b border-kumo-line text-xs font-medium text-kumo-subtle">
+              <th className="py-2.5 pr-4 pl-5">Template</th>
+              <th className="px-4 py-2.5">Editor</th>
+              <th className="hidden px-4 py-2.5 md:table-cell">
+                Default subject
+              </th>
+              <th className="hidden px-4 py-2.5 sm:table-cell">Updated</th>
+              <th className="py-2.5 pr-5 pl-4 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-kumo-line">
+            {page.data.templates.map((template) => (
+              <tr
+                className="max-sm:flex max-sm:flex-col max-sm:gap-2 max-sm:px-4 max-sm:py-3.5"
+                key={template.id}
+              >
+                <td className="py-3 pr-4 pl-5 font-medium text-kumo-strong max-sm:p-0">
+                  <Link
+                    className="hover:underline"
+                    params={{ templateId: template.id }}
+                    to="/templates/$templateId"
                   >
-                    <div className="inline-flex items-center gap-2">
-                      <LinkButton
-                        href={`/campaigns/new?templateId=${template.id}`}
-                        size="sm"
-                        variant="secondary"
-                      >
-                        Use in campaign
-                      </LinkButton>
-                      <LinkButton
-                        href={`/templates/${template.id}`}
-                        size="sm"
-                        variant="ghost"
-                      >
-                        Edit
-                      </LinkButton>
-                      <Button
-                        onClick={() => openDelete(template)}
-                        size="sm"
-                        variant="ghost"
-                      >
-                        Delete
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    {template.name}
+                  </Link>
+                </td>
+                <td className="px-4 py-3 max-sm:p-0">
+                  <Badge variant="outline">
+                    {formatLabel(template.format)}
+                  </Badge>
+                </td>
+                <td className="hidden max-w-xs truncate px-4 py-3 text-kumo-subtle md:table-cell">
+                  {template.subject ?? "—"}
+                </td>
+                <td className="hidden px-4 py-3 text-kumo-subtle sm:table-cell">
+                  {formatDay(template.updatedAt)}
+                </td>
+                <td
+                  aria-label={`Actions for ${template.name}`}
+                  className="py-3 pr-5 pl-4 text-right max-sm:p-0 max-sm:text-left"
+                >
+                  <div className="inline-flex flex-wrap items-center gap-2">
+                    <LinkButton
+                      href={`/campaigns/new?templateId=${template.id}`}
+                      size="sm"
+                      variant="secondary"
+                    >
+                      Use in campaign
+                    </LinkButton>
+                    <LinkButton
+                      href={`/templates/${template.id}`}
+                      size="sm"
+                      variant="ghost"
+                    >
+                      Edit
+                    </LinkButton>
+                    <Button
+                      onClick={() => openDelete(template)}
+                      size="sm"
+                      variant="ghost"
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </TableRegion>
     );
   }
@@ -268,6 +278,7 @@ export const TemplatesPage = ({
       {body}
       {deleting === null ? null : (
         <DeleteTemplateDialog
+          finalFocus={newTemplateRef}
           key={deleteDialog.key}
           onDeleted={() => {
             toast.add({ title: `Deleted “${deleting.name}”.` });
