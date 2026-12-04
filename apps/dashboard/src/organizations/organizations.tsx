@@ -206,14 +206,30 @@ export const useCreateOrganization = () => {
   });
 };
 
+const useKeepOrganization = () => {
+  const queryClient = useQueryClient();
+  const queryKey = organizationsQueryKey(useAccount().id);
+
+  return async (saved: Organization) => {
+    // WARNING: a list request sent before the save would answer with the old Organization and undo this write, so it's cancelled first.
+    await queryClient.cancelQueries({ queryKey });
+    queryClient.setQueryData<readonly Organization[]>(
+      queryKey,
+      (organizations = []) =>
+        organizations.map((organization) =>
+          organization.id === saved.id ? saved : organization
+        )
+    );
+  };
+};
+
 /**
  * Saves the postal address every Campaign of the Organization ends with, and
  * writes the saved Organization into the cached list, so a page that checks
  * for it, such as a Campaign's, sees it at once.
  */
 export const useUpdatePostalAddress = (organizationId: OrganizationId) => {
-  const queryClient = useQueryClient();
-  const queryKey = organizationsQueryKey(useAccount().id);
+  const keep = useKeepOrganization();
 
   return useMutation({
     mutationFn: (postalAddress: string) =>
@@ -223,16 +239,26 @@ export const useUpdatePostalAddress = (organizationId: OrganizationId) => {
           payload: { postalAddress },
         })
       ),
-    onSuccess: async (saved) => {
-      // WARNING: a list request sent before the save would answer with the old Organization and undo this write, so it's cancelled first.
-      await queryClient.cancelQueries({ queryKey });
-      queryClient.setQueryData<readonly Organization[]>(
-        queryKey,
-        (organizations = []) =>
-          organizations.map((organization) =>
-            organization.id === saved.id ? saved : organization
-          )
-      );
-    },
+    onSuccess: keep,
+  });
+};
+
+/**
+ * Saves or clears the custom hostname used for open and click tracking links,
+ * and writes the saved Organization into the cached list so the Campaign form
+ * sees the change at once.
+ */
+export const useUpdateTrackingDomain = (organizationId: OrganizationId) => {
+  const keep = useKeepOrganization();
+
+  return useMutation({
+    mutationFn: (trackingDomain: string | null) =>
+      callApi((client) =>
+        client.organizations.updateTrackingDomain({
+          params: { organizationId },
+          payload: { trackingDomain },
+        })
+      ),
+    onSuccess: keep,
   });
 };

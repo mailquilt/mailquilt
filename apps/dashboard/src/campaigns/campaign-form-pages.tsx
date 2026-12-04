@@ -75,6 +75,10 @@ const saveFailureMessage = (failure: Error | null, saving: string) => {
     return "This campaign was deleted, so it can’t be saved.";
   }
 
+  if (Predicate.isTagged(failure, "TrackingDomainRequired")) {
+    return "Hosted installs require your organization’s own tracking domain before open or click tracking can be turned on.";
+  }
+
   return `Mailquilt couldn’t save ${saving}. Check your connection, then try again.`;
 };
 
@@ -176,7 +180,6 @@ export const NewCampaignPage = ({
         connections={choices.connections}
         failureMessage={saveFailureMessage(create.error, "the draft")}
         lists={choices.lists}
-        organizationId={organization.id}
         onSubmit={(draft) =>
           create.mutate(draft, {
             onError: choices.refetchDeleted,
@@ -189,7 +192,12 @@ export const NewCampaignPage = ({
             },
           })
         }
+        organization={organization}
         submitLabel="Save draft"
+        trackingDomainRequired={Predicate.isTagged(
+          create.error,
+          "TrackingDomainRequired"
+        )}
       />
     </FormPage>
   );
@@ -289,7 +297,6 @@ export const EditCampaignPage = ({
         connections={choices.connections}
         failureMessage={saveFailureMessage(update.error, "your changes")}
         lists={choices.lists}
-        organizationId={organization.id}
         onSubmit={(changed) =>
           update.mutate(changed, {
             onError: (failure) => {
@@ -308,7 +315,12 @@ export const EditCampaignPage = ({
             },
           })
         }
+        organization={organization}
         submitLabel="Save changes"
+        trackingDomainRequired={Predicate.isTagged(
+          update.error,
+          "TrackingDomainRequired"
+        )}
       />
     );
   };

@@ -2,6 +2,8 @@ import type {
   Campaign,
   CampaignDraft,
   CampaignId,
+  CampaignPreviewRequest,
+  CampaignTestSendRequest,
   ListId,
   OrganizationId,
   ScheduleRequest,
@@ -290,3 +292,72 @@ export const useCancelCampaign = (
   organizationId: OrganizationId,
   campaignId: CampaignId
 ) => useMoveSending(organizationId, campaignId, "cancel");
+
+/** Delivery and engagement counts for a sent Campaign. */
+export const useCampaignReport = (
+  organizationId: OrganizationId,
+  campaignId: CampaignId,
+  enabled: boolean
+) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.campaigns.report({ params: { campaignId, organizationId } }),
+        signal
+      ),
+    queryKey: [...campaignKey(organizationId, campaignId), "report"],
+  });
+
+/**
+ * Rendered preview of a saved Campaign with merge tags substituted for a
+ * chosen Contact or sample values. Keeps the last preview while switching
+ * Contacts so the frame never flashes empty.
+ */
+export const useCampaignPreview = (
+  organizationId: OrganizationId,
+  campaignId: CampaignId | undefined,
+  request: typeof CampaignPreviewRequest.Type,
+  enabled: boolean
+) =>
+  useQuery({
+    enabled: enabled && campaignId !== undefined,
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => {
+      if (campaignId === undefined) {
+        throw new Error("Missing campaignId");
+      }
+
+      return callApi(
+        (client) =>
+          client.campaigns.preview({
+            params: { campaignId, organizationId },
+            payload: request,
+          }),
+        signal
+      );
+    },
+    queryKey: [
+      ...campaignsKey(organizationId),
+      "one",
+      campaignId ?? "unsaved",
+      "preview",
+      request,
+    ],
+  });
+
+/** Sends a test copy of a Campaign to the signed-in member's own email address. */
+export const useSendCampaignTest = (
+  organizationId: OrganizationId,
+  campaignId: CampaignId
+) =>
+  useMutation({
+    mutationFn: (payload: typeof CampaignTestSendRequest.Type) =>
+      callApi((client) =>
+        client.campaigns.testSend({
+          params: { campaignId, organizationId },
+          payload,
+        })
+      ),
+  });
