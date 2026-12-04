@@ -6,6 +6,8 @@ export {
   Password,
   PASSWORD_COMPROMISED,
   PersonName,
+  RECENT_SIGN_IN_REQUIRED,
+  RECENT_SIGN_IN_WINDOW_MINUTES,
   SIGN_UP_CLOSED,
 } from "./account.ts";
 
@@ -190,9 +192,11 @@ export {
   newSubscriptionId,
   newSuppressionId,
   newProviderConnectionId,
+  newSecurityEventId,
   newSendingDomainId,
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
+  SecurityEventIdSchema,
   SendingDomainIdSchema,
   SubscriptionIdSchema,
   SuppressionIdSchema,
@@ -209,6 +213,7 @@ export type {
   MemberId,
   OrganizationId,
   ProviderConnectionId,
+  SecurityEventId,
   SendingDomainId,
   SubscriptionId,
   SuppressionId,
@@ -324,6 +329,18 @@ export { SmtpConnection } from "./smtp-connection.ts";
 
 export { RateLimited } from "./rate-limited.ts";
 
+export { RecentSignInRequired } from "./recent-sign-in-required.ts";
+
+export {
+  SECURITY_EVENT_RETENTION_DAYS,
+  SecurityEvent,
+  SecurityEventKindSchema,
+} from "./security-event.ts";
+
+export type { SecurityEventKind } from "./security-event.ts";
+
+export { SecurityEventPage } from "./security-event-page.ts";
+
 export { SendFailed, SendFailureReasonSchema } from "./send-failed.ts";
 
 export type { SendFailureReason } from "./send-failed.ts";
@@ -414,6 +431,7 @@ export {
   invitationEmailSubject,
   MAGIC_LINK_EMAIL_SUBJECT,
   PASSWORD_RESET_EMAIL_SUBJECT,
+  securityAlertEmailSubject,
   TEST_EMAIL_LIMIT,
   TEST_EMAIL_SUBJECT,
   VERIFICATION_EMAIL_SUBJECT,

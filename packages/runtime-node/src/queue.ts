@@ -9,6 +9,7 @@ import type {
   ProviderConnections,
   PublicUrl,
   QueueMessage,
+  SecurityEvents,
   SesProvider,
   SignedTokens,
   SmtpProvider,
@@ -18,6 +19,7 @@ import {
   createDeliveryEventPartitions,
   handleQueueMessage,
   maintainDeliveryEventPartitions,
+  pruneExpiredSecurityEvents,
   Queue,
   QUEUE_RETRIES,
   QUEUE_RETRY_DELAY_SECONDS,
@@ -180,6 +182,7 @@ type WorkerPorts =
   | ProviderConnections
   | PublicUrl
   | Queue
+  | SecurityEvents
   | SendingDomains
   | SesProvider
   | SignedTokens
@@ -217,7 +220,14 @@ export const QueueWorkersLive = Layer.effectDiscard(
     );
 
     yield* Effect.promise(() =>
-      boss.work(MAINTENANCE_QUEUE, () => run(maintainDeliveryEventPartitions))
+      boss.work(MAINTENANCE_QUEUE, () =>
+        run(
+          Effect.all([
+            maintainDeliveryEventPartitions,
+            pruneExpiredSecurityEvents,
+          ]).pipe(Effect.asVoid)
+        )
+      )
     );
 
     yield* Effect.promise(() =>

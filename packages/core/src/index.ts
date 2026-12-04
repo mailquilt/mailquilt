@@ -181,11 +181,30 @@ export type {
 export {
   asMemberOf,
   createOrganization,
+  deleteOrganization,
   getOrganization,
   listOrganizations,
   Organizations,
   updatePostalAddress,
 } from "./organizations.ts";
+
+export type { OrganizationOwnerAlertTarget } from "./organizations.ts";
+
+export { checkRecentSignIn, requireRecentSignIn } from "./recent-sign-in.ts";
+
+export {
+  listSecurityEvents,
+  notifyOrganizationOwners,
+  notifyOwnersOfUserOrganizations,
+  pruneExpiredSecurityEvents,
+  recordSecurityEvent,
+  SecurityEvents,
+} from "./security-events.ts";
+
+export type {
+  NewSecurityEvent,
+  SecurityEventFilter,
+} from "./security-events.ts";
 
 export {
   listMembers,
@@ -310,6 +329,7 @@ export {
   sendInvitationEmail,
   sendMagicLinkEmail,
   sendPasswordResetEmail,
+  sendSecurityAlertEmail,
   SystemMailer,
   SystemMailerAfterResponding,
   SystemMailerLive,

@@ -7,6 +7,7 @@ import {
   LastOwnerRequiredError,
   MemberNotFoundError,
   OrganizationNotFoundError,
+  RecentSignInRequiredError,
   SignInRequiredError,
 } from "./errors.ts";
 import { organizationParams } from "./params.ts";
@@ -35,6 +36,7 @@ export class MembersApi extends HttpApiGroup.make("members")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          RecentSignInRequiredError,
           MemberNotFoundError,
           LastOwnerRequiredError,
         ],
@@ -53,6 +55,7 @@ export class MembersApi extends HttpApiGroup.make("members")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          RecentSignInRequiredError,
           MemberNotFoundError,
           LastOwnerRequiredError,
         ],

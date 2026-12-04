@@ -25,6 +25,11 @@ import { CurrentUser } from "./current-user.ts";
 import { sendThrough } from "./provider.ts";
 import type { ProviderConnectionWithCredentials } from "./provider.ts";
 import { RateLimiter } from "./rate-limiter.ts";
+import { checkRecentSignIn } from "./recent-sign-in.ts";
+import {
+  notifyOrganizationOwners,
+  recordSecurityEvent,
+} from "./security-events.ts";
 
 /** Where a new SMTP Provider Connection sends, and what it signs in with, if anything. */
 interface NewSmtpTarget {
@@ -163,9 +168,18 @@ const TEST_EMAIL_RULE = {
 /** Connects an SMTP server, an SES account or a Cloudflare Email account to the Organization this request acts in. */
 export const createProviderConnection = (connection: NewProviderConnection) =>
   Effect.gen(function* createOrganizationProviderConnection() {
+    yield* checkRecentSignIn;
     const connections = yield* ProviderConnections;
+    const created = yield* connections.create(connection);
 
-    return yield* connections.create(connection);
+    const detail = `Added provider connection "${created.name}" (${created.provider}).`;
+    yield* recordSecurityEvent("provider_connection_created", detail);
+    yield* notifyOrganizationOwners({
+      action: "Provider connection added",
+      detail,
+    });
+
+    return created;
   });
 
 /** Every Provider Connection in the Organization, oldest first. */
@@ -189,25 +203,51 @@ export const updateProviderConnection = (
   changes: ProviderConnectionChanges
 ) =>
   Effect.gen(function* updateOrganizationProviderConnection() {
+    yield* checkRecentSignIn;
     const connections = yield* ProviderConnections;
+    const updated = yield* connections.update(id, changes);
 
-    return yield* connections.update(id, changes);
+    const detail = `Updated provider connection "${updated.name}" (${updated.provider}).`;
+    yield* recordSecurityEvent("provider_connection_updated", detail);
+    yield* notifyOrganizationOwners({
+      action: "Provider connection updated",
+      detail,
+    });
+
+    return updated;
   });
 
 /** Makes a Provider Connection the one the Organization's new Campaigns start with. */
 export const makeCampaignDefault = (id: ProviderConnectionId) =>
   Effect.gen(function* makeOrganizationCampaignDefault() {
+    yield* checkRecentSignIn;
     const connections = yield* ProviderConnections;
+    const updated = yield* connections.makeCampaignDefault(id);
 
-    return yield* connections.makeCampaignDefault(id);
+    const detail = `Set "${updated.name}" as the default provider connection for campaigns.`;
+    yield* recordSecurityEvent("provider_connection_default_changed", detail);
+    yield* notifyOrganizationOwners({
+      action: "Default provider connection changed",
+      detail,
+    });
+
+    return updated;
   });
 
 /** Removes a Provider Connection and its saved credentials. */
 export const deleteProviderConnection = (id: ProviderConnectionId) =>
   Effect.gen(function* deleteOrganizationProviderConnection() {
+    yield* checkRecentSignIn;
     const connections = yield* ProviderConnections;
 
     yield* connections.remove(id);
+
+    const detail = `Removed provider connection ${id}.`;
+    yield* recordSecurityEvent("provider_connection_deleted", detail);
+    yield* notifyOrganizationOwners({
+      action: "Provider connection removed",
+      detail,
+    });
   });
 
 const sendsThrough = (opened: ProviderConnectionWithCredentials) => {

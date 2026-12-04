@@ -27,3 +27,9 @@ export const MAGIC_LINK_EMAIL_SUBJECT = "Sign in to Mailquilt";
 
 /** The subject of the email carrying a password reset link. */
 export const PASSWORD_RESET_EMAIL_SUBJECT = "Reset your Mailquilt password";
+
+/** The subject of a security alert email sent to an Organization's owners. */
+export const securityAlertEmailSubject = (
+  organizationName: string,
+  action: string
+) => `Security alert for ${organizationName}: ${action}`;

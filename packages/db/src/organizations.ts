@@ -1,16 +1,23 @@
-import { currentOrganizationId, currentRole, Organizations } from "@repo/core";
 import {
+  currentOrganizationId,
+  currentRole,
+  CurrentUser,
+  Organizations,
+} from "@repo/core";
+import {
+  InsufficientRole,
   newMemberId,
   newOrganizationId,
   Organization,
+  OrganizationNotFound,
   RoleSchema,
 } from "@repo/domain";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
-import { members, organizations } from "./schema.ts";
+import { campaignLists, members, organizations, users } from "./schema.ts";
 
 const decodeOrganization = Schema.decodeUnknownEffect(Organization);
 
@@ -126,6 +133,160 @@ export const OrganizationsLive = Layer.effect(
             ),
             Effect.orDie
           ),
+
+      ownerEmails: Effect.gen(function* currentOrganizationOwnerEmails() {
+        const organizationId = yield* currentOrganizationId;
+
+        const [organization] = yield* db
+          .select({ name: organizations.name })
+          .from(organizations)
+          .where(eq(organizations.id, organizationId));
+
+        const owners = yield* db
+          .select({ email: users.email })
+          .from(members)
+          .innerJoin(users, eq(users.id, members.userId))
+          .where(
+            and(
+              eq(members.organizationId, organizationId),
+              eq(members.role, "owner")
+            )
+          )
+          .orderBy(asc(members.createdAt), asc(members.id));
+
+        return {
+          organizationName: organization?.name ?? "",
+          ownerEmails: owners.map((row) => row.email),
+        };
+      }).pipe(Effect.orDie),
+
+      ownerAlertTargetsForUser: (user) =>
+        Effect.gen(function* userOrganizationOwnerAlertTargets() {
+          const memberships = yield* db
+            .select({
+              organizationId: organizations.id,
+              organizationName: organizations.name,
+            })
+            .from(members)
+            .innerJoin(
+              organizations,
+              eq(organizations.id, members.organizationId)
+            )
+            .where(eq(members.userId, user))
+            .orderBy(asc(members.createdAt), asc(members.id));
+
+          if (memberships.length === 0) {
+            return [];
+          }
+
+          const organizationIds = memberships.map(
+            (membership) => membership.organizationId
+          );
+
+          const owners = yield* db
+            .select({
+              email: users.email,
+              organizationId: members.organizationId,
+            })
+            .from(members)
+            .innerJoin(users, eq(users.id, members.userId))
+            .where(
+              and(
+                inArray(members.organizationId, organizationIds),
+                eq(members.role, "owner")
+              )
+            )
+            .orderBy(asc(members.createdAt), asc(members.id));
+
+          const emailsByOrg = new Map<string, string[]>();
+
+          for (const owner of owners) {
+            const list = emailsByOrg.get(owner.organizationId);
+
+            if (list === undefined) {
+              emailsByOrg.set(owner.organizationId, [owner.email]);
+            } else {
+              list.push(owner.email);
+            }
+          }
+
+          return memberships.map((membership) => ({
+            organizationName: membership.organizationName,
+            ownerEmails: emailsByOrg.get(membership.organizationId) ?? [],
+          }));
+        }).pipe(Effect.orDie),
+
+      remove: Effect.gen(function* removeOrganization() {
+        const organizationId = yield* currentOrganizationId;
+        const actor = yield* CurrentUser;
+
+        return yield* db
+          .transaction(() =>
+            Effect.gen(function* removeInsideTransaction() {
+              const [organization] = yield* db
+                .select({
+                  id: organizations.id,
+                  name: organizations.name,
+                })
+                .from(organizations)
+                .where(eq(organizations.id, organizationId))
+                .for("update")
+                .pipe(Effect.orDie);
+
+              if (organization === undefined) {
+                return yield* new OrganizationNotFound();
+              }
+
+              const [actorMember] = yield* db
+                .select({ role: members.role })
+                .from(members)
+                .where(
+                  and(
+                    eq(members.organizationId, organizationId),
+                    eq(members.userId, actor.id)
+                  )
+                )
+                .pipe(Effect.orDie);
+
+              if (actorMember === undefined) {
+                return yield* new OrganizationNotFound();
+              }
+
+              if (actorMember.role !== "owner") {
+                return yield* new InsufficientRole({ required: "owner" });
+              }
+
+              const owners = yield* db
+                .select({ email: users.email })
+                .from(members)
+                .innerJoin(users, eq(users.id, members.userId))
+                .where(
+                  and(
+                    eq(members.organizationId, organizationId),
+                    eq(members.role, "owner")
+                  )
+                )
+                .orderBy(asc(members.createdAt), asc(members.id))
+                .pipe(Effect.orDie);
+
+              yield* db
+                .delete(campaignLists)
+                .where(eq(campaignLists.organizationId, organizationId))
+                .pipe(Effect.orDie);
+
+              yield* db
+                .delete(organizations)
+                .where(eq(organizations.id, organizationId))
+                .pipe(Effect.orDie);
+
+              return {
+                organizationName: organization.name,
+                ownerEmails: owners.map((row) => row.email),
+              };
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die));
+      }),
     };
   })
 );

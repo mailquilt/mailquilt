@@ -11,6 +11,11 @@ import { Context, Effect } from "effect";
 
 import type { CurrentOrganization } from "./current-organization.ts";
 import type { CurrentUser } from "./current-user.ts";
+import { checkRecentSignIn } from "./recent-sign-in.ts";
+import {
+  notifyOrganizationOwners,
+  recordSecurityEvent,
+} from "./security-events.ts";
 
 /** Port: an Organization's members and their roles. */
 export class Members extends Context.Service<
@@ -54,15 +59,32 @@ export const listMembers = Effect.gen(function* listOrganizationMembers() {
 /** Changes a member's role in the current Organization. */
 export const updateMemberRole = (memberId: MemberId, role: Role) =>
   Effect.gen(function* changeMemberRole() {
+    yield* checkRecentSignIn;
     const members = yield* Members;
+    const updated = yield* members.updateRole(memberId, role);
 
-    return yield* members.updateRole(memberId, role);
+    const detail = `Changed role of ${updated.email} to ${updated.role}.`;
+    yield* recordSecurityEvent("member_role_changed", detail);
+    yield* notifyOrganizationOwners({
+      action: "Member role changed",
+      detail,
+    });
+
+    return updated;
   });
 
 /** Removes a member from the current Organization. */
 export const removeMember = (memberId: MemberId) =>
   Effect.gen(function* removeOrganizationMember() {
+    yield* checkRecentSignIn;
     const members = yield* Members;
 
-    return yield* members.remove(memberId);
+    yield* members.remove(memberId);
+
+    const detail = `Removed member ${memberId}.`;
+    yield* recordSecurityEvent("member_removed", detail);
+    yield* notifyOrganizationOwners({
+      action: "Member removed",
+      detail,
+    });
   });

@@ -1064,3 +1064,38 @@ export const contactImportSkippedRows = pgTable(
     ),
   ]
 );
+
+/**
+ * An Organization's security event log (`sec_…`), kept for 90 days and visible
+ * to owners. Summaries never contain passwords, tokens, or credentials.
+ */
+export const securityEvents = pgTable(
+  "security_events",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    actorUserId: text("actor_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    actorEmail: text("actor_email"),
+    ipAddress: text("ip_address"),
+    summary: text("summary").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("security_events_organization_id_id_idx").on(
+      table.organizationId,
+      table.id
+    ),
+    index("security_events_occurred_at_idx").on(table.occurredAt),
+    check(
+      "security_events_kind_check",
+      sql`${table.kind} in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'api_key_created', 'api_key_revoked', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted')`
+    ),
+  ]
+);

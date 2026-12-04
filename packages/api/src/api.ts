@@ -16,6 +16,7 @@ import { MembersHandlers } from "./members.ts";
 import { OrganizationsHandlers } from "./organizations.ts";
 import { PreferencesRoutes } from "./preferences/routes.ts";
 import { ProviderConnectionsHandlers } from "./provider-connections.ts";
+import { SecurityEventsHandlers } from "./security-events.ts";
 import { SendingDomainsHandlers } from "./sending-domains.ts";
 import { SignupRoutes } from "./signup/routes.ts";
 import { SuppressionsHandlers } from "./suppressions.ts";
@@ -48,6 +49,7 @@ export const ApiLive = Layer.mergeAll(
         MembersHandlers,
         OrganizationsHandlers,
         ProviderConnectionsHandlers,
+        SecurityEventsHandlers,
         SendingDomainsHandlers,
         SuppressionsHandlers,
         SystemHandlers

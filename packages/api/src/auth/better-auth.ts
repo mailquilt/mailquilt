@@ -1,13 +1,16 @@
 import type {
   Instance,
   Invitations,
+  Organizations,
   RateLimitDecision,
   SystemMailer,
 } from "@repo/core";
 import {
   hasPendingInvitationForEmail,
+  notifyOwnersOfUserOrganizations,
   PasswordBreachChecker,
   RateLimiter,
+  SecurityEvents,
   sendEmailVerification,
   sendMagicLinkEmail,
   sendPasswordResetEmail,
@@ -17,15 +20,22 @@ import {
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
   PASSWORD_COMPROMISED,
+  RECENT_SIGN_IN_REQUIRED,
+  RECENT_SIGN_IN_WINDOW_MINUTES,
   SIGN_UP_CLOSED,
+  UserIdSchema,
 } from "@repo/domain";
 import { betterAuth } from "better-auth";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import {
+  APIError,
+  createAuthMiddleware,
+  getSessionFromCtx,
+} from "better-auth/api";
 import { deleteSessionCookie } from "better-auth/cookies";
 import { generateRandomString } from "better-auth/crypto";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { twoFactor } from "better-auth/plugins/two-factor";
-import { Duration, Effect, Option, Redacted, Schema } from "effect";
+import { DateTime, Duration, Effect, Option, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { AUTH_BASE_PATH, DISABLED_AUTH_PATHS } from "./allow-list.ts";
@@ -56,6 +66,20 @@ const TwoFactorUser = Schema.Struct({
 });
 
 const TWO_FACTOR_COOKIE_MAX_AGE_SECONDS = 600;
+
+const RECENT_SIGN_IN_WINDOW = Duration.minutes(RECENT_SIGN_IN_WINDOW_MINUTES);
+
+const isRecentSession = (createdAt: Date, now: DateTime.Utc) => {
+  const freshUntil = DateTime.addDuration(
+    DateTime.fromDateUnsafe(createdAt),
+    RECENT_SIGN_IN_WINDOW
+  );
+
+  return !DateTime.isLessThan(freshUntil, now);
+};
+
+const clientIpFromHeaders = (headers: Headers | undefined) =>
+  headers?.get(CLIENT_IP_HEADER) ?? null;
 
 const sha256Hex = (text: string) =>
   Effect.promise(() =>
@@ -139,7 +163,10 @@ interface MailquiltAuth {
     readonly getSession: (input: {
       readonly headers: Headers;
       readonly query: { readonly disableRefresh: boolean };
-    }) => Promise<{ readonly user: { readonly id: string } } | null>;
+    }) => Promise<{
+      readonly session: { readonly createdAt: Date };
+      readonly user: { readonly email: string; readonly id: string };
+    } | null>;
   };
   readonly handler: (request: Request) => Promise<Response>;
 }
@@ -154,8 +181,10 @@ export const makeAuth: Effect.Effect<
   | AuthConfig
   | Instance
   | Invitations
+  | Organizations
   | PasswordBreachChecker
   | RateLimiter
+  | SecurityEvents
   | SqlClient.SqlClient
   | SystemMailer
 > = Effect.gen(function* makeAuth() {
@@ -163,9 +192,16 @@ export const makeAuth: Effect.Effect<
   const sql = yield* SqlClient.SqlClient;
   const rateLimiter = yield* RateLimiter;
   const breachChecker = yield* PasswordBreachChecker;
+  const securityEvents = yield* SecurityEvents;
 
   const context = yield* Effect.context<
-    Instance | Invitations | PasswordBreachChecker | RateLimiter | SystemMailer
+    | Instance
+    | Invitations
+    | Organizations
+    | PasswordBreachChecker
+    | RateLimiter
+    | SecurityEvents
+    | SystemMailer
   >();
 
   const runPromise = Effect.runPromiseWith(context);
@@ -240,6 +276,284 @@ export const makeAuth: Effect.Effect<
     };
   }
 
+  const recordSignIn = (
+    userId: string,
+    email: string,
+    ipAddress: string | null,
+    summary: string
+  ) => {
+    const id = UserIdSchema.make(userId);
+
+    return runPromise(
+      securityEvents.recordForUserOrganizations(id, {
+        actorEmail: email,
+        actorUserId: id,
+        ipAddress,
+        kind: "sign_in",
+        summary,
+      })
+    );
+  };
+
+  type AfterAuthContext = Parameters<
+    Parameters<typeof createAuthMiddleware>[0]
+  >[0];
+
+  const handleMagicLinkAfter = async (
+    ctx: AfterAuthContext,
+    ipAddress: string | null
+  ) => {
+    const sessionData = ctx.context.newSession;
+
+    if (!sessionData) {
+      return;
+    }
+
+    const twoFactorUser = Schema.decodeUnknownOption(TwoFactorUser)(
+      sessionData.user
+    );
+
+    if (
+      Option.isSome(twoFactorUser) &&
+      twoFactorUser.value.twoFactorEnabled === true
+    ) {
+      deleteSessionCookie(ctx, true);
+      await ctx.context.internalAdapter.deleteSession(
+        sessionData.session.token
+      );
+      ctx.context.setNewSession(null);
+
+      const maxAge = TWO_FACTOR_COOKIE_MAX_AGE_SECONDS;
+
+      const twoFactorCookie = ctx.context.createAuthCookie("two_factor", {
+        maxAge,
+      });
+
+      const identifier = `2fa-${generateRandomString(20)}`;
+      const expiresAt = new Date(Date.now() + maxAge * 1000);
+
+      await ctx.context.internalAdapter.createVerificationValue({
+        expiresAt,
+        identifier,
+        value: sessionData.user.id,
+      });
+      await ctx.context.internalAdapter.createVerificationValue({
+        expiresAt,
+        identifier: `2fa-attempts-${identifier}`,
+        value: "0",
+      });
+      await ctx.setSignedCookie(
+        twoFactorCookie.name,
+        identifier,
+        ctx.context.secret,
+        twoFactorCookie.attributes
+      );
+
+      const hasCallbackUrl =
+        Schema.is(Schema.Struct({ callbackURL: Schema.String }))(ctx.query) &&
+        ctx.query.callbackURL.length > 0;
+
+      if (hasCallbackUrl) {
+        throw ctx.redirect(`${config.appUrl}/sign-in?twoFactorRedirect=true`);
+      }
+
+      return ctx.json({
+        twoFactorMethods: ["totp"],
+        twoFactorRedirect: true,
+      });
+    }
+
+    await recordSignIn(
+      sessionData.user.id,
+      sessionData.user.email,
+      ipAddress,
+      "Signed in with magic link."
+    );
+  };
+
+  const handleEmailSignInAfter = async (
+    ctx: AfterAuthContext,
+    ipAddress: string | null
+  ) => {
+    const { newSession, returned } = ctx.context;
+
+    if (newSession) {
+      await recordSignIn(
+        newSession.user.id,
+        newSession.user.email,
+        ipAddress,
+        "Signed in with email and password."
+      );
+
+      return;
+    }
+
+    if (
+      returned instanceof APIError &&
+      (returned.statusCode === 401 || returned.statusCode === 403)
+    ) {
+      const emailBody = Schema.decodeUnknownOption(EmailBody)(ctx.body);
+
+      if (Option.isSome(emailBody)) {
+        await runPromise(
+          securityEvents.recordForEmailOrganizations(emailBody.value.email, {
+            actorEmail: emailBody.value.email,
+            ipAddress,
+            kind: "sign_in_failed",
+            summary: "Failed sign-in attempt with email and password.",
+          })
+        );
+      }
+    }
+  };
+
+  const handleTwoFactorFailure = async (
+    ctx: AfterAuthContext,
+    ipAddress: string | null
+  ) => {
+    if (ctx.context.session) {
+      const userId = UserIdSchema.make(ctx.context.session.user.id);
+      await runPromise(
+        securityEvents.recordForUserOrganizations(userId, {
+          actorEmail: ctx.context.session.user.email,
+          actorUserId: userId,
+          ipAddress,
+          kind: "sign_in_failed",
+          summary: "Failed two-factor verification attempt.",
+        })
+      );
+
+      return;
+    }
+
+    const twoFactorCookie = ctx.context.createAuthCookie("two_factor");
+
+    const identifier = await ctx.getSignedCookie(
+      twoFactorCookie.name,
+      ctx.context.secret
+    );
+
+    if (identifier === null || identifier === false) {
+      return;
+    }
+
+    const verification =
+      await ctx.context.internalAdapter.findVerificationValue(identifier);
+
+    if (verification !== null) {
+      const userId = UserIdSchema.make(verification.value);
+      await runPromise(
+        securityEvents.recordForUserOrganizations(userId, {
+          actorEmail: null,
+          actorUserId: userId,
+          ipAddress,
+          kind: "sign_in_failed",
+          summary: "Failed two-factor sign-in attempt.",
+        })
+      );
+    }
+  };
+
+  const handleTwoFactorVerifyAfter = async (
+    ctx: AfterAuthContext,
+    ipAddress: string | null
+  ) => {
+    const { newSession, returned, session } = ctx.context;
+
+    if (returned instanceof APIError) {
+      await handleTwoFactorFailure(ctx, ipAddress);
+
+      return;
+    }
+
+    if (ctx.path === "/two-factor/verify-totp" && session) {
+      const userId = UserIdSchema.make(session.user.id);
+      await runPromise(
+        securityEvents.recordForUserOrganizations(userId, {
+          actorEmail: session.user.email,
+          actorUserId: userId,
+          ipAddress,
+          kind: "two_factor_enabled",
+          summary: "Enabled two-factor sign-in.",
+        })
+      );
+
+      return;
+    }
+
+    if (newSession) {
+      await recordSignIn(
+        newSession.user.id,
+        newSession.user.email,
+        ipAddress,
+        "Signed in with two-factor authentication."
+      );
+    }
+  };
+
+  const handleTwoFactorDisableAfter = async (
+    ctx: AfterAuthContext,
+    ipAddress: string | null
+  ) => {
+    if (ctx.context.returned instanceof APIError) {
+      return;
+    }
+
+    const session = ctx.context.session ?? (await getSessionFromCtx(ctx));
+
+    if (session === null) {
+      return;
+    }
+
+    const userId = UserIdSchema.make(session.user.id);
+    const detail = "Two-factor sign-in was turned off for this account.";
+
+    await runPromise(
+      Effect.all([
+        securityEvents.recordForUserOrganizations(userId, {
+          actorEmail: session.user.email,
+          actorUserId: userId,
+          ipAddress,
+          kind: "two_factor_disabled",
+          summary: detail,
+        }),
+        notifyOwnersOfUserOrganizations({
+          action: "Two-factor sign-in turned off",
+          actorEmail: session.user.email,
+          detail,
+          userId,
+        }),
+      ])
+    );
+  };
+
+  const handleBackupCodesAfter = async (
+    ctx: AfterAuthContext,
+    ipAddress: string | null
+  ) => {
+    if (ctx.context.returned instanceof APIError) {
+      return;
+    }
+
+    const session = ctx.context.session ?? (await getSessionFromCtx(ctx));
+
+    if (session === null) {
+      return;
+    }
+
+    const userId = UserIdSchema.make(session.user.id);
+
+    await runPromise(
+      securityEvents.recordForUserOrganizations(userId, {
+        actorEmail: session.user.email,
+        actorUserId: userId,
+        ipAddress,
+        kind: "two_factor_backup_codes_generated",
+        summary: "Generated new two-factor backup codes.",
+      })
+    );
+  };
+
   return betterAuth({
     account: { modelName: "accounts" },
     advanced: {
@@ -286,73 +600,71 @@ export const makeAuth: Effect.Effect<
     },
     hooks: {
       after: createAuthMiddleware(async (ctx) => {
-        if (ctx.path !== "/magic-link/verify") {
+        const ipAddress = clientIpFromHeaders(ctx.headers);
+
+        if (ctx.path === "/magic-link/verify") {
+          return handleMagicLinkAfter(ctx, ipAddress);
+        }
+
+        if (ctx.path === "/sign-in/email") {
+          await handleEmailSignInAfter(ctx, ipAddress);
+
           return;
         }
 
-        const sessionData = ctx.context.newSession;
+        if (ctx.path.startsWith("/callback/")) {
+          const { newSession } = ctx.context;
 
-        if (!sessionData) {
+          if (newSession) {
+            await recordSignIn(
+              newSession.user.id,
+              newSession.user.email,
+              ipAddress,
+              "Signed in with social provider."
+            );
+          }
+
           return;
         }
-
-        const twoFactorUser = Schema.decodeUnknownOption(TwoFactorUser)(
-          sessionData.user
-        );
 
         if (
-          Option.isNone(twoFactorUser) ||
-          twoFactorUser.value.twoFactorEnabled !== true
+          ctx.path === "/two-factor/verify-totp" ||
+          ctx.path === "/two-factor/verify-backup-code"
         ) {
+          await handleTwoFactorVerifyAfter(ctx, ipAddress);
+
           return;
         }
 
-        deleteSessionCookie(ctx, true);
-        await ctx.context.internalAdapter.deleteSession(
-          sessionData.session.token
-        );
-        ctx.context.setNewSession(null);
+        if (ctx.path === "/two-factor/disable") {
+          await handleTwoFactorDisableAfter(ctx, ipAddress);
 
-        const maxAge = TWO_FACTOR_COOKIE_MAX_AGE_SECONDS;
-
-        const twoFactorCookie = ctx.context.createAuthCookie("two_factor", {
-          maxAge,
-        });
-
-        const identifier = `2fa-${generateRandomString(20)}`;
-        const expiresAt = new Date(Date.now() + maxAge * 1000);
-
-        await ctx.context.internalAdapter.createVerificationValue({
-          expiresAt,
-          identifier,
-          value: sessionData.user.id,
-        });
-        await ctx.context.internalAdapter.createVerificationValue({
-          expiresAt,
-          identifier: `2fa-attempts-${identifier}`,
-          value: "0",
-        });
-        await ctx.setSignedCookie(
-          twoFactorCookie.name,
-          identifier,
-          ctx.context.secret,
-          twoFactorCookie.attributes
-        );
-
-        const hasCallbackUrl =
-          Schema.is(Schema.Struct({ callbackURL: Schema.String }))(ctx.query) &&
-          ctx.query.callbackURL.length > 0;
-
-        if (hasCallbackUrl) {
-          throw ctx.redirect(`${config.appUrl}/sign-in?twoFactorRedirect=true`);
+          return;
         }
 
-        return ctx.json({
-          twoFactorMethods: ["totp"],
-          twoFactorRedirect: true,
-        });
+        if (ctx.path === "/two-factor/generate-backup-codes") {
+          await handleBackupCodesAfter(ctx, ipAddress);
+        }
       }),
       before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/two-factor/disable") {
+          const session = await getSessionFromCtx(ctx);
+
+          if (session !== null) {
+            const now = await runPromise(DateTime.now);
+
+            if (!isRecentSession(session.session.createdAt, now)) {
+              throw new APIError("FORBIDDEN", {
+                code: RECENT_SIGN_IN_REQUIRED,
+                message:
+                  "This action requires a sign-in within the last 10 minutes.",
+              });
+            }
+          }
+
+          return;
+        }
+
         if (ctx.path === "/sign-up/email") {
           const email = Schema.decodeUnknownOption(EmailBody)(ctx.body);
           await checkNewAccountAllowed(

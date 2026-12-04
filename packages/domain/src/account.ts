@@ -25,6 +25,20 @@ export const SIGN_UP_CLOSED = "SIGN_UP_CLOSED";
  */
 export const PASSWORD_COMPROMISED = "PASSWORD_COMPROMISED";
 
+/**
+ * How recently (in minutes) a person must have signed in to perform a
+ * sensitive action such as changing a Provider Connection, inviting a member,
+ * changing a role, turning off two-factor sign-in, or deleting an Organization.
+ */
+export const RECENT_SIGN_IN_WINDOW_MINUTES = 10;
+
+/**
+ * The error code Better Auth endpoints (such as turning off two-factor
+ * sign-in) answer with when the session is older than the recent sign-in
+ * window.
+ */
+export const RECENT_SIGN_IN_REQUIRED = "RECENT_SIGN_IN_REQUIRED";
+
 /** The pattern browsers check an `<input type="email">` against. */
 export const BROWSER_EMAIL_INPUT_PATTERN =
   /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/u;

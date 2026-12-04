@@ -10,6 +10,7 @@ import {
   passwordBreachCheckerDisabled,
   PublicUrl,
   receiveBounce,
+  SecurityEvents,
   signedTokensLayer,
   SystemMailerConfig,
   SystemMailerLive,
@@ -424,6 +425,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           DeliveryEventPartitions,
           Context.get(databasePorts, DeliveryEventPartitions)
         ),
+        Context.add(SecurityEvents, Context.get(databasePorts, SecurityEvents)),
         Context.add(
           QueueWorker,
           queueWorker(Context.merge(databasePorts, fakes))

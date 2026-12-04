@@ -17,6 +17,7 @@ import { OrganizationsLive } from "./organizations.ts";
 import { PreferencesLive } from "./preferences.ts";
 import { ProviderConnectionsLive } from "./provider-connections.ts";
 import { RateLimiterLive } from "./rate-limiter.ts";
+import { SecurityEventsLive } from "./security-events.ts";
 import { SendingDomainsLive } from "./sending-domains.ts";
 import { SignupFormsLive } from "./signup-forms.ts";
 import { SuppressionsLive } from "./suppressions.ts";
@@ -58,6 +59,8 @@ export type { EncodedQueueMessage } from "./queue-outbox.ts";
 
 export { RateLimiterLive } from "./rate-limiter.ts";
 
+export { SecurityEventsLive } from "./security-events.ts";
+
 export { SendingDomainsLive } from "./sending-domains.ts";
 
 export { SignupFormsLive } from "./signup-forms.ts";
@@ -87,6 +90,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   PreferencesLive,
   ProviderConnectionsLive,
   RateLimiterLive,
+  SecurityEventsLive,
   SendingDomainsLive,
   SignupFormsLive,
   SuppressionsLive,

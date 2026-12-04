@@ -16,6 +16,7 @@ import {
   InvitationNotFoundError,
   MemberAlreadyExistsError,
   OrganizationNotFoundError,
+  RecentSignInRequiredError,
   SignInRequiredError,
 } from "./errors.ts";
 import { organizationParams } from "./params.ts";
@@ -53,6 +54,7 @@ export class InvitationsApi extends HttpApiGroup.make("invitations")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          RecentSignInRequiredError,
           MemberAlreadyExistsError,
           InvitationAlreadyExistsError,
         ],

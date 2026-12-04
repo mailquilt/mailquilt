@@ -19,6 +19,11 @@ import { Context, DateTime, Effect, Schema } from "effect";
 import type { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
 import { PublicUrl } from "./public-url.ts";
+import { checkRecentSignIn } from "./recent-sign-in.ts";
+import {
+  notifyOrganizationOwners,
+  recordSecurityEvent,
+} from "./security-events.ts";
 import { SignedTokens } from "./signed-tokens.ts";
 import { sendInvitationEmail } from "./system-mailer.ts";
 
@@ -94,6 +99,7 @@ export const listInvitations = Effect.gen(
 /** Invites a person by email with `role` and sends their link through the System Mailer. */
 export const inviteMember = (email: string, role: Role) =>
   Effect.gen(function* inviteOrganizationMember() {
+    yield* checkRecentSignIn;
     const user = yield* CurrentUser;
     const invitations = yield* Invitations;
     const tokens = yield* SignedTokens;
@@ -121,6 +127,13 @@ export const inviteMember = (email: string, role: Role) =>
       url,
     });
 
+    const detail = `Invited ${invitation.email} with role ${invitation.role}.`;
+    yield* recordSecurityEvent("member_invited", detail);
+    yield* notifyOrganizationOwners({
+      action: "Member invited",
+      detail,
+    });
+
     return invitation;
   });
 
@@ -129,7 +142,11 @@ export const revokeInvitation = (invitationId: InvitationId) =>
   Effect.gen(function* revokeOrganizationInvitation() {
     const invitations = yield* Invitations;
 
-    return yield* invitations.revoke(invitationId);
+    yield* invitations.revoke(invitationId);
+    yield* recordSecurityEvent(
+      "invitation_revoked",
+      `Revoked invitation ${invitationId}.`
+    );
   });
 
 /** Public summary of a pending invitation from its signed token. */
