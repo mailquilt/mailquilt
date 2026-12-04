@@ -25,6 +25,7 @@ import type {
   List,
   Organization,
   ProviderConnection,
+  Template,
 } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
@@ -100,7 +101,8 @@ const only = <T,>(items: readonly T[]) =>
 const defaultsFor = (
   lists: readonly List[],
   connections: readonly ProviderConnection[],
-  campaign?: Campaign
+  campaign?: Campaign,
+  template?: Template | null
 ) => {
   if (campaign !== undefined) {
     const known = (ids: readonly string[]) =>
@@ -136,11 +138,11 @@ const defaultsFor = (
     excludedListIds: [],
     fromEmail: connection?.from.email ?? "",
     fromName: connection?.from.name ?? "",
-    html: "",
+    html: template?.html ?? "",
     listIds: list === undefined ? [] : [list.id],
     providerConnectionId: connection?.id ?? "",
     replyTo: "",
-    subject: "",
+    subject: template?.subject ?? "",
     trackClicks: false,
     trackOpens: false,
   };
@@ -361,6 +363,7 @@ export const CampaignForm = ({
   onSubmit,
   organization,
   submitLabel,
+  template,
   trackingDomainRequired = false,
 }: {
   busy: boolean;
@@ -375,6 +378,8 @@ export const CampaignForm = ({
   onSubmit: (draft: typeof CampaignDraft.Type) => void;
   organization: Organization;
   submitLabel: string;
+  /** Optional Template whose content is copied into a new draft Campaign. */
+  template?: Template | null;
   /** True on hosted installs when the Organization has not set a tracking domain. */
   trackingDomainRequired?: boolean;
 }) => {
@@ -384,7 +389,7 @@ export const CampaignForm = ({
     trackingDomainRequired && organization.trackingDomain === null;
 
   const form = useForm({
-    defaultValues: defaultsFor(lists, connections, campaign),
+    defaultValues: defaultsFor(lists, connections, campaign, template),
     onSubmit: ({ value }) => {
       if (!busy) {
         onSubmit(draftFrom(decodeValues(value), campaign));

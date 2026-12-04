@@ -26,7 +26,8 @@ type CountedPage =
   | "domains"
   | "lists"
   | "providers"
-  | "suppressions";
+  | "suppressions"
+  | "templates";
 
 interface NavItem {
   readonly label: string;
@@ -71,7 +72,12 @@ const NAV: readonly {
         icon: MegaphoneIcon,
         label: "Campaigns",
       },
-      { icon: LayoutIcon, label: "Templates" },
+      {
+        counted: "templates",
+        href: "/templates",
+        icon: LayoutIcon,
+        label: "Templates",
+      },
     ],
     label: "Send",
   },
