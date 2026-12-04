@@ -12,9 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AuthRouteImport } from './routes/_auth'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
-import { Route as AppContactsRouteImport } from './routes/_app/contacts'
 import { Route as AppInstanceRouteImport } from './routes/_app/instance'
-import { Route as AppListsRouteImport } from './routes/_app/lists'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSuppressionsRouteImport } from './routes/_app/suppressions'
 import { Route as AuthCheckYourInboxRouteImport } from './routes/_auth/check-your-inbox'
@@ -24,13 +22,19 @@ import { Route as AuthSignInRouteImport } from './routes/_auth/sign-in'
 import { Route as AuthSignUpRouteImport } from './routes/_auth/sign-up'
 import { Route as AppCampaignsIndexRouteImport } from './routes/_app/campaigns/index'
 import { Route as AppCampaignsNewRouteImport } from './routes/_app/campaigns/new'
+import { Route as AppContactsIndexRouteImport } from './routes/_app/contacts/index'
+import { Route as AppContactsFieldsRouteImport } from './routes/_app/contacts/fields'
+import { Route as AppContactsImportRouteImport } from './routes/_app/contacts/import'
 import { Route as AppDomainsIndexRouteImport } from './routes/_app/domains/index'
 import { Route as AppDomainsSendingDomainIdRouteImport } from './routes/_app/domains/$sendingDomainId'
 import { Route as AppDomainsNewRouteImport } from './routes/_app/domains/new'
+import { Route as AppListsIndexRouteImport } from './routes/_app/lists/index'
 import { Route as AppProvidersIndexRouteImport } from './routes/_app/providers/index'
 import { Route as AppProvidersNewRouteImport } from './routes/_app/providers/new'
 import { Route as AppCampaignsCampaignIdIndexRouteImport } from './routes/_app/campaigns/$campaignId/index'
 import { Route as AppCampaignsCampaignIdEditRouteImport } from './routes/_app/campaigns/$campaignId/edit'
+import { Route as AppListsListIdIndexRouteImport } from './routes/_app/lists/$listId/index'
+import { Route as AppListsListIdSignupFormRouteImport } from './routes/_app/lists/$listId/signup-form'
 import { Route as AppProvidersProviderConnectionIdBouncesRouteImport } from './routes/_app/providers/$providerConnectionId/bounces'
 import { Route as AppProvidersProviderConnectionIdEditRouteImport } from './routes/_app/providers/$providerConnectionId/edit'
 
@@ -47,19 +51,9 @@ const AppIndexRoute = AppIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppRoute,
 } as any)
-const AppContactsRoute = AppContactsRouteImport.update({
-  id: '/contacts',
-  path: '/contacts',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppInstanceRoute = AppInstanceRouteImport.update({
   id: '/instance',
   path: '/instance',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppListsRoute = AppListsRouteImport.update({
-  id: '/lists',
-  path: '/lists',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSettingsRoute = AppSettingsRouteImport.update({
@@ -107,6 +101,21 @@ const AppCampaignsNewRoute = AppCampaignsNewRouteImport.update({
   path: '/campaigns/new',
   getParentRoute: () => AppRoute,
 } as any)
+const AppContactsIndexRoute = AppContactsIndexRouteImport.update({
+  id: '/contacts/',
+  path: '/contacts/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppContactsFieldsRoute = AppContactsFieldsRouteImport.update({
+  id: '/contacts/fields',
+  path: '/contacts/fields',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppContactsImportRoute = AppContactsImportRouteImport.update({
+  id: '/contacts/import',
+  path: '/contacts/import',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppDomainsIndexRoute = AppDomainsIndexRouteImport.update({
   id: '/domains/',
   path: '/domains/',
@@ -121,6 +130,11 @@ const AppDomainsSendingDomainIdRoute =
 const AppDomainsNewRoute = AppDomainsNewRouteImport.update({
   id: '/domains/new',
   path: '/domains/new',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppListsIndexRoute = AppListsIndexRouteImport.update({
+  id: '/lists/',
+  path: '/lists/',
   getParentRoute: () => AppRoute,
 } as any)
 const AppProvidersIndexRoute = AppProvidersIndexRouteImport.update({
@@ -145,6 +159,17 @@ const AppCampaignsCampaignIdEditRoute =
     path: '/campaigns/$campaignId/edit',
     getParentRoute: () => AppRoute,
   } as any)
+const AppListsListIdIndexRoute = AppListsListIdIndexRouteImport.update({
+  id: '/lists/$listId/',
+  path: '/lists/$listId/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppListsListIdSignupFormRoute =
+  AppListsListIdSignupFormRouteImport.update({
+    id: '/lists/$listId/signup-form',
+    path: '/lists/$listId/signup-form',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppProvidersProviderConnectionIdBouncesRoute =
   AppProvidersProviderConnectionIdBouncesRouteImport.update({
     id: '/providers/$providerConnectionId/bounces',
@@ -160,9 +185,7 @@ const AppProvidersProviderConnectionIdEditRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
-  '/contacts': typeof AppContactsRoute
   '/instance': typeof AppInstanceRoute
-  '/lists': typeof AppListsRoute
   '/settings': typeof AppSettingsRoute
   '/suppressions': typeof AppSuppressionsRoute
   '/check-your-inbox': typeof AuthCheckYourInboxRoute
@@ -171,22 +194,26 @@ export interface FileRoutesByFullPath {
   '/sign-in': typeof AuthSignInRoute
   '/sign-up': typeof AuthSignUpRoute
   '/campaigns/new': typeof AppCampaignsNewRoute
+  '/contacts/fields': typeof AppContactsFieldsRoute
+  '/contacts/import': typeof AppContactsImportRoute
   '/domains/$sendingDomainId': typeof AppDomainsSendingDomainIdRoute
   '/domains/new': typeof AppDomainsNewRoute
   '/providers/new': typeof AppProvidersNewRoute
   '/campaigns/': typeof AppCampaignsIndexRoute
+  '/contacts/': typeof AppContactsIndexRoute
   '/domains/': typeof AppDomainsIndexRoute
+  '/lists/': typeof AppListsIndexRoute
   '/providers/': typeof AppProvidersIndexRoute
   '/campaigns/$campaignId/edit': typeof AppCampaignsCampaignIdEditRoute
+  '/lists/$listId/signup-form': typeof AppListsListIdSignupFormRoute
   '/providers/$providerConnectionId/bounces': typeof AppProvidersProviderConnectionIdBouncesRoute
   '/providers/$providerConnectionId/edit': typeof AppProvidersProviderConnectionIdEditRoute
   '/campaigns/$campaignId/': typeof AppCampaignsCampaignIdIndexRoute
+  '/lists/$listId/': typeof AppListsListIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
-  '/contacts': typeof AppContactsRoute
   '/instance': typeof AppInstanceRoute
-  '/lists': typeof AppListsRoute
   '/settings': typeof AppSettingsRoute
   '/suppressions': typeof AppSuppressionsRoute
   '/check-your-inbox': typeof AuthCheckYourInboxRoute
@@ -195,24 +222,28 @@ export interface FileRoutesByTo {
   '/sign-in': typeof AuthSignInRoute
   '/sign-up': typeof AuthSignUpRoute
   '/campaigns/new': typeof AppCampaignsNewRoute
+  '/contacts/fields': typeof AppContactsFieldsRoute
+  '/contacts/import': typeof AppContactsImportRoute
   '/domains/$sendingDomainId': typeof AppDomainsSendingDomainIdRoute
   '/domains/new': typeof AppDomainsNewRoute
   '/providers/new': typeof AppProvidersNewRoute
   '/campaigns': typeof AppCampaignsIndexRoute
+  '/contacts': typeof AppContactsIndexRoute
   '/domains': typeof AppDomainsIndexRoute
+  '/lists': typeof AppListsIndexRoute
   '/providers': typeof AppProvidersIndexRoute
   '/campaigns/$campaignId/edit': typeof AppCampaignsCampaignIdEditRoute
+  '/lists/$listId/signup-form': typeof AppListsListIdSignupFormRoute
   '/providers/$providerConnectionId/bounces': typeof AppProvidersProviderConnectionIdBouncesRoute
   '/providers/$providerConnectionId/edit': typeof AppProvidersProviderConnectionIdEditRoute
   '/campaigns/$campaignId': typeof AppCampaignsCampaignIdIndexRoute
+  '/lists/$listId': typeof AppListsListIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/_auth': typeof AuthRouteWithChildren
-  '/_app/contacts': typeof AppContactsRoute
   '/_app/instance': typeof AppInstanceRoute
-  '/_app/lists': typeof AppListsRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/suppressions': typeof AppSuppressionsRoute
   '/_auth/check-your-inbox': typeof AuthCheckYourInboxRoute
@@ -222,24 +253,28 @@ export interface FileRoutesById {
   '/_auth/sign-up': typeof AuthSignUpRoute
   '/_app/': typeof AppIndexRoute
   '/_app/campaigns/new': typeof AppCampaignsNewRoute
+  '/_app/contacts/fields': typeof AppContactsFieldsRoute
+  '/_app/contacts/import': typeof AppContactsImportRoute
   '/_app/domains/$sendingDomainId': typeof AppDomainsSendingDomainIdRoute
   '/_app/domains/new': typeof AppDomainsNewRoute
   '/_app/providers/new': typeof AppProvidersNewRoute
   '/_app/campaigns/': typeof AppCampaignsIndexRoute
+  '/_app/contacts/': typeof AppContactsIndexRoute
   '/_app/domains/': typeof AppDomainsIndexRoute
+  '/_app/lists/': typeof AppListsIndexRoute
   '/_app/providers/': typeof AppProvidersIndexRoute
   '/_app/campaigns/$campaignId/edit': typeof AppCampaignsCampaignIdEditRoute
+  '/_app/lists/$listId/signup-form': typeof AppListsListIdSignupFormRoute
   '/_app/providers/$providerConnectionId/bounces': typeof AppProvidersProviderConnectionIdBouncesRoute
   '/_app/providers/$providerConnectionId/edit': typeof AppProvidersProviderConnectionIdEditRoute
   '/_app/campaigns/$campaignId/': typeof AppCampaignsCampaignIdIndexRoute
+  '/_app/lists/$listId/': typeof AppListsListIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/contacts'
     | '/instance'
-    | '/lists'
     | '/settings'
     | '/suppressions'
     | '/check-your-inbox'
@@ -248,22 +283,26 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/campaigns/new'
+    | '/contacts/fields'
+    | '/contacts/import'
     | '/domains/$sendingDomainId'
     | '/domains/new'
     | '/providers/new'
     | '/campaigns/'
+    | '/contacts/'
     | '/domains/'
+    | '/lists/'
     | '/providers/'
     | '/campaigns/$campaignId/edit'
+    | '/lists/$listId/signup-form'
     | '/providers/$providerConnectionId/bounces'
     | '/providers/$providerConnectionId/edit'
     | '/campaigns/$campaignId/'
+    | '/lists/$listId/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/contacts'
     | '/instance'
-    | '/lists'
     | '/settings'
     | '/suppressions'
     | '/check-your-inbox'
@@ -272,23 +311,27 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/campaigns/new'
+    | '/contacts/fields'
+    | '/contacts/import'
     | '/domains/$sendingDomainId'
     | '/domains/new'
     | '/providers/new'
     | '/campaigns'
+    | '/contacts'
     | '/domains'
+    | '/lists'
     | '/providers'
     | '/campaigns/$campaignId/edit'
+    | '/lists/$listId/signup-form'
     | '/providers/$providerConnectionId/bounces'
     | '/providers/$providerConnectionId/edit'
     | '/campaigns/$campaignId'
+    | '/lists/$listId'
   id:
     | '__root__'
     | '/_app'
     | '/_auth'
-    | '/_app/contacts'
     | '/_app/instance'
-    | '/_app/lists'
     | '/_app/settings'
     | '/_app/suppressions'
     | '/_auth/check-your-inbox'
@@ -298,16 +341,22 @@ export interface FileRouteTypes {
     | '/_auth/sign-up'
     | '/_app/'
     | '/_app/campaigns/new'
+    | '/_app/contacts/fields'
+    | '/_app/contacts/import'
     | '/_app/domains/$sendingDomainId'
     | '/_app/domains/new'
     | '/_app/providers/new'
     | '/_app/campaigns/'
+    | '/_app/contacts/'
     | '/_app/domains/'
+    | '/_app/lists/'
     | '/_app/providers/'
     | '/_app/campaigns/$campaignId/edit'
+    | '/_app/lists/$listId/signup-form'
     | '/_app/providers/$providerConnectionId/bounces'
     | '/_app/providers/$providerConnectionId/edit'
     | '/_app/campaigns/$campaignId/'
+    | '/_app/lists/$listId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -338,25 +387,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppIndexRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/contacts': {
-      id: '/_app/contacts'
-      path: '/contacts'
-      fullPath: '/contacts'
-      preLoaderRoute: typeof AppContactsRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/instance': {
       id: '/_app/instance'
       path: '/instance'
       fullPath: '/instance'
       preLoaderRoute: typeof AppInstanceRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/lists': {
-      id: '/_app/lists'
-      path: '/lists'
-      fullPath: '/lists'
-      preLoaderRoute: typeof AppListsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/settings': {
@@ -422,6 +457,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCampaignsNewRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/contacts/': {
+      id: '/_app/contacts/'
+      path: '/contacts'
+      fullPath: '/contacts/'
+      preLoaderRoute: typeof AppContactsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/contacts/fields': {
+      id: '/_app/contacts/fields'
+      path: '/contacts/fields'
+      fullPath: '/contacts/fields'
+      preLoaderRoute: typeof AppContactsFieldsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/contacts/import': {
+      id: '/_app/contacts/import'
+      path: '/contacts/import'
+      fullPath: '/contacts/import'
+      preLoaderRoute: typeof AppContactsImportRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/domains/': {
       id: '/_app/domains/'
       path: '/domains'
@@ -441,6 +497,13 @@ declare module '@tanstack/react-router' {
       path: '/domains/new'
       fullPath: '/domains/new'
       preLoaderRoute: typeof AppDomainsNewRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/lists/': {
+      id: '/_app/lists/'
+      path: '/lists'
+      fullPath: '/lists/'
+      preLoaderRoute: typeof AppListsIndexRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/providers/': {
@@ -471,6 +534,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCampaignsCampaignIdEditRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/lists/$listId/': {
+      id: '/_app/lists/$listId/'
+      path: '/lists/$listId'
+      fullPath: '/lists/$listId/'
+      preLoaderRoute: typeof AppListsListIdIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/lists/$listId/signup-form': {
+      id: '/_app/lists/$listId/signup-form'
+      path: '/lists/$listId/signup-form'
+      fullPath: '/lists/$listId/signup-form'
+      preLoaderRoute: typeof AppListsListIdSignupFormRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/providers/$providerConnectionId/bounces': {
       id: '/_app/providers/$providerConnectionId/bounces'
       path: '/providers/$providerConnectionId/bounces'
@@ -489,45 +566,53 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppRouteChildren {
-  AppContactsRoute: typeof AppContactsRoute
   AppInstanceRoute: typeof AppInstanceRoute
-  AppListsRoute: typeof AppListsRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppSuppressionsRoute: typeof AppSuppressionsRoute
   AppIndexRoute: typeof AppIndexRoute
   AppCampaignsNewRoute: typeof AppCampaignsNewRoute
+  AppContactsFieldsRoute: typeof AppContactsFieldsRoute
+  AppContactsImportRoute: typeof AppContactsImportRoute
   AppDomainsSendingDomainIdRoute: typeof AppDomainsSendingDomainIdRoute
   AppDomainsNewRoute: typeof AppDomainsNewRoute
   AppProvidersNewRoute: typeof AppProvidersNewRoute
   AppCampaignsIndexRoute: typeof AppCampaignsIndexRoute
+  AppContactsIndexRoute: typeof AppContactsIndexRoute
   AppDomainsIndexRoute: typeof AppDomainsIndexRoute
+  AppListsIndexRoute: typeof AppListsIndexRoute
   AppProvidersIndexRoute: typeof AppProvidersIndexRoute
   AppCampaignsCampaignIdEditRoute: typeof AppCampaignsCampaignIdEditRoute
+  AppListsListIdSignupFormRoute: typeof AppListsListIdSignupFormRoute
   AppProvidersProviderConnectionIdBouncesRoute: typeof AppProvidersProviderConnectionIdBouncesRoute
   AppProvidersProviderConnectionIdEditRoute: typeof AppProvidersProviderConnectionIdEditRoute
   AppCampaignsCampaignIdIndexRoute: typeof AppCampaignsCampaignIdIndexRoute
+  AppListsListIdIndexRoute: typeof AppListsListIdIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
-  AppContactsRoute: AppContactsRoute,
   AppInstanceRoute: AppInstanceRoute,
-  AppListsRoute: AppListsRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppSuppressionsRoute: AppSuppressionsRoute,
   AppIndexRoute: AppIndexRoute,
   AppCampaignsNewRoute: AppCampaignsNewRoute,
+  AppContactsFieldsRoute: AppContactsFieldsRoute,
+  AppContactsImportRoute: AppContactsImportRoute,
   AppDomainsSendingDomainIdRoute: AppDomainsSendingDomainIdRoute,
   AppDomainsNewRoute: AppDomainsNewRoute,
   AppProvidersNewRoute: AppProvidersNewRoute,
   AppCampaignsIndexRoute: AppCampaignsIndexRoute,
+  AppContactsIndexRoute: AppContactsIndexRoute,
   AppDomainsIndexRoute: AppDomainsIndexRoute,
+  AppListsIndexRoute: AppListsIndexRoute,
   AppProvidersIndexRoute: AppProvidersIndexRoute,
   AppCampaignsCampaignIdEditRoute: AppCampaignsCampaignIdEditRoute,
+  AppListsListIdSignupFormRoute: AppListsListIdSignupFormRoute,
   AppProvidersProviderConnectionIdBouncesRoute:
     AppProvidersProviderConnectionIdBouncesRoute,
   AppProvidersProviderConnectionIdEditRoute:
     AppProvidersProviderConnectionIdEditRoute,
   AppCampaignsCampaignIdIndexRoute: AppCampaignsCampaignIdIndexRoute,
+  AppListsListIdIndexRoute: AppListsListIdIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

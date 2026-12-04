@@ -1,7 +1,16 @@
 import type {
+  ConfirmationEmailInput,
+  ContactFieldId,
+  ContactFieldsPatch,
+  ContactFieldType,
   ContactId,
+  ContactImportId,
+  ContactImportMapping,
+  List,
   ListId,
   OrganizationId,
+  SignupForm,
+  SignupFormInput,
   SuppressionId,
 } from "@repo/domain";
 import {
@@ -10,7 +19,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Effect } from "effect";
+import { Effect, Stream } from "effect";
 
 import { callApi } from "../api.ts";
 import type { ContactSearch } from "./contact-search.ts";
@@ -22,8 +31,20 @@ const audienceKey = (organizationId: OrganizationId) =>
 const contactsKey = (organizationId: OrganizationId) =>
   [...audienceKey(organizationId), "contacts"] as const;
 
+const contactFieldsKey = (organizationId: OrganizationId) =>
+  [...audienceKey(organizationId), "contact-fields"] as const;
+
+const contactImportsKey = (organizationId: OrganizationId) =>
+  [...audienceKey(organizationId), "contact-imports"] as const;
+
 const listsKey = (organizationId: OrganizationId) =>
   [...audienceKey(organizationId), "lists"] as const;
+
+const listKey = (organizationId: OrganizationId, listId: ListId) =>
+  [...listsKey(organizationId), listId] as const;
+
+const signupFormKey = (organizationId: OrganizationId, listId: ListId) =>
+  [...listKey(organizationId, listId), "signup-form"] as const;
 
 const suppressionsKey = (organizationId: OrganizationId) =>
   [...audienceKey(organizationId), "suppressions"] as const;
@@ -64,6 +85,176 @@ export const useLists = (organizationId: OrganizationId) =>
     queryKey: listsKey(organizationId),
   });
 
+/** One List in the Organization, or `null` when it doesn't exist. */
+export const useList = (organizationId: OrganizationId, listId: ListId) =>
+  useQuery({
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.lists
+            .get({ params: { listId, organizationId } })
+            .pipe(Effect.catchTag("ListNotFound", () => Effect.succeed(null))),
+        signal
+      ),
+    queryKey: listKey(organizationId, listId),
+  });
+
+/** Updates a List's name, double opt-in flag, and confirmation email settings. */
+export const useUpdateList = (
+  organizationId: OrganizationId,
+  listId: ListId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: {
+      readonly name: string;
+      readonly doubleOptIn: boolean;
+      readonly confirmationEmail?: typeof ConfirmationEmailInput.Type;
+    }) =>
+      callApi((client) =>
+        client.lists.update({
+          params: { listId, organizationId },
+          payload,
+        })
+      ),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<List | null>(
+        listKey(organizationId, listId),
+        updated
+      );
+      queryClient.setQueryData<readonly List[]>(
+        listsKey(organizationId),
+        (cached) =>
+          cached === undefined
+            ? cached
+            : cached.map((item) => (item.id === updated.id ? updated : item))
+      );
+
+      return queryClient.invalidateQueries({
+        queryKey: listsKey(organizationId),
+      });
+    },
+  });
+};
+
+/** A List's hosted signup page and embeddable form settings, or `null` if the List doesn't exist. */
+export const useSignupForm = (organizationId: OrganizationId, listId: ListId) =>
+  useQuery({
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.lists
+            .getSignupForm({ params: { listId, organizationId } })
+            .pipe(Effect.catchTag("ListNotFound", () => Effect.succeed(null))),
+        signal
+      ),
+    queryKey: signupFormKey(organizationId, listId),
+  });
+
+/** Updates a List's signup form settings. */
+export const useUpdateSignupForm = (
+  organizationId: OrganizationId,
+  listId: ListId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: typeof SignupFormInput.Type) =>
+      callApi((client) =>
+        client.lists.updateSignupForm({
+          params: { listId, organizationId },
+          payload,
+        })
+      ),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<SignupForm | null>(
+        signupFormKey(organizationId, listId),
+        updated
+      );
+
+      return queryClient.invalidateQueries({
+        queryKey: signupFormKey(organizationId, listId),
+      });
+    },
+  });
+};
+
+/** Every custom field defined for the Organization. */
+export const useContactFields = (organizationId: OrganizationId) =>
+  useQuery({
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) => client.contactFields.list({ params: { organizationId } }),
+        signal
+      ),
+    queryKey: contactFieldsKey(organizationId),
+  });
+
+const useRefreshContactFields = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return () =>
+    queryClient.invalidateQueries({
+      queryKey: contactFieldsKey(organizationId),
+    });
+};
+
+/** Creates a custom field definition on the Organization. */
+export const useCreateContactField = (organizationId: OrganizationId) => {
+  const refresh = useRefreshContactFields(organizationId);
+
+  return useMutation({
+    mutationFn: (payload: {
+      readonly key: string;
+      readonly name: string;
+      readonly type: ContactFieldType;
+    }) =>
+      callApi((client) =>
+        client.contactFields.create({ params: { organizationId }, payload })
+      ),
+    onSuccess: refresh,
+  });
+};
+
+/** Renames a custom field definition. */
+export const useUpdateContactField = (organizationId: OrganizationId) => {
+  const refresh = useRefreshContactFields(organizationId);
+
+  return useMutation({
+    mutationFn: ({
+      contactFieldId,
+      name,
+    }: {
+      readonly contactFieldId: ContactFieldId;
+      readonly name: string;
+    }) =>
+      callApi((client) =>
+        client.contactFields.update({
+          params: { contactFieldId, organizationId },
+          payload: { name },
+        })
+      ),
+    onSuccess: refresh,
+  });
+};
+
+/** Deletes a custom field definition and its stored values. */
+export const useDeleteContactField = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (contactFieldId: ContactFieldId) =>
+      callApi((client) =>
+        client.contactFields
+          .remove({ params: { contactFieldId, organizationId } })
+          .pipe(Effect.catchTag("ContactFieldNotFound", () => Effect.void))
+      ),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: audienceKey(organizationId) }),
+  });
+};
+
 const useRefreshAudience = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
 
@@ -71,13 +262,14 @@ const useRefreshAudience = (organizationId: OrganizationId) => {
     queryClient.invalidateQueries({ queryKey: audienceKey(organizationId) });
 };
 
-/** Adds a Contact, subscribed to the chosen Lists. */
+/** Adds a Contact, subscribed to the chosen Lists, with optional custom field values. */
 export const useCreateContact = (organizationId: OrganizationId) => {
   const refresh = useRefreshAudience(organizationId);
 
   return useMutation({
     mutationFn: (contact: {
       readonly email: string;
+      readonly fields?: ContactFieldsPatch;
       readonly listIds: readonly ListId[];
     }) =>
       callApi((client) =>
@@ -86,6 +278,138 @@ export const useCreateContact = (organizationId: OrganizationId) => {
     onSuccess: refresh,
   });
 };
+
+/** Updates a Contact's custom field values. */
+export const useUpdateContact = (organizationId: OrganizationId) => {
+  const refresh = useRefreshAudience(organizationId);
+
+  return useMutation({
+    mutationFn: ({
+      contactId,
+      fields,
+    }: {
+      readonly contactId: ContactId;
+      readonly fields: ContactFieldsPatch;
+    }) =>
+      callApi((client) =>
+        client.contacts.update({
+          params: { contactId, organizationId },
+          payload: { fields },
+        })
+      ),
+    onSuccess: refresh,
+  });
+};
+
+/** Uploads a CSV file to start a Contact import job. */
+export const useUploadContactImport = (organizationId: OrganizationId) =>
+  useMutation({
+    mutationFn: async (file: File) => {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+
+      return callApi((client) =>
+        client.contactImports.upload({
+          params: { organizationId },
+          payload: Stream.make(bytes),
+          query: file.name.trim() === "" ? {} : { filename: file.name },
+        })
+      );
+    },
+  });
+
+/** Starts a `pending_mapping` Contact CSV import job with its column mapping and target Lists. */
+export const useStartContactImport = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      importId,
+      listIds,
+      mapping,
+    }: {
+      readonly importId: ContactImportId;
+      readonly listIds?: readonly ListId[];
+      readonly mapping: ContactImportMapping;
+    }) =>
+      callApi((client) =>
+        client.contactImports.start({
+          params: { importId, organizationId },
+          payload:
+            listIds !== undefined && listIds.length > 0
+              ? { listIds, mapping }
+              : { mapping },
+        })
+      ),
+    onSuccess: (started) => {
+      queryClient.setQueryData(
+        [...contactImportsKey(organizationId), started.id],
+        started
+      );
+    },
+  });
+};
+
+const IMPORT_POLL_INTERVAL_MS = 1500;
+
+/**
+ * Fetches one Contact CSV import job and polls while it is `queued` or
+ * `processing`. Refreshes audience queries once the job finishes.
+ */
+export const useContactImport = (
+  organizationId: OrganizationId,
+  importId: ContactImportId | undefined
+) =>
+  useQuery({
+    enabled: importId !== undefined,
+    queryFn: ({ signal }) => {
+      if (importId === undefined) {
+        return Promise.reject(new Error("Missing import ID"));
+      }
+
+      return callApi(
+        (client) =>
+          client.contactImports.get({
+            params: { importId, organizationId },
+          }),
+        signal
+      );
+    },
+    queryKey: [...contactImportsKey(organizationId), importId],
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+
+      return status === "queued" || status === "processing"
+        ? IMPORT_POLL_INTERVAL_MS
+        : false;
+    },
+  });
+
+/** One page of skipped rows for a Contact CSV import job. */
+export const useContactImportSkippedRows = (
+  organizationId: OrganizationId,
+  importId: ContactImportId,
+  cursor: { readonly after?: number; readonly before?: number },
+  { enabled = true }: { readonly enabled?: boolean } = {}
+) =>
+  useQuery({
+    enabled,
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.contactImports.skippedRows({
+            params: { importId, organizationId },
+            query: cursor,
+          }),
+        signal
+      ),
+    queryKey: [
+      ...contactImportsKey(organizationId),
+      importId,
+      "skipped-rows",
+      cursor,
+    ],
+  });
 
 /** Creates a List. */
 export const useCreateList = (organizationId: OrganizationId) => {

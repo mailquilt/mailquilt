@@ -28,6 +28,26 @@ describe("the Contacts table's URL", () => {
       { after: CONTACT, before: OTHER_CONTACT },
       { after: CONTACT },
     ],
+    [
+      "keeps email search and a complete custom field filter",
+      { fieldKey: "plan", fieldOp: "eq", fieldValue: "pro", search: "ada" },
+      { fieldKey: "plan", fieldOp: "eq", fieldValue: "pro", search: "ada" },
+    ],
+    [
+      "keeps an exists field filter and drops any value alongside it",
+      { fieldKey: "vip_member", fieldOp: "exists", fieldValue: "true" },
+      { fieldKey: "vip_member", fieldOp: "exists" },
+    ],
+    [
+      "drops an incomplete custom field filter missing its value",
+      { fieldKey: "plan", fieldOp: "eq" },
+      {},
+    ],
+    [
+      "drops a custom field value when no fieldKey is given",
+      { fieldOp: "contains", fieldValue: "pro" },
+      {},
+    ],
   ])("%s", (_, search, expected) => {
     expect(read(search)).toStrictEqual(expected);
   });

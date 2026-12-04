@@ -91,7 +91,9 @@ const addContacts = async (page: Page) => {
   await page.getByRole("button", { name: "New list" }).first().click();
   await page.getByLabel("List name").fill(LIST);
   await page.getByRole("button", { name: "Create list" }).click();
-  await expect(page.getByRole("cell", { name: LIST })).toBeVisible();
+  await expect(
+    page.getByRole("cell", { exact: true, name: LIST })
+  ).toBeVisible();
 
   await page.goto("/contacts");
 

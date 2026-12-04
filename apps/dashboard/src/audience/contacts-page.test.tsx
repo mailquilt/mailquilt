@@ -107,6 +107,9 @@ const audience = ({
   http.get("*/api/organizations/:organizationId/lists", () =>
     HttpResponse.json(lists)
   ),
+  http.get("*/api/organizations/:organizationId/contact-fields", () =>
+    HttpResponse.json([])
+  ),
   http.get("*/api/organizations/:organizationId/contacts", () =>
     HttpResponse.json(contacts)
   ),
