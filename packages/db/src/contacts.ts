@@ -1,4 +1,4 @@
-import type { ContactExportFilter } from "@repo/core";
+import type { ContactFilter } from "@repo/core";
 import { Contacts, currentOrganizationId } from "@repo/core";
 import type {
   ContactFieldFilterOperator,
@@ -270,11 +270,8 @@ const fieldValueCondition = (
   return sql`${contactFieldValues.valueBoolean} = ${typed.value}`;
 };
 
-const listPredicate = (
-  organization: OrganizationId,
-  filter: ContactExportFilter
-) => {
-  if (filter.list === undefined) {
+const listPredicate = (organization: OrganizationId, filter: ContactFilter) => {
+  if (filter.listId === undefined) {
     return;
   }
 
@@ -283,7 +280,7 @@ const listPredicate = (
       ? sql``
       : sql`and ${subscriptions.status} = ${filter.status}`;
 
-  return sql`exists (select 1 from ${subscriptions} where ${subscriptions.organizationId} = ${organization} and ${subscriptions.contactId} = ${contacts.id} and ${subscriptions.listId} = ${filter.list} ${status})`;
+  return sql`exists (select 1 from ${subscriptions} where ${subscriptions.organizationId} = ${organization} and ${subscriptions.contactId} = ${contacts.id} and ${subscriptions.listId} = ${filter.listId} ${status})`;
 };
 
 const searchPredicate = (search: string | undefined) => {
@@ -521,11 +518,11 @@ export const ContactsLive = Layer.effect(
 
     const resolveFilterPredicate = (
       organization: OrganizationId,
-      filter: ContactExportFilter
+      filter: ContactFilter
     ) =>
       Effect.gen(function* buildFilterPredicate() {
-        if (filter.list !== undefined) {
-          yield* requireLists(db, organization, [filter.list]);
+        if (filter.listId !== undefined) {
+          yield* requireLists(db, organization, [filter.listId]);
         }
 
         let fieldFilterSql: SQL | undefined;
@@ -762,7 +759,9 @@ export const ContactsLive = Layer.effect(
 
                 const matching = yield* resolveFilterPredicate(
                   organization,
-                  filter
+                  filter.list === undefined
+                    ? filter
+                    : { ...filter, listId: filter.list }
                 );
 
                 const cursorCondition =

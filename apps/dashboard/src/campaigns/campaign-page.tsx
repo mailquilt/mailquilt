@@ -402,7 +402,7 @@ const senderFacts = (
         {campaign.from.name ?? null}
         <span
           className={
-            campaign.from.name === undefined
+            campaign.from.name === null
               ? "block"
               : "block text-sm text-kumo-subtle"
           }

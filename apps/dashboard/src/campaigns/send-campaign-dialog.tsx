@@ -168,9 +168,7 @@ export const SendCampaignDialog = ({
           </dd>
           <dt className="text-kumo-subtle">From</dt>
           <dd className="break-words text-kumo-default">
-            {campaign.from.name === undefined ? null : (
-              <>{campaign.from.name} </>
-            )}
+            {campaign.from.name === null ? null : <>{campaign.from.name} </>}
             <span className="text-kumo-subtle">{campaign.from.email}</span>
           </dd>
           <dt className="text-kumo-subtle">Sends to</dt>

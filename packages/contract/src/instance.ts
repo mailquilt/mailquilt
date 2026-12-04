@@ -5,7 +5,7 @@ import {
   InstanceStatus,
   NewPassword,
   PersonName,
-  Sender,
+  SenderInput,
   SignUpPolicySchema,
   SmtpCredentials,
   SmtpServer,
@@ -89,7 +89,7 @@ export class InstanceApi extends HttpApiGroup.make("instance")
           RateLimitedError,
         ],
         payload: Schema.Struct({
-          from: Sender,
+          from: SenderInput,
           smtp: SmtpServer,
           credentials: Schema.optionalKey(Schema.NullOr(SmtpCredentials)),
         }),

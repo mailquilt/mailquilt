@@ -58,7 +58,7 @@ describe("lists page", () => {
       within(row)
         .getByRole("link", { name: "Weekly news" })
         .getAttribute("href")
-    ).toBe(`/contacts?list=${NEWS.id}`);
+    ).toBe(`/contacts?listId=${NEWS.id}`);
   });
 
   it("draws every list's make-up to the biggest list's scale", async () => {

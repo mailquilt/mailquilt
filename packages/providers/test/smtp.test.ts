@@ -61,7 +61,7 @@ const settings = (
 
 const emailTo = (to: string) =>
   ({
-    from: { email: "news@acme.example" },
+    from: { email: "news@acme.example", name: null },
     subject: "Hello",
     text: "Hello from Mailquilt",
     to,

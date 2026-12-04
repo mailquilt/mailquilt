@@ -482,7 +482,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             query: {
               fieldKey: "vip",
               fieldValue: "true",
-              list: news.id,
+              listId: news.id,
               search: "acme.example",
               status: "subscribed",
             },

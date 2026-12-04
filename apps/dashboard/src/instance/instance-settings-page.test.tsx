@@ -258,7 +258,7 @@ describe("Instance settings", () => {
     ).resolves.toBeDefined();
     expect(saved).toStrictEqual({
       credentials: { password: "secret", username: "user" },
-      from: { email: "accounts@example.com" },
+      from: { email: "accounts@example.com", name: null },
       smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
     });
   });

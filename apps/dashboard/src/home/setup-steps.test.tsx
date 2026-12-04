@@ -47,7 +47,7 @@ const SignedInHome = () => (
 
 const POSTMARK = {
   createdAt: "2026-11-22T09:00:00.000Z",
-  from: { email: "news@acme.example" },
+  from: { email: "news@acme.example", name: null },
   id: "pcn_01h455vb4pex5vsknk084sn02q",
   name: "Postmark",
   provider: "smtp",

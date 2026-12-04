@@ -19,7 +19,7 @@ const LINE_BREAKS = /[\r\n]+/gu;
 
 // WARNING: Cloudflare writes the From header from this name; a line break in it could start a header of its own, so it's sent on one line.
 const mailbox = ({ email, name }: typeof Sender.Type) =>
-  name === undefined || name === ""
+  name === null || name === ""
     ? email
     : { address: email, name: name.replaceAll(LINE_BREAKS, " ") };
 

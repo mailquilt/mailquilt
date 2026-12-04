@@ -10,7 +10,7 @@ import {
   SendFailed,
   TEST_EMAIL_SUBJECT,
 } from "@repo/domain";
-import { Array as Arr, Effect, Option, Redacted } from "effect";
+import { Array as Arr, Effect, Option, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { clientWithCookie, send, signedInPerson } from "./accounts.ts";
@@ -352,7 +352,7 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
         assert.strictEqual(edited.name, "Postmark (broadcasts)");
         assert.deepStrictEqual(
           { ...edited.from },
-          { email: "hello@acme.example" }
+          { email: "hello@acme.example", name: null }
         );
         assert.deepStrictEqual(
           yield* client.providerConnections.list({ params }),
@@ -1008,5 +1008,77 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
 
       assert.strictEqual(error._tag, "RateLimited");
     })
+  );
+
+  test.effect(
+    "serializes Sender.name as null when omitted, null, or whitespace-only and stores NULL",
+    () =>
+      Effect.gen(function* senderNameNormalization() {
+        const { client, cookie, params } = yield* owner;
+        const sql = yield* SqlClient.SqlClient;
+
+        const omitted = yield* client.providerConnections.create({
+          params,
+          payload: {
+            ...WITHOUT_CREDENTIALS,
+            from: { email: "omitted@acme.example" },
+            name: "Omitted name",
+          },
+        });
+
+        const explicitNull = yield* client.providerConnections.create({
+          params,
+          payload: {
+            ...WITHOUT_CREDENTIALS,
+            from: { email: "null@acme.example", name: null },
+            name: "Null name",
+          },
+        });
+
+        const blank = yield* client.providerConnections.create({
+          params,
+          payload: {
+            ...WITHOUT_CREDENTIALS,
+            from: { email: "blank@acme.example", name: "   " },
+            name: "Blank name",
+          },
+        });
+
+        assert.strictEqual(omitted.from.name, null);
+        assert.strictEqual(explicitNull.from.name, null);
+        assert.strictEqual(blank.from.name, null);
+
+        const stored = yield* sql<{
+          readonly id: string;
+          readonly from_name: string | null;
+        }>`select id, from_name from provider_connections where id in (${omitted.id}, ${explicitNull.id}, ${blank.id})`;
+
+        assert.isTrue(stored.every((row) => row.from_name === null));
+
+        const listed = yield* send(
+          "GET",
+          `/api/organizations/${params.organizationId}/provider-connections`,
+          { headers: { cookie } }
+        );
+
+        const decodeListed = Schema.decodeUnknownSync(
+          Schema.Array(
+            Schema.Struct({
+              from: Schema.Struct({
+                email: Schema.String,
+                name: Schema.NullOr(Schema.String),
+              }),
+            })
+          )
+        );
+
+        const raw = yield* Effect.promise(() => listed.json());
+        const body = decodeListed(raw);
+
+        for (const item of body) {
+          assert.isTrue(Object.hasOwn(item.from, "name"));
+          assert.strictEqual(item.from.name, null);
+        }
+      })
   );
 });

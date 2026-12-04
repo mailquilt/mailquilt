@@ -289,7 +289,7 @@ layer(TestApp, { timeout: "2 minutes" })("Unsubscribe", (test) => {
 
         const contacts = yield* owner.client.contacts.list({
           params: owner.params,
-          query: { list: list.id },
+          query: { listId: list.id },
         });
 
         const [, secondInBatch] = (contacts?.contacts ?? []).toSorted((a, b) =>

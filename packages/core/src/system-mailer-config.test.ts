@@ -77,7 +77,7 @@ describe("System Mailer from environment variables", () => {
 
       assert.deepStrictEqual(
         config.pipe(Option.map((mailer) => mailer.from)),
-        Option.some({ email: "accounts@example.com" })
+        Option.some({ email: "accounts@example.com", name: null })
       );
     })
   );

@@ -74,7 +74,7 @@ const totalOf = (list: List) =>
   list.subscriptions.unsubscribed;
 
 const hasActiveFilter = (search: ContactSearch) =>
-  search.list !== undefined ||
+  search.listId !== undefined ||
   search.status !== undefined ||
   search.search !== undefined ||
   search.fieldKey !== undefined;
@@ -645,12 +645,12 @@ const ContactsTable = ({
         lists={lists}
         totalContacts={totalContacts}
         onChange={(value) => {
-          const { list: _l, status: _s, ...rest } = withoutCursors(search);
+          const { listId: _l, status: _s, ...rest } = withoutCursors(search);
 
           onSearch(
             value === ALL_CONTACTS
               ? rest
-              : { ...rest, list: lists.find((l) => l.id === value)?.id }
+              : { ...rest, listId: lists.find((l) => l.id === value)?.id }
           );
         }}
       />
@@ -663,8 +663,8 @@ const ContactsTable = ({
 
             onSearch(
               nextStatus === undefined
-                ? { ...rest, list: list.id }
-                : { ...rest, list: list.id, status: nextStatus }
+                ? { ...rest, listId: list.id }
+                : { ...rest, listId: list.id, status: nextStatus }
             );
           }}
           status={search.status}
@@ -714,7 +714,7 @@ const ContactsTable = ({
   );
 
   const showAll = () =>
-    onSearch(search.status === undefined ? {} : { list: list?.id });
+    onSearch(search.status === undefined ? {} : { listId: list?.id });
 
   const clearFilters = () => onSearch({});
 
@@ -973,10 +973,10 @@ export const ContactsPage = ({
   }
 
   const customFields = customFieldsQuery.data;
-  const list = lists.data?.find((candidate) => candidate.id === search.list);
+  const list = lists.data?.find((candidate) => candidate.id === search.listId);
 
   const shownList = lists.data?.find(
-    (candidate) => candidate.id === shownSearch.list
+    (candidate) => candidate.id === shownSearch.listId
   );
 
   if (

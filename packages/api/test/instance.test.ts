@@ -493,7 +493,7 @@ layer(makeTestApp({ install: "invite-only", systemMailer: "smtp" }), {
         assert.isTrue(renamed.systemMailer?.signsIn);
         assert.deepStrictEqual(
           { ...renamed.systemMailer?.from },
-          { email: FROM.email }
+          { email: FROM.email, name: null }
         );
 
         const removed = yield* admin.instance.updateSystemMailer({
@@ -501,6 +501,15 @@ layer(makeTestApp({ install: "invite-only", systemMailer: "smtp" }), {
         });
 
         assert.isFalse(removed.systemMailer?.signsIn);
+
+        const blankName = yield* admin.instance.updateSystemMailer({
+          payload: {
+            from: { email: FROM.email, name: "   " },
+            smtp: SMTP,
+          },
+        });
+
+        assert.strictEqual(blankName.systemMailer?.from.name, null);
       })
   );
 });
@@ -511,7 +520,7 @@ const ENVIRONMENT_SMTP = {
   security: "tls",
 } as const;
 
-const ENVIRONMENT_FROM = { email: "noreply@environment.test" };
+const ENVIRONMENT_FROM = { email: "noreply@environment.test", name: null };
 
 layer(
   makeTestApp({

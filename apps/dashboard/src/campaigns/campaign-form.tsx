@@ -17,7 +17,7 @@ import {
   campaignHtmlBytes,
   MAX_CAMPAIGN_HTML_BYTES,
   ProviderConnectionIdSchema,
-  SenderName,
+  SenderNameInput,
 } from "@repo/domain";
 import type {
   Campaign,
@@ -50,7 +50,7 @@ const FIELD = "w-full max-sm:h-11 pointer-coarse:h-11";
 const CampaignFormValues = Schema.Struct({
   excludedListIds: Schema.Array(ListIdSchema),
   fromEmail: MailAddress,
-  fromName: SenderName,
+  fromName: SenderNameInput,
   html: CampaignHtml,
   listIds: Schema.Array(ListIdSchema),
   providerConnectionId: ProviderConnectionIdSchema,
@@ -80,7 +80,7 @@ const optionalAddressIssue = (value: string) => {
 const CHECKS = {
   excludedListIds: { onSubmit: Schema.toStandardSchemaV1(ExcludedListIds) },
   fromEmail: { onSubmit: Schema.toStandardSchemaV1(MailAddress) },
-  fromName: { onSubmit: Schema.toStandardSchemaV1(SenderName) },
+  fromName: { onSubmit: Schema.toStandardSchemaV1(SenderNameInput) },
   html: { onSubmit: Schema.toStandardSchemaV1(CampaignHtml) },
   listIds: { onSubmit: Schema.toStandardSchemaV1(CampaignListIds) },
   providerConnectionId: {
@@ -155,10 +155,7 @@ const draftFrom = (
   campaign?: Campaign
 ) => {
   const draft: Types.Mutable<typeof CampaignDraft.Type> = {
-    from:
-      value.fromName === ""
-        ? { email: value.fromEmail }
-        : { email: value.fromEmail, name: value.fromName },
+    from: { email: value.fromEmail, name: value.fromName },
     excludedListIds: value.excludedListIds,
     html: value.html,
     listIds: value.listIds,
@@ -230,7 +227,7 @@ const ContentField = ({
 }: {
   field: AnyFieldApi;
   fromEmail: string;
-  fromName: string;
+  fromName: string | null;
   onTab: (tab: Tab) => void;
   organization: Organization;
   subject: string;
@@ -255,7 +252,8 @@ const ContentField = ({
       className="h-[22rem] max-sm:h-[18rem]"
       from={{
         email: fromEmail,
-        name: fromName.trim() === "" ? undefined : fromName,
+        name:
+          fromName === null || fromName.trim() === "" ? null : fromName.trim(),
       }}
       html={html}
       organization={organization}

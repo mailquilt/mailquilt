@@ -1,7 +1,7 @@
 import {
   MailAddress,
   MAX_CREDENTIAL_LENGTH,
-  SenderName,
+  SenderNameInput,
   SmtpCredentials,
   SmtpHost,
   SmtpPort,
@@ -64,7 +64,9 @@ export const SystemMailerConfigFromEnv = Layer.effect(
   Effect.gen(function* systemMailerConfigFromEnv() {
     const values = yield* Config.all({
       fromEmail: Config.option(Config.schema(MailAddress, VARIABLES.fromEmail)),
-      fromName: Config.option(Config.schema(SenderName, VARIABLES.fromName)),
+      fromName: Config.option(
+        Config.schema(SenderNameInput, VARIABLES.fromName)
+      ),
       host: Config.option(Config.schema(SmtpHost, VARIABLES.host)),
       password: Config.option(Config.Redacted(VARIABLES.password)),
       port: Config.option(Config.schema(SmtpPort, VARIABLES.port)),
@@ -118,10 +120,10 @@ export const SystemMailerConfigFromEnv = Layer.effect(
 
     return Option.some({
       credentials: Option.flatten(credentials),
-      from: Option.match(fromName.pipe(Option.filter((name) => name !== "")), {
-        onNone: () => ({ email: fromEmail.value }),
-        onSome: (name) => ({ email: fromEmail.value, name }),
-      }),
+      from: {
+        email: fromEmail.value,
+        name: Option.getOrNull(fromName),
+      },
       smtp: { host: host.value, port: port.value, security: security.value },
     });
   })

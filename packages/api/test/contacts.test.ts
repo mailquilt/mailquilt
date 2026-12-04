@@ -286,12 +286,12 @@ layer(TestApp, { timeout: "2 minutes" })("Contacts", (test) => {
 
       const onList = yield* client.contacts.list({
         params,
-        query: { list: news.id },
+        query: { listId: news.id },
       });
 
       const unsubscribed = yield* client.contacts.list({
         params,
-        query: { list: news.id, status: "unsubscribed" },
+        query: { listId: news.id, status: "unsubscribed" },
       });
 
       assert.deepStrictEqual(
@@ -314,7 +314,7 @@ layer(TestApp, { timeout: "2 minutes" })("Contacts", (test) => {
         const { client, params } = yield* ownOrganization;
 
         const error = yield* client.contacts
-          .list({ params, query: { list: NO_SUCH_LIST } })
+          .list({ params, query: { listId: NO_SUCH_LIST } })
           .pipe(Effect.flip);
 
         assert.strictEqual(error._tag, "ListNotFound");
@@ -337,6 +337,56 @@ layer(TestApp, { timeout: "2 minutes" })("Contacts", (test) => {
       );
 
       assert.strictEqual(response.status, 400);
+
+      const legacyListWithStatus = yield* send(
+        "GET",
+        `/api/organizations/${organization.id}/contacts?list=${NO_SUCH_LIST}&status=pending`,
+        { headers: { cookie } }
+      );
+
+      assert.strictEqual(legacyListWithStatus.status, 400);
     })
+  );
+
+  test.effect(
+    "exposes listId (and not list) in the OpenAPI query parameters for listing Contacts",
+    () =>
+      Effect.gen(function* openApiListIdParam() {
+        const decodeOpenApi = Schema.decodeUnknownSync(
+          Schema.Struct({
+            paths: Schema.Record(
+              Schema.String,
+              Schema.Struct({
+                get: Schema.optionalKey(
+                  Schema.Struct({
+                    parameters: Schema.optionalKey(
+                      Schema.Array(
+                        Schema.Struct({
+                          in: Schema.String,
+                          name: Schema.String,
+                        })
+                      )
+                    ),
+                  })
+                ),
+              })
+            ),
+          })
+        );
+
+        const response = yield* send("GET", "/api/openapi.json");
+        const raw = yield* Effect.promise(() => response.json());
+        const spec = decodeOpenApi(raw);
+
+        const queryParams = (
+          spec.paths["/api/organizations/{organizationId}/contacts"]?.get
+            ?.parameters ?? []
+        )
+          .filter((parameter) => parameter.in === "query")
+          .map((parameter) => parameter.name);
+
+        assert.include(queryParams, "listId");
+        assert.notInclude(queryParams, "list");
+      })
   );
 });

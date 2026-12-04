@@ -33,7 +33,7 @@ const endpoint = (settings: SesSettings) =>
 
 // WARNING: a name with a line break would start a header of its own, so it's encoded like any name that isn't plain ASCII, never quoted.
 const mailbox = ({ email, name }: typeof Sender.Type) => {
-  if (name === undefined || name === "") {
+  if (name === null || name === "") {
     return email;
   }
 

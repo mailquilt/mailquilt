@@ -228,7 +228,7 @@ const InboxHeader = ({
   subject: string;
 }) => {
   const email = from.email || "news@example.com";
-  const hasName = from.name !== undefined && from.name.trim() !== "";
+  const hasName = from.name !== null && from.name.trim() !== "";
 
   return (
     <div className="mq-preview-head">
@@ -272,7 +272,7 @@ export const CampaignPreviewFrame = ({
   campaignId?: CampaignId;
   className?: string;
   fit?: boolean;
-  from: { readonly email: string; readonly name?: string };
+  from: Pick<typeof Sender.Type, "email" | "name">;
   html: string;
   organization: Organization;
   subject: string;

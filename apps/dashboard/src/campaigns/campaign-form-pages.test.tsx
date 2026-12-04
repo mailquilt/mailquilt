@@ -123,7 +123,7 @@ describe("writing and editing a campaign", () => {
     const ses = {
       ...POSTMARK,
       defaultForCampaigns: true,
-      from: { email: "news@ses.example" },
+      from: { email: "news@ses.example", name: null },
       id: "pcn_01h455vb4pex5vsknk084sn02r",
       name: "SES",
     };

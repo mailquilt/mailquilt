@@ -34,9 +34,9 @@ const contactParams = { ...organizationParams, contactId: ContactIdSchema };
 
 /**
  * Which Contacts to list. `after` and `before` are the `next` and `previous`
- * cursors of another page (ADR 0008). `list` keeps the Contacts with a
+ * cursors of another page (ADR 0008). `listId` keeps the Contacts with a
  * Subscription to that List, and `status` only those whose Subscription to it
- * has that status, so it needs `list`. `search` matches email addresses
+ * has that status, so it needs `listId`. `search` matches email addresses
  * case-insensitively. `fieldKey`, `fieldOp` (default `eq`) and `fieldValue`
  * filter by a custom field.
  */
@@ -46,12 +46,12 @@ export const ContactQuery = Schema.Struct({
   fieldKey: Schema.optionalKey(ContactFieldKey),
   fieldOp: Schema.optionalKey(ContactFieldFilterOperatorSchema),
   fieldValue: Schema.optionalKey(ContactFieldFilterValue),
-  list: Schema.optionalKey(ListIdSchema),
+  listId: Schema.optionalKey(ListIdSchema),
   search: Schema.optionalKey(ContactSearch),
   status: Schema.optionalKey(SubscriptionStatusSchema),
 }).check(
   Schema.makeFilter(
-    (query) => query.status === undefined || query.list !== undefined,
+    (query) => query.status === undefined || query.listId !== undefined,
     { message: "Choose a list to filter by status." }
   ),
   Schema.makeFilter(

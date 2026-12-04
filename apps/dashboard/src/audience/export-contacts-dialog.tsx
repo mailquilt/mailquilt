@@ -18,8 +18,8 @@ const TaggedErrorBody = Schema.Struct({
 const buildExportUrl = (organizationId: string, search: ContactSearch) => {
   const params = new URLSearchParams();
 
-  if (search.list !== undefined) {
-    params.set("list", search.list);
+  if (search.listId !== undefined) {
+    params.set("list", search.listId);
 
     if (search.status !== undefined) {
       params.set("status", search.status);

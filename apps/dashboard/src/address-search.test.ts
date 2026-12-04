@@ -11,7 +11,13 @@ const OLDER = "cmp_01h455vb4pex5vsknk084sn02p";
 
 describe("the address of a page that keeps its search in it", () => {
   it.each([
-    ["a List ID that doesn't parse", "/contacts?list=foo", "/contacts", {}],
+    ["a List ID that doesn't parse", "/contacts?listId=foo", "/contacts", {}],
+    [
+      "an obsolete list query parameter",
+      `/contacts?list=${NEWS}&status=subscribed`,
+      "/contacts",
+      {},
+    ],
     [
       "a status without its List",
       "/contacts?status=subscribed",
@@ -20,9 +26,9 @@ describe("the address of a page that keeps its search in it", () => {
     ],
     [
       "a valid Contacts search",
-      `/contacts?list=${NEWS}&status=subscribed&after=${ADA}`,
-      `/contacts?list=${NEWS}&status=subscribed&after=${ADA}`,
-      { after: ADA, list: NEWS, status: "subscribed" },
+      `/contacts?listId=${NEWS}&status=subscribed&after=${ADA}`,
+      `/contacts?listId=${NEWS}&status=subscribed&after=${ADA}`,
+      { after: ADA, listId: NEWS, status: "subscribed" },
     ],
     [
       "a connection ID that doesn't parse",

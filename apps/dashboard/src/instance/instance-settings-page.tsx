@@ -149,7 +149,7 @@ const SetByEnvironment = ({ mailer }: { mailer: SystemMailerSettings }) => (
           {mailer.signsIn ? "Username and password" : "None"}
         </Setting>
         <Setting label="From">
-          {mailer.from.name === undefined ? (
+          {mailer.from.name === null ? (
             <Breakable value={mailer.from.email} />
           ) : (
             <>

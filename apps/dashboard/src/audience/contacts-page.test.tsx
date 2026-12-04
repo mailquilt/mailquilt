@@ -199,7 +199,7 @@ describe("contacts page", () => {
         ({ request }) => {
           const params = new URL(request.url).searchParams;
 
-          if (params.has("list")) {
+          if (params.has("listId")) {
             asked = params;
           }
 
@@ -209,13 +209,14 @@ describe("contacts page", () => {
       ...audience()
     );
 
-    renderPage({ list: ListIdSchema.make(NEWS.id), status: "unsubscribed" });
+    renderPage({ listId: ListIdSchema.make(NEWS.id), status: "unsubscribed" });
 
     const table = await screen.findByRole("table", {
       name: "Contacts on Weekly news",
     });
 
-    expect(asked?.get("list")).toBe(NEWS.id);
+    expect(asked?.get("listId")).toBe(NEWS.id);
+    expect(asked?.has("list")).toBeFalsy();
     expect(asked?.get("status")).toBe("unsubscribed");
     expect(
       within(table).getByRole("columnheader", { name: "Status" })
@@ -322,7 +323,7 @@ describe("contacts page", () => {
       ...audience({ contacts: page([ADA]) })
     );
 
-    renderPage({ list: ListIdSchema.make(NEWS.id) });
+    renderPage({ listId: ListIdSchema.make(NEWS.id) });
 
     fireEvent.click(await screen.findByRole("button", { name: "Add contact" }));
     fireEvent.change(await screen.findByLabelText("Email address"), {
@@ -351,7 +352,7 @@ describe("contacts page", () => {
       ...audience()
     );
 
-    const onSearch = renderPage({ list: ListIdSchema.make(NEWS.id) });
+    const onSearch = renderPage({ listId: ListIdSchema.make(NEWS.id) });
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Show all contacts" })
@@ -373,7 +374,7 @@ describe("contacts page", () => {
   it("offers one Add contact on a list with no one on it, in its empty state", async () => {
     api.use(...audience({ contacts: page([]) }));
 
-    renderPage({ list: ListIdSchema.make(NEWS.id) });
+    renderPage({ listId: ListIdSchema.make(NEWS.id) });
 
     await expect(
       screen.findByText("No one is on Weekly news yet")
@@ -447,7 +448,7 @@ describe("contacts page", () => {
     api.use(...audience({ contacts: page([ADA]) }));
 
     renderPage({
-      list: ListIdSchema.make(NEWS.id),
+      listId: ListIdSchema.make(NEWS.id),
       status: "subscribed",
     });
 
@@ -461,7 +462,7 @@ describe("contacts page", () => {
 
     renderWithOrganizations(
       <NavigatedContacts
-        back={{ list: ListIdSchema.make(NEWS.id) }}
+        back={{ listId: ListIdSchema.make(NEWS.id) }}
         start={{}}
       />
     );
@@ -488,7 +489,7 @@ describe("contacts page", () => {
       http.get(
         "*/api/organizations/:organizationId/contacts",
         async ({ request }) => {
-          if (new URL(request.url).searchParams.has("list")) {
+          if (new URL(request.url).searchParams.has("listId")) {
             return HttpResponse.json(page([]));
           }
 
@@ -503,7 +504,7 @@ describe("contacts page", () => {
     renderWithOrganizations(
       <NavigatedContacts
         back={{}}
-        start={{ list: ListIdSchema.make(NEWS.id) }}
+        start={{ listId: ListIdSchema.make(NEWS.id) }}
       />
     );
 
