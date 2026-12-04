@@ -341,5 +341,9 @@ describe("Instance settings", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Unsuspend" }));
     await expect.poll(() => unsuspended).toBe(true);
+    await expect(
+      screen.findByRole("button", { name: "Suspend" })
+    ).resolves.toBeDefined();
+    expect(screen.queryByText("Suspended")).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
 import { Schema } from "effect";
 
 import { AcceptInvitationPage } from "../organizations/accept-invitation-page.tsx";
@@ -17,7 +17,15 @@ const InvitationAcceptRoute = () => {
 };
 
 export const Route = createFileRoute("/invitations/accept")({
+  // WARNING: the router keeps every key validateSearch leaves out, so an address with a part it drops is replaced with the cleaned one (ADR 0012).
+  beforeLoad: ({ search }) => {
+    const cleaned = decodeInvitationSearch(search);
+
+    if (!deepEqual(cleaned, search)) {
+      throw redirect({ search: cleaned, to: "/invitations/accept" });
+    }
+  },
   component: InvitationAcceptRoute,
   head: () => ({ meta: [{ title: "Accept invitation – Mailquilt" }] }),
-  validateSearch: (search) => decodeInvitationSearch(search),
+  validateSearch: decodeInvitationSearch,
 });

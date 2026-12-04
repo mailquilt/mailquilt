@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
 import { Schema } from "effect";
 
 import { SignInPage } from "../../auth/sign-in-page.tsx";
@@ -12,8 +12,28 @@ const SignInSearch = Schema.Struct({
 
 const decodeSignInSearch = Schema.decodeUnknownSync(SignInSearch);
 
+const SignInRoute = () => {
+  const { twoFactorRedirect } = Route.useSearch();
+
+  return (
+    <SignInPage
+      twoFactorRedirect={
+        twoFactorRedirect === true || twoFactorRedirect === "true"
+      }
+    />
+  );
+};
+
 export const Route = createFileRoute("/_auth/sign-in")({
-  component: SignInPage,
+  // WARNING: the router keeps every key validateSearch leaves out, so an address with a part it drops is replaced with the cleaned one (ADR 0012).
+  beforeLoad: ({ search }) => {
+    const cleaned = decodeSignInSearch(search);
+
+    if (!deepEqual(cleaned, search)) {
+      throw redirect({ search: cleaned, to: "/sign-in" });
+    }
+  },
+  component: SignInRoute,
   head: () => ({ meta: [{ title: "Sign in – Mailquilt" }] }),
-  validateSearch: (search) => decodeSignInSearch(search),
+  validateSearch: decodeSignInSearch,
 });

@@ -427,6 +427,38 @@ layer(makeTestApp({ install: "invite-only", systemMailer: "smtp" }), {
   );
 
   test.effect(
+    "still answers public instance status when saved System Mailer credentials can't be opened",
+    () =>
+      Effect.gen(function* unreadableSystemMailerStatus() {
+        const admin = yield* adminClient;
+        const client = yield* ApiClient;
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* admin.instance.updateSystemMailer({
+          payload: {
+            credentials: {
+              password: Redacted.make(PASSWORD),
+              username: Redacted.make(USERNAME),
+            },
+            from: FROM,
+            smtp: SMTP,
+          },
+        });
+
+        yield* sql`update instance set system_mailer_credentials_key_version = 99`;
+
+        const status = yield* client.instance.status();
+
+        assert.isTrue(status.setUp);
+        assert.isTrue(status.magicLinkEnabled);
+
+        yield* admin.instance.updateSystemMailer({
+          payload: { credentials: null, from: FROM, smtp: SMTP },
+        });
+      })
+  );
+
+  test.effect(
     "keeps the System Mailer's saved credentials only for the server they were entered for",
     () =>
       Effect.gen(function* credentialsStayWithTheirServer() {

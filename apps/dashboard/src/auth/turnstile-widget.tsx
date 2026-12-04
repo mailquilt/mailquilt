@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { Button } from "@cloudflare/kumo";
+import { useEffect, useRef, useState } from "react";
 
 const TURNSTILE_SCRIPT_ID = "mailquilt-turnstile-script";
 
@@ -64,13 +65,14 @@ export const TurnstileWidget = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
   const onTokenRef = useRef(onToken);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     onTokenRef.current = onToken;
   }, [onToken]);
 
   useEffect(() => {
-    if (!siteKey) {
+    if (!siteKey || loadFailed) {
       return;
     }
 
@@ -98,11 +100,25 @@ export const TurnstileWidget = ({
       mountWidget();
     } else {
       const script = loadTurnstileScript();
+
+      const handleError = () => {
+        script.remove();
+
+        if (cancelled) {
+          return;
+        }
+
+        onTokenRef.current(null);
+        setLoadFailed(true);
+      };
+
       script.addEventListener("load", mountWidget);
+      script.addEventListener("error", handleError);
 
       return () => {
         cancelled = true;
         script.removeEventListener("load", mountWidget);
+        script.removeEventListener("error", handleError);
 
         if (widgetIdRef.current !== null && window.turnstile) {
           window.turnstile.remove(widgetIdRef.current);
@@ -119,7 +135,7 @@ export const TurnstileWidget = ({
         widgetIdRef.current = null;
       }
     };
-  }, [siteKey]);
+  }, [loadFailed, siteKey]);
 
   useEffect(() => {
     if (resetSignal === 0) {
@@ -139,12 +155,29 @@ export const TurnstileWidget = ({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <div
-        aria-label="Human verification"
-        className="min-h-16"
-        ref={containerRef}
-      />
-      {error ? (
+      {loadFailed ? (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kumo-line bg-kumo-recessed px-3 py-2.5 text-sm text-kumo-danger"
+          role="alert"
+        >
+          <span>Human verification failed to load.</span>
+          <Button
+            onClick={() => setLoadFailed(false)}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Try again
+          </Button>
+        </div>
+      ) : (
+        <div
+          aria-label="Human verification"
+          className="min-h-16"
+          ref={containerRef}
+        />
+      )}
+      {error && !loadFailed ? (
         <p className="text-sm text-kumo-danger" role="alert">
           {error}
         </p>

@@ -1,5 +1,10 @@
 import { SecurityEventIdSchema } from "@repo/domain";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  deepEqual,
+  redirect,
+  useNavigate,
+} from "@tanstack/react-router";
 import { Schema } from "effect";
 
 import { NeedsOrganization } from "../../audience/needs-organization.tsx";
@@ -64,7 +69,15 @@ const Settings = () => {
 };
 
 export const Route = createFileRoute("/_app/settings")({
+  // WARNING: the router keeps every key validateSearch leaves out, so an address with a part it drops is replaced with the cleaned one (ADR 0012).
+  beforeLoad: ({ search }) => {
+    const cleaned = decodeSettingsSearch(search);
+
+    if (!deepEqual(cleaned, search)) {
+      throw redirect({ search: cleaned, to: "/settings" });
+    }
+  },
   component: Settings,
   head: () => ({ meta: [{ title: "Settings – Mailquilt" }] }),
-  validateSearch: (search) => decodeSettingsSearch(search),
+  validateSearch: decodeSettingsSearch,
 });

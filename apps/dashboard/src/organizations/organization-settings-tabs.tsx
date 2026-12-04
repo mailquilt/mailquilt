@@ -42,6 +42,7 @@ import {
   useRevokeApiKey,
 } from "./api-keys-api.ts";
 import {
+  ResendInvitationCreateError,
   useCreateInvitation,
   useInvitations,
   useMembers,
@@ -90,6 +91,14 @@ const apiKeyErrorMessage = (error: Error) => {
 };
 
 const memberErrorMessage = (error: Error, fallback: string) => {
+  if (error instanceof ResendInvitationCreateError) {
+    if (Predicate.isTagged(error.cause, "RecentSignInRequired")) {
+      return `The previous invitation was revoked, but sending a new one requires signing out and back in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes. Sign in again, then send a fresh invite.`;
+    }
+
+    return "The previous invitation was revoked, but Mailquilt couldn’t send a replacement. Send a fresh invite to try again.";
+  }
+
   if (Predicate.isTagged(error, "RecentSignInRequired")) {
     return recentSignInMessage("change team membership");
   }
@@ -956,7 +965,10 @@ export const ApiKeysTab = ({
                 Copy key
               </Button>
               <Button
-                onClick={() => setRevealed(null)}
+                onClick={() => {
+                  createButtonRef.current?.focus();
+                  setRevealed(null);
+                }}
                 size="sm"
                 type="button"
                 variant="secondary"

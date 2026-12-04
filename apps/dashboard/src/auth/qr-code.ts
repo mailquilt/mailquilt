@@ -320,15 +320,15 @@ const drawFormatAndVersion = (builder: MatrixBuilder, spec: VersionSpec) => {
   const { setFunction, size } = builder;
 
   for (let i = 0; i <= 5; i += 1) {
-    setFunction(8, i, ((FORMAT_BITS_L_MASK_0 >>> i) & 1) !== 0);
+    setFunction(i, 8, ((FORMAT_BITS_L_MASK_0 >>> i) & 1) !== 0);
   }
 
-  setFunction(8, 7, ((FORMAT_BITS_L_MASK_0 >>> 6) & 1) !== 0);
+  setFunction(7, 8, ((FORMAT_BITS_L_MASK_0 >>> 6) & 1) !== 0);
   setFunction(8, 8, ((FORMAT_BITS_L_MASK_0 >>> 7) & 1) !== 0);
-  setFunction(7, 8, ((FORMAT_BITS_L_MASK_0 >>> 8) & 1) !== 0);
+  setFunction(8, 7, ((FORMAT_BITS_L_MASK_0 >>> 8) & 1) !== 0);
 
   for (let i = 9; i < 15; i += 1) {
-    setFunction(14 - i, 8, ((FORMAT_BITS_L_MASK_0 >>> i) & 1) !== 0);
+    setFunction(8, 14 - i, ((FORMAT_BITS_L_MASK_0 >>> i) & 1) !== 0);
   }
 
   for (let i = 0; i < 8; i += 1) {

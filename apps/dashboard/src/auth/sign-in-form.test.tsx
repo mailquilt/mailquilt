@@ -201,6 +201,7 @@ describe("sign-in form", () => {
 
   it("enforces Turnstile token, sends x-turnstile-token header, and resets on error", async () => {
     let capturedHeader: string | null = null;
+    let requestCount = 0;
     let resetCalls = 0;
     let widgetCallback: ((token: string) => void) | undefined;
 
@@ -218,6 +219,7 @@ describe("sign-in form", () => {
 
     api.use(
       http.post("*/api/auth/sign-in/email", ({ request }) => {
+        requestCount += 1;
         capturedHeader = request.headers.get("x-turnstile-token");
 
         return HttpResponse.json(
@@ -239,7 +241,10 @@ describe("sign-in form", () => {
       await expect(
         screen.findByText("Complete the verification challenge and try again.")
       ).resolves.toBeDefined();
-      expect(capturedHeader).toBeNull();
+      expect({ capturedHeader, requestCount }).toStrictEqual({
+        capturedHeader: null,
+        requestCount: 0,
+      });
 
       widgetCallback?.("valid-turnstile-token");
       fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
@@ -247,8 +252,11 @@ describe("sign-in form", () => {
       await expect(
         screen.findByText("The email or password is incorrect.")
       ).resolves.toBeDefined();
-      expect(capturedHeader).toBe("valid-turnstile-token");
-      expect(resetCalls).toBe(1);
+      expect({ capturedHeader, requestCount, resetCalls }).toStrictEqual({
+        capturedHeader: "valid-turnstile-token",
+        requestCount: 1,
+        resetCalls: 1,
+      });
     } finally {
       delete window.turnstile;
     }

@@ -20,7 +20,7 @@ import { FrameLoading } from "../layout/frame.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
 import { connectionsKey } from "../providers/providers-api.ts";
 
-const organizationsQueryKey = (accountId: string) =>
+export const organizationsQueryKey = (accountId: string) =>
   ["organizations", accountId] as const;
 
 const STORAGE_KEY = "mailquilt.organization";

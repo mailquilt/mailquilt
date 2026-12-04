@@ -1,5 +1,6 @@
 import type {
   InvitationId,
+  Member,
   MemberId,
   OrganizationId,
   Role,
@@ -8,6 +9,34 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 
 import { callApi, retryUnlessSignedOut } from "../api.ts";
+import { useAccount } from "../layout/session-gates.tsx";
+import { organizationsQueryKey } from "./organizations.tsx";
+
+export class ResendInvitationCreateError extends Error {
+  readonly _tag = "ResendInvitationCreateError";
+  readonly cause: unknown;
+
+  constructor(cause: unknown) {
+    super(
+      "The previous invitation was revoked, but a replacement could not be sent."
+    );
+    this.name = "ResendInvitationCreateError";
+    this.cause = cause;
+  }
+}
+
+const isSignedInMember = (
+  members: readonly Member[] | undefined,
+  memberId: MemberId,
+  accountEmail: string
+) => {
+  const target = members?.find((member) => member.id === memberId);
+
+  return (
+    target !== undefined &&
+    target.email.toLowerCase() === accountEmail.toLowerCase()
+  );
+};
 
 export const membersKey = (organizationId: OrganizationId) =>
   ["organizations", organizationId, "members"] as const;
@@ -27,6 +56,7 @@ export const useMembers = (organizationId: OrganizationId) =>
 
 export const useUpdateMemberRole = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
+  const account = useAccount();
 
   return useMutation({
     mutationFn: (input: { readonly memberId: MemberId; readonly role: Role }) =>
@@ -36,26 +66,55 @@ export const useUpdateMemberRole = (organizationId: OrganizationId) => {
           payload: { role: input.role },
         })
       ),
-    onSuccess: () => {
+    onSuccess: (_data, input) => {
+      const members = queryClient.getQueryData<readonly Member[]>(
+        membersKey(organizationId)
+      );
+
+      const affectsSelf = isSignedInMember(
+        members,
+        input.memberId,
+        account.email
+      );
+
       void queryClient.invalidateQueries({
         queryKey: membersKey(organizationId),
       });
+
+      if (affectsSelf) {
+        void queryClient.invalidateQueries({
+          queryKey: organizationsQueryKey(account.id),
+        });
+      }
     },
   });
 };
 
 export const useRemoveMember = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
+  const account = useAccount();
 
   return useMutation({
     mutationFn: (memberId: MemberId) =>
       callApi((client) =>
         client.members.remove({ params: { memberId, organizationId } })
       ),
-    onSuccess: () => {
+    onSuccess: (_data, memberId) => {
+      const members = queryClient.getQueryData<readonly Member[]>(
+        membersKey(organizationId)
+      );
+
+      const affectsSelf = isSignedInMember(members, memberId, account.email);
+
       void queryClient.invalidateQueries({
         queryKey: membersKey(organizationId),
       });
+
+      if (affectsSelf) {
+        void queryClient.invalidateQueries({
+          queryKey: organizationsQueryKey(account.id),
+        });
+      }
     },
   });
 };
@@ -131,14 +190,18 @@ export const useResendInvitation = (organizationId: OrganizationId) => {
         })
       );
 
-      return callApi((client) =>
-        client.invitations.create({
-          params: { organizationId },
-          payload: { email: input.email, role: input.role },
-        })
-      );
+      try {
+        return await callApi((client) =>
+          client.invitations.create({
+            params: { organizationId },
+            payload: { email: input.email, role: input.role },
+          })
+        );
+      } catch (error) {
+        throw new ResendInvitationCreateError(error);
+      }
     },
-    onSuccess: () => {
+    onSettled: () => {
       void queryClient.invalidateQueries({
         queryKey: invitationsKey(organizationId),
       });

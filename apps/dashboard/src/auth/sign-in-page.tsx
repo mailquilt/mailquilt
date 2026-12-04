@@ -11,14 +11,15 @@ import { SignInForm } from "./sign-in-form.tsx";
  * sign up. Arriving from first-run setup, whose own sign-in didn't work, it
  * says the admin account is ready.
  */
-export const SignInPage = () => {
+export const SignInPage = ({
+  twoFactorRedirect = false,
+}: {
+  readonly twoFactorRedirect?: boolean;
+}) => {
   const { magicLinkEnabled, signUp, socialProviders, turnstileSiteKey } =
     useInstanceStatusOfGate();
 
-  const { searchStr, state } = useLocation();
-
-  const twoFactorRedirect =
-    new URLSearchParams(searchStr).get("twoFactorRedirect") === "true";
+  const { state } = useLocation();
 
   return (
     <SignedOutOnly>

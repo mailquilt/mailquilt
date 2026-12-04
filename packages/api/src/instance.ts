@@ -5,12 +5,10 @@ import {
   checkForUpdate,
   DeploymentMode,
   getInstanceSettings,
-  Instance,
   instanceStatus,
   listAllOrganizations,
   setUpInstance,
   suspendOrganization,
-  SystemMailerConfig,
   unsuspendOrganization,
   updateSignUp,
   updateSystemMailer,
@@ -39,12 +37,6 @@ export const InstanceHandlers = HttpApiBuilder.group(
           const authConfig = yield* AuthConfig;
           const captcha = yield* Captcha;
           const { hosted } = yield* DeploymentMode;
-          const envMailer = yield* SystemMailerConfig;
-          const instance = yield* Instance;
-
-          const magicLinkEnabled =
-            Option.isSome(envMailer) ||
-            Option.isSome(yield* instance.systemMailerWithCredentials);
 
           const turnstileSiteKey =
             hosted && captcha.challenge.kind === "turnstile"
@@ -54,7 +46,6 @@ export const InstanceHandlers = HttpApiBuilder.group(
           return new InstanceStatus({
             ...base,
             hosted,
-            magicLinkEnabled,
             socialProviders: {
               github: Option.isSome(authConfig.socialProviders.github),
               google: Option.isSome(authConfig.socialProviders.google),

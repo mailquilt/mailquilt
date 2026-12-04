@@ -4,7 +4,7 @@ import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
@@ -184,9 +184,11 @@ const QrCodeSvg = ({ value }: { readonly value: string }) => {
 
 const BackupCodesPanel = ({
   codes,
+  headingRef,
   onDone,
 }: {
   readonly codes: readonly string[];
+  readonly headingRef?: React.RefObject<HTMLHeadingElement | null>;
   readonly onDone?: () => void;
 }) => {
   const toasts = useConfirmationToast();
@@ -194,9 +196,13 @@ const BackupCodesPanel = ({
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-kumo-line bg-kumo-elevated p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-semibold text-kumo-strong">
+        <h2
+          className="text-sm font-semibold text-kumo-strong outline-none"
+          ref={headingRef}
+          tabIndex={-1}
+        >
           Backup codes — save these now, they won’t be shown again
-        </span>
+        </h2>
         <div className="flex items-center gap-2">
           <Button
             onClick={() => {
@@ -245,8 +251,10 @@ const BackupCodesPanel = ({
 
 const EnableTwoFactorSection = ({
   onEnabled,
+  passwordInputRef,
 }: {
   readonly onEnabled: (backupCodes: readonly string[]) => void;
+  readonly passwordInputRef?: React.RefObject<HTMLInputElement | null>;
 }) => {
   const toasts = useConfirmationToast();
 
@@ -257,6 +265,20 @@ const EnableTwoFactorSection = ({
 
   const startFormId = useId();
   const verifyFormId = useId();
+  const fallbackPasswordRef = useRef<HTMLInputElement>(null);
+  const startPasswordRef = passwordInputRef ?? fallbackPasswordRef;
+  const verifyCodeRef = useRef<HTMLInputElement>(null);
+  const previousSetupRef = useRef(setup);
+
+  useEffect(() => {
+    if (previousSetupRef.current === null && setup !== null) {
+      verifyCodeRef.current?.focus();
+    } else if (previousSetupRef.current !== null && setup === null) {
+      startPasswordRef.current?.focus();
+    }
+
+    previousSetupRef.current = setup;
+  }, [setup, startPasswordRef]);
 
   const start = useMutation({
     mutationFn: (password: string) => authClient.twoFactor.enable({ password }),
@@ -349,6 +371,7 @@ const EnableTwoFactorSection = ({
                 autoComplete="current-password"
                 field={field}
                 label="Current password"
+                ref={startPasswordRef}
               />
             )}
           </startForm.Field>
@@ -451,6 +474,7 @@ const EnableTwoFactorSection = ({
               inputMode="numeric"
               label="Verification code"
               placeholder="000000"
+              ref={verifyCodeRef}
               required
             />
           )}
@@ -575,7 +599,7 @@ const DisableTwoFactorDialog = ({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onExited: () => void;
-  readonly finalFocus: React.RefObject<HTMLButtonElement | null>;
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly onDisabled: () => void;
 }) => {
   const formId = useId();
@@ -675,74 +699,88 @@ const TwoFactorTab = () => {
   const disableDialog = useDialog();
   const regenButtonRef = useRef<HTMLButtonElement>(null);
   const disableButtonRef = useRef<HTMLButtonElement>(null);
+  const enablePasswordRef = useRef<HTMLInputElement>(null);
+  const backupCodesHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const isEnabled = localEnabled ?? account.twoFactorEnabled === true;
+  const previousEnabledRef = useRef(isEnabled);
 
-  if (!isEnabled) {
-    return (
-      <div className="mt-6 flex flex-col gap-6">
+  useEffect(() => {
+    if (!previousEnabledRef.current && isEnabled) {
+      (backupCodesHeadingRef.current ?? regenButtonRef.current)?.focus();
+    }
+
+    previousEnabledRef.current = isEnabled;
+  }, [isEnabled]);
+
+  return (
+    <div className="mt-6 flex flex-col gap-6">
+      {isEnabled ? (
+        <>
+          {revealedCodes ? (
+            <BackupCodesPanel
+              codes={revealedCodes}
+              headingRef={backupCodesHeadingRef}
+              onDone={() => {
+                regenButtonRef.current?.focus();
+                setRevealedCodes(null);
+              }}
+            />
+          ) : null}
+          <SettingsSection
+            about="Your account requires a 6-digit authenticator code or backup code whenever you sign in."
+            footer={
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  onClick={() => regenDialog.setOpen(true)}
+                  ref={regenButtonRef}
+                  type="button"
+                  variant="secondary"
+                >
+                  Regenerate backup codes
+                </Button>
+                <Button
+                  onClick={() => disableDialog.setOpen(true)}
+                  ref={disableButtonRef}
+                  type="button"
+                  variant="destructive"
+                >
+                  Disable two-factor
+                </Button>
+              </div>
+            }
+            title="Two-factor authentication"
+          >
+            <div className="flex items-center gap-2">
+              <Badge variant="outline">Enabled</Badge>
+              <span className="text-sm text-kumo-subtle">
+                Authenticator app active
+              </span>
+            </div>
+          </SettingsSection>
+          <RegenerateCodesDialog
+            finalFocus={regenButtonRef}
+            key={regenDialog.key}
+            onExited={regenDialog.handleExited}
+            onGenerated={(codes) => {
+              setRevealedCodes(codes);
+              toasts.add({ title: "Generated new backup codes" });
+            }}
+            onOpenChange={regenDialog.handleOpenChange}
+            open={regenDialog.open}
+          />
+        </>
+      ) : (
         <EnableTwoFactorSection
           onEnabled={(codes) => {
             setLocalEnabled(true);
             setRevealedCodes(codes);
           }}
+          passwordInputRef={enablePasswordRef}
         />
-      </div>
-    );
-  }
-
-  return (
-    <div className="mt-6 flex flex-col gap-6">
-      {revealedCodes ? (
-        <BackupCodesPanel
-          codes={revealedCodes}
-          onDone={() => setRevealedCodes(null)}
-        />
-      ) : null}
-      <SettingsSection
-        about="Your account requires a 6-digit authenticator code or backup code whenever you sign in."
-        footer={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              onClick={() => regenDialog.setOpen(true)}
-              ref={regenButtonRef}
-              type="button"
-              variant="secondary"
-            >
-              Regenerate backup codes
-            </Button>
-            <Button
-              onClick={() => disableDialog.setOpen(true)}
-              ref={disableButtonRef}
-              type="button"
-              variant="destructive"
-            >
-              Disable two-factor
-            </Button>
-          </div>
-        }
-        title="Two-factor authentication"
-      >
-        <div className="flex items-center gap-2">
-          <Badge variant="outline">Enabled</Badge>
-          <span className="text-sm text-kumo-subtle">
-            Authenticator app active
-          </span>
-        </div>
-      </SettingsSection>
-      <RegenerateCodesDialog
-        finalFocus={regenButtonRef}
-        key={regenDialog.key}
-        onExited={regenDialog.handleExited}
-        onGenerated={(codes) => {
-          setRevealedCodes(codes);
-          toasts.add({ title: "Generated new backup codes" });
-        }}
-        onOpenChange={regenDialog.handleOpenChange}
-        open={regenDialog.open}
-      />
+      )}
       <DisableTwoFactorDialog
-        finalFocus={disableButtonRef}
+        finalFocus={isEnabled ? disableButtonRef : enablePasswordRef}
         key={disableDialog.key}
         onDisabled={() => {
           setLocalEnabled(false);
@@ -763,6 +801,7 @@ const SessionsTab = () => {
   const queryClient = useQueryClient();
   const { data: currentSession } = authClient.useSession();
   const [retrying, setRetrying] = useState(false);
+  const sessionsHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const sessionsQuery = useQuery({
     queryFn: async () => {
@@ -788,7 +827,8 @@ const SessionsTab = () => {
     },
     onSuccess: () => {
       toasts.add({ title: "Revoked session" });
-      queryClient.invalidateQueries({ queryKey: SESSIONS_QUERY_KEY });
+      sessionsHeadingRef.current?.focus();
+      void queryClient.invalidateQueries({ queryKey: SESSIONS_QUERY_KEY });
     },
   });
 
@@ -804,7 +844,8 @@ const SessionsTab = () => {
     },
     onSuccess: () => {
       toasts.add({ title: "Revoked all other sessions" });
-      queryClient.invalidateQueries({ queryKey: SESSIONS_QUERY_KEY });
+      sessionsHeadingRef.current?.focus();
+      void queryClient.invalidateQueries({ queryKey: SESSIONS_QUERY_KEY });
     },
   });
 
@@ -852,6 +893,9 @@ const SessionsTab = () => {
 
   return (
     <div className="mt-6 flex flex-col gap-4">
+      <h2 className="sr-only" ref={sessionsHeadingRef} tabIndex={-1}>
+        Active sessions
+      </h2>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-kumo-subtle">
           Devices currently signed in to {account.email}.

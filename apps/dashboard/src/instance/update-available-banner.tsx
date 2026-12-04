@@ -1,5 +1,5 @@
 import { Banner, Button } from "@cloudflare/kumo";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { ArrowSquareOutIcon, XIcon } from "../icons/icons.tsx";
 import { useUpdateCheck } from "./instance-api.ts";
@@ -31,6 +31,8 @@ const writeDismissedVersion = (version: string) => {
 export const UpdateAvailableBanner = () => {
   const update = useUpdateCheck(true);
 
+  const bannerRef = useRef<HTMLDivElement>(null);
+
   const [dismissedVersion, setDismissedVersion] = useState<string | null>(
     readDismissedVersion
   );
@@ -53,7 +55,7 @@ export const UpdateAvailableBanner = () => {
     : "";
 
   return (
-    <div className="px-(--gutter) pt-4">
+    <div className="px-(--gutter) pt-4" ref={bannerRef}>
       <Banner
         action={
           <div className="flex flex-wrap items-center gap-2">
@@ -71,6 +73,19 @@ export const UpdateAvailableBanner = () => {
             <Button
               aria-label={`Dismiss update notice for ${latest}`}
               onClick={() => {
+                if (
+                  bannerRef.current &&
+                  document.activeElement instanceof Node &&
+                  bannerRef.current.contains(document.activeElement)
+                ) {
+                  const target =
+                    document.querySelector<HTMLElement>("#main") ??
+                    document.querySelector<HTMLElement>("main") ??
+                    document.querySelector<HTMLElement>("h1");
+
+                  target?.focus({ preventScroll: true });
+                }
+
                 writeDismissedVersion(latest);
                 setDismissedVersion(latest);
               }}

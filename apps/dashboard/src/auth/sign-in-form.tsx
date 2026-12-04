@@ -3,7 +3,7 @@ import { EmailAddress, Password } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
@@ -221,6 +221,11 @@ const MagicLinkStep = ({
   const [turnstileError, setTurnstileError] = useState<string | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const emailInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    emailInputRef.current?.focus();
+  }, []);
 
   const handleToken = useCallback((token: string | null) => {
     setTurnstileToken(token);
@@ -349,6 +354,7 @@ const MagicLinkStep = ({
             autoComplete="email"
             field={field}
             label="Email"
+            ref={emailInputRef}
             required
             type="email"
           />
@@ -479,9 +485,36 @@ export const SignInForm = ({
     initialTwoFactor ? "two-factor" : "password"
   );
 
+  const modeRef = useRef(mode);
+  const previousModeRef = useRef(mode);
+  const passwordEmailRef = useRef<HTMLInputElement>(null);
+
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileError, setTurnstileError] = useState<string | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
+
+  const switchMode = useCallback(
+    (next: "magic-link" | "password" | "two-factor") => {
+      if (next !== "password") {
+        setTurnstileToken(null);
+        setTurnstileError(null);
+      }
+
+      modeRef.current = next;
+      setMode(next);
+    },
+    []
+  );
+
+  useEffect(() => {
+    modeRef.current = mode;
+
+    if (previousModeRef.current === "magic-link" && mode === "password") {
+      passwordEmailRef.current?.focus();
+    }
+
+    previousModeRef.current = mode;
+  }, [mode]);
 
   const handleToken = useCallback((token: string | null) => {
     setTurnstileToken(token);
@@ -501,6 +534,10 @@ export const SignInForm = ({
         fetchOptions: turnstileFetchOptions(input.token),
       }),
     onSuccess: (result) => {
+      if (modeRef.current !== "password") {
+        return;
+      }
+
       if (result.error) {
         if (turnstileSiteKey) {
           setResetSignal((count) => count + 1);
@@ -510,7 +547,7 @@ export const SignInForm = ({
       }
 
       if (isTwoFactorRedirect(result.data)) {
-        setMode("two-factor");
+        switchMode("two-factor");
       }
     },
     onError: () => {
@@ -539,7 +576,7 @@ export const SignInForm = ({
   });
 
   if (mode === "two-factor") {
-    return <TwoFactorStep onBack={() => setMode("password")} />;
+    return <TwoFactorStep onBack={() => switchMode("password")} />;
   }
 
   const hasSocial =
@@ -551,7 +588,7 @@ export const SignInForm = ({
       <div className="flex flex-col gap-5">
         {hasSocial ? <SocialButtons providers={socialProviders} /> : null}
         <MagicLinkStep
-          onBackToPassword={() => setMode("password")}
+          onBackToPassword={() => switchMode("password")}
           turnstileSiteKey={turnstileSiteKey}
         />
       </div>
@@ -598,6 +635,7 @@ export const SignInForm = ({
               autoComplete="email"
               field={field}
               label="Email"
+              ref={passwordEmailRef}
               required
               type="email"
             />
@@ -624,8 +662,13 @@ export const SignInForm = ({
         </Button>
         {magicLinkEnabled ? (
           <button
-            className="text-center text-sm font-medium text-kumo-default underline"
-            onClick={() => setMode("magic-link")}
+            className="text-center text-sm font-medium text-kumo-default underline disabled:opacity-50"
+            disabled={signIn.isPending}
+            onClick={() => {
+              if (!signIn.isPending) {
+                switchMode("magic-link");
+              }
+            }}
             type="button"
           >
             Email me a sign-in link instead

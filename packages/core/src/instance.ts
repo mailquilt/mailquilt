@@ -52,10 +52,11 @@ export interface SystemMailerChanges {
 export class Instance extends Context.Service<
   Instance,
   {
-    /** Whether first-run setup has made the instance admin, and who may sign up. */
+    /** Whether first-run setup has made the instance admin, who may sign up, and whether a saved System Mailer is configured. */
     readonly status: Effect.Effect<{
       readonly setUp: boolean;
       readonly signUp: SignUpPolicy;
+      readonly hasSystemMailer: boolean;
     }>;
     /**
      * Makes the instance admin and closes setup for good, in one
@@ -103,11 +104,14 @@ export const setUpAndSignUp = Effect.gen(function* setUpAndSignUp() {
 export const instanceStatus = Effect.gen(function* instanceStatus() {
   const instance = yield* Instance;
   const { domain } = yield* BounceDomain;
+  const envMailer = yield* SystemMailerConfig;
   const status = yield* instance.status;
 
   return new InstanceStatus({
-    ...status,
     bounceDomain: Option.getOrNull(domain),
+    magicLinkEnabled: Option.isSome(envMailer) || status.hasSystemMailer,
+    setUp: status.setUp,
+    signUp: status.signUp,
   });
 });
 
