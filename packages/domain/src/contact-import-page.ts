@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { ContactImport } from "./contact-import.ts";
+import { ContactImportSummary } from "./contact-import-summary.ts";
 import { Count } from "./count.ts";
 import { ContactImportIdSchema } from "./ids.ts";
 
@@ -8,7 +8,7 @@ import { ContactImportIdSchema } from "./ids.ts";
 export class ContactImportPage extends Schema.Class<ContactImportPage>(
   "ContactImportPage"
 )({
-  imports: Schema.Array(ContactImport),
+  imports: Schema.Array(ContactImportSummary),
   total: Count,
   start: Count,
   previous: Schema.NullOr(ContactImportIdSchema),

@@ -34,7 +34,16 @@ import {
   parseCsvFieldValue,
 } from "@repo/domain";
 import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
-import { DateTime, Effect, Layer, Result, Schema, Stream } from "effect";
+import {
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
@@ -52,6 +61,8 @@ import {
 } from "./schema.ts";
 
 const FIELD_UPSERT_CHUNK_SIZE = 2000;
+
+const UPLOAD_READ_TIMEOUT = Duration.seconds(30);
 
 const SUBSCRIPTION_INSERT_CHUNK_SIZE = 2000;
 
@@ -75,12 +86,10 @@ const decodeFieldType = Schema.decodeUnknownSync(ContactFieldTypeSchema);
 
 const decodeContactEmail = Schema.decodeUnknownResult(ContactEmail);
 
-interface ContactImportRow {
+interface ContactImportSummaryRow {
   readonly id: string;
   readonly filename: string | null;
   readonly status: string;
-  readonly headers: unknown;
-  readonly sampleRows: unknown;
   readonly listIds: unknown;
   readonly mapping: unknown;
   readonly totalRows: number;
@@ -92,6 +101,11 @@ interface ContactImportRow {
   readonly createdAt: Date;
   readonly startedAt: Date | null;
   readonly completedAt: Date | null;
+}
+
+interface ContactImportRow extends ContactImportSummaryRow {
+  readonly headers: unknown;
+  readonly sampleRows: unknown;
 }
 
 interface FieldDefinition {
@@ -113,18 +127,16 @@ interface SkippedRowRecord {
   readonly reason: string;
 }
 
-const importColumns = {
+const importSummaryColumns = {
   completedAt: contactImports.completedAt,
   createdAt: contactImports.createdAt,
   createdCount: contactImports.createdCount,
   errorMessage: contactImports.errorMessage,
   filename: contactImports.filename,
-  headers: contactImports.headers,
   id: contactImports.id,
   listIds: contactImports.listIds,
   mapping: contactImports.mapping,
   processedRows: contactImports.processedRows,
-  sampleRows: contactImports.sampleRows,
   skippedCount: contactImports.skippedCount,
   startedAt: contactImports.startedAt,
   status: contactImports.status,
@@ -132,26 +144,36 @@ const importColumns = {
   updatedCount: contactImports.updatedCount,
 };
 
+const importColumns = {
+  ...importSummaryColumns,
+  headers: contactImports.headers,
+  sampleRows: contactImports.sampleRows,
+};
+
 const optionalDate = (date: Date | null) =>
   date === null ? null : DateTime.fromDateUnsafe(date);
 
-const toContactImport = (row: ContactImportRow) => ({
+const toContactImportSummary = (row: ContactImportSummaryRow) => ({
   completedAt: optionalDate(row.completedAt),
   createdAt: DateTime.fromDateUnsafe(row.createdAt),
   createdCount: row.createdCount,
   errorMessage: row.errorMessage,
   filename: row.filename,
-  headers: row.headers,
   id: row.id,
   listIds: row.listIds,
   mapping: row.mapping,
   processedRows: row.processedRows,
-  sampleRows: row.sampleRows,
   skippedCount: row.skippedCount,
   startedAt: optionalDate(row.startedAt),
   status: row.status,
   totalRows: row.totalRows,
   updatedCount: row.updatedCount,
+});
+
+const toContactImport = (row: ContactImportRow) => ({
+  ...toContactImportSummary(row),
+  headers: row.headers,
+  sampleRows: row.sampleRows,
 });
 
 const sliceIntoChunks = <T>(items: readonly T[], size: number) => {
@@ -290,6 +312,8 @@ export const ContactImportsLive = Layer.effect(
               inArray(sql`lower(${contacts.email})`, lowerEmails)
             )
           )
+          .orderBy(asc(contacts.id))
+          .for("share")
           .pipe(Effect.orDie);
 
         const contactByLowerEmail = new Map<
@@ -360,6 +384,8 @@ export const ContactImportsLive = Layer.effect(
                   inArray(sql`lower(${contacts.email})`, missingLowerEmails)
                 )
               )
+              .orderBy(asc(contacts.id))
+              .for("share")
               .pipe(Effect.orDie);
 
             for (const row of raced) {
@@ -549,168 +575,159 @@ export const ContactImportsLive = Layer.effect(
 
     return {
       createFromStream: (filename, stream) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* stageCsvImport() {
-              const organization = yield* currentOrganizationId;
-              const importId = yield* withRandom(newContactImportId);
+        Effect.gen(function* stageCsvImport() {
+          const organization = yield* currentOrganizationId;
 
-              yield* db
-                .insert(contactImports)
-                .values({
-                  filename,
-                  headers: [],
-                  id: importId,
-                  organizationId: organization,
-                  sampleRows: [],
-                  status: "pending_mapping",
-                  totalRows: 0,
-                })
-                .pipe(Effect.orDie);
+          const parsedUpload = yield* Effect.gen(function* parseUploadStream() {
+            const decoder = new TextDecoder("utf-8");
+            const parser = createCsvStreamParser();
 
-              const decoder = new TextDecoder("utf-8");
-              const parser = createCsvStreamParser();
+            let headers: readonly string[] | null = null;
+            const sampleRows: (readonly string[])[] = [];
 
-              let headers: readonly string[] | null = null;
-              const sampleRows: (readonly string[])[] = [];
-              let totalRows = 0;
+            const stagedRows: {
+              readonly rowNumber: number;
+              readonly values: readonly string[];
+            }[] = [];
 
-              let stagedBuffer: {
-                readonly importId: string;
-                readonly organizationId: OrganizationId;
-                readonly rowNumber: number;
-                readonly values: readonly string[];
-              }[] = [];
+            const acceptRows = (rows: readonly (readonly string[])[]) =>
+              Effect.gen(function* handleParsedRows() {
+                for (const row of rows) {
+                  if (headers === null) {
+                    const trimmedHeaders = row.map((cell) => cell.trim());
 
-              const flushBuffer = () =>
-                stagedBuffer.length === 0
-                  ? Effect.void
-                  : Effect.gen(function* insertStagedRows() {
-                      const batch = stagedBuffer;
-                      stagedBuffer = [];
-
-                      yield* db
-                        .insert(contactImportRows)
-                        .values(batch)
-                        .pipe(Effect.orDie);
-                    });
-
-              const acceptRows = (rows: readonly (readonly string[])[]) =>
-                Effect.gen(function* handleParsedRows() {
-                  for (const row of rows) {
-                    if (headers === null) {
-                      const trimmedHeaders = row.map((cell) => cell.trim());
-
-                      if (
-                        trimmedHeaders.every((header) => header.length === 0)
-                      ) {
-                        return yield* new InvalidCsvFile({
-                          detail: "CSV header row cannot be empty.",
-                        });
-                      }
-
-                      headers = trimmedHeaders;
-                      continue;
-                    }
-
-                    totalRows += 1;
-
-                    if (totalRows > MAX_CSV_IMPORT_ROWS) {
+                    if (trimmedHeaders.every((header) => header.length === 0)) {
                       return yield* new InvalidCsvFile({
-                        detail: `CSV has more than the maximum of ${MAX_CSV_IMPORT_ROWS} rows.`,
+                        detail: "CSV header row cannot be empty.",
                       });
                     }
 
-                    if (sampleRows.length < MAX_CSV_IMPORT_SAMPLE_ROWS) {
-                      sampleRows.push(row);
-                    }
-
-                    stagedBuffer.push({
-                      importId,
-                      organizationId: organization,
-                      rowNumber: totalRows,
-                      values: row,
-                    });
-
-                    if (stagedBuffer.length >= CONTACT_IMPORT_BATCH_SIZE) {
-                      yield* flushBuffer();
-                    }
+                    headers = trimmedHeaders;
+                    continue;
                   }
-                });
 
-              yield* Stream.runForEach(stream, (chunk) =>
-                Effect.gen(function* processChunk() {
-                  const text = decoder.decode(chunk, { stream: true });
-                  const parsed = parser.push(text);
+                  const rowNumber = stagedRows.length + 1;
 
-                  if (!parsed.ok) {
+                  if (rowNumber > MAX_CSV_IMPORT_ROWS) {
                     return yield* new InvalidCsvFile({
-                      detail: parsed.detail,
+                      detail: `CSV has more than the maximum of ${MAX_CSV_IMPORT_ROWS} rows.`,
                     });
                   }
 
-                  yield* acceptRows(parsed.rows);
-                })
-              );
+                  if (sampleRows.length < MAX_CSV_IMPORT_SAMPLE_ROWS) {
+                    sampleRows.push(row);
+                  }
 
-              const trailingText = decoder.decode();
+                  stagedRows.push({
+                    rowNumber,
+                    values: row,
+                  });
+                }
+              });
 
-              if (trailingText.length > 0) {
-                const parsedTrailing = parser.push(trailingText);
+            yield* Stream.runForEach(stream, (chunk) =>
+              Effect.gen(function* processChunk() {
+                const text = decoder.decode(chunk, { stream: true });
+                const parsed = parser.push(text);
 
-                if (!parsedTrailing.ok) {
+                if (!parsed.ok) {
                   return yield* new InvalidCsvFile({
-                    detail: parsedTrailing.detail,
+                    detail: parsed.detail,
                   });
                 }
 
-                yield* acceptRows(parsedTrailing.rows);
-              }
+                yield* acceptRows(parsed.rows);
+              })
+            );
 
-              const finished = parser.finish();
+            const trailingText = decoder.decode();
 
-              if (!finished.ok) {
-                return yield* new InvalidCsvFile({ detail: finished.detail });
-              }
+            if (trailingText.length > 0) {
+              const parsedTrailing = parser.push(trailingText);
 
-              yield* acceptRows(finished.rows);
-              yield* flushBuffer();
-
-              if (headers === null) {
+              if (!parsedTrailing.ok) {
                 return yield* new InvalidCsvFile({
-                  detail: "CSV file is empty.",
+                  detail: parsedTrailing.detail,
                 });
               }
 
-              const [updated] = yield* db
-                .update(contactImports)
-                .set({
-                  headers: [...headers],
-                  sampleRows: sampleRows.map((row) => [...row]),
-                  totalRows,
-                  updatedAt: sql`now()`,
-                })
-                .where(
-                  and(
-                    eq(contactImports.organizationId, organization),
-                    eq(contactImports.id, importId)
-                  )
-                )
-                .returning(importColumns)
-                .pipe(Effect.orDie);
+              yield* acceptRows(parsedTrailing.rows);
+            }
 
-              if (updated === undefined) {
-                return yield* Effect.die(
-                  new Error("Uploaded contact import row disappeared")
-                );
-              }
+            const finished = parser.finish();
 
-              return yield* decodeContactImport(toContactImport(updated)).pipe(
-                Effect.orDie
-              );
-            })
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            if (!finished.ok) {
+              return yield* new InvalidCsvFile({ detail: finished.detail });
+            }
+
+            yield* acceptRows(finished.rows);
+
+            if (headers === null) {
+              return yield* new InvalidCsvFile({
+                detail: "CSV file is empty.",
+              });
+            }
+
+            return { headers, sampleRows, stagedRows };
+          }).pipe(Effect.timeoutOption(UPLOAD_READ_TIMEOUT));
+
+          if (Option.isNone(parsedUpload)) {
+            return yield* new InvalidCsvFile({
+              detail: "CSV upload timed out.",
+            });
+          }
+
+          const { headers, sampleRows, stagedRows } = parsedUpload.value;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* persistStagedCsv() {
+                const importId = yield* withRandom(newContactImportId);
+
+                const [created] = yield* db
+                  .insert(contactImports)
+                  .values({
+                    filename,
+                    headers: [...headers],
+                    id: importId,
+                    organizationId: organization,
+                    sampleRows: sampleRows.map((row) => [...row]),
+                    status: "pending_mapping",
+                    totalRows: stagedRows.length,
+                  })
+                  .returning(importColumns)
+                  .pipe(Effect.orDie);
+
+                for (const batch of sliceIntoChunks(
+                  stagedRows,
+                  CONTACT_IMPORT_BATCH_SIZE
+                )) {
+                  yield* db
+                    .insert(contactImportRows)
+                    .values(
+                      batch.map((row) => ({
+                        importId,
+                        organizationId: organization,
+                        rowNumber: row.rowNumber,
+                        values: row.values,
+                      }))
+                    )
+                    .pipe(Effect.orDie);
+                }
+
+                if (created === undefined) {
+                  return yield* Effect.die(
+                    new Error("Uploaded contact import row disappeared")
+                  );
+                }
+
+                return yield* decodeContactImport(
+                  toContactImport(created)
+                ).pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
 
       get: (id) =>
         Effect.gen(function* getImport() {
@@ -748,7 +765,7 @@ export const ContactImportsLive = Layer.effect(
                   id: contactImports.id,
                   rows: (where, order, limit) =>
                     db
-                      .select(importColumns)
+                      .select(importSummaryColumns)
                       .from(contactImports)
                       .where(where)
                       .orderBy(order)
@@ -758,7 +775,7 @@ export const ContactImportsLive = Layer.effect(
                 });
 
                 return yield* decodeContactImportPage({
-                  imports: page.items.map(toContactImport),
+                  imports: page.items.map(toContactImportSummary),
                   next: page.next,
                   previous: page.previous,
                   start: page.start,

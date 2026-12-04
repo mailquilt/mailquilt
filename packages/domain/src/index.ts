@@ -123,6 +123,8 @@ export {
   parseCsvFieldValue,
 } from "./contact-import.ts";
 
+export { ContactImportSummary } from "./contact-import-summary.ts";
+
 export { ContactImportPage } from "./contact-import-page.ts";
 
 export {

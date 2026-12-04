@@ -337,12 +337,17 @@ layer(TestApp, { timeout: "120 seconds" })("Contact CSV imports", (it) => {
           payload: { email: "optout@example.com" },
         });
 
-        yield* sql`
+        const [optedOutBefore] = yield* sql<{
+          readonly opted_out_at: Date | null;
+        }>`
             update contacts
             set opted_out_at = now()
             where organization_id = ${organizationId}
               and id = ${optedOutContact.id}
+            returning opted_out_at
           `;
+
+        assert.isNotNull(optedOutBefore?.opted_out_at);
 
         yield* client.suppressions.add({
           params,
@@ -412,7 +417,10 @@ layer(TestApp, { timeout: "120 seconds" })("Contact CSV imports", (it) => {
               and id = ${optedOutContact.id}
           `;
 
-        assert.isNotNull(optOutRow?.opted_out_at);
+        assert.strictEqual(
+          optOutRow?.opted_out_at?.getTime(),
+          optedOutBefore?.opted_out_at?.getTime()
+        );
 
         const suppressionsAfter = yield* client.suppressions.list({
           params,
@@ -586,6 +594,7 @@ layer(TestApp, { timeout: "120 seconds" })("Contact CSV imports", (it) => {
             {
               body: oversizedChunk,
               headers: {
+                "content-length": String(oversizedChunk.byteLength),
                 "content-type": "text/csv",
                 cookie,
                 origin: APP_URL,

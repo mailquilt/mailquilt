@@ -44,4 +44,4 @@ CREATE TABLE "contact_imports" (
 ALTER TABLE "contact_import_rows" ADD CONSTRAINT "contact_import_rows_import_fkey" FOREIGN KEY ("organization_id","import_id") REFERENCES "contact_imports"("organization_id","id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "contact_import_skipped_rows" ADD CONSTRAINT "contact_import_skipped_rows_import_fkey" FOREIGN KEY ("organization_id","import_id") REFERENCES "contact_imports"("organization_id","id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "contact_imports" ADD CONSTRAINT "contact_imports_organization_id_organizations_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE CASCADE;--> statement-breakpoint
-ALTER TABLE "subscriptions" DROP CONSTRAINT "subscriptions_consent_source_check", ADD CONSTRAINT "subscriptions_consent_source_check" CHECK ("consent_source" in ('double-opt-in', 'import', 'member', 'preferences'));
+ALTER TABLE "subscriptions" DROP CONSTRAINT "subscriptions_consent_source_check", ADD CONSTRAINT "subscriptions_consent_source_check" CHECK ("consent_source" in ('double-opt-in', 'import', 'member', 'preferences')) NOT VALID;
