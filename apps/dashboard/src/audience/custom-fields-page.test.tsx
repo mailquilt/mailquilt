@@ -1,17 +1,15 @@
 import { Organization } from "@repo/domain";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import { CustomFieldsPage } from "./custom-fields-page.tsx";
-
-const api = setupServer();
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -32,17 +30,8 @@ const ORDERS_COUNT = {
 };
 
 describe("Custom fields page", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("lists custom fields with merge tags, type badges, and usage count", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json([FIRST_NAME, ORDERS_COUNT])
@@ -61,7 +50,7 @@ describe("Custom fields page", () => {
   it("creates, renames, and deletes custom fields", async () => {
     let fields: (typeof FIRST_NAME)[] = [];
 
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json(fields)

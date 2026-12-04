@@ -1,5 +1,5 @@
 import { LinkProvider } from "@cloudflare/kumo";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -9,16 +9,9 @@ import {
   RouterProvider,
   useLocation,
 } from "@tanstack/react-router";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { authClient } from "../auth/auth-client.ts";
 import { SignInPage } from "../auth/sign-in-page.tsx";
@@ -26,9 +19,9 @@ import { SignUpPage } from "../auth/sign-up-page.tsx";
 import { RouterLink } from "../layout/router-link.tsx";
 import { SignedInOnly } from "../layout/session-gates.tsx";
 import { SignedOutPages } from "../layout/signed-out-pages.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
+import { server } from "../test-setup.ts";
 import { SetupPage } from "./setup-page.tsx";
-
-const api = setupServer();
 
 const ADMIN = {
   createdAt: "2026-11-22T00:00:00.000Z",
@@ -56,7 +49,7 @@ const InstanceSettingsStandIn = () => {
   return <p>Instance settings{state.justSetUp ? ", welcome" : ""}</p>;
 };
 
-const renderAt = (path: string, queryClient = new QueryClient()) => {
+const renderAt = (path: string, queryClient = createTestQueryClient()) => {
   const root = createRootRoute({ component: Outlet });
 
   const signedOut = createRoute({
@@ -122,7 +115,7 @@ const renderAt = (path: string, queryClient = new QueryClient()) => {
 };
 
 const answerStatus = (status: { setUp: boolean; signUp: string }) =>
-  api.use(
+  server.use(
     http.get("*/api/instance", () =>
       HttpResponse.json({ bounceDomain: null, ...status })
     ),
@@ -143,14 +136,6 @@ const fillAndSubmit = () => {
 };
 
 describe("first-run setup", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("draws a signed-out page only once the install's status is known", async () => {
     let answer: ((value: undefined) => void) | undefined;
 
@@ -160,7 +145,7 @@ describe("first-run setup", () => {
     });
 
     answerStatus({ setUp: true, signUp: "invite-only" });
-    api.use(
+    server.use(
       http.get("*/api/instance", async () => {
         await answered;
 
@@ -198,7 +183,7 @@ describe("first-run setup", () => {
     let madeAdmin: unknown;
     let signedIn = false;
     answerStatus({ setUp: false, signUp: "invite-only" });
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () =>
         HttpResponse.json(signedIn ? { session: SESSION, user: ADMIN } : null)
       ),
@@ -236,9 +221,9 @@ describe("first-run setup", () => {
       answerLate = resolve;
     });
 
-    const queryClient = new QueryClient();
+    const queryClient = createTestQueryClient();
     answerStatus({ setUp: false, signUp: "invite-only" });
-    api.use(
+    server.use(
       http.get("*/api/instance", async () => {
         statusRequests += 1;
 
@@ -281,7 +266,7 @@ describe("first-run setup", () => {
 
   it("sends the new admin to sign in, saying their account is ready, when its own sign-in fails", async () => {
     answerStatus({ setUp: false, signUp: "invite-only" });
-    api.use(
+    server.use(
       http.post(
         "*/api/instance/setup",
         () => new HttpResponse(null, { status: 204 })
@@ -306,7 +291,7 @@ describe("first-run setup", () => {
 
   it("sends the new admin to sign in, saying their account is ready, when the network drops during its own sign-in", async () => {
     answerStatus({ setUp: false, signUp: "invite-only" });
-    api.use(
+    server.use(
       http.post(
         "*/api/instance/setup",
         () => new HttpResponse(null, { status: 204 })
@@ -326,7 +311,7 @@ describe("first-run setup", () => {
 
   it("says when someone else finished setup first, and offers sign-in", async () => {
     answerStatus({ setUp: false, signUp: "invite-only" });
-    api.use(
+    server.use(
       http.post("*/api/instance/setup", () =>
         HttpResponse.json({ _tag: "SetupClosed" }, { status: 409 })
       )

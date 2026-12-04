@@ -1,5 +1,5 @@
 import { Toasty } from "@cloudflare/kumo";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -8,18 +8,17 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { AccountContext } from "../layout/session-gates.tsx";
 import type { Account } from "../layout/session-gates.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
+import { server } from "../test-setup.ts";
 import { AccountSecurityPage } from "./account-security-page.tsx";
 import type { AccountSecurityTab } from "./account-security-page.tsx";
 import { authClient } from "./auth-client.ts";
-
-const api = setupServer();
 
 const renderPage = ({
   activeTab = "two-factor",
@@ -54,11 +53,7 @@ const renderPage = ({
   });
 
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={createTestQueryClient()}>
       <Toasty>
         <AccountContext value={account}>
           <RouterProvider router={router} />
@@ -69,16 +64,8 @@ const renderPage = ({
 };
 
 describe("Account security page", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("sets up TOTP two-factor with a local SVG QR code, verifies 6-digit code, and reveals backup codes once", async () => {
-    api.use(
+    server.use(
       http.post("*/api/auth/two-factor/enable", () =>
         HttpResponse.json({
           backupCodes: ["a84k-9m2p", "c31v-7x4n"],
@@ -121,7 +108,7 @@ describe("Account security page", () => {
     let revokedToken: unknown;
     let revokedOthers = false;
 
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () =>
         HttpResponse.json({
           session: { id: "ses_1", token: "tok_current" },
@@ -185,7 +172,7 @@ describe("Account security page", () => {
   });
 
   it("shows a retry state when active sessions fail to load", async () => {
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
       http.get("*/api/auth/list-sessions", () =>
         HttpResponse.json({ message: "Unavailable" }, { status: 503 })

@@ -1,25 +1,16 @@
 import { Toasty } from "@cloudflare/kumo";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { createTestQueryClient } from "../test-query-client.ts";
+import { server } from "../test-setup.ts";
 import { HealthStatus } from "./health-status.tsx";
 
 const API_TITLE = "Can’t reach the Mailquilt API";
 const DATABASE_TITLE = "Mailquilt can’t reach its database";
 const RECHECK_MS = 10_000;
-
-const api = setupServer();
 
 const healthy = () =>
   http.get("/health", () => HttpResponse.json({ database: "connected" }));
@@ -32,9 +23,7 @@ const databaseUnreachable = () =>
 const apiUnreachable = () => http.get("/health", () => HttpResponse.error());
 
 const renderHealthStatus = () => {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const queryClient = createTestQueryClient();
 
   render(
     <QueryClientProvider client={queryClient}>
@@ -53,17 +42,12 @@ const notifications = () =>
 const recheck = () => act(() => vi.advanceTimersByTimeAsync(RECHECK_MS));
 
 describe("health status", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
   afterEach(() => {
-    cleanup();
     vi.useRealTimers();
-    api.resetHandlers();
   });
 
-  afterAll(() => api.close());
-
   it("says nothing while the API and its database are healthy", async () => {
-    api.use(healthy());
+    server.use(healthy());
 
     const queryClient = renderHealthStatus();
 
@@ -75,13 +59,13 @@ describe("health status", () => {
 
   it("keeps one toast, changing its words when the problem changes, and clears it once a re-check succeeds", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    api.use(apiUnreachable());
+    server.use(apiUnreachable());
 
     renderHealthStatus();
 
     await expect(notifications().findByText(API_TITLE)).resolves.toBeDefined();
 
-    api.use(databaseUnreachable());
+    server.use(databaseUnreachable());
     await recheck();
 
     await expect(
@@ -90,7 +74,7 @@ describe("health status", () => {
     expect(notifications().queryByText(API_TITLE)).toBeNull();
     expect(notifications().getAllByRole("dialog")).toHaveLength(1);
 
-    api.use(healthy());
+    server.use(healthy());
     await recheck();
 
     await expect

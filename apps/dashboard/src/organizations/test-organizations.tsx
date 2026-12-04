@@ -1,5 +1,5 @@
 import { LinkProvider, Sidebar, Toasty } from "@cloudflare/kumo";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -10,6 +10,7 @@ import { render } from "@testing-library/react";
 
 import { RouterLink } from "../layout/router-link.tsx";
 import { AccountContext } from "../layout/session-gates.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
 import { OrganizationsProvider } from "./organizations.tsx";
 
 export const ACME = {
@@ -64,11 +65,7 @@ export const renderWithOrganizations = (ui: React.ReactNode) => {
   });
 
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={createTestQueryClient()}>
       <RouterProvider router={router} />
     </QueryClientProvider>
   );

@@ -1,32 +1,17 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { createTestQueryClient } from "../test-query-client.ts";
+import { server } from "../test-setup.ts";
 import { CheckInbox, RESEND_COOLDOWN_SECONDS } from "./check-inbox.tsx";
-
-const api = setupServer();
 
 let handedOver: unknown;
 
 const renderCheckInbox = (email: string | undefined) =>
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={createTestQueryClient()}>
       <CheckInbox
         email={email}
         onSent={(sentTo) => {
@@ -37,15 +22,10 @@ const renderCheckInbox = (email: string | undefined) =>
   );
 
 describe("check your inbox", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
   afterEach(() => {
-    cleanup();
-    api.resetHandlers();
     vi.useRealTimers();
     handedOver = undefined;
   });
-
-  afterAll(() => api.close());
 
   it("offers no inbox button when the provider isn't known", () => {
     renderCheckInbox("ada@northwind.studio");
@@ -64,7 +44,7 @@ describe("check your inbox", () => {
   it("lets the person send a new link only after the cooldown", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     let sent = 0;
-    api.use(
+    server.use(
       http.post("*/api/auth/send-verification-email", () => {
         sent += 1;
 
@@ -114,7 +94,7 @@ describe("check your inbox", () => {
   });
 
   it("clears the not-sent message once the address is edited", async () => {
-    api.use(
+    server.use(
       http.post("*/api/auth/send-verification-email", () =>
         HttpResponse.json({ message: "Unavailable" }, { status: 503 })
       )
@@ -135,7 +115,7 @@ describe("check your inbox", () => {
   });
 
   it("asks for the address when it was opened without one, then sends a link", async () => {
-    api.use(
+    server.use(
       http.post("*/api/auth/send-verification-email", () =>
         HttpResponse.json({ status: true })
       )

@@ -1,13 +1,11 @@
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
+import { server } from "../test-setup.ts";
 import { CreateOrganizationForm } from "./create-organization-form.tsx";
 import { useCreateOrganization, useOrganizations } from "./organizations.tsx";
 import { ACME, renderWithOrganizations } from "./test-organizations.tsx";
-
-const api = setupServer();
 
 const FormOnHome = () => {
   const create = useCreateOrganization();
@@ -29,20 +27,15 @@ const submitName = async (name: string) => {
 };
 
 describe("create organization form", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
   afterEach(() => {
-    cleanup();
-    api.resetHandlers();
     sessionStorage.clear();
     localStorage.clear();
   });
 
-  afterAll(() => api.close());
-
   it("creates the organization and works in it from then on", async () => {
     let created: unknown;
     let organizations: readonly (typeof ACME)[] = [];
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json(organizations)),
       http.post("*/api/organizations", async ({ request }) => {
         created = await request.json();
@@ -72,7 +65,7 @@ describe("create organization form", () => {
 
   it("asks for a name instead of sending only spaces", async () => {
     let requested = false;
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([])),
       http.post("*/api/organizations", () => {
         requested = true;
@@ -99,7 +92,7 @@ describe("create organization form", () => {
   });
 
   it("says so when the organization couldn't be created", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([])),
       http.post("*/api/organizations", () => HttpResponse.error())
     );

@@ -1,33 +1,17 @@
 import { Organization } from "@repo/domain";
-import {
-  cleanup,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
 import { useState } from "react";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import type { ContactSearch } from "./contact-search.ts";
 import { ContactsPage } from "./contacts-page.tsx";
-
-const api = setupServer();
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -104,17 +88,8 @@ const baseHandlers = (fields: readonly object[] = [PLAN_FIELD]) => [
 ];
 
 describe("Contacts search, custom-field filters, and CSV export", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("submits email search from the toolbar and links to Custom fields and Import CSV", async () => {
-    api.use(...baseHandlers());
+    server.use(...baseHandlers());
 
     const onSearch = vi.fn<(next: ContactSearch) => void>();
 
@@ -142,7 +117,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
   });
 
   it("applies a custom-field filter from the toolbar dialog", async () => {
-    api.use(...baseHandlers());
+    server.use(...baseHandlers());
 
     const onSearch = vi.fn<(next: ContactSearch) => void>();
 
@@ -173,7 +148,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
   });
 
   it("displays an active custom-field filter chip and clears it when removed", async () => {
-    api.use(...baseHandlers());
+    server.use(...baseHandlers());
 
     const onSearch = vi.fn<(next: ContactSearch) => void>();
 
@@ -197,7 +172,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
   it("edits a contact's custom field values via the Edit contact dialog", async () => {
     let savedPayload: unknown;
 
-    api.use(
+    server.use(
       ...baseHandlers(),
       http.put(
         "*/api/organizations/:organizationId/contacts/:contactId",
@@ -243,7 +218,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
   it("exports filtered contacts to CSV and reports RecentSignInRequired clearly", async () => {
     let exportUrl = "";
 
-    api.use(
+    server.use(
       ...baseHandlers(),
       http.get(
         "*/api/organizations/:organizationId/contacts/export",
@@ -288,7 +263,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
   });
 
   it("moves focus to the search input when clearing search and to the filter button when removing a field filter", async () => {
-    api.use(...baseHandlers());
+    server.use(...baseHandlers());
 
     const onSearch = vi.fn<(next: ContactSearch) => void>();
 
@@ -330,7 +305,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
       type: "number",
     };
 
-    api.use(...baseHandlers([seatsField]));
+    server.use(...baseHandlers([seatsField]));
 
     const onSearch = vi.fn<(next: ContactSearch) => void>();
 
@@ -394,7 +369,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
   it("shows an error state with retry when custom fields fail to load", async () => {
     let attempts = 0;
 
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
@@ -438,7 +413,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
   it("confirms export with a toast when the CSV endpoint succeeds", async () => {
     let called = false;
 
-    api.use(
+    server.use(
       ...baseHandlers(),
       http.get("*/api/organizations/:organizationId/contacts/export", () => {
         called = true;

@@ -1,28 +1,18 @@
 import { ContactImportIdSchema, Organization } from "@repo/domain";
 import type { ContactImportId } from "@repo/domain";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { Schema } from "effect";
 import { delay, http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
 import { useState } from "react";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import { ContactImportPage } from "./contact-import-page.tsx";
 import { decodeContactImportSearch } from "./contact-import-search.ts";
-
-const api = setupServer();
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -86,19 +76,10 @@ const COMPLETED_JOB = {
 };
 
 describe("Contact CSV import page", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("walks through upload, column mapping, and completed progress with skipped rows", async () => {
     let startPayload: unknown;
 
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
@@ -197,7 +178,7 @@ describe("Contact CSV import page", () => {
     const onImportIdChange =
       vi.fn<(importId: ContactImportId | undefined) => void>();
 
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
@@ -270,7 +251,7 @@ describe("Contact CSV import page", () => {
   it("waits for custom fields before opening StepMapping and focuses the mapping heading", async () => {
     let startPayload: unknown;
 
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])

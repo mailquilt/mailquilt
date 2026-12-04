@@ -1,18 +1,16 @@
 import { ListIdSchema, Organization } from "@repo/domain";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import { ListSettingsPage } from "./list-settings-page.tsx";
 import { SignupFormPage } from "./signup-form-page.tsx";
-
-const api = setupServer();
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -49,19 +47,10 @@ const SIGNUP_FORM = {
 };
 
 describe("List double opt-in and signup form pages", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("saves double opt-in toggle and confirmation email settings", async () => {
     let savedBody: unknown;
 
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists/:listId", () =>
         HttpResponse.json(NEWS)
@@ -120,7 +109,7 @@ describe("List double opt-in and signup form pages", () => {
   it("edits signup form settings and shows hosted URL and embed snippet", async () => {
     let updatedPayload: unknown;
 
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists/:listId", () =>
         HttpResponse.json(NEWS)
@@ -167,7 +156,7 @@ describe("List double opt-in and signup form pages", () => {
   });
 
   it("shows a field error when the signup form slug is already taken", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists/:listId", () =>
         HttpResponse.json(NEWS)
@@ -205,7 +194,7 @@ describe("List double opt-in and signup form pages", () => {
   it("keeps List settings available with retry when provider connections fail to load and preserves focus on save", async () => {
     let connectionAttempts = 0;
 
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists/:listId", () =>
         HttpResponse.json(NEWS)
@@ -278,7 +267,7 @@ describe("List double opt-in and signup form pages", () => {
   });
 
   it("preserves keyboard focus when saving signup form settings", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists/:listId", () =>
         HttpResponse.json(NEWS)

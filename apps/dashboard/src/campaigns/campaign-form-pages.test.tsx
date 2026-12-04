@@ -1,20 +1,14 @@
 import { CampaignIdSchema, Organization } from "@repo/domain";
-import {
-  cleanup,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import { EditCampaignPage, NewCampaignPage } from "./campaign-form-pages.tsx";
 import {
   CAMPAIGN,
@@ -26,8 +20,6 @@ import {
   RECIPIENT_COUNT,
   ROAST,
 } from "./test-campaigns.ts";
-
-const api = setupServer();
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -80,18 +72,10 @@ const writeTheEmail = () => {
 };
 
 describe("writing and editing a campaign", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("saves a draft to the one list through the one connection, and opens its page", async () => {
     const create = answerWith(DRAFT, 201);
 
-    api.use(...ready(), http.post(CAMPAIGNS, create.handler));
+    server.use(...ready(), http.post(CAMPAIGNS, create.handler));
 
     const router = renderWithOrganizations(
       <NewCampaignPage organization={organization} />
@@ -128,7 +112,7 @@ describe("writing and editing a campaign", () => {
       name: "SES",
     };
 
-    api.use(
+    server.use(
       ...ready({ connections: [POSTMARK, ses] }),
       http.post(CAMPAIGNS, create.handler)
     );
@@ -146,7 +130,7 @@ describe("writing and editing a campaign", () => {
 
   it("says what each field still needs, counts them, and focuses the first", async () => {
     const second = { ...POSTMARK, id: "pcn_01h455vb4pex5vsknk084sn02r" };
-    api.use(
+    server.use(
       ...ready({
         connections: [POSTMARK, second],
         lists: [ROAST, { ...ROAST, id: "lst_01h455vb4pex5vsknk084sn02r" }],
@@ -176,7 +160,7 @@ describe("writing and editing a campaign", () => {
   });
 
   it("says what's missing when there's no connection to send through", async () => {
-    api.use(...ready({ connections: [] }));
+    server.use(...ready({ connections: [] }));
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
     await expect(
@@ -188,7 +172,7 @@ describe("writing and editing a campaign", () => {
   it("saves a changed draft and goes back to its page", async () => {
     const update = answerWith(DRAFT, 200);
 
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
       http.put(CAMPAIGN, update.handler)
@@ -226,7 +210,7 @@ describe("writing and editing a campaign", () => {
   it("sends to the lists ticked and leaves out the lists ticked under Leave out", async () => {
     const create = answerWith(DRAFT, 201);
 
-    api.use(
+    server.use(
       ...ready({ lists: [ROAST, OFFERS, CUSTOMERS] }),
       http.post(CAMPAIGNS, create.handler)
     );
@@ -249,7 +233,7 @@ describe("writing and editing a campaign", () => {
   it("moves a left-out list back to the lists it's sent to when it's ticked there", async () => {
     const create = answerWith(DRAFT, 201);
 
-    api.use(
+    server.use(
       ...ready({ lists: [ROAST, CUSTOMERS] }),
       http.post(CAMPAIGNS, create.handler)
     );
@@ -285,7 +269,7 @@ describe("writing and editing a campaign", () => {
   it("says how many contacts the lists chosen would reach now, from the API's count", async () => {
     const asked: URLSearchParams[] = [];
 
-    api.use(
+    server.use(
       http.get(RECIPIENT_COUNT, ({ request }) => {
         asked.push(new URL(request.url).searchParams);
 
@@ -329,7 +313,7 @@ describe("writing and editing a campaign", () => {
   ])(
     "says no one would get it now, and that the draft can still be saved, when %s",
     async (_, list, why) => {
-      api.use(...ready({ lists: [list], recipients: 0 }));
+      server.use(...ready({ lists: [list], recipients: 0 }));
       renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
       await expect.poll(reachLine).toContain("No one would get it now");
@@ -341,7 +325,7 @@ describe("writing and editing a campaign", () => {
   it("says when it couldn't count who it goes to, and counts again with Try again", async () => {
     let asked = 0;
 
-    api.use(
+    server.use(
       http.get(RECIPIENT_COUNT, () => {
         asked += 1;
 

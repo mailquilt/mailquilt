@@ -1,26 +1,17 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import { createTestQueryClient } from "../test-query-client.ts";
+import { server } from "../test-setup.ts";
 import { LinkExpired } from "./link-expired.tsx";
 
-const api = setupServer();
-
 describe("expired verification link", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("sends a fresh link to the address the person enters", async () => {
     let sentTo: unknown;
     let sentFor: unknown;
-    api.use(
+    server.use(
       http.post("*/api/auth/send-verification-email", async ({ request }) => {
         // SAFETY: the form sends Better Auth a JSON body.
         sentTo = ((await request.json()) as { email: string }).email;
@@ -30,7 +21,7 @@ describe("expired verification link", () => {
     );
 
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <LinkExpired
           error="TOKEN_EXPIRED"
           onSent={(email) => {
@@ -53,7 +44,7 @@ describe("expired verification link", () => {
 
   it("asks for the address instead of sending a link to nobody", async () => {
     let requested = false;
-    api.use(
+    server.use(
       http.post("*/api/auth/send-verification-email", () => {
         requested = true;
 
@@ -62,7 +53,7 @@ describe("expired verification link", () => {
     );
 
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <LinkExpired error="TOKEN_EXPIRED" onSent={() => {}} />
       </QueryClientProvider>
     );
@@ -78,14 +69,14 @@ describe("expired verification link", () => {
   });
 
   it("says the link couldn't be sent when Better Auth refuses", async () => {
-    api.use(
+    server.use(
       http.post("*/api/auth/send-verification-email", () =>
         HttpResponse.json({ message: "Too many requests." }, { status: 429 })
       )
     );
 
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <LinkExpired error="INVALID_TOKEN" onSent={() => {}} />
       </QueryClientProvider>
     );

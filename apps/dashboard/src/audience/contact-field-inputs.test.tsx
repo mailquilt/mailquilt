@@ -1,30 +1,20 @@
 import { Contact, ContactField, Organization } from "@repo/domain";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { DateTime, Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
 import { useState } from "react";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import {
   draftsFromFields,
   parseCustomFieldDrafts,
 } from "./contact-field-inputs.tsx";
 import { EditContactDialog } from "./edit-contact-dialog.tsx";
-
-const api = setupServer();
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -163,19 +153,10 @@ describe("contact custom field drafts and parsing", () => {
 });
 
 describe("edit contact dialog", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("extends drafts when customFields expand without overwriting user edits", async () => {
     let savedPayload: unknown;
 
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.put(
         "*/api/organizations/:organizationId/contacts/:contactId",
@@ -219,7 +200,9 @@ describe("edit contact dialog", () => {
   });
 
   it("associates validation errors and focuses the first invalid custom field", async () => {
-    api.use(http.get("*/api/organizations", () => HttpResponse.json([ACME])));
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
+    );
 
     renderWithOrganizations(
       <EditContactDialog

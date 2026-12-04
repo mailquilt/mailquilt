@@ -1,14 +1,14 @@
 import { Organization, ProviderConnectionIdSchema } from "@repo/domain";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import { ConnectPage, EditPage } from "./connection-pages.tsx";
 
 const STATUS = "*/api/instance";
@@ -24,14 +24,12 @@ const installReceivingBounces = http.get(STATUS, () =>
 );
 
 // WARNING: the connection pages wait for the install's status; most tests are on an install that receives no bounces, so the form has no Bounces part.
-const api = setupServer(
-  http.get(STATUS, () =>
-    HttpResponse.json({
-      bounceDomain: null,
-      setUp: true,
-      signUp: "invite-only",
-    })
-  )
+const DEFAULT_STATUS_HANDLER = http.get(STATUS, () =>
+  HttpResponse.json({
+    bounceDomain: null,
+    setUp: true,
+    signUp: "invite-only",
+  })
 );
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
@@ -137,17 +135,13 @@ const chooseRegion = async (name: RegExp) => {
 };
 
 describe("connecting and editing an SMTP server", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
+  beforeEach(() => {
+    server.use(DEFAULT_STATUS_HANDLER);
   });
-
-  afterAll(() => api.close());
 
   it("connects a server with its sign-in and sender", async () => {
     const create = answerWith(201);
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.post(CONNECTIONS, create.handler)
@@ -176,7 +170,7 @@ describe("connecting and editing an SMTP server", () => {
   it("keeps connecting when the Provider is changed while the request is on its way", async () => {
     const reply = Deferred.makeUnsafe<Response>();
 
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.post(CONNECTIONS, () => Effect.runPromise(Deferred.await(reply)))
     );
@@ -207,7 +201,7 @@ describe("connecting and editing an SMTP server", () => {
 
   it("connects an SES account with its Region, access key and a sending rate", async () => {
     const create = answerWith(201);
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.post(CONNECTIONS, create.handler)
@@ -238,7 +232,7 @@ describe("connecting and editing an SMTP server", () => {
 
   it("connects a Cloudflare Email account, labelled beta, with its account ID and API token", async () => {
     const create = answerWith(201);
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.post(CONNECTIONS, create.handler)
@@ -270,7 +264,7 @@ describe("connecting and editing an SMTP server", () => {
   });
 
   it("refuses an account ID that isn't Cloudflare's 32 characters", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK]))
     );
@@ -290,7 +284,9 @@ describe("connecting and editing an SMTP server", () => {
   });
 
   it("refuses a sending rate that isn't a whole number from 10 to 60,000 a minute", async () => {
-    api.use(http.get("*/api/organizations", () => HttpResponse.json([ACME])));
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
+    );
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
     await screen.findByLabelText("Name");
@@ -305,7 +301,9 @@ describe("connecting and editing an SMTP server", () => {
   });
 
   it("says what each empty field needs, and focuses the first", async () => {
-    api.use(http.get("*/api/organizations", () => HttpResponse.json([ACME])));
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
+    );
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
     await screen.findByLabelText("Name");
@@ -321,7 +319,9 @@ describe("connecting and editing an SMTP server", () => {
   });
 
   it("counts the fields left to fix beside Connect", async () => {
-    api.use(http.get("*/api/organizations", () => HttpResponse.json([ACME])));
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
+    );
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
     await screen.findByLabelText("Name");
@@ -333,7 +333,9 @@ describe("connecting and editing an SMTP server", () => {
   });
 
   it("picks the usual port when the encryption changes", async () => {
-    api.use(http.get("*/api/organizations", () => HttpResponse.json([ACME])));
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
+    );
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
     fireEvent.click(await screen.findByRole("radio", { name: /^TLS/u }));
@@ -343,7 +345,7 @@ describe("connecting and editing an SMTP server", () => {
 
   it("asks for the username and password again when the server changes", async () => {
     const bodies: unknown[] = [];
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.put(CONNECTION, recordBody(bodies, 200))
@@ -370,7 +372,7 @@ describe("connecting and editing an SMTP server", () => {
 
   it("keeps the saved sign-in when only the name changes", async () => {
     const update = answerWith(200);
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.put(CONNECTION, update.handler)
@@ -392,7 +394,7 @@ describe("connecting and editing an SMTP server", () => {
 
   it("keeps an SES account's saved access key when only its name changes", async () => {
     const update = answerWith(200);
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK, SES])),
       http.put(CONNECTION, update.handler)
@@ -413,7 +415,7 @@ describe("connecting and editing an SMTP server", () => {
   });
 
   it("says to enter the access key again when the Region changed while it was kept", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([SES])),
       http.put(CONNECTION, () =>
@@ -433,7 +435,7 @@ describe("connecting and editing an SMTP server", () => {
   });
 
   it("asks for the access key again when an SES account's Region changes", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([SES]))
     );
@@ -454,7 +456,7 @@ describe("connecting and editing an SMTP server", () => {
 
   it("keeps a Cloudflare Email account's saved API token when only its name changes", async () => {
     const update = answerWith(200);
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([CLOUDFLARE])),
       http.put(CONNECTION, update.handler)
@@ -475,7 +477,7 @@ describe("connecting and editing an SMTP server", () => {
   });
 
   it("asks for the API token again when a Cloudflare account's ID changes", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([CLOUDFLARE]))
     );
@@ -499,7 +501,7 @@ describe("connecting and editing an SMTP server", () => {
   });
 
   it("says to enter the API token again when the account ID changed while it was kept", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([CLOUDFLARE])),
       http.put(CONNECTION, () =>
@@ -519,7 +521,7 @@ describe("connecting and editing an SMTP server", () => {
   });
 
   it("says so when the connection was deleted while being edited", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.put(CONNECTION, () =>
@@ -541,7 +543,7 @@ describe("connecting and editing an SMTP server", () => {
 
   it("offers a bounce address on an install that receives bounces, off until ticked, and says what it changes", async () => {
     const update = answerWith(200);
-    api.use(
+    server.use(
       installReceivingBounces,
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
@@ -573,7 +575,7 @@ describe("connecting and editing an SMTP server", () => {
 
   it("turns off a bounce address the connection was saved with", async () => {
     const update = answerWith(200);
-    api.use(
+    server.use(
       installReceivingBounces,
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () =>
@@ -594,7 +596,7 @@ describe("connecting and editing an SMTP server", () => {
   });
 
   it("offers a bounce address to an SMTP server only, not an SES account", async () => {
-    api.use(
+    server.use(
       installReceivingBounces,
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK]))
@@ -617,7 +619,7 @@ describe("connecting and editing an SMTP server", () => {
 
   it("says an install that receives no bounces can't see this server's, and leaves the saved choice as it is", async () => {
     const update = answerWith(200);
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () =>
         HttpResponse.json([{ ...POSTMARK, usesBounceAddress: true }])

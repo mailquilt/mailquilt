@@ -1,5 +1,5 @@
 import { LinkProvider, Sidebar } from "@cloudflare/kumo";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -15,13 +15,12 @@ import {
   within,
 } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { RouterLink } from "../layout/router-link.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
+import { server } from "../test-setup.ts";
 import { AccountMenu } from "./account-menu.tsx";
-
-const api = setupServer();
 
 const renderAccountMenu = ({
   instanceAdmin = false,
@@ -48,7 +47,7 @@ const renderAccountMenu = ({
   });
 
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={createTestQueryClient()}>
       <RouterProvider router={router} />
     </QueryClientProvider>
   );
@@ -57,14 +56,6 @@ const renderAccountMenu = ({
 };
 
 describe("account menu", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("offers Instance settings to the instance admin only, without reloading the app", async () => {
     renderAccountMenu();
     fireEvent.click(
@@ -95,7 +86,7 @@ describe("account menu", () => {
 
   it("signs the person out", async () => {
     let signedOut = false;
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
       http.post("*/api/auth/sign-out", () => {
         signedOut = true;
@@ -141,7 +132,7 @@ describe("account menu", () => {
   });
 
   it("says so when signing out fails", async () => {
-    api.use(
+    server.use(
       http.post("*/api/auth/sign-out", () =>
         HttpResponse.json({ message: "Unavailable" }, { status: 503 })
       )

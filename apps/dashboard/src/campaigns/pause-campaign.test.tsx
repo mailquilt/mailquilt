@@ -1,28 +1,14 @@
 import { CampaignIdSchema, Organization } from "@repo/domain";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  screen,
-  within,
-} from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import { CampaignPage } from "./campaign-page.tsx";
 import { SENDING_POLL_MS } from "./campaigns-api.ts";
 import { CampaignsPage } from "./campaigns-page.tsx";
@@ -34,8 +20,6 @@ import {
   SENDING,
   SENT,
 } from "./test-campaigns.ts";
-
-const api = setupServer();
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -87,17 +71,12 @@ const openCancel = async () => {
 };
 
 describe("pausing, resuming and cancelling a campaign", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
   afterEach(() => {
-    cleanup();
     vi.useRealTimers();
-    api.resetHandlers();
   });
 
-  afterAll(() => api.close());
-
   it("shows how far a sending campaign has got", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(PARTWAY))
     );
@@ -117,7 +96,7 @@ describe("pausing, resuming and cancelling a campaign", () => {
   it("pauses a sending campaign, saying how many wait, and resumes it", async () => {
     let paused = 0;
     let resumed = 0;
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(PARTWAY)),
       http.post(PAUSE, () => {
@@ -157,7 +136,7 @@ describe("pausing, resuming and cancelling a campaign", () => {
 
   it("cancels a campaign only once confirmed, saying how many it didn't reach", async () => {
     let cancels = 0;
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(PAUSED)),
       http.post(CANCEL, () => {
@@ -192,7 +171,7 @@ describe("pausing, resuming and cancelling a campaign", () => {
   });
 
   it("keeps the cancel confirmation open to try again when the server can't be reached", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(PARTWAY)),
       http.post(CANCEL, () => HttpResponse.error())
@@ -211,7 +190,7 @@ describe("pausing, resuming and cancelling a campaign", () => {
   });
 
   it("says it had already finished when a pause comes after its last email", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, answering(PARTWAY, SENT)),
       http.post(PAUSE, () =>
@@ -231,7 +210,7 @@ describe("pausing, resuming and cancelling a campaign", () => {
 
   it("closes the cancel confirmation when the campaign finishes while it's open", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    api.use(...ready(), http.get(CAMPAIGN, answering(PARTWAY, SENT)));
+    server.use(...ready(), http.get(CAMPAIGN, answering(PARTWAY, SENT)));
     renderPage();
 
     await openCancel();
@@ -243,7 +222,7 @@ describe("pausing, resuming and cancelling a campaign", () => {
 
   it("moves focus to the status line when the button that had it goes as the campaign finishes", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    api.use(...ready(), http.get(CAMPAIGN, answering(PARTWAY, SENT)));
+    server.use(...ready(), http.get(CAMPAIGN, answering(PARTWAY, SENT)));
     renderPage();
 
     const pause = await screen.findByRole("button", { name: "Pause" });
@@ -256,7 +235,7 @@ describe("pausing, resuming and cancelling a campaign", () => {
   });
 
   it("says it's still sending when a pause can't reach the server", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(PARTWAY)),
       http.post(PAUSE, () => HttpResponse.error())
@@ -272,7 +251,7 @@ describe("pausing, resuming and cancelling a campaign", () => {
   });
 
   it("lists how many a paused campaign was sent to so far", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGNS, () =>
         HttpResponse.json({

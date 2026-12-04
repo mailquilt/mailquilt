@@ -8,24 +8,9 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { authClient } from "../auth/auth-client.ts";
 import {
@@ -34,12 +19,11 @@ import {
 } from "../organizations/organizations.tsx";
 import { ACME, BOLT } from "../organizations/test-organizations.tsx";
 import { createQueryClient } from "../router.tsx";
+import { server } from "../test-setup.ts";
 import { AppShell } from "./app-shell.tsx";
 import { RouterLink } from "./router-link.tsx";
 import { SignedOutOnly, useAccount } from "./session-gates.tsx";
 import { SignedInApp } from "./signed-in-app.tsx";
-
-const api = setupServer();
 
 const ADA_SESSION = {
   session: { expiresAt: "2026-12-01T00:00:00.000Z", id: "s1", userId: "u1" },
@@ -203,17 +187,11 @@ const renderAppAt = (path: string, queryClient = createQueryClient()) => {
 };
 
 describe("signed-in app loading", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-
   afterEach(() => {
-    cleanup();
-    api.resetHandlers();
     localStorage.clear();
     sessionStorage.clear();
     resetSessionAtom();
   });
-
-  afterAll(() => api.close());
 
   it("loads the session and organizations in parallel on a signed-in route without a second organizations request", async () => {
     let sessionAsked = false;
@@ -222,7 +200,7 @@ describe("signed-in app loading", () => {
     let resolveSession = false;
     let resolveOrgs = false;
 
-    api.use(
+    server.use(
       ...emptyOrgEndpoints,
       http.get("*/api/auth/get-session", async () => {
         sessionAsked = true;
@@ -256,7 +234,7 @@ describe("signed-in app loading", () => {
     let resolveSession = false;
     let resolveOrgs = false;
 
-    api.use(
+    server.use(
       ...emptyOrgEndpoints,
       http.get("*/api/auth/get-session", async () => {
         await vi.waitUntil(() => resolveSession, { timeout: 5000 });
@@ -300,7 +278,7 @@ describe("signed-in app loading", () => {
     async (path) => {
       let orgsCount = 0;
 
-      api.use(
+      server.use(
         http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
         http.get("*/api/organizations", () => {
           orgsCount += 1;
@@ -321,7 +299,7 @@ describe("signed-in app loading", () => {
   it("shows PageLoadFailed when the session check fails, and retries both on Try again", async () => {
     let available = false;
 
-    api.use(
+    server.use(
       ...emptyOrgEndpoints,
       http.get("*/api/auth/get-session", () =>
         available
@@ -361,7 +339,7 @@ describe("signed-in app loading", () => {
     let orgsAnswered = false;
     let sawUnavailable = false;
 
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", async () => {
         sessionRequests += 1;
         await vi.waitUntil(() => resolveSession, { timeout: 5000 });
@@ -398,7 +376,7 @@ describe("signed-in app loading", () => {
     const queryClient = createQueryClient();
     queryClient.setDefaultOptions({ queries: { retry: false } });
 
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(ADA_SESSION)),
       http.get("*/api/organizations", () => HttpResponse.error())
     );
@@ -416,7 +394,7 @@ describe("signed-in app loading", () => {
   it("re-checks the session and redirects to sign-in when session succeeds but organizations return SignInRequired", async () => {
     let sessionCalls = 0;
 
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () => {
         sessionCalls += 1;
 
@@ -439,7 +417,7 @@ describe("signed-in app loading", () => {
   it("shows OrganizationsUnavailable with Try again when organizations return SignInRequired and the session re-check fails", async () => {
     let sessionCalls = 0;
 
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () => {
         sessionCalls += 1;
 
@@ -466,7 +444,7 @@ describe("signed-in app loading", () => {
     let orgsCalls = 0;
     let resolveSecondSession = false;
 
-    api.use(
+    server.use(
       ...emptyOrgEndpoints,
       http.get("*/api/auth/get-session", async () => {
         sessionCalls += 1;
@@ -507,7 +485,7 @@ describe("signed-in app loading", () => {
     let createSettled = false;
     const shown = new Set<string>();
 
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(session)),
       http.get("*/api/organizations", () =>
         HttpResponse.json(session === ADA_SESSION ? [ACME] : [BOLT])
