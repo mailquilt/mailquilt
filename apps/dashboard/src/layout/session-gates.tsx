@@ -12,6 +12,8 @@ export interface Account {
   readonly email: string;
   /** Can see and change Instance settings. */
   readonly instanceAdmin: boolean;
+  /** Whether TOTP two-factor authentication is enabled on this account. */
+  readonly twoFactorEnabled?: boolean | null | undefined;
 }
 
 /** The signed-in person. `SignedInOnly` provides it; tests give it directly. */

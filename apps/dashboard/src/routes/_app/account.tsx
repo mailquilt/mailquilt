@@ -1,0 +1,33 @@
+import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
+import { Schema } from "effect";
+
+import { AccountSecurityPage } from "../../auth/account-security-page.tsx";
+import { droppedIfInvalid } from "../../search-in-url.ts";
+
+const AccountSearch = Schema.Struct({
+  tab: Schema.optionalKey(
+    droppedIfInvalid(Schema.Literals(["two-factor", "sessions"]))
+  ),
+});
+
+const decodeAccountSearch = Schema.decodeUnknownSync(AccountSearch);
+
+const AccountRoute = () => {
+  const { tab } = Route.useSearch();
+
+  return <AccountSecurityPage activeTab={tab ?? "two-factor"} />;
+};
+
+export const Route = createFileRoute("/_app/account")({
+  // WARNING: the router keeps every key validateSearch leaves out, so an address with a part it drops is replaced with the cleaned one (ADR 0012).
+  beforeLoad: ({ search }) => {
+    const cleaned = decodeAccountSearch(search);
+
+    if (!deepEqual(cleaned, search)) {
+      throw redirect({ search: cleaned, to: "/account" });
+    }
+  },
+  component: AccountRoute,
+  head: () => ({ meta: [{ title: "Account security – Mailquilt" }] }),
+  validateSearch: decodeAccountSearch,
+});

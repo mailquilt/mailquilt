@@ -210,10 +210,14 @@ export const InstanceLive = Layer.effect(
 
       status: Effect.gen(function* instanceStatus() {
         const [row] = yield* db
-          .select({ signUp: instance.signUp })
+          .select({
+            hasSystemMailer: sql<boolean>`${instance.systemMailerFromEmail} is not null`,
+            signUp: instance.signUp,
+          })
           .from(instance);
 
         return {
+          hasSystemMailer: row?.hasSystemMailer === true,
           setUp: row !== undefined,
           signUp: yield* decodeSignUp(row?.signUp ?? SIGN_UP_BEFORE_SETUP),
         };

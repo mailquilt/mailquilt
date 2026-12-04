@@ -66,6 +66,50 @@ describe("the address of a page that keeps its search in it", () => {
       "/email-verified?error=TOKEN_EXPIRED",
       { error: "TOKEN_EXPIRED" },
     ],
+    ["an unknown Account tab", "/account?tab=bogus", "/account", {}],
+    [
+      "a valid Account tab",
+      "/account?tab=sessions",
+      "/account?tab=sessions",
+      { tab: "sessions" },
+    ],
+    ["an unknown Settings tab", "/settings?tab=bogus", "/settings", {}],
+    [
+      "a valid Settings tab",
+      "/settings?tab=members",
+      "/settings?tab=members",
+      { tab: "members" },
+    ],
+    [
+      "an invalid twoFactorRedirect flag",
+      "/sign-in?twoFactorRedirect=nope",
+      "/sign-in",
+      {},
+    ],
+    [
+      "a valid twoFactorRedirect flag",
+      "/sign-in?twoFactorRedirect=true",
+      "/sign-in?twoFactorRedirect=true",
+      { twoFactorRedirect: true },
+    ],
+    [
+      "an empty invitation token",
+      "/invitations/accept?token=",
+      "/invitations/accept",
+      {},
+    ],
+    [
+      "a non-text invitation token",
+      "/invitations/accept?token=1",
+      "/invitations/accept",
+      {},
+    ],
+    [
+      "a valid invitation token",
+      "/invitations/accept?token=invite-token-123",
+      "/invitations/accept?token=invite-token-123",
+      { token: "invite-token-123" },
+    ],
   ])(
     "an address with %s gives the page only what its search decodes to",
     async (_, address, shownAddress, search) => {

@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AuthRouteImport } from './routes/_auth'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
+import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppInstanceRouteImport } from './routes/_app/instance'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSuppressionsRouteImport } from './routes/_app/suppressions'
@@ -20,6 +21,7 @@ import { Route as AuthEmailVerifiedRouteImport } from './routes/_auth/email-veri
 import { Route as AuthSetupRouteImport } from './routes/_auth/setup'
 import { Route as AuthSignInRouteImport } from './routes/_auth/sign-in'
 import { Route as AuthSignUpRouteImport } from './routes/_auth/sign-up'
+import { Route as InvitationsAcceptRouteImport } from './routes/invitations.accept'
 import { Route as AppCampaignsIndexRouteImport } from './routes/_app/campaigns/index'
 import { Route as AppCampaignsNewRouteImport } from './routes/_app/campaigns/new'
 import { Route as AppContactsIndexRouteImport } from './routes/_app/contacts/index'
@@ -49,6 +51,11 @@ const AuthRoute = AuthRouteImport.update({
 const AppIndexRoute = AppIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAccountRoute = AppAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
   getParentRoute: () => AppRoute,
 } as any)
 const AppInstanceRoute = AppInstanceRouteImport.update({
@@ -90,6 +97,11 @@ const AuthSignUpRoute = AuthSignUpRouteImport.update({
   id: '/sign-up',
   path: '/sign-up',
   getParentRoute: () => AuthRoute,
+} as any)
+const InvitationsAcceptRoute = InvitationsAcceptRouteImport.update({
+  id: '/invitations/accept',
+  path: '/invitations/accept',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AppCampaignsIndexRoute = AppCampaignsIndexRouteImport.update({
   id: '/campaigns/',
@@ -185,6 +197,7 @@ const AppProvidersProviderConnectionIdEditRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
+  '/account': typeof AppAccountRoute
   '/instance': typeof AppInstanceRoute
   '/settings': typeof AppSettingsRoute
   '/suppressions': typeof AppSuppressionsRoute
@@ -193,6 +206,7 @@ export interface FileRoutesByFullPath {
   '/setup': typeof AuthSetupRoute
   '/sign-in': typeof AuthSignInRoute
   '/sign-up': typeof AuthSignUpRoute
+  '/invitations/accept': typeof InvitationsAcceptRoute
   '/campaigns/new': typeof AppCampaignsNewRoute
   '/contacts/fields': typeof AppContactsFieldsRoute
   '/contacts/import': typeof AppContactsImportRoute
@@ -213,6 +227,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
+  '/account': typeof AppAccountRoute
   '/instance': typeof AppInstanceRoute
   '/settings': typeof AppSettingsRoute
   '/suppressions': typeof AppSuppressionsRoute
@@ -221,6 +236,7 @@ export interface FileRoutesByTo {
   '/setup': typeof AuthSetupRoute
   '/sign-in': typeof AuthSignInRoute
   '/sign-up': typeof AuthSignUpRoute
+  '/invitations/accept': typeof InvitationsAcceptRoute
   '/campaigns/new': typeof AppCampaignsNewRoute
   '/contacts/fields': typeof AppContactsFieldsRoute
   '/contacts/import': typeof AppContactsImportRoute
@@ -243,6 +259,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/_auth': typeof AuthRouteWithChildren
+  '/_app/account': typeof AppAccountRoute
   '/_app/instance': typeof AppInstanceRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/suppressions': typeof AppSuppressionsRoute
@@ -251,6 +268,7 @@ export interface FileRoutesById {
   '/_auth/setup': typeof AuthSetupRoute
   '/_auth/sign-in': typeof AuthSignInRoute
   '/_auth/sign-up': typeof AuthSignUpRoute
+  '/invitations/accept': typeof InvitationsAcceptRoute
   '/_app/': typeof AppIndexRoute
   '/_app/campaigns/new': typeof AppCampaignsNewRoute
   '/_app/contacts/fields': typeof AppContactsFieldsRoute
@@ -274,6 +292,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/account'
     | '/instance'
     | '/settings'
     | '/suppressions'
@@ -282,6 +301,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/sign-in'
     | '/sign-up'
+    | '/invitations/accept'
     | '/campaigns/new'
     | '/contacts/fields'
     | '/contacts/import'
@@ -302,6 +322,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/account'
     | '/instance'
     | '/settings'
     | '/suppressions'
@@ -310,6 +331,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/sign-in'
     | '/sign-up'
+    | '/invitations/accept'
     | '/campaigns/new'
     | '/contacts/fields'
     | '/contacts/import'
@@ -331,6 +353,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_app'
     | '/_auth'
+    | '/_app/account'
     | '/_app/instance'
     | '/_app/settings'
     | '/_app/suppressions'
@@ -339,6 +362,7 @@ export interface FileRouteTypes {
     | '/_auth/setup'
     | '/_auth/sign-in'
     | '/_auth/sign-up'
+    | '/invitations/accept'
     | '/_app/'
     | '/_app/campaigns/new'
     | '/_app/contacts/fields'
@@ -362,6 +386,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   AuthRoute: typeof AuthRouteWithChildren
+  InvitationsAcceptRoute: typeof InvitationsAcceptRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -385,6 +410,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AppIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/account': {
+      id: '/_app/account'
+      path: '/account'
+      fullPath: '/account'
+      preLoaderRoute: typeof AppAccountRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/instance': {
@@ -442,6 +474,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/sign-up'
       preLoaderRoute: typeof AuthSignUpRouteImport
       parentRoute: typeof AuthRoute
+    }
+    '/invitations/accept': {
+      id: '/invitations/accept'
+      path: '/invitations/accept'
+      fullPath: '/invitations/accept'
+      preLoaderRoute: typeof InvitationsAcceptRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_app/campaigns/': {
       id: '/_app/campaigns/'
@@ -566,6 +605,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppRouteChildren {
+  AppAccountRoute: typeof AppAccountRoute
   AppInstanceRoute: typeof AppInstanceRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppSuppressionsRoute: typeof AppSuppressionsRoute
@@ -590,6 +630,7 @@ interface AppRouteChildren {
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppAccountRoute: AppAccountRoute,
   AppInstanceRoute: AppInstanceRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppSuppressionsRoute: AppSuppressionsRoute,
@@ -638,6 +679,7 @@ const AuthRouteWithChildren = AuthRoute._addFileChildren(AuthRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   AuthRoute: AuthRouteWithChildren,
+  InvitationsAcceptRoute: InvitationsAcceptRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

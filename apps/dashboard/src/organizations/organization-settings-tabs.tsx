@@ -1,0 +1,1186 @@
+import {
+  Badge,
+  Banner,
+  Button,
+  Checkbox,
+  LayerCard,
+  Radio,
+} from "@cloudflare/kumo";
+import {
+  API_KEY_SCOPES,
+  ApiKeyName,
+  InvitationEmail,
+  RECENT_SIGN_IN_WINDOW_MINUTES,
+  RoleSchema,
+} from "@repo/domain";
+import type {
+  ApiKey,
+  ApiKeyScope,
+  Member,
+  Organization,
+  Role,
+  SecurityEventId,
+} from "@repo/domain";
+import { useForm } from "@tanstack/react-form";
+import { DateTime, Predicate, Schema } from "effect";
+import { useId, useRef, useState } from "react";
+
+import { FormField } from "../forms/form-field.tsx";
+import { submitForm } from "../forms/submit-form.ts";
+import { CopyIcon, WarningCircleIcon } from "../icons/icons.tsx";
+import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
+import { CursorPager } from "../layout/cursor-pager.tsx";
+import type { PageCursor } from "../layout/cursor-pager.tsx";
+import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
+import { PageAreaLoading } from "../layout/page-states.tsx";
+import { useAccount } from "../layout/session-gates.tsx";
+import { TableRegion } from "../layout/table-region.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
+import {
+  useApiKeys,
+  useCreateApiKey,
+  useRevokeApiKey,
+} from "./api-keys-api.ts";
+import {
+  ResendInvitationCreateError,
+  useCreateInvitation,
+  useInvitations,
+  useMembers,
+  useRemoveMember,
+  useResendInvitation,
+  useRevokeInvitation,
+  useUpdateMemberRole,
+} from "./members-api.ts";
+import { ROLE_LABELS } from "./roles.tsx";
+import { useSecurityEvents } from "./security-events-api.ts";
+import type { SecurityEventsFilter } from "./security-events-api.ts";
+
+const InviteFormSchema = Schema.Struct({
+  email: InvitationEmail,
+  role: RoleSchema,
+});
+
+const CreateApiKeySchema = Schema.Struct({
+  name: ApiKeyName,
+});
+
+const formatDateTime = (dt: DateTime.Utc) =>
+  new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(DateTime.toDateUtc(dt));
+
+const formatDate = (dt: DateTime.Utc) =>
+  new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
+    DateTime.toDateUtc(dt)
+  );
+
+const recentSignInMessage = (action: string) =>
+  `To ${action}, sign out and sign back in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes.`;
+
+const apiKeyErrorMessage = (error: Error) => {
+  if (Predicate.isTagged(error, "RecentSignInRequired")) {
+    return recentSignInMessage("create an API key");
+  }
+
+  if (Predicate.isTagged(error, "InsufficientRole")) {
+    return "Only an organization owner or admin can create API keys.";
+  }
+
+  return "Mailquilt couldn’t create the API key. Check your connection, then try again.";
+};
+
+const memberErrorMessage = (error: Error, fallback: string) => {
+  if (error instanceof ResendInvitationCreateError) {
+    if (Predicate.isTagged(error.cause, "RecentSignInRequired")) {
+      return `The previous invitation was revoked, but sending a new one requires signing out and back in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes. Sign in again, then send a fresh invite.`;
+    }
+
+    return "The previous invitation was revoked, but Mailquilt couldn’t send a replacement. Send a fresh invite to try again.";
+  }
+
+  if (Predicate.isTagged(error, "RecentSignInRequired")) {
+    return recentSignInMessage("change team membership");
+  }
+
+  if (Predicate.isTagged(error, "LastOwnerRequired")) {
+    return "An organization must keep at least one owner.";
+  }
+
+  if (Predicate.isTagged(error, "InsufficientRole")) {
+    return "Only an organization owner can manage members.";
+  }
+
+  if (Predicate.isTagged(error, "MemberAlreadyExists")) {
+    return "That email address already belongs to a member of this organization.";
+  }
+
+  if (Predicate.isTagged(error, "InvitationAlreadyExists")) {
+    return "A pending invitation already exists for that email address.";
+  }
+
+  return fallback;
+};
+
+interface InviteFormValues {
+  readonly email: string;
+  readonly role: Role;
+}
+
+const DEFAULT_INVITE_VALUES: InviteFormValues = {
+  email: "",
+  role: "member",
+};
+
+const InviteMemberDialog = ({
+  finalFocus,
+  onExited,
+  onOpenChange,
+  open,
+  organization,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onExited: () => void;
+  readonly finalFocus: React.RefObject<HTMLButtonElement | null>;
+  readonly organization: Organization;
+}) => {
+  const create = useCreateInvitation(organization.id);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+  const emailRef = useRef<HTMLInputElement>(null);
+
+  const form = useForm({
+    defaultValues: DEFAULT_INVITE_VALUES,
+    onSubmit: ({ value }) => {
+      if (create.isPending) {
+        return;
+      }
+
+      const decoded = Schema.decodeSync(InviteFormSchema)(value);
+      create.mutate(decoded, {
+        onSuccess: (created) => {
+          toasts.add({ title: `Invited ${created.email}` });
+          onOpenChange(false);
+        },
+      });
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(InviteFormSchema) },
+  });
+
+  return (
+    <ActionDialog
+      actionLabel="Send invitation"
+      busy={create.isPending}
+      description={`Invite someone by email to join ${organization.name}. Invitations expire in 7 days.`}
+      finalFocus={finalFocus}
+      formId={formId}
+      initialFocus={emailRef}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Invite member"
+    >
+      <form
+        className="flex flex-col gap-4"
+        id={formId}
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        <form.Field name="email">
+          {(field) => (
+            <FormField
+              autoComplete="email"
+              field={field}
+              label="Email address"
+              placeholder="teammate@example.com"
+              ref={emailRef}
+              required
+              type="email"
+            />
+          )}
+        </form.Field>
+        <form.Field name="role">
+          {(field) => (
+            <Radio.Group
+              appearance="card"
+              onValueChange={(value) =>
+                field.handleChange(Schema.decodeUnknownSync(RoleSchema)(value))
+              }
+              value={field.state.value}
+            >
+              <Radio.Legend className="mb-1 text-sm font-medium text-kumo-strong">
+                Role
+              </Radio.Legend>
+              <Radio.Item
+                description="Can view and work with contacts, lists, and campaigns."
+                label="Member"
+                value="member"
+              />
+              <Radio.Item
+                description="Can also manage API keys, postal address, and tracking domain."
+                label="Admin"
+                value="admin"
+              />
+              <Radio.Item
+                description="Full access including members, security log, and deleting the organization."
+                label="Owner"
+                value="owner"
+              />
+            </Radio.Group>
+          )}
+        </form.Field>
+        {create.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={memberErrorMessage(
+              create.error,
+              "Mailquilt couldn’t send that invitation. Check your connection, then try again."
+            )}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};
+
+const RemoveMemberDialog = ({
+  isSelf,
+  member,
+  onExited,
+  onOpenChange,
+  open,
+  organization,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onExited: () => void;
+  readonly member: Member | null;
+  readonly isSelf: boolean;
+  readonly organization: Organization;
+}) => {
+  const remove = useRemoveMember(organization.id);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+
+  const description = (() => {
+    if (!member) {
+      return "";
+    }
+
+    if (isSelf) {
+      return `You will lose access to ${organization.name} immediately.`;
+    }
+
+    return `${member.name} (${member.email}) will lose access to ${organization.name} immediately.`;
+  })();
+
+  return (
+    <ActionDialog
+      actionLabel={isSelf ? "Leave organization" : "Remove member"}
+      busy={remove.isPending}
+      description={description}
+      destructive
+      formId={formId}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title={isSelf ? "Leave organization" : "Remove member"}
+    >
+      <form
+        className="flex flex-col gap-3"
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+
+          if (!member || remove.isPending) {
+            return;
+          }
+
+          remove.mutate(member.id, {
+            onSuccess: () => {
+              toasts.add({
+                title: isSelf
+                  ? `Left ${organization.name}`
+                  : `Removed ${member.name}`,
+              });
+              onOpenChange(false);
+            },
+          });
+        }}
+      >
+        {remove.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={memberErrorMessage(
+              remove.error,
+              "Mailquilt couldn’t remove this member. Check your connection, then try again."
+            )}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};
+
+const PendingInvitationsSection = ({
+  organization,
+}: {
+  readonly organization: Organization;
+}) => {
+  const toasts = useConfirmationToast();
+  const invitationsQuery = useInvitations(organization.id, true);
+  const revokeInvitation = useRevokeInvitation(organization.id);
+  const resendInvitation = useResendInvitation(organization.id);
+  const [retryingInvites, setRetryingInvites] = useState(false);
+
+  const invitations = invitationsQuery.data ?? [];
+  const mutationError = revokeInvitation.error ?? resendInvitation.error;
+
+  const content = (() => {
+    if (invitationsQuery.isPending && !retryingInvites) {
+      return <PageAreaLoading label="Loading invitations" />;
+    }
+
+    if (invitationsQuery.isError || retryingInvites) {
+      return (
+        <TableRegion label="Pending invitations">
+          <LoadFailed
+            onRetry={async () => {
+              setRetryingInvites(true);
+              await invitationsQuery.refetch();
+              setRetryingInvites(false);
+            }}
+            retrying={retryingInvites || invitationsQuery.isFetching}
+            title="Pending invitations didn’t load"
+          />
+        </TableRegion>
+      );
+    }
+
+    if (invitations.length === 0) {
+      return (
+        <TableRegion label="Pending invitations">
+          <EmptyState
+            description="Invitations you send appear here until they’re accepted or expire."
+            title="No pending invitations"
+          />
+        </TableRegion>
+      );
+    }
+
+    return (
+      <LayerCard className="overflow-hidden">
+        <div className="divide-y divide-kumo-hairline">
+          {invitations.map((invitation) => {
+            const revoking =
+              revokeInvitation.isPending &&
+              revokeInvitation.variables === invitation.id;
+
+            const resending =
+              resendInvitation.isPending &&
+              resendInvitation.variables?.invitationId === invitation.id;
+
+            return (
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                key={invitation.id}
+              >
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-sm font-medium text-kumo-strong">
+                    {invitation.email}
+                  </span>
+                  <span className="text-xs text-kumo-subtle">
+                    Invited as {ROLE_LABELS[invitation.role]} · expires{" "}
+                    {formatDate(invitation.expiresAt)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    aria-busy={resending}
+                    onClick={() => {
+                      if (!resendInvitation.isPending) {
+                        resendInvitation.mutate(
+                          {
+                            email: invitation.email,
+                            invitationId: invitation.id,
+                            role: invitation.role,
+                          },
+                          {
+                            onSuccess: () =>
+                              toasts.add({
+                                title: `Resent invitation to ${invitation.email}`,
+                              }),
+                          }
+                        );
+                      }
+                    }}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    {resending ? "Resending…" : "Resend"}
+                  </Button>
+                  <Button
+                    aria-busy={revoking}
+                    onClick={() => {
+                      if (!revokeInvitation.isPending) {
+                        revokeInvitation.mutate(invitation.id, {
+                          onSuccess: () =>
+                            toasts.add({
+                              title: `Revoked invitation to ${invitation.email}`,
+                            }),
+                        });
+                      }
+                    }}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    {revoking ? "Revoking…" : "Revoke invite"}
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </LayerCard>
+    );
+  })();
+
+  return (
+    <div className="flex flex-col gap-3">
+      <h2 className="text-sm font-semibold text-kumo-strong">
+        Pending invitations ({invitations.length})
+      </h2>
+      {mutationError ? (
+        <Banner
+          icon={<WarningCircleIcon />}
+          role="alert"
+          title={memberErrorMessage(
+            mutationError,
+            "Mailquilt couldn’t update that invitation. Check your connection, then try again."
+          )}
+          variant="error"
+        />
+      ) : null}
+      {content}
+    </div>
+  );
+};
+
+/** Members & pending invitations tab (#34). */
+export const MembersTab = ({
+  organization,
+}: {
+  readonly organization: Organization;
+}) => {
+  const account = useAccount();
+  const toasts = useConfirmationToast();
+  const isOwner = organization.role === "owner";
+
+  const membersQuery = useMembers(organization.id);
+  const updateRole = useUpdateMemberRole(organization.id);
+
+  const [retryingMembers, setRetryingMembers] = useState(false);
+  const [memberToRemove, setMemberToRemove] = useState<Member | null>(null);
+
+  const inviteDialog = useDialog();
+  const removeDialog = useDialog();
+  const inviteButtonRef = useRef<HTMLButtonElement>(null);
+
+  if (membersQuery.isPending && !retryingMembers) {
+    return <PageAreaLoading label="Loading members" />;
+  }
+
+  if (membersQuery.isError || retryingMembers) {
+    return (
+      <div className="mt-8">
+        <TableRegion label="Members">
+          <LoadFailed
+            onRetry={async () => {
+              setRetryingMembers(true);
+              await membersQuery.refetch();
+              setRetryingMembers(false);
+            }}
+            retrying={retryingMembers || membersQuery.isFetching}
+            title="Members didn’t load"
+          />
+        </TableRegion>
+      </div>
+    );
+  }
+
+  const members = membersQuery.data ?? [];
+
+  return (
+    <div className="mt-8 flex flex-col gap-8">
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-kumo-strong">
+            Active members ({members.length})
+          </h2>
+          {isOwner ? (
+            <Button
+              onClick={() => inviteDialog.setOpen(true)}
+              ref={inviteButtonRef}
+              size="sm"
+              type="button"
+              variant="primary"
+            >
+              Invite member
+            </Button>
+          ) : null}
+        </div>
+        {updateRole.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={memberErrorMessage(
+              updateRole.error,
+              "Mailquilt couldn’t update that role. Check your connection, then try again."
+            )}
+            variant="error"
+          />
+        ) : null}
+        <LayerCard className="overflow-hidden">
+          <div className="divide-y divide-kumo-hairline">
+            {members.map((member) => {
+              const isSelf =
+                member.email.toLowerCase() === account.email.toLowerCase();
+
+              return (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                  key={member.id}
+                >
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-sm font-medium text-kumo-strong">
+                      {member.name}{" "}
+                      {isSelf ? (
+                        <span className="text-xs font-normal text-kumo-subtle">
+                          (you)
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="text-xs text-kumo-subtle">
+                      {member.email}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {isOwner ? (
+                      <label className="flex items-center gap-1.5">
+                        <span className="sr-only">Role for {member.name}</span>
+                        <select
+                          aria-label={`Role for ${member.name}`}
+                          className="h-8 rounded-lg border border-kumo-line bg-kumo-control px-2.5 text-xs font-medium text-kumo-strong"
+                          disabled={updateRole.isPending}
+                          onChange={(event) => {
+                            const role = Schema.decodeUnknownSync(RoleSchema)(
+                              event.target.value
+                            );
+
+                            if (role !== member.role) {
+                              updateRole.mutate(
+                                { memberId: member.id, role },
+                                {
+                                  onSuccess: () =>
+                                    toasts.add({
+                                      title: `Changed ${member.name} to ${ROLE_LABELS[role]}`,
+                                    }),
+                                }
+                              );
+                            }
+                          }}
+                          value={member.role}
+                        >
+                          <option value="owner">Owner</option>
+                          <option value="admin">Admin</option>
+                          <option value="member">Member</option>
+                        </select>
+                      </label>
+                    ) : (
+                      <Badge variant="outline">
+                        {ROLE_LABELS[member.role]}
+                      </Badge>
+                    )}
+                    {isOwner ? (
+                      <Button
+                        onClick={() => {
+                          setMemberToRemove(member);
+                          removeDialog.setOpen(true);
+                        }}
+                        size="sm"
+                        type="button"
+                        variant="secondary"
+                      >
+                        {isSelf ? "Leave" : "Remove"}
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </LayerCard>
+      </div>
+
+      {isOwner ? (
+        <PendingInvitationsSection organization={organization} />
+      ) : null}
+
+      <InviteMemberDialog
+        finalFocus={inviteButtonRef}
+        key={inviteDialog.key}
+        onExited={inviteDialog.handleExited}
+        onOpenChange={inviteDialog.handleOpenChange}
+        open={inviteDialog.open}
+        organization={organization}
+      />
+      <RemoveMemberDialog
+        isSelf={
+          memberToRemove !== null &&
+          memberToRemove.email.toLowerCase() === account.email.toLowerCase()
+        }
+        key={removeDialog.key}
+        member={memberToRemove}
+        onExited={() => {
+          setMemberToRemove(null);
+          removeDialog.handleExited();
+        }}
+        onOpenChange={removeDialog.handleOpenChange}
+        open={removeDialog.open}
+        organization={organization}
+      />
+    </div>
+  );
+};
+
+const CreateApiKeyDialog = ({
+  finalFocus,
+  onCreated,
+  onExited,
+  onOpenChange,
+  open,
+  organization,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onExited: () => void;
+  readonly finalFocus: React.RefObject<HTMLButtonElement | null>;
+  readonly organization: Organization;
+  readonly onCreated: (token: string, name: string) => void;
+}) => {
+  const create = useCreateApiKey(organization.id);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  const [selectedScopes, setSelectedScopes] = useState<readonly ApiKeyScope[]>([
+    "contacts:read",
+  ]);
+
+  const [scopeError, setScopeError] = useState<string | null>(null);
+
+  const form = useForm({
+    defaultValues: { name: "" },
+    onSubmit: ({ value }) => {
+      if (create.isPending) {
+        return;
+      }
+
+      const [first, ...rest] = selectedScopes;
+
+      if (!first) {
+        setScopeError("Choose at least one scope for this API key.");
+
+        return;
+      }
+
+      const { name } = Schema.decodeSync(CreateApiKeySchema)(value);
+
+      create.mutate(
+        { name, scopes: [first, ...rest] },
+        {
+          onSuccess: (created) => {
+            toasts.add({ title: `Created API key “${created.apiKey.name}”` });
+            onCreated(created.token, created.apiKey.name);
+            onOpenChange(false);
+          },
+        }
+      );
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(CreateApiKeySchema) },
+  });
+
+  const toggleScope = (scope: ApiKeyScope, checked: boolean) => {
+    setScopeError(null);
+    setSelectedScopes((current) => {
+      if (!checked) {
+        return current.filter((item) => item !== scope);
+      }
+
+      return current.includes(scope) ? current : [...current, scope];
+    });
+  };
+
+  return (
+    <ActionDialog
+      actionLabel="Create API key"
+      busy={create.isPending}
+      description="Scoped bearer tokens (600 req/min) for calling the Mailquilt API. The full token is shown only once."
+      finalFocus={finalFocus}
+      formId={formId}
+      initialFocus={nameRef}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Create API key"
+    >
+      <form
+        className="flex flex-col gap-4"
+        id={formId}
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        <form.Field name="name">
+          {(field) => (
+            <FormField
+              field={field}
+              label="Key name"
+              placeholder="Shopify sync"
+              ref={nameRef}
+              required
+            />
+          )}
+        </form.Field>
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-sm font-medium text-kumo-strong">
+            Scopes
+          </legend>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {API_KEY_SCOPES.map((scope) => (
+              <Checkbox
+                checked={selectedScopes.includes(scope)}
+                key={scope}
+                label={scope}
+                onCheckedChange={(checked) =>
+                  toggleScope(scope, checked === true)
+                }
+              />
+            ))}
+          </div>
+          {scopeError ? (
+            <p className="text-sm text-kumo-danger" role="alert">
+              {scopeError}
+            </p>
+          ) : null}
+        </fieldset>
+        {create.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={apiKeyErrorMessage(create.error)}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};
+
+const RevokeApiKeyDialog = ({
+  apiKey,
+  onExited,
+  onOpenChange,
+  open,
+  organization,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onExited: () => void;
+  readonly apiKey: ApiKey | null;
+  readonly organization: Organization;
+}) => {
+  const revoke = useRevokeApiKey(organization.id);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+
+  return (
+    <ActionDialog
+      actionLabel="Revoke API key"
+      busy={revoke.isPending}
+      description={
+        apiKey
+          ? `Requests using “${apiKey.name}” (${apiKey.prefix}…) will immediately fail with 401.`
+          : ""
+      }
+      destructive
+      formId={formId}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Revoke API key"
+    >
+      <form
+        className="flex flex-col gap-3"
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+
+          if (!apiKey || revoke.isPending) {
+            return;
+          }
+
+          revoke.mutate(apiKey.id, {
+            onSuccess: () => {
+              toasts.add({ title: `Revoked API key “${apiKey.name}”` });
+              onOpenChange(false);
+            },
+          });
+        }}
+      >
+        {revoke.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title="Mailquilt couldn’t revoke this API key. Check your connection, then try again."
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};
+
+/** Organization API keys tab (#37). */
+export const ApiKeysTab = ({
+  organization,
+}: {
+  readonly organization: Organization;
+}) => {
+  const toasts = useConfirmationToast();
+  const keysQuery = useApiKeys(organization.id);
+  const [retrying, setRetrying] = useState(false);
+
+  const [revealed, setRevealed] = useState<{
+    readonly name: string;
+    readonly token: string;
+  } | null>(null);
+
+  const [keyToRevoke, setKeyToRevoke] = useState<ApiKey | null>(null);
+  const createDialog = useDialog();
+  const revokeDialog = useDialog();
+  const createButtonRef = useRef<HTMLButtonElement>(null);
+
+  if (keysQuery.isPending && !retrying) {
+    return <PageAreaLoading label="Loading API keys" />;
+  }
+
+  const notAllowed = Predicate.isTagged(keysQuery.error, "InsufficientRole");
+
+  if (notAllowed) {
+    return (
+      <div className="mt-8">
+        <TableRegion label="API keys">
+          <EmptyState
+            description="Only organization owners and admins can view or manage API keys."
+            title="API keys are restricted"
+          />
+        </TableRegion>
+      </div>
+    );
+  }
+
+  if (keysQuery.isError || retrying) {
+    return (
+      <div className="mt-8">
+        <TableRegion label="API keys">
+          <LoadFailed
+            onRetry={async () => {
+              setRetrying(true);
+              await keysQuery.refetch();
+              setRetrying(false);
+            }}
+            retrying={retrying || keysQuery.isFetching}
+            title="API keys didn’t load"
+          />
+        </TableRegion>
+      </div>
+    );
+  }
+
+  const keys = keysQuery.data ?? [];
+
+  return (
+    <div className="mt-8 flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-kumo-subtle">
+          Scoped bearer tokens (600 req/min) for syncing contacts, lists, and
+          campaigns.
+        </p>
+        <Button
+          onClick={() => createDialog.setOpen(true)}
+          ref={createButtonRef}
+          size="sm"
+          type="button"
+          variant="primary"
+        >
+          Create API key
+        </Button>
+      </div>
+
+      {revealed ? (
+        <section
+          aria-label="New API key"
+          aria-live="polite"
+          className="flex flex-col gap-3 rounded-xl border border-kumo-line bg-kumo-elevated px-4 py-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm font-semibold text-kumo-strong">
+              Copy your new API key now — it won’t be shown again
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(revealed.token);
+                    toasts.add({ title: "Copied API key" });
+                  } catch {
+                    toasts.add({
+                      description: "Copy the token by hand instead.",
+                      title: "Couldn’t reach the clipboard",
+                    });
+                  }
+                }}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                <CopyIcon aria-hidden="true" className="size-3.5" />
+                Copy key
+              </Button>
+              <Button
+                onClick={() => {
+                  createButtonRef.current?.focus();
+                  setRevealed(null);
+                }}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                Dismiss
+              </Button>
+            </div>
+          </div>
+          <div className="rounded-lg bg-kumo-recessed px-3.5 py-2.5 font-mono text-xs break-all text-kumo-strong">
+            {revealed.token}
+          </div>
+        </section>
+      ) : null}
+
+      {keys.length === 0 ? (
+        <TableRegion label="API keys">
+          <EmptyState
+            description="Create a scoped bearer token to integrate Mailquilt with your backend."
+            title="No API keys yet"
+          />
+        </TableRegion>
+      ) : (
+        <LayerCard className="overflow-hidden">
+          <div className="divide-y divide-kumo-hairline">
+            {keys.map((apiKey) => (
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                key={apiKey.id}
+              >
+                <div className="flex flex-col gap-1">
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="text-sm font-medium text-kumo-strong">
+                      {apiKey.name}
+                    </span>
+                    <span className="font-mono text-xs text-kumo-subtle">
+                      {apiKey.prefix}…
+                    </span>
+                    {apiKey.revokedAt === null ? null : (
+                      <Badge variant="destructive">Revoked</Badge>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {apiKey.scopes.map((scope) => (
+                      <Badge key={scope} variant="outline">
+                        {scope}
+                      </Badge>
+                    ))}
+                    <span className="text-xs text-kumo-subtle">
+                      ·{" "}
+                      {apiKey.lastUsedAt
+                        ? `Last used ${formatDateTime(apiKey.lastUsedAt)}`
+                        : "Never used"}{" "}
+                      · Created {formatDate(apiKey.createdAt)}
+                    </span>
+                  </div>
+                </div>
+                {apiKey.revokedAt === null ? (
+                  <Button
+                    onClick={() => {
+                      setKeyToRevoke(apiKey);
+                      revokeDialog.setOpen(true);
+                    }}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    Revoke
+                  </Button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </LayerCard>
+      )}
+
+      <CreateApiKeyDialog
+        finalFocus={createButtonRef}
+        key={createDialog.key}
+        onCreated={(token, name) => setRevealed({ name, token })}
+        onExited={createDialog.handleExited}
+        onOpenChange={createDialog.handleOpenChange}
+        open={createDialog.open}
+        organization={organization}
+      />
+      <RevokeApiKeyDialog
+        apiKey={keyToRevoke}
+        key={revokeDialog.key}
+        onExited={() => {
+          setKeyToRevoke(null);
+          revokeDialog.handleExited();
+        }}
+        onOpenChange={revokeDialog.handleOpenChange}
+        open={revokeDialog.open}
+        organization={organization}
+      />
+    </div>
+  );
+};
+
+/** 90-day Security event log tab (#35). */
+export const SecurityLogTab = ({
+  filter,
+  onPage,
+  organization,
+}: {
+  readonly organization: Organization;
+  readonly filter: SecurityEventsFilter;
+  readonly onPage: (cursor: PageCursor<SecurityEventId>) => void;
+}) => {
+  const eventsQuery = useSecurityEvents(organization.id, filter);
+  const [retrying, setRetrying] = useState(false);
+
+  if (eventsQuery.isPending && !retrying) {
+    return <PageAreaLoading label="Loading security log" />;
+  }
+
+  const notOwner = Predicate.isTagged(eventsQuery.error, "InsufficientRole");
+
+  if (notOwner) {
+    return (
+      <div className="mt-8">
+        <TableRegion label="Security log">
+          <EmptyState
+            description="Only organization owners can view the 90-day security event log."
+            title="Security log is restricted"
+          />
+        </TableRegion>
+      </div>
+    );
+  }
+
+  if (eventsQuery.isError || retrying) {
+    return (
+      <div className="mt-8">
+        <TableRegion label="Security log">
+          <LoadFailed
+            onRetry={async () => {
+              setRetrying(true);
+              await eventsQuery.refetch();
+              setRetrying(false);
+            }}
+            retrying={retrying || eventsQuery.isFetching}
+            title="Security log didn’t load"
+          />
+        </TableRegion>
+      </div>
+    );
+  }
+
+  const page = eventsQuery.data;
+
+  if (!page || page.events.length === 0) {
+    return (
+      <div className="mt-8">
+        <TableRegion label="Security log">
+          <EmptyState
+            description="Sensitive actions in this organization appear here and are retained for 90 days."
+            title="No security events yet"
+          />
+        </TableRegion>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-8 flex flex-col gap-4">
+      <p className="text-sm text-kumo-subtle">
+        Append-only 90-day audit trail of sensitive actions in{" "}
+        {organization.name}.
+      </p>
+      <TableRegion
+        bordered
+        busy={eventsQuery.isFetching && !eventsQuery.isPending}
+        footer={
+          page.previous !== null || page.next !== null ? (
+            <CursorPager
+              label="Pages of security events"
+              loading={eventsQuery.isFetching}
+              next={page.next}
+              onPage={onPage}
+              previous={page.previous}
+              shown={page.events.length}
+              start={page.start}
+              total={page.total}
+            />
+          ) : undefined
+        }
+        label="Security log"
+      >
+        <div className="divide-y divide-kumo-hairline">
+          {page.events.map((event) => (
+            <div
+              className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-3 text-sm"
+              key={event.id}
+            >
+              <div className="flex flex-col gap-0.5">
+                <span className="font-medium text-kumo-strong">
+                  {event.summary}
+                </span>
+                <span className="text-xs text-kumo-subtle">
+                  {[event.actorEmail ?? "System", event.ipAddress]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </div>
+              <span className="text-xs text-kumo-subtle tabular-nums">
+                {formatDateTime(event.occurredAt)}
+              </span>
+            </div>
+          ))}
+        </div>
+      </TableRegion>
+    </div>
+  );
+};

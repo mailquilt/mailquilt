@@ -1,20 +1,51 @@
 import { Banner, Button } from "@cloudflare/kumo";
-import { DomainName, PostalAddress, postalAddressLine } from "@repo/domain";
-import type { Organization } from "@repo/domain";
+import {
+  DomainName,
+  PostalAddress,
+  postalAddressLine,
+  RECENT_SIGN_IN_WINDOW_MINUTES,
+} from "@repo/domain";
+import type { Organization, SecurityEventId } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
 import { Predicate, Schema } from "effect";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { WarningCircleIcon } from "../icons/icons.tsx";
+import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
+import type { PageCursor } from "../layout/cursor-pager.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
+  ApiKeysTab,
+  MembersTab,
+  SecurityLogTab,
+} from "./organization-settings-tabs.tsx";
+import {
+  useDeleteOrganization,
   useUpdatePostalAddress,
   useUpdateTrackingDomain,
 } from "./organizations.tsx";
+import type { SecurityEventsFilter } from "./security-events-api.ts";
+
+export type OrganizationSettingsTab =
+  | "api-keys"
+  | "general"
+  | "members"
+  | "security";
+
+const SETTINGS_TABS: readonly {
+  readonly id: OrganizationSettingsTab;
+  readonly label: string;
+}[] = [
+  { id: "general", label: "General" },
+  { id: "members", label: "Members" },
+  { id: "api-keys", label: "API keys" },
+  { id: "security", label: "Security log" },
+];
 
 const AddressForm = Schema.Struct({ postalAddress: PostalAddress });
 const TrackingDomainForm = Schema.Struct({ trackingDomain: DomainName });
@@ -269,27 +300,265 @@ const TrackingDomainSection = ({
   );
 };
 
-/**
- * The settings of the Organization this tab works in, for its members:
- * the postal address every Campaign ends with, and the optional custom
- * tracking domain for open and click tracking links.
- */
-export const OrganizationSettingsPage = ({
+const deleteOrgErrorMessage = (error: Error) => {
+  if (Predicate.isTagged(error, "RecentSignInRequired")) {
+    return `Deleting an organization requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes. Sign out and sign back in, then try again.`;
+  }
+
+  if (Predicate.isTagged(error, "InsufficientRole")) {
+    return "Only an organization owner can delete this organization.";
+  }
+
+  return "Mailquilt couldn’t delete the organization. Check your connection, then try again.";
+};
+
+const confirmOrganizationNameSchema = (name: string) =>
+  Schema.Struct({
+    confirmation: Schema.Trim.check(
+      Schema.makeFilter((value) => value === name, {
+        message: `Type “${name}” to confirm deletion.`,
+      })
+    ),
+  });
+
+const EMPTY_SECURITY_FILTER: SecurityEventsFilter = {};
+
+const DeleteOrganizationDialog = ({
+  finalFocus,
+  onDeleted,
+  onExited,
+  onOpenChange,
+  open,
   organization,
 }: {
-  organization: Organization;
-}) => (
-  <PageFrame>
-    <div className="mq-capped">
-      <PageHeader
-        description={`These apply to everyone in ${organization.name}.`}
-        title="Settings"
-        titleDetail={organization.name}
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onExited: () => void;
+  readonly finalFocus: React.RefObject<HTMLButtonElement | null>;
+  readonly organization: Organization;
+  readonly onDeleted?: () => void;
+}) => {
+  const remove = useDeleteOrganization(organization.id);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+  const confirmRef = useRef<HTMLInputElement>(null);
+
+  const form = useForm({
+    defaultValues: { confirmation: "" },
+    onSubmit: () => {
+      if (remove.isPending) {
+        return;
+      }
+
+      remove.mutate(undefined, {
+        onSuccess: () => {
+          toasts.add({ title: `Deleted ${organization.name}` });
+          onOpenChange(false);
+          onDeleted?.();
+        },
+      });
+    },
+    validators: {
+      onSubmit: Schema.toStandardSchemaV1(
+        confirmOrganizationNameSchema(organization.name)
+      ),
+    },
+  });
+
+  return (
+    <ActionDialog
+      actionLabel="Delete organization"
+      busy={remove.isPending}
+      description={`This permanently deletes ${organization.name}, its contacts, lists, campaigns, API keys, and provider connections. This cannot be undone.`}
+      destructive
+      finalFocus={finalFocus}
+      formId={formId}
+      initialFocus={confirmRef}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Delete organization"
+    >
+      <form
+        className="flex flex-col gap-4"
+        id={formId}
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        <form.Field name="confirmation">
+          {(field) => (
+            <FormField
+              autoComplete="off"
+              description={`Type “${organization.name}” to confirm.`}
+              field={field}
+              label="Organization name"
+              placeholder={organization.name}
+              ref={confirmRef}
+              required
+            />
+          )}
+        </form.Field>
+        {remove.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={deleteOrgErrorMessage(remove.error)}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};
+
+const DeleteOrganizationSection = ({
+  onDeleted,
+  organization,
+}: {
+  readonly organization: Organization;
+  readonly onDeleted?: () => void;
+}) => {
+  const dialog = useDialog();
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  if (organization.role !== "owner") {
+    return null;
+  }
+
+  return (
+    <div className="border-t border-kumo-hairline pt-2">
+      <SettingsSection
+        about={`Permanently deletes ${organization.name}, its contacts, lists, campaigns, and provider connections. Requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes.`}
+        footer={
+          <Button
+            onClick={() => dialog.setOpen(true)}
+            ref={buttonRef}
+            type="button"
+            variant="destructive"
+          >
+            Delete organization
+          </Button>
+        }
+        title="Delete organization"
+      >
+        <p className="text-sm text-kumo-subtle">
+          This cannot be undone. All owners are notified by email when an
+          organization is deleted.
+        </p>
+      </SettingsSection>
+      <DeleteOrganizationDialog
+        finalFocus={buttonRef}
+        key={dialog.key}
+        onDeleted={onDeleted}
+        onExited={dialog.handleExited}
+        onOpenChange={dialog.handleOpenChange}
+        open={dialog.open}
+        organization={organization}
       />
-      <div>
-        <PostalAddressSection organization={organization} />
-        <TrackingDomainSection organization={organization} />
-      </div>
     </div>
-  </PageFrame>
-);
+  );
+};
+
+/**
+ * Tabbed Organization settings (Direction A: General, Members, API keys,
+ * Security log). Defaults to `general` so `/settings` immediately shows
+ * Postal address and Tracking domain.
+ */
+export const OrganizationSettingsPage = ({
+  activeTab,
+  onDeleted,
+  onSecurityPage,
+  onTabChange,
+  organization,
+  securityFilter = EMPTY_SECURITY_FILTER,
+}: {
+  readonly organization: Organization;
+  readonly activeTab?: OrganizationSettingsTab;
+  readonly onTabChange?: (tab: OrganizationSettingsTab) => void;
+  readonly securityFilter?: SecurityEventsFilter;
+  readonly onSecurityPage?: (cursor: PageCursor<SecurityEventId>) => void;
+  readonly onDeleted?: () => void;
+}) => {
+  const [localTab, setLocalTab] = useState<OrganizationSettingsTab>("general");
+  const [localFilter, setLocalFilter] = useState<SecurityEventsFilter>({});
+
+  const currentTab = activeTab ?? localTab;
+  const currentFilter = onSecurityPage ? securityFilter : localFilter;
+
+  const selectTab = (tab: OrganizationSettingsTab) => {
+    if (onTabChange) {
+      onTabChange(tab);
+    } else {
+      setLocalTab(tab);
+    }
+  };
+
+  const handleSecurityPage = (cursor: PageCursor<SecurityEventId>) => {
+    if (onSecurityPage) {
+      onSecurityPage(cursor);
+    } else {
+      setLocalFilter(cursor);
+    }
+  };
+
+  return (
+    <PageFrame>
+      <div className="mq-capped">
+        <PageHeader
+          description={`These apply to everyone in ${organization.name}.`}
+          title="Settings"
+          titleDetail={organization.name}
+        />
+        <div
+          aria-label="Organization settings sections"
+          className="mt-6 flex gap-6 overflow-x-auto border-b border-kumo-hairline"
+          role="tablist"
+        >
+          {SETTINGS_TABS.map((tab) => {
+            const selected = tab.id === currentTab;
+
+            return (
+              <button
+                aria-selected={selected}
+                className={`shrink-0 pb-2.5 text-sm ${
+                  selected
+                    ? "border-b-2 border-(--mq-block-ink) font-semibold text-kumo-strong"
+                    : "text-kumo-subtle hover:text-kumo-strong"
+                }`}
+                key={tab.id}
+                onClick={() => selectTab(tab.id)}
+                role="tab"
+                type="button"
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+        {currentTab === "general" ? (
+          <div>
+            <PostalAddressSection organization={organization} />
+            <TrackingDomainSection organization={organization} />
+            <DeleteOrganizationSection
+              onDeleted={onDeleted}
+              organization={organization}
+            />
+          </div>
+        ) : null}
+        {currentTab === "members" ? (
+          <MembersTab organization={organization} />
+        ) : null}
+        {currentTab === "api-keys" ? (
+          <ApiKeysTab organization={organization} />
+        ) : null}
+        {currentTab === "security" ? (
+          <SecurityLogTab
+            filter={currentFilter}
+            onPage={handleSecurityPage}
+            organization={organization}
+          />
+        ) : null}
+      </div>
+    </PageFrame>
+  );
+};

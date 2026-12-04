@@ -20,7 +20,7 @@ import { FrameLoading } from "../layout/frame.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
 import { connectionsKey } from "../providers/providers-api.ts";
 
-const organizationsQueryKey = (accountId: string) =>
+export const organizationsQueryKey = (accountId: string) =>
   ["organizations", accountId] as const;
 
 const STORAGE_KEY = "mailquilt.organization";
@@ -260,5 +260,32 @@ export const useUpdateTrackingDomain = (organizationId: OrganizationId) => {
         })
       ),
     onSuccess: keep,
+  });
+};
+
+/**
+ * Permanently deletes an Organization (owner-only, requires a recent sign-in),
+ * removes it from the cached Organizations list, and invalidates the list.
+ */
+export const useDeleteOrganization = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+  const queryKey = organizationsQueryKey(useAccount().id);
+
+  return useMutation({
+    mutationFn: () =>
+      callApi((client) =>
+        client.organizations.delete({ params: { organizationId } })
+      ),
+    onSuccess: async () => {
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData<readonly Organization[]>(
+        queryKey,
+        (organizations = []) =>
+          organizations.filter(
+            (organization) => organization.id !== organizationId
+          )
+      );
+      void queryClient.invalidateQueries({ queryKey });
+    },
   });
 };

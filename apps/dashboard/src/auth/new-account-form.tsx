@@ -26,12 +26,14 @@ export const NewAccount = Schema.Struct({
  * fields when the last try failed.
  */
 export const NewAccountForm = ({
+  afterFields,
   busy,
   busyLabel,
   onSubmit,
   problem,
   submitLabel,
 }: {
+  afterFields?: React.ReactNode;
   busy: boolean;
   /** The submit button's label while waiting, such as "Creating account…". */
   busyLabel: string;
@@ -93,6 +95,7 @@ export const NewAccountForm = ({
           />
         )}
       </form.Field>
+      {afterFields}
       <Button
         aria-busy={busy}
         className="mt-1 w-full justify-center"

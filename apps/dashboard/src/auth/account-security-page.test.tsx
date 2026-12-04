@@ -1,0 +1,203 @@
+import { Toasty } from "@cloudflare/kumo";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+
+import { AccountContext } from "../layout/session-gates.tsx";
+import type { Account } from "../layout/session-gates.tsx";
+import { AccountSecurityPage } from "./account-security-page.tsx";
+import type { AccountSecurityTab } from "./account-security-page.tsx";
+import { authClient } from "./auth-client.ts";
+
+const api = setupServer();
+
+const renderPage = ({
+  activeTab = "two-factor",
+  twoFactorEnabled = false,
+}: {
+  readonly activeTab?: AccountSecurityTab;
+  readonly twoFactorEnabled?: boolean;
+} = {}) => {
+  const account: Account = {
+    email: "priya@fernhillcoffee.com",
+    id: "usr_1",
+    instanceAdmin: false,
+    name: "Priya Shah",
+    twoFactorEnabled,
+  };
+
+  const root = createRootRoute({ component: Outlet });
+
+  const router = createRouter({
+    history: createMemoryHistory({
+      initialEntries: [
+        activeTab === "sessions" ? "/account?tab=sessions" : "/account",
+      ],
+    }),
+    routeTree: root.addChildren([
+      createRoute({
+        component: () => <AccountSecurityPage activeTab={activeTab} />,
+        getParentRoute: () => root,
+        path: "/account",
+      }),
+    ]),
+  });
+
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <Toasty>
+        <AccountContext value={account}>
+          <RouterProvider router={router} />
+        </AccountContext>
+      </Toasty>
+    </QueryClientProvider>
+  );
+};
+
+describe("Account security page", () => {
+  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
+  afterEach(() => {
+    cleanup();
+    api.resetHandlers();
+  });
+
+  afterAll(() => api.close());
+
+  it("sets up TOTP two-factor with a local SVG QR code, verifies 6-digit code, and reveals backup codes once", async () => {
+    api.use(
+      http.post("*/api/auth/two-factor/enable", () =>
+        HttpResponse.json({
+          backupCodes: ["a84k-9m2p", "c31v-7x4n"],
+          totpURI:
+            "otpauth://totp/Mailquilt:priya@fernhillcoffee.com?secret=JBSWY3DPEHPK3PXP&issuer=Mailquilt",
+        })
+      ),
+      http.post("*/api/auth/two-factor/verify-totp", () =>
+        HttpResponse.json({ status: true })
+      ),
+      http.get("*/api/auth/get-session", () => HttpResponse.json(null))
+    );
+
+    renderPage({ twoFactorEnabled: false });
+
+    fireEvent.change(await screen.findByLabelText("Current password"), {
+      target: { value: "correct horse battery staple" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Set up authenticator app" })
+    );
+
+    const qr = await screen.findByRole("img", {
+      name: "Authenticator app QR code",
+    });
+
+    expect(qr.tagName.toLowerCase()).toBe("svg");
+    expect(screen.getByText("JBSW Y3DP EHPK 3PXP")).toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("Verification code"), {
+      target: { value: "482910" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Verify and enable" }));
+
+    await expect(screen.findByText("a84k-9m2p")).resolves.toBeDefined();
+    expect(screen.getByText("c31v-7x4n")).toBeDefined();
+  });
+
+  it("lists active sessions, marks current device, and revokes single or other sessions", async () => {
+    let revokedToken: unknown;
+    let revokedOthers = false;
+
+    api.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { id: "ses_1", token: "tok_current" },
+          user: {
+            email: "priya@fernhillcoffee.com",
+            id: "usr_1",
+            instanceAdmin: false,
+            name: "Priya Shah",
+          },
+        })
+      ),
+      http.get("*/api/auth/list-sessions", () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-04T10:00:00.000Z",
+            id: "ses_1",
+            ipAddress: "203.0.113.10",
+            token: "tok_current",
+            updatedAt: "2026-12-04T10:05:00.000Z",
+            userAgent:
+              "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+          },
+          {
+            createdAt: "2026-12-02T09:00:00.000Z",
+            id: "ses_2",
+            ipAddress: "198.51.100.4",
+            token: "tok_other",
+            updatedAt: "2026-12-02T09:00:00.000Z",
+            userAgent:
+              "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1",
+          },
+        ])
+      ),
+      http.post("*/api/auth/revoke-session", async ({ request }) => {
+        // SAFETY: revokeSession sends the session token as JSON.
+        revokedToken = ((await request.json()) as { token: string }).token;
+
+        return HttpResponse.json({ status: true });
+      }),
+      http.post("*/api/auth/revoke-other-sessions", () => {
+        revokedOthers = true;
+
+        return HttpResponse.json({ status: true });
+      })
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderPage({ activeTab: "sessions" });
+
+    await expect(screen.findByText("This device")).resolves.toBeDefined();
+    expect(screen.getByText("macOS · Safari")).toBeDefined();
+    expect(screen.getByText("iOS · Mobile Safari")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    await expect.poll(() => revokedToken).toBe("tok_other");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Revoke other sessions" })
+    );
+    await expect.poll(() => revokedOthers).toBe(true);
+  });
+
+  it("shows a retry state when active sessions fail to load", async () => {
+    api.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
+      http.get("*/api/auth/list-sessions", () =>
+        HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      )
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderPage({ activeTab: "sessions" });
+
+    await expect(
+      screen.findByText("Active sessions didn’t load")
+    ).resolves.toBeDefined();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
+  });
+});

@@ -1,18 +1,37 @@
-import { MIN_PASSWORD_LENGTH, SIGN_UP_CLOSED } from "@repo/domain";
-import { inferAdditionalFields } from "better-auth/client/plugins";
+import {
+  CAPTCHA_FAILED,
+  MIN_PASSWORD_LENGTH,
+  PASSWORD_COMPROMISED,
+  RECENT_SIGN_IN_REQUIRED,
+  RECENT_SIGN_IN_WINDOW_MINUTES,
+  SIGN_UP_CLOSED,
+} from "@repo/domain";
+import {
+  inferAdditionalFields,
+  magicLinkClient,
+  twoFactorClient,
+} from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
+
+/** Header carrying a Cloudflare Turnstile token for hosted JSON auth requests. */
+export const TURNSTILE_TOKEN_HEADER = "x-turnstile-token";
 
 /**
  * Better Auth's client for the endpoints our router allows, on the origin
  * that served the dashboard. The session's user says whether they are the
- * instance admin.
+ * instance admin and whether two-factor authentication is enabled.
  */
 export const authClient = createAuthClient({
   basePath: "/api/auth",
   plugins: [
     inferAdditionalFields({
-      user: { instanceAdmin: { input: false, type: "boolean" } },
+      user: {
+        instanceAdmin: { input: false, type: "boolean" },
+        twoFactorEnabled: { input: false, type: "boolean" },
+      },
     }),
+    magicLinkClient(),
+    twoFactorClient(),
   ],
 });
 
@@ -20,7 +39,7 @@ export const authClient = createAuthClient({
 export const EMAIL_VERIFIED_PATH = "/email-verified";
 
 interface AuthError {
-  readonly status: number;
+  readonly status?: number | undefined;
   readonly code?: string | undefined;
 }
 
@@ -47,6 +66,34 @@ export const authErrorMessage = (error: AuthError) => {
 
   if (error.code === "PASSWORD_TOO_SHORT") {
     return `Use a password of at least ${MIN_PASSWORD_LENGTH} characters.`;
+  }
+
+  if (error.code === PASSWORD_COMPROMISED) {
+    return "This password has appeared in a data breach. Choose a different password.";
+  }
+
+  if (error.code === CAPTCHA_FAILED) {
+    return "Complete the verification challenge and try again.";
+  }
+
+  if (error.code === RECENT_SIGN_IN_REQUIRED) {
+    return `This action requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes. Sign out and sign back in, then try again.`;
+  }
+
+  if (error.code === "INVALID_TWO_FACTOR_COOKIE") {
+    return "Your verification window expired. Sign in again to continue.";
+  }
+
+  if (
+    error.code === "INVALID_CODE" ||
+    error.code === "INVALID_TOTP_CODE" ||
+    error.code === "INVALID_BACKUP_CODE"
+  ) {
+    return "That verification code didn’t match. Check it and try again.";
+  }
+
+  if (error.code === "INVALID_PASSWORD") {
+    return "Your password is incorrect.";
   }
 
   return "Something went wrong. Try again.";

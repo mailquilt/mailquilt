@@ -8,6 +8,7 @@ import {
 import { AccountMenu } from "../auth/account-menu.tsx";
 import { useCampaignPage } from "../campaigns/campaigns-api.ts";
 import { useSendingDomains } from "../domains/domains-api.ts";
+import { UpdateAvailableBanner } from "../instance/update-available-banner.tsx";
 import { OrganizationSwitcher } from "../organizations/organization-switcher.tsx";
 import { OrganizationsUnavailable } from "../organizations/organizations-unavailable.tsx";
 import {
@@ -69,6 +70,9 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
       switcher={<OrganizationSwitcher />}
     >
       <CrashPlaceContext value="page">
+        {account.instanceAdmin && status !== "failed" ? (
+          <UpdateAvailableBanner />
+        ) : null}
         {status === "failed" ? <OrganizationsUnavailable /> : children}
       </CrashPlaceContext>
     </Frame>

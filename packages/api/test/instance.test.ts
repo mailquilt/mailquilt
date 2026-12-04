@@ -94,7 +94,15 @@ layer(makeTestApp({ install: "fresh", systemMailer: "smtp" }), {
 
         assert.deepStrictEqual(
           { ...(yield* client.instance.status()) },
-          { bounceDomain: BOUNCE_DOMAIN, setUp: false, signUp: "invite-only" }
+          {
+            bounceDomain: BOUNCE_DOMAIN,
+            hosted: false,
+            magicLinkEnabled: false,
+            setUp: false,
+            signUp: "invite-only",
+            socialProviders: { github: false, google: false },
+            turnstileSiteKey: null,
+          }
         );
 
         const refused = yield* signUp(uniqueEmail());
@@ -411,6 +419,38 @@ layer(makeTestApp({ install: "invite-only", systemMailer: "smtp" }), {
 
         assert.strictEqual(resent.status, 200);
         assert.deepStrictEqual(yield* sentTo(email), []);
+
+        yield* admin.instance.updateSystemMailer({
+          payload: { credentials: null, from: FROM, smtp: SMTP },
+        });
+      })
+  );
+
+  test.effect(
+    "still answers public instance status when saved System Mailer credentials can't be opened",
+    () =>
+      Effect.gen(function* unreadableSystemMailerStatus() {
+        const admin = yield* adminClient;
+        const client = yield* ApiClient;
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* admin.instance.updateSystemMailer({
+          payload: {
+            credentials: {
+              password: Redacted.make(PASSWORD),
+              username: Redacted.make(USERNAME),
+            },
+            from: FROM,
+            smtp: SMTP,
+          },
+        });
+
+        yield* sql`update instance set system_mailer_credentials_key_version = 99`;
+
+        const status = yield* client.instance.status();
+
+        assert.isTrue(status.setUp);
+        assert.isTrue(status.magicLinkEnabled);
 
         yield* admin.instance.updateSystemMailer({
           payload: { credentials: null, from: FROM, smtp: SMTP },

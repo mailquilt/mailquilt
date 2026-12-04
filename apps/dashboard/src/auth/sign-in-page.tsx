@@ -11,8 +11,14 @@ import { SignInForm } from "./sign-in-form.tsx";
  * sign up. Arriving from first-run setup, whose own sign-in didn't work, it
  * says the admin account is ready.
  */
-export const SignInPage = () => {
-  const { signUp } = useInstanceStatusOfGate();
+export const SignInPage = ({
+  twoFactorRedirect = false,
+}: {
+  readonly twoFactorRedirect?: boolean;
+}) => {
+  const { magicLinkEnabled, signUp, socialProviders, turnstileSiteKey } =
+    useInstanceStatusOfGate();
+
   const { state } = useLocation();
 
   return (
@@ -26,7 +32,12 @@ export const SignInPage = () => {
       >
         Sign in
       </AuthHeading>
-      <SignInForm />
+      <SignInForm
+        initialTwoFactor={twoFactorRedirect}
+        magicLinkEnabled={magicLinkEnabled}
+        socialProviders={socialProviders}
+        turnstileSiteKey={turnstileSiteKey}
+      />
       {signUp === "open" ? (
         <p className="mt-7 text-base text-kumo-subtle">
           New to Mailquilt?{" "}
