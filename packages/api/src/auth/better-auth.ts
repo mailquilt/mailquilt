@@ -441,11 +441,12 @@ export const makeAuth: Effect.Effect<
     );
   };
 
-  const handleSocialCallbackAfter = async (
+  const handleSocialSignInAfter = async (
     ctx: AfterAuthContext,
-    ipAddress: string | null
+    ipAddress: string | null,
+    alwaysRedirect: boolean
   ) => {
-    const intercepted = await interceptTwoFactorSignIn(ctx, true);
+    const intercepted = await interceptTwoFactorSignIn(ctx, alwaysRedirect);
 
     if (intercepted !== null) {
       return intercepted;
@@ -736,7 +737,11 @@ export const makeAuth: Effect.Effect<
         }
 
         if (ctx.path.startsWith("/callback/")) {
-          return handleSocialCallbackAfter(ctx, ipAddress);
+          return handleSocialSignInAfter(ctx, ipAddress, true);
+        }
+
+        if (ctx.path === "/sign-in/social") {
+          return handleSocialSignInAfter(ctx, ipAddress, false);
         }
 
         if (

@@ -1621,6 +1621,13 @@ layer(TestApp, { timeout: "2 minutes" })(
           const fetch = yield* AppFetch;
           const sql = yield* SqlClient.SqlClient;
 
+          yield* sql`
+            insert into campaign_recipients (organization_id, campaign_id, contact_id, email, batch, status)
+            values
+              (${target.organizationId}, ${target.campaignId}, ${target.contactId}, ${target.contactEmail}, 0, 'sent'),
+              (${own.organizationId}, ${own.campaignId}, ${own.contactId}, ${own.contactEmail}, 0, 'sent')
+          `;
+
           const mixed = [
             {
               campaignId: target.campaignId,
@@ -1694,6 +1701,29 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(events[0]?.count, "0");
           assert.strictEqual(totals[0]?.count, "0");
           assert.strictEqual(engagement[0]?.count, "0");
+
+          const validOpenToken = yield* signOpenToken({
+            campaignId: target.campaignId,
+            contactId: target.contactId,
+            organizationId: target.organizationId,
+          }).pipe(Effect.provide(tokenLayer));
+
+          const validOpenResponse = yield* Effect.promise(() =>
+            fetch(`${APP_URL}/t/o?token=${encodeURIComponent(validOpenToken)}`)
+          );
+
+          assert.strictEqual(validOpenResponse.status, 200);
+
+          const recordedEvents = yield* sql<{ readonly count: string }>`
+            select count(*)::text as count
+            from delivery_events
+            where organization_id = ${target.organizationId}
+              and campaign_id = ${target.campaignId}
+              and contact_id = ${target.contactId}
+              and kind = 'opened'
+          `;
+
+          assert.strictEqual(recordedEvents[0]?.count, "1");
         })
     );
   }

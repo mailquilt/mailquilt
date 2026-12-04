@@ -613,6 +613,8 @@ export const sendCampaignTest = (
       }
     }
 
+    yield* requireOrganizationNotSuspended;
+
     const sent = yield* sendThrough(opened, email).pipe(
       Effect.catchTag("SendDeferred", ({ failed }) => Effect.fail(failed))
     );
