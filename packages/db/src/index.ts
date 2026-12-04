@@ -61,10 +61,6 @@ export { PreferencesLive } from "./preferences.ts";
 
 export { ProviderConnectionsLive } from "./provider-connections.ts";
 
-export { forwardQueueOutbox, QueueOutboxLive } from "./queue-outbox.ts";
-
-export type { EncodedQueueMessage } from "./queue-outbox.ts";
-
 export { RateLimiterLive } from "./rate-limiter.ts";
 
 export { SecurityEventsLive } from "./security-events.ts";

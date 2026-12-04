@@ -4,7 +4,6 @@
   "license": "AGPL-3.0-only",
   "scripts": {
     "build": "turbo run build",
-    "deploy": "pnpm --filter api-worker deploy",
     "dev": "turbo run dev",
     "lint": "turbo run lint",
     "check-types": "turbo run check-types",
@@ -25,36 +24,5 @@
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "pnpm@11.25.0",
-  "cloudflare": {
-    "label": "Mailquilt",
-    "products": [
-      "Workers",
-      "Queues",
-      "R2",
-      "Hyperdrive",
-      "Workers Static Assets",
-      "Cron Triggers"
-    ],
-    "bindings": {
-      "APP_URL": {
-        "description": "Exact HTTPS URL where Mailquilt is served, such as `https://mail.example.com` (or your `*.workers.dev` URL). Browsers drop sign-in cookies over plain HTTP anywhere but localhost."
-      },
-      "AUTH_SECRET": {
-        "description": "Signs session cookies and verification links. Generate at least 32 random characters with `openssl rand -base64 32`."
-      },
-      "ENCRYPTION_KEYS": {
-        "description": "Versioned AES-256-GCM keys that seal Provider credentials and sign email links. Generate with `echo \"1:$(openssl rand -base64 32)\"`."
-      },
-      "HYPERDRIVE": {
-        "description": "Postgres connection string (Neon, Supabase, or any Postgres). **Turn off Hyperdrive query caching** (`--caching-disabled`) after creation so sends and sign-outs never read stale rows. Also add the same Postgres URL as a `DATABASE_URL` build secret in Workers Builds so the deploy step runs database migrations."
-      },
-      "QUEUE": {
-        "description": "Cloudflare Queue that delivers Campaign batches and retries failed deliveries."
-      },
-      "STORAGE": {
-        "description": "R2 bucket for uploaded media."
-      }
-    }
-  }
+  "packageManager": "pnpm@11.25.0"
 }

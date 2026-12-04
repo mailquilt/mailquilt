@@ -958,21 +958,6 @@ export const snsMessages = pgTable(
 );
 
 /**
- * Queue messages waiting to be handed to a queue that can't join a Postgres
- * transaction, such as Cloudflare Queues. They're written in the transaction
- * that queues them, so they exist only if it commits, then forwarded and
- * deleted (ADR 0014). Each `message` is a `QueueMessage` encoded as JSON. A
- * scheduled one waits until `deliver_after` (ADR 0017).
- */
-export const queueOutbox = pgTable("queue_outbox", {
-  id: bigserial("id", { mode: "number" }).primaryKey(),
-  message: jsonb("message").notNull(),
-  deliverAfter: timestamp("deliver_after", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
-
-/**
  * One Contact CSV import job (`imp_…`) for an Organization. Created in
  * `pending_mapping` when a CSV stream is uploaded, moved to `queued` once a
  * member maps columns and starts it, then processed in set-based batches in

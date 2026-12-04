@@ -1,5 +1,0 @@
-{
-  "extends": "@repo/typescript-config/library.json",
-  "compilerOptions": { "types": ["@cloudflare/workers-types", "node"] },
-  "include": ["src"]
-}
