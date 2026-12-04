@@ -288,10 +288,21 @@ export { CurrentUser } from "./current-user.ts";
 export {
   sendEmailVerification,
   sendInvitationEmail,
+  sendMagicLinkEmail,
+  sendPasswordResetEmail,
   SystemMailer,
   SystemMailerAfterResponding,
   SystemMailerLive,
 } from "./system-mailer.ts";
+
+export {
+  HIBP_RANGE_URL_PREFIX,
+  HibpPasswordBreachCheckerLive,
+  hibpSha1PrefixAndSuffix,
+  parseHibpRangeCount,
+  PasswordBreachChecker,
+  passwordBreachCheckerDisabled,
+} from "./password-breach-check.ts";
 
 export {
   SystemMailerConfig,

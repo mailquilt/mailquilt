@@ -35,11 +35,11 @@ A control marked **planned** isn't built yet and names the issue that builds it.
 ### Authentication (Better Auth)
 
 - **Endpoint allow list.** Our router forwards only the Better Auth endpoints we use; everything else returns 404 first. `disabledPaths` is a second layer. Unused plugins are never installed.
-- **Sign-in methods:** email and password. Email verification is required. Planned (#32): the Have I Been Pwned leaked-password check, magic link, Google and GitHub.
+- **Sign-in methods:** email and password (with email verification required), magic link (single-use, hashed token at rest, delivered via System Mailer, respecting invite-only rules without revealing account existence), and opt-in Google and GitHub OAuth (`GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`, with `/callback/:id` restricted to `google` and `github`), all behind the Better Auth allow list (#32; dashboard UI follows). Candidate passwords on sign-up and password reset are checked against Have I Been Pwned's k-anonymity SHA-1 prefix API with `Add-Padding: true`; network or API failures fail open with a warning log so an upstream outage or offline self-host never blocks sign-up or resets.
 - **Two-factor sign-in:** optional in P1 (authenticator app TOTP plus single-use backup codes, #33; dashboard UI follows). Enrolment requires the account's password and a valid authenticator code before sign-in requires the second factor. TOTP secrets and backup codes are stored encrypted at rest; `/two-factor/get-totp-uri` and the email/SMS OTP endpoints stay disabled and outside the allow list. A sign-in challenge allows 5 tries, and 10 consecutive failed verifications lock the account for 15 minutes. Organizations can require it from P2.
 - **Responses don't reveal whether an account exists.**
 - **Cookies:** httpOnly, Secure, SameSite=Lax. Better Auth's origin and CSRF checks are pinned on, because Better Auth turns both off when `NODE_ENV` is `test` or `TEST` is set, and `trustedOrigins` is explicit. API tests show a signed-in change from another site, such as a sign-out, is refused, and so is a sign-in that would send the person to another site (#155).
-- **Sessions** (planned, #32): members see their active sessions and can sign each one out.
+- **Sessions:** members can list their active sessions (`GET /api/auth/list-sessions`) and sign out individual sessions (`POST /api/auth/revoke-session`) or all other sessions (`POST /api/auth/revoke-other-sessions`), with cross-origin writes refused and revocation scoped to the signed-in user (#32; dashboard UI follows).
 - **Client IP header** is set explicitly: `cf-connecting-ip` on Cloudflare, the reverse proxy's header (`CLIENT_IP_HEADER`) on Docker, and the directly connected peer when Docker has no proxy. The default `x-forwarded-for` can be forged by clients, so Better Auth never reads it.
 - **Re-confirmation** (planned, #35): sensitive actions need a sign-in within the last 10 minutes, and Organization owners get an email:
   - adding or changing a Provider Connection
@@ -75,7 +75,7 @@ One `RateLimiter` port is used everywhere, including by Better Auth through its 
 | Account | Sign-in | 20 per hour | Built |
 | IP | Two-factor endpoints | 3 per 10 seconds | Built |
 | User | Test emails through a Provider Connection | 10 per 10 minutes | Built |
-| Email address | Password reset, magic link | 3 per hour | Planned, #32 |
+| Email address | Password reset, magic link | 3 per hour | Built |
 | IP | Public signup form | 10 per minute | Planned, #30 |
 | API key | Public API | 600 per minute | Planned, #37 |
 | User | Dashboard API | Generous; stops runaway clients | Planned, #153 |

@@ -5,6 +5,7 @@ import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
 import { ApiLive, AuthConfigFromEnv } from "@repo/api";
 import {
   EventRetentionFromEnv,
+  HibpPasswordBreachCheckerLive,
   ObservabilityFromEnv,
   SystemMailerAfterResponding,
   SystemMailerConfigFromEnv,
@@ -64,6 +65,10 @@ const UpdateCheckerLive = UpdateCheckerFromEnv.pipe(
   Layer.provide(FetchHttpClient.layer)
 );
 
+const PasswordBreachCheckerLive = HibpPasswordBreachCheckerLive.pipe(
+  Layer.provide(FetchHttpClient.layer)
+);
+
 const PortsLive = SystemMailerAfterResponding.pipe(
   Layer.provide(SystemMailerLive),
   Layer.provideMerge(
@@ -72,6 +77,7 @@ const PortsLive = SystemMailerAfterResponding.pipe(
       DnsFromEnv,
       EmailLinksFromEnv,
       EventRetentionFromEnv,
+      PasswordBreachCheckerLive,
       PostgresPortsLive,
       SesNotificationsLive,
       SesProviderLive,

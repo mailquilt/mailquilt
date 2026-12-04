@@ -19,6 +19,12 @@ export const MAX_PASSWORD_LENGTH = 128;
  */
 export const SIGN_UP_CLOSED = "SIGN_UP_CLOSED";
 
+/**
+ * The error code sign-up and password reset answer with when a chosen password
+ * appears in the Have I Been Pwned breach corpus.
+ */
+export const PASSWORD_COMPROMISED = "PASSWORD_COMPROMISED";
+
 /** The pattern browsers check an `<input type="email">` against. */
 export const BROWSER_EMAIL_INPUT_PATTERN =
   /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/u;

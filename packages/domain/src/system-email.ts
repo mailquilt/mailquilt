@@ -21,3 +21,9 @@ export const TEST_EMAIL_LIMIT = { max: 10, minutes: 10 } as const;
 /** The subject of the email inviting someone to join an Organization. */
 export const invitationEmailSubject = (organizationName: string) =>
   `You're invited to join ${organizationName} on Mailquilt`;
+
+/** The subject of the email carrying a one-time magic sign-in link. */
+export const MAGIC_LINK_EMAIL_SUBJECT = "Sign in to Mailquilt";
+
+/** The subject of the email carrying a password reset link. */
+export const PASSWORD_RESET_EMAIL_SUBJECT = "Reset your Mailquilt password";

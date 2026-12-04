@@ -5,6 +5,7 @@ import {
   credentialCipherLayer,
   DeliveryEventPartitions,
   handleQueueMessage,
+  passwordBreachCheckerDisabled,
   PublicUrl,
   receiveBounce,
   signedTokensLayer,
@@ -18,6 +19,7 @@ import type {
   BounceOutcome,
   BounceReports,
   BatchStillSending,
+  PasswordBreachChecker,
   Queue,
   QueueMessage,
   Scheduler,
@@ -56,6 +58,7 @@ import { HttpApiClient } from "effect/http-api";
 import type { Dns } from "effect/net";
 import type { SqlClient } from "effect/sql";
 
+import type { SocialProvidersConfig } from "../src/index.ts";
 import { ApiLive, authConfigLayer } from "../src/index.ts";
 
 const POSTGRES_IMAGE =
@@ -72,11 +75,13 @@ export const TEST_AUTH_SECRET = Redacted.make(
   "test-secret-that-is-at-least-32-characters-long"
 );
 
-const TestAuthConfig = authConfigLayer({
-  appUrl: APP_URL,
-  clientIpHeader: Option.some(TRUSTED_IP_HEADER),
-  secret: TEST_AUTH_SECRET,
-});
+const testAuthConfig = (socialProviders?: SocialProvidersConfig) =>
+  authConfigLayer({
+    appUrl: APP_URL,
+    clientIpHeader: Option.some(TRUSTED_IP_HEADER),
+    secret: TEST_AUTH_SECRET,
+    socialProviders,
+  });
 
 /** The domain the test install receives bounces at. */
 export const BOUNCE_DOMAIN = "bounces.mailquilt.test";
@@ -110,6 +115,7 @@ type Fakes =
   | Scheduler
   | Dns.Dns
   | DnsZone
+  | PasswordBreachChecker
   | UpdateChecker;
 
 const startPostgres = Effect.acquireRelease(
@@ -135,6 +141,10 @@ interface TestAppOptions {
   readonly systemMailerConfig?: Option.Option<SystemMailerSmtp>;
   /** Override for the update check result, if any. */
   readonly updateCheck?: UpdateCheck;
+  /** Override for the Have I Been Pwned password breach checker, if any. */
+  readonly passwordBreachChecker?: Layer.Layer<PasswordBreachChecker>;
+  /** Optional Google/GitHub OAuth credentials for testing social sign-in. */
+  readonly socialProviders?: SocialProvidersConfig;
 }
 
 /** The instance admin first-run setup makes in tests. */
@@ -164,7 +174,7 @@ const appWith = (
         options.systemMailer === "smtp"
           ? SystemMailerLive.pipe(Layer.provideMerge(ports))
           : ports,
-        TestAuthConfig
+        testAuthConfig(options.socialProviders)
       )
     ),
     Layer.provide(HttpServer.layerServices)
@@ -346,6 +356,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           Layer.succeed(BounceDomain, {
             domain: Option.some(BOUNCE_DOMAIN),
           }),
+          options.passwordBreachChecker ?? passwordBreachCheckerDisabled,
           options.updateCheck === undefined
             ? updateCheckerDisabled()
             : Layer.succeed(UpdateChecker, {

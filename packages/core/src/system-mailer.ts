@@ -1,6 +1,8 @@
 import {
   INVITATION_LIFETIME_DAYS,
   invitationEmailSubject,
+  MAGIC_LINK_EMAIL_SUBJECT,
+  PASSWORD_RESET_EMAIL_SUBJECT,
   VERIFICATION_EMAIL_SUBJECT,
 } from "@repo/domain";
 import type { Role } from "@repo/domain";
@@ -151,5 +153,39 @@ export const sendInvitationEmail = (input: {
         `This invitation expires in ${INVITATION_LIFETIME_DAYS} days. If you weren't expecting it, you can ignore this email.`,
       ].join("\n"),
       to: input.to,
+    });
+  });
+
+/** Sends a one-time magic link to sign in through the System Mailer. */
+export const sendMagicLinkEmail = (to: string, url: string) =>
+  Effect.gen(function* sendMagicLink() {
+    const mailer = yield* SystemMailer;
+    yield* mailer.send({
+      subject: MAGIC_LINK_EMAIL_SUBJECT,
+      text: [
+        "Open this link to sign in to Mailquilt:",
+        "",
+        url,
+        "",
+        "This link can be used once. If you didn't ask for it, you can ignore this email.",
+      ].join("\n"),
+      to,
+    });
+  });
+
+/** Sends a password reset link through the System Mailer. */
+export const sendPasswordResetEmail = (to: string, url: string) =>
+  Effect.gen(function* sendPasswordReset() {
+    const mailer = yield* SystemMailer;
+    yield* mailer.send({
+      subject: PASSWORD_RESET_EMAIL_SUBJECT,
+      text: [
+        "Open this link to reset your Mailquilt password:",
+        "",
+        url,
+        "",
+        "If you didn't ask to reset your password, you can ignore this email.",
+      ].join("\n"),
+      to,
     });
   });

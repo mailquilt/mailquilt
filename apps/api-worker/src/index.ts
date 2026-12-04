@@ -1,7 +1,12 @@
-import { ApiLive, authConfigLayer } from "@repo/api";
+import {
+  ApiLive,
+  authConfigLayer,
+  parseOptionalOAuthProvider,
+} from "@repo/api";
 import {
   EventRetentionFromEnv,
   flushObservability,
+  HibpPasswordBreachCheckerLive,
   maintainDeliveryEventPartitions,
   ObservabilityFromEnv,
   SystemMailerConfigFromEnv,
@@ -78,6 +83,14 @@ interface Env {
   readonly DISABLE_UPDATE_CHECK?: string;
   /** Running release version (such as `0.1.0`), used for OTLP resource metadata and update checks. */
   readonly MAILQUILT_VERSION?: string;
+  /** Optional Google OAuth client ID for social sign-in. Must be paired with `GOOGLE_CLIENT_SECRET`. */
+  readonly GOOGLE_CLIENT_ID?: string;
+  /** Optional Google OAuth client secret for social sign-in. */
+  readonly GOOGLE_CLIENT_SECRET?: string;
+  /** Optional GitHub OAuth client ID for social sign-in. Must be paired with `GITHUB_CLIENT_SECRET`. */
+  readonly GITHUB_CLIENT_ID?: string;
+  /** Optional GitHub OAuth client secret for social sign-in. */
+  readonly GITHUB_CLIENT_SECRET?: string;
   /**
    * The System Mailer, optional: `SYSTEM_MAILER_SMTP_HOST`, `_PORT`,
    * `_SECURITY`, `SYSTEM_MAILER_FROM_EMAIL` and the optional `_FROM_NAME`,
@@ -141,11 +154,32 @@ const emailLinks = (env: Env) =>
 
 // WARNING: trust only `cf-connecting-ip`, which Cloudflare sets itself; a client can forge any other IP header.
 const authConfigLive = (env: Env) =>
-  authConfigLayer({
-    appUrl: env.APP_URL,
-    clientIpHeader: Option.some("cf-connecting-ip"),
-    secret: Redacted.make(env.AUTH_SECRET),
-  });
+  Layer.unwrap(
+    Effect.gen(function* workerAuthConfig() {
+      const github = yield* parseOptionalOAuthProvider(
+        env.GITHUB_CLIENT_ID,
+        env.GITHUB_CLIENT_SECRET,
+        "GITHUB"
+      );
+
+      const google = yield* parseOptionalOAuthProvider(
+        env.GOOGLE_CLIENT_ID,
+        env.GOOGLE_CLIENT_SECRET,
+        "GOOGLE"
+      );
+
+      return authConfigLayer({
+        appUrl: env.APP_URL,
+        clientIpHeader: Option.some("cf-connecting-ip"),
+        secret: Redacted.make(env.AUTH_SECRET),
+        socialProviders: { github, google },
+      });
+    })
+  );
+
+const passwordBreachCheckerLive = HibpPasswordBreachCheckerLive.pipe(
+  Layer.provide(FetchHttpClient.layer)
+);
 
 const makeApp = (env: Env) => {
   let flusher: typeof OtlpExporter.Flusher.Service | undefined;
@@ -178,6 +212,7 @@ const makeApp = (env: Env) => {
       HttpRouter.provideRequest(
         Layer.mergeAll(
           authConfigLive(env),
+          passwordBreachCheckerLive,
           SystemMailerConfigFromEnv.pipe(Layer.provide(configFromEnv(env))),
           eventRetentionLive(env),
           updateCheckerLive(env)
