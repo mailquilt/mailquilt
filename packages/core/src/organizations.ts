@@ -38,6 +38,20 @@ export class Organizations extends Context.Service<
       never,
       CurrentOrganization | CurrentMembership
     >;
+    /** Sets or clears the custom hostname used for open and click tracking links. */
+    readonly updateTrackingDomain: (
+      trackingDomain: string | null
+    ) => Effect.Effect<
+      Organization,
+      never,
+      CurrentOrganization | CurrentMembership
+    >;
+    /** The current Organization's configured tracking domain, or `null` when unset. */
+    readonly trackingDomain: Effect.Effect<
+      string | null,
+      never,
+      CurrentOrganization
+    >;
     /** The Organization this request acts in, with the signed-in person's role. */
     readonly current: Effect.Effect<
       Organization,
@@ -141,6 +155,14 @@ export const updatePostalAddress = (postalAddress: string) =>
     const organizations = yield* Organizations;
 
     return yield* organizations.updatePostalAddress(postalAddress);
+  });
+
+/** Sets or clears the custom hostname used for open and click tracking links. */
+export const updateTrackingDomain = (trackingDomain: string | null) =>
+  Effect.gen(function* updateOrganizationTrackingDomain() {
+    const organizations = yield* Organizations;
+
+    return yield* organizations.updateTrackingDomain(trackingDomain);
   });
 
 /**

@@ -1,4 +1,9 @@
-import { Organization, OrganizationName, PostalAddress } from "@repo/domain";
+import {
+  DomainName,
+  Organization,
+  OrganizationName,
+  PostalAddress,
+} from "@repo/domain";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
@@ -48,6 +53,22 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         ],
         params: organizationParams,
         payload: Schema.Struct({ postalAddress: PostalAddress }),
+        success: Organization,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "updateTrackingDomain",
+      "/organizations/:organizationId/tracking-domain",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+        ],
+        params: organizationParams,
+        payload: Schema.Struct({ trackingDomain: Schema.NullOr(DomainName) }),
         success: Organization,
       }
     )

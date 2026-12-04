@@ -7,7 +7,11 @@ import { Count } from "./count.ts";
  * events so they survive event retention. `bounced` counts distinct
  * recipients whose email bounced (hard or soft); `hardBounced` and
  * `softBounced` keep each kind separate. `delivered` is derived as
- * `sent - bounced`, clamped at 0. Opens and clicks arrive with tracking (#23).
+ * `sent - bounced`, clamped at 0. `opened` and `clicked` count distinct
+ * recipients who loaded the tracking pixel or clicked a tracked link.
+ * `opensInflatedByPrivacyProtection` is true because Apple Mail Privacy
+ * Protection and similar email proxies pre-fetch tracking pixels, inflating
+ * reported opens beyond confirmed human opens.
  */
 export class CampaignReport extends Schema.Class<CampaignReport>(
   "CampaignReport"
@@ -19,4 +23,7 @@ export class CampaignReport extends Schema.Class<CampaignReport>(
   softBounced: Count,
   complained: Count,
   unsubscribed: Count,
+  opened: Count,
+  clicked: Count,
+  opensInflatedByPrivacyProtection: Schema.Boolean,
 }) {}

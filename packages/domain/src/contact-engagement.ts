@@ -5,7 +5,6 @@ import { Count } from "./count.ts";
 /**
  * One Contact's lifetime engagement summary across Campaigns, stored
  * separately from raw delivery events so it survives event retention.
- * Open and click counts and timestamps arrive with tracking (#23).
  */
 export class ContactEngagement extends Schema.Class<ContactEngagement>(
   "ContactEngagement"

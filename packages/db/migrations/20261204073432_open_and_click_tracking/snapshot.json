@@ -1,0 +1,279 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "72e3dcde-63db-4d7f-9c21-03d5c450af02",
+  "prevIds": ["ea9f19f9-b54a-40ec-a6b0-b5b75e6865f0"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_recipients",
+        "opened_at"
+      ],
+      "writes": [
+        "s|col|public.campaign_recipients.opened_at",
+        "n|col|public.campaign_recipients.opened_at",
+        "e|col|public.campaign_recipients.opened_at"
+      ],
+      "reads": ["n|tbl|public.campaign_recipients", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_recipients",
+        "clicked_at"
+      ],
+      "writes": [
+        "s|col|public.campaign_recipients.clicked_at",
+        "n|col|public.campaign_recipients.clicked_at",
+        "e|col|public.campaign_recipients.clicked_at"
+      ],
+      "reads": ["n|tbl|public.campaign_recipients", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaign_totals", "opened"],
+      "writes": [
+        "s|col|public.campaign_totals.opened",
+        "n|col|public.campaign_totals.opened",
+        "e|col|public.campaign_totals.opened"
+      ],
+      "reads": ["n|tbl|public.campaign_totals", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaign_totals", "clicked"],
+      "writes": [
+        "s|col|public.campaign_totals.clicked",
+        "n|col|public.campaign_totals.clicked",
+        "e|col|public.campaign_totals.clicked"
+      ],
+      "reads": ["n|tbl|public.campaign_totals", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "track_opens"],
+      "writes": [
+        "s|col|public.campaigns.track_opens",
+        "n|col|public.campaigns.track_opens",
+        "e|col|public.campaigns.track_opens"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "track_clicks"],
+      "writes": [
+        "s|col|public.campaigns.track_clicks",
+        "n|col|public.campaigns.track_clicks",
+        "e|col|public.campaigns.track_clicks"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "tracking_domain"
+      ],
+      "writes": [
+        "s|col|public.organizations.tracking_domain",
+        "n|col|public.organizations.tracking_domain",
+        "e|col|public.organizations.tracking_domain"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "delivery_events"],
+      "writes": ["s|ck|public.delivery_events.delivery_events_kind_check"],
+      "reads": [
+        "n|tbl|public.delivery_events",
+        "n|sch|public",
+        "n|col|public.delivery_events.kind",
+        "e|col|public.delivery_events.kind"
+      ],
+      "sqlHash": "198648ed6bae7fc9"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": ["s|ck|public.campaigns.campaigns_schedule_missed_check"],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.schedule_missed",
+        "e|col|public.campaigns.schedule_missed"
+      ],
+      "sqlHash": "862792ba4acb9b38"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "campaign_totals"],
+      "writes": [
+        "s|ck|public.campaign_totals.campaign_totals_non_negative_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_totals",
+        "n|sch|public",
+        "n|col|public.campaign_totals.sent",
+        "n|col|public.campaign_totals.bounced",
+        "n|col|public.campaign_totals.hard_bounced",
+        "n|col|public.campaign_totals.soft_bounced",
+        "n|col|public.campaign_totals.complained",
+        "n|col|public.campaign_totals.unsubscribed",
+        "n|col|public.campaign_totals.opened",
+        "n|col|public.campaign_totals.clicked",
+        "e|col|public.campaign_totals.sent",
+        "e|col|public.campaign_totals.bounced",
+        "e|col|public.campaign_totals.hard_bounced",
+        "e|col|public.campaign_totals.soft_bounced",
+        "e|col|public.campaign_totals.complained",
+        "e|col|public.campaign_totals.unsubscribed"
+      ],
+      "sqlHash": "a88efb8ff22ab415"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "opened_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "clicked_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "opened",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "clicked",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "track_opens",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "track_clicks",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "tracking_domain",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"delivery_events\",\"delivery_events_kind_check\"]",
+      "set": {
+        "value": "\"kind\" in ('sent', 'bounced', 'soft-bounced', 'complained', 'unsubscribed', 'opened', 'clicked')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"campaigns\",\"campaigns_schedule_missed_check\"]",
+      "set": {
+        "value": "\"schedule_missed\" in ('no-provider-connection', 'no-subscribed-contacts', 'no-sending-domain', 'sending-domain-not-ready')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"campaign_totals\",\"campaign_totals_non_negative_check\"]",
+      "set": {
+        "value": "\"sent\" >= 0 and \"bounced\" >= 0 and \"hard_bounced\" >= 0 and \"soft_bounced\" >= 0 and \"complained\" >= 0 and \"unsubscribed\" >= 0 and \"opened\" >= 0 and \"clicked\" >= 0"
+      }
+    }
+  ]
+}

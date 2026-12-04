@@ -433,6 +433,8 @@ export { SendingDomainNotReady } from "./sending-domain-not-ready.ts";
 
 export { SendingDomainRequired } from "./sending-domain-required.ts";
 
+export { TrackingDomainRequired } from "./tracking-domain-required.ts";
+
 export { TestEmailSent } from "./test-email-sent.ts";
 
 export {

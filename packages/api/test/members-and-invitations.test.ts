@@ -215,6 +215,14 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "admin",
   },
+  "PUT /api/organizations/:organizationId/tracking-domain": {
+    call: (client, { organizationId }) =>
+      client.organizations.updateTrackingDomain({
+        params: { organizationId },
+        payload: { trackingDomain: "track.acme.example" },
+      }),
+    role: "admin",
+  },
   "DELETE /api/organizations/:organizationId": {
     call: (client, { organizationId }) =>
       client.organizations.delete({ params: { organizationId } }),

@@ -74,6 +74,8 @@ const summaryColumns = {
   status: campaigns.status,
   subject: campaigns.subject,
   total: campaigns.recipientsTotal,
+  trackClicks: campaigns.trackClicks,
+  trackOpens: campaigns.trackOpens,
 };
 
 const campaignColumns = { ...summaryColumns, html: campaigns.html };
@@ -97,6 +99,8 @@ interface SummaryRow {
   readonly scheduleMissed: string | null;
   readonly sendingStartedAt: Date | null;
   readonly sentAt: Date | null;
+  readonly trackOpens: boolean;
+  readonly trackClicks: boolean;
 }
 
 const optionalDate = (date: Date | null) =>
@@ -126,6 +130,8 @@ const toSummary = (row: SummaryRow) => ({
   sentAt: optionalDate(row.sentAt),
   status: row.status,
   subject: row.subject,
+  trackClicks: row.trackClicks,
+  trackOpens: row.trackOpens,
 });
 
 const toCampaign = (row: SummaryRow & { readonly html: string }) => ({
@@ -143,6 +149,8 @@ const draftColumns = (draft: typeof CampaignDraft.Type) => ({
   providerConnectionId: draft.providerConnectionId,
   replyTo: draft.replyTo ?? null,
   subject: draft.subject,
+  trackClicks: draft.trackClicks ?? false,
+  trackOpens: draft.trackOpens ?? false,
 });
 
 const listRows = (
@@ -434,8 +442,10 @@ export const CampaignsLive = Layer.effect(
           const [row] = yield* db
             .select({
               bounced: campaignTotals.bounced,
+              clicked: campaignTotals.clicked,
               complained: campaignTotals.complained,
               hardBounced: campaignTotals.hardBounced,
+              opened: campaignTotals.opened,
               sent: campaignTotals.sent,
               softBounced: campaignTotals.softBounced,
               unsubscribed: campaignTotals.unsubscribed,
@@ -460,9 +470,12 @@ export const CampaignsLive = Layer.effect(
 
           return yield* decodeReport({
             bounced,
+            clicked: row.clicked ?? 0,
             complained: row.complained ?? 0,
             delivered: Math.max(0, sent - bounced),
             hardBounced: row.hardBounced ?? 0,
+            opened: row.opened ?? 0,
+            opensInflatedByPrivacyProtection: true,
             sent,
             softBounced: row.softBounced ?? 0,
             unsubscribed: row.unsubscribed ?? 0,
@@ -589,6 +602,9 @@ export const CampaignsLive = Layer.effect(
               providerConnectionId: campaigns.providerConnectionId,
               replyTo: campaigns.replyTo,
               subject: campaigns.subject,
+              trackClicks: campaigns.trackClicks,
+              trackingDomain: organizations.trackingDomain,
+              trackOpens: campaigns.trackOpens,
             })
             .from(campaigns)
             .innerJoin(
@@ -637,6 +653,9 @@ export const CampaignsLive = Layer.effect(
             })),
             replyTo: campaign.replyTo,
             subject: campaign.subject,
+            trackClicks: campaign.trackClicks,
+            trackingDomain: campaign.trackingDomain,
+            trackOpens: campaign.trackOpens,
           });
         }).pipe(Effect.orDie),
 

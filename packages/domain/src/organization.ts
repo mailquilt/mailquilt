@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { OrganizationIdSchema } from "./ids.ts";
+import { DomainName } from "./sending-domain.ts";
 
 const MAX_NAME_LENGTH = 100;
 
@@ -46,6 +47,8 @@ export class Organization extends Schema.Class<Organization>("Organization")({
   name: OrganizationName,
   /** Where it can be reached by post, or `null` until a member adds it. Campaigns can't be sent without it. */
   postalAddress: Schema.NullOr(PostalAddress),
+  /** Custom hostname used for open and click tracking URLs, or `null` when unset. Required on hosted installs to enable tracking. */
+  trackingDomain: Schema.NullOr(DomainName),
   /** The role of the person asking. */
   role: RoleSchema,
 }) {}

@@ -68,7 +68,9 @@ export type TokenPurpose =
   | "confirmation"
   | "invitation"
   | "ses-notifications"
-  | "bounce";
+  | "bounce"
+  | "track-open"
+  | "track-click";
 
 /**
  * Port: signs short strings, such as the IDs an unsubscribe link acts on, so

@@ -17,6 +17,7 @@ export const ACME = {
   name: "Acme Newsletter",
   postalAddress: "14 Mill Lane\nBristol BS1 4XE",
   role: "owner",
+  trackingDomain: null,
 } as const;
 
 export const BOLT = {
@@ -24,6 +25,7 @@ export const BOLT = {
   name: "Bolt Weekly",
   postalAddress: null,
   role: "owner",
+  trackingDomain: null,
 } as const;
 
 const ADA = {
