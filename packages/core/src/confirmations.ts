@@ -22,7 +22,7 @@ import { InvalidToken } from "./invalid-token.ts";
 import { preferencesPath } from "./preferences-link.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import { sendingRateOf, sendThrough } from "./provider.ts";
-import { PublicUrl } from "./public-url.ts";
+import { PublicPagesUrl } from "./public-pages-url.ts";
 import { asQueuedFor, QUEUE_RETRIES } from "./queue.ts";
 import type { SendConfirmationEmail } from "./send-confirmation-email.ts";
 import { SignedTokens } from "./signed-tokens.ts";
@@ -119,7 +119,7 @@ const decodeTarget = Schema.decodeUnknownEffect(Target);
 export const confirmationUrl = (target: ConfirmationTarget) =>
   Effect.gen(function* confirmationLink() {
     const tokens = yield* SignedTokens;
-    const { origin } = yield* PublicUrl;
+    const { origin } = yield* PublicPagesUrl;
     const now = yield* DateTime.now;
 
     const token = yield* tokens.sign(

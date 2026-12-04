@@ -1,4 +1,5 @@
 export {
+  CAPTCHA_FAILED,
   EmailAddress,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
@@ -333,12 +334,17 @@ export { List, ListName } from "./list.ts";
 
 export { OrganizationNotFound } from "./organization-not-found.ts";
 
+export { OrganizationSuspended } from "./organization-suspended.ts";
+
+export { InstanceOrganization } from "./instance-organization.ts";
+
 export {
   hasRole,
   Organization,
   OrganizationName,
   PostalAddress,
   RoleSchema,
+  SuspensionReason,
 } from "./organization.ts";
 
 export { InsufficientRole } from "./insufficient-role.ts";

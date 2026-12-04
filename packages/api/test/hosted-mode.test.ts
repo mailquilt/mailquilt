@@ -1,0 +1,467 @@
+import { assert, layer } from "@effect/vitest";
+import { Captcha, StartScheduledCampaign } from "@repo/core";
+import { SmtpOutbox } from "@repo/core/testing";
+import { CAPTCHA_FAILED, ContactEmail, DomainName } from "@repo/domain";
+import { Effect, Layer, Schema } from "effect";
+
+import {
+  clientWithCookie,
+  PASSWORD,
+  send,
+  signedInClient,
+  signIn,
+  signUp,
+  uniqueEmail,
+  uniqueIp,
+  verificationLinkFor,
+} from "./accounts.ts";
+import {
+  APP_URL,
+  AppFetch,
+  InstanceAdminCookie,
+  makeTestApp,
+  QueueWorker,
+  TRUSTED_IP_HEADER,
+} from "./harness.ts";
+import { addReadySendingDomain } from "./ready-sending-domain.ts";
+
+const PUBLIC_PAGES_ORIGIN = "https://pages.mailquilt.test";
+const ABUSE_EMAIL = "abuse@mailquilt.test";
+const VALID_TURNSTILE_TOKEN = "valid-hosted-turnstile-token";
+const FUTURE_LOCAL_DATE_TIME = "2099-01-01T12:00";
+
+const ErrorBody = Schema.Struct({ code: Schema.String });
+
+const errorCode = (response: Response) =>
+  Effect.promise(() => response.json()).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(ErrorBody)),
+    Effect.map((body) => body.code)
+  );
+
+const adminClient = Effect.gen(function* adminClient() {
+  return yield* clientWithCookie(yield* InstanceAdminCookie);
+});
+
+const readySendingOrg = Effect.gen(function* setupSendingOrg() {
+  const client = yield* signedInClient;
+
+  const org = yield* client.organizations.create({
+    payload: { name: "Acme Sends" },
+  });
+
+  const params = { organizationId: org.id };
+
+  yield* client.organizations.updatePostalAddress({
+    params,
+    payload: { postalAddress: "14 Mill Lane\nBristol BS1 4XE" },
+  });
+
+  const domain = DomainName.make("acme-send.example");
+
+  yield* addReadySendingDomain({ client, params }, domain);
+
+  const connection = yield* client.providerConnections.create({
+    params: { organizationId: org.id },
+    payload: {
+      from: { email: `news@${domain}`, name: "Acme" },
+      name: "SMTP",
+      provider: "smtp",
+      smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+    },
+  });
+
+  const list = yield* client.lists.create({
+    params: { organizationId: org.id },
+    payload: { name: "Subscribers" },
+  });
+
+  const contact = yield* client.contacts.create({
+    params: { organizationId: org.id },
+    payload: { email: ContactEmail.make(uniqueEmail()) },
+  });
+
+  yield* client.lists.addContacts({
+    params: { listId: list.id, organizationId: org.id },
+    payload: { contactIds: [contact.id] },
+  });
+
+  const createDraft = (subject: string) =>
+    client.campaigns.create({
+      params: { organizationId: org.id },
+      payload: {
+        excludedListIds: [],
+        from: { email: `news@${domain}`, name: "Acme" },
+        html: "<p>Hello world</p>",
+        listIds: [list.id],
+        providerConnectionId: connection.id,
+        subject,
+      },
+    });
+
+  return { client, contact, createDraft, list, org };
+});
+
+layer(
+  makeTestApp({
+    abuseEmail: ABUSE_EMAIL,
+    publicPagesUrl: PUBLIC_PAGES_ORIGIN,
+  }),
+  { timeout: "2 minutes" }
+)("hosted-mode security headers, public pages, and suspension", (test) => {
+  test.effect(
+    "sends strict security headers on API responses and HSTS on HTTPS",
+    () =>
+      Effect.gen(function* checkApiHeaders() {
+        const fetchApp = yield* AppFetch;
+
+        const httpsResponse = yield* Effect.promise(() =>
+          fetchApp(`${APP_URL}/api/instance`, {
+            headers: { "x-forwarded-proto": "https" },
+          })
+        );
+
+        assert.strictEqual(httpsResponse.status, 200);
+        assert.strictEqual(
+          httpsResponse.headers.get("strict-transport-security"),
+          "max-age=31536000; includeSubDomains"
+        );
+        assert.include(
+          httpsResponse.headers.get("content-security-policy") ?? "",
+          "frame-ancestors 'none'"
+        );
+        assert.strictEqual(
+          httpsResponse.headers.get("x-frame-options"),
+          "DENY"
+        );
+        assert.strictEqual(
+          httpsResponse.headers.get("x-content-type-options"),
+          "nosniff"
+        );
+        assert.strictEqual(
+          httpsResponse.headers.get("referrer-policy"),
+          "strict-origin-when-cross-origin"
+        );
+
+        const httpResponse = yield* Effect.promise(() =>
+          fetchApp(`${APP_URL}/api/instance`)
+        );
+
+        assert.isNull(httpResponse.headers.get("strict-transport-security"));
+      })
+  );
+
+  test.effect(
+    "serves cookieless legal and abuse pages with Report abuse links and no Set-Cookie",
+    () =>
+      Effect.gen(function* checkLegalPages() {
+        const fetchApp = yield* AppFetch;
+
+        const pages = [
+          { path: "/abuse", text: ABUSE_EMAIL },
+          { path: "/legal/terms", text: "Terms of Service" },
+          { path: "/legal/privacy", text: "Privacy Policy" },
+          { path: "/legal/acceptable-use", text: "Acceptable Use Policy" },
+        ];
+
+        for (const page of pages) {
+          const response = yield* Effect.promise(() =>
+            fetchApp(`${APP_URL}${page.path}`, {
+              headers: { "x-forwarded-proto": "https" },
+            })
+          );
+
+          assert.strictEqual(response.status, 200);
+          assert.deepStrictEqual(response.headers.getSetCookie(), []);
+          assert.strictEqual(
+            response.headers.get("strict-transport-security"),
+            "max-age=31536000; includeSubDomains"
+          );
+          assert.include(
+            response.headers.get("content-security-policy") ?? "",
+            "frame-ancestors 'none'"
+          );
+          assert.strictEqual(response.headers.get("x-frame-options"), "DENY");
+          assert.strictEqual(
+            response.headers.get("x-content-type-options"),
+            "nosniff"
+          );
+
+          const html = yield* Effect.promise(() => response.text());
+
+          assert.include(html, page.text);
+          assert.include(html, 'href="/abuse"');
+          assert.include(html, "Report abuse");
+        }
+      })
+  );
+
+  test.effect(
+    "uses PUBLIC_PAGES_URL for generated signup and email links while keeping public pages cookieless",
+    () =>
+      Effect.gen(function* checkPublicPagesOrigin() {
+        const { client, createDraft, list, org } = yield* readySendingOrg;
+        const worker = yield* QueueWorker;
+        const outbox = yield* SmtpOutbox;
+        const fetchApp = yield* AppFetch;
+
+        const signupForm = yield* client.lists.updateSignupForm({
+          params: { listId: list.id, organizationId: org.id },
+          payload: {
+            buttonLabel: "Subscribe",
+            description: "Weekly updates",
+            enabled: true,
+            heading: "Join Acme",
+            slug: "acme-hosted-pages",
+            successMessage: "Subscribed!",
+          },
+        });
+
+        assert.strictEqual(
+          signupForm.hostedUrl,
+          `${PUBLIC_PAGES_ORIGIN}/subscribe/acme-hosted-pages`
+        );
+
+        const signupResponse = yield* Effect.promise(() =>
+          fetchApp(`${APP_URL}/subscribe/acme-hosted-pages`)
+        );
+
+        assert.strictEqual(signupResponse.status, 200);
+        assert.deepStrictEqual(signupResponse.headers.getSetCookie(), []);
+        const signupHtml = yield* Effect.promise(() => signupResponse.text());
+
+        assert.include(signupHtml, 'href="/abuse"');
+        assert.include(signupHtml, "Report abuse");
+
+        const draft = yield* createDraft("Public pages origin test");
+
+        yield* client.campaigns.send({
+          params: { campaignId: draft.id, organizationId: org.id },
+        });
+        yield* worker.deliverAll;
+
+        const sent = (yield* outbox.sent).find(
+          (entry) => entry.email.subject === "Public pages origin test"
+        );
+
+        assert.isDefined(sent);
+        assert.include(
+          sent?.email.html ?? "",
+          `${PUBLIC_PAGES_ORIGIN}/unsubscribe?token=`
+        );
+        assert.include(
+          sent?.email.html ?? "",
+          `${PUBLIC_PAGES_ORIGIN}/preferences?token=`
+        );
+      })
+  );
+
+  test.effect(
+    "lets only an instance admin suspend and unsuspend an Organization, blocking sends, schedules, resumes, and in-flight batches",
+    () =>
+      Effect.gen(function* suspensionLifecycle() {
+        const { client, createDraft, org } = yield* readySendingOrg;
+        const admin = yield* adminClient;
+        const worker = yield* QueueWorker;
+        const outbox = yield* SmtpOutbox;
+
+        const nonAdminListError = yield* client.instance
+          .listOrganizations()
+          .pipe(Effect.flip);
+
+        assert.strictEqual(nonAdminListError._tag, "InstanceAdminRequired");
+
+        const nonAdminSuspendError = yield* client.instance
+          .suspendOrganization({
+            params: { organizationId: org.id },
+            payload: { reason: "Not allowed" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(nonAdminSuspendError._tag, "InstanceAdminRequired");
+
+        const listed = yield* admin.instance.listOrganizations();
+        const found = listed.find((item) => item.id === org.id);
+
+        assert.isDefined(found);
+        assert.isNull(found?.suspendedAt);
+
+        const scheduledDraft = yield* createDraft("Scheduled before suspend");
+
+        const scheduledCampaign = yield* client.campaigns.schedule({
+          params: { campaignId: scheduledDraft.id, organizationId: org.id },
+          payload: { localDateTime: FUTURE_LOCAL_DATE_TIME, timeZone: "UTC" },
+        });
+
+        const inFlightDraft = yield* createDraft("In-flight before suspend");
+
+        yield* client.campaigns.send({
+          params: { campaignId: inFlightDraft.id, organizationId: org.id },
+        });
+
+        const suspended = yield* admin.instance.suspendOrganization({
+          params: { organizationId: org.id },
+          payload: { reason: "Spam complaint spike" },
+        });
+
+        assert.isNotNull(suspended.suspendedAt);
+        assert.strictEqual(suspended.suspendedReason, "Spam complaint spike");
+
+        const orgView = yield* client.organizations.get({
+          params: { organizationId: org.id },
+        });
+
+        assert.isNotNull(orgView.suspendedAt);
+        assert.strictEqual(orgView.suspendedReason, "Spam complaint spike");
+
+        const eventsAfterSuspend = yield* client.securityEvents.list({
+          params: { organizationId: org.id },
+          query: { kind: "organization_suspended" },
+        });
+
+        assert.strictEqual(eventsAfterSuspend.events.length, 1);
+
+        const sentCountBefore = (yield* outbox.sent).length;
+
+        yield* worker.deliverAll;
+        assert.strictEqual((yield* outbox.sent).length, sentCountBefore);
+
+        assert.isNotNull(scheduledCampaign.schedule);
+
+        if (scheduledCampaign.schedule !== null) {
+          yield* worker.deliver(
+            new StartScheduledCampaign({
+              at: scheduledCampaign.schedule.at,
+              campaignId: scheduledDraft.id,
+              organizationId: org.id,
+            })
+          );
+        }
+
+        const missedCampaign = yield* client.campaigns.get({
+          params: { campaignId: scheduledDraft.id, organizationId: org.id },
+        });
+
+        assert.strictEqual(missedCampaign.status, "draft");
+        assert.strictEqual(
+          missedCampaign.schedule?.missed,
+          "organization-suspended"
+        );
+
+        const blockedDraft = yield* createDraft("Blocked while suspended");
+
+        const sendError = yield* client.campaigns
+          .send({
+            params: { campaignId: blockedDraft.id, organizationId: org.id },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(sendError._tag, "OrganizationSuspended");
+
+        const scheduleError = yield* client.campaigns
+          .schedule({
+            params: { campaignId: blockedDraft.id, organizationId: org.id },
+            payload: {
+              localDateTime: FUTURE_LOCAL_DATE_TIME,
+              timeZone: "UTC",
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(scheduleError._tag, "OrganizationSuspended");
+
+        yield* client.campaigns.pause({
+          params: { campaignId: inFlightDraft.id, organizationId: org.id },
+        });
+
+        const resumeError = yield* client.campaigns
+          .resume({
+            params: { campaignId: inFlightDraft.id, organizationId: org.id },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(resumeError._tag, "OrganizationSuspended");
+
+        const unsuspended = yield* admin.instance.unsuspendOrganization({
+          params: { organizationId: org.id },
+        });
+
+        assert.isNull(unsuspended.suspendedAt);
+        assert.isNull(unsuspended.suspendedReason);
+
+        const eventsAfterUnsuspend = yield* client.securityEvents.list({
+          params: { organizationId: org.id },
+          query: { kind: "organization_unsuspended" },
+        });
+
+        assert.strictEqual(eventsAfterUnsuspend.events.length, 1);
+
+        const sentAfterUnsuspend = yield* client.campaigns.send({
+          params: { campaignId: blockedDraft.id, organizationId: org.id },
+        });
+
+        assert.strictEqual(sentAfterUnsuspend.status, "sending");
+        yield* worker.deliverAll;
+        assert.isAbove((yield* outbox.sent).length, sentCountBefore);
+      })
+  );
+});
+
+const MockHostedTurnstile = Layer.succeed(Captcha, {
+  challenge: { kind: "turnstile", siteKey: "test-site-key" },
+  verify: (submission) =>
+    Effect.succeed(submission.token === VALID_TURNSTILE_TOKEN),
+});
+
+layer(
+  makeTestApp({
+    captcha: MockHostedTurnstile,
+    hosted: true,
+    setupTurnstileToken: VALID_TURNSTILE_TOKEN,
+  }),
+  { timeout: "2 minutes" }
+)("hosted mode Turnstile enforcement on sign-up and sign-in", (test) => {
+  test.effect(
+    "requires a valid Turnstile token on sign-up and sign-in in hosted mode",
+    () =>
+      Effect.gen(function* hostedAuthCaptcha() {
+        const email = uniqueEmail();
+        const ip = uniqueIp();
+
+        const rejectedSignUp = yield* signUp(email);
+
+        assert.strictEqual(rejectedSignUp.status, 403);
+        assert.strictEqual(yield* errorCode(rejectedSignUp), CAPTCHA_FAILED);
+
+        const allowedSignUp = yield* send("POST", "/api/auth/sign-up/email", {
+          body: { email, name: "Ada", password: PASSWORD },
+          headers: {
+            [TRUSTED_IP_HEADER]: ip,
+            "x-turnstile-token": VALID_TURNSTILE_TOKEN,
+          },
+        });
+
+        assert.strictEqual(allowedSignUp.status, 200);
+
+        const link = yield* verificationLinkFor(email);
+        const fetchApp = yield* AppFetch;
+
+        assert.isDefined(link);
+        yield* Effect.promise(() => fetchApp(link ?? ""));
+
+        const rejectedSignIn = yield* signIn(email, PASSWORD, ip);
+
+        assert.strictEqual(rejectedSignIn.status, 403);
+        assert.strictEqual(yield* errorCode(rejectedSignIn), CAPTCHA_FAILED);
+
+        const allowedSignIn = yield* send("POST", "/api/auth/sign-in/email", {
+          body: { email, password: PASSWORD },
+          headers: {
+            [TRUSTED_IP_HEADER]: ip,
+            "x-turnstile-token": VALID_TURNSTILE_TOKEN,
+          },
+        });
+
+        assert.strictEqual(allowedSignIn.status, 200);
+      })
+  );
+});

@@ -1,7 +1,7 @@
 import type { ContactId, OrganizationId } from "@repo/domain";
 import { Effect } from "effect";
 
-import { PublicUrl } from "./public-url.ts";
+import { PublicPagesUrl } from "./public-pages-url.ts";
 import { SignedTokens } from "./signed-tokens.ts";
 
 /** Whose preferences a link opens: one Contact, in one Organization. */
@@ -30,7 +30,7 @@ export const preferencesPath = (target: PreferencesTarget) =>
 /** The full URL of a Contact's preferences page, for an email. */
 export const preferencesUrl = (target: PreferencesTarget) =>
   Effect.gen(function* preferencesFullUrl() {
-    const { origin } = yield* PublicUrl;
+    const { origin } = yield* PublicPagesUrl;
 
     return `${origin}${yield* preferencesPath(target)}`;
   });

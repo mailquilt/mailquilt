@@ -6,10 +6,16 @@ import { Effect, Layer, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
-import { signedInClient, uniqueEmail, uniqueIp } from "./accounts.ts";
+import {
+  clientWithCookie,
+  signedInClient,
+  uniqueEmail,
+  uniqueIp,
+} from "./accounts.ts";
 import {
   APP_URL,
   AppFetch,
+  InstanceAdminCookie,
   makeTestApp,
   QueueWorker,
   TestApp,
@@ -575,6 +581,7 @@ const HostedTurnstileApp = makeTestApp({
       Effect.succeed(submission.token === "valid-turnstile-token"),
   }),
   hosted: true,
+  setupTurnstileToken: "valid-turnstile-token",
 });
 
 layer(HostedTurnstileApp, { timeout: 60_000 })(
@@ -584,7 +591,7 @@ layer(HostedTurnstileApp, { timeout: 60_000 })(
       "defaults new Lists to double opt-in, lets members turn it off, and requires Turnstile",
       () =>
         Effect.gen(function* hostedDefaults() {
-          const client = yield* signedInClient;
+          const client = yield* clientWithCookie(yield* InstanceAdminCookie);
 
           const org = yield* client.organizations.create({
             payload: { name: "Hosted Org" },

@@ -13,6 +13,7 @@ import { ContactsHandlers } from "./contacts.ts";
 import { ImageServeRoutes, ImagesHandlers } from "./images.ts";
 import { InstanceHandlers } from "./instance.ts";
 import { InvitationsHandlers } from "./invitations.ts";
+import { LegalRoutes } from "./legal/routes.ts";
 import { ListsHandlers } from "./lists.ts";
 import { MembersHandlers } from "./members.ts";
 import { OpenApiRoutes } from "./openapi.ts";
@@ -20,6 +21,7 @@ import { OrganizationsHandlers } from "./organizations.ts";
 import { PreferencesRoutes } from "./preferences/routes.ts";
 import { ProviderConnectionsHandlers } from "./provider-connections.ts";
 import { SecurityEventsHandlers } from "./security-events.ts";
+import { SecurityHeadersMiddleware } from "./security-headers.ts";
 import { SendingDomainsHandlers } from "./sending-domains.ts";
 import { SignupRoutes } from "./signup/routes.ts";
 import { SuppressionsHandlers } from "./suppressions.ts";
@@ -68,8 +70,10 @@ export const ApiLive = Layer.mergeAll(
   AuthRoutes,
   ConfirmRoutes,
   ImageServeRoutes,
+  LegalRoutes,
   OpenApiRoutes,
   PreferencesRoutes,
+  SecurityHeadersMiddleware,
   SesWebhookRoutes,
   SignupRoutes,
   TrackingRoutes,

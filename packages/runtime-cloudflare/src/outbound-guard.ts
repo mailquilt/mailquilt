@@ -1,6 +1,6 @@
 import { promises as nodeDns } from "node:dns";
 
-import { outboundGuardLayer } from "@repo/core";
+import { outboundGuardLayer, resolveBlockPrivateNetworks } from "@repo/core";
 import { Config, Effect, Layer } from "effect";
 import { AddressResolver, Dns, NetAddress } from "effect/net";
 
@@ -46,10 +46,19 @@ const WorkersDnsLive = Layer.succeed(
  */
 export const OutboundGuardFromConfig = Layer.unwrap(
   Effect.gen(function* outboundGuardFromConfig() {
+    const blockPrivateNetworks = yield* Config.Boolean(
+      "BLOCK_PRIVATE_NETWORKS"
+    ).pipe(Config.withDefault(false));
+
+    const hosted = yield* Config.Boolean("MAILQUILT_HOSTED").pipe(
+      Config.withDefault(false)
+    );
+
     return outboundGuardLayer({
-      blockPrivateNetworks: yield* Config.Boolean(
-        "BLOCK_PRIVATE_NETWORKS"
-      ).pipe(Config.withDefault(false)),
+      blockPrivateNetworks: resolveBlockPrivateNetworks({
+        blockPrivateNetworks,
+        hosted,
+      }),
     });
   })
 ).pipe(Layer.provide(AddressResolver.layer()), Layer.provide(WorkersDnsLive));

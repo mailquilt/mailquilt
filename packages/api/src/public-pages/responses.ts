@@ -15,8 +15,20 @@ export const PAGE_HEADERS = {
   "Cache-Control": "no-store",
   "Content-Security-Policy": `default-src 'none'; script-src '${THEME_SCRIPT_HASH}'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
   "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
   "X-Robots-Tag": "noindex",
 };
+
+const LEGAL_PAGE_HEADERS = {
+  "Cache-Control": "public, max-age=300",
+  "Content-Security-Policy": PAGE_HEADERS["Content-Security-Policy"],
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+};
+
+const SANDBOX_CSP = "sandbox";
 
 const TURNSTILE_CSP = `default-src 'none'; script-src '${THEME_SCRIPT_HASH}' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; frame-src https://challenges.cloudflare.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
 
@@ -26,6 +38,37 @@ export const htmlPage = (html: string, status = 200) =>
     contentType: "text/html; charset=utf-8",
     headers: PAGE_HEADERS,
     status,
+  });
+
+/** A cookieless public legal or abuse-reporting page's HTML. */
+export const legalHtmlPage = (html: string, status = 200) =>
+  HttpServerResponse.text(html, {
+    contentType: "text/html; charset=utf-8",
+    headers: LEGAL_PAGE_HEADERS,
+    status,
+  });
+
+/**
+ * An archive-style / untrusted-content public page. On a single-domain
+ * self-host (`separateDomain: false`), sends `Content-Security-Policy: sandbox`
+ * so untrusted content cannot access the dashboard's origin or cookies.
+ */
+export const archiveHtmlPage = (
+  html: string,
+  options: {
+    readonly separateDomain: boolean;
+    readonly status?: number;
+  }
+) =>
+  HttpServerResponse.text(html, {
+    contentType: "text/html; charset=utf-8",
+    headers: {
+      ...PAGE_HEADERS,
+      "Content-Security-Policy": options.separateDomain
+        ? PAGE_HEADERS["Content-Security-Policy"]
+        : SANDBOX_CSP,
+    },
+    status: options.status ?? 200,
   });
 
 /** A public signup page's HTML, allowing Cloudflare Turnstile only when active. */

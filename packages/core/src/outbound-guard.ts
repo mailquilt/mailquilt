@@ -174,6 +174,16 @@ const lookupError = (
     : new HostNotFound({ host });
 
 /**
+ * Whether the outbound guard must block private networks and loopback.
+ * On hosted installs (`hosted: true`), private networks are always blocked
+ * and cannot be overridden to allow private networks.
+ */
+export const resolveBlockPrivateNetworks = (options: {
+  readonly blockPrivateNetworks: boolean;
+  readonly hosted: boolean;
+}) => options.hosted || options.blockPrivateNetworks;
+
+/**
  * The outbound guard. With `blockPrivateNetworks`, as on the hosted service,
  * it connects only to public addresses. Without it, as on a self-hosted
  * install by default, private networks and loopback are allowed too, since

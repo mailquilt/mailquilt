@@ -39,6 +39,12 @@ export const RECENT_SIGN_IN_WINDOW_MINUTES = 10;
  */
 export const RECENT_SIGN_IN_REQUIRED = "RECENT_SIGN_IN_REQUIRED";
 
+/**
+ * The error code sign-up and sign-in answer with on hosted installs when the
+ * Cloudflare Turnstile challenge is missing or fails verification.
+ */
+export const CAPTCHA_FAILED = "CAPTCHA_FAILED";
+
 /** The pattern browsers check an `<input type="email">` against. */
 export const BROWSER_EMAIL_INPUT_PATTERN =
   /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/u;

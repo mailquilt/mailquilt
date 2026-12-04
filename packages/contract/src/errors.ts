@@ -30,6 +30,7 @@ import {
   MemberNotFound,
   NoSubscribedContacts,
   OrganizationNotFound,
+  OrganizationSuspended,
   PostalAddressRequired,
   ProviderConnectionNotFound,
   RateLimited,
@@ -60,6 +61,11 @@ export const SignInRequiredError = SignInRequired.pipe(
 /** The Organization doesn't exist, or the person asking isn't a member. */
 export const OrganizationNotFoundError = OrganizationNotFound.pipe(
   HttpApiSchema.status(404)
+);
+
+/** The Organization has been suspended by an instance admin and cannot send email. */
+export const OrganizationSuspendedError = OrganizationSuspended.pipe(
+  HttpApiSchema.status(403)
 );
 
 export const InstanceAdminRequiredError = InstanceAdminRequired.pipe(

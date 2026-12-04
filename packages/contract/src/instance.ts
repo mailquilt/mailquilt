@@ -1,5 +1,6 @@
 import {
   EmailAddress,
+  InstanceOrganization,
   InstanceSettings,
   InstanceStatus,
   NewPassword,
@@ -8,6 +9,7 @@ import {
   SignUpPolicySchema,
   SmtpCredentials,
   SmtpServer,
+  SuspensionReason,
   UpdateCheck,
 } from "@repo/domain";
 import { Schema } from "effect";
@@ -16,10 +18,12 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 import {
   CredentialsRequiredError,
   InstanceAdminRequiredError,
+  OrganizationNotFoundError,
   SetupClosedError,
   SignInRequiredError,
   SystemMailerFromEnvironmentError,
 } from "./errors.ts";
+import { organizationParams } from "./params.ts";
 
 /**
  * The install itself. `status` is public, so the dashboard knows whether to
@@ -88,4 +92,41 @@ export class InstanceApi extends HttpApiGroup.make("instance")
       error: [SignInRequiredError, InstanceAdminRequiredError],
       success: UpdateCheck,
     })
+  )
+  .add(
+    HttpApiEndpoint.get("listOrganizations", "/instance/organizations", {
+      error: [SignInRequiredError, InstanceAdminRequiredError],
+      success: Schema.Array(InstanceOrganization),
+    })
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "suspendOrganization",
+      "/instance/organizations/:organizationId/suspend",
+      {
+        error: [
+          SignInRequiredError,
+          InstanceAdminRequiredError,
+          OrganizationNotFoundError,
+        ],
+        params: organizationParams,
+        payload: Schema.Struct({ reason: SuspensionReason }),
+        success: InstanceOrganization,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "unsuspendOrganization",
+      "/instance/organizations/:organizationId/unsuspend",
+      {
+        error: [
+          SignInRequiredError,
+          InstanceAdminRequiredError,
+          OrganizationNotFoundError,
+        ],
+        params: organizationParams,
+        success: InstanceOrganization,
+      }
+    )
   ) {}

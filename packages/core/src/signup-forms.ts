@@ -19,7 +19,7 @@ import { CaptchaFailed } from "./captcha-failed.ts";
 import { Captcha } from "./captcha.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 import { InvalidSignupEmail } from "./invalid-signup-email.ts";
-import { PublicUrl } from "./public-url.ts";
+import { PublicPagesUrl } from "./public-pages-url.ts";
 import { Queue } from "./queue.ts";
 import type { RateLimitRule } from "./rate-limiter.ts";
 import { RateLimiter } from "./rate-limiter.ts";
@@ -166,7 +166,7 @@ const toSignupForm = (
 export const getSignupForm = (listId: ListId) =>
   Effect.gen(function* readSignupForm() {
     const signupForms = yield* SignupForms;
-    const { origin } = yield* PublicUrl;
+    const { origin } = yield* PublicPagesUrl;
     const { challenge } = yield* Captcha;
     const saved = yield* signupForms.get(listId);
 
@@ -181,7 +181,7 @@ export const updateSignupForm = (listId: ListId, changes: SignupFormChanges) =>
     }
 
     const signupForms = yield* SignupForms;
-    const { origin } = yield* PublicUrl;
+    const { origin } = yield* PublicPagesUrl;
     const { challenge } = yield* Captcha;
     const saved = yield* signupForms.update(listId, changes);
 

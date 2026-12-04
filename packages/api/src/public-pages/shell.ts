@@ -29,7 +29,13 @@ body { margin: 0; min-height: 100vh; min-height: 100svh; display: flex; flex-dir
 .mq-public form { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 12px; margin: 6px 0 0; }
 .mq-public .mq-public-more { margin-top: 18px; }
 .mq-public-action { width: 100%; max-width: 20rem; justify-content: center; }
-.mq-public-footer { margin-top: auto; padding: 32px 0 28px; font-size: var(--text-sm); color: var(--text-color-kumo-subtle); }
+.mq-public-footer { margin-top: auto; padding: 32px 0 28px; font-size: var(--text-sm); color: var(--text-color-kumo-subtle); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; }
+.mq-public-footer a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.mq-public-footer a:hover { color: var(--text-color-kumo-strong); }
+.mq-legal { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 14px; }
+.mq-legal h2 { margin: 12px 0 0; font-family: var(--font-display); font-weight: 600; font-size: var(--text-lg); color: var(--text-color-kumo-strong); }
+.mq-legal ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; color: var(--mq-body); font-size: var(--text-base); line-height: var(--text-base--line-height); }
+.mq-legal a { color: var(--text-color-kumo-strong); text-decoration: underline; text-underline-offset: 2px; }
 .mq-quilt { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 100%; }
 .mq-quilt-block { width: 40px; height: 40px; color: var(--mq-block-ink); }
 .mq-public .mq-lists { width: 100%; margin: 10px 0 0; padding: 0; list-style: none; text-align: left; border-radius: 12px; box-shadow: 0 0 0 1px var(--color-kumo-line); }
@@ -228,7 +234,15 @@ export const page = ({
           h("h1", null, title),
           body
         ),
-        h("footer", { className: "mq-public-footer" }, "Sent with Mailquilt")
+        h(
+          "footer",
+          { className: "mq-public-footer" },
+          h("span", null, "Sent with Mailquilt"),
+          h("a", { href: "/abuse" }, "Report abuse"),
+          h("a", { href: "/legal/terms" }, "Terms"),
+          h("a", { href: "/legal/privacy" }, "Privacy"),
+          h("a", { href: "/legal/acceptable-use" }, "Acceptable Use")
+        )
       )
     ),
     "</html>",

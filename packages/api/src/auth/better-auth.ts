@@ -6,6 +6,8 @@ import type {
   SystemMailer,
 } from "@repo/core";
 import {
+  Captcha,
+  DeploymentMode,
   hasPendingInvitationForEmail,
   notifyOwnersOfUserOrganizations,
   PasswordBreachChecker,
@@ -15,8 +17,10 @@ import {
   sendMagicLinkEmail,
   sendPasswordResetEmail,
   setUpAndSignUp,
+  TURNSTILE_RESPONSE_FIELD,
 } from "@repo/core";
 import {
+  CAPTCHA_FAILED,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
   PASSWORD_COMPROMISED,
@@ -60,6 +64,14 @@ const EMAIL_LINK_PER_ADDRESS = { max: 3, window: Duration.hours(1) };
 const EmailBody = Schema.Struct({ email: Schema.String });
 const SignUpPasswordBody = Schema.Struct({ password: Schema.String });
 const ResetPasswordBody = Schema.Struct({ newPassword: Schema.String });
+
+const TurnstileBody = Schema.Struct({
+  [TURNSTILE_RESPONSE_FIELD]: Schema.optionalKey(Schema.String),
+  turnstileToken: Schema.optionalKey(Schema.String),
+});
+
+/** Header carrying a Cloudflare Turnstile token for JSON auth requests. */
+export const TURNSTILE_TOKEN_HEADER = "x-turnstile-token";
 
 const TwoFactorUser = Schema.Struct({
   twoFactorEnabled: Schema.optional(Schema.NullOr(Schema.Boolean)),
@@ -179,6 +191,8 @@ export const makeAuth: Effect.Effect<
   MailquiltAuth,
   never,
   | AuthConfig
+  | Captcha
+  | DeploymentMode
   | Instance
   | Invitations
   | Organizations
@@ -189,12 +203,16 @@ export const makeAuth: Effect.Effect<
   | SystemMailer
 > = Effect.gen(function* makeAuth() {
   const config = yield* AuthConfig;
+  const captcha = yield* Captcha;
+  const { hosted } = yield* DeploymentMode;
   const sql = yield* SqlClient.SqlClient;
   const rateLimiter = yield* RateLimiter;
   const breachChecker = yield* PasswordBreachChecker;
   const securityEvents = yield* SecurityEvents;
 
   const context = yield* Effect.context<
+    | Captcha
+    | DeploymentMode
     | Instance
     | Invitations
     | Organizations
@@ -237,6 +255,41 @@ export const makeAuth: Effect.Effect<
           message: "Sign-up is invite-only on this Mailquilt.",
         });
       }
+    }
+  };
+
+  const verifyHostedCaptcha = async (ctx: {
+    readonly body?: unknown;
+    readonly headers?: Headers | undefined;
+  }) => {
+    if (!hosted) {
+      return;
+    }
+
+    const headerToken = ctx.headers?.get(TURNSTILE_TOKEN_HEADER) ?? "";
+    const parsedBody = Schema.decodeUnknownOption(TurnstileBody)(ctx.body);
+
+    const bodyToken = Option.isSome(parsedBody)
+      ? (parsedBody.value[TURNSTILE_RESPONSE_FIELD] ??
+        parsedBody.value.turnstileToken ??
+        "")
+      : "";
+
+    const token = headerToken.trim() || bodyToken.trim();
+
+    const verified = await runPromise(
+      captcha.verify({
+        honeypot: "",
+        remoteIp: clientIpFromHeaders(ctx.headers),
+        token,
+      })
+    );
+
+    if (!verified) {
+      throw new APIError("FORBIDDEN", {
+        code: CAPTCHA_FAILED,
+        message: "Complete the verification challenge and try again.",
+      });
     }
   };
 
@@ -695,6 +748,7 @@ export const makeAuth: Effect.Effect<
         }
 
         if (ctx.path === "/sign-up/email") {
+          await verifyHostedCaptcha(ctx);
           const email = Schema.decodeUnknownOption(EmailBody)(ctx.body);
           await checkNewAccountAllowed(
             Option.isSome(email) ? email.value.email : undefined
@@ -719,6 +773,13 @@ export const makeAuth: Effect.Effect<
           }
 
           return;
+        }
+
+        if (
+          ctx.path === "/sign-in/email" ||
+          ctx.path === "/sign-in/magic-link"
+        ) {
+          await verifyHostedCaptcha(ctx);
         }
 
         const emailBody = Schema.decodeUnknownOption(EmailBody)(ctx.body);

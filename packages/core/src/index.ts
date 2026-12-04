@@ -256,6 +256,16 @@ export type { SealedSecret } from "./credential-cipher.ts";
 
 export { InvalidToken } from "./invalid-token.ts";
 
+export {
+  listAllOrganizations,
+  suspendOrganization,
+  unsuspendOrganization,
+} from "./organization-suspension.ts";
+
+export { AbuseContact } from "./abuse-contact.ts";
+
+export { PublicPagesUrl } from "./public-pages-url.ts";
+
 export { PublicUrl } from "./public-url.ts";
 
 export {
@@ -295,6 +305,7 @@ export {
   classifyAddress,
   OutboundGuard,
   outboundGuardLayer,
+  resolveBlockPrivateNetworks,
 } from "./outbound-guard.ts";
 
 export type { AddressClass } from "./outbound-guard.ts";

@@ -151,6 +151,8 @@ export const InvitationsLive = Layer.effect(
                     id: organizations.id,
                     name: organizations.name,
                     postalAddress: organizations.postalAddress,
+                    suspendedAt: organizations.suspendedAt,
+                    suspendedReason: organizations.suspendedReason,
                     trackingDomain: organizations.trackingDomain,
                   })
                   .from(organizations)
@@ -166,6 +168,10 @@ export const InvitationsLive = Layer.effect(
                 return yield* decodeOrganization({
                   ...organization,
                   role: row.role,
+                  suspendedAt:
+                    organization.suspendedAt === null
+                      ? null
+                      : DateTime.fromDateUnsafe(organization.suspendedAt),
                 }).pipe(Effect.orDie);
               })
             )

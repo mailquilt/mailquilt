@@ -73,6 +73,8 @@ const LATE = {
   name: "Late Gazette",
   postalAddress: null,
   role: "owner",
+  suspendedAt: null,
+  suspendedReason: null,
   trackingDomain: null,
 } as const;
 
