@@ -1,5 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Instance, Invitations, RateLimiter, SystemMailer } from "@repo/core";
+import {
+  Instance,
+  Invitations,
+  passwordBreachCheckerDisabled,
+  RateLimiter,
+  SystemMailer,
+} from "@repo/core";
 import { Effect, Layer, Logger, Option, Redacted, Schema } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -45,6 +51,7 @@ describe("signedIn cross-origin refusal", () => {
           Layer.succeed(Instance, {} as typeof Instance.Service),
           // SAFETY: signedIn returns SignInRequired before touching Invitations.
           Layer.succeed(Invitations, {} as typeof Invitations.Service),
+          passwordBreachCheckerDisabled,
           // SAFETY: signedIn returns SignInRequired before touching RateLimiter.
           Layer.succeed(RateLimiter, {} as typeof RateLimiter.Service),
           // SAFETY: signedIn returns SignInRequired before touching SqlClient.

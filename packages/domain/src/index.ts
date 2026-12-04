@@ -4,6 +4,7 @@ export {
   MIN_PASSWORD_LENGTH,
   NewPassword,
   Password,
+  PASSWORD_COMPROMISED,
   PersonName,
   SIGN_UP_CLOSED,
 } from "./account.ts";
@@ -333,6 +334,8 @@ export { SystemMailerFromEnvironment } from "./system-mailer-from-environment.ts
 
 export {
   invitationEmailSubject,
+  MAGIC_LINK_EMAIL_SUBJECT,
+  PASSWORD_RESET_EMAIL_SUBJECT,
   TEST_EMAIL_LIMIT,
   TEST_EMAIL_SUBJECT,
   VERIFICATION_EMAIL_SUBJECT,

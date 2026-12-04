@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth/minimal";
+import { magicLink } from "better-auth/plugins/magic-link";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { Redacted } from "effect";
 
@@ -14,7 +15,14 @@ export const betterAuthEndpoints = () => {
   const auth = betterAuth({
     baseURL: "http://better-auth.test",
     emailAndPassword: { enabled: true },
-    plugins: [twoFactor()],
+    plugins: [
+      magicLink({
+        sendMagicLink: async () => {
+          await Promise.resolve();
+        },
+      }),
+      twoFactor(),
+    ],
     secret: Redacted.value(TEST_AUTH_SECRET),
     telemetry: { enabled: false },
   });
