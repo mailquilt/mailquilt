@@ -136,6 +136,52 @@ layer(TestApp, { timeout: 60_000 })(
 
           assert.strictEqual(duplicateSlug._tag, "SignupFormSlugTaken");
 
+          const listC = yield* client.lists.create({
+            params: { organizationId: org.id },
+            payload: { name: "List C" },
+          });
+
+          const listD = yield* client.lists.create({
+            params: { organizationId: org.id },
+            payload: { name: "List D" },
+          });
+
+          const [raceA, raceB] = yield* Effect.all(
+            [
+              client.lists
+                .updateSignupForm({
+                  params: { listId: listC.id, organizationId: org.id },
+                  payload: { enabled: true, slug: "concurrent-slug" },
+                })
+                .pipe(Effect.result),
+              client.lists
+                .updateSignupForm({
+                  params: { listId: listD.id, organizationId: org.id },
+                  payload: { enabled: true, slug: "concurrent-slug" },
+                })
+                .pipe(Effect.result),
+            ],
+            { concurrency: "unbounded" }
+          );
+
+          const raceResults = [raceA, raceB];
+
+          assert.strictEqual(
+            raceResults.filter((result) => result._tag === "Success").length,
+            1
+          );
+
+          const raceFailure = raceResults.find(
+            (result) => result._tag === "Failure"
+          );
+
+          assert.strictEqual(
+            raceFailure?._tag === "Failure"
+              ? raceFailure.failure._tag
+              : undefined,
+            "SignupFormSlugTaken"
+          );
+
           const pageResponse = yield* getSignup("/subscribe/acme-weekly");
 
           assert.strictEqual(pageResponse.status, 200);
@@ -143,10 +189,13 @@ layer(TestApp, { timeout: 60_000 })(
             pageResponse.headers.get("x-content-type-options"),
             "nosniff"
           );
+
+          const honeypotCspTokens = (
+            pageResponse.headers.get("content-security-policy") ?? ""
+          ).split(/[\s;]+/u);
+
           assert.isFalse(
-            (
-              pageResponse.headers.get("content-security-policy") ?? ""
-            ).includes("challenges.cloudflare.com")
+            honeypotCspTokens.includes("https://challenges.cloudflare.com")
           );
 
           const pageHtml = yield* Effect.promise(() => pageResponse.text());
@@ -566,10 +615,13 @@ layer(HostedTurnstileApp, { timeout: 60_000 })(
           const pageResponse = yield* getSignup("/subscribe/hosted-default");
 
           assert.strictEqual(pageResponse.status, 200);
+
+          const turnstileCspTokens = (
+            pageResponse.headers.get("content-security-policy") ?? ""
+          ).split(/[\s;]+/u);
+
           assert.isTrue(
-            (
-              pageResponse.headers.get("content-security-policy") ?? ""
-            ).includes("https://challenges.cloudflare.com")
+            turnstileCspTokens.includes("https://challenges.cloudflare.com")
           );
 
           const missingToken = yield* postSignup("hosted-default", {
