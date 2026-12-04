@@ -15,7 +15,7 @@ export const HSTS_HEADER = "max-age=31536000; includeSubDomains";
  * Turnstile widget frames/scripts while preventing framing (`frame-ancestors 'none'`).
  */
 export const DASHBOARD_CSP =
-  "default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+  "default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self'; frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 /** Strict Content Security Policy for JSON API responses. */
 export const API_CSP = "default-src 'none'; frame-ancestors 'none'";

@@ -18,7 +18,13 @@ import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
-import { campaignLists, members, organizations, users } from "./schema.ts";
+import {
+  campaignLists,
+  campaigns,
+  members,
+  organizations,
+  users,
+} from "./schema.ts";
 
 const decodeOrganization = Schema.decodeUnknownEffect(Organization);
 
@@ -245,6 +251,17 @@ export const OrganizationsLive = Layer.effect(
           if (row === undefined) {
             return yield* new OrganizationNotFound();
           }
+
+          yield* db
+            .update(campaigns)
+            .set({ status: "paused", updatedAt: sql`now()` })
+            .where(
+              and(
+                eq(campaigns.organizationId, organizationId),
+                eq(campaigns.status, "sending")
+              )
+            )
+            .pipe(Effect.orDie);
 
           return yield* decodeInstanceOrganization({
             ...row,

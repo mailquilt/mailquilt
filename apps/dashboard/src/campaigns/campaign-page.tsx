@@ -773,9 +773,11 @@ const PageBanner = ({
     campaign.status === "draft" ? (schedule?.missed ?? null) : null;
 
   const stillHolds =
-    missed !== null &&
-    problem !== undefined &&
-    problem === MISSED_AS_PROBLEM[missed];
+    missed === "organization-suspended"
+      ? organization.suspendedAt !== null
+      : missed !== null &&
+        problem !== undefined &&
+        problem === MISSED_AS_PROBLEM[missed];
 
   if (
     schedule !== null &&
