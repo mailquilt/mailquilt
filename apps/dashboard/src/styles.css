@@ -1944,12 +1944,21 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
 /* ---------- Sandboxed email preview card ---------- */
 
 .mq-preview-card {
+  --mq-preview-bg: #ffffff;
+  --mq-preview-fg: #18181b;
+  --mq-preview-border: var(--color-kumo-line);
+  --mq-preview-head-bg: #fafafa;
+  --mq-preview-head-border: #e4e4e7;
+  --mq-preview-head-fg: #71717a;
+  --mq-preview-head-strong: #111113;
+  --mq-preview-subject: #111113;
+
   margin-inline: auto;
   overflow: hidden;
   border-radius: 0.5rem;
-  border: 1px solid var(--color-kumo-line);
-  background: #ffffff;
-  color: #18181b;
+  border: 1px solid var(--mq-preview-border);
+  background: var(--mq-preview-bg);
+  color: var(--mq-preview-fg);
 }
 
 .mq-preview-card[data-preview-viewport="mobile"] {
@@ -1957,49 +1966,40 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
 }
 
 .mq-preview-card[data-preview-theme="dark"] {
-  border-color: #27272a;
-  background: #18181b;
-  color: #f4f4f5;
+  --mq-preview-bg: #18181b;
+  --mq-preview-fg: #f4f4f5;
+  --mq-preview-border: #27272a;
+  --mq-preview-head-bg: #141417;
+  --mq-preview-head-border: #27272a;
+  --mq-preview-head-fg: #a1a1aa;
+  --mq-preview-head-strong: #f4f4f5;
+  --mq-preview-subject: #ffffff;
 }
 
 .mq-preview-head {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-  border-bottom: 1px solid #e4e4e7;
-  background: #fafafa;
+  border-bottom: 1px solid var(--mq-preview-head-border);
+  background: var(--mq-preview-head-bg);
   padding: 0.875rem 1.25rem;
   font-size: 0.75rem;
   line-height: 1rem;
-  color: #71717a;
-}
-
-.mq-preview-card[data-preview-theme="dark"] .mq-preview-head {
-  border-bottom-color: #27272a;
-  background: #141417;
-  color: #a1a1aa;
+  color: var(--mq-preview-head-fg);
 }
 
 .mq-preview-head-strong {
   font-weight: 500;
-  color: #111113;
-}
-
-.mq-preview-card[data-preview-theme="dark"] .mq-preview-head-strong {
-  color: #f4f4f5;
+  color: var(--mq-preview-head-strong);
 }
 
 .mq-preview-subject {
   font-size: 0.875rem;
   line-height: 1.25rem;
   font-weight: 600;
-  color: #111113;
-}
-
-.mq-preview-card[data-preview-theme="dark"] .mq-preview-subject {
-  color: #ffffff;
+  color: var(--mq-preview-subject);
 }
 
 .mq-preview-frame-dark {
-  background: #18181b;
+  background: var(--mq-preview-bg);
 }

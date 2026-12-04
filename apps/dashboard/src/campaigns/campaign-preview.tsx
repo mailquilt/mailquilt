@@ -1,4 +1,4 @@
-import { Select } from "@cloudflare/kumo";
+import { Button, Input, Select } from "@cloudflare/kumo";
 import {
   ContactIdSchema,
   postalAddressLine,
@@ -9,11 +9,13 @@ import {
 import type { CampaignId, Contact, Organization, Sender } from "@repo/domain";
 import { useMemo, useState } from "react";
 
-import { useContactPage } from "../audience/audience-api.ts";
+import {
+  SAMPLE_CONTACT_VALUE,
+  useContactPicker,
+} from "./campaign-contact-picker.ts";
 import { useCampaignPreview } from "./campaigns-api.ts";
 import { EmailPreview } from "./email-preview.tsx";
 
-const SAMPLE_VALUE = "__sample__";
 const SAMPLE_EMAIL = "preview@example.com";
 const ADDRESS_SLOT = "Your postal address goes here";
 
@@ -67,98 +69,153 @@ const segmentClass = (active: boolean) =>
     : `${SEGMENT_BASE} text-kumo-subtle hover:text-kumo-strong`;
 
 const PreviewToolbar = ({
-  chosenContact,
-  contacts,
-  onSelectContact,
   onTheme,
   onViewport,
+  picker,
   theme,
   viewport,
 }: {
-  chosenContact: Contact | undefined;
-  contacts: readonly Contact[];
-  onSelectContact: (value: string) => void;
   onTheme: (theme: PreviewTheme) => void;
   onViewport: (viewport: Viewport) => void;
+  picker: ReturnType<typeof useContactPicker>;
   theme: PreviewTheme;
   viewport: Viewport;
 }) => {
-  const fieldHint = firstFieldHint(chosenContact);
+  const fieldHint = firstFieldHint(picker.selectedContact);
   const dark = theme === "dark";
   const mobile = viewport === "mobile";
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5">
-      <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-        <span className="shrink-0 text-xs font-medium text-kumo-subtle">
-          Preview as
-        </span>
-        <Select
-          aria-label="Preview as"
-          className="h-8 max-w-60 min-w-44 text-sm"
-          onValueChange={(value) =>
-            onSelectContact(value === null ? SAMPLE_VALUE : String(value))
-          }
-          renderValue={() =>
-            chosenContact === undefined ? "Sample values" : chosenContact.email
-          }
-          value={chosenContact === undefined ? SAMPLE_VALUE : chosenContact.id}
-        >
-          <Select.Option value={SAMPLE_VALUE}>Sample values</Select.Option>
-          {contacts.map((contact) => (
-            <Select.Option key={contact.id} value={contact.id}>
-              {contact.email}
-            </Select.Option>
-          ))}
-        </Select>
-        {fieldHint === undefined ? null : (
-          <span className="hidden text-xs text-kumo-subtle sm:inline">
-            {fieldHint}
+    <div className="flex flex-col gap-2 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <span className="shrink-0 text-xs font-medium text-kumo-subtle">
+            Preview as
           </span>
-        )}
+          <Select
+            aria-label="Preview as"
+            className="h-8 max-w-60 min-w-44 text-sm"
+            onValueChange={(value) =>
+              picker.selectByValue(
+                value === null ? SAMPLE_CONTACT_VALUE : String(value)
+              )
+            }
+            renderValue={() =>
+              picker.selectedContact === undefined
+                ? "Sample values"
+                : picker.selectedContact.email
+            }
+            value={
+              picker.selectedContact === undefined
+                ? SAMPLE_CONTACT_VALUE
+                : picker.selectedContact.id
+            }
+          >
+            <Select.Option value={SAMPLE_CONTACT_VALUE}>
+              Sample values
+            </Select.Option>
+            {picker.contacts.map((contact) => (
+              <Select.Option key={contact.id} value={contact.id}>
+                {contact.email}
+              </Select.Option>
+            ))}
+          </Select>
+          {picker.isPending ? (
+            <span className="text-xs text-kumo-subtle">Loading contacts…</span>
+          ) : null}
+          {picker.isError ? (
+            <span
+              className="inline-flex items-center gap-2 text-xs text-kumo-danger"
+              role="alert"
+            >
+              Couldn’t load contacts.
+              <Button
+                onClick={picker.handleRetry}
+                size="xs"
+                variant="secondary"
+              >
+                Try again
+              </Button>
+            </span>
+          ) : null}
+          {fieldHint === undefined ? null : (
+            <span className="hidden text-xs text-kumo-subtle sm:inline">
+              {fieldHint}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <fieldset className="inline-flex h-8 items-center rounded-lg border border-kumo-line bg-kumo-control p-0.5">
+            <legend className="sr-only">Preview width</legend>
+            <button
+              aria-pressed={!mobile}
+              className={segmentClass(!mobile)}
+              onClick={() => onViewport("desktop")}
+              type="button"
+            >
+              Desktop
+            </button>
+            <button
+              aria-pressed={mobile}
+              className={segmentClass(mobile)}
+              onClick={() => onViewport("mobile")}
+              type="button"
+            >
+              Mobile
+            </button>
+          </fieldset>
+
+          <fieldset className="inline-flex h-8 items-center rounded-lg border border-kumo-line bg-kumo-control p-0.5">
+            <legend className="sr-only">Preview theme</legend>
+            <button
+              aria-pressed={!dark}
+              className={segmentClass(!dark)}
+              onClick={() => onTheme("light")}
+              type="button"
+            >
+              Light
+            </button>
+            <button
+              aria-pressed={dark}
+              className={segmentClass(dark)}
+              onClick={() => onTheme("dark")}
+              type="button"
+            >
+              Dark
+            </button>
+          </fieldset>
+        </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <fieldset className="inline-flex h-8 items-center rounded-lg border border-kumo-line bg-kumo-control p-0.5">
-          <legend className="sr-only">Preview width</legend>
-          <button
-            aria-pressed={!mobile}
-            className={segmentClass(!mobile)}
-            onClick={() => onViewport("desktop")}
-            type="button"
+      {picker.hasMoreControls ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            aria-label="Filter preview contacts by email"
+            className="h-8 max-w-60 text-xs"
+            onChange={(event) => picker.setSearch(event.target.value)}
+            placeholder="Find contact by email…"
+            type="search"
+            value={picker.search}
+          />
+          <Button
+            disabled={!picker.hasPrevious || picker.isFetching}
+            onClick={picker.handlePreviousPage}
+            size="xs"
+            variant="secondary"
           >
-            Desktop
-          </button>
-          <button
-            aria-pressed={mobile}
-            className={segmentClass(mobile)}
-            onClick={() => onViewport("mobile")}
-            type="button"
+            Previous
+          </Button>
+          <Button
+            disabled={!picker.hasNext || picker.isFetching}
+            onClick={picker.handleNextPage}
+            size="xs"
+            variant="secondary"
           >
-            Mobile
-          </button>
-        </fieldset>
-
-        <fieldset className="inline-flex h-8 items-center rounded-lg border border-kumo-line bg-kumo-control p-0.5">
-          <legend className="sr-only">Preview theme</legend>
-          <button
-            aria-pressed={!dark}
-            className={segmentClass(!dark)}
-            onClick={() => onTheme("light")}
-            type="button"
-          >
-            Light
-          </button>
-          <button
-            aria-pressed={dark}
-            className={segmentClass(dark)}
-            onClick={() => onTheme("dark")}
-            type="button"
-          >
-            Dark
-          </button>
-        </fieldset>
-      </div>
+            Next
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 };
@@ -221,17 +278,11 @@ export const CampaignPreviewFrame = ({
   subject: string;
   useServerPreview?: boolean;
 }) => {
-  const [selected, setSelected] = useState<string>(SAMPLE_VALUE);
   const [viewport, setViewport] = useState<Viewport>("desktop");
   const [theme, setTheme] = useState<PreviewTheme>("light");
 
-  const contactsQuery = useContactPage(organization.id, {});
-  const contacts = contactsQuery.data?.contacts ?? [];
-
-  const chosenContact =
-    selected === SAMPLE_VALUE
-      ? undefined
-      : contacts.find((contact) => contact.id === selected);
+  const picker = useContactPicker(organization.id);
+  const chosenContact = picker.selectedContact;
 
   const serverEnabled = useServerPreview && campaignId !== undefined;
 
@@ -272,24 +323,25 @@ export const CampaignPreviewFrame = ({
     [clientContext, html, organization]
   );
 
-  const renderedSubject =
-    serverEnabled && serverPreview.data !== undefined
-      ? serverPreview.data.subject
-      : clientSubject;
+  const hasCurrentServerPreview =
+    serverEnabled &&
+    serverPreview.data !== undefined &&
+    !serverPreview.isPlaceholderData;
 
-  const renderedHtml =
-    serverEnabled && serverPreview.data !== undefined
-      ? serverPreview.data.html
-      : clientHtml;
+  const renderedSubject = hasCurrentServerPreview
+    ? serverPreview.data.subject
+    : clientSubject;
+
+  const renderedHtml = hasCurrentServerPreview
+    ? serverPreview.data.html
+    : clientHtml;
 
   return (
     <div className="overflow-hidden rounded-xl border border-kumo-line bg-kumo-base">
       <PreviewToolbar
-        chosenContact={chosenContact}
-        contacts={contacts}
-        onSelectContact={setSelected}
         onTheme={setTheme}
         onViewport={setViewport}
+        picker={picker}
         theme={theme}
         viewport={viewport}
       />

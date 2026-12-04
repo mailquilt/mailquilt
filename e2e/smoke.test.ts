@@ -38,7 +38,10 @@ const addPostalAddress = async (page: Page) => {
   await page
     .getByRole("textbox", { name: "Postal address" })
     .fill("1 Smoke Test Lane\nTestville");
-  await page.getByRole("button", { name: "Save changes" }).click();
+  await page
+    .getByRole("region", { name: "Postal address" })
+    .getByRole("button", { name: "Save changes" })
+    .click();
   await expect(page.getByText("Saved the postal address")).toBeVisible();
 };
 

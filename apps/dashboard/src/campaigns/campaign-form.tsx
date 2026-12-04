@@ -558,7 +558,12 @@ export const CampaignForm = ({
                 <span>
                   Hosted installs require your organization’s own tracking
                   domain before open or click tracking can be turned on.{" "}
-                  <Link className="font-medium underline" to="/settings">
+                  <Link
+                    className="font-medium underline"
+                    rel="noopener noreferrer"
+                    target="_blank"
+                    to="/settings"
+                  >
                     Add a tracking domain
                   </Link>
                 </span>

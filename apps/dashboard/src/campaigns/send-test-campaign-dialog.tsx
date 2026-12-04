@@ -1,4 +1,4 @@
-import { Banner, Select } from "@cloudflare/kumo";
+import { Banner, Button, Input, Select } from "@cloudflare/kumo";
 import {
   ContactIdSchema,
   RateLimited,
@@ -9,15 +9,17 @@ import type { Campaign, Organization, TestEmailSent } from "@repo/domain";
 import { Predicate } from "effect";
 import { useId, useState } from "react";
 
-import { useContactPage } from "../audience/audience-api.ts";
 import { domainOf } from "../domains/dns-records.ts";
 import { LockSimpleIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
+import {
+  SAMPLE_CONTACT_VALUE,
+  useContactPicker,
+} from "./campaign-contact-picker.ts";
 import { useSendCampaignTest } from "./campaigns-api.ts";
 import { dnsProblemOf } from "./send-campaign-dialog.tsx";
 
-const SAMPLE_VALUE = "__sample__";
 const SECONDS_PER_MINUTE = 60;
 
 const failureMessageOf = (error: Error, campaign: Campaign) => {
@@ -94,16 +96,10 @@ export const SendTestCampaignDialog = ({
   const account = useAccount();
   const formId = useId();
   const send = useSendCampaignTest(organization.id, campaign.id);
-  const contactsQuery = useContactPage(organization.id, {}, open);
-  const contacts = contactsQuery.data?.contacts ?? [];
+  const picker = useContactPicker(organization.id, open);
+  const chosenContact = picker.selectedContact;
 
-  const [selected, setSelected] = useState<string>(SAMPLE_VALUE);
   const [outcome, setOutcome] = useState<Outcome>();
-
-  const chosenContact =
-    selected === SAMPLE_VALUE
-      ? undefined
-      : contacts.find((contact) => contact.id === selected);
 
   const sent = outcome?.kind === "sent";
 
@@ -111,6 +107,8 @@ export const SendTestCampaignDialog = ({
     if (send.isPending) {
       return;
     }
+
+    setOutcome(undefined);
 
     const payload =
       chosenContact === undefined
@@ -162,29 +160,87 @@ export const SendTestCampaignDialog = ({
           </span>
         </div>
 
-        <Select
-          className="w-full max-sm:h-11 pointer-coarse:h-11"
-          description="Choose any Contact to check how their custom fields and fallbacks render."
-          label="Fill merge tags as"
-          onValueChange={(value) =>
-            setSelected(value === null ? SAMPLE_VALUE : String(value))
-          }
-          renderValue={() =>
-            chosenContact === undefined
-              ? `${account.email} (sample values)`
-              : chosenContact.email
-          }
-          value={chosenContact === undefined ? SAMPLE_VALUE : chosenContact.id}
-        >
-          <Select.Option value={SAMPLE_VALUE}>
-            {account.email} (sample values)
-          </Select.Option>
-          {contacts.map((contact) => (
-            <Select.Option key={contact.id} value={contact.id}>
-              {contact.email}
+        <div className="flex flex-col gap-2">
+          <Select
+            className="w-full max-sm:h-11 pointer-coarse:h-11"
+            description="Choose any Contact to check how their custom fields and fallbacks render."
+            label="Fill merge tags as"
+            onValueChange={(value) => {
+              picker.selectByValue(
+                value === null ? SAMPLE_CONTACT_VALUE : String(value)
+              );
+              setOutcome(undefined);
+            }}
+            renderValue={() =>
+              chosenContact === undefined
+                ? `${account.email} (sample values)`
+                : chosenContact.email
+            }
+            value={
+              chosenContact === undefined
+                ? SAMPLE_CONTACT_VALUE
+                : chosenContact.id
+            }
+          >
+            <Select.Option value={SAMPLE_CONTACT_VALUE}>
+              {account.email} (sample values)
             </Select.Option>
-          ))}
-        </Select>
+            {picker.contacts.map((contact) => (
+              <Select.Option key={contact.id} value={contact.id}>
+                {contact.email}
+              </Select.Option>
+            ))}
+          </Select>
+
+          {picker.isPending ? (
+            <p className="text-xs text-kumo-subtle">Loading contacts…</p>
+          ) : null}
+
+          {picker.isError ? (
+            <div
+              className="flex items-center justify-between gap-2 text-xs text-kumo-danger"
+              role="alert"
+            >
+              <span>Couldn’t load contacts.</span>
+              <Button
+                onClick={picker.handleRetry}
+                size="xs"
+                variant="secondary"
+              >
+                Try again
+              </Button>
+            </div>
+          ) : null}
+
+          {picker.hasMoreControls ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                aria-label="Filter test contacts by email"
+                className="h-8 flex-1 text-xs"
+                onChange={(event) => picker.setSearch(event.target.value)}
+                placeholder="Find contact by email…"
+                type="search"
+                value={picker.search}
+              />
+              <Button
+                disabled={!picker.hasPrevious || picker.isFetching}
+                onClick={picker.handlePreviousPage}
+                size="xs"
+                variant="secondary"
+              >
+                Previous
+              </Button>
+              <Button
+                disabled={!picker.hasNext || picker.isFetching}
+                onClick={picker.handleNextPage}
+                size="xs"
+                variant="secondary"
+              >
+                Next
+              </Button>
+            </div>
+          ) : null}
+        </div>
 
         {outcome?.kind === "sent" ? (
           <output className="flex flex-col gap-1 rounded-lg border border-kumo-line bg-kumo-elevated px-3.5 py-2.5">
