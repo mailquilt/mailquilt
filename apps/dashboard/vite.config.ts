@@ -18,10 +18,57 @@ const PUBLIC_PAGES_STYLESHEET = "public-pages.css";
 
 const APP_STYLESHEET = /^assets\/styles-[\w-]+\.css$/u;
 
-const SCRIPT_TAG = /<script(?<attrs>[^>]*)>(?<body>[\s\S]*?)<\/script>/gu;
 const HAS_SRC_ATTR = /\bsrc\s*=/iu;
 
 const RENDERED_THEME_SCRIPT = `${themeScript};document.currentScript.remove()`;
+
+const rewriteInlineScripts = (
+  html: string,
+  onInline: (attrs: string, body: string) => string
+) => {
+  const lower = html.toLowerCase();
+  const parts: string[] = [];
+  let cursor = 0;
+
+  while (cursor < html.length) {
+    const start = lower.indexOf("<script", cursor);
+
+    if (start === -1) {
+      parts.push(html.slice(cursor));
+      break;
+    }
+
+    const openEnd = html.indexOf(">", start);
+
+    if (openEnd === -1) {
+      parts.push(html.slice(cursor));
+      break;
+    }
+
+    const closeStart = lower.indexOf("</script", openEnd + 1);
+    const closeEnd = closeStart === -1 ? -1 : html.indexOf(">", closeStart);
+
+    if (closeStart === -1 || closeEnd === -1) {
+      parts.push(html.slice(cursor));
+      break;
+    }
+
+    const attrs = html.slice(start + "<script".length, openEnd);
+    const body = html.slice(openEnd + 1, closeStart);
+
+    parts.push(html.slice(cursor, start));
+
+    if (HAS_SRC_ATTR.test(attrs) || body === RENDERED_THEME_SCRIPT) {
+      parts.push(html.slice(start, closeEnd + 1));
+    } else {
+      parts.push(onInline(attrs, body));
+    }
+
+    cursor = closeEnd + 1;
+  }
+
+  return parts.join("");
+};
 
 const externalizeRuntimeInlineScripts = () =>
   ({
@@ -42,24 +89,17 @@ const externalizeRuntimeInlineScripts = () =>
         const extracted: { readonly file: string; readonly body: string }[] =
           [];
 
-        const rewritten = html.replaceAll(
-          SCRIPT_TAG,
-          (match, attrs: string, body: string) => {
-            if (HAS_SRC_ATTR.test(attrs) || body === RENDERED_THEME_SCRIPT) {
-              return match;
-            }
+        const rewritten = rewriteInlineScripts(html, (attrs, body) => {
+          const hash = createHash("sha256")
+            .update(body)
+            .digest("hex")
+            .slice(0, 12);
 
-            const hash = createHash("sha256")
-              .update(body)
-              .digest("hex")
-              .slice(0, 12);
+          const file = `tsr-inline-${hash}.js`;
+          extracted.push({ body, file });
 
-            const file = `tsr-inline-${hash}.js`;
-            extracted.push({ body, file });
-
-            return `<script${attrs} src="/assets/${file}"></script>`;
-          }
-        );
+          return `<script${attrs} src="/assets/${file}"></script>`;
+        });
 
         if (extracted.length === 0) {
           return;
