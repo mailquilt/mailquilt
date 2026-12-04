@@ -16,6 +16,7 @@ import type {
   MissedScheduleReason,
   NoSubscribedContacts,
   OrganizationId,
+  OrganizationSuspended,
   PostalAddressRequired,
   ProviderConnection,
   ProviderConnectionId,
@@ -25,7 +26,6 @@ import type {
 } from "@repo/domain";
 import {
   CampaignPreview,
-  OrganizationSuspended,
   postalAddressLine,
   ProviderConnectionNotFound,
   RateLimited,
@@ -61,7 +61,10 @@ import { Contacts } from "./contacts.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
-import { Organizations } from "./organizations.ts";
+import {
+  Organizations,
+  requireOrganizationNotSuspended,
+} from "./organizations.ts";
 import { plainTextOf } from "./plain-text.ts";
 import { preferencesUrl } from "./preferences-link.ts";
 import { ProviderConnections } from "./provider-connections.ts";
@@ -346,16 +349,6 @@ export const countRecipients = (lists: typeof CampaignLists.Type) =>
     return { recipients: yield* campaigns.countRecipients(lists) };
   });
 
-const requireOrganizationNotSuspended = Effect.gen(
-  function* checkOrganizationNotSuspended() {
-    const organizations = yield* Organizations;
-
-    if (yield* organizations.isSuspended) {
-      return yield* new OrganizationSuspended();
-    }
-  }
-);
-
 const requireTrackingDomainIfHosted = (
   trackOpens: boolean,
   trackClicks: boolean
@@ -541,6 +534,7 @@ export const sendCampaignTest = (
   request: typeof CampaignTestSendRequest.Type
 ) =>
   Effect.gen(function* sendOrganizationCampaignTest() {
+    yield* requireOrganizationNotSuspended;
     const user = yield* CurrentUser;
     const limiter = yield* RateLimiter;
 
@@ -618,6 +612,8 @@ export const sendCampaignTest = (
         yield* Effect.sleep(DateTime.distance(reserved, slot.value));
       }
     }
+
+    yield* requireOrganizationNotSuspended;
 
     const sent = yield* sendThrough(opened, email).pipe(
       Effect.catchTag("SendDeferred", ({ failed }) => Effect.fail(failed))

@@ -352,14 +352,14 @@ export const makeAuth: Effect.Effect<
     Parameters<typeof createAuthMiddleware>[0]
   >[0];
 
-  const handleMagicLinkAfter = async (
+  const interceptTwoFactorSignIn = async (
     ctx: AfterAuthContext,
-    ipAddress: string | null
+    alwaysRedirect: boolean
   ) => {
     const sessionData = ctx.context.newSession;
 
     if (!sessionData) {
-      return;
+      return null;
     }
 
     const twoFactorUser = Schema.decodeUnknownOption(TwoFactorUser)(
@@ -367,53 +367,70 @@ export const makeAuth: Effect.Effect<
     );
 
     if (
-      Option.isSome(twoFactorUser) &&
-      twoFactorUser.value.twoFactorEnabled === true
+      Option.isNone(twoFactorUser) ||
+      twoFactorUser.value.twoFactorEnabled !== true
     ) {
-      deleteSessionCookie(ctx, true);
-      await ctx.context.internalAdapter.deleteSession(
-        sessionData.session.token
-      );
-      ctx.context.setNewSession(null);
+      return null;
+    }
 
-      const maxAge = TWO_FACTOR_COOKIE_MAX_AGE_SECONDS;
+    deleteSessionCookie(ctx, true);
+    await ctx.context.internalAdapter.deleteSession(sessionData.session.token);
+    ctx.context.setNewSession(null);
 
-      const twoFactorCookie = ctx.context.createAuthCookie("two_factor", {
-        maxAge,
-      });
+    const maxAge = TWO_FACTOR_COOKIE_MAX_AGE_SECONDS;
 
-      const identifier = `2fa-${generateRandomString(20)}`;
-      const expiresAt = new Date(Date.now() + maxAge * 1000);
+    const twoFactorCookie = ctx.context.createAuthCookie("two_factor", {
+      maxAge,
+    });
 
-      await ctx.context.internalAdapter.createVerificationValue({
-        expiresAt,
-        identifier,
-        value: sessionData.user.id,
-      });
-      await ctx.context.internalAdapter.createVerificationValue({
-        expiresAt,
-        identifier: `2fa-attempts-${identifier}`,
-        value: "0",
-      });
-      await ctx.setSignedCookie(
-        twoFactorCookie.name,
-        identifier,
-        ctx.context.secret,
-        twoFactorCookie.attributes
-      );
+    const identifier = `2fa-${generateRandomString(20)}`;
+    const expiresAt = new Date(Date.now() + maxAge * 1000);
 
-      const hasCallbackUrl =
-        Schema.is(Schema.Struct({ callbackURL: Schema.String }))(ctx.query) &&
-        ctx.query.callbackURL.length > 0;
+    await ctx.context.internalAdapter.createVerificationValue({
+      expiresAt,
+      identifier,
+      value: sessionData.user.id,
+    });
+    await ctx.context.internalAdapter.createVerificationValue({
+      expiresAt,
+      identifier: `2fa-attempts-${identifier}`,
+      value: "0",
+    });
+    await ctx.setSignedCookie(
+      twoFactorCookie.name,
+      identifier,
+      ctx.context.secret,
+      twoFactorCookie.attributes
+    );
 
-      if (hasCallbackUrl) {
-        throw ctx.redirect(`${config.appUrl}/sign-in?twoFactorRedirect=true`);
-      }
+    const hasCallbackUrl =
+      Schema.is(Schema.Struct({ callbackURL: Schema.String }))(ctx.query) &&
+      ctx.query.callbackURL.length > 0;
 
-      return ctx.json({
-        twoFactorMethods: ["totp"],
-        twoFactorRedirect: true,
-      });
+    if (alwaysRedirect || hasCallbackUrl) {
+      throw ctx.redirect(`${config.appUrl}/sign-in?twoFactorRedirect=true`);
+    }
+
+    return ctx.json({
+      twoFactorMethods: ["totp"],
+      twoFactorRedirect: true,
+    });
+  };
+
+  const handleMagicLinkAfter = async (
+    ctx: AfterAuthContext,
+    ipAddress: string | null
+  ) => {
+    const intercepted = await interceptTwoFactorSignIn(ctx, false);
+
+    if (intercepted !== null) {
+      return intercepted;
+    }
+
+    const sessionData = ctx.context.newSession;
+
+    if (!sessionData) {
+      return;
     }
 
     await recordSignIn(
@@ -421,6 +438,31 @@ export const makeAuth: Effect.Effect<
       sessionData.user.email,
       ipAddress,
       "Signed in with magic link."
+    );
+  };
+
+  const handleSocialSignInAfter = async (
+    ctx: AfterAuthContext,
+    ipAddress: string | null,
+    alwaysRedirect: boolean
+  ) => {
+    const intercepted = await interceptTwoFactorSignIn(ctx, alwaysRedirect);
+
+    if (intercepted !== null) {
+      return intercepted;
+    }
+
+    const sessionData = ctx.context.newSession;
+
+    if (!sessionData) {
+      return;
+    }
+
+    await recordSignIn(
+      sessionData.user.id,
+      sessionData.user.email,
+      ipAddress,
+      "Signed in with social provider."
     );
   };
 
@@ -695,18 +737,11 @@ export const makeAuth: Effect.Effect<
         }
 
         if (ctx.path.startsWith("/callback/")) {
-          const { newSession } = ctx.context;
+          return handleSocialSignInAfter(ctx, ipAddress, true);
+        }
 
-          if (newSession) {
-            await recordSignIn(
-              newSession.user.id,
-              newSession.user.email,
-              ipAddress,
-              "Signed in with social provider."
-            );
-          }
-
-          return;
+        if (ctx.path === "/sign-in/social") {
+          return handleSocialSignInAfter(ctx, ipAddress, false);
         }
 
         if (

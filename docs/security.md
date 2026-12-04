@@ -35,32 +35,32 @@ A control marked **planned** isn't built yet and names the issue that builds it.
 ### Authentication (Better Auth)
 
 - **Endpoint allow list.** Our router forwards only the Better Auth endpoints we use; everything else returns 404 first. `disabledPaths` is a second layer. Unused plugins are never installed.
-- **Sign-in methods:** email and password (with email verification required), magic link (single-use, hashed token at rest, delivered via System Mailer, respecting invite-only rules without revealing account existence), and opt-in Google and GitHub OAuth (`GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`, with `/callback/:id` restricted to `google` and `github`), all behind the Better Auth allow list (#32; dashboard UI follows). Candidate passwords on sign-up and password reset are checked against Have I Been Pwned's k-anonymity SHA-1 prefix API with `Add-Padding: true`; network or API failures fail open with a warning log so an upstream outage or offline self-host never blocks sign-up or resets.
-- **Two-factor sign-in:** optional in P1 (authenticator app TOTP plus single-use backup codes, #33; dashboard UI follows). Enrolment requires the account's password and a valid authenticator code before sign-in requires the second factor. TOTP secrets and backup codes are stored encrypted at rest; `/two-factor/get-totp-uri` and the email/SMS OTP endpoints stay disabled and outside the allow list. A sign-in challenge allows 5 tries, and 10 consecutive failed verifications lock the account for 15 minutes. Organizations can require it from P2.
+- **Sign-in methods:** email and password (with email verification required), magic link (single-use, hashed token at rest, delivered via System Mailer, respecting invite-only rules without revealing account existence), and opt-in Google and GitHub OAuth (`GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`, with `/callback/:id` restricted to `google` and `github`), all behind the Better Auth allow list (#32). Candidate passwords on sign-up and password reset are checked against Have I Been Pwned's k-anonymity SHA-1 prefix API with `Add-Padding: true`; network or API failures fail open with a warning log so an upstream outage or offline self-host never blocks sign-up or resets.
+- **Two-factor sign-in:** optional in P1 (authenticator app TOTP plus single-use backup codes, #33). Enrolment requires the account's password and a valid authenticator code before sign-in requires the second factor. TOTP secrets and backup codes are stored encrypted at rest; `/two-factor/get-totp-uri` and the email/SMS OTP endpoints stay disabled and outside the allow list. A sign-in challenge allows 5 tries, and 10 consecutive failed verifications lock the account for 15 minutes. Better Auth's `twoFactor` plugin only intercepts credential sign-ins (`/sign-in/email`), so Mailquilt's after-hooks explicitly enforce 2FA on magic-link verification (`/magic-link/verify`), OAuth callbacks (`/callback/:id`), and direct social ID-token sign-ins (`/sign-in/social`)—deleting the full session and issuing the `two_factor` challenge cookie. OAuth callbacks, and magic-link verification with a `callbackURL`, redirect to `/sign-in?twoFactorRedirect=true`; magic-link verification without a `callbackURL` and direct `/sign-in/social` ID-token sign-ins return JSON `{ "twoFactorMethods": ["totp"], "twoFactorRedirect": true }`. Organizations can require 2FA from P2.
 - **Responses don't reveal whether an account exists.**
 - **Cookies:** httpOnly, Secure, SameSite=Lax. Better Auth's origin and CSRF checks are pinned on, because Better Auth turns both off when `NODE_ENV` is `test` or `TEST` is set, and `trustedOrigins` is explicit. API tests show a signed-in change from another site, such as a sign-out, is refused, and so is a sign-in that would send the person to another site (#155).
-- **Sessions:** members can list their active sessions (`GET /api/auth/list-sessions`) and sign out individual sessions (`POST /api/auth/revoke-session`) or all other sessions (`POST /api/auth/revoke-other-sessions`), with cross-origin writes refused and revocation scoped to the signed-in user (#32; dashboard UI follows).
+- **Sessions:** members can list their active sessions (`GET /api/auth/list-sessions`) and sign out individual sessions (`POST /api/auth/revoke-session`) or all other sessions (`POST /api/auth/revoke-other-sessions`), with cross-origin writes refused and revocation scoped to the signed-in user (#32).
 - **Client IP header** is set explicitly: `cf-connecting-ip` on Cloudflare, the reverse proxy's header (`CLIENT_IP_HEADER`) on Docker, and the directly connected peer when Docker has no proxy. The default `x-forwarded-for` can be forged by clients, so Better Auth never reads it.
-- **Re-confirmation** (planned, #35): sensitive actions need a sign-in within the last 10 minutes, and Organization owners get an email:
-  - adding or changing a Provider Connection
+- **Re-confirmation** (#35): sensitive actions require a sign-in within the last 10 minutes (`RecentSignInRequired`, 403), and Organization owners receive a security alert email:
+  - adding, changing, setting default on, or deleting a Provider Connection
   - creating an API key
   - exporting Contacts
-  - inviting a member or changing a role
+  - inviting a member, changing a role, or removing a member
   - turning off 2FA
   - deleting the Organization
-- **Hosted** (planned, #38): Turnstile on sign-up and sign-in.
+- **Hosted** (#38): Turnstile is enforced on sign-up and sign-in (`MAILQUILT_HOSTED=true`).
 - **Self-hosted:** invite-only by default; a first-run wizard creates the instance admin.
 
 ### Authorization and tenant isolation
 
-- Every Organization-scoped endpoint declares its required role (`owner`, `admin`, or `member`) in `asMemberOf`. A non-member gets 404 (`OrganizationNotFound`); a member below the required role gets 403 (`InsufficientRole`). Owners manage members, roles and invitations (an Organization always keeps at least one owner); admins and owners manage Provider Connections, Sending Domains and the Organization's postal address; all members read the Organization and manage Contacts, Lists, Suppressions and Campaigns (#34; dashboard UI follows).
+- Every Organization-scoped endpoint declares its required role (`owner`, `admin`, or `member`) in `asMemberOf`. A non-member gets 404 (`OrganizationNotFound`); a member below the required role gets 403 (`InsufficientRole`). Owners manage members, roles and invitations (an Organization always keeps at least one owner); admins and owners manage Provider Connections, Sending Domains and the Organization's postal address; all members read the Organization and manage Contacts, Lists, Suppressions and Campaigns (#34).
 - Invitations are sent through the System Mailer with an HMAC-signed token (`purpose: "invitation"`, holding only the invitation ID, expiring after 7 days). Accepting an invitation requires a signed-in account whose email address matches the invitation. On an invite-only install, sign-up is permitted only for an email address with a pending, unexpired invitation (#34).
 - Every endpoint for one Organization's data names it in the path and checks the caller's membership on every request. A non-member gets the same 404 as for an Organization that doesn't exist ([ADR 0007](adr/0007-tenant-endpoints-name-the-organization-in-the-path.md)). The exceptions are unsubscribe, preferences, double opt-in confirmation, public signup pages (`/subscribe/:slug`), and invitation preview and acceptance, which are reached before a caller is a member: for unsubscribe, preferences, confirmation and invitations the signed token governs access (accepting an invitation also requires a signed-in account whose email matches the invitation), and a public signup page acts only on a List whose signup form a member explicitly enabled, never reveals whether an address is already subscribed, opted out or Suppressed, and never re-subscribes opted-out Contacts. An unsubscribe link changes only the named Contact's Subscriptions to that Campaign's Lists and their Opt-out; a preferences link changes only that Contact's existing Subscriptions and their Opt-out, and can lift it; a confirmation link expires after 7 days and confirms only a pending Subscription (ADR 0016).
 - Every repository method for tenant data requires the Organization from the request context.
 - A CI test suite attempts cross-Organization reads and writes, and fails when an endpoint for one Organization's data has no case in it.
 - A write that uses the session cookie is refused when its `Origin` is another site.
-- **API keys** (planned, #37):
-  - shown once and stored as a hash
+- **API keys** (#37):
+  - shown once and stored as a SHA-256 hash
   - `mq_` prefix, so GitHub secret scanning catches leaks
   - scoped, with last-used time and revocation
   - not usable from browsers (no CORS)
@@ -85,7 +85,8 @@ Backends are listed in [architecture.md](architecture.md#deployment-targets).
 
 ### Public endpoints
 
-- **Signed tokens:** a link in an email carries a token signed with HMAC-SHA-256 under a key derived from `ENCRYPTION_KEYS` for its purpose, so it rotates with that setting (ADR 0016). Its payload holds IDs only, never an address, and IDs aren't sequential. Unsubscribe, preferences, double opt-in confirmation and Organization invitation links use it now (#12, #13, #29, #34), and so do SES notifications URLs (#19) and bounce addresses (#21), whose compact form is lowercase with an 80-bit tag (ADR 0021); tracking tokens will (#23).
+- **Signed tokens:** a link in an email carries a token signed with HMAC-SHA-256 under a key derived from `ENCRYPTION_KEYS` for its purpose, so it rotates with that setting (ADR 0016). Its base64url payload is readable (not encrypted); IDs aren't sequential, and all purposes except `track-click` hold IDs only (never an email address). A `track-click` payload also carries the normalized destination URL, so any address embedded in a destination link (for example through a merge tag) is readable from the token. All 8 purposes are built and tested: `unsubscribe` (#12), `preferences` (#13), `confirmation` (#29), `invitation` (#34), `ses-notifications` (#19), compact `bounce` (#21, lowercase with an 80-bit tag per ADR 0021), `track-open`, and `track-click` (#23).
+- **Click redirects** (#23) go only to the `http:` or `https:` URL inside the signed `track-click` token (re-validated on verification), so they can't be used as open redirects.
 - **Unsubscribe, preferences and confirmation pages** send `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex` and a Content Security Policy that loads nothing from elsewhere, because the token is in the address. They escape every value they show.
 - **Public signup pages (`/subscribe/:slug`)** (#30):
   - Act only on Lists whose signup form a member explicitly enabled; unpublished slugs return 404.
@@ -93,13 +94,13 @@ Backends are listed in [architecture.md](architecture.md#deployment-targets).
   - Rate-limited to 10 submissions per minute per client IP (read from the configured trusted proxy header or peer address).
   - Double opt-in is on by default for new Lists on hosted installs (`MAILQUILT_HOSTED=true`); members can turn it off per List.
   - All List, Organization and form content is HTML-escaped, CSP allows `https://challenges.cloudflare.com` only when Turnstile is active, and responses never reveal whether an email is already subscribed, opted out or Suppressed (and never re-subscribe opted-out Contacts).
+- **Separate public domain on hosted** (#38): `PUBLIC_PAGES_URL` serves public pages from a domain that never receives session cookies.
+- **"Report abuse" and Organization suspension** (#38): hosted public pages link to `/abuse` and legal pages (`/legal/terms`, `/legal/privacy`, `/legal/acceptable-use`), and an instance admin can suspend an Organization. Suspended Organizations are blocked from every outbound send path (Campaigns, schedules, resumes, double opt-in confirmations, Provider Connection test emails, and Campaign test sends).
 
-Planned, with the features they protect.
+Planned, with the features they protect:
 
-- **Click redirects** (#23) go only to the URL inside the signed token, so they can't be used as open redirects.
 - **hCaptcha** as an alternative to Turnstile from P2. No reCAPTCHA.
-- **Separate public domain on hosted** (#38): public pages are served from a domain that never receives cookies. On a single-domain self-host, archive pages are sent with `Content-Security-Policy: sandbox`.
-- **"Report abuse"** (#38) link on hosted public pages; a super-admin can suspend an Organization.
+- **Archive pages** (P3): on a single-domain self-host, archive pages will be sent with `Content-Security-Policy: sandbox`.
 
 ### Incoming webhooks
 
@@ -124,44 +125,53 @@ All of these go through one outbound guard:
 
 - SMTP hosts
 - SNS signing certificates and subscription confirmations (#19), which connect by name after the check, since the host is always SNS's own; they follow no redirects, time out after 10 seconds and read at most 16 KB
-- planned, as each is built: outgoing webhooks, RSS fetches, image import from a URL (#25)
+- planned, as each is built: outgoing webhooks, RSS fetches, image import from a URL (P2+)
 
 SES requests don't need it: they go only to SES's own endpoint for the connection's Region, `https://email.<region>.amazonaws.com`, and a Region is checked to be letters, hyphens and a number before it's saved, so a member can't point one at another host (#18). Neither do Cloudflare Email requests: they go only to Cloudflare's API, `https://api.cloudflare.com/client/v4/accounts/<account ID>/email/sending/send`, and an account ID is checked to be 32 hexadecimal characters before it's saved, so it can't change the path (#20).
 
 The guard blocks private, link-local, loopback and cloud metadata addresses. It checks every address after DNS resolution, and the connection goes to the address it checked, so a second DNS answer can't redirect it ([ADR 0010](adr/0010-outbound-connections-go-to-the-address-the-guard-checked.md)). On Workers, SMTP connects by name after the check, because Cloudflare starts TLS only on a socket opened by name; a deployed Worker reaches only the public internet (`wrangler dev` can reach the local network), so a second answer can't lead anywhere the check would have refused. It limits how long a connection may take; HTTP fetches, once there are any, also get limits on redirects and response size.
 
-- **Hosted** (planned, #38): always on.
+- **Hosted** (#38): always on (`MAILQUILT_HOSTED=true` forces private-network blocking).
 - **Self-hosted:** private networks and loopback are allowed by default (internal SMTP relays are normal), and `BLOCK_PRIVATE_NETWORKS=true` turns the block on. Cloud metadata, link-local and reserved addresses are refused either way.
 
 Outgoing webhooks, once built, are HMAC-signed with a timestamp.
 
 ### Content and files
 
-- Email previews render in a sandboxed iframe with no scripts.
-- The merge-tag language cannot execute code, and Contact values are HTML-escaped (planned, #26).
-- Uploads are images only, size-limited, sniffed for type, with SVG blocked. They're served with `Content-Disposition` and `nosniff` (planned, #25).
-- CSV imports are size-limited and streamed (planned, #28). CSV exports escape cells starting with `=`, `+`, `-` or `@` (planned, #36).
+- Email preview iframes use `sandbox="allow-same-origin"` without `allow-scripts` so the dashboard can measure height and block link navigation while preventing script execution.
+- The merge-tag language cannot execute code; Contact values are HTML-escaped in HTML bodies, stripped of CR/LF in subjects, and raw in plain text (#26).
+- Image uploads are size-limited, magic-byte sniffed for type (PNG, JPEG, GIF, WebP only), with SVG blocked; they are served with `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`, and a restrictive CSP (#25).
+- CSV imports are size-limited (10 MiB, 100 columns, 100,000 rows) and streamed (#28). CSV exports escape formula-injection cells starting with `=`, `+`, `-`, `@`, tab, or CR (#36).
 
 ### Secrets and personal data
 
 - Saved Provider credentials go only to the server they were entered for: changing a connection's host, port or encryption needs them entered again.
 - Provider credentials are encrypted with AES-256-GCM under a versioned key from `ENCRYPTION_KEYS`, bound to their row so a copied value doesn't open elsewhere ([ADR 0009](adr/0009-secrets-are-sealed-under-versioned-keys-bound-to-their-row.md)). They are write-only in the API and held as Effect `Redacted` values so they never reach logs.
-- Logs never contain email addresses or message content.
+- **Exception to ADR 0009:** Better Auth's `two_factors` table encrypts TOTP secrets and backup codes at rest under `AUTH_SECRET` rather than `ENCRYPTION_KEYS`.
+- Logs never contain email addresses or message content. Better Auth logs request values and SQL errors verbatim unless capped at `error` level and scrubbed, so Mailquilt routes Better Auth logging through `packages/api/src/auth/log-message.ts` at `error` level with scrubbing.
 - Delivery events reference Contacts by ID. Deleting a Contact will anonymize their history; Contacts can't be deleted yet.
 
 ### Transport and headers
 
-Planned (#38): HSTS, a strict CSP on the dashboard, `frame-ancestors 'none'` and Referrer-Policy. Neither app sends them yet. Neither sends CORS headers, so other origins can't read API responses.
+Both the Node server (`SecurityHeadersMiddleware` in `packages/api/src/security-headers.ts`) and the Cloudflare Worker (`applySecurityHeadersToResponse`) attach security headers to every response while preserving stricter per-route overrides:
+
+- `Strict-Transport-Security: max-age=31536000; includeSubDomains` on HTTPS requests (`https:` URL or `x-forwarded-proto: https`)
+- `Content-Security-Policy`: `default-src 'none'; frame-ancestors 'none'` on `/api` routes, a strict dashboard CSP with `frame-ancestors 'none'` on the SPA, and a zero-external-origin CSP on token-bearing public pages
+- `X-Frame-Options: DENY`
+- `X-Content-Type-Options: nosniff`
+- `Referrer-Policy: strict-origin-when-cross-origin` (overridden to `no-referrer` on token-bearing public pages)
+
+Neither app sends CORS headers, so other origins can't read API responses.
 
 ### Resource limits
 
-- Request body size limits and maximum page sizes. Import size limits are planned (#28).
+- Request body size limits (64 KiB on JSON APIs, 10 MiB on CSV imports, 5 MiB on image uploads) and maximum page sizes (#25, #28).
 - Postgres `statement_timeout` is set to 30 seconds for the database role in Mailquilt's database, so every pool connecting as it (Node, pg-boss and Hyperdrive) enforces it without connection startup parameters. Migrations clear it for their own transaction (`SET LOCAL statement_timeout = 0`) so a slow migration or a replica waiting behind one isn't cut short (#154).
-- Hosted runs behind Cloudflare (planned, #38).
+- Hosted runs behind Cloudflare (#38).
 
 ### Visibility
 
-- **Security event log** (planned, #35; core, 90 days, visible to owners): sign-ins, failed sign-ins, 2FA changes, API key and Provider Connection changes, exports, role changes.
+- **Security event log** (#35; core, 90-day retention with daily pruning, visible to Organization owners): records sign-ins, failed sign-ins, 2FA changes, API key and Provider Connection changes, Contact exports, member/role changes, and Organization suspension/unsuspension.
 - The full audit log of every change is an `ee/` feature (P4).
 
 ### Supply chain and release
@@ -174,7 +184,20 @@ Planned (#38): HSTS, a strict CSP on the dashboard, `frame-ancestors 'none'` and
 
 ## Verification
 
-- OWASP ASVS Level 2 checklist, reviewed at the end of each phase (P1's is #42).
-- CI security suites: tenant isolation, rate limits, SSRF blocking, Better Auth endpoints outside the allow list. Token tampering comes with the first signed token (#12).
+- **OWASP ASVS Level 2 (P1 verified under #42):**
+  | Area | P1 Status & Evidence |
+  | --- | --- |
+  | V2 Authentication | Pass — Better Auth allow list, HIBP breach checks, TOTP + backup-code 2FA enforced across password, magic-link, and OAuth callbacks, lockout & rate limits, 10-minute re-confirmation across all 6 sensitive actions |
+  | V3 Session Management | Pass — `HttpOnly`/`Secure`/`SameSite=Lax` cookies, pinned CSRF & Origin checks, session list/revocation, cookieless public pages |
+  | V4 Access Control | Pass — path-scoped `CurrentOrganization`, `asMemberOf` RBAC, CI cross-Organization & foreign-resource-ID isolation suite, scoped hashed `mq_` API keys, suspension blocking all outbound sends |
+  | V5 Validation & Encoding | Pass — Effect Schema decoding, HTML-escaped merge tags & public pages, CSV formula escaping, magic-byte image sniffing with SVG blocked, sandboxed preview iframes |
+  | V6 Cryptography | Pass — AES-256-GCM row-bound credential sealing (ADR 0009), HKDF-derived HMAC-SHA-256 tokens across all 8 purposes with cross-purpose refusal and key rotation, `AUTH_SECRET` exception documented for `two_factors` |
+  | V7 Error Handling & Logging | Pass — scrubbed Better Auth error-only logging (`packages/api/src/auth/log-message.ts`), redacted credentials, 90-day owner-visible security event log |
+  | V8 Data Protection | Pass — no-store/no-referrer headers on token pages, write-only credentials, no PII in logs or ID-only token URLs (`track-click` carries the author's destination URL in its readable payload) |
+  | V9 Communications | Pass — HSTS on HTTPS, TLS/STARTTLS enforcement on SMTP connections configured with `tls` or `starttls` (self-hosted connections may opt into `none` for local relays), HTTPS-only SNS cert validation |
+  | V10–V12 Files, Business Logic & SSRF | Pass — single DNS-checked outbound guard (ADR 0010), 64 KiB/5 MiB/10 MiB body limits, 30s Postgres `statement_timeout`, strict `http:`/`https:` click-tracking redirect validation |
+  | V13–V14 API & Configuration | Pass — strict CSP, `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff`, no CORS, pinned catalog with 7-day release age, CodeQL/audit/SBOM/Cosign |
+  - Follow-up non-release-blocking hardening items are tracked in #227; hosted fair-use plan caps wait for hosted plans (#153).
+- **CI security suites:** tenant isolation (including foreign resource IDs and mixed-org signed tokens), signed-token tampering and cross-purpose refusal across all 8 purposes, rate limits, 10-minute re-confirmation across all 6 sensitive actions, SSRF blocking, Better Auth allow list, and suspension enforcement across all outbound send paths.
 - A security review on every pull request that touches authentication, public endpoints or outbound requests.
 - A paid external penetration test once paid revenue can cover it (P4).

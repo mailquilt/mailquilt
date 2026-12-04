@@ -17,6 +17,8 @@ import {
 import { Effect, Fiber, Layer, Option, pipe, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
 import { vi } from "vitest";
 
 import {
@@ -1959,6 +1961,107 @@ layer(
         assert.strictEqual(googleCallback.status, 302);
         assert.strictEqual(githubCallback.status, 302);
         assert.strictEqual(appleCallback.status, 404);
+      })
+  );
+
+  test.effect(
+    "requires the second factor before OAuth callback grants a session for an enrolled user",
+    () =>
+      Effect.gen(function* oauthRequiresTwoFactor() {
+        const { email, totpURI } = yield* enrolledTwoFactorAccount;
+
+        const started = yield* send("POST", "/api/auth/sign-in/social", {
+          body: {
+            callbackURL: `${APP_URL}/`,
+            disableRedirect: true,
+            provider: "github",
+          },
+          headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(started.status, 200);
+
+        const startedBody = yield* Effect.promise(() => started.json()).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(SocialSignInResponse))
+        );
+
+        const state = new URL(startedBody.url).searchParams.get("state") ?? "";
+
+        assert.notStrictEqual(state, "");
+
+        const stateCookies = activeCookies(started);
+
+        const callbackHeaders =
+          stateCookies === ""
+            ? { [TRUSTED_IP_HEADER]: uniqueIp() }
+            : { cookie: stateCookies, [TRUSTED_IP_HEADER]: uniqueIp() };
+
+        const githubOAuthServer = setupServer(
+          http.post("https://github.com/login/oauth/access_token", () =>
+            HttpResponse.json({
+              access_token: "gho_test_token",
+              scope: "read:user,user:email",
+              token_type: "bearer",
+            })
+          ),
+          http.get("https://api.github.com/user", () =>
+            HttpResponse.json({
+              avatar_url: null,
+              email,
+              id: 987_654_321,
+              login: "ada-2fa",
+              name: "Ada",
+            })
+          ),
+          http.get("https://api.github.com/user/emails", () =>
+            HttpResponse.json([{ email, primary: true, verified: true }])
+          )
+        );
+
+        const callback = yield* Effect.acquireUseRelease(
+          Effect.sync(() => {
+            githubOAuthServer.listen({ onUnhandledFrame: "error" });
+          }),
+          () =>
+            send(
+              "GET",
+              `/api/auth/callback/github?code=test-oauth-code&state=${encodeURIComponent(state)}`,
+              { headers: callbackHeaders }
+            ),
+          () =>
+            Effect.sync(() => {
+              githubOAuthServer.close();
+            })
+        );
+
+        assert.strictEqual(callback.status, 302);
+        assert.strictEqual(
+          callback.headers.get("location"),
+          `${APP_URL}/sign-in?twoFactorRedirect=true`
+        );
+
+        const challengeCookies = activeCookies(callback);
+
+        assert.include(challengeCookies, "two_factor=");
+        assert.isNull(yield* sessionFor(challengeCookies));
+
+        const completed = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-totp",
+          {
+            body: { code: totpFromUri(totpURI) },
+            headers: {
+              cookie: challengeCookies,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(completed.status, 200);
+        assert.strictEqual(
+          (yield* sessionFor(activeCookies(completed)))?.user.email,
+          email
+        );
       })
   );
 });

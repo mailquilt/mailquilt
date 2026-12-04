@@ -66,6 +66,15 @@ describe("signed tokens", () => {
     }).pipe(Effect.provide(tokensWith(`${KEY_1},${KEY_2}`)))
   );
 
+  it.effect("refuses a token made for another purpose", () =>
+    Effect.gen(function* wrongPurpose() {
+      const tokens = yield* SignedTokens;
+      const token = yield* tokens.sign("preferences", PAYLOAD);
+
+      assert.deepStrictEqual(yield* verify(token), REFUSED);
+    }).pipe(Effect.provide(tokensWith(KEY_1)))
+  );
+
   it.effect("refuses a token signed by another install's keys", () =>
     Effect.gen(function* otherKeys() {
       const token = yield* sign().pipe(

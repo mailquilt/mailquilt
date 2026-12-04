@@ -337,6 +337,15 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(exportErr._tag, "RecentSignInRequired");
 
+          const createApiKeyErr = yield* twoFactor.client.apiKeys
+            .create({
+              params: { organizationId: organization.id },
+              payload: { name: "Blocked Key", scopes: ["contacts:read"] },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(createApiKeyErr._tag, "RecentSignInRequired");
+
           const disableTwoFactorStale = yield* send(
             "POST",
             "/api/auth/two-factor/disable",

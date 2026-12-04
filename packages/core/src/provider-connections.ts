@@ -22,6 +22,7 @@ import type { DateTime, Option } from "effect";
 
 import type { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
+import { requireOrganizationNotSuspended } from "./organizations.ts";
 import { sendThrough } from "./provider.ts";
 import type { ProviderConnectionWithCredentials } from "./provider.ts";
 import { RateLimiter } from "./rate-limiter.ts";
@@ -297,6 +298,7 @@ const sendsThrough = (opened: ProviderConnectionWithCredentials) => {
  */
 export const sendTestEmail = (id: ProviderConnectionId, to: string) =>
   Effect.gen(function* sendProviderTestEmail() {
+    yield* requireOrganizationNotSuspended;
     const user = yield* CurrentUser;
     const limiter = yield* RateLimiter;
 

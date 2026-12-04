@@ -5,7 +5,12 @@ import type {
   Role,
   UserId,
 } from "@repo/domain";
-import { hasRole, InsufficientRole, OrganizationNotFound } from "@repo/domain";
+import {
+  hasRole,
+  InsufficientRole,
+  OrganizationNotFound,
+  OrganizationSuspended,
+} from "@repo/domain";
 import { Context, Effect, Option } from "effect";
 
 import { CurrentMembership } from "./current-membership.ts";
@@ -112,6 +117,17 @@ export class Organizations extends Context.Service<
     >;
   }
 >()("@repo/core/Organizations") {}
+
+/** Fails with `OrganizationSuspended` when the current Organization is suspended. */
+export const requireOrganizationNotSuspended = Effect.gen(
+  function* checkOrganizationNotSuspended() {
+    const organizations = yield* Organizations;
+
+    if (yield* organizations.isSuspended) {
+      return yield* new OrganizationSuspended();
+    }
+  }
+);
 
 /** Creates an Organization owned by the signed-in person. */
 export const createOrganization = (name: string) =>
