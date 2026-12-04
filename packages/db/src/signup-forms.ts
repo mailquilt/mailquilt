@@ -9,7 +9,7 @@ import {
   OrganizationIdSchema,
   SignupFormSlugTaken,
 } from "@repo/domain";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { Cause, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -156,6 +156,7 @@ export const SignupFormsLive = Layer.effect(
             .where(
               and(
                 eq(lists.signupFormEnabled, true),
+                isNull(organizations.suspendedAt),
                 sql`lower(${lists.signupFormSlug}) = lower(${slug})`
               )
             )
@@ -210,9 +211,14 @@ export const SignupFormsLive = Layer.effect(
                   slug: lists.signupFormSlug,
                 })
                 .from(lists)
+                .innerJoin(
+                  organizations,
+                  eq(organizations.id, lists.organizationId)
+                )
                 .where(
                   and(
                     eq(lists.signupFormEnabled, true),
+                    isNull(organizations.suspendedAt),
                     sql`lower(${lists.signupFormSlug}) = lower(${slug})`
                   )
                 )

@@ -789,6 +789,29 @@ layer(TestApp, { timeout: "2 minutes" })(
           );
 
           assert.strictEqual(rawPreview.status, 200);
+          assert.strictEqual(
+            rawPreview.headers.get("cache-control"),
+            "no-store"
+          );
+          assert.strictEqual(
+            rawPreview.headers.get("referrer-policy"),
+            "no-referrer"
+          );
+
+          const rawMissingPreview = yield* send(
+            "GET",
+            "/api/invitations/preview?token=invalid-token"
+          );
+
+          assert.strictEqual(rawMissingPreview.status, 404);
+          assert.strictEqual(
+            rawMissingPreview.headers.get("cache-control"),
+            "no-store"
+          );
+          assert.strictEqual(
+            rawMissingPreview.headers.get("referrer-policy"),
+            "no-referrer"
+          );
 
           const rawPreviewJson = yield* Effect.promise(() =>
             rawPreview.json()

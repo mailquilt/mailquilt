@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { DropdownMenu } from "@cloudflare/kumo";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { DetachedWindowAPI } from "happy-dom";
@@ -85,5 +89,17 @@ describe("theme picker", () => {
     );
     reloadPage();
     expect(document.documentElement.dataset.mode).toBe("dark");
+  });
+
+  it("keeps the inline theme script's SHA-256 hash in sync with public/_headers", () => {
+    const rendered = `${themeScript};document.currentScript.remove()`;
+    const hash = `sha256-${createHash("sha256").update(rendered).digest("base64")}`;
+
+    const headersFile = readFileSync(
+      path.resolve(import.meta.dirname, "../../public/_headers"),
+      "utf-8"
+    );
+
+    expect(headersFile).toContain(`'${hash}'`);
   });
 });

@@ -861,6 +861,20 @@ export const makeAuth: Effect.Effect<
           );
 
           assertRateLimitAllowed(decision);
+
+          return;
+        }
+
+        if (ctx.path === "/send-verification-email") {
+          const decision = await runPromise(
+            consumeForEmail(
+              "verification-email",
+              emailBody.value.email,
+              EMAIL_LINK_PER_ADDRESS
+            )
+          );
+
+          assertRateLimitAllowed(decision);
         }
       }),
     },

@@ -10,12 +10,20 @@ import {
 export const HSTS_HEADER = "max-age=31536000; includeSubDomains";
 
 /**
- * Strict Content Security Policy for the dashboard SPA and static assets.
- * Allows self-hosted assets, inline theme/Kumo styles, and Cloudflare
- * Turnstile widget frames/scripts while preventing framing (`frame-ancestors 'none'`).
+ * SHA-256 hash of the dashboard's inline theme script as rendered by
+ * `<ScriptOnce>{themeScript}</ScriptOnce>` in `apps/dashboard/src/routes/__root.tsx`,
+ * so `DASHBOARD_CSP` allows it without `'unsafe-inline'`.
  */
-export const DASHBOARD_CSP =
-  "default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self'; frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+export const DASHBOARD_THEME_SCRIPT_HASH =
+  "sha256-sv+9IBoSDP7FDrfKNDrT559yGSff1UdktrMs4jUnVrQ=";
+
+/**
+ * Strict Content Security Policy for the dashboard SPA and static assets.
+ * Allows self-hosted assets, the hashed inline theme script, inline Kumo
+ * styles, and Cloudflare Turnstile widget frames/scripts while preventing
+ * framing (`frame-ancestors 'none'`).
+ */
+export const DASHBOARD_CSP = `default-src 'self'; script-src 'self' '${DASHBOARD_THEME_SCRIPT_HASH}' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self'; frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
 
 /** Strict Content Security Policy for JSON API responses. */
 export const API_CSP = "default-src 'none'; frame-ancestors 'none'";

@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { assert, describe, it } from "@effect/vitest";
 import { Headers } from "effect/http";
 
@@ -6,6 +9,7 @@ import {
   API_CSP,
   applySecurityHeadersToResponse,
   DASHBOARD_CSP,
+  DASHBOARD_THEME_SCRIPT_HASH,
   DEFAULT_REFERRER_POLICY,
   HSTS_HEADER,
 } from "./security-headers.ts";
@@ -113,5 +117,30 @@ describe("security headers on responses", () => {
 
     assert.notStrictEqual(separateCsp, "sandbox");
     assert.include(separateCsp, "frame-ancestors 'none'");
+  });
+
+  it("allows only the hashed inline theme script in DASHBOARD_CSP and keeps apps/dashboard/public/_headers in sync", () => {
+    const scriptSrc = DASHBOARD_CSP.split(";")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith("script-src "));
+
+    assert.isDefined(scriptSrc);
+    assert.notInclude(scriptSrc ?? "", "'unsafe-inline'");
+    assert.include(scriptSrc ?? "", `'${DASHBOARD_THEME_SCRIPT_HASH}'`);
+
+    const headersFile = readFileSync(
+      path.resolve(
+        import.meta.dirname,
+        "../../../apps/dashboard/public/_headers"
+      ),
+      "utf-8"
+    );
+
+    const cspLine = headersFile
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => line.startsWith("Content-Security-Policy:"));
+
+    assert.strictEqual(cspLine, `Content-Security-Policy: ${DASHBOARD_CSP}`);
   });
 });

@@ -21,15 +21,12 @@ const applyTheme = (storageKey: string) => {
 
 /**
  * Inline script for the app shell. It sets the theme before the first paint,
- * then follows device changes and choices made in other tabs. `applyTheme`
- * is inlined by its source, so it must not use anything from this module.
+ * then follows device changes and choices made in other tabs. Kept as a
+ * deterministic string literal so its SHA-256 hash in `DASHBOARD_CSP`
+ * (`packages/api/src/security-headers.ts` and `apps/dashboard/public/_headers`)
+ * stays stable across builds.
  */
-export const themeScript = `{
-  const apply = () => (${applyTheme.toString()})(${JSON.stringify(STORAGE_KEY)});
-  apply();
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", apply);
-  addEventListener("storage", apply);
-}`;
+export const themeScript = `{const apply=()=>{let saved=null;try{saved=localStorage.getItem("mailquilt-theme")}catch{saved=null}const dark=saved==="dark"||(saved!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.mode=dark?"dark":"light"};apply();matchMedia("(prefers-color-scheme: dark)").addEventListener("change",apply);addEventListener("storage",apply)}`;
 
 const listeners = new Set<() => void>();
 

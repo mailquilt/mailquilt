@@ -1454,6 +1454,42 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
   );
 
   test.effect(
+    "rate-limits verification email requests to 3 per hour per email across IPs",
+    () =>
+      Effect.gen(function* verificationEmailRateLimit() {
+        const email = uniqueEmail();
+        const signedUp = yield* signUp(email);
+
+        assert.strictEqual(signedUp.status, 200);
+
+        for (let attempt = 1; attempt <= 3; attempt += 1) {
+          const response = yield* send(
+            "POST",
+            "/api/auth/send-verification-email",
+            {
+              body: { email },
+              headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+            }
+          );
+
+          assert.strictEqual(response.status, 200);
+        }
+
+        const limited = yield* send(
+          "POST",
+          "/api/auth/send-verification-email",
+          {
+            body: { email: email.toUpperCase() },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(limited.status, 429);
+        assert.isNotNull(limited.headers.get("x-retry-after"));
+      })
+  );
+
+  test.effect(
     "does not reveal whether an account exists on sign-in or password reset, and rate-limits resets to 3 per hour per email",
     () =>
       Effect.gen(function* nonEnumeratingAuth() {
