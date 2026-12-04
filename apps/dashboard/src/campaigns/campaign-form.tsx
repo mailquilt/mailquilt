@@ -3,6 +3,7 @@ import {
   Button,
   LinkButton,
   Select,
+  Switch,
   Tabs,
   Textarea,
 } from "@cloudflare/kumo";
@@ -22,11 +23,12 @@ import type {
   Campaign,
   CampaignDraft,
   List,
-  OrganizationId,
+  Organization,
   ProviderConnection,
 } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
+import { Link } from "@tanstack/react-router";
 import { Schema } from "effect";
 import type { Types } from "effect";
 import { useId, useState } from "react";
@@ -37,7 +39,7 @@ import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { SettingsSection } from "../layout/settings-section.tsx";
-import { EmailPreview } from "./email-preview.tsx";
+import { CampaignPreviewFrame } from "./campaign-preview.tsx";
 import { ListChecklists, ReachLine } from "./list-choice.tsx";
 
 const KIB = 1024;
@@ -53,6 +55,8 @@ const CampaignFormValues = Schema.Struct({
   providerConnectionId: ProviderConnectionIdSchema,
   replyTo: Schema.Trim,
   subject: CampaignSubject,
+  trackClicks: Schema.Boolean,
+  trackOpens: Schema.Boolean,
 });
 
 const decodeValues = Schema.decodeSync(CampaignFormValues);
@@ -115,6 +119,8 @@ const defaultsFor = (
         : "",
       replyTo: campaign.replyTo ?? "",
       subject: campaign.subject,
+      trackClicks: campaign.trackClicks,
+      trackOpens: campaign.trackOpens,
     };
 
     return values;
@@ -135,12 +141,17 @@ const defaultsFor = (
     providerConnectionId: connection?.id ?? "",
     replyTo: "",
     subject: "",
+    trackClicks: false,
+    trackOpens: false,
   };
 
   return values;
 };
 
-const draftFrom = (value: typeof CampaignFormValues.Type) => {
+const draftFrom = (
+  value: typeof CampaignFormValues.Type,
+  campaign?: Campaign
+) => {
   const draft: Types.Mutable<typeof CampaignDraft.Type> = {
     from:
       value.fromName === ""
@@ -155,6 +166,14 @@ const draftFrom = (value: typeof CampaignFormValues.Type) => {
 
   if (value.replyTo !== "") {
     draft.replyTo = value.replyTo;
+  }
+
+  if (value.trackOpens || campaign?.trackOpens === true) {
+    draft.trackOpens = value.trackOpens;
+  }
+
+  if (value.trackClicks || campaign?.trackClicks === true) {
+    draft.trackClicks = value.trackClicks;
   }
 
   return draft satisfies typeof CampaignDraft.Type;
@@ -200,11 +219,19 @@ const ChoiceField = ({
 
 const ContentField = ({
   field,
+  fromEmail,
+  fromName,
   onTab,
+  organization,
+  subject,
   tab,
 }: {
   field: AnyFieldApi;
+  fromEmail: string;
+  fromName: string;
   onTab: (tab: Tab) => void;
+  organization: Organization;
+  subject: string;
   tab: Tab;
 }) => {
   const { message, submissions } = useFieldError(field);
@@ -222,7 +249,16 @@ const ContentField = ({
       : "As the email arrives. Links in the preview don’t open.";
 
   let content = (
-    <EmailPreview className="h-[22rem] max-sm:h-[18rem]" html={html} />
+    <CampaignPreviewFrame
+      className="h-[22rem] max-sm:h-[18rem]"
+      from={{
+        email: fromEmail,
+        name: fromName.trim() === "" ? undefined : fromName,
+      }}
+      html={html}
+      organization={organization}
+      subject={subject}
+    />
   );
 
   if (tab === "html") {
@@ -323,8 +359,9 @@ export const CampaignForm = ({
   failureMessage,
   lists,
   onSubmit,
-  organizationId,
+  organization,
   submitLabel,
+  trackingDomainRequired = false,
 }: {
   busy: boolean;
   /** The submit button's label while saving, such as "Saving draft…". */
@@ -336,16 +373,21 @@ export const CampaignForm = ({
   failureMessage: string | undefined;
   lists: readonly List[];
   onSubmit: (draft: typeof CampaignDraft.Type) => void;
-  organizationId: OrganizationId;
+  organization: Organization;
   submitLabel: string;
+  /** True on hosted installs when the Organization has not set a tracking domain. */
+  trackingDomainRequired?: boolean;
 }) => {
   const [tab, setTab] = useState<Tab>("html");
+
+  const hostedBlocked =
+    trackingDomainRequired && organization.trackingDomain === null;
 
   const form = useForm({
     defaultValues: defaultsFor(lists, connections, campaign),
     onSubmit: ({ value }) => {
       if (!busy) {
-        onSubmit(draftFrom(decodeValues(value)));
+        onSubmit(draftFrom(decodeValues(value), campaign));
       }
     },
     // WARNING: the HTML's error and its field show only on the HTML tab, and focus moves to the first field with an error once this returns, so the tab must be drawn before then.
@@ -367,6 +409,10 @@ export const CampaignForm = ({
     form.store,
     (state) => state.values.providerConnectionId
   );
+
+  const fromEmail = useStore(form.store, (state) => state.values.fromEmail);
+  const fromName = useStore(form.store, (state) => state.values.fromName);
+  const subject = useStore(form.store, (state) => state.values.subject);
 
   const connection = connections.find(
     (candidate) => candidate.id === connectionId
@@ -402,7 +448,7 @@ export const CampaignForm = ({
           excludedListIds={excludedListIds.map((id) => ListIdSchema.make(id))}
           listIds={listIds.map((id) => ListIdSchema.make(id))}
           lists={lists}
-          organizationId={organizationId}
+          organizationId={organization.id}
         />
       </SettingsSection>
       <SettingsSection
@@ -502,6 +548,86 @@ export const CampaignForm = ({
         </form.Field>
       </SettingsSection>
       <SettingsSection
+        about="Both toggles start off so emails stay plain unless you choose to measure engagement."
+        title="Tracking"
+      >
+        <div className="flex flex-col gap-4">
+          {hostedBlocked ? (
+            <Banner
+              description={
+                <span>
+                  Hosted installs require your organization’s own tracking
+                  domain before open or click tracking can be turned on.{" "}
+                  <Link className="font-medium underline" to="/settings">
+                    Add a tracking domain
+                  </Link>
+                </span>
+              }
+              title="Tracking domain required"
+              variant="alert"
+            />
+          ) : null}
+
+          <div className="divide-y divide-kumo-hairline border-y border-kumo-hairline">
+            <form.Field name="trackOpens">
+              {(field) => (
+                <div className="flex items-start justify-between gap-6 py-4">
+                  <div className="flex flex-col gap-1">
+                    <span className="text-sm font-medium text-kumo-strong">
+                      Track opens
+                    </span>
+                    <span className="text-sm text-kumo-subtle">
+                      Adds a 1×1 tracking pixel. Open counts are inflated by
+                      Apple Mail Privacy Protection pre-fetches.
+                    </span>
+                  </div>
+                  <div className="pt-0.5">
+                    <Switch
+                      aria-label="Track opens"
+                      checked={field.state.value}
+                      disabled={hostedBlocked && !field.state.value}
+                      onCheckedChange={(checked) => field.handleChange(checked)}
+                    />
+                  </div>
+                </div>
+              )}
+            </form.Field>
+
+            <form.Field name="trackClicks">
+              {(field) => (
+                <div className="flex items-start justify-between gap-6 py-4">
+                  <div className="flex flex-col gap-1">
+                    <span className="text-sm font-medium text-kumo-strong">
+                      Track clicks
+                    </span>
+                    <span className="text-sm text-kumo-subtle">
+                      Rewrites links through{" "}
+                      {organization.trackingDomain === null ? (
+                        "your tracking domain"
+                      ) : (
+                        <span className="mq-inline-mono">
+                          {organization.trackingDomain}
+                        </span>
+                      )}{" "}
+                      using signed tokens. Unsubscribe and preferences links
+                      stay untouched.
+                    </span>
+                  </div>
+                  <div className="pt-0.5">
+                    <Switch
+                      aria-label="Track clicks"
+                      checked={field.state.value}
+                      disabled={hostedBlocked && !field.state.value}
+                      onCheckedChange={(checked) => field.handleChange(checked)}
+                    />
+                  </div>
+                </div>
+              )}
+            </form.Field>
+          </div>
+        </div>
+      </SettingsSection>
+      <SettingsSection
         about="The subject line, and the HTML from the editor you design in."
         title="Email"
       >
@@ -517,7 +643,17 @@ export const CampaignForm = ({
           )}
         </form.Field>
         <form.Field name="html" validators={CHECKS.html}>
-          {(field) => <ContentField field={field} onTab={setTab} tab={tab} />}
+          {(field) => (
+            <ContentField
+              field={field}
+              fromEmail={fromEmail}
+              fromName={fromName}
+              onTab={setTab}
+              organization={organization}
+              subject={subject}
+              tab={tab}
+            />
+          )}
         </form.Field>
         {failureMessage === undefined ? null : (
           <Banner role="alert" title={failureMessage} variant="error" />

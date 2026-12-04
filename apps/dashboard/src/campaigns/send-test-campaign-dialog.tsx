@@ -1,0 +1,215 @@
+import { Banner, Select } from "@cloudflare/kumo";
+import {
+  ContactIdSchema,
+  RateLimited,
+  SendFailed,
+  TEST_EMAIL_LIMIT,
+} from "@repo/domain";
+import type { Campaign, Organization, TestEmailSent } from "@repo/domain";
+import { Predicate } from "effect";
+import { useId, useState } from "react";
+
+import { useContactPage } from "../audience/audience-api.ts";
+import { domainOf } from "../domains/dns-records.ts";
+import { LockSimpleIcon } from "../icons/icons.tsx";
+import { ActionDialog } from "../layout/action-dialog.tsx";
+import { useAccount } from "../layout/session-gates.tsx";
+import { useSendCampaignTest } from "./campaigns-api.ts";
+import { dnsProblemOf } from "./send-campaign-dialog.tsx";
+
+const SAMPLE_VALUE = "__sample__";
+const SECONDS_PER_MINUTE = 60;
+
+const failureMessageOf = (error: Error, campaign: Campaign) => {
+  if (error instanceof RateLimited) {
+    const minutes = Math.max(
+      1,
+      Math.ceil(error.retryAfterSeconds / SECONDS_PER_MINUTE)
+    );
+
+    return `You’ve sent ${TEST_EMAIL_LIMIT.max} test emails in the last ${TEST_EMAIL_LIMIT.minutes} minutes. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
+  }
+
+  if (Predicate.isTagged(error, "SendingDomainRequired")) {
+    return `Add ${domainOf(campaign.from.email)} as a sending domain before sending a test email.`;
+  }
+
+  if (Predicate.isTagged(error, "SendingDomainNotReady")) {
+    return `${domainOf(campaign.from.email)} hasn’t passed its DKIM and DMARC checks yet.`;
+  }
+
+  const dns = dnsProblemOf(error, "No test email was sent.");
+
+  if (dns !== undefined) {
+    return dns;
+  }
+
+  if (Predicate.isTagged(error, "ProviderConnectionNotFound")) {
+    return "The provider connection for this campaign was deleted. Edit the draft to choose another.";
+  }
+
+  if (Predicate.isTagged(error, "ContactNotFound")) {
+    return "The chosen contact no longer exists. Choose another or use sample values.";
+  }
+
+  if (error instanceof SendFailed) {
+    return error.detail.trim() === ""
+      ? "The provider refused the test email."
+      : `The provider couldn’t send the test email: ${error.detail}`;
+  }
+
+  if (Predicate.isTagged(error, "SignInRequired")) {
+    return "You’ve been signed out. Sign in again, then send a test email.";
+  }
+
+  return "Mailquilt couldn’t reach its server. Check your connection, then try again.";
+};
+
+type Outcome =
+  | { readonly kind: "failed"; readonly message: string }
+  | { readonly kind: "sent"; readonly sent: TestEmailSent };
+
+/**
+ * Sends a test copy of a Campaign exclusively to the signed-in member's own
+ * email address, with an optional Contact selector for merge-tag substitution.
+ * Give it `useDialog`'s `key` and `handleExited` so each opening starts fresh.
+ */
+export const SendTestCampaignDialog = ({
+  campaign,
+  connectionName,
+  finalFocus,
+  onExited,
+  onOpenChange,
+  open,
+  organization,
+}: {
+  campaign: Campaign;
+  connectionName: string;
+  finalFocus?: React.RefObject<HTMLElement | null>;
+  onExited?: () => void;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+  organization: Organization;
+}) => {
+  const account = useAccount();
+  const formId = useId();
+  const send = useSendCampaignTest(organization.id, campaign.id);
+  const contactsQuery = useContactPage(organization.id, {}, open);
+  const contacts = contactsQuery.data?.contacts ?? [];
+
+  const [selected, setSelected] = useState<string>(SAMPLE_VALUE);
+  const [outcome, setOutcome] = useState<Outcome>();
+
+  const chosenContact =
+    selected === SAMPLE_VALUE
+      ? undefined
+      : contacts.find((contact) => contact.id === selected);
+
+  const sent = outcome?.kind === "sent";
+
+  const sendTest = () => {
+    if (send.isPending) {
+      return;
+    }
+
+    const payload =
+      chosenContact === undefined
+        ? {}
+        : { contactId: ContactIdSchema.make(chosenContact.id) };
+
+    send.mutate(payload, {
+      onError: (error) =>
+        setOutcome({
+          kind: "failed",
+          message: failureMessageOf(error, campaign),
+        }),
+      onSuccess: (result) => setOutcome({ kind: "sent", sent: result }),
+    });
+  };
+
+  return (
+    <ActionDialog
+      actionLabel={sent ? "Send another" : "Send test"}
+      busy={send.isPending}
+      description={`Sends through ${connectionName} with [Test] added to the subject. Draft status and campaign counts won’t change.`}
+      dismissLabel={sent ? "Done" : "Cancel"}
+      finalFocus={finalFocus}
+      formId={formId}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Send a test email"
+    >
+      <form
+        className="flex flex-col gap-5"
+        id={formId}
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          sendTest();
+        }}
+      >
+        <div className="flex items-start justify-between gap-3 rounded-lg bg-kumo-recessed px-3.5 py-2.5">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-xs text-kumo-subtle">Recipient</span>
+            <span className="truncate text-sm font-medium text-kumo-strong">
+              {account.email}
+            </span>
+          </div>
+          <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 text-xs text-kumo-subtle">
+            <LockSimpleIcon aria-hidden="true" className="size-3.5" />
+            Your address
+          </span>
+        </div>
+
+        <Select
+          className="w-full max-sm:h-11 pointer-coarse:h-11"
+          description="Choose any Contact to check how their custom fields and fallbacks render."
+          label="Fill merge tags as"
+          onValueChange={(value) =>
+            setSelected(value === null ? SAMPLE_VALUE : String(value))
+          }
+          renderValue={() =>
+            chosenContact === undefined
+              ? `${account.email} (sample values)`
+              : chosenContact.email
+          }
+          value={chosenContact === undefined ? SAMPLE_VALUE : chosenContact.id}
+        >
+          <Select.Option value={SAMPLE_VALUE}>
+            {account.email} (sample values)
+          </Select.Option>
+          {contacts.map((contact) => (
+            <Select.Option key={contact.id} value={contact.id}>
+              {contact.email}
+            </Select.Option>
+          ))}
+        </Select>
+
+        {outcome?.kind === "sent" ? (
+          <output className="flex flex-col gap-1 rounded-lg border border-kumo-line bg-kumo-elevated px-3.5 py-2.5">
+            <div className="flex items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="inline-block size-2.5 shrink-0 rounded-xs bg-(--mq-block-ink)"
+              />
+              <span className="text-sm font-medium text-kumo-strong">
+                Sent to {account.email}
+              </span>
+            </div>
+            <p className="pl-4.5 text-xs text-kumo-subtle">
+              Message ID:{" "}
+              <span className="mq-inline-mono break-all">
+                {outcome.sent.messageId}
+              </span>
+            </p>
+          </output>
+        ) : null}
+
+        {outcome?.kind === "failed" ? (
+          <Banner role="alert" title={outcome.message} variant="error" />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};

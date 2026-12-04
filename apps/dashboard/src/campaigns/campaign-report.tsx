@@ -1,0 +1,352 @@
+import { Button } from "@cloudflare/kumo";
+import type { Campaign, CampaignReport, OrganizationId } from "@repo/domain";
+import { useLayoutEffect, useRef } from "react";
+
+import { loadingFirstTime } from "../api.ts";
+import { formatCount } from "../audience/format.ts";
+import { PatchLoader } from "../layout/empty-state.tsx";
+import { useCampaignReport } from "./campaigns-api.ts";
+
+const ONE_HUNDRED = 100;
+
+const pct = (part: number, total: number) =>
+  total === 0 ? "0%" : `${((part / total) * ONE_HUNDRED).toFixed(1)}%`;
+
+type BlockTone = "danger" | "grey" | "ink" | "pale" | "slot";
+
+const StatusBlock = ({ tone }: { tone: BlockTone }) => {
+  if (tone === "slot") {
+    return (
+      <span
+        aria-hidden="true"
+        className="inline-block size-2.5 shrink-0 rounded-xs border border-dashed border-(--mq-logo-slot)"
+      />
+    );
+  }
+
+  const bg = {
+    danger: "bg-kumo-danger",
+    grey: "bg-(--mq-patch-grey)",
+    ink: "bg-(--mq-block-ink)",
+    pale: "bg-(--mq-patch-pale)",
+  }[tone];
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-block size-2.5 shrink-0 rounded-xs ${bg}`}
+    />
+  );
+};
+
+const ProportionalBar = ({ report }: { report: CampaignReport }) => {
+  const total = Math.max(report.sent, 1);
+  const deliveredPct = (report.delivered / total) * ONE_HUNDRED;
+  const bouncedPct = (report.bounced / total) * ONE_HUNDRED;
+  const otherPct = Math.max(0, ONE_HUNDRED - deliveredPct - bouncedPct);
+
+  // SAFETY: a CSS custom property, which React passes through to the style attribute but CSSProperties doesn't list.
+  const deliveredShare = {
+    "--mq-share": `${deliveredPct}%`,
+  } as React.CSSProperties;
+
+  // SAFETY: as above.
+  const bouncedShare = {
+    "--mq-share": `${bouncedPct}%`,
+  } as React.CSSProperties;
+
+  // SAFETY: as above.
+  const otherShare = {
+    "--mq-share": `${otherPct}%`,
+  } as React.CSSProperties;
+
+  return (
+    <div aria-hidden="true" className="mq-report-bar">
+      {deliveredPct > 0 ? (
+        <div
+          className="mq-report-seg-delivered w-(--mq-share)"
+          style={deliveredShare}
+        />
+      ) : null}
+      {bouncedPct > 0 ? (
+        <div
+          className="mq-report-seg-bounced w-(--mq-share)"
+          style={bouncedShare}
+        />
+      ) : null}
+      {otherPct > 0 ? (
+        <div
+          className="mq-report-seg-other w-(--mq-share)"
+          style={otherShare}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+const LedgerRow = ({
+  detail,
+  label,
+  rate,
+  tone,
+  value,
+}: {
+  detail?: string;
+  label: string;
+  rate?: string;
+  tone?: BlockTone;
+  value: number;
+}) => (
+  <div className="flex items-baseline justify-between gap-4 border-b border-kumo-hairline py-2.5 last:border-b-0">
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <span className="inline-flex items-center gap-2 text-sm text-kumo-default">
+        {tone === undefined ? null : <StatusBlock tone={tone} />}
+        {label}
+      </span>
+      {detail === undefined ? null : (
+        <span className="text-xs text-kumo-subtle">{detail}</span>
+      )}
+    </div>
+    <div className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
+      <span className="text-sm font-medium text-kumo-strong">
+        {formatCount(value)}
+      </span>
+      {rate === undefined ? null : (
+        <span className="w-12 text-right text-xs text-kumo-subtle">{rate}</span>
+      )}
+    </div>
+  </div>
+);
+
+const ReportLoadFailed = ({
+  onRetry,
+  retrying,
+  returnFocusTo,
+}: {
+  onRetry: () => void;
+  retrying: boolean;
+  returnFocusTo: React.RefObject<HTMLElement | null>;
+}) => {
+  const container = useRef<HTMLDivElement>(null);
+
+  // WARNING: when Try again succeeds and unmounts, focus would drop to body unless moved to the report section that took its place.
+  useLayoutEffect(() => {
+    const node = container.current;
+    const target = returnFocusTo.current;
+
+    return () => {
+      if (node?.contains(document.activeElement)) {
+        target?.focus({ preventScroll: true });
+      }
+    };
+  }, [returnFocusTo]);
+
+  return (
+    <div
+      className="flex flex-col items-start gap-3 rounded-xl border border-kumo-line bg-kumo-elevated px-5 py-4"
+      ref={container}
+      role="alert"
+    >
+      <div className="flex items-center gap-2.5">
+        <StatusBlock tone="slot" />
+        <p className="text-sm font-medium text-kumo-strong">
+          Couldn’t load the campaign report
+        </p>
+      </div>
+      <p className="text-sm text-kumo-subtle">
+        Mailquilt couldn’t reach the server for delivery counts. The email sent
+        to recipients is shown below.
+      </p>
+      <Button
+        aria-disabled={retrying || undefined}
+        onClick={() => {
+          if (!retrying) {
+            onRetry();
+          }
+        }}
+        size="sm"
+        type="button"
+        variant="secondary"
+      >
+        {retrying ? "Trying again…" : "Try again"}
+      </Button>
+    </div>
+  );
+};
+
+const ReportLedger = ({
+  campaign,
+  report,
+}: {
+  campaign: Campaign;
+  report: CampaignReport;
+}) => {
+  const bounceDetail =
+    report.bounced > 0
+      ? `${formatCount(report.hardBounced)} hard, ${formatCount(report.softBounced)} soft`
+      : undefined;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="mq-stat-value-lg">
+              {pct(report.delivered, report.sent)}
+            </span>
+            <span className="text-sm text-kumo-subtle">
+              delivered ({formatCount(report.delivered)} of{" "}
+              {formatCount(report.sent)} sent)
+            </span>
+          </div>
+          <span className="text-xs text-kumo-subtle">
+            Totals are kept after raw events expire
+          </span>
+        </div>
+        <ProportionalBar report={report} />
+      </div>
+
+      <div className="grid gap-8 lg:grid-cols-2 lg:gap-12">
+        <div className="flex flex-col gap-1">
+          <h2 className="pb-1 text-sm font-semibold text-kumo-strong">
+            Delivery
+          </h2>
+          <LedgerRow
+            label="Delivered"
+            rate={pct(report.delivered, report.sent)}
+            tone="ink"
+            value={report.delivered}
+          />
+          <LedgerRow
+            detail={bounceDetail}
+            label="Bounced"
+            rate={pct(report.bounced, report.sent)}
+            tone="danger"
+            value={report.bounced}
+          />
+          <LedgerRow
+            label="Complained"
+            rate={pct(report.complained, report.sent)}
+            tone="pale"
+            value={report.complained}
+          />
+          <LedgerRow
+            label="Unsubscribed"
+            rate={pct(report.unsubscribed, report.sent)}
+            tone="grey"
+            value={report.unsubscribed}
+          />
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <h2 className="pb-1 text-sm font-semibold text-kumo-strong">
+            Engagement
+          </h2>
+          {campaign.trackOpens || campaign.trackClicks ? (
+            <>
+              {campaign.trackOpens ? (
+                <LedgerRow
+                  detail={
+                    report.opensInflatedByPrivacyProtection
+                      ? "Inflated by Apple Mail Privacy Protection pre-fetches"
+                      : undefined
+                  }
+                  label="Opened"
+                  rate={pct(report.opened, report.delivered)}
+                  tone="ink"
+                  value={report.opened}
+                />
+              ) : (
+                <p className="border-b border-kumo-hairline py-2.5 text-sm text-kumo-subtle">
+                  Open tracking was off for this campaign.
+                </p>
+              )}
+              {campaign.trackClicks ? (
+                <LedgerRow
+                  label="Clicked"
+                  rate={pct(report.clicked, report.delivered)}
+                  tone="ink"
+                  value={report.clicked}
+                />
+              ) : (
+                <p className="py-2.5 text-sm text-kumo-subtle">
+                  Click tracking was off for this campaign.
+                </p>
+              )}
+            </>
+          ) : (
+            <div className="flex flex-col gap-1.5 rounded-xl border border-dashed border-(--mq-logo-slot) px-4 py-4">
+              <p className="text-sm font-medium text-kumo-strong">
+                Open and click tracking were off
+              </p>
+              <p className="text-sm text-kumo-subtle">
+                Links went straight to their destinations and no tracking pixel
+                was added.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Delivery and engagement ledger for a sent Campaign, shown above the
+ * read-only email summary. Waits quietly inline while loading, and shows an
+ * inline retry panel if the report request fails while keeping the email
+ * readable below.
+ */
+export const CampaignReportSection = ({
+  campaign,
+  organizationId,
+}: {
+  campaign: Campaign;
+  organizationId: OrganizationId;
+}) => {
+  const sectionRef = useRef<HTMLElement>(null);
+
+  const report = useCampaignReport(
+    organizationId,
+    campaign.id,
+    campaign.status === "sent"
+  );
+
+  if (campaign.status !== "sent") {
+    return null;
+  }
+
+  let body: React.ReactNode;
+
+  if (loadingFirstTime(report)) {
+    body = (
+      <output
+        aria-label="Loading campaign report"
+        className="flex min-h-36 items-center justify-center"
+      >
+        <PatchLoader />
+      </output>
+    );
+  } else if (report.data === undefined) {
+    body = (
+      <ReportLoadFailed
+        onRetry={() => report.refetch()}
+        retrying={report.isFetching}
+        returnFocusTo={sectionRef}
+      />
+    );
+  } else {
+    body = <ReportLedger campaign={campaign} report={report.data} />;
+  }
+
+  return (
+    <section
+      aria-label="Campaign report"
+      className="mb-8 outline-none"
+      ref={sectionRef}
+      tabIndex={-1}
+    >
+      {body}
+    </section>
+  );
+};

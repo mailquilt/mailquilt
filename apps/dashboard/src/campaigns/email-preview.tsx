@@ -26,18 +26,38 @@ const fitToContent = (frame: HTMLIFrameElement) => {
   frame.style.height = `${page.scrollHeight}px`;
 };
 
+const DARK_PREVIEW_STYLE =
+  "<style>:root{color-scheme:dark}html,body{background-color:#18181b;color:#f4f4f5}a{color:#93c5fd}</style>";
+
+const withDarkPreview = (html: string) => {
+  if (/<head[\s>]/iu.test(html)) {
+    return html.replace(
+      /<head(?<attrs>[^>]*)>/iu,
+      `<head$<attrs>>${DARK_PREVIEW_STYLE}`
+    );
+  }
+
+  return `${DARK_PREVIEW_STYLE}${html}`;
+};
+
 /**
  * The email as it arrives, in a frame that runs none of its scripts, on the
  * recessed fill. It keeps its own colours in dark mode, as an inbox shows it,
  * and its links don't open. With `fit`, the frame is as tall as the email and
  * follows its width; otherwise it has the given height and scrolls inside.
+ * Pass `bare` when an outer preview frame already supplies the border and
+ * padding, and `dark` to preview with a dark `color-scheme` inside the iframe.
  */
 export const EmailPreview = ({
+  bare = false,
   className = "",
+  dark = false,
   fit = false,
   html,
 }: {
+  bare?: boolean;
   className?: string;
+  dark?: boolean;
   fit?: boolean;
   html: string;
 }) => {
@@ -65,31 +85,39 @@ export const EmailPreview = ({
     return () => resized.disconnect();
   }, [fit]);
 
+  const iframe = (
+    <iframe
+      className={`block w-full ${bare ? "" : "rounded"} ${dark ? "mq-preview-frame-dark" : "bg-white"} ${className}`}
+      onLoad={(event) => {
+        const loaded = event.currentTarget;
+
+        // SAFETY: a frame's window has the same globals as this page's, its own Element among them.
+        const window = loaded.contentWindow as
+          | (Window & typeof globalThis)
+          | null;
+
+        if (window !== null) {
+          window.document.addEventListener("click", stopLinksIn(window));
+        }
+
+        if (fit) {
+          fitToContent(loaded);
+        }
+      }}
+      ref={frame}
+      sandbox={SANDBOX}
+      srcDoc={dark ? withDarkPreview(html) : html}
+      title="Preview of the email"
+    />
+  );
+
+  if (bare) {
+    return iframe;
+  }
+
   return (
     <div className="rounded-xl bg-kumo-recessed p-2 ring ring-kumo-hairline">
-      <iframe
-        className={`block w-full rounded bg-white ${className}`}
-        onLoad={(event) => {
-          const loaded = event.currentTarget;
-
-          // SAFETY: a frame's window has the same globals as this page's, its own Element among them.
-          const window = loaded.contentWindow as
-            | (Window & typeof globalThis)
-            | null;
-
-          if (window !== null) {
-            window.document.addEventListener("click", stopLinksIn(window));
-          }
-
-          if (fit) {
-            fitToContent(loaded);
-          }
-        }}
-        ref={frame}
-        sandbox={SANDBOX}
-        srcDoc={html}
-        title="Preview of the email"
-      />
+      {iframe}
     </div>
   );
 };

@@ -50,7 +50,9 @@ import {
   listsInWords,
   namesOf,
 } from "./campaign-lists.tsx";
+import { CampaignPreviewFrame } from "./campaign-preview.tsx";
 import { CampaignProgress, stillToSend } from "./campaign-progress.tsx";
+import { CampaignReportSection } from "./campaign-report.tsx";
 import { CampaignBlock } from "./campaign-status.tsx";
 import {
   useCampaign,
@@ -74,6 +76,7 @@ import {
 } from "./schedule-time.ts";
 import { refusalOf, SendCampaignDialog } from "./send-campaign-dialog.tsx";
 import type { SendRefusal } from "./send-campaign-dialog.tsx";
+import { SendTestCampaignDialog } from "./send-test-campaign-dialog.tsx";
 
 const CRUMBS = [{ href: "/campaigns", label: "Campaigns" }];
 
@@ -955,8 +958,10 @@ const CampaignView = ({
   const sending = useDialog();
   const scheduling = useDialog();
   const stopping = useDialog();
+  const testing = useDialog();
   const sendButton = useRef<HTMLButtonElement>(null);
   const scheduleButton = useRef<HTMLButtonElement>(null);
+  const testButton = useRef<HTMLButtonElement>(null);
   const statusLine = useRef<HTMLSpanElement>(null);
   const problemRegion = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -1185,6 +1190,16 @@ const CampaignView = ({
   } else if (draft) {
     actions = (
       <>
+        <Button
+          onClick={() => {
+            returnFocus.current = testButton.current;
+            testing.setOpen(true);
+          }}
+          ref={testButton}
+          variant="secondary"
+        >
+          Send test
+        </Button>
         <EditLink href={editHref} variant="secondary" />
         <Button
           icon={CalendarIcon}
@@ -1225,7 +1240,13 @@ const CampaignView = ({
           title={campaign.subject}
           titleRunsToActions
         />
-        {unsent ? null : <CampaignProgress campaign={campaign} />}
+        {unsent || campaign.status === "sent" ? null : (
+          <CampaignProgress campaign={campaign} />
+        )}
+        <CampaignReportSection
+          campaign={campaign}
+          organizationId={organization.id}
+        />
         <div
           className="outline-none empty:hidden [&:not(:empty)]:mb-7 [&>*]:w-full"
           ref={problemRegion}
@@ -1256,11 +1277,24 @@ const CampaignView = ({
             <Facts rows={senderFacts(campaign, connection, sendingDomain)} />
           </SettingsSection>
           <SettingsSection about={aboutTheEmail(campaign)} title="Email">
-            <EmailPreview
-              className="h-[38rem]"
-              fit
-              html={asSent(campaign, organization)}
-            />
+            {unsent ? (
+              <CampaignPreviewFrame
+                campaignId={campaign.id}
+                className="h-[38rem]"
+                fit
+                from={campaign.from}
+                html={campaign.html}
+                organization={organization}
+                subject={campaign.subject}
+                useServerPreview
+              />
+            ) : (
+              <EmailPreview
+                className="h-[38rem]"
+                fit
+                html={asSent(campaign, organization)}
+              />
+            )}
           </SettingsSection>
         </div>
       </div>
@@ -1340,6 +1374,16 @@ const CampaignView = ({
           scheduling.setOpen(false);
         }}
         open={scheduling.open}
+        organization={organization}
+      />
+      <SendTestCampaignDialog
+        campaign={campaign}
+        connectionName={connectionName}
+        finalFocus={returnFocus}
+        key={testing.key}
+        onExited={testing.handleExited}
+        onOpenChange={testing.handleOpenChange}
+        open={testing.open}
         organization={organization}
       />
     </PageFrame>

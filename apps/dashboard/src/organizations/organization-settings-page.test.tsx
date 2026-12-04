@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -10,6 +10,7 @@ import { BOLT, renderWithOrganizations } from "./test-organizations.tsx";
 const api = setupServer();
 
 const POSTAL_ADDRESS = `*/api/organizations/${BOLT.id}/postal-address`;
+const TRACKING_DOMAIN = `*/api/organizations/${BOLT.id}/tracking-domain`;
 
 const Page = () => {
   const { active } = useOrganizations();
@@ -26,7 +27,26 @@ const typeAddress = async (value: string) =>
   fireEvent.change(await addressField(), { target: { value } });
 
 const save = () =>
-  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  fireEvent.click(
+    within(screen.getByRole("region", { name: "Postal address" })).getByRole(
+      "button",
+      { name: "Save changes" }
+    )
+  );
+
+const trackingField = () =>
+  screen.findByRole("textbox", { name: "Tracking domain" });
+
+const typeTrackingDomain = async (value: string) =>
+  fireEvent.change(await trackingField(), { target: { value } });
+
+const saveTrackingDomain = () =>
+  fireEvent.click(
+    within(screen.getByRole("region", { name: "Tracking domain" })).getByRole(
+      "button",
+      { name: "Save changes" }
+    )
+  );
 
 describe("Organization settings", () => {
   beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
@@ -121,6 +141,99 @@ describe("Organization settings", () => {
     expect(field.textContent).toBe("1 Main Street");
 
     await typeAddress("1 Main Street, Springfield");
+
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("saves the tracking domain, previews tracked links as typed, and says so", async () => {
+    const saved: unknown[] = [];
+    api.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.put(TRACKING_DOMAIN, async ({ request }) => {
+        saved.push(await request.json());
+
+        return HttpResponse.json({
+          ...BOLT,
+          trackingDomain: "track.fernhillcoffee.com",
+        });
+      })
+    );
+    renderWithOrganizations(<Page />);
+
+    const caption = await screen.findByText("How tracked links read");
+    const preview = caption.closest("figure") ?? caption;
+
+    expect(preview.textContent).toContain("Your tracking domain goes here");
+
+    await typeTrackingDomain("track.fernhillcoffee.com");
+
+    expect(preview.textContent).toContain(
+      "https://track.fernhillcoffee.com/t/c?token=…"
+    );
+
+    saveTrackingDomain();
+
+    await expect(
+      screen.findByText("Saved the tracking domain")
+    ).resolves.toBeDefined();
+    expect(saved).toStrictEqual([
+      { trackingDomain: "track.fernhillcoffee.com" },
+    ]);
+    await expect(
+      screen.findByRole("button", { name: "Clear domain" })
+    ).resolves.toBeDefined();
+  });
+
+  it("clears a saved tracking domain and updates the cached organization", async () => {
+    const saved: unknown[] = [];
+
+    const configured = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+    };
+
+    api.use(
+      http.get("*/api/organizations", () => HttpResponse.json([configured])),
+      http.put(TRACKING_DOMAIN, async ({ request }) => {
+        saved.push(await request.json());
+
+        return HttpResponse.json({ ...configured, trackingDomain: null });
+      })
+    );
+    renderWithOrganizations(<Page />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear domain" })
+    );
+
+    await expect(
+      screen.findByText("Cleared the tracking domain")
+    ).resolves.toBeDefined();
+    expect(saved).toStrictEqual([{ trackingDomain: null }]);
+    expect(screen.queryByRole("button", { name: "Clear domain" })).toBeNull();
+  });
+
+  it("explains when the tracking domain cannot be saved and clears the alert once edited", async () => {
+    api.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.put(TRACKING_DOMAIN, () =>
+        HttpResponse.json(
+          { _tag: "InsufficientRole", required: "admin" },
+          { status: 403 }
+        )
+      )
+    );
+    renderWithOrganizations(<Page />);
+
+    await typeTrackingDomain("track.fernhillcoffee.com");
+    saveTrackingDomain();
+
+    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "Only an organization owner or admin can change the tracking domain."
+    );
+
+    await typeTrackingDomain("links.fernhillcoffee.com");
 
     expect(screen.queryByRole("alert")).toBeNull();
   });

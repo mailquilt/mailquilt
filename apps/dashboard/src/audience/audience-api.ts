@@ -36,9 +36,11 @@ const suppressionsKey = (organizationId: OrganizationId) =>
  */
 export const useContactPage = (
   organizationId: OrganizationId,
-  search: ContactSearch
+  search: ContactSearch,
+  enabled = true
 ) =>
   useQuery({
+    enabled,
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
       callApi(

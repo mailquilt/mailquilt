@@ -1899,3 +1899,107 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   color: var(--text-color-kumo-default);
   text-wrap: pretty;
 }
+
+/* ---------- Campaign report ledger ---------- */
+
+.mq-report-bar {
+  display: flex;
+  height: 0.5rem;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 0.25rem;
+  gap: 2px;
+  background: var(--color-kumo-recessed);
+}
+
+.mq-report-seg-delivered {
+  background: var(--mq-block-ink);
+  border-radius: 2px;
+}
+
+.mq-report-seg-bounced {
+  background: var(--color-kumo-danger);
+  border-radius: 2px;
+}
+
+.mq-report-seg-other {
+  background: var(--mq-patch-grey);
+  border-radius: 2px;
+}
+
+.mq-stat-value-lg {
+  font-family: var(--font-display);
+  font-size: 2rem;
+  line-height: 2.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-color-kumo-strong);
+}
+
+.mq-inline-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+/* ---------- Sandboxed email preview card ---------- */
+
+.mq-preview-card {
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  border: 1px solid var(--color-kumo-line);
+  background: #ffffff;
+  color: #18181b;
+}
+
+.mq-preview-card[data-preview-viewport="mobile"] {
+  max-width: 375px;
+}
+
+.mq-preview-card[data-preview-theme="dark"] {
+  border-color: #27272a;
+  background: #18181b;
+  color: #f4f4f5;
+}
+
+.mq-preview-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  border-bottom: 1px solid #e4e4e7;
+  background: #fafafa;
+  padding: 0.875rem 1.25rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: #71717a;
+}
+
+.mq-preview-card[data-preview-theme="dark"] .mq-preview-head {
+  border-bottom-color: #27272a;
+  background: #141417;
+  color: #a1a1aa;
+}
+
+.mq-preview-head-strong {
+  font-weight: 500;
+  color: #111113;
+}
+
+.mq-preview-card[data-preview-theme="dark"] .mq-preview-head-strong {
+  color: #f4f4f5;
+}
+
+.mq-preview-subject {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+  color: #111113;
+}
+
+.mq-preview-card[data-preview-theme="dark"] .mq-preview-subject {
+  color: #ffffff;
+}
+
+.mq-preview-frame-dark {
+  background: #18181b;
+}
