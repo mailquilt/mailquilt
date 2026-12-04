@@ -1,11 +1,6 @@
-import { CurrentUser, RateLimiter } from "@repo/core";
-import {
-  DASHBOARD_API_RATE_LIMIT,
-  RateLimited,
-  SignInRequired,
-  UserIdSchema,
-} from "@repo/domain";
-import { DateTime, Duration, Effect, Option } from "effect";
+import { asSignedIn, Sessions } from "@repo/core";
+import { UserIdSchema } from "@repo/domain";
+import { DateTime, Effect, Layer, Option } from "effect";
 import { HttpServerRequest } from "effect/http";
 
 import { makeAuth } from "./better-auth.ts";
@@ -13,11 +8,6 @@ import { AuthConfig } from "./config.ts";
 import { attachRateLimitHeaders } from "./rate-limit-headers.ts";
 
 const READ_ONLY_METHODS = new Set(["GET", "HEAD"]);
-
-const DASHBOARD_API_RATE_LIMIT_RULE = {
-  max: DASHBOARD_API_RATE_LIMIT.max,
-  window: Duration.minutes(DASHBOARD_API_RATE_LIMIT.minutes),
-};
 
 const clientIpFromHeaderOrPeer = (
   request: HttpServerRequest.HttpServerRequest,
@@ -37,6 +27,61 @@ const isCrossOriginWrite = (
   request.headers.origin !== appOrigin;
 
 /**
+ * Better Auth implementation of the `@repo/core` `Sessions` port for the
+ * current HTTP request. Rejects requests carrying an `Authorization` header
+ * (API keys cannot ride on session endpoints) and cross-origin writes.
+ */
+export const BetterAuthSessionsLive = Layer.effect(
+  Sessions,
+  Effect.gen(function* betterAuthSessions() {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const config = yield* AuthConfig;
+
+    const authContext =
+      yield* Effect.context<Effect.Services<typeof makeAuth>>();
+
+    return {
+      currentUser: Effect.gen(function* resolveSessionUser() {
+        if (request.headers.authorization !== undefined) {
+          return Option.none();
+        }
+
+        if (isCrossOriginWrite(request, config.appUrl)) {
+          yield* Effect.logWarning("Refused a cross-origin write").pipe(
+            Effect.annotateLogs({
+              expectedOrigin: config.appUrl,
+              receivedOrigin: request.headers.origin,
+            })
+          );
+
+          return Option.none();
+        }
+
+        const auth = yield* makeAuth.pipe(Effect.provide(authContext));
+
+        const session = yield* Effect.promise(() =>
+          auth.api.getSession({
+            headers: new Headers(Object.entries(request.headers)),
+            query: { disableRefresh: true },
+          })
+        );
+
+        if (session === null) {
+          return Option.none();
+        }
+
+        return Option.some({
+          email: session.user.email,
+          id: UserIdSchema.make(session.user.id),
+          ipAddress: clientIpFromHeaderOrPeer(request, config.clientIpHeader),
+          signedInAt: DateTime.fromDateUnsafe(session.session.createdAt),
+        });
+      }),
+    };
+  })
+);
+
+/**
  * Runs `effect` as the signed-in person, read from the request's Better Auth
  * session. Without a valid session it fails with `SignInRequired`. So does a
  * write whose `Origin` is another site: browsers always send `Origin` with a
@@ -44,69 +89,7 @@ const isCrossOriginWrite = (
  * ride on the session cookie.
  */
 export const signedIn = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* signedInPerson() {
-    const request = yield* HttpServerRequest.HttpServerRequest;
-    const config = yield* AuthConfig;
-
-    if (request.headers.authorization !== undefined) {
-      return yield* new SignInRequired();
-    }
-
-    if (isCrossOriginWrite(request, config.appUrl)) {
-      yield* Effect.logWarning("Refused a cross-origin write").pipe(
-        Effect.annotateLogs({
-          expectedOrigin: config.appUrl,
-          receivedOrigin: request.headers.origin,
-        })
-      );
-
-      return yield* new SignInRequired();
-    }
-
-    const auth = yield* makeAuth;
-
-    const session = yield* Effect.promise(() =>
-      auth.api.getSession({
-        headers: new Headers(Object.entries(request.headers)),
-        query: { disableRefresh: true },
-      })
-    );
-
-    if (session === null) {
-      return yield* new SignInRequired();
-    }
-
-    const userId = UserIdSchema.make(session.user.id);
-    const rateLimiter = yield* RateLimiter;
-
-    const decision = yield* rateLimiter.consume(
-      `dashboard-api:user:${userId}`,
-      DASHBOARD_API_RATE_LIMIT_RULE
-    );
-
-    const retryAfterSeconds = decision.allowed
-      ? undefined
-      : Math.max(1, Math.ceil(Duration.toSeconds(decision.retryAfter)));
-
-    yield* attachRateLimitHeaders({
-      limit: decision.limit,
-      remaining: decision.remaining,
-      resetSeconds: decision.resetSeconds,
-      retryAfterSeconds,
-    });
-
-    if (!decision.allowed) {
-      return yield* new RateLimited({
-        retryAfterSeconds: retryAfterSeconds ?? 1,
-      });
-    }
-
-    return yield* effect.pipe(
-      Effect.provideService(CurrentUser, {
-        email: session.user.email,
-        id: userId,
-        ipAddress: clientIpFromHeaderOrPeer(request, config.clientIpHeader),
-        signedInAt: DateTime.fromDateUnsafe(session.session.createdAt),
-      })
-    );
-  });
+  effect.pipe(
+    asSignedIn(attachRateLimitHeaders),
+    Effect.provide(BetterAuthSessionsLive)
+  );

@@ -1,14 +1,24 @@
 import type { UserId } from "@repo/domain";
-import { Context } from "effect";
+import { Context, Effect } from "effect";
 import type { DateTime, Option } from "effect";
 
-/** The signed-in person making this request. */
-export class CurrentUser extends Context.Service<
-  CurrentUser,
-  {
-    readonly id: UserId;
-    readonly email: string;
-    readonly signedInAt: DateTime.Utc;
-    readonly ipAddress: Option.Option<string>;
-  }
->()("@repo/core/CurrentUser") {}
+/** The signed-in person resolved from an authenticated session. */
+export interface SessionUser {
+  readonly id: UserId;
+  readonly email: string;
+  readonly signedInAt: DateTime.Utc;
+  readonly ipAddress: Option.Option<string>;
+}
+
+/**
+ * The signed-in person making this request. Only `asSignedIn` provides it,
+ * after verifying the session through the `Sessions` port. `@repo/core`
+ * exports it as a type only, so another package can't provide it without a
+ * cast or `Context.makeUnsafe`.
+ */
+export class CurrentUser extends Context.Service<CurrentUser, SessionUser>()(
+  "@repo/core/CurrentUser"
+) {}
+
+/** The `CurrentUser`'s ID, for repositories that check the acting user. */
+export const currentUserId = CurrentUser.pipe(Effect.map(({ id }) => id));

@@ -15,8 +15,8 @@ The check is a wrapper in the handler rather than an `HttpApiMiddleware`, becaus
 
 ## Consequences
 
-- `packages/api/test/scope-tags.test.ts` fails the type check, and the test itself, if `@repo/core` exports `CurrentOrganization`, `CurrentMembership` or `InstanceAdmin` as a value again.
-- `CurrentUser` is still exported as a value, because `signedIn` (`packages/api/src/auth/signed-in.ts`) provides it after Better Auth checks the session, and it's the only place that does. Moving that check behind a port in core, so `CurrentUser` can be a type only too, is on #158.
+- `packages/api/test/scope-tags.test.ts` fails the type check, and the test itself, if `@repo/core` exports `CurrentUser`, `CurrentOrganization`, `CurrentMembership` or `InstanceAdmin` as a value again.
+- `CurrentUser` is exported as a type only as well (#237): session verification lives behind the `Sessions` port in `@repo/core` (implemented by `BetterAuthSessionsLive` in `packages/api/src/auth/signed-in.ts`), `asSignedIn` in `@repo/core` is the only helper that provides `CurrentUser`, and repositories read the acting user's ID through `currentUserId`.
 - `packages/api/test/organization-isolation.test.ts` calls every endpoint under `/organizations/:organizationId` as a member of another Organization. Its first test fails until each such endpoint has a case, so every ticket that adds tenant data extends it.
 - An API key (P1) belongs to one Organization. A request with a key must name that same Organization in the path.
 - Writes authenticated by the session cookie are refused when `Origin` names another site, so a page on a sibling domain can't use the cookie.
