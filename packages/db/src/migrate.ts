@@ -12,6 +12,8 @@ const MIGRATIONS_FOLDER = fileURLToPath(
 
 const MIGRATION_ADVISORY_LOCK = 4_242_001;
 
+const MIGRATION_LOCK_TIMEOUT = "5s";
+
 /**
  * Applies every migration in `migrationsFolder` not yet applied, in one
  * transaction that first takes a Postgres advisory lock. A second process
@@ -19,9 +21,13 @@ const MIGRATION_ADVISORY_LOCK = 4_242_001;
  * left to apply. Reads the migration files from disk, so it runs on Node
  * only: on boot, in tests, and from the deploy step.
  */
-export const migrateFrom = (migrationsFolder: string) =>
+export const migrateFrom = (
+  migrationsFolder: string,
+  options?: { readonly lockTimeout?: string }
+) =>
   Effect.gen(function* migrateDatabase() {
     const db = yield* Database;
+    const lockTimeout = options?.lockTimeout ?? MIGRATION_LOCK_TIMEOUT;
 
     yield* db.transaction(() =>
       Effect.gen(function* migrateUnderLock() {
@@ -29,6 +35,10 @@ export const migrateFrom = (migrationsFolder: string) =>
         yield* db.execute(sql`set local statement_timeout = 0`);
         yield* db.execute(
           sql`select pg_advisory_xact_lock(${MIGRATION_ADVISORY_LOCK})`
+        );
+        // WARNING: bound lock_timeout after taking the advisory lock, so DDL blocked by live traffic fails fast instead of queueing queries behind it while replicas waiting on the advisory lock still wait for the first to commit.
+        yield* db.execute(
+          sql`select set_config('lock_timeout', ${lockTimeout}, true)`
         );
         yield* migrate(db, { migrationsFolder });
       })

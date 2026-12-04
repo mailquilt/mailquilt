@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { PgClient } from "@effect/sql-pg";
 import { assert, layer } from "@effect/vitest";
 import { migrate } from "drizzle-orm/effect-postgres/migrator";
-import { Effect, Redacted } from "effect";
+import { Deferred, Effect, Fiber, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { Database, DatabaseLive } from "../src/database.ts";
@@ -29,8 +29,12 @@ const MIGRATION_NAMES = readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
   .map((entry) => entry.name)
   .toSorted();
 
-const migrateFromOneReplica = (url: string, folder?: string) =>
-  (folder === undefined ? migrateDatabase : migrateFrom(folder)).pipe(
+const migrateFromOneReplica = (
+  url: string,
+  folder?: string,
+  options?: { readonly lockTimeout?: string }
+) =>
+  (folder === undefined ? migrateDatabase : migrateFrom(folder, options)).pipe(
     Effect.provide(DatabaseLive),
     Effect.provide(PgClient.layer({ url: Redacted.make(url) }))
   );
@@ -46,22 +50,36 @@ const showStatementTimeout = (url: string) =>
     return rows[0]?.statement_timeout;
   }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
 
-const withSlowMigrationFolder = Effect.acquireRelease(
-  Effect.sync(() => {
-    const root = mkdtempSync(path.join(tmpdir(), "mailquilt-slow-migration-"));
-    const migration = path.join(root, "20990101000000_slow_migration");
-    mkdirSync(migration);
-    writeFileSync(
-      path.join(migration, "migration.sql"),
-      "SELECT pg_sleep(0.3);--> statement-breakpoint\nCREATE TABLE slow_migration_check (id integer);\n"
-    );
-
-    return root;
-  }),
-  (root) =>
+const withTempMigrationFolder = (
+  prefix: string,
+  name: string,
+  statement: string
+) =>
+  Effect.acquireRelease(
     Effect.sync(() => {
-      rmSync(root, { force: true, recursive: true });
-    })
+      const root = mkdtempSync(path.join(tmpdir(), prefix));
+      const migration = path.join(root, name);
+      mkdirSync(migration);
+      writeFileSync(path.join(migration, "migration.sql"), statement);
+
+      return root;
+    }),
+    (root) =>
+      Effect.sync(() => {
+        rmSync(root, { force: true, recursive: true });
+      })
+  );
+
+const withSlowMigrationFolder = withTempMigrationFolder(
+  "mailquilt-slow-migration-",
+  "20990101000000_slow_migration",
+  "SELECT pg_sleep(0.3);--> statement-breakpoint\nCREATE TABLE slow_migration_check (id integer);\n"
+);
+
+const withBlockedMigrationFolder = withTempMigrationFolder(
+  "mailquilt-blocked-migration-",
+  "20990102000000_blocked_migration",
+  "ALTER TABLE organizations ADD COLUMN lock_timeout_check text;\n"
 );
 
 layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
@@ -285,6 +303,52 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
         assert.strictEqual(after.exists, true);
         assert.strictEqual(after.timeout, "100ms");
         assert.strictEqual(after.reason, "StatementTimeoutError");
+      })
+  );
+
+  test.effect(
+    "fails with a lock-timeout error when a migration is blocked by an incompatible table lock",
+    () =>
+      Effect.gen(function* blockedMigrationTimesOut() {
+        const url = yield* emptyDatabase;
+
+        yield* migrateFromOneReplica(url);
+
+        const blockedFolder = yield* withBlockedMigrationFolder;
+        const lockHeld = yield* Deferred.make<undefined>();
+        const releaseLock = yield* Deferred.make<undefined>();
+
+        const locker = yield* Effect.gen(function* holdTableLock() {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql.withTransaction(
+            Effect.gen(function* lockOrganizations() {
+              yield* sql`lock table organizations in access share mode`;
+              yield* Deferred.succeed(lockHeld, undefined);
+              yield* Deferred.await(releaseLock);
+            })
+          );
+        }).pipe(
+          Effect.provide(PgClient.layer({ url: Redacted.make(url) })),
+          Effect.orDie,
+          Effect.forkChild
+        );
+
+        yield* Deferred.await(lockHeld);
+
+        const error = yield* migrateFromOneReplica(url, blockedFolder, {
+          lockTimeout: "100ms",
+        }).pipe(
+          Effect.flip,
+          Effect.ensuring(
+            Deferred.succeed(releaseLock, undefined).pipe(
+              Effect.andThen(Fiber.join(locker))
+            )
+          )
+        );
+
+        assert.strictEqual(error._tag, "EffectDrizzleQueryError");
+        assert.match(String(error.cause), /lock timeout/iu);
       })
   );
 });

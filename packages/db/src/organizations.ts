@@ -51,13 +51,13 @@ export const OrganizationsLive = Layer.effect(
     return {
       create: (owner, name) =>
         db
-          .transaction((tx) =>
+          .transaction(() =>
             Effect.gen(function* createWithOwner() {
               const id = yield* withRandom(newOrganizationId);
               const memberId = yield* withRandom(newMemberId);
 
-              yield* tx.insert(organizations).values({ id, name });
-              yield* tx.insert(members).values({
+              yield* db.insert(organizations).values({ id, name });
+              yield* db.insert(members).values({
                 id: memberId,
                 organizationId: id,
                 role: "owner",
