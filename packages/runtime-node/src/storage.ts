@@ -7,7 +7,15 @@ const REQUEST_TIMEOUT = Duration.seconds(30);
 
 const DEFAULT_S3_REGION = "us-east-1";
 
-const TRAILING_SLASHES = /\/+$/u;
+const trimTrailingSlashes = (value: string) => {
+  let end = value.length;
+
+  while (end > 0 && value[end - 1] === "/") {
+    end -= 1;
+  }
+
+  return value.slice(0, end);
+};
 
 /** Configuration for an S3-compatible object store (S3, R2, MinIO, etc.). */
 export interface S3StorageConfig {
@@ -19,7 +27,7 @@ export interface S3StorageConfig {
 }
 
 const objectUrl = (config: S3StorageConfig, key: string) => {
-  const base = config.endpoint.replace(TRAILING_SLASHES, "");
+  const base = trimTrailingSlashes(config.endpoint);
   const bucket = encodeURIComponent(config.bucket);
 
   const encodedKey = key
@@ -38,6 +46,23 @@ const toStorageError = (operation: string, cause: unknown) =>
         : `S3 ${operation} failed.`,
     reason: "unavailable",
   });
+
+const withRequestTimeout = <A, R>(
+  operation: string,
+  effect: Effect.Effect<A, StorageError, R>
+) =>
+  effect.pipe(
+    Effect.timeoutOrElse({
+      duration: REQUEST_TIMEOUT,
+      orElse: () =>
+        Effect.fail(
+          new StorageError({
+            detail: `S3 ${operation} timed out after ${Duration.format(REQUEST_TIMEOUT)}.`,
+            reason: "unavailable",
+          })
+        ),
+    })
+  );
 
 /**
  * S3-compatible `Storage` adapter signed with AWS Signature Version 4 via
@@ -92,76 +117,80 @@ export const s3StorageLayer = (config: S3StorageConfig) =>
           return yield* http
             .execute(request)
             .pipe(Effect.mapError((cause) => toStorageError(method, cause)));
-        }).pipe(
-          Effect.timeoutOrElse({
-            duration: REQUEST_TIMEOUT,
-            orElse: () =>
-              Effect.fail(
-                new StorageError({
-                  detail: `S3 ${method} timed out after ${Duration.format(REQUEST_TIMEOUT)}.`,
-                  reason: "unavailable",
-                })
-              ),
-          })
-        );
+        });
 
       return {
         delete: (key) =>
-          Effect.gen(function* deleteObject() {
-            const response = yield* signAndSend("DELETE", key);
+          withRequestTimeout(
+            "DELETE",
+            Effect.gen(function* deleteObject() {
+              const response = yield* signAndSend("DELETE", key);
 
-            if (
-              response.status === 404 ||
-              (response.status >= 200 && response.status < 300)
-            ) {
-              return;
-            }
+              if (
+                response.status === 404 ||
+                (response.status >= 200 && response.status < 300)
+              ) {
+                return;
+              }
 
-            return yield* new StorageError({
-              detail: `S3 DELETE returned HTTP ${response.status}.`,
-              reason: response.status >= 500 ? "unavailable" : "failed",
-            });
-          }),
-
-        get: (key) =>
-          Effect.gen(function* getObject() {
-            const response = yield* signAndSend("GET", key);
-
-            if (response.status === 404) {
-              return Option.none();
-            }
-
-            if (response.status < 200 || response.status >= 300) {
               return yield* new StorageError({
-                detail: `S3 GET returned HTTP ${response.status}.`,
+                detail: `S3 DELETE returned HTTP ${response.status}.`,
                 reason: response.status >= 500 ? "unavailable" : "failed",
               });
-            }
+            })
+          ),
 
-            const buffer = yield* response.arrayBuffer.pipe(
-              Effect.mapError((cause) => toStorageError("GET", cause))
-            );
+        get: (key) =>
+          withRequestTimeout(
+            "GET",
+            Effect.gen(function* getObject() {
+              const response = yield* signAndSend("GET", key);
 
-            return Option.some({
-              body: new Uint8Array(buffer),
-              contentType:
-                response.headers["content-type"] ?? "application/octet-stream",
-            });
-          }),
+              if (response.status === 404) {
+                return Option.none();
+              }
+
+              if (response.status < 200 || response.status >= 300) {
+                return yield* new StorageError({
+                  detail: `S3 GET returned HTTP ${response.status}.`,
+                  reason: response.status >= 500 ? "unavailable" : "failed",
+                });
+              }
+
+              const buffer = yield* response.arrayBuffer.pipe(
+                Effect.mapError((cause) => toStorageError("GET", cause))
+              );
+
+              return Option.some({
+                body: new Uint8Array(buffer),
+                contentType:
+                  response.headers["content-type"] ??
+                  "application/octet-stream",
+              });
+            })
+          ),
 
         put: (key, body, contentType) =>
-          Effect.gen(function* putObject() {
-            const response = yield* signAndSend("PUT", key, body, contentType);
+          withRequestTimeout(
+            "PUT",
+            Effect.gen(function* putObject() {
+              const response = yield* signAndSend(
+                "PUT",
+                key,
+                body,
+                contentType
+              );
 
-            if (response.status >= 200 && response.status < 300) {
-              return;
-            }
+              if (response.status >= 200 && response.status < 300) {
+                return;
+              }
 
-            return yield* new StorageError({
-              detail: `S3 PUT returned HTTP ${response.status}.`,
-              reason: response.status >= 500 ? "unavailable" : "failed",
-            });
-          }),
+              return yield* new StorageError({
+                detail: `S3 PUT returned HTTP ${response.status}.`,
+                reason: response.status >= 500 ? "unavailable" : "failed",
+              });
+            })
+          ),
       };
     })
   );

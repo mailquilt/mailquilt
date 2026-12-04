@@ -97,7 +97,15 @@ export class Images extends Context.Service<
   }
 >()("@repo/core/Images") {}
 
-const TRAILING_SLASHES = /\/+$/u;
+const trimTrailingSlashes = (value: string) => {
+  let end = value.length;
+
+  while (end > 0 && value[end - 1] === "/") {
+    end -= 1;
+  }
+
+  return value.slice(0, end);
+};
 
 const toImage = (origin: string, record: ImageRecord) =>
   new Image({
@@ -106,7 +114,7 @@ const toImage = (origin: string, record: ImageRecord) =>
     createdAt: record.createdAt,
     filename: record.filename,
     id: record.id,
-    url: `${origin.replace(TRAILING_SLASHES, "")}${imagePublicPath(record.organizationId, record.id)}`,
+    url: `${trimTrailingSlashes(origin)}${imagePublicPath(record.organizationId, record.id)}`,
   });
 
 const mapStorageError = (error: StorageError) =>
@@ -235,11 +243,13 @@ export const deleteImage = (id: ImageId) =>
     const images = yield* Images;
     const storage = yield* Storage;
 
-    const removed = yield* images.remove(id);
+    const record = yield* images.get(id);
 
     yield* storage
-      .delete(removed.storageKey)
+      .delete(record.storageKey)
       .pipe(Effect.mapError(mapStorageError));
+
+    yield* images.remove(id);
   });
 
 /**

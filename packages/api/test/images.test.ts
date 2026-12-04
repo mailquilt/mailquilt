@@ -5,7 +5,7 @@ import {
   imageStorageKey,
   MAX_IMAGE_BYTES,
 } from "@repo/domain";
-import { Effect, Exit, Option, Stream } from "effect";
+import { Effect, Option, Stream } from "effect";
 
 import { ownOrganization } from "./accounts.ts";
 import { APP_URL, AppFetch, TestApp } from "./harness.ts";
@@ -173,7 +173,7 @@ layer(TestApp, { timeout: "120 seconds" })("image uploads", (it) => {
         const oversized = new Uint8Array(MAX_IMAGE_BYTES + 1);
         oversized.set(PNG_BYTES, 0);
 
-        const oversizedExit = yield* Effect.exit(
+        const oversizedError = yield* Effect.flip(
           client.images.upload({
             params,
             payload: Stream.make(oversized),
@@ -181,7 +181,20 @@ layer(TestApp, { timeout: "120 seconds" })("image uploads", (it) => {
           })
         );
 
-        assert.isTrue(Exit.isFailure(oversizedExit));
+        assert.strictEqual(oversizedError._tag, "InvalidImageFile");
+
+        const half = new Uint8Array(Math.ceil(MAX_IMAGE_BYTES / 2) + 1);
+        half.set(PNG_BYTES, 0);
+
+        const chunkedOversizedError = yield* Effect.flip(
+          client.images.upload({
+            params,
+            payload: Stream.make(half, new Uint8Array(half.byteLength)),
+            query: { filename: "chunked-huge.png" },
+          })
+        );
+
+        assert.strictEqual(chunkedOversizedError._tag, "InvalidImageFile");
 
         const listed = yield* client.images.list({ params, query: {} });
         assert.strictEqual(listed.total, 0);

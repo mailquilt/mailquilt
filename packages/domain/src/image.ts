@@ -110,8 +110,25 @@ export const sniffImageContentType = (bytes: Uint8Array) => {
 
 const PATH_SEPARATOR = /[/\\]/u;
 const UNSAFE_FILENAME_CHARS = /[^A-Za-z0-9._-]+/gu;
-const EDGE_DOTS_AND_DASHES = /^[._-]+|[._-]+$/gu;
 const TRAILING_EXTENSION = /\.[A-Za-z0-9]+$/u;
+
+const isEdgeFilenameChar = (char: string) =>
+  char === "." || char === "_" || char === "-";
+
+const trimEdgeDotsAndDashes = (value: string) => {
+  let start = 0;
+  let end = value.length;
+
+  while (start < end && isEdgeFilenameChar(value[start] ?? "")) {
+    start += 1;
+  }
+
+  while (end > start && isEdgeFilenameChar(value[end - 1] ?? "")) {
+    end -= 1;
+  }
+
+  return value.slice(start, end);
+};
 
 /**
  * Sanitizes an uploaded filename to a safe ASCII basename with the extension
@@ -126,10 +143,9 @@ export const sanitizeImageFilename = (
   const leaf = (raw ?? "").trim().split(PATH_SEPARATOR).at(-1) ?? "";
   const withoutExtension = leaf.replace(TRAILING_EXTENSION, "");
 
-  const cleaned = withoutExtension
-    .replaceAll(UNSAFE_FILENAME_CHARS, "-")
-    .replaceAll(EDGE_DOTS_AND_DASHES, "")
-    .slice(0, MAX_SANITIZED_BASENAME_LENGTH);
+  const cleaned = trimEdgeDotsAndDashes(
+    withoutExtension.replaceAll(UNSAFE_FILENAME_CHARS, "-")
+  ).slice(0, MAX_SANITIZED_BASENAME_LENGTH);
 
   return cleaned === "" ? `image.${ext}` : `${cleaned}.${ext}`;
 };

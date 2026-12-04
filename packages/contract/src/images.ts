@@ -1,11 +1,5 @@
-import {
-  Image,
-  ImageFilename,
-  ImageIdSchema,
-  ImagePage,
-  MAX_IMAGE_BYTES,
-} from "@repo/domain";
-import { ByteSize, Schema } from "effect";
+import { Image, ImageFilename, ImageIdSchema, ImagePage } from "@repo/domain";
+import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
@@ -73,7 +67,6 @@ export class ImagesApi extends HttpApiGroup.make("images")
           "image/webp",
           "application/octet-stream",
         ],
-        maxBytes: ByteSize.bytes(MAX_IMAGE_BYTES),
       }),
       query: Schema.Struct({
         filename: Schema.optionalKey(ImageFilename),
