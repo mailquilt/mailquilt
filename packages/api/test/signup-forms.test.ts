@@ -190,12 +190,14 @@ layer(TestApp, { timeout: 60_000 })(
             "nosniff"
           );
 
-          const honeypotCspTokens = (
-            pageResponse.headers.get("content-security-policy") ?? ""
-          ).split(/[\s;]+/u);
+          const honeypotCspTokens = new Set(
+            (pageResponse.headers.get("content-security-policy") ?? "").split(
+              /[\s;]+/u
+            )
+          );
 
           assert.isFalse(
-            honeypotCspTokens.includes("https://challenges.cloudflare.com")
+            honeypotCspTokens.has("https://challenges.cloudflare.com")
           );
 
           const pageHtml = yield* Effect.promise(() => pageResponse.text());
@@ -616,12 +618,14 @@ layer(HostedTurnstileApp, { timeout: 60_000 })(
 
           assert.strictEqual(pageResponse.status, 200);
 
-          const turnstileCspTokens = (
-            pageResponse.headers.get("content-security-policy") ?? ""
-          ).split(/[\s;]+/u);
+          const turnstileCspTokens = new Set(
+            (pageResponse.headers.get("content-security-policy") ?? "").split(
+              /[\s;]+/u
+            )
+          );
 
           assert.isTrue(
-            turnstileCspTokens.includes("https://challenges.cloudflare.com")
+            turnstileCspTokens.has("https://challenges.cloudflare.com")
           );
 
           const missingToken = yield* postSignup("hosted-default", {
