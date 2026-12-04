@@ -1,6 +1,5 @@
 import { Sidebar } from "@cloudflare/kumo";
 import {
-  QueryClient,
   QueryClientProvider,
   useMutation,
   useQuery,
@@ -13,25 +12,17 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { callApi } from "../api.ts";
 import { AccountMenu } from "../auth/account-menu.tsx";
 import { authClient } from "../auth/auth-client.ts";
 import { SignInForm } from "../auth/sign-in-form.tsx";
 import { createQueryClient } from "../router.tsx";
+import { server } from "../test-setup.ts";
 import { SignedInOnly, SignedOutOnly, useAccount } from "./session-gates.tsx";
-
-const api = setupServer();
 
 const SESSION = {
   session: { expiresAt: "2026-12-01T00:00:00.000Z", id: "s", userId: "u" },
@@ -73,7 +64,7 @@ const Organizations = () => {
   );
 };
 
-const renderAt = (path: string, queryClient = new QueryClient()) => {
+const renderAt = (path: string, queryClient = createQueryClient()) => {
   const root = createRootRoute({ component: Outlet });
 
   const router = createRouter({
@@ -119,16 +110,10 @@ const renderAt = (path: string, queryClient = new QueryClient()) => {
 };
 
 describe("session gates", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("sends a signed-out person from the app to sign in", async () => {
-    api.use(http.get("*/api/auth/get-session", () => HttpResponse.json(null)));
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(null))
+    );
 
     renderAt("/");
 
@@ -138,7 +123,7 @@ describe("session gates", () => {
   });
 
   it("sends a signed-in person from sign-in into the app", async () => {
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION))
     );
 
@@ -149,7 +134,7 @@ describe("session gates", () => {
 
   it("takes the person into the app once sign-in succeeds", async () => {
     let signedIn = false;
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () =>
         HttpResponse.json(signedIn ? SESSION : null)
       ),
@@ -178,7 +163,7 @@ describe("session gates", () => {
 
   it("sends the person to sign in once sign-out succeeds", async () => {
     let signedIn = true;
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () =>
         HttpResponse.json(signedIn ? SESSION : null)
       ),
@@ -204,12 +189,12 @@ describe("session gates", () => {
 
   it("forgets what it loaded for the person once their session ends, wherever it ended", async () => {
     let signedIn = true;
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () =>
         HttpResponse.json(signedIn ? SESSION : null)
       )
     );
-    const queryClient = new QueryClient();
+    const queryClient = createQueryClient();
 
     renderAt("/", queryClient);
     await screen.findByText("Home for Ada");
@@ -238,7 +223,7 @@ describe("session gates", () => {
         return HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 });
       };
 
-      api.use(
+      server.use(
         http.get("*/api/auth/get-session", () =>
           HttpResponse.json(signedIn ? SESSION : null)
         ),
@@ -265,7 +250,7 @@ describe("session gates", () => {
 
   it("offers a retry instead of signing the person out when the session check fails", async () => {
     let available = false;
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () =>
         available
           ? HttpResponse.json(SESSION)

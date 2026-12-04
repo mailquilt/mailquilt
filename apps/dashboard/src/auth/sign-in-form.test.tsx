@@ -1,16 +1,15 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import { createTestQueryClient } from "../test-query-client.ts";
+import { server } from "../test-setup.ts";
 import { SignInForm } from "./sign-in-form.tsx";
-
-const api = setupServer();
 
 const renderSignInForm = () =>
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={createTestQueryClient()}>
       <SignInForm />
     </QueryClientProvider>
   );
@@ -32,28 +31,20 @@ interface SignInReply {
 }
 
 const answerSignIn = (status: number, body: SignInReply) =>
-  api.use(
+  server.use(
     http.post("*/api/auth/sign-in/email", () =>
       HttpResponse.json(body, { status })
     )
   );
 
 describe("sign-in form", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("offers to send the verification link again when the email isn't verified", async () => {
     answerSignIn(403, {
       code: "EMAIL_NOT_VERIFIED",
       message: "Email not verified",
     });
     let resentTo: unknown;
-    api.use(
+    server.use(
       http.post("*/api/auth/send-verification-email", async ({ request }) => {
         // SAFETY: the sign-in form sends the address it was given as JSON.
         resentTo = ((await request.json()) as { email: string }).email;
@@ -76,7 +67,7 @@ describe("sign-in form", () => {
 
   it("asks for a whole email address instead of signing in", async () => {
     let requested = false;
-    api.use(
+    server.use(
       http.post("*/api/auth/sign-in/email", () => {
         requested = true;
 
@@ -128,7 +119,9 @@ describe("sign-in form", () => {
   });
 
   it("says Mailquilt couldn't be reached when the request never arrives", async () => {
-    api.use(http.post("*/api/auth/sign-in/email", () => HttpResponse.error()));
+    server.use(
+      http.post("*/api/auth/sign-in/email", () => HttpResponse.error())
+    );
 
     renderSignInForm();
     submit();
@@ -142,7 +135,7 @@ describe("sign-in form", () => {
 
   it("supports magic link sign-in when enabled", async () => {
     let sentEmail: unknown;
-    api.use(
+    server.use(
       http.post("*/api/auth/sign-in/magic-link", async ({ request }) => {
         // SAFETY: the magic-link form sends the address it was given as JSON.
         sentEmail = ((await request.json()) as { email: string }).email;
@@ -152,7 +145,7 @@ describe("sign-in form", () => {
     );
 
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <SignInForm magicLinkEnabled />
       </QueryClientProvider>
     );
@@ -173,7 +166,7 @@ describe("sign-in form", () => {
 
   it("renders OAuth buttons only for enabled social providers", async () => {
     let providerCalled: unknown;
-    api.use(
+    server.use(
       http.post("*/api/auth/sign-in/social", async ({ request }) => {
         // SAFETY: the social sign-in button sends the provider name as JSON.
         providerCalled = ((await request.json()) as { provider: string })
@@ -184,7 +177,7 @@ describe("sign-in form", () => {
     );
 
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <SignInForm socialProviders={{ github: true, google: false }} />
       </QueryClientProvider>
     );
@@ -217,7 +210,7 @@ describe("sign-in form", () => {
       },
     };
 
-    api.use(
+    server.use(
       http.post("*/api/auth/sign-in/email", ({ request }) => {
         requestCount += 1;
         capturedHeader = request.headers.get("x-turnstile-token");
@@ -231,7 +224,7 @@ describe("sign-in form", () => {
 
     try {
       render(
-        <QueryClientProvider client={new QueryClient()}>
+        <QueryClientProvider client={createTestQueryClient()}>
           <SignInForm turnstileSiteKey="0x4HOSTEDSITEKEY" />
         </QueryClientProvider>
       );
@@ -264,7 +257,7 @@ describe("sign-in form", () => {
 
   it("handles two-factor TOTP and backup code verification during sign-in", async () => {
     let backupSubmitted: unknown;
-    api.use(
+    server.use(
       http.post("*/api/auth/sign-in/email", () =>
         HttpResponse.json({ twoFactorRedirect: true })
       ),

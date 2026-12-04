@@ -1,6 +1,6 @@
 import { Toasty } from "@cloudflare/kumo";
 import type { InstanceSettings } from "@repo/domain";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -9,28 +9,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { createTestQueryClient } from "../test-query-client.ts";
+import { server } from "../test-setup.ts";
 import { InstanceSettingsPage } from "./instance-settings-page.tsx";
-
-const api = setupServer();
 
 const SETTINGS = "*/api/instance/settings";
 
@@ -56,11 +41,7 @@ const renderPage = () => {
   });
 
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } })
-      }
-    >
+    <QueryClientProvider client={createTestQueryClient({ retry: true })}>
       <Toasty>
         <RouterProvider router={router} />
       </Toasty>
@@ -69,22 +50,14 @@ const renderPage = () => {
 };
 
 const answerSettings = (settings: typeof InstanceSettings.Encoded) =>
-  api.use(http.get(SETTINGS, () => HttpResponse.json(settings)));
+  server.use(http.get(SETTINGS, () => HttpResponse.json(settings)));
 
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe("Instance settings", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("tells someone who isn't the instance admin that the settings aren't theirs", async () => {
-    api.use(
+    server.use(
       http.get(SETTINGS, () =>
         HttpResponse.json({ _tag: "InstanceAdminRequired" }, { status: 403 })
       )
@@ -101,7 +74,7 @@ describe("Instance settings", () => {
 
   it("asks for the settings once when the session has ended", async () => {
     let asked = 0;
-    api.use(
+    server.use(
       http.get(SETTINGS, () => {
         asked += 1;
 
@@ -119,7 +92,7 @@ describe("Instance settings", () => {
   it("keeps Try again in place, and focused, while it tries again", async () => {
     let failing = true;
     let answer = false;
-    api.use(
+    server.use(
       http.get(SETTINGS, async () => {
         if (failing) {
           return HttpResponse.error();
@@ -160,7 +133,7 @@ describe("Instance settings", () => {
   it("opens sign-up to anyone with the address", async () => {
     let saved: unknown;
     answerSettings({ signUp: "invite-only", systemMailer: SAVED });
-    api.use(
+    server.use(
       http.put(`${SETTINGS}/sign-up`, async ({ request }) => {
         saved = await request.json();
 
@@ -195,7 +168,7 @@ describe("Instance settings", () => {
     });
 
     answerSettings({ signUp: "invite-only", systemMailer: SAVED });
-    api.use(
+    server.use(
       http.put(`${SETTINGS}/sign-up`, async () => {
         saves += 1;
         await answered;
@@ -231,7 +204,7 @@ describe("Instance settings", () => {
   it("adds the server account emails go out through, with its sign-in", async () => {
     let saved: unknown;
     answerSettings({ signUp: "invite-only", systemMailer: null });
-    api.use(
+    server.use(
       http.put(`${SETTINGS}/system-mailer`, async ({ request }) => {
         saved = await request.json();
 
@@ -298,7 +271,7 @@ describe("Instance settings", () => {
     };
 
     answerSettings({ signUp: "invite-only", systemMailer: SAVED });
-    api.use(
+    server.use(
       http.get("*/api/instance/organizations", () =>
         HttpResponse.json([activeOrg])
       ),

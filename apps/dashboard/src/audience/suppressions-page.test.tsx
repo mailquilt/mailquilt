@@ -1,18 +1,16 @@
 import { Organization } from "@repo/domain";
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import { WRAP_POINT } from "./format.ts";
 import { SuppressionsPage } from "./suppressions-page.tsx";
-
-const api = setupServer();
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -40,7 +38,7 @@ const page = (suppressions: readonly object[]) => ({
 });
 
 const withSuppressions = (suppressions: () => readonly object[]) =>
-  api.use(
+  server.use(
     http.get("*/api/organizations", () => HttpResponse.json([ACME])),
     http.get(SUPPRESSIONS, () => HttpResponse.json(page(suppressions())))
   );
@@ -91,14 +89,6 @@ const submitDialog = (label: string) =>
   );
 
 describe("suppressions page", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("shows why each address is suppressed, and offers Remove only for one added by hand", async () => {
     withSuppressions(() => [ADA, BOUNCED, COMPLAINED]);
     renderPage();
@@ -137,7 +127,7 @@ describe("suppressions page", () => {
   it("suppresses pasted addresses, each once, and says how many already were", async () => {
     let sent: unknown;
     withSuppressions(() => [ADA]);
-    api.use(
+    server.use(
       http.post(SUPPRESSIONS, async ({ request }) => {
         sent = await request.json();
 
@@ -169,7 +159,7 @@ describe("suppressions page", () => {
   it("says which typed entry isn't an address, and suppresses none of them", async () => {
     let posted = false;
     withSuppressions(() => [ADA]);
-    api.use(
+    server.use(
       http.post(SUPPRESSIONS, () => {
         posted = true;
 
@@ -195,7 +185,7 @@ describe("suppressions page", () => {
   it("imports a CSV's addresses 250 at a time, and reports the rows that weren't addresses", async () => {
     const batches: number[] = [];
     withSuppressions(() => [ADA]);
-    api.use(
+    server.use(
       http.post(SUPPRESSIONS, async ({ request }) => {
         // SAFETY: the page sends Suppressions as JSON with their addresses in `emails`.
         const { emails } = (await request.json()) as { emails: string[] };
@@ -237,7 +227,7 @@ describe("suppressions page", () => {
   it("offers to suppress the rest of a CSV when the import stops partway, and sends only those", async () => {
     const batches: string[][] = [];
     withSuppressions(() => [ADA]);
-    api.use(
+    server.use(
       http.post(
         SUPPRESSIONS,
         async ({ request }) => {
@@ -291,7 +281,7 @@ describe("suppressions page", () => {
 
   it("says no part was confirmed when an import stops at its first request", async () => {
     withSuppressions(() => [ADA]);
-    api.use(http.post(SUPPRESSIONS, () => HttpResponse.error()));
+    server.use(http.post(SUPPRESSIONS, () => HttpResponse.error()));
     renderPage();
 
     await chooseFile(
@@ -329,7 +319,7 @@ describe("suppressions page", () => {
   it("removes a suppression added by hand after asking", async () => {
     let suppressions: readonly object[] = [ADA, BOUNCED];
     withSuppressions(() => suppressions);
-    api.use(
+    server.use(
       http.delete(`${SUPPRESSIONS}/:suppressionId`, () => {
         suppressions = [BOUNCED];
 
@@ -357,7 +347,7 @@ describe("suppressions page", () => {
 
   it("offers Try again when the suppressions don't load, and shows them once they do", async () => {
     let failing = true;
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(SUPPRESSIONS, () =>
         failing ? HttpResponse.error() : HttpResponse.json(page([ADA]))
@@ -377,7 +367,7 @@ describe("suppressions page", () => {
   it("asks for more than 250 typed addresses to be split or imported, and suppresses none", async () => {
     let posted = false;
     withSuppressions(() => [ADA]);
-    api.use(
+    server.use(
       http.post(SUPPRESSIONS, () => {
         posted = true;
 
@@ -410,7 +400,7 @@ describe("suppressions page", () => {
   it("reads the addresses from the column the member chooses", async () => {
     let sent: unknown;
     withSuppressions(() => [ADA]);
-    api.use(
+    server.use(
       http.post(SUPPRESSIONS, async ({ request }) => {
         sent = await request.json();
 
@@ -443,7 +433,7 @@ describe("suppressions page", () => {
 
   it("says the suppression couldn't be removed when the server can't be reached, and keeps it", async () => {
     withSuppressions(() => [ADA]);
-    api.use(
+    server.use(
       http.delete(`${SUPPRESSIONS}/:suppressionId`, () => HttpResponse.error())
     );
     renderPage();

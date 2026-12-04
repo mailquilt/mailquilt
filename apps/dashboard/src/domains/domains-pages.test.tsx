@@ -1,35 +1,19 @@
 import { Organization, SendingDomainIdSchema } from "@repo/domain";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  screen,
-  within,
-} from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
 import { useState } from "react";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import { AddDomainPage } from "./add-domain-page.tsx";
 import { DomainPage } from "./domain-page.tsx";
 import { DomainsPage } from "./domains-page.tsx";
 import { ACME_DOMAIN, ACME_DOMAIN_HELD } from "./test-domains.ts";
-
-const api = setupServer();
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -67,17 +51,12 @@ const renderDomain = (id: string = ACME_DOMAIN.id) =>
   );
 
 describe("Sending Domains in the dashboard", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
   afterEach(() => {
-    cleanup();
-    api.resetHandlers();
     vi.useRealTimers();
   });
 
-  afterAll(() => api.close());
-
   it("lists each domain with whether Campaigns can be sent from it, and what stops one", async () => {
-    api.use(
+    server.use(
       organizations,
       http.get(DOMAINS, () =>
         HttpResponse.json([
@@ -105,7 +84,7 @@ describe("Sending Domains in the dashboard", () => {
   });
 
   it("invites adding the first domain", async () => {
-    api.use(
+    server.use(
       organizations,
       http.get(DOMAINS, () => HttpResponse.json([]))
     );
@@ -119,7 +98,7 @@ describe("Sending Domains in the dashboard", () => {
 
   it("refuses a domain or selector DNS can't name, and a selector given twice, before sending anything", async () => {
     let posted = false;
-    api.use(
+    server.use(
       organizations,
       http.post(DOMAINS, () => {
         posted = true;
@@ -161,7 +140,7 @@ describe("Sending Domains in the dashboard", () => {
   });
 
   it("moves focus to the selector added, and to the one before a selector removed", async () => {
-    api.use(organizations);
+    server.use(organizations);
     renderWithOrganizations(<AddDomainPage organization={organization} />);
 
     fireEvent.click(
@@ -194,7 +173,7 @@ describe("Sending Domains in the dashboard", () => {
 
   it("adds a domain, lowercased, and opens its page", async () => {
     let payload: unknown;
-    api.use(
+    server.use(
       organizations,
       http.post(DOMAINS, async ({ request }) => {
         payload = await request.json();
@@ -225,7 +204,7 @@ describe("Sending Domains in the dashboard", () => {
   });
 
   it("says when the domain is already added", async () => {
-    api.use(
+    server.use(
       organizations,
       http.post(DOMAINS, () =>
         HttpResponse.json(
@@ -252,7 +231,7 @@ describe("Sending Domains in the dashboard", () => {
 
   it("checks a domain not checked yet as its page opens, and fills in its steps", async () => {
     let checks = 0;
-    api.use(
+    server.use(
       organizations,
       http.get(CONNECTIONS, () => HttpResponse.json([])),
       http.get(DOMAINS, () =>
@@ -284,7 +263,7 @@ describe("Sending Domains in the dashboard", () => {
   });
 
   it("says a domain isn't checked, rather than still checking, when its first check fails", async () => {
-    api.use(
+    server.use(
       organizations,
       http.get(CONNECTIONS, () => HttpResponse.json([])),
       http.get(DOMAINS, () => HttpResponse.json([UNCHECKED])),
@@ -307,7 +286,7 @@ describe("Sending Domains in the dashboard", () => {
   });
 
   it("copies a value, and says so", async () => {
-    api.use(
+    server.use(
       organizations,
       http.get(CONNECTIONS, () => HttpResponse.json([])),
       http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD]))
@@ -327,7 +306,7 @@ describe("Sending Domains in the dashboard", () => {
   });
 
   it("gives SES's own values when an SES connection sends from the domain", async () => {
-    api.use(
+    server.use(
       organizations,
       http.get(CONNECTIONS, () => HttpResponse.json([SES])),
       http.get(DOMAINS, () =>
@@ -352,7 +331,7 @@ describe("Sending Domains in the dashboard", () => {
   });
 
   it("keeps the last results, and says which lookup failed, when a check can't run", async () => {
-    api.use(
+    server.use(
       organizations,
       http.get(CONNECTIONS, () => HttpResponse.json([])),
       http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD])),
@@ -385,7 +364,7 @@ describe("Sending Domains in the dashboard", () => {
   it("checks again every minute while it can't send, and stops once it's ready", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let checks = 0;
-    api.use(
+    server.use(
       organizations,
       http.get(CONNECTIONS, () => HttpResponse.json([])),
       http.get(DOMAINS, () =>
@@ -413,7 +392,7 @@ describe("Sending Domains in the dashboard", () => {
   it("moves focus to a step's heading when a check makes the record it was on pass", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let checks = 0;
-    api.use(
+    server.use(
       organizations,
       http.get(CONNECTIONS, () => HttpResponse.json([])),
       http.get(DOMAINS, () =>
@@ -441,7 +420,7 @@ describe("Sending Domains in the dashboard", () => {
   });
 
   it("says a return path under the domain doesn't align when DMARC asks for strict SPF alignment", async () => {
-    api.use(
+    server.use(
       organizations,
       http.get(CONNECTIONS, () => HttpResponse.json([])),
       http.get(DOMAINS, () =>
@@ -480,7 +459,7 @@ describe("Sending Domains in the dashboard", () => {
       id: "sdm_01h455vb4pex5vsknk084sn02r",
     };
 
-    api.use(
+    server.use(
       organizations,
       http.get(CONNECTIONS, () => HttpResponse.json([])),
       http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD, BETA])),
@@ -531,7 +510,7 @@ describe("Sending Domains in the dashboard", () => {
 
   it("removes a domain once confirmed, and goes back to Domains", async () => {
     let removed = false;
-    api.use(
+    server.use(
       organizations,
       http.get(CONNECTIONS, () => HttpResponse.json([])),
       http.get(DOMAINS, () => HttpResponse.json(removed ? [] : [ACME_DOMAIN])),
@@ -568,7 +547,7 @@ describe("Sending Domains in the dashboard", () => {
   });
 
   it("says when the Organization has no such domain", async () => {
-    api.use(
+    server.use(
       organizations,
       http.get(CONNECTIONS, () => HttpResponse.json([])),
       http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN]))

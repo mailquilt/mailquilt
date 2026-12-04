@@ -6,8 +6,8 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 
 import { getRouter } from "../router.tsx";
 import { CrashPlaceContext } from "./crash-place.ts";
@@ -41,10 +41,6 @@ const renderCrashIn = (place: CrashPlace) => {
 };
 
 describe("crash", () => {
-  afterEach(() => {
-    cleanup();
-  });
-
   it("keeps a page's crash inside the page block, with Reload and the error's message", async () => {
     renderCrashIn("page");
 

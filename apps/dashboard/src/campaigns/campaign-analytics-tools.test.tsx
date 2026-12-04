@@ -1,20 +1,14 @@
 import { CampaignIdSchema, Organization } from "@repo/domain";
-import {
-  cleanup,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import { NewCampaignPage } from "./campaign-form-pages.tsx";
 import { CampaignPage } from "./campaign-page.tsx";
 import {
@@ -25,8 +19,6 @@ import {
   ready,
   SENT,
 } from "./test-campaigns.ts";
-
-const api = setupServer();
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -88,16 +80,8 @@ const renderCampaignPage = (inOrganization = organization) =>
   );
 
 describe("campaign report, preview toolbar, test send, and tracking toggles", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("shows the delivery and engagement ledger for a sent campaign with tracking enabled", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () =>
         HttpResponse.json({
@@ -129,7 +113,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
   });
 
   it("shows the tracking-off empty state without fake engagement zeros when tracking was disabled", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () =>
         HttpResponse.json({
@@ -163,7 +147,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
   it("keeps the sent email visible when the report fails to load and retries on Try again", async () => {
     let attempts = 0;
 
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () =>
         HttpResponse.json({ ...SENT, trackClicks: true, trackOpens: true })
@@ -196,7 +180,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
   });
 
   it("toggles Desktop/Mobile and Light/Dark preview in a sandboxed iframe", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CONTACTS, () => HttpResponse.json(CONTACT_PAGE)),
       http.get(CAMPAIGN, () =>
@@ -238,7 +222,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
     let contactsLoaded = false;
     const previewRequests: unknown[] = [];
 
-    api.use(
+    server.use(
       ...ready(),
       http.get(CONTACTS, () => {
         contactsLoaded = true;
@@ -293,7 +277,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
   });
 
   it("renders merge tags client-side in the new campaign form Preview tab", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CONTACTS, () => HttpResponse.json(CONTACT_PAGE))
     );
@@ -318,7 +302,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
   it("sends a test email to the signed-in member's locked address and shows the confirmation", async () => {
     const payloads: unknown[] = [];
 
-    api.use(
+    server.use(
       ...ready(),
       http.get(CONTACTS, () => HttpResponse.json(CONTACT_PAGE)),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
@@ -359,7 +343,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
   });
 
   it("shows an inline error banner when sending a test email is rate-limited", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CONTACTS, () => HttpResponse.json(CONTACT_PAGE)),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
@@ -397,7 +381,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
   it("saves tracking toggles and guards enabling tracking when the server requires a tracking domain", async () => {
     const received: unknown[] = [];
 
-    api.use(
+    server.use(
       ...ready(),
       http.post(CAMPAIGNS, async ({ request }) => {
         received.push(await request.json());

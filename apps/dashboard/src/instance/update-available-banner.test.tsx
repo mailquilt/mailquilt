@@ -1,36 +1,26 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
+import { createTestQueryClient } from "../test-query-client.ts";
+import { server } from "../test-setup.ts";
 import { UpdateAvailableBanner } from "./update-available-banner.tsx";
-
-const api = setupServer();
 
 const renderBanner = () =>
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={createTestQueryClient()}>
       <UpdateAvailableBanner />
     </QueryClientProvider>
   );
 
 describe("Update available banner", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
   afterEach(() => {
-    cleanup();
-    api.resetHandlers();
     localStorage.clear();
   });
 
-  afterAll(() => api.close());
-
   it("shows the update notice with release link and remembers dismissal per version", async () => {
-    api.use(
+    server.use(
       http.get("*/api/instance/update", () =>
         HttpResponse.json({
           currentVersion: "v0.13.2",

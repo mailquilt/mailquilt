@@ -1,29 +1,19 @@
 import { ListIdSchema, Organization } from "@repo/domain";
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { delay, http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
 import { useState } from "react";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import { consistentSearch } from "./contact-search.ts";
 import type { ContactSearch } from "./contact-search.ts";
 import { ContactsPage } from "./contacts-page.tsx";
 import { WRAP_POINT } from "./format.ts";
-
-const api = setupServer();
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -167,16 +157,8 @@ const PagingContacts = () => {
 };
 
 describe("contacts page", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("shows every contact with the lists they're on and their status on each", async () => {
-    api.use(...audience());
+    server.use(...audience());
 
     renderPage();
 
@@ -193,7 +175,7 @@ describe("contacts page", () => {
 
   it("asks for one list's contacts and shows their status on it", async () => {
     let asked: URLSearchParams | undefined;
-    api.use(
+    server.use(
       http.get(
         "*/api/organizations/:organizationId/contacts",
         ({ request }) => {
@@ -225,7 +207,7 @@ describe("contacts page", () => {
   });
 
   it("asks for the next page after the last contact shown", async () => {
-    api.use(
+    server.use(
       ...audience({ contacts: page([ADA], { next: ADA.id, total: 51 }) })
     );
 
@@ -237,7 +219,7 @@ describe("contacts page", () => {
   });
 
   it("asks for the page before the first contact shown", async () => {
-    api.use(
+    server.use(
       ...audience({ contacts: page([ADA], { previous: ADA.id, total: 51 }) })
     );
 
@@ -252,7 +234,7 @@ describe("contacts page", () => {
 
   it("ignores the pager, and keeps it focusable, until the asked-for page arrives", async () => {
     let pagesAsked = 0;
-    api.use(
+    server.use(
       http.get(
         "*/api/organizations/:organizationId/contacts",
         async ({ request }) => {
@@ -287,7 +269,7 @@ describe("contacts page", () => {
   });
 
   it("keeps keyboard focus on the pager when the last page turns Next off", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations/:organizationId/contacts", ({ request }) =>
         HttpResponse.json(
           new URL(request.url).searchParams.has("after")
@@ -311,7 +293,7 @@ describe("contacts page", () => {
 
   it("starts a new contact on the list the table is filtered by", async () => {
     let created: unknown;
-    api.use(
+    server.use(
       http.post(
         "*/api/organizations/:organizationId/contacts",
         async ({ request }) => {
@@ -345,7 +327,7 @@ describe("contacts page", () => {
   });
 
   it("says so when the list in the link isn't in the organization", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations/:organizationId/contacts", () =>
         HttpResponse.json({ _tag: "ListNotFound" }, { status: 404 })
       ),
@@ -363,7 +345,7 @@ describe("contacts page", () => {
   });
 
   it("invites the first contact when the organization has none", async () => {
-    api.use(...audience({ contacts: page([]) }));
+    server.use(...audience({ contacts: page([]) }));
 
     renderPage();
 
@@ -372,7 +354,7 @@ describe("contacts page", () => {
   });
 
   it("offers one Add contact on a list with no one on it, in its empty state", async () => {
-    api.use(...audience({ contacts: page([]) }));
+    server.use(...audience({ contacts: page([]) }));
 
     renderPage({ listId: ListIdSchema.make(NEWS.id) });
 
@@ -385,7 +367,7 @@ describe("contacts page", () => {
   });
 
   it("doesn't offer Add contact beside contacts that didn't load", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations/:organizationId/contacts", () =>
         HttpResponse.error()
       ),
@@ -400,7 +382,7 @@ describe("contacts page", () => {
   });
 
   it("keeps the list filter in place and shows the selection in its own bar", async () => {
-    api.use(...audience());
+    server.use(...audience());
 
     renderPage();
 
@@ -428,7 +410,7 @@ describe("contacts page", () => {
   });
 
   it("leaves the count out of the title when the page didn't load", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.error()
       ),
@@ -445,7 +427,7 @@ describe("contacts page", () => {
   });
 
   it("counts everyone on the list in the title, whatever status is shown", async () => {
-    api.use(...audience({ contacts: page([ADA]) }));
+    server.use(...audience({ contacts: page([ADA]) }));
 
     renderPage({
       listId: ListIdSchema.make(NEWS.id),
@@ -458,7 +440,7 @@ describe("contacts page", () => {
   });
 
   it("doesn't bring Add to list back by itself after the page moves on while it was open", async () => {
-    api.use(...audience());
+    server.use(...audience());
 
     renderWithOrganizations(
       <NavigatedContacts
@@ -485,7 +467,7 @@ describe("contacts page", () => {
 
   it("keeps the list filter in place while the next rows load", async () => {
     let answer = false;
-    api.use(
+    server.use(
       http.get(
         "*/api/organizations/:organizationId/contacts",
         async ({ request }) => {
@@ -525,7 +507,7 @@ describe("contacts page", () => {
 
   it("offers Try again when contacts don't load, and shows them once they do", async () => {
     let fail = true;
-    api.use(
+    server.use(
       http.get("*/api/organizations/:organizationId/contacts", () =>
         fail ? HttpResponse.error() : HttpResponse.json(page([ADA]))
       ),
@@ -544,7 +526,7 @@ describe("contacts page", () => {
   });
 
   it("says on the field when the address is already a contact", async () => {
-    api.use(
+    server.use(
       http.post("*/api/organizations/:organizationId/contacts", () =>
         HttpResponse.json({ _tag: "ContactAlreadyExists" }, { status: 409 })
       ),
@@ -574,7 +556,7 @@ describe("contacts page", () => {
 
   it("doesn't put a duplicate error on an address typed after submitting", async () => {
     let edited = false;
-    api.use(
+    server.use(
       http.post("*/api/organizations/:organizationId/contacts", async () => {
         await vi.waitFor(() => {
           if (!edited) {
@@ -623,7 +605,7 @@ describe("contacts page", () => {
 
   it("adds the selected contacts to a list and says who stayed unsubscribed", async () => {
     let added: unknown;
-    api.use(
+    server.use(
       http.post(
         "*/api/organizations/:organizationId/lists/:listId/subscriptions",
         async ({ request }) => {

@@ -1,12 +1,11 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import { createTestQueryClient } from "../test-query-client.ts";
+import { server } from "../test-setup.ts";
 import { SignUpForm } from "./sign-up-form.tsx";
-
-const api = setupServer();
 
 const fillAndSubmit = () => {
   fireEvent.change(screen.getByLabelText("Your name"), {
@@ -22,18 +21,10 @@ const fillAndSubmit = () => {
 };
 
 describe("sign-up form", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("hands over to the inbox step once the account exists", async () => {
     let callbackURL: unknown;
     let signedUpAs: unknown;
-    api.use(
+    server.use(
       http.post("*/api/auth/sign-up/email", async ({ request }) => {
         // SAFETY: the sign-up form sends Better Auth a JSON body.
         ({ callbackURL } = (await request.json()) as {
@@ -45,7 +36,7 @@ describe("sign-up form", () => {
     );
 
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <SignUpForm
           onSignedUp={(email) => {
             signedUpAs = email;
@@ -61,7 +52,7 @@ describe("sign-up form", () => {
 
   it("asks for a longer password instead of creating the account", async () => {
     let requested = false;
-    api.use(
+    server.use(
       http.post("*/api/auth/sign-up/email", () => {
         requested = true;
 
@@ -70,7 +61,7 @@ describe("sign-up form", () => {
     );
 
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <SignUpForm onSignedUp={() => {}} />
       </QueryClientProvider>
     );
@@ -95,10 +86,12 @@ describe("sign-up form", () => {
   });
 
   it("says Mailquilt couldn't be reached when the request never arrives", async () => {
-    api.use(http.post("*/api/auth/sign-up/email", () => HttpResponse.error()));
+    server.use(
+      http.post("*/api/auth/sign-up/email", () => HttpResponse.error())
+    );
 
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <SignUpForm onSignedUp={() => {}} />
       </QueryClientProvider>
     );

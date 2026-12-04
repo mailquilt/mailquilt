@@ -1,31 +1,17 @@
 import { CampaignIdSchema, Organization } from "@repo/domain";
 import { focusManager } from "@tanstack/react-query";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  screen,
-  within,
-} from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
 import { useState } from "react";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ACME_DOMAIN_HELD } from "../domains/test-domains.ts";
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import { CampaignPage } from "./campaign-page.tsx";
 import { SENDING_POLL_MS } from "./campaigns-api.ts";
 import {
@@ -39,8 +25,6 @@ import {
   SENDING,
   SENT,
 } from "./test-campaigns.ts";
-
-const api = setupServer();
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -101,19 +85,14 @@ const AddressAddedLater = () => {
 };
 
 describe("one campaign's page", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
   afterEach(() => {
-    cleanup();
     vi.useRealTimers();
-    api.resetHandlers();
   });
-
-  afterAll(() => api.close());
 
   it("sends a draft once confirmed, then follows it from sending to sent", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let sends = 0;
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGNS, () =>
         HttpResponse.json({
@@ -158,7 +137,7 @@ describe("one campaign's page", () => {
 
   it("keeps asking for a paused campaign, so it shows sent once the email in flight when it paused is recorded", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    api.use(
+    server.use(
       ...ready(),
       http.get(
         CAMPAIGN,
@@ -181,7 +160,7 @@ describe("one campaign's page", () => {
   });
 
   it("keeps the confirmation open to try again when the server can't be reached", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
       http.post(SEND, () => HttpResponse.error())
@@ -198,7 +177,7 @@ describe("one campaign's page", () => {
   });
 
   it("keeps the confirmation open, saying why, when its sending domain's DNS can't be looked up", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
       http.post(SEND, () =>
@@ -241,7 +220,7 @@ describe("one campaign's page", () => {
   ])(
     "says so before sending, and links to the fix, when its domain %s",
     async (_, domains, title, action, href) => {
-      api.use(
+      server.use(
         ...ready({ domains }),
         http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
       );
@@ -256,7 +235,7 @@ describe("one campaign's page", () => {
   );
 
   it("moves focus to what stops it when asking again finds its domain failing, as Send now goes", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
     );
@@ -265,7 +244,7 @@ describe("one campaign's page", () => {
     const sendNow = await screen.findByRole("button", { name: "Send now" });
 
     sendNow.focus();
-    api.use(...ready({ domains: [ACME_DOMAIN_HELD] }));
+    server.use(...ready({ domains: [ACME_DOMAIN_HELD] }));
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
@@ -332,11 +311,11 @@ describe("one campaign's page", () => {
   ])(
     "says so on the page, with no Send now, when %s",
     async (_, refusal, status, afterwards, nowOnTheServer, title) => {
-      api.use(
+      server.use(
         ...ready(),
         http.get(CAMPAIGN, answering(DRAFT, afterwards)),
         http.post(SEND, () => {
-          api.use(...ready(nowOnTheServer));
+          server.use(...ready(nowOnTheServer));
 
           return HttpResponse.json(refusal, { status });
         })
@@ -365,7 +344,7 @@ describe("one campaign's page", () => {
   ])(
     "says there's no one to send to yet, with only Edit, when %s",
     async (_, list, why) => {
-      api.use(
+      server.use(
         ...ready({ lists: [list], recipients: 0 }),
         http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
       );
@@ -382,7 +361,7 @@ describe("one campaign's page", () => {
     let asked = 0;
     const released = Deferred.makeUnsafe<number>();
 
-    api.use(
+    server.use(
       http.get(RECIPIENT_COUNT, async () => {
         asked += 1;
 
@@ -422,7 +401,7 @@ describe("one campaign's page", () => {
   it("stops going by a count of no one once counting again fails, and offers Send now", async () => {
     let asked = 0;
 
-    api.use(
+    server.use(
       http.get(RECIPIENT_COUNT, () => {
         asked += 1;
 
@@ -452,7 +431,7 @@ describe("one campaign's page", () => {
   });
 
   it("names how many it goes to, and the lists it goes to and leaves out, before sending", async () => {
-    api.use(
+    server.use(
       ...ready({ lists: [ROAST, OFFERS], recipients: 1204 }),
       http.get(CAMPAIGN, () =>
         HttpResponse.json({ ...DRAFT, excludedListIds: [OFFERS.id] })
@@ -474,7 +453,7 @@ describe("one campaign's page", () => {
   });
 
   it("offers Send now again once its lists, refused for having no one, have someone to send to", async () => {
-    api.use(
+    server.use(
       http.get(
         RECIPIENT_COUNT,
         answering({ recipients: 3 }, { recipients: 0 }, { recipients: 3 })
@@ -504,7 +483,7 @@ describe("one campaign's page", () => {
   });
 
   it("asks for a postal address, with a link to add it, before a draft can be sent", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
     );
@@ -527,7 +506,7 @@ describe("one campaign's page", () => {
   });
 
   it("offers Send now again once the postal address it was refused for is added, without leaving the page", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
       http.post(SEND, () =>
@@ -555,7 +534,7 @@ describe("one campaign's page", () => {
   });
 
   it("previews the email with the footer it's sent with", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
     );
@@ -569,7 +548,7 @@ describe("one campaign's page", () => {
   });
 
   it("says when the Organization has no such campaign", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () =>
         HttpResponse.json({ _tag: "CampaignNotFound" }, { status: 404 })
@@ -583,7 +562,7 @@ describe("one campaign's page", () => {
   });
 
   it("says a sent campaign went to everyone when the provider refused none", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () =>
         HttpResponse.json({

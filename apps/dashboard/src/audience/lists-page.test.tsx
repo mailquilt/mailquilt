@@ -1,17 +1,15 @@
 import { Organization } from "@repo/domain";
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import { ListsPage } from "./lists-page.tsx";
-
-const api = setupServer();
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -32,16 +30,8 @@ const NEWS = {
 };
 
 describe("lists page", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("shows each list's counts and opens its contacts", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
@@ -71,7 +61,7 @@ describe("lists page", () => {
       subscriptions: { pending: 0, subscribed: 821, unsubscribed: 0 },
     };
 
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS, SMALL])
@@ -92,7 +82,7 @@ describe("lists page", () => {
 
   it("creates the first list from the empty page", async () => {
     let lists: readonly object[] = [];
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json(lists)

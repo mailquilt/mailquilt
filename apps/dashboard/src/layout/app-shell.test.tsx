@@ -1,27 +1,17 @@
 import { LinkProvider } from "@cloudflare/kumo";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
   BOLT,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import { AppShell } from "./app-shell.tsx";
 import { RouterLink } from "./router-link.tsx";
 import { SignedInOnly } from "./session-gates.tsx";
-
-const api = setupServer();
 
 const SESSION = {
   session: { expiresAt: "2026-12-01T00:00:00.000Z", id: "s", userId: "u" },
@@ -113,19 +103,14 @@ const loadedMenuButton = async () => {
 };
 
 describe("app shell", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
   afterEach(() => {
-    cleanup();
-    api.resetHandlers();
     window.happyDOM?.setViewport({ height: 768, width: 1024 });
   });
-
-  afterAll(() => api.close());
 
   it("counts what a built page holds beside it, and leaves out a count that's none or couldn't load", async () => {
     let listsAnswered = false;
     let providersAnswered = false;
-    api.use(
+    server.use(
       ...signedIn,
       http.get(`${ORGANIZATION}/campaigns`, () =>
         HttpResponse.json({
@@ -165,7 +150,7 @@ describe("app shell", () => {
   });
 
   it("links to Templates in the navigation alongside Home", async () => {
-    api.use(...signedIn, ...quietOrganization);
+    server.use(...signedIn, ...quietOrganization);
 
     renderShell();
 
@@ -181,7 +166,7 @@ describe("app shell", () => {
 
   it("draws the frame with its navigation while the session and Organizations load, and adds the Organization and account once they have", async () => {
     let listed = false;
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
       http.get("*/api/organizations", async () => {
         await vi.waitUntil(() => listed, { timeout: 5000 });
@@ -215,7 +200,7 @@ describe("app shell", () => {
 
   it("closes the full-screen navigation once a page is chosen", async () => {
     window.happyDOM?.setViewport({ height: 844, width: 390 });
-    api.use(
+    server.use(
       ...signedIn,
       http.get(`${ORGANIZATION}/lists`, () => HttpResponse.json([])),
       http.get(`${ORGANIZATION}/provider-connections`, () =>
@@ -240,7 +225,7 @@ describe("app shell", () => {
 
   it("keeps Skip to content out of reach while the full-screen navigation covers the page", async () => {
     window.happyDOM?.setViewport({ height: 844, width: 390 });
-    api.use(...signedIn, ...quietOrganization);
+    server.use(...signedIn, ...quietOrganization);
 
     renderShell();
 
@@ -266,7 +251,7 @@ describe("app shell", () => {
 
   it("gives focus back to the menu button when the navigation's Close button closes it", async () => {
     window.happyDOM?.setViewport({ height: 844, width: 390 });
-    api.use(...signedIn, ...quietOrganization);
+    server.use(...signedIn, ...quietOrganization);
 
     renderShell();
 
@@ -284,7 +269,7 @@ describe("app shell", () => {
 
   it("moves focus to the page when an Organization is chosen in the full-screen navigation", async () => {
     window.happyDOM?.setViewport({ height: 844, width: 390 });
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME, BOLT])),
       ...signedIn,
       ...quietOrganization

@@ -1,27 +1,25 @@
 import { Organization, ProviderConnectionIdSchema } from "@repo/domain";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import { BouncesPage } from "./bounces-page.tsx";
 
 const STATUS = "*/api/instance";
 
 // WARNING: an SMTP connection's page asks the install's status; most tests are on an install that receives no bounces.
-const api = setupServer(
-  http.get(STATUS, () =>
-    HttpResponse.json({
-      bounceDomain: null,
-      setUp: true,
-      signUp: "invite-only",
-    })
-  )
+const DEFAULT_STATUS_HANDLER = http.get(STATUS, () =>
+  HttpResponse.json({
+    bounceDomain: null,
+    setUp: true,
+    signUp: "invite-only",
+  })
 );
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
@@ -65,16 +63,12 @@ const renderBounces = (id: string) =>
   );
 
 describe("the steps for an SES connection's bounces and complaints", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
+  beforeEach(() => {
+    server.use(DEFAULT_STATUS_HANDLER);
   });
 
-  afterAll(() => api.close());
-
   it("gives the steps in the connection's Region, with its address hidden until shown", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK, SES])),
       http.get(ADDRESS_URL, ({ params }) =>
@@ -115,7 +109,7 @@ describe("the steps for an SES connection's bounces and complaints", () => {
   it("says when the address didn't load, and shows it once Try again gets it", async () => {
     let answers = 0;
 
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([SES])),
       http.get(ADDRESS_URL, () => {
@@ -141,7 +135,7 @@ describe("the steps for an SES connection's bounces and complaints", () => {
   });
 
   it("links a GovCloud connection's steps to GovCloud's own console", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () =>
         HttpResponse.json([{ ...SES, ses: { region: "us-gov-west-1" } }])
@@ -160,7 +154,7 @@ describe("the steps for an SES connection's bounces and complaints", () => {
   });
 
   it("says when the connection isn't in the Organization", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([SES]))
     );
@@ -174,7 +168,7 @@ describe("the steps for an SES connection's bounces and complaints", () => {
   it("says an SMTP server has no such steps, without asking for an address", async () => {
     let asked = false;
 
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.get(ADDRESS_URL, () => {
@@ -194,7 +188,7 @@ describe("the steps for an SES connection's bounces and complaints", () => {
   });
 
   it("points an SMTP server to its settings on an install that receives bounces", async () => {
-    api.use(
+    server.use(
       http.get(STATUS, () =>
         HttpResponse.json({
           bounceDomain: "bounces.mail.example.com",

@@ -1,33 +1,20 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { authClient } from "../auth/auth-client.ts";
 import { SetupSteps } from "../home/setup-steps.tsx";
 import { AppShell } from "../layout/app-shell.tsx";
 import { SignedInOnly } from "../layout/session-gates.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
+import { server } from "../test-setup.ts";
 import {
   OrganizationsProvider,
   useCreateOrganization,
@@ -35,7 +22,7 @@ import {
 } from "./organizations.tsx";
 import { ACME, BOLT, renderWithOrganizations } from "./test-organizations.tsx";
 
-const api = setupServer(
+const DEFAULT_HANDLERS = [
   http.get("*/api/organizations/:organizationId/contacts", () =>
     HttpResponse.json({
       contacts: [],
@@ -50,8 +37,8 @@ const api = setupServer(
   ),
   http.get("*/api/organizations/:organizationId/provider-connections", () =>
     HttpResponse.json([])
-  )
-);
+  ),
+];
 
 const SESSION = {
   session: { expiresAt: "2026-12-01T00:00:00.000Z", id: "s", userId: "u" },
@@ -87,19 +74,18 @@ const SignedInShell = () => (
 );
 
 describe("organizations", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
+  beforeEach(() => {
+    server.use(...DEFAULT_HANDLERS);
+  });
+
   afterEach(() => {
-    cleanup();
-    api.resetHandlers();
     localStorage.clear();
     sessionStorage.clear();
   });
 
-  afterAll(() => api.close());
-
   it("shows the signed-in pages only once it knows the person's organizations", async () => {
     let listed = false;
-    api.use(
+    server.use(
       http.get("*/api/organizations", async () => {
         await vi.waitUntil(() => listed, { timeout: 5000 });
 
@@ -124,7 +110,7 @@ describe("organizations", () => {
   });
 
   it("keeps the sidebar and account while organizations can't be loaded, and says so in the page", async () => {
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
       http.get("*/api/organizations", () => HttpResponse.error())
     );
@@ -149,7 +135,7 @@ describe("organizations", () => {
   it("tries again, showing progress and keeping keyboard focus, and fills the page once organizations load", async () => {
     let available = false;
     let listed = false;
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
       http.get("*/api/organizations", async () => {
         if (!available) {
@@ -194,7 +180,7 @@ describe("organizations", () => {
     let graceLists = 0;
     const shown = new Set<string>();
 
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(session)),
       http.get("*/api/organizations", async () => {
         if (session === SESSION) {
@@ -262,7 +248,7 @@ describe("organizations", () => {
     });
 
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <RouterProvider router={router} />
       </QueryClientProvider>
     );

@@ -1,5 +1,5 @@
 import { LinkProvider, Toasty } from "@cloudflare/kumo";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -8,16 +8,15 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { authClient } from "../auth/auth-client.ts";
 import { RouterLink } from "../layout/router-link.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
+import { server } from "../test-setup.ts";
 import { AcceptInvitationPage } from "./accept-invitation-page.tsx";
-
-const api = setupServer();
 
 const renderInvite = (token: string | undefined) => {
   const root = createRootRoute({ component: Outlet });
@@ -39,11 +38,7 @@ const renderInvite = (token: string | undefined) => {
   });
 
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={createTestQueryClient()}>
       <LinkProvider component={RouterLink}>
         <Toasty>
           <RouterProvider router={router} />
@@ -54,16 +49,10 @@ const renderInvite = (token: string | undefined) => {
 };
 
 describe("Accept invitation page", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("shows missing token message when no token is present", async () => {
-    api.use(http.get("*/api/auth/get-session", () => HttpResponse.json(null)));
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(null))
+    );
     renderInvite(undefined);
 
     await expect(
@@ -74,7 +63,7 @@ describe("Accept invitation page", () => {
   it("previews the invitation and lets a signed-in user accept it", async () => {
     let acceptedToken: unknown;
 
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () =>
         HttpResponse.json({
           session: { id: "s", token: "t" },

@@ -5,19 +5,10 @@ import {
   TemplateDraft,
   TemplateIdSchema,
 } from "@repo/domain";
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { NewCampaignPage } from "../campaigns/campaign-form-pages.tsx";
 import { ready } from "../campaigns/test-campaigns.ts";
@@ -25,11 +16,11 @@ import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import { NewTemplatePage } from "./template-editor-page.tsx";
 import { uploadEditorImage } from "./templates-api.ts";
 import { TemplatesPage } from "./templates-page.tsx";
 
-const api = setupServer();
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 const decodeDraft = Schema.decodeUnknownSync(TemplateDraft);
 
@@ -61,16 +52,8 @@ const organizationsHandler = http.get("*/api/organizations", () =>
 );
 
 describe("templates dashboard UI", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("shows empty state and links to create a new template", async () => {
-    api.use(
+    server.use(
       organizationsHandler,
       http.get(TEMPLATES_URL, () =>
         HttpResponse.json({
@@ -103,7 +86,7 @@ describe("templates dashboard UI", () => {
 
   it("lists templates with format badges, Use in campaign link, and deletes a template after confirmation", async () => {
     let deleted = false;
-    api.use(
+    server.use(
       organizationsHandler,
       http.get(TEMPLATES_URL, () =>
         HttpResponse.json({
@@ -160,7 +143,7 @@ describe("templates dashboard UI", () => {
   it("creates a raw HTML template from the template editor", async () => {
     let submitted: typeof TemplateDraft.Type | null = null;
 
-    api.use(
+    server.use(
       organizationsHandler,
       http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
         HttpResponse.json([])
@@ -197,7 +180,7 @@ describe("templates dashboard UI", () => {
   });
 
   it("pre-fills a new Campaign form with a copy of the selected Template's HTML and subject", async () => {
-    api.use(
+    server.use(
       organizationsHandler,
       ...ready(),
       http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
@@ -221,7 +204,7 @@ describe("templates dashboard UI", () => {
   });
 
   it("shows a missing-template state when creating a Campaign from a deleted Template", async () => {
-    api.use(
+    server.use(
       organizationsHandler,
       ...ready(),
       http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
@@ -252,7 +235,7 @@ describe("templates dashboard UI", () => {
     let seenFilename: string | null = null;
     let seenBytes = 0;
 
-    api.use(
+    server.use(
       http.post(IMAGES_URL, async ({ request }) => {
         seenFilename = new URL(request.url).searchParams.get("filename");
         const body = await request.arrayBuffer();
@@ -290,7 +273,7 @@ describe("templates dashboard UI", () => {
   it("omits empty filenames and fails fast before uploading oversized files", async () => {
     let seenHasFilename: boolean | null = null;
 
-    api.use(
+    server.use(
       http.post(IMAGES_URL, async ({ request }) => {
         await request.arrayBuffer();
         seenHasFilename = new URL(request.url).searchParams.has("filename");
@@ -328,7 +311,7 @@ describe("templates dashboard UI", () => {
   });
 
   it("surfaces clear error messages when the API rejects an image or storage is unavailable", async () => {
-    api.use(
+    server.use(
       http.post(IMAGES_URL, async ({ request }) => {
         await request.arrayBuffer();
 
@@ -351,7 +334,7 @@ describe("templates dashboard UI", () => {
       "Unsupported file type. Only PNG, JPEG, GIF, and WebP images are allowed."
     );
 
-    api.use(
+    server.use(
       http.post(IMAGES_URL, async ({ request }) => {
         await request.arrayBuffer();
 

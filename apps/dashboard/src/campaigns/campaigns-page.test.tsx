@@ -1,22 +1,14 @@
 import { Organization } from "@repo/domain";
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import type { CampaignSearch } from "./campaign-search.ts";
 import { CampaignsPage } from "./campaigns-page.tsx";
 import {
@@ -27,8 +19,6 @@ import {
   ROAST,
   SENT,
 } from "./test-campaigns.ts";
-
-const api = setupServer();
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -66,16 +56,8 @@ const renderPage = (onSearch: (search: CampaignSearch) => void = () => {}) =>
   );
 
 describe("campaigns page", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("leads to a first campaign through the one connection", async () => {
-    api.use(...ready(), withCampaigns(page([])));
+    server.use(...ready(), withCampaigns(page([])));
     renderPage();
 
     await expect(
@@ -92,7 +74,10 @@ describe("campaigns page", () => {
   });
 
   it("says what's missing before a first campaign, and where to get it", async () => {
-    api.use(...ready({ connections: [], lists: [] }), withCampaigns(page([])));
+    server.use(
+      ...ready({ connections: [], lists: [] }),
+      withCampaigns(page([]))
+    );
     renderPage();
 
     await expect(
@@ -112,7 +97,7 @@ describe("campaigns page", () => {
   });
 
   it("lists each campaign's status, lists and how many it was sent to", async () => {
-    api.use(
+    server.use(
       ...ready({ lists: [ROAST, OFFERS] }),
       withCampaigns(page([DRAFT, NOVEMBER], { next: OLDER, total: 51 }))
     );
@@ -150,7 +135,7 @@ describe("campaigns page", () => {
     };
 
     try {
-      api.use(
+      server.use(
         ...ready(),
         withCampaigns(
           page([
@@ -185,7 +170,7 @@ describe("campaigns page", () => {
   it("counts every campaign and pages on to the older ones", async () => {
     const searches: CampaignSearch[] = [];
 
-    api.use(
+    server.use(
       ...ready(),
       withCampaigns(page([DRAFT, NOVEMBER], { next: OLDER, total: 51 }))
     );
@@ -202,11 +187,9 @@ describe("campaigns page", () => {
   });
 
   it("offers Try again when the campaigns didn't load", async () => {
-    api.use(
+    server.use(
       ...ready(),
-      http.get(CAMPAIGNS, () =>
-        HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 })
-      )
+      http.get(CAMPAIGNS, () => new HttpResponse(null, { status: 503 }))
     );
     renderPage();
 

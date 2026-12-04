@@ -1,14 +1,12 @@
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import { server } from "../test-setup.ts";
 import { OrganizationSettingsPage } from "./organization-settings-page.tsx";
 import type { OrganizationSettingsTab } from "./organization-settings-page.tsx";
 import { useOrganizations } from "./organizations.tsx";
 import { BOLT, renderWithOrganizations } from "./test-organizations.tsx";
-
-const api = setupServer();
 
 const Page = ({
   initialTab = "general",
@@ -23,19 +21,11 @@ const Page = ({
 };
 
 describe("Organization settings tabs (Direction A)", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("lists members and invitations, invites a member, and revokes an invitation", async () => {
     let invited: unknown;
     let revokedId: string | undefined;
 
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
       http.get(`*/api/organizations/${BOLT.id}/members`, () =>
         HttpResponse.json([
@@ -114,7 +104,7 @@ describe("Organization settings tabs (Direction A)", () => {
     let createdPayload: unknown;
     let revokedKeyId: string | undefined;
 
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
       http.get(`*/api/organizations/${BOLT.id}/api-keys`, () =>
         HttpResponse.json([
@@ -197,7 +187,7 @@ describe("Organization settings tabs (Direction A)", () => {
   });
 
   it("renders security events with actor, IP, and pagination", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
       http.get(`*/api/organizations/${BOLT.id}/security-events`, () =>
         HttpResponse.json({
@@ -231,7 +221,7 @@ describe("Organization settings tabs (Direction A)", () => {
 
   it("requires typing the organization name before deleting", async () => {
     let deleted = false;
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
       http.delete(`*/api/organizations/${BOLT.id}`, () => {
         deleted = true;

@@ -1,20 +1,10 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { server } from "../test-setup.ts";
 import { OrganizationSwitcher } from "./organization-switcher.tsx";
 import { ACME, BOLT, renderWithOrganizations } from "./test-organizations.tsx";
-
-const api = setupServer();
 
 const openNewOrganization = async () => {
   fireEvent.click(
@@ -28,19 +18,14 @@ const openNewOrganization = async () => {
 };
 
 describe("organization switcher", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
   afterEach(() => {
-    cleanup();
-    api.resetHandlers();
     sessionStorage.clear();
     localStorage.clear();
     window.happyDOM?.setViewport({ height: 768, width: 1024 });
   });
 
-  afterAll(() => api.close());
-
   it("switches this tab to another organization and remembers it", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME, BOLT]))
     );
 
@@ -68,7 +53,9 @@ describe("organization switcher", () => {
   });
 
   it("leads to the settings of the organization the tab works in", async () => {
-    api.use(http.get("*/api/organizations", () => HttpResponse.json([ACME])));
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
+    );
 
     renderWithOrganizations(<OrganizationSwitcher />);
     fireEvent.click(
@@ -85,7 +72,7 @@ describe("organization switcher", () => {
   });
 
   it("keeps a tab in its organization when another tab switches", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME, BOLT]))
     );
 
@@ -113,7 +100,7 @@ describe("organization switcher", () => {
     async ({ width }) => {
       window.happyDOM?.setViewport({ height: 844, width });
       let organizations: readonly (typeof ACME | typeof BOLT)[] = [ACME];
-      api.use(
+      server.use(
         http.get("*/api/organizations", () => HttpResponse.json(organizations)),
         http.post("*/api/organizations", () => {
           organizations = [ACME, BOLT];
@@ -151,7 +138,7 @@ describe("organization switcher", () => {
 
   it("holds the dialog open, showing progress, while the organization is created", async () => {
     let answer = false;
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.post("*/api/organizations", async () => {
         await vi.waitUntil(() => answer, { timeout: 5000 });
@@ -188,7 +175,7 @@ describe("organization switcher", () => {
     let organizations: readonly (typeof ACME | typeof BOLT)[] = [ACME];
     let lists = 0;
     let reloaded = false;
-    api.use(
+    server.use(
       http.get("*/api/organizations", async () => {
         lists += 1;
 
@@ -222,7 +209,9 @@ describe("organization switcher", () => {
   });
 
   it("keeps what was typed when the screen turns between phone and desktop widths", async () => {
-    api.use(http.get("*/api/organizations", () => HttpResponse.json([ACME])));
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
+    );
 
     renderWithOrganizations(<OrganizationSwitcher />);
     await openNewOrganization();
@@ -238,7 +227,9 @@ describe("organization switcher", () => {
   });
 
   it("puts the cursor in the name field when the desktop dialog opens", async () => {
-    api.use(http.get("*/api/organizations", () => HttpResponse.json([ACME])));
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
+    );
 
     renderWithOrganizations(<OrganizationSwitcher />);
     fireEvent.click(
@@ -257,7 +248,7 @@ describe("organization switcher", () => {
   it("returns focus to the switcher after creating from the phone sheet", async () => {
     window.happyDOM?.setViewport({ height: 844, width: 390 });
     let organizations: readonly (typeof ACME | typeof BOLT)[] = [ACME];
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json(organizations)),
       http.post("*/api/organizations", () => {
         organizations = [ACME, BOLT];

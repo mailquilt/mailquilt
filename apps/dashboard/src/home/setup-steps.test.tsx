@@ -1,15 +1,6 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ACME_DOMAIN, ACME_DOMAIN_HELD } from "../domains/test-domains.ts";
 import { SignedInOnly } from "../layout/session-gates.tsx";
@@ -18,9 +9,8 @@ import {
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
 import { Route as HomeRoute } from "../routes/_app/index.tsx";
+import { server } from "../test-setup.ts";
 import { SetupSteps } from "./setup-steps.tsx";
-
-const api = setupServer();
 
 const CONNECTIONS = "*/api/organizations/:organizationId/provider-connections";
 
@@ -59,16 +49,8 @@ const POSTMARK = {
 };
 
 describe("setup steps", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("starts with naming an organization", async () => {
-    api.use(http.get("*/api/organizations", () => HttpResponse.json([])));
+    server.use(http.get("*/api/organizations", () => HttpResponse.json([])));
 
     renderWithOrganizations(<SetupSteps />);
 
@@ -83,7 +65,7 @@ describe("setup steps", () => {
   });
 
   it("marks naming an organization done once one exists", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([])),
       NO_DOMAINS
@@ -101,7 +83,7 @@ describe("setup steps", () => {
 
   it("waits on Home until it knows whether a provider is connected", async () => {
     let answered = false;
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, async () => {
@@ -133,7 +115,7 @@ describe("setup steps", () => {
     let answered = false;
     let served = false;
     let relisted = false;
-    api.use(
+    server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
       http.get("*/api/organizations", async () => {
         if (organizations.length > 0) {
@@ -180,7 +162,7 @@ describe("setup steps", () => {
 
   it("leads to connecting a provider, and marks it done once one exists", async () => {
     let connections: readonly object[] = [];
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json(connections)),
       NO_DOMAINS
@@ -210,7 +192,7 @@ describe("setup steps", () => {
 
   it("leads to adding a domain, or to its records while it can't send, and marks it done once one is ready", async () => {
     let domains: readonly object[] = [];
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.get(DOMAINS, () => HttpResponse.json(domains))
@@ -247,7 +229,7 @@ describe("setup steps", () => {
   });
 
   it("points to contacts and lists while the next step isn't built yet", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN]))
@@ -264,7 +246,7 @@ describe("setup steps", () => {
   });
 
   it("says the setup didn't load, rather than guessing the next step", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => new HttpResponse(null, { status: 500 })),
       NO_DOMAINS

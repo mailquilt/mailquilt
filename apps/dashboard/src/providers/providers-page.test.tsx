@@ -2,7 +2,6 @@ import { Organization, ProviderConnectionIdSchema } from "@repo/domain";
 import type { ProviderConnectionId } from "@repo/domain";
 import {
   act,
-  cleanup,
   fireEvent,
   screen,
   waitFor,
@@ -10,17 +9,15 @@ import {
 } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
 import { useState } from "react";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import { ProvidersPage } from "./providers-page.tsx";
-
-const api = setupServer();
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -69,7 +66,7 @@ const CONNECTIONS = "*/api/organizations/:organizationId/provider-connections";
 const TEST_EMAILS = `${CONNECTIONS}/:providerConnectionId/test-emails`;
 
 const withConnections = (connections: readonly object[]) =>
-  api.use(
+  server.use(
     http.get("*/api/organizations", () => HttpResponse.json([ACME])),
     http.get(CONNECTIONS, () => HttpResponse.json(connections))
   );
@@ -96,14 +93,6 @@ const sendTestEmail = async () => {
 };
 
 describe("providers page", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("leads an Organization with no provider to connect one", async () => {
     withConnections([]);
     renderPage();
@@ -120,7 +109,7 @@ describe("providers page", () => {
 
   it("asks for the connections once when the session has ended", async () => {
     let asked = 0;
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => {
         asked += 1;
@@ -201,7 +190,7 @@ describe("providers page", () => {
   });
 
   it("offers the steps for bounces and complaints in an SES connection's menu only", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK, SES]))
     );
@@ -231,7 +220,7 @@ describe("providers page", () => {
 
   it("makes another connection the default for new Campaigns from its menu", async () => {
     let made = "";
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () =>
         HttpResponse.json(
@@ -306,7 +295,7 @@ describe("providers page", () => {
   it("sends a test email to the person's own address and says it was accepted", async () => {
     let sentTo = "";
     withConnections([POSTMARK]);
-    api.use(
+    server.use(
       http.post(TEST_EMAILS, async ({ request }) => {
         sentTo = Schema.decodeUnknownSync(TestEmailRequest)(
           await request.json()
@@ -329,7 +318,7 @@ describe("providers page", () => {
 
   it("says why the provider refused, in the server's words, and offers to edit", async () => {
     withConnections([POSTMARK]);
-    api.use(
+    server.use(
       http.post(TEST_EMAILS, () =>
         HttpResponse.json(
           {
@@ -363,7 +352,7 @@ describe("providers page", () => {
     const answerSecond = Deferred.makeUnsafe<boolean>();
     let requests = 0;
     withConnections([POSTMARK]);
-    api.use(
+    server.use(
       http.post(TEST_EMAILS, async () => {
         requests += 1;
 
@@ -397,7 +386,7 @@ describe("providers page", () => {
 
   it("says when the person has sent too many test emails", async () => {
     withConnections([POSTMARK]);
-    api.use(
+    server.use(
       http.post(TEST_EMAILS, () =>
         HttpResponse.json(
           { _tag: "RateLimited", retryAfterSeconds: 240 },
@@ -436,7 +425,7 @@ describe("providers page", () => {
 
   it("says only what Mailquilt found when no server answered", async () => {
     withConnections([POSTMARK]);
-    api.use(
+    server.use(
       http.post(TEST_EMAILS, () =>
         HttpResponse.json(
           {
@@ -460,7 +449,7 @@ describe("providers page", () => {
 
   it("tells an SES account that couldn't be reached to check its Region, not a host and port", async () => {
     withConnections([SES]);
-    api.use(
+    server.use(
       http.post(TEST_EMAILS, () =>
         HttpResponse.json(
           {
@@ -508,7 +497,7 @@ describe("providers page", () => {
 
   it("says a connection isn't the default yet when making it so failed", async () => {
     withConnections([POSTMARK, SES]);
-    api.use(
+    server.use(
       http.put(`${CONNECTIONS}/:providerConnectionId/campaign-default`, () =>
         HttpResponse.error()
       )
@@ -567,7 +556,7 @@ describe("providers page", () => {
   it("deletes a connection after asking", async () => {
     let connections: readonly object[] = [POSTMARK];
     withConnections([]);
-    api.use(
+    server.use(
       http.get(CONNECTIONS, () => HttpResponse.json(connections)),
       http.delete(`${CONNECTIONS}/:providerConnectionId`, () => {
         connections = [];
@@ -593,7 +582,7 @@ describe("providers page", () => {
 
   it("says the deletion couldn't be confirmed when the server can't be reached", async () => {
     withConnections([POSTMARK]);
-    api.use(
+    server.use(
       http.delete(`${CONNECTIONS}/:providerConnectionId`, () =>
         HttpResponse.error()
       )
@@ -620,7 +609,7 @@ describe("providers page", () => {
   it("counts a connection someone else already deleted as deleted", async () => {
     let connections: readonly object[] = [POSTMARK];
     withConnections([]);
-    api.use(
+    server.use(
       http.get(CONNECTIONS, () => HttpResponse.json(connections)),
       http.delete(`${CONNECTIONS}/:providerConnectionId`, () => {
         connections = [];

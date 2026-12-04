@@ -1,15 +1,8 @@
 import { CampaignIdSchema, Organization } from "@repo/domain";
 import { focusManager } from "@tanstack/react-query";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  screen,
-  within,
-} from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
 import {
   afterAll,
   afterEach,
@@ -26,10 +19,9 @@ import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
 import { CampaignPage } from "./campaign-page.tsx";
 import { CAMPAIGN, DRAFT, ready, RECIPIENT_COUNT } from "./test-campaigns.ts";
-
-const api = setupServer();
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -84,7 +76,6 @@ describe("scheduling a campaign", () => {
   beforeAll(() => {
     // WARNING: the viewer's time zone is the browser's, so the tests set one; what they show "for you" depends on it.
     process.env.TZ = "Europe/London";
-    api.listen({ onUnhandledFrame: "error" });
   });
 
   beforeEach(() => {
@@ -92,19 +83,16 @@ describe("scheduling a campaign", () => {
   });
 
   afterEach(() => {
-    cleanup();
     vi.useRealTimers();
-    api.resetHandlers();
   });
 
   afterAll(() => {
     process.env.TZ = zone;
-    api.close();
   });
 
   it("schedules a draft for a day and time in the time zone chosen, and says when that is for you", async () => {
     const asked: unknown[] = [];
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
       http.put(SCHEDULE, async ({ request }) => {
@@ -157,7 +145,7 @@ describe("scheduling a campaign", () => {
 
   it("asks for a day and a time, and won't schedule a time that has passed", async () => {
     let asked = 0;
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
       http.put(SCHEDULE, () => {
@@ -199,7 +187,7 @@ describe("scheduling a campaign", () => {
   });
 
   it("says on the Time field when the server finds the time has passed", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
       http.put(SCHEDULE, () =>
@@ -224,7 +212,7 @@ describe("scheduling a campaign", () => {
   });
 
   it("closes and says why when the server refuses it for having no one to send to", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
       http.put(SCHEDULE, () =>
@@ -246,7 +234,7 @@ describe("scheduling a campaign", () => {
 
   it("cancels a schedule at once, and keeps the time it had in the toast", async () => {
     let cancels = 0;
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(SCHEDULED)),
       http.delete(SCHEDULE, () => {
@@ -280,7 +268,7 @@ describe("scheduling a campaign", () => {
 
   it("moves a schedule, starting from the time it has", async () => {
     const asked: unknown[] = [];
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(SCHEDULED)),
       http.put(SCHEDULE, async ({ request }) => {
@@ -321,7 +309,7 @@ describe("scheduling a campaign", () => {
   });
 
   it("says its time hasn’t changed when Change time can’t check its sending domain", async () => {
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(SCHEDULED)),
       http.put(SCHEDULE, () =>
@@ -355,7 +343,7 @@ describe("scheduling a campaign", () => {
 
   it("schedules a draft that missed its time again from the zone and time it had", async () => {
     const asked: unknown[] = [];
-    api.use(
+    server.use(
       ...ready({ recipients: 3 }),
       http.get(CAMPAIGN, () =>
         HttpResponse.json({
@@ -387,7 +375,7 @@ describe("scheduling a campaign", () => {
     vi.setSystemTime(new Date("2026-11-28T03:00:00.000Z"));
 
     const asked: unknown[] = [];
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
       http.put(SCHEDULE, async ({ request }) => {
@@ -421,7 +409,7 @@ describe("scheduling a campaign", () => {
   });
 
   it("warns that a scheduled campaign whose connection was deleted won't be sent, and keeps its schedule's actions", async () => {
-    api.use(
+    server.use(
       ...ready({ connections: [] }),
       http.get(CAMPAIGN, () => HttpResponse.json(SCHEDULED))
     );
@@ -440,7 +428,7 @@ describe("scheduling a campaign", () => {
   });
 
   it("warns that a scheduled campaign held by its domain won't be sent, and links to the domain", async () => {
-    api.use(
+    server.use(
       ...ready({ domains: [ACME_DOMAIN_HELD] }),
       http.get(CAMPAIGN, () => HttpResponse.json(SCHEDULED))
     );
@@ -458,7 +446,7 @@ describe("scheduling a campaign", () => {
 
   it("says a campaign someone else scheduled is scheduled, not already sending", async () => {
     let asked = 0;
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => {
         asked += 1;
@@ -488,7 +476,7 @@ describe("scheduling a campaign", () => {
 
   it("starts Change time from the schedule as it is now, after someone else moved it", async () => {
     let asked = 0;
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => {
         asked += 1;
@@ -532,7 +520,7 @@ describe("scheduling a campaign", () => {
   it("counts again when a scheduled campaign comes back as a draft that missed its time", async () => {
     let asked = 0;
     let counted = 0;
-    api.use(
+    server.use(
       http.get(RECIPIENT_COUNT, () => {
         counted += 1;
 
@@ -570,7 +558,7 @@ describe("scheduling a campaign", () => {
   });
 
   it("says why a draft missed its time, with what to do while that still holds", async () => {
-    api.use(
+    server.use(
       ...ready({ connections: [] }),
       http.get(CAMPAIGN, () =>
         HttpResponse.json({
@@ -595,7 +583,7 @@ describe("scheduling a campaign", () => {
 
   it("checks its domain's state again when a scheduled campaign comes back as a draft its domain stopped", async () => {
     let asked = 0;
-    api.use(
+    server.use(
       ...ready(),
       http.get(CAMPAIGN, () => {
         asked += 1;
@@ -604,7 +592,7 @@ describe("scheduling a campaign", () => {
           return HttpResponse.json(SCHEDULED);
         }
 
-        api.use(...ready({ domains: [ACME_DOMAIN_HELD] }));
+        server.use(...ready({ domains: [ACME_DOMAIN_HELD] }));
 
         return HttpResponse.json({
           ...DRAFT,
@@ -624,7 +612,7 @@ describe("scheduling a campaign", () => {
   });
 
   it("says a draft missed its time because its sending domain failed its DNS check, and how to fix it while it still does", async () => {
-    api.use(
+    server.use(
       ...ready({ domains: [ACME_DOMAIN_HELD] }),
       http.get(CAMPAIGN, () =>
         HttpResponse.json({
@@ -646,7 +634,7 @@ describe("scheduling a campaign", () => {
   });
 
   it("offers Schedule and Send now again once what a draft missed its time for has gone", async () => {
-    api.use(
+    server.use(
       ...ready({ recipients: 3 }),
       http.get(CAMPAIGN, () =>
         HttpResponse.json({

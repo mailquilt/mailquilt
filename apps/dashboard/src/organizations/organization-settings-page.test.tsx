@@ -1,13 +1,11 @@
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import { server } from "../test-setup.ts";
 import { OrganizationSettingsPage } from "./organization-settings-page.tsx";
 import { useOrganizations } from "./organizations.tsx";
 import { BOLT, renderWithOrganizations } from "./test-organizations.tsx";
-
-const api = setupServer();
 
 const POSTAL_ADDRESS = `*/api/organizations/${BOLT.id}/postal-address`;
 const TRACKING_DOMAIN = `*/api/organizations/${BOLT.id}/tracking-domain`;
@@ -49,17 +47,9 @@ const saveTrackingDomain = () =>
   );
 
 describe("Organization settings", () => {
-  beforeAll(() => api.listen({ onUnhandledFrame: "error" }));
-  afterEach(() => {
-    cleanup();
-    api.resetHandlers();
-  });
-
-  afterAll(() => api.close());
-
   it("saves the postal address, trimmed, and says so", async () => {
     const saved: unknown[] = [];
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
       http.put(POSTAL_ADDRESS, async ({ request }) => {
         saved.push(await request.json());
@@ -85,7 +75,7 @@ describe("Organization settings", () => {
 
   it("refuses an address that's only spaces, says why on the field and saves nothing", async () => {
     let saves = 0;
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
       http.put(POSTAL_ADDRESS, () => {
         saves += 1;
@@ -107,7 +97,9 @@ describe("Organization settings", () => {
   });
 
   it("shows how every campaign's footer reads with the address as it's typed", async () => {
-    api.use(http.get("*/api/organizations", () => HttpResponse.json([BOLT])));
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT]))
+    );
     renderWithOrganizations(<Page />);
 
     const caption = await screen.findByText("How it ends every campaign");
@@ -123,7 +115,7 @@ describe("Organization settings", () => {
   });
 
   it("keeps what was typed and says so when the address can't be saved, until it's changed", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
       http.put(POSTAL_ADDRESS, () => HttpResponse.error())
     );
@@ -147,7 +139,7 @@ describe("Organization settings", () => {
 
   it("saves the tracking domain, previews tracked links as typed, and says so", async () => {
     const saved: unknown[] = [];
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
       http.put(TRACKING_DOMAIN, async ({ request }) => {
         saved.push(await request.json());
@@ -192,7 +184,7 @@ describe("Organization settings", () => {
       trackingDomain: "track.fernhillcoffee.com",
     };
 
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([configured])),
       http.put(TRACKING_DOMAIN, async ({ request }) => {
         saved.push(await request.json());
@@ -214,7 +206,7 @@ describe("Organization settings", () => {
   });
 
   it("explains when the tracking domain cannot be saved and clears the alert once edited", async () => {
-    api.use(
+    server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
       http.put(TRACKING_DOMAIN, () =>
         HttpResponse.json(
