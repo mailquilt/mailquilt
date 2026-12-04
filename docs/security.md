@@ -75,7 +75,7 @@ One `RateLimiter` port is used everywhere, including by Better Auth through its 
 | Account | Sign-in | 20 per hour | Built |
 | IP | Two-factor endpoints | 3 per 10 seconds | Built |
 | User | Test emails through a Provider Connection | 10 per 10 minutes | Built |
-| Email address | Password reset, magic link | 3 per hour | Built |
+| Email address | Password reset, magic link, verification email | 3 per hour | Built |
 | IP | Public signup form | 10 per minute | Built |
 | API key | Public API | 600 per minute | Built |
 | User | Dashboard API | 300 per minute | Built |
@@ -94,8 +94,8 @@ Backends are listed in [architecture.md](architecture.md#deployment-targets).
   - Rate-limited to 10 submissions per minute per client IP (read from the configured trusted proxy header or peer address).
   - Double opt-in is on by default for new Lists on hosted installs (`MAILQUILT_HOSTED=true`); members can turn it off per List.
   - All List, Organization and form content is HTML-escaped, CSP allows `https://challenges.cloudflare.com` only when Turnstile is active, and responses never reveal whether an email is already subscribed, opted out or Suppressed (and never re-subscribe opted-out Contacts).
-- **Separate public domain on hosted** (#38): `PUBLIC_PAGES_URL` serves public pages from a domain that never receives session cookies.
-- **"Report abuse" and Organization suspension** (#38): hosted public pages link to `/abuse` and legal pages (`/legal/terms`, `/legal/privacy`, `/legal/acceptable-use`), and an instance admin can suspend an Organization. Suspended Organizations are blocked from every outbound send path (Campaigns, schedules, resumes, double opt-in confirmations, Provider Connection test emails, and Campaign test sends).
+- **Separate public domain on hosted** (#38): `PUBLIC_PAGES_URL` serves public pages and uploaded images from a domain that never receives session cookies.
+- **"Report abuse" and Organization suspension** (#38): hosted public pages link to `/abuse` and legal pages (`/legal/terms`, `/legal/privacy`, `/legal/acceptable-use`), and an instance admin can suspend an Organization. Suspended Organizations are blocked from every outbound send path (Campaigns, schedules, resumes, double opt-in confirmations, Provider Connection test emails, and Campaign test sends) and their public signup forms are disabled.
 
 Planned, with the features they protect:
 

@@ -1,8 +1,13 @@
 import { assert, layer } from "@effect/vitest";
 import { Captcha, StartScheduledCampaign } from "@repo/core";
 import { SmtpOutbox } from "@repo/core/testing";
-import { CAPTCHA_FAILED, ContactEmail, DomainName } from "@repo/domain";
-import { Effect, Layer, Schema } from "effect";
+import {
+  CAPTCHA_FAILED,
+  ContactEmail,
+  DomainName,
+  imagePublicPath,
+} from "@repo/domain";
+import { Effect, Layer, Schema, Stream } from "effect";
 
 import {
   clientWithCookie,
@@ -29,6 +34,10 @@ const PUBLIC_PAGES_ORIGIN = "https://pages.mailquilt.test";
 const ABUSE_EMAIL = "abuse@mailquilt.test";
 const VALID_TURNSTILE_TOKEN = "valid-hosted-turnstile-token";
 const FUTURE_LOCAL_DATE_TIME = "2099-01-01T12:00";
+
+const PNG_BYTES = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+]);
 
 const ErrorBody = Schema.Struct({ code: Schema.String });
 
@@ -252,6 +261,23 @@ layer(
           sent?.email.html ?? "",
           `${PUBLIC_PAGES_ORIGIN}/preferences?token=`
         );
+
+        const uploadedImage = yield* client.images.upload({
+          params: { organizationId: org.id },
+          payload: Stream.make(PNG_BYTES),
+          query: { filename: "logo.png" },
+        });
+
+        const expectedImageUrl = `${PUBLIC_PAGES_ORIGIN}${imagePublicPath(org.id, uploadedImage.id)}`;
+
+        assert.strictEqual(uploadedImage.url, expectedImageUrl);
+
+        const listedImages = yield* client.images.list({
+          params: { organizationId: org.id },
+          query: {},
+        });
+
+        assert.strictEqual(listedImages.items[0]?.url, expectedImageUrl);
       })
   );
 
@@ -259,10 +285,31 @@ layer(
     "lets only an instance admin suspend and unsuspend an Organization, blocking sends, schedules, resumes, test emails, and in-flight batches",
     () =>
       Effect.gen(function* suspensionLifecycle() {
-        const { client, connection, createDraft, org } = yield* readySendingOrg;
+        const { client, connection, createDraft, list, org } =
+          yield* readySendingOrg;
+
         const admin = yield* adminClient;
         const worker = yield* QueueWorker;
         const outbox = yield* SmtpOutbox;
+        const fetchApp = yield* AppFetch;
+
+        yield* client.lists.updateSignupForm({
+          params: { listId: list.id, organizationId: org.id },
+          payload: {
+            buttonLabel: "Subscribe",
+            description: "Updates",
+            enabled: true,
+            heading: "Join Acme",
+            slug: "acme-suspend-test",
+            successMessage: "Subscribed!",
+          },
+        });
+
+        const signupBeforeSuspend = yield* Effect.promise(() =>
+          fetchApp(`${APP_URL}/subscribe/acme-suspend-test`)
+        );
+
+        assert.strictEqual(signupBeforeSuspend.status, 200);
 
         const nonAdminListError = yield* client.instance
           .listOrganizations()
@@ -403,12 +450,50 @@ layer(
         assert.strictEqual(campaignTestError._tag, "OrganizationSuspended");
         assert.strictEqual((yield* outbox.sent).length, sentCountBefore);
 
+        const signupWhileSuspended = yield* Effect.promise(() =>
+          fetchApp(`${APP_URL}/subscribe/acme-suspend-test`)
+        );
+
+        assert.strictEqual(signupWhileSuspended.status, 404);
+
+        const blockedSignupEmail = uniqueEmail();
+
+        const signupPostWhileSuspended = yield* Effect.promise(() =>
+          fetchApp(`${APP_URL}/subscribe/acme-suspend-test`, {
+            body: new URLSearchParams({
+              email: blockedSignupEmail,
+              website: "",
+            }).toString(),
+            headers: {
+              "content-type": "application/x-www-form-urlencoded",
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+            method: "POST",
+            redirect: "manual",
+          })
+        );
+
+        assert.strictEqual(signupPostWhileSuspended.status, 404);
+
+        const contactsWhileSuspended = yield* client.contacts.list({
+          params: { organizationId: org.id },
+          query: { search: blockedSignupEmail },
+        });
+
+        assert.strictEqual(contactsWhileSuspended.total, 0);
+
         const unsuspended = yield* admin.instance.unsuspendOrganization({
           params: { organizationId: org.id },
         });
 
         assert.isNull(unsuspended.suspendedAt);
         assert.isNull(unsuspended.suspendedReason);
+
+        const signupAfterUnsuspend = yield* Effect.promise(() =>
+          fetchApp(`${APP_URL}/subscribe/acme-suspend-test`)
+        );
+
+        assert.strictEqual(signupAfterUnsuspend.status, 200);
 
         const eventsAfterUnsuspend = yield* client.securityEvents.list({
           params: { organizationId: org.id },

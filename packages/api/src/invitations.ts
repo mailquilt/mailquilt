@@ -7,6 +7,8 @@ import {
   previewInvitation,
   revokeInvitation,
 } from "@repo/core";
+import { Effect } from "effect";
+import { HttpEffect, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { signedIn } from "./auth/signed-in.ts";
@@ -35,7 +37,16 @@ export const InvitationsHandlers = HttpApiBuilder.group(
           signedIn
         )
       )
-      .handle("preview", ({ query }) => previewInvitation(query.token))
+      .handle("preview", ({ query }) =>
+        HttpEffect.appendPreResponseHandler((_request, response) =>
+          Effect.succeed(
+            HttpServerResponse.setHeaders(response, {
+              "cache-control": "no-store",
+              "referrer-policy": "no-referrer",
+            })
+          )
+        ).pipe(Effect.andThen(previewInvitation(query.token)))
+      )
       .handle("accept", ({ payload }) =>
         acceptInvitation(payload.token).pipe(signedIn)
       )

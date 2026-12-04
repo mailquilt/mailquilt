@@ -26,7 +26,7 @@ import {
   currentOrganizationId,
 } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
-import { PublicUrl } from "./public-url.ts";
+import { PublicPagesUrl } from "./public-pages-url.ts";
 import type { StorageError } from "./storage-error.ts";
 import { Storage } from "./storage.ts";
 
@@ -196,7 +196,7 @@ export const uploadImage = (
 
     const storage = yield* Storage;
     const images = yield* Images;
-    const publicUrl = yield* PublicUrl;
+    const { origin } = yield* PublicPagesUrl;
 
     yield* storage
       .put(storageKey, bytes, contentType)
@@ -218,18 +218,18 @@ export const uploadImage = (
         Effect.onError(() => storage.delete(storageKey).pipe(Effect.ignore))
       );
 
-    return toImage(publicUrl.origin, record);
+    return toImage(origin, record);
   });
 
 /** Lists one page of the current Organization's uploaded images, newest first. */
 export const listImages = (filter: ImageFilter) =>
   Effect.gen(function* listOrganizationImages() {
     const images = yield* Images;
-    const publicUrl = yield* PublicUrl;
+    const { origin } = yield* PublicPagesUrl;
     const page = yield* images.page(filter);
 
     return new ImagePage({
-      items: page.items.map((record) => toImage(publicUrl.origin, record)),
+      items: page.items.map((record) => toImage(origin, record)),
       next: page.next,
       previous: page.previous,
       start: page.start,
