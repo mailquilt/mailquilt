@@ -169,9 +169,9 @@ export const InstanceLive = Layer.effect(
 
       setUp: (admin) =>
         db
-          .transaction((tx) =>
+          .transaction(() =>
             Effect.gen(function* setUpWithAdmin() {
-              const claimed = yield* tx
+              const claimed = yield* db
                 .insert(instance)
                 .values({})
                 .onConflictDoNothing()
@@ -183,7 +183,7 @@ export const InstanceLive = Layer.effect(
 
               const userId = yield* newId;
 
-              yield* tx.insert(users).values({
+              yield* db.insert(users).values({
                 email: admin.email,
                 emailVerified: true,
                 id: userId,
@@ -191,7 +191,7 @@ export const InstanceLive = Layer.effect(
                 name: admin.name,
               });
 
-              yield* tx.insert(accounts).values({
+              yield* db.insert(accounts).values({
                 accountId: userId,
                 id: yield* newId,
                 password: admin.passwordHash,
