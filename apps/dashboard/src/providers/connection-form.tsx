@@ -14,7 +14,7 @@ import {
   MAX_EMAILS_PER_MINUTE,
   MIN_EMAILS_PER_MINUTE,
   ProviderConnectionName,
-  SenderName,
+  SenderNameInput,
   SmtpHost,
   SmtpSecuritySchema,
 } from "@repo/domain";
@@ -47,7 +47,7 @@ const AccessKeySchema = Schema.Literals(["keep", "new"]);
 const ConnectionFormValues = Schema.Struct({
   provider: ProviderSchema,
   fromEmail: MailAddress,
-  fromName: SenderName,
+  fromName: SenderNameInput,
   name: Schema.Trim,
   host: Schema.String,
   port: Schema.String,
@@ -213,7 +213,7 @@ const decodeHost = Schema.decodeSync(SmtpHost);
 // WARNING: every rule is a field validator; TanStack skips form-level validators while any field has an error, so their errors would arrive a round later.
 const CHECKS = {
   fromEmail: { onSubmit: Schema.toStandardSchemaV1(MailAddress) },
-  fromName: { onSubmit: Schema.toStandardSchemaV1(SenderName) },
+  fromName: { onSubmit: Schema.toStandardSchemaV1(SenderNameInput) },
   host: { onSubmit: Schema.toStandardSchemaV1(SmtpHost) },
   name: { onSubmit: Schema.toStandardSchemaV1(ProviderConnectionName) },
 };
@@ -290,10 +290,7 @@ const resultFrom = (
   value: typeof ConnectionFormValues.Type,
   offersBounceAddress: boolean
 ) => {
-  const from =
-    value.fromName === ""
-      ? { email: value.fromEmail }
-      : { email: value.fromEmail, name: value.fromName };
+  const from = { email: value.fromEmail, name: value.fromName };
 
   const emailsPerMinute =
     value.emailsPerMinute.trim() === ""

@@ -169,7 +169,7 @@ export const statusOn = (
   Effect.gen(function* subscriptionStatus() {
     const page = yield* client.contacts.list({
       params,
-      query: { list: listId },
+      query: { listId },
     });
 
     return page?.contacts

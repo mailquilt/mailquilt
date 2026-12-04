@@ -13,16 +13,21 @@ describe("the Contacts table's URL", () => {
   it.each([
     [
       "keeps a List and a status on it",
-      { list: LIST, status: "pending" },
-      { list: LIST, status: "pending" },
+      { listId: LIST, status: "pending" },
+      { listId: LIST, status: "pending" },
     ],
     ["drops a status without a List", { status: "pending" }, {}],
     [
-      "drops a status that doesn't exist",
-      { list: LIST, status: "maybe" },
-      { list: LIST },
+      "drops an obsolete list parameter and any status relying on it",
+      { list: LIST, status: "pending" },
+      {},
     ],
-    ["drops an ID of the wrong kind", { after: LIST, list: CONTACT }, {}],
+    [
+      "drops a status that doesn't exist",
+      { listId: LIST, status: "maybe" },
+      { listId: LIST },
+    ],
+    ["drops an ID of the wrong kind", { after: LIST, listId: CONTACT }, {}],
     [
       "keeps only the forward cursor when both are given",
       { after: CONTACT, before: OTHER_CONTACT },

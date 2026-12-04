@@ -94,7 +94,7 @@ const subscriptionOf = (owner: Owner, listId: ListId, email: string) =>
   Effect.gen(function* findSubscription() {
     const page = yield* owner.client.contacts.list({
       params: owner.params,
-      query: { list: listId },
+      query: { listId },
     });
 
     return page.contacts
@@ -715,7 +715,7 @@ layer(TestApp, { timeout: "2 minutes" })("Double opt-in Lists", (test) => {
 
         const optedOutContact = (yield* client.contacts.list({
           params,
-          query: { list: single.id },
+          query: { listId: single.id },
         })).contacts.find(
           (contact) => contact.email === "optedout@example.com"
         );

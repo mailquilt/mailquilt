@@ -1,6 +1,7 @@
 import { CredentialCipher, Instance } from "@repo/core";
 import type { SystemMailerChanges } from "@repo/core";
 import {
+  normalizeSenderName,
   Sender,
   SetupClosed,
   SignUpPolicySchema,
@@ -64,11 +65,10 @@ const savedMailer = (row: MailerRow | undefined) =>
     }
 
     return Option.some({
-      from: yield* decodeSender(
-        row.fromName === null
-          ? { email: row.fromEmail }
-          : { email: row.fromEmail, name: row.fromName }
-      ),
+      from: yield* decodeSender({
+        email: row.fromEmail,
+        name: normalizeSenderName(row.fromName),
+      }),
       smtp: yield* decodeServer(row.smtp),
     });
   });
@@ -134,7 +134,7 @@ export const InstanceLive = Layer.effect(
           .set({
             ...credentials,
             systemMailerFromEmail: changes.from.email,
-            systemMailerFromName: changes.from.name ?? null,
+            systemMailerFromName: normalizeSenderName(changes.from.name),
             systemMailerSmtp: smtp,
             updatedAt: sql`now()`,
           })

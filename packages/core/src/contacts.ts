@@ -39,7 +39,7 @@ export interface ContactFilter {
   readonly fieldKey?: string;
   readonly fieldOp?: ContactFieldFilterOperator;
   readonly fieldValue?: string;
-  readonly list?: ListId;
+  readonly listId?: ListId;
   readonly search?: string;
   readonly status?: SubscriptionStatus;
 }

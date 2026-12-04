@@ -13,7 +13,7 @@ import {
   updateSignUp,
   updateSystemMailer,
 } from "@repo/core";
-import { InstanceStatus, SetupClosed } from "@repo/domain";
+import { InstanceStatus, normalizeSender, SetupClosed } from "@repo/domain";
 import { hashPassword } from "better-auth/crypto";
 import { Effect, Option, Redacted } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
@@ -83,7 +83,7 @@ export const InstanceHandlers = HttpApiBuilder.group(
             payload.credentials === undefined
               ? "keep"
               : Option.fromNullishOr(payload.credentials),
-          from: payload.from,
+          from: normalizeSender(payload.from),
           smtp: payload.smtp,
         }).pipe(asInstanceAdmin, signedIn)
       )

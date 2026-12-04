@@ -343,6 +343,7 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
           { ...changed.from },
           {
             email: "news@acme.example",
+            name: null,
           }
         );
         assert.deepStrictEqual(

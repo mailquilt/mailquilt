@@ -218,7 +218,7 @@ const messageFor = (email: OutgoingEmail) => {
   const message: Parameters<ReturnType<typeof createTransport>["sendMail"]>[0] =
     {
       from:
-        email.from.name === undefined
+        email.from.name === null || email.from.name === ""
           ? email.from.email
           : { address: email.from.email, name: email.from.name },
       subject: email.subject,

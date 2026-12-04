@@ -14,6 +14,7 @@ import {
   CloudflareCredentials,
   CredentialsRequired,
   newProviderConnectionId,
+  normalizeSenderName,
   ProviderConnectionSchema,
   ProviderConnectionNotFound,
   SesAccount,
@@ -219,10 +220,10 @@ const toConnection = (row: ConnectionRow) => {
     createdAt: DateTime.fromDateUnsafe(row.createdAt),
     defaultForCampaigns: row.defaultForCampaigns,
     emailsPerMinute: row.emailsPerMinute,
-    from:
-      row.fromName === null
-        ? { email: row.fromEmail }
-        : { email: row.fromEmail, name: row.fromName },
+    from: {
+      email: row.fromEmail,
+      name: normalizeSenderName(row.fromName),
+    },
     id: row.id,
     name: row.name,
     provider: row.provider,
@@ -326,7 +327,7 @@ export const ProviderConnectionsLive = Layer.effect(
                   ...sealed,
                   emailsPerMinute: Option.getOrNull(connection.emailsPerMinute),
                   fromEmail: connection.from.email,
-                  fromName: connection.from.name ?? null,
+                  fromName: normalizeSenderName(connection.from.name),
                   id,
                   name: connection.name,
                   organizationId: organization,
@@ -478,7 +479,7 @@ export const ProviderConnectionsLive = Layer.effect(
               ...emailsPerMinute,
               ...bounceAddress,
               fromEmail: changes.from.email,
-              fromName: changes.from.name ?? null,
+              fromName: normalizeSenderName(changes.from.name),
               name: changes.name,
               provider: changes.provider,
               settings,

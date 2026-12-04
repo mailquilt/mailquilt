@@ -6,7 +6,7 @@ import {
   ProviderConnectionSchema,
   ProviderConnectionIdSchema,
   ProviderConnectionName,
-  Sender,
+  SenderInput,
   SesAccount,
   SesCredentials,
   SesNotificationsUrl,
@@ -32,7 +32,7 @@ import { organizationParams } from "./params.ts";
 
 const connectionBasics = {
   name: ProviderConnectionName,
-  from: Sender,
+  from: SenderInput,
   emailsPerMinute: Schema.optionalKey(Schema.NullOr(EmailsPerMinute)),
 };
 

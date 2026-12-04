@@ -38,7 +38,7 @@ const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
 const POSTMARK = {
   createdAt: "2026-11-22T09:00:00.000Z",
-  from: { email: "news@acme.example" },
+  from: { email: "news@acme.example", name: null },
   id: "pcn_01h455vb4pex5vsknk084sn02q",
   name: "Postmark",
   provider: "smtp",
@@ -53,7 +53,7 @@ const SES = {
   createdAt: "2026-11-27T09:00:00.000Z",
   defaultForCampaigns: true,
   emailsPerMinute: null,
-  from: { email: "news@acme.example" },
+  from: { email: "news@acme.example", name: null },
   id: "pcn_01h455vb4pex5vsknk084sn02r",
   name: "SES",
   provider: "ses",
@@ -65,7 +65,7 @@ const CLOUDFLARE = {
   createdAt: "2026-11-28T09:00:00.000Z",
   defaultForCampaigns: false,
   emailsPerMinute: null,
-  from: { email: "orders@acme.example" },
+  from: { email: "orders@acme.example", name: null },
   id: "pcn_01h455vb4pex5vsknk084sn02s",
   name: "Cloudflare",
   provider: "cloudflare",
@@ -229,7 +229,7 @@ describe("connecting and editing an SMTP server", () => {
         secretAccessKey: "the secret",
       },
       emailsPerMinute: 600,
-      from: { email: "news@acme.example" },
+      from: { email: "news@acme.example", name: null },
       name: "SES",
       provider: "ses",
       ses: { region: "eu-west-1" },
@@ -263,7 +263,7 @@ describe("connecting and editing an SMTP server", () => {
       cloudflare: { accountId: "023e105f4ecef8ad9ca31a8372d0c353" },
       credentials: { apiToken: "the api token" },
       emailsPerMinute: null,
-      from: { email: "orders@acme.example" },
+      from: { email: "orders@acme.example", name: null },
       name: "Cloudflare",
       provider: "cloudflare",
     });
@@ -383,7 +383,7 @@ describe("connecting and editing an SMTP server", () => {
 
     await expect(update.received).resolves.toStrictEqual({
       emailsPerMinute: null,
-      from: { email: "news@acme.example" },
+      from: { email: "news@acme.example", name: null },
       name: "Postmark (broadcasts)",
       provider: "smtp",
       smtp: { host: "smtp.postmarkapp.com", port: 587, security: "starttls" },
@@ -405,7 +405,7 @@ describe("connecting and editing an SMTP server", () => {
 
     await expect(update.received).resolves.toStrictEqual({
       emailsPerMinute: null,
-      from: { email: "news@acme.example" },
+      from: { email: "news@acme.example", name: null },
       name: "SES (Ireland)",
       provider: "ses",
       ses: { region: "eu-west-1" },
@@ -468,7 +468,7 @@ describe("connecting and editing an SMTP server", () => {
     await expect(update.received).resolves.toStrictEqual({
       cloudflare: { accountId: "023e105f4ecef8ad9ca31a8372d0c353" },
       emailsPerMinute: null,
-      from: { email: "orders@acme.example" },
+      from: { email: "orders@acme.example", name: null },
       name: "Cloudflare (Acme)",
       provider: "cloudflare",
     });

@@ -9,7 +9,7 @@ import {
   sesNotificationsUrl,
   updateProviderConnection,
 } from "@repo/core";
-import { SesNotificationsUrl } from "@repo/domain";
+import { normalizeSender, SesNotificationsUrl } from "@repo/domain";
 import { Effect, Option } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
@@ -30,7 +30,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
       .handle("create", ({ params, payload }) => {
         const basics = {
           emailsPerMinute: Option.fromNullishOr(payload.emailsPerMinute),
-          from: payload.from,
+          from: normalizeSender(payload.from),
           name: payload.name,
         };
 
@@ -66,7 +66,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             payload.emailsPerMinute === undefined
               ? ("keep" as const)
               : Option.fromNullishOr(payload.emailsPerMinute),
-          from: payload.from,
+          from: normalizeSender(payload.from),
           name: payload.name,
         };
 

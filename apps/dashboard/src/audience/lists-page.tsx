@@ -68,7 +68,7 @@ const listColumns = (biggest: number) =>
         <>
           <Link
             className="font-semibold text-kumo-strong after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-kumo-focus"
-            search={{ list: row.original.id }}
+            search={{ listId: row.original.id }}
             to="/contacts"
           >
             {row.original.name}

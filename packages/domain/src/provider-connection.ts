@@ -1,4 +1,4 @@
-import { Result, Schema } from "effect";
+import { Result, Schema, SchemaTransformation } from "effect";
 import { Host } from "effect/net";
 
 import { BROWSER_EMAIL_INPUT_PATTERN } from "./account.ts";
@@ -56,18 +56,70 @@ export const MailAddress = Schema.Trim.check(
   })
 );
 
+const SenderNameLength = Schema.isMaxLength(MAX_NAME_LENGTH, {
+  message: `Use at most ${MAX_NAME_LENGTH} characters.`,
+});
+
 /** The name an email shows as its sender. Spaces around it are trimmed. */
 export const SenderName = Schema.Trim.check(
-  Schema.isMaxLength(MAX_NAME_LENGTH, {
-    message: `Use at most ${MAX_NAME_LENGTH} characters.`,
-  })
+  Schema.isNonEmpty({ message: "Enter a sender name." }),
+  SenderNameLength
 );
+
+/**
+ * A sender name as a request, form, or environment variable provides it:
+ * spaces around it are trimmed, and an empty or blank string becomes `null`.
+ */
+export const SenderNameInput = Schema.NullOr(Schema.String).pipe(
+  Schema.decodeTo(
+    Schema.NullOr(Schema.String.check(SenderNameLength)),
+    SchemaTransformation.transform({
+      decode: (value) => {
+        if (value === null) {
+          return null;
+        }
+
+        const trimmed = value.trim();
+
+        return trimmed === "" ? null : trimmed;
+      },
+      encode: (value) => value,
+    })
+  )
+);
+
+/** Trims a sender name and turns omitted, `null`, or blank values into `null`. */
+export const normalizeSenderName = (name: string | null | undefined) => {
+  if (name === null || name === undefined) {
+    return null;
+  }
+
+  const trimmed = name.trim();
+
+  return trimmed === "" ? null : trimmed;
+};
 
 /** Who emails sent through a Provider Connection are from, unless a Campaign says otherwise. */
 export const Sender = Schema.Struct({
-  name: Schema.optionalKey(SenderName),
   email: MailAddress,
+  name: Schema.NullOr(SenderName),
 });
+
+/**
+ * Who an email is from in a request: `name` may be omitted, `null`, or blank,
+ * all of which normalize to `null`.
+ */
+export const SenderInput = Schema.Struct({
+  email: MailAddress,
+  name: Schema.optionalKey(SenderNameInput),
+});
+
+/** Normalizes a request's `SenderInput` into a `Sender` whose `name` is `string | null`. */
+export const normalizeSender = (sender: typeof SenderInput.Type) =>
+  ({
+    email: sender.email,
+    name: normalizeSenderName(sender.name),
+  }) satisfies typeof Sender.Type;
 
 /**
  * An SMTP server's host: a domain name or an IP address. Spaces around it are

@@ -8,7 +8,7 @@ import {
   campaignHtmlBytes,
 } from "./campaign-content.ts";
 import { ProviderConnectionIdSchema } from "./ids.ts";
-import { MailAddress, Sender } from "./provider-connection.ts";
+import { MailAddress, SenderInput } from "./provider-connection.ts";
 
 /** Maximum length of a Template's display name. */
 export const MAX_TEMPLATE_NAME_LENGTH = 100;
@@ -168,7 +168,7 @@ export const TemplateDraft = Schema.Struct({
  */
 export const CampaignFromTemplateDraft = Schema.Struct({
   subject: Schema.optionalKey(CampaignSubject),
-  from: Sender,
+  from: SenderInput,
   replyTo: Schema.optionalKey(MailAddress),
   ...CampaignLists.fields,
   providerConnectionId: ProviderConnectionIdSchema,

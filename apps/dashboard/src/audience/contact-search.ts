@@ -20,7 +20,7 @@ const ContactSearchInUrl = Schema.Struct({
     droppedIfInvalid(ContactFieldFilterOperatorSchema)
   ),
   fieldValue: Schema.optionalKey(droppedIfInvalid(ContactFieldFilterValue)),
-  list: Schema.optionalKey(droppedIfInvalid(ListIdSchema)),
+  listId: Schema.optionalKey(droppedIfInvalid(ListIdSchema)),
   search: Schema.optionalKey(droppedIfInvalid(ContactEmailSearch)),
   status: Schema.optionalKey(droppedIfInvalid(SubscriptionStatusSchema)),
 });
@@ -47,14 +47,14 @@ export const consistentSearch = ({
   fieldKey,
   fieldOp,
   fieldValue,
-  list,
+  listId,
   search: emailQuery,
   status,
 }: ContactSearch) => {
   const result: Types.Mutable<ContactSearch> = {};
 
-  if (list !== undefined) {
-    result.list = list;
+  if (listId !== undefined) {
+    result.listId = listId;
 
     if (status !== undefined) {
       result.status = status;

@@ -299,7 +299,7 @@ const COLUMNS = helper.columns([
     cell: ({ getValue }) => {
       const from = getValue();
 
-      return from.name === undefined ? (
+      return from.name === null ? (
         <Breakable value={from.email} />
       ) : (
         <span className="block py-2">

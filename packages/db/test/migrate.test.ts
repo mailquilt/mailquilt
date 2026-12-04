@@ -24,6 +24,8 @@ const MIGRATIONS_DIR = fileURLToPath(new URL("../migrations", import.meta.url));
 
 const REPORT_MIGRATION = "20261203160641_campaign_reports_and_retention";
 
+const SENDER_NAME_MIGRATION = "20261204175132_normalize_blank_sender_names";
+
 const MIGRATION_NAMES = readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name)
@@ -349,6 +351,101 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
 
         assert.strictEqual(error._tag, "EffectDrizzleQueryError");
         assert.match(String(error.cause), /lock timeout/iu);
+      })
+  );
+
+  test.effect(
+    "normalizes stored empty and whitespace-only sender names to NULL",
+    () =>
+      Effect.gen(function* normalizeBlankSenderNames() {
+        const url = yield* emptyDatabase;
+        const client = PgClient.layer({ url: Redacted.make(url) });
+
+        const priorDir = mkdtempSync(
+          path.join(tmpdir(), "mailquilt-sender-name-migrations-")
+        );
+
+        try {
+          for (const name of MIGRATION_NAMES) {
+            if (name < SENDER_NAME_MIGRATION) {
+              cpSync(
+                path.join(MIGRATIONS_DIR, name),
+                path.join(priorDir, name),
+                {
+                  recursive: true,
+                }
+              );
+            }
+          }
+
+          yield* Effect.gen(function* applyPrior() {
+            const db = yield* Database;
+
+            yield* migrate(db, { migrationsFolder: priorDir });
+          }).pipe(Effect.provide(DatabaseLive), Effect.provide(client));
+
+          yield* Effect.gen(function* seedBlankSenderNames() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`insert into organizations (id, name) values ('org_1', 'Acme')`;
+            yield* sql`
+              insert into provider_connections (id, organization_id, name, provider, from_email, from_name, settings)
+              values
+                ('pcn_empty', 'org_1', 'Empty', 'smtp', 'a@example.com', '', '{"host":"smtp.example.com","port":587,"security":"starttls"}'::jsonb),
+                ('pcn_spaces', 'org_1', 'Spaces', 'smtp', 'b@example.com', '   ', '{"host":"smtp.example.com","port":587,"security":"starttls"}'::jsonb),
+                ('pcn_named', 'org_1', 'Named', 'smtp', 'c@example.com', 'Acme', '{"host":"smtp.example.com","port":587,"security":"starttls"}'::jsonb)
+            `;
+            yield* sql`
+              insert into campaigns (id, organization_id, subject, from_email, from_name, html, status)
+              values
+                ('cmp_empty', 'org_1', 'Empty', 'a@example.com', '', '<p>Hi</p>', 'draft'),
+                ('cmp_spaces', 'org_1', 'Spaces', 'b@example.com', E' \t\n ', '<p>Hi</p>', 'draft'),
+                ('cmp_named', 'org_1', 'Named', 'c@example.com', 'Acme', '<p>Hi</p>', 'draft')
+            `;
+            yield* sql`
+              insert into instance (id, sign_up, system_mailer_from_email, system_mailer_from_name, system_mailer_smtp)
+              values (true, 'invite-only', 'accounts@example.com', '  ', '{"host":"smtp.example.com","port":587,"security":"starttls"}'::jsonb)
+            `;
+          }).pipe(Effect.provide(client));
+
+          yield* migrateFromOneReplica(url);
+
+          const result = yield* Effect.gen(function* readNormalized() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const connections = yield* sql<{
+              readonly id: string;
+              readonly from_name: string | null;
+            }>`select id, from_name from provider_connections order by id`;
+
+            const campaignRows = yield* sql<{
+              readonly id: string;
+              readonly from_name: string | null;
+            }>`select id, from_name from campaigns order by id`;
+
+            const instanceRows = yield* sql<{
+              readonly system_mailer_from_name: string | null;
+            }>`select system_mailer_from_name from instance`;
+
+            return { campaignRows, connections, instanceRows };
+          }).pipe(Effect.provide(client));
+
+          assert.deepStrictEqual(result.connections, [
+            { from_name: null, id: "pcn_empty" },
+            { from_name: "Acme", id: "pcn_named" },
+            { from_name: null, id: "pcn_spaces" },
+          ]);
+          assert.deepStrictEqual(result.campaignRows, [
+            { from_name: null, id: "cmp_empty" },
+            { from_name: "Acme", id: "cmp_named" },
+            { from_name: null, id: "cmp_spaces" },
+          ]);
+          assert.deepStrictEqual(result.instanceRows, [
+            { system_mailer_from_name: null },
+          ]);
+        } finally {
+          rmSync(priorDir, { force: true, recursive: true });
+        }
       })
   );
 });

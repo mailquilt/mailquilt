@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 
 import { ListIdSchema, ProviderConnectionIdSchema } from "./ids.ts";
-import { MailAddress, Sender } from "./provider-connection.ts";
+import { MailAddress, SenderInput } from "./provider-connection.ts";
 
 const MAX_SUBJECT_LENGTH = 200;
 
@@ -134,7 +134,7 @@ export const CampaignLists = Schema.Struct({
  */
 export const CampaignDraft = Schema.Struct({
   subject: CampaignSubject,
-  from: Sender,
+  from: SenderInput,
   replyTo: Schema.optionalKey(MailAddress),
   ...CampaignLists.fields,
   providerConnectionId: ProviderConnectionIdSchema,

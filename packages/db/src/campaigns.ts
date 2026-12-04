@@ -17,6 +17,7 @@ import {
   CampaignReport,
   ContactIdSchema,
   newCampaignId,
+  normalizeSenderName,
   NoSubscribedContacts,
   OrganizationSuspended,
   PostalAddressRequired,
@@ -112,10 +113,7 @@ const optionalDate = (date: Date | null) =>
 
 const toSummary = (row: SummaryRow) => ({
   createdAt: DateTime.fromDateUnsafe(row.createdAt),
-  from:
-    row.fromName === null
-      ? { email: row.fromEmail }
-      : { email: row.fromEmail, name: row.fromName },
+  from: { email: row.fromEmail, name: normalizeSenderName(row.fromName) },
   excludedListIds: row.excludedListIds,
   id: row.id,
   listIds: row.listIds,
@@ -148,7 +146,7 @@ const inOrganization = (organization: OrganizationId, id: CampaignId) =>
 
 const draftColumns = (draft: typeof CampaignDraft.Type) => ({
   fromEmail: draft.from.email,
-  fromName: draft.from.name ?? null,
+  fromName: normalizeSenderName(draft.from.name),
   html: draft.html,
   providerConnectionId: draft.providerConnectionId,
   replyTo: draft.replyTo ?? null,
@@ -723,10 +721,10 @@ export const CampaignsLive = Layer.effect(
           }
 
           return Option.some({
-            from:
-              campaign.fromName === null
-                ? { email: campaign.fromEmail }
-                : { email: campaign.fromEmail, name: campaign.fromName },
+            from: {
+              email: campaign.fromEmail,
+              name: normalizeSenderName(campaign.fromName),
+            },
             html: campaign.html,
             organizationName: campaign.organizationName,
             postalAddress: campaign.postalAddress,

@@ -327,7 +327,7 @@ const TENANT_ENDPOINTS = {
   ) =>
     client.contacts.list({
       params: { organizationId },
-      query: { list: listId },
+      query: { listId },
     }),
   "GET /api/organizations/:organizationId/contacts/export": (
     client: Client,
@@ -989,7 +989,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             .pipe(Effect.flip);
 
           const filteredByForeignList = yield* outsider.contacts
-            .list({ params, query: { list: target.listId } })
+            .list({ params, query: { listId: target.listId } })
             .pipe(Effect.flip);
 
           const exportedByForeignList = yield* outsider.contacts
