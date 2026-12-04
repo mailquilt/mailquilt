@@ -1,9 +1,10 @@
 import { currentOrganizationId, Preferences } from "@repo/core";
 import { ListIdSchema } from "@repo/domain";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 
 import { Database } from "./database.ts";
+import { contacts } from "./schema.ts";
 
 interface PreferencesRow {
   readonly organization_name: string;
@@ -65,44 +66,63 @@ export const PreferencesLive = Layer.effect(
           }));
         }).pipe(Effect.orDie),
 
-      // WARNING: one statement, so lifting the Opt-out and unsubscribing the other Lists happen together or not at all; an Opt-out leaves Subscriptions as they were, and lifting it alone would start every one of them again.
+      // WARNING: lock the Contact row FOR UPDATE before the single-statement Opt-out lift and Subscription update so concurrent subscribes serialize and each sees committed consent state.
       subscribe: (contactId, listId) =>
         Effect.gen(function* subscribe() {
           const organization = yield* currentOrganizationId;
 
-          yield* db.execute(sql`
-            with chosen as (
-              select 1 from subscriptions
-              where organization_id = ${organization}
-                and contact_id = ${contactId}
-                and list_id = ${listId}
-            ),
-            lifted as (
-              update contacts set opted_out_at = null, updated_at = now()
-              where organization_id = ${organization}
-                and id = ${contactId}
-                and opted_out_at is not null
-                and exists (select 1 from chosen)
-              returning 1
-            ),
-            others as (
-              update subscriptions set status = 'unsubscribed', updated_at = now()
-              where organization_id = ${organization}
-                and contact_id = ${contactId}
-                and list_id <> ${listId}
-                and status <> 'unsubscribed'
-                and exists (select 1 from lifted)
-            )
-            update subscriptions
-            set status = 'subscribed',
-                consent_source = 'preferences',
-                consented_at = now(),
-                updated_at = now()
-            where organization_id = ${organization}
-              and contact_id = ${contactId}
-              and list_id = ${listId}
-              and status <> 'subscribed'
-          `);
+          yield* db.transaction(() =>
+            Effect.gen(function* subscribeInsideTransaction() {
+              const [contact] = yield* db
+                .select({ id: contacts.id })
+                .from(contacts)
+                .where(
+                  and(
+                    eq(contacts.organizationId, organization),
+                    eq(contacts.id, contactId)
+                  )
+                )
+                .for("update");
+
+              if (contact === undefined) {
+                return;
+              }
+
+              yield* db.execute(sql`
+                with chosen as (
+                  select 1 from subscriptions
+                  where organization_id = ${organization}
+                    and contact_id = ${contactId}
+                    and list_id = ${listId}
+                ),
+                lifted as (
+                  update contacts set opted_out_at = null, updated_at = now()
+                  where organization_id = ${organization}
+                    and id = ${contactId}
+                    and opted_out_at is not null
+                    and exists (select 1 from chosen)
+                  returning 1
+                ),
+                others as (
+                  update subscriptions set status = 'unsubscribed', updated_at = now()
+                  where organization_id = ${organization}
+                    and contact_id = ${contactId}
+                    and list_id <> ${listId}
+                    and status <> 'unsubscribed'
+                    and exists (select 1 from lifted)
+                )
+                update subscriptions
+                set status = 'subscribed',
+                    consent_source = 'preferences',
+                    consented_at = now(),
+                    updated_at = now()
+                where organization_id = ${organization}
+                  and contact_id = ${contactId}
+                  and list_id = ${listId}
+                  and status <> 'subscribed'
+              `);
+            })
+          );
         }).pipe(Effect.orDie),
 
       unsubscribe: (contactId, listId) =>

@@ -1,5 +1,8 @@
+import { setTimeout as delay } from "node:timers/promises";
+
 import { assert, layer } from "@effect/vitest";
-import { Effect } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
+import { SqlClient } from "effect/sql";
 
 import { ownOrganization } from "./accounts.ts";
 import {
@@ -158,6 +161,123 @@ layer(TestApp, { timeout: "2 minutes" })("Preferences", (test) => {
         assert.deepStrictEqual(
           toOffers.map((sent) => sent.to),
           ["hedy@example.com"]
+        );
+      })
+  );
+
+  test.effect(
+    "serializes concurrent subscribe requests for different Lists on an opted-out Contact so neither List is lost",
+    () =>
+      Effect.gen(function* concurrentSubscribeLiftsOptOut() {
+        const owner: Owner = yield* ownOrganization;
+        const weekly = yield* newList(owner, "Weekly picks");
+        const offers = yield* newList(owner, "Offers");
+        const digest = yield* newList(owner, "Digest");
+
+        yield* owner.client.contacts.create({
+          params: owner.params,
+          payload: {
+            email: "ada@example.com",
+            listIds: [weekly.id, offers.id, digest.id],
+          },
+        });
+
+        const [ada] = yield* sendCampaign(owner, weekly.id, [
+          "ada@example.com",
+        ]);
+
+        const path = preferencesPath(ada ?? assert.fail());
+
+        const stopped = yield* post(
+          path.replace("/preferences?", "/preferences/all?"),
+          ""
+        );
+
+        assert.strictEqual(stopped.status, 303);
+
+        const sql = yield* SqlClient.SqlClient;
+        const lockAcquired = yield* Deferred.make<undefined>();
+        const releaseLock = yield* Deferred.make<undefined>();
+
+        const holder = yield* sql
+          .withTransaction(
+            Effect.gen(function* holdContactLock() {
+              yield* sql`
+                select id from contacts
+                where organization_id = ${owner.params.organizationId}
+                  and lower(email) = 'ada@example.com'
+                for update
+              `;
+              yield* Deferred.succeed(lockAcquired, undefined);
+              yield* Deferred.await(releaseLock);
+            })
+          )
+          .pipe(Effect.forkChild);
+
+        const [first, second] = yield* Effect.gen(function* raceSubscribes() {
+          yield* Deferred.await(lockAcquired);
+
+          const weeklyFiber = yield* change(path, "subscribe", weekly.id).pipe(
+            Effect.forkChild
+          );
+
+          const offersFiber = yield* change(path, "subscribe", offers.id).pipe(
+            Effect.forkChild
+          );
+
+          let bothWaiting = false;
+
+          for (let attempt = 0; attempt < 200; attempt += 1) {
+            const [row] = yield* sql<{ readonly waiting: number }>`
+              select count(*)::int as waiting
+              from pg_stat_activity
+              where datname = current_database()
+                and wait_event_type = 'Lock'
+                and pid <> pg_backend_pid()
+            `;
+
+            if ((row?.waiting ?? 0) >= 2) {
+              bothWaiting = true;
+              break;
+            }
+
+            yield* Effect.promise(() => delay(10));
+          }
+
+          assert.isTrue(bothWaiting);
+
+          yield* Deferred.succeed(releaseLock, undefined);
+          yield* Fiber.join(holder);
+
+          return yield* Effect.all([
+            Fiber.join(weeklyFiber),
+            Fiber.join(offersFiber),
+          ]);
+        }).pipe(Effect.ensuring(Deferred.succeed(releaseLock, undefined)));
+
+        assert.strictEqual(first.status, 303);
+        assert.strictEqual(second.status, 303);
+
+        assert.deepStrictEqual(
+          [
+            yield* statusOn(owner, weekly.id, "ada@example.com"),
+            yield* statusOn(owner, offers.id, "ada@example.com"),
+            yield* statusOn(owner, digest.id, "ada@example.com"),
+          ],
+          ["subscribed", "subscribed", "unsubscribed"]
+        );
+
+        const [contact] = yield* sql<{ readonly opted_out: boolean }>`
+          select opted_out_at is not null as opted_out
+          from contacts
+          where organization_id = ${owner.params.organizationId}
+            and lower(email) = 'ada@example.com'
+        `;
+
+        assert.isFalse(contact?.opted_out ?? true);
+        assert.notInclude(
+          (yield* open(path)).html,
+          "You’ve stopped all marketing email"
         );
       })
   );
