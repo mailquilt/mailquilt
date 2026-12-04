@@ -114,6 +114,10 @@ describe("Instance settings", () => {
       { timeout: 3000 }
     );
 
+    expect(
+      screen.getByRole("heading", { name: "Instance settings didn’t load" })
+    ).toBeDefined();
+
     failing = false;
     retry.focus();
     fireEvent.click(retry);
@@ -319,4 +323,57 @@ describe("Instance settings", () => {
     ).resolves.toBeDefined();
     expect(screen.queryByText("Suspended")).toBeNull();
   });
+
+  it("shows an error when saving who can sign up fails", async () => {
+    answerSettings({ signUp: "invite-only", systemMailer: SAVED });
+    server.use(http.put(`${SETTINGS}/sign-up`, () => HttpResponse.error()));
+    renderPage();
+
+    const section = within(
+      await screen.findByRole("region", { name: "Who can sign up" })
+    );
+
+    fireEvent.click(section.getByRole("radio", { name: /^Anyone/u }));
+    fireEvent.click(section.getByRole("button", { name: "Save changes" }));
+
+    await expect(section.findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "Mailquilt couldn’t save who can sign up. Check your connection, then try again."
+    );
+  });
+
+  it.each([
+    [
+      "environment variables now set the server on the host",
+      () =>
+        HttpResponse.json(
+          { _tag: "SystemMailerFromEnvironment" },
+          { status: 409 }
+        ),
+      "Environment variables on the server now set this. Reload the page to see them.",
+    ],
+    [
+      "the server can't be reached",
+      () => HttpResponse.error(),
+      "Mailquilt couldn’t save the server. Check your connection, then try again.",
+    ],
+  ])(
+    "shows an error when saving the account-email server fails because %s",
+    async (_, fail, message) => {
+      answerSettings({ signUp: "invite-only", systemMailer: SAVED });
+      server.use(http.put(`${SETTINGS}/system-mailer`, fail));
+      renderPage();
+
+      const section = within(
+        await screen.findByRole("region", { name: "Account emails" })
+      );
+
+      fireEvent.click(section.getByRole("button", { name: "Save changes" }));
+
+      await expect(section.findByRole("alert")).resolves.toHaveProperty(
+        "textContent",
+        message
+      );
+    }
+  );
 });

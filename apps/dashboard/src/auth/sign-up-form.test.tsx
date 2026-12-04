@@ -103,4 +103,37 @@ describe("sign-up form", () => {
       )
     ).resolves.toBeDefined();
   });
+
+  it("tells the person when sign-up has closed", async () => {
+    let signedUp = false;
+    server.use(
+      http.post("*/api/auth/sign-up/email", () =>
+        HttpResponse.json(
+          {
+            code: "SIGN_UP_CLOSED",
+            message: "Sign-up is invite-only on this Mailquilt.",
+          },
+          { status: 403 }
+        )
+      )
+    );
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SignUpForm
+          onSignedUp={() => {
+            signedUp = true;
+          }}
+        />
+      </QueryClientProvider>
+    );
+    fillAndSubmit();
+
+    await expect(
+      screen.findByText(
+        "Sign-up has just closed on this Mailquilt. Ask the person who runs it to give you access."
+      )
+    ).resolves.toBeDefined();
+    expect(signedUp).toBeFalsy();
+  });
 });

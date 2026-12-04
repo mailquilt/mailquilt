@@ -330,6 +330,35 @@ describe("one campaign's page", () => {
     }
   );
 
+  it("closes the confirmation and shows the missing state when the campaign was deleted before sending", async () => {
+    let deleted = false;
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () =>
+        deleted
+          ? HttpResponse.json({ _tag: "CampaignNotFound" }, { status: 404 })
+          : HttpResponse.json(DRAFT)
+      ),
+      http.post(SEND, () => {
+        deleted = true;
+
+        return HttpResponse.json({ _tag: "CampaignNotFound" }, { status: 404 });
+      })
+    );
+    renderPage();
+
+    await confirmSend();
+
+    await expect(
+      screen.findByRole("heading", { name: "This campaign isn’t here" })
+    ).resolves.toBeDefined();
+    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Go to Campaigns" }).getAttribute("href")
+    ).toBe("/campaigns");
+  });
+
   it.each([
     [
       "no one is subscribed to its lists",
