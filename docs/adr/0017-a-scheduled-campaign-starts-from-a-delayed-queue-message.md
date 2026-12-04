@@ -1,5 +1,7 @@
 # A scheduled Campaign starts from a delayed queue message
 
+> **Partially superseded by [ADR 0022](0022-mailquilt-runs-on-docker-and-postgres-only.md):** The Workers `queue_outbox` and Cron Trigger scheduling path was removed. Scheduled Campaigns run solely on `pg-boss` jobs with `startAfter`.
+
 A member can schedule a Campaign to start sending at a date and time in a time zone they choose (#16). Something has to start it when that time comes, on Node and on Workers, without a request to start from.
 
 Scheduling hands a `StartScheduledCampaign` message to the `Scheduler` port (`packages/core/src/scheduler.ts`), which delivers it, as the `Queue` delivers any message, once its time has come. Like `enqueue`, `schedule` joins the database transaction it runs in, so the message exists exactly when the Campaign's move to `scheduled` commits (ADR 0014):

@@ -1,5 +1,7 @@
 # A Provider webhook's URL carries a signed token naming its connection
 
+> **Note ([ADR 0022](0022-mailquilt-runs-on-docker-and-postgres-only.md)):** Cloudflare Workers and the P1 bounce-address surface (ADR 0021) were retired. SES SNS webhook verification and its outbound-guarded certificate fetches remain unchanged.
+
 SES reports bounces and complaints through an SNS topic the member owns, which posts each one to a URL on the install (#19). SNS signs every message, but its signature only proves that SNS sent it, not whose topic it came from: anyone with an AWS account can subscribe a URL to a topic of their own and publish messages SNS will sign. So the URL itself has to say which Provider Connection a message is for, in a way nobody else can make.
 
 Each SES Provider Connection's notifications URL is `/api/webhooks/ses?token=…`. The token is a `SignedTokens` token (ADR 0016) for the purpose `ses-notifications`. Its payload is the Organization's ID and the connection's ID, and it has no expiry. A member reads the URL from the API (`sesNotificationsUrl`) and gives it to their topic's subscription. A message is acted on only when all of these hold:

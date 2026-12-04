@@ -1,5 +1,7 @@
 # Sending Domains are checked through Effect's `Dns` just before a send
 
+> **Partially superseded by [ADR 0022](0022-mailquilt-runs-on-docker-and-postgres-only.md):** The Workers DNS-over-HTTPS adapter (`runtime-cloudflare`) and Workers subrequest budget were removed. Sending Domain checks now run exclusively through Node's resolver (`NodeDns`, with `DNS_SERVERS` or `DEV_DNS_RECORDS`).
+
 Gmail and Yahoo reject bulk email from a domain that fails DKIM or has no DMARC record. A Campaign is sent only from an address at one of its Organization's Sending Domains whose DNS passes both, and a Sending Domain's DNS is looked up again just before each send (#31). This needs a DNS port that every runtime and the tests can provide, and a rule for when a lookup counts.
 
 The port is Effect's own `Dns` service (`effect/net`), not one of ours. Checks read TXT and MX records through `Dns.resolve`. Each runtime provides it:

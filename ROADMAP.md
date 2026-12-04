@@ -4,7 +4,7 @@ Mailquilt ships in four phases. Each phase ends with a demonstrable outcome, wri
 
 | Phase | Goal | Ends with |
 | --- | --- | --- |
-| **P1: MVP** | Send a real Campaign on both deployment targets | Open-source release and a free hosted beta |
+| **P1: MVP** | Send a real Campaign on Docker and Postgres | Open-source release and a free hosted beta |
 | **P2: Replace Sendy, listmonk and Kit** | Everything a switcher needs: importers, Tags, Segments and core Automations | Paid hosted launch, after core Automations |
 | **P3: Commerce, deliverability and growth** | Shopify and WooCommerce, deliverability tooling, more Integrations | — |
 | **P4: Business and scale** | `ee/` features and the self-host Business license | Self-host Business license on sale |
@@ -15,28 +15,28 @@ Security work ships in the same phase as the feature it protects. It never waits
 
 Every pull request gets a review of its own diff against the release bar in [docs/agents/review.md](docs/agents/review.md). Beyond that, there are only two broad reviews per phase:
 
-- **Design checkpoint (P1 only):** once the first Campaign is sent on Docker and on Cloudflare, one reviewer reads the whole codebase and answers "how well is it written?". At that point every pattern exists once: Organization scoping, ports, errors, IDs, tokens, the test harness. Structural fixes become ADRs and land before the rest of P1 builds on those patterns.
+- **Design checkpoint (P1 only):** once the first Campaign is sent end to end, one reviewer reads the whole codebase and answers "how well is it written?". At that point every pattern exists once: Organization scoping, ports, errors, IDs, tokens, the test harness. Structural fixes become ADRs and land before the rest of P1 builds on those patterns.
 - **Phase end:** one "ready to ship?" review against the release bar. Findings below the bar go to a backlog issue.
 
 ---
 
 ## P1: MVP
 
-**Exit criteria:** an Organization can import Contacts, design a Template, and send a throttled Campaign through its own SES or SMTP. It sees bounces, unsubscribes and basic statistics. This works on the Docker image and on Cloudflare, and the Playwright smoke test proves it on both.
+**Exit criteria:** an Organization can import Contacts, design a Template, and send a throttled Campaign through its own SES or SMTP. It sees bounces, unsubscribes and basic statistics. This works on the Docker image, and the Playwright smoke test proves it.
 
 ### Foundation (first)
 
-- Monorepo packages: `domain`, `contract`, `core`, `db`, `providers`, `runtime-cloudflare`, `runtime-node`. Apps: `api-worker`, `server`, `dashboard`, `docs`
+- Monorepo packages: `domain`, `contract`, `core`, `db`, `providers`, `runtime-node`. Apps: `server`, `dashboard`, `docs`
 - **Spikes before building features:**
-  - Effect 4 plus Drizzle `effect-postgres` (1.0 rc) on Workers through Hyperdrive, with the runtime built once per isolate, not per request
+  - Effect 4 plus Drizzle `effect-postgres` (1.0 rc) on Node with Postgres
   - Kumo in a TanStack Start SPA
   - `@mailquilt/editor` embedded in the dashboard
 - One pnpm catalog with exact version pins, and `minimumReleaseAge`
 - Postgres schema with prefixed IDs; Organization scoping in every repository
 - Delivery events table partitioned by month, with a job that creates partitions ahead of time
-- Migrations: on boot behind a Postgres lock (Docker), in the deploy step (Cloudflare); expand-then-contract only
+- Migrations: on boot behind a Postgres advisory lock; expand-then-contract only
 - CI: lint, type-check, tests, `pnpm audit`, CodeQL, secret scanning
-- Docker image (non-root, minimal base, SBOM, cosign) published to GHCR; docker-compose file with Postgres; a "Deploy to Cloudflare" button
+- Docker image (non-root, minimal base, SBOM, cosign) published to GHCR; docker-compose file with Postgres
 - `/health` endpoint, structured JSON logs, OpenTelemetry export when configured
 - `SECURITY.md` with private vulnerability reporting, `CONTRIBUTING.md`, code of conduct, CLA bot
 
@@ -81,7 +81,7 @@ Every pull request gets a review of its own diff against the release bar in [doc
 - Throttling per Provider Connection, reading the SES sending limit automatically
 - `List-Unsubscribe` and `List-Unsubscribe-Post` headers (RFC 8058 one-click)
 - Unsubscribe link (unsubscribes from the Lists the Campaign targeted), "Unsubscribe from all" and "Manage preferences"
-- HMAC-signed tokens in every unsubscribe, tracking and bounce link
+- HMAC-signed tokens in every unsubscribe, preference, confirmation, tracking and Provider webhook link
 - Open and click tracking, which requires the Organization's own tracking domain on hosted
 
 ### Analytics
@@ -190,7 +190,7 @@ The paid launch comes after core Automations, because "replace Kit" doesn't hold
 
 - Native Provider adapters with bounce and complaint webhooks: Resend, Postmark, Mailgun, SendGrid, Brevo and more
 - Bounce-mailbox polling for plain SMTP
-- Custom tracking domain setup; custom domains for public pages (Cloudflare for SaaS on hosted)
+- Custom tracking domain setup; custom domains for public pages (reverse proxy with automated TLS on hosted)
 - One-click DNS setup when the domain is on Cloudflare
 - Readiness check against the Gmail, Yahoo and Microsoft sender rules before sending
 - Automatic UTM tagging; resend to non-openers; duplicate a Campaign
@@ -272,7 +272,7 @@ Shop owners pay Klaviyo and Omnisend per contact for this, so it fits the one-fl
 
 ## P4: Business and scale
 
-**Exit criteria:** the self-host Business license is on sale and its features work on both deployment targets.
+**Exit criteria:** the self-host Business license is on sale and its features work on the Docker image.
 
 - `ee/` (commercial license): white-label, SSO/SAML, full audit log (every change, exportable to a SIEM), advanced roles, approval workflow before sending
 - License keys checked through the Merchant of Record, with a generous offline grace period
@@ -286,6 +286,7 @@ Shop owners pay Klaviyo and Omnisend per contact for this, so it fits the one-fl
 - Mailquilt-operated sending ([ADR 0002](docs/adr/0002-customers-bring-their-own-provider.md))
 - Paid subscriptions, referral programs, ad network
 - D1 or any database other than Postgres ([ADR 0001](docs/adr/0001-postgres-only.md))
+- Cloudflare Workers deployment ([ADR 0022](docs/adr/0022-mailquilt-runs-on-docker-and-postgres-only.md))
 - Usage telemetry from self-hosted installs
 
 ## Later

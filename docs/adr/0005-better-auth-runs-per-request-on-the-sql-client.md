@@ -1,5 +1,7 @@
 # Better Auth runs per request, behind our router, on the request's `SqlClient`
 
+> **Partially superseded by [ADR 0022](0022-mailquilt-runs-on-docker-and-postgres-only.md):** Cloudflare Workers was retired, so the Workers lifetime constraint and `cf-connecting-ip` runtime default no longer apply. Better Auth still runs per request on Node's shared `SqlClient` via the Kysely adapter, reading client IPs from `CLIENT_IP_HEADER` or the connected peer.
+
 Better Auth is mounted as one route, `/api/auth/*`, in `ApiLive`. That route returns 404 for any method and path outside our allow list, resolves the client IP, and only then hands the request to Better Auth. It builds a Better Auth instance for each request from that request's ports: the `SqlClient`, `RateLimiter`, `SystemMailer` and `AuthConfig`. Better Auth reaches Postgres through its own Kysely adapter, given a Kysely instance whose driver reserves a connection from the Effect `SqlClient` for each Kysely connection (`packages/api/src/auth/kysely.ts`), so Better Auth's transactions, such as sign-up writing the user and its credential account, are real. We chose this because Effect's Postgres driver has no `pg` pool to hand Better Auth, Drizzle's Effect queries can't be awaited by Better Auth's Drizzle adapter, and ADR 0003 forbids a connection that outlives the request on Workers. Building Better Auth per request is cheap: it builds its router for every request anyway.
 
 ## Considered Options
