@@ -12,6 +12,7 @@ import {
   ApiKeyNotFoundError,
   InsufficientRoleError,
   OrganizationNotFoundError,
+  RateLimitedError,
   RecentSignInRequiredError,
   SignInRequiredError,
 } from "./errors.ts";
@@ -35,6 +36,7 @@ export class ApiKeysApi extends HttpApiGroup.make("apiKeys")
         SignInRequiredError,
         OrganizationNotFoundError,
         InsufficientRoleError,
+        RateLimitedError,
       ],
       params: organizationParams,
       success: Schema.Array(ApiKey),
@@ -47,6 +49,7 @@ export class ApiKeysApi extends HttpApiGroup.make("apiKeys")
         OrganizationNotFoundError,
         InsufficientRoleError,
         RecentSignInRequiredError,
+        RateLimitedError,
       ],
       params: organizationParams,
       payload: Schema.Struct({
@@ -66,6 +69,7 @@ export class ApiKeysApi extends HttpApiGroup.make("apiKeys")
           OrganizationNotFoundError,
           InsufficientRoleError,
           ApiKeyNotFoundError,
+          RateLimitedError,
         ],
         params: apiKeyParams,
         success: HttpApiSchema.NoContent,

@@ -7,6 +7,7 @@ import {
   LastOwnerRequiredError,
   MemberNotFoundError,
   OrganizationNotFoundError,
+  RateLimitedError,
   RecentSignInRequiredError,
   SignInRequiredError,
 } from "./errors.ts";
@@ -22,7 +23,7 @@ const memberParams = { ...organizationParams, memberId: MemberIdSchema };
 export class MembersApi extends HttpApiGroup.make("members")
   .add(
     HttpApiEndpoint.get("list", "/organizations/:organizationId/members", {
-      error: [SignInRequiredError, OrganizationNotFoundError],
+      error: [SignInRequiredError, OrganizationNotFoundError, RateLimitedError],
       params: organizationParams,
       success: Schema.Array(Member),
     })
@@ -39,6 +40,7 @@ export class MembersApi extends HttpApiGroup.make("members")
           RecentSignInRequiredError,
           MemberNotFoundError,
           LastOwnerRequiredError,
+          RateLimitedError,
         ],
         params: memberParams,
         payload: Schema.Struct({ role: RoleSchema }),
@@ -58,6 +60,7 @@ export class MembersApi extends HttpApiGroup.make("members")
           RecentSignInRequiredError,
           MemberNotFoundError,
           LastOwnerRequiredError,
+          RateLimitedError,
         ],
         params: memberParams,
         success: HttpApiSchema.NoContent,

@@ -19,6 +19,7 @@ import {
   CredentialsRequiredError,
   InstanceAdminRequiredError,
   OrganizationNotFoundError,
+  RateLimitedError,
   SetupClosedError,
   SignInRequiredError,
   SystemMailerFromEnvironmentError,
@@ -56,13 +57,21 @@ export class InstanceApi extends HttpApiGroup.make("instance")
   )
   .add(
     HttpApiEndpoint.get("settings", "/instance/settings", {
-      error: [SignInRequiredError, InstanceAdminRequiredError],
+      error: [
+        SignInRequiredError,
+        InstanceAdminRequiredError,
+        RateLimitedError,
+      ],
       success: InstanceSettings,
     })
   )
   .add(
     HttpApiEndpoint.put("updateSignUp", "/instance/settings/sign-up", {
-      error: [SignInRequiredError, InstanceAdminRequiredError],
+      error: [
+        SignInRequiredError,
+        InstanceAdminRequiredError,
+        RateLimitedError,
+      ],
       payload: Schema.Struct({ signUp: SignUpPolicySchema }),
       success: InstanceSettings,
     })
@@ -77,6 +86,7 @@ export class InstanceApi extends HttpApiGroup.make("instance")
           InstanceAdminRequiredError,
           CredentialsRequiredError,
           SystemMailerFromEnvironmentError,
+          RateLimitedError,
         ],
         payload: Schema.Struct({
           from: Sender,
@@ -89,13 +99,21 @@ export class InstanceApi extends HttpApiGroup.make("instance")
   )
   .add(
     HttpApiEndpoint.get("update", "/instance/update", {
-      error: [SignInRequiredError, InstanceAdminRequiredError],
+      error: [
+        SignInRequiredError,
+        InstanceAdminRequiredError,
+        RateLimitedError,
+      ],
       success: UpdateCheck,
     })
   )
   .add(
     HttpApiEndpoint.get("listOrganizations", "/instance/organizations", {
-      error: [SignInRequiredError, InstanceAdminRequiredError],
+      error: [
+        SignInRequiredError,
+        InstanceAdminRequiredError,
+        RateLimitedError,
+      ],
       success: Schema.Array(InstanceOrganization),
     })
   )
@@ -108,6 +126,7 @@ export class InstanceApi extends HttpApiGroup.make("instance")
           SignInRequiredError,
           InstanceAdminRequiredError,
           OrganizationNotFoundError,
+          RateLimitedError,
         ],
         params: organizationParams,
         payload: Schema.Struct({ reason: SuspensionReason }),
@@ -124,6 +143,7 @@ export class InstanceApi extends HttpApiGroup.make("instance")
           SignInRequiredError,
           InstanceAdminRequiredError,
           OrganizationNotFoundError,
+          RateLimitedError,
         ],
         params: organizationParams,
         success: InstanceOrganization,

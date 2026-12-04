@@ -1,12 +1,23 @@
-import { CurrentUser } from "@repo/core";
-import { SignInRequired, UserIdSchema } from "@repo/domain";
-import { DateTime, Effect, Option } from "effect";
+import { CurrentUser, RateLimiter } from "@repo/core";
+import {
+  DASHBOARD_API_RATE_LIMIT,
+  RateLimited,
+  SignInRequired,
+  UserIdSchema,
+} from "@repo/domain";
+import { DateTime, Duration, Effect, Option } from "effect";
 import { HttpServerRequest } from "effect/http";
 
 import { makeAuth } from "./better-auth.ts";
 import { AuthConfig } from "./config.ts";
+import { attachRateLimitHeaders } from "./rate-limit-headers.ts";
 
 const READ_ONLY_METHODS = new Set(["GET", "HEAD"]);
+
+const DASHBOARD_API_RATE_LIMIT_RULE = {
+  max: DASHBOARD_API_RATE_LIMIT.max,
+  window: Duration.minutes(DASHBOARD_API_RATE_LIMIT.minutes),
+};
 
 const clientIpFromHeaderOrPeer = (
   request: HttpServerRequest.HttpServerRequest,
@@ -65,10 +76,35 @@ export const signedIn = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       return yield* new SignInRequired();
     }
 
+    const userId = UserIdSchema.make(session.user.id);
+    const rateLimiter = yield* RateLimiter;
+
+    const decision = yield* rateLimiter.consume(
+      `dashboard-api:user:${userId}`,
+      DASHBOARD_API_RATE_LIMIT_RULE
+    );
+
+    const retryAfterSeconds = decision.allowed
+      ? undefined
+      : Math.max(1, Math.ceil(Duration.toSeconds(decision.retryAfter)));
+
+    yield* attachRateLimitHeaders({
+      limit: decision.limit,
+      remaining: decision.remaining,
+      resetSeconds: decision.resetSeconds,
+      retryAfterSeconds,
+    });
+
+    if (!decision.allowed) {
+      return yield* new RateLimited({
+        retryAfterSeconds: retryAfterSeconds ?? 1,
+      });
+    }
+
     return yield* effect.pipe(
       Effect.provideService(CurrentUser, {
         email: session.user.email,
-        id: UserIdSchema.make(session.user.id),
+        id: userId,
         ipAddress: clientIpFromHeaderOrPeer(request, config.clientIpHeader),
         signedInAt: DateTime.fromDateUnsafe(session.session.createdAt),
       })

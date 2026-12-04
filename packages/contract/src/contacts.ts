@@ -142,6 +142,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
           ListNotFoundError,
           ContactFieldNotFoundError,
           InvalidContactFieldValueError,
+          RateLimitedError,
         ],
         params: organizationParams,
         query: ContactExportQuery,
