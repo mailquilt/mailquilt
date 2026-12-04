@@ -6,6 +6,7 @@ import type {
   CampaignId,
   ContactFieldId,
   ContactId,
+  ContactImportId,
   InvitationId,
   ListId,
   MemberId,
@@ -23,7 +24,7 @@ import {
   SIGN_UP_CLOSED,
   VERIFICATION_EMAIL_SUBJECT,
 } from "@repo/domain";
-import { DateTime, Effect, Schema } from "effect";
+import { DateTime, Effect, Schema, Stream } from "effect";
 import { HttpApi } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 
@@ -147,6 +148,7 @@ interface RoleTarget {
   readonly campaignId: CampaignId;
   readonly contactFieldId: ContactFieldId;
   readonly contactId: ContactId;
+  readonly contactImportId: ContactImportId;
   readonly invitationId: InvitationId;
   readonly listId: ListId;
   readonly memberId: MemberId;
@@ -256,6 +258,49 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "member",
   },
+  "GET /api/organizations/:organizationId/contact-imports": {
+    call: (client, { organizationId }) =>
+      client.contactImports.list({ params: { organizationId }, query: {} }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/contact-imports": {
+    call: (client, { organizationId }) =>
+      client.contactImports.upload({
+        params: { organizationId },
+        payload: Stream.make(
+          new TextEncoder().encode(`email\n${uniqueEmail()}\n`)
+        ),
+        query: { filename: "role.csv" },
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/contact-imports/:importId": {
+    call: (client, { contactImportId, organizationId }) =>
+      client.contactImports.get({
+        params: { importId: contactImportId, organizationId },
+      }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/contact-imports/:importId/start": {
+    call: (client, { contactImportId, listId, organizationId }) =>
+      client.contactImports.start({
+        params: { importId: contactImportId, organizationId },
+        payload: {
+          listIds: [listId],
+          mapping: { emailColumn: 0, fields: {} },
+        },
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/contact-imports/:importId/skipped-rows":
+    {
+      call: (client, { contactImportId, organizationId }) =>
+        client.contactImports.skippedRows({
+          params: { importId: contactImportId, organizationId },
+          query: {},
+        }),
+      role: "member",
+    },
   "GET /api/organizations/:organizationId/contacts": {
     call: (client, { organizationId }) =>
       client.contacts.list({ params: { organizationId }, query: {} }),
@@ -941,6 +986,14 @@ layer(TestApp, { timeout: "2 minutes" })(
             payload: { key: "company", name: "Company", type: "text" },
           });
 
+          const contactImport = yield* owner.contactImports.upload({
+            params,
+            payload: Stream.make(
+              new TextEncoder().encode(`email\n${uniqueEmail()}\n`)
+            ),
+            query: { filename: "members.csv" },
+          });
+
           const contact = yield* owner.contacts.create({
             params,
             payload: { email: uniqueEmail(), listIds: [list.id] },
@@ -997,6 +1050,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             campaignId: campaign.id,
             contactFieldId: contactField.id,
             contactId: contact.id,
+            contactImportId: contactImport.id,
             invitationId: pendingInvite.id,
             listId: list.id,
             memberId: memberUser.member.id,

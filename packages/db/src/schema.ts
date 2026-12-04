@@ -484,7 +484,7 @@ export const subscriptions = pgTable(
     ),
     check(
       "subscriptions_consent_source_check",
-      sql`${table.consentSource} in ('double-opt-in', 'member', 'preferences')`
+      sql`${table.consentSource} in ('double-opt-in', 'import', 'member', 'preferences')`
     ),
     check(
       "subscriptions_consent_pair_check",
@@ -944,3 +944,108 @@ export const queueOutbox = pgTable("queue_outbox", {
     .notNull()
     .defaultNow(),
 });
+
+/**
+ * One Contact CSV import job (`imp_…`) for an Organization. Created in
+ * `pending_mapping` when a CSV stream is uploaded, moved to `queued` once a
+ * member maps columns and starts it, then processed in set-based batches in
+ * the background until `completed` or `failed`.
+ */
+export const contactImports = pgTable(
+  "contact_imports",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    filename: text("filename"),
+    status: text("status").notNull(),
+    headers: jsonb("headers").notNull(),
+    sampleRows: jsonb("sample_rows").notNull(),
+    listIds: jsonb("list_ids")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    mapping: jsonb("mapping"),
+    totalRows: integer("total_rows").notNull().default(0),
+    processedRows: integer("processed_rows").notNull().default(0),
+    createdCount: integer("created_count").notNull().default(0),
+    updatedCount: integer("updated_count").notNull().default(0),
+    skippedCount: integer("skipped_count").notNull().default(0),
+    errorMessage: text("error_message"),
+    createdAt: createdAt(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    unique("contact_imports_organization_id_id_key").on(
+      table.organizationId,
+      table.id
+    ),
+    check(
+      "contact_imports_status_check",
+      sql`${table.status} in ('pending_mapping', 'queued', 'processing', 'completed', 'failed')`
+    ),
+    check(
+      "contact_imports_counts_check",
+      sql`${table.totalRows} >= 0 and ${table.processedRows} >= 0 and ${table.processedRows} <= ${table.totalRows} and ${table.createdCount} >= 0 and ${table.updatedCount} >= 0 and ${table.skippedCount} >= 0`
+    ),
+  ]
+);
+
+/**
+ * Staged CSV data rows for a Contact CSV import, written in set-based batches
+ * during streaming upload and deleted once the background import completes.
+ */
+export const contactImportRows = pgTable(
+  "contact_import_rows",
+  {
+    organizationId: text("organization_id").notNull(),
+    importId: text("import_id").notNull(),
+    rowNumber: integer("row_number").notNull(),
+    values: jsonb("values").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.importId, table.rowNumber],
+      name: "contact_import_rows_pkey",
+    }),
+    foreignKey({
+      columns: [table.organizationId, table.importId],
+      foreignColumns: [contactImports.organizationId, contactImports.id],
+      name: "contact_import_rows_import_fkey",
+    }).onDelete("cascade"),
+    check("contact_import_rows_row_number_check", sql`${table.rowNumber} >= 1`),
+  ]
+);
+
+/**
+ * Invalid CSV data rows skipped during a Contact CSV import, kept with their
+ * 1-based data row number, raw email (if present), and failure reason for the
+ * post-import report.
+ */
+export const contactImportSkippedRows = pgTable(
+  "contact_import_skipped_rows",
+  {
+    organizationId: text("organization_id").notNull(),
+    importId: text("import_id").notNull(),
+    rowNumber: integer("row_number").notNull(),
+    email: text("email"),
+    reason: text("reason").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.importId, table.rowNumber],
+      name: "contact_import_skipped_rows_pkey",
+    }),
+    foreignKey({
+      columns: [table.organizationId, table.importId],
+      foreignColumns: [contactImports.organizationId, contactImports.id],
+      name: "contact_import_skipped_rows_import_fkey",
+    }).onDelete("cascade"),
+    check(
+      "contact_import_skipped_rows_row_number_check",
+      sql`${table.rowNumber} >= 1`
+    ),
+  ]
+);

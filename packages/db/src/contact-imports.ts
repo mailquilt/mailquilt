@@ -1,0 +1,1203 @@
+import {
+  CONTACT_IMPORT_BATCH_SIZE,
+  ContactImports,
+  currentOrganizationId,
+} from "@repo/core";
+import type { PendingSubscription } from "@repo/core";
+import type {
+  ContactFieldType,
+  ContactImportMapping,
+  ListId,
+  OrganizationId,
+  TypedContactFieldValue,
+} from "@repo/domain";
+import {
+  ContactEmail,
+  ContactFieldTypeSchema,
+  ContactIdSchema,
+  ContactImport,
+  ContactImportMappingSchema,
+  ContactImportNotFound,
+  ContactImportNotStartable,
+  ContactImportPage,
+  ContactImportSkippedRowPage,
+  createCsvStreamParser,
+  InvalidContactImportMapping,
+  InvalidCsvFile,
+  ListIdSchema,
+  MAX_CSV_IMPORT_ROWS,
+  MAX_CSV_IMPORT_SAMPLE_ROWS,
+  newContactId,
+  newContactImportId,
+  newSubscriptionId,
+  PAGE_SIZE,
+  parseCsvFieldValue,
+} from "@repo/domain";
+import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { DateTime, Effect, Layer, Result, Schema, Stream } from "effect";
+import { SecureRandom } from "effect/crypto";
+
+import { Database } from "./database.ts";
+import { newestFirstPage } from "./newest-first-page.ts";
+import { requireLists } from "./require-lists.ts";
+import {
+  contactFields,
+  contactFieldValues,
+  contactImportRows,
+  contactImports,
+  contactImportSkippedRows,
+  contacts,
+  lists,
+  subscriptions,
+} from "./schema.ts";
+
+const FIELD_UPSERT_CHUNK_SIZE = 2000;
+
+const SUBSCRIPTION_INSERT_CHUNK_SIZE = 2000;
+
+const MAX_SKIPPED_EMAIL_LENGTH = 254;
+
+const decodeContactImport = Schema.decodeUnknownEffect(ContactImport);
+
+const decodeContactImportPage = Schema.decodeUnknownEffect(ContactImportPage);
+
+const decodeSkippedRowPage = Schema.decodeUnknownEffect(
+  ContactImportSkippedRowPage
+);
+
+const decodeStringArray = Schema.decodeUnknownSync(Schema.Array(Schema.String));
+
+const decodeListIds = Schema.decodeUnknownSync(Schema.Array(ListIdSchema));
+
+const decodeMapping = Schema.decodeUnknownSync(ContactImportMappingSchema);
+
+const decodeFieldType = Schema.decodeUnknownSync(ContactFieldTypeSchema);
+
+const decodeContactEmail = Schema.decodeUnknownResult(ContactEmail);
+
+interface ContactImportRow {
+  readonly id: string;
+  readonly filename: string | null;
+  readonly status: string;
+  readonly headers: unknown;
+  readonly sampleRows: unknown;
+  readonly listIds: unknown;
+  readonly mapping: unknown;
+  readonly totalRows: number;
+  readonly processedRows: number;
+  readonly createdCount: number;
+  readonly updatedCount: number;
+  readonly skippedCount: number;
+  readonly errorMessage: string | null;
+  readonly createdAt: Date;
+  readonly startedAt: Date | null;
+  readonly completedAt: Date | null;
+}
+
+interface FieldDefinition {
+  readonly id: string;
+  readonly key: string;
+  readonly type: ContactFieldType;
+}
+
+interface MergedImportContact {
+  readonly email: string;
+  readonly lowerEmail: string;
+  readonly fields: Map<string, TypedContactFieldValue>;
+  rowCount: number;
+}
+
+interface SkippedRowRecord {
+  readonly rowNumber: number;
+  readonly email: string | null;
+  readonly reason: string;
+}
+
+const importColumns = {
+  completedAt: contactImports.completedAt,
+  createdAt: contactImports.createdAt,
+  createdCount: contactImports.createdCount,
+  errorMessage: contactImports.errorMessage,
+  filename: contactImports.filename,
+  headers: contactImports.headers,
+  id: contactImports.id,
+  listIds: contactImports.listIds,
+  mapping: contactImports.mapping,
+  processedRows: contactImports.processedRows,
+  sampleRows: contactImports.sampleRows,
+  skippedCount: contactImports.skippedCount,
+  startedAt: contactImports.startedAt,
+  status: contactImports.status,
+  totalRows: contactImports.totalRows,
+  updatedCount: contactImports.updatedCount,
+};
+
+const optionalDate = (date: Date | null) =>
+  date === null ? null : DateTime.fromDateUnsafe(date);
+
+const toContactImport = (row: ContactImportRow) => ({
+  completedAt: optionalDate(row.completedAt),
+  createdAt: DateTime.fromDateUnsafe(row.createdAt),
+  createdCount: row.createdCount,
+  errorMessage: row.errorMessage,
+  filename: row.filename,
+  headers: row.headers,
+  id: row.id,
+  listIds: row.listIds,
+  mapping: row.mapping,
+  processedRows: row.processedRows,
+  sampleRows: row.sampleRows,
+  skippedCount: row.skippedCount,
+  startedAt: optionalDate(row.startedAt),
+  status: row.status,
+  totalRows: row.totalRows,
+  updatedCount: row.updatedCount,
+});
+
+const sliceIntoChunks = <T>(items: readonly T[], size: number) => {
+  const chunks: T[][] = [];
+
+  for (let offset = 0; offset < items.length; offset += size) {
+    chunks.push(items.slice(offset, offset + size));
+  }
+
+  return chunks;
+};
+
+const validateBatchRows = (
+  rows: readonly { readonly rowNumber: number; readonly values: unknown }[],
+  mapping: ContactImportMapping,
+  fieldDefinitionsByKey: ReadonlyMap<string, FieldDefinition>
+) => {
+  const mergedByLowerEmail = new Map<string, MergedImportContact>();
+  const skipped: SkippedRowRecord[] = [];
+  const mappedFields = Object.entries(mapping.fields);
+  let validRowCount = 0;
+
+  for (const row of rows) {
+    const cells = decodeStringArray(row.values);
+    const rawEmail = (cells[mapping.emailColumn] ?? "").trim();
+
+    if (rawEmail.length === 0) {
+      skipped.push({
+        email: null,
+        reason: "Missing email address.",
+        rowNumber: row.rowNumber,
+      });
+      continue;
+    }
+
+    const emailResult = decodeContactEmail(rawEmail);
+
+    if (Result.isFailure(emailResult)) {
+      skipped.push({
+        email: rawEmail.slice(0, MAX_SKIPPED_EMAIL_LENGTH),
+        reason: "Invalid email address.",
+        rowNumber: row.rowNumber,
+      });
+      continue;
+    }
+
+    const email = emailResult.success;
+    const parsedFields = new Map<string, TypedContactFieldValue>();
+    let fieldError: string | null = null;
+
+    for (const [key, columnIndex] of mappedFields) {
+      const definition = fieldDefinitionsByKey.get(key);
+
+      if (definition === undefined) {
+        continue;
+      }
+
+      const rawCell = (cells[columnIndex] ?? "").trim();
+
+      if (rawCell.length === 0) {
+        continue;
+      }
+
+      const parsed = parseCsvFieldValue(definition.type, rawCell);
+
+      if (!parsed.ok) {
+        fieldError = `Invalid value for field "${key}": ${parsed.detail}`;
+        break;
+      }
+
+      parsedFields.set(key, parsed.value);
+    }
+
+    if (fieldError !== null) {
+      skipped.push({
+        email,
+        reason: fieldError,
+        rowNumber: row.rowNumber,
+      });
+      continue;
+    }
+
+    validRowCount += 1;
+    const lowerEmail = email.toLowerCase();
+    const existing = mergedByLowerEmail.get(lowerEmail);
+
+    if (existing === undefined) {
+      mergedByLowerEmail.set(lowerEmail, {
+        email,
+        fields: parsedFields,
+        lowerEmail,
+        rowCount: 1,
+      });
+    } else {
+      existing.rowCount += 1;
+
+      for (const [key, typedValue] of parsedFields) {
+        existing.fields.set(key, typedValue);
+      }
+    }
+  }
+
+  return { mergedByLowerEmail, skipped, validRowCount };
+};
+
+/**
+ * Contact CSV import jobs, staged rows, and set-based batch ingestion in
+ * Postgres. Every query is scoped to the request's or queued job's
+ * `CurrentOrganization`. A failed query is a defect.
+ */
+export const ContactImportsLive = Layer.effect(
+  ContactImports,
+  Effect.gen(function* contactImportsRepository() {
+    const db = yield* Database;
+    const random = yield* SecureRandom.SecureRandom;
+
+    const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
+
+    const resolveBatchContacts = (
+      organization: OrganizationId,
+      mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>
+    ) =>
+      Effect.gen(function* upsertContacts() {
+        const lowerEmails = [...mergedByLowerEmail.keys()];
+
+        const existingContacts = yield* db
+          .select({
+            id: contacts.id,
+            lowerEmail: sql<string>`lower(${contacts.email})`,
+            optedOutAt: contacts.optedOutAt,
+          })
+          .from(contacts)
+          .where(
+            and(
+              eq(contacts.organizationId, organization),
+              inArray(sql`lower(${contacts.email})`, lowerEmails)
+            )
+          )
+          .pipe(Effect.orDie);
+
+        const contactByLowerEmail = new Map<
+          string,
+          { readonly id: string; readonly optedOut: boolean }
+        >(
+          existingContacts.map((row) => [
+            row.lowerEmail,
+            { id: row.id, optedOut: row.optedOutAt !== null },
+          ])
+        );
+
+        const toInsert = [...mergedByLowerEmail.values()].filter(
+          (entry) => !contactByLowerEmail.has(entry.lowerEmail)
+        );
+
+        if (toInsert.length === 0) {
+          return { batchCreated: 0, contactByLowerEmail };
+        }
+
+        const newIds = yield* Effect.all(
+          toInsert.map(() => withRandom(newContactId))
+        );
+
+        const inserted = yield* db
+          .insert(contacts)
+          .values(
+            toInsert.map((entry, index) => ({
+              email: entry.email,
+              id: newIds[index] ?? "",
+              organizationId: organization,
+            }))
+          )
+          .onConflictDoNothing()
+          .returning({
+            id: contacts.id,
+            lowerEmail: sql<string>`lower(${contacts.email})`,
+          })
+          .pipe(Effect.orDie);
+
+        for (const row of inserted) {
+          contactByLowerEmail.set(row.lowerEmail, {
+            id: row.id,
+            optedOut: false,
+          });
+        }
+
+        if (inserted.length < toInsert.length) {
+          const missingLowerEmails: string[] = [];
+
+          for (const entry of toInsert) {
+            if (!contactByLowerEmail.has(entry.lowerEmail)) {
+              missingLowerEmails.push(entry.lowerEmail);
+            }
+          }
+
+          if (missingLowerEmails.length > 0) {
+            const raced = yield* db
+              .select({
+                id: contacts.id,
+                lowerEmail: sql<string>`lower(${contacts.email})`,
+                optedOutAt: contacts.optedOutAt,
+              })
+              .from(contacts)
+              .where(
+                and(
+                  eq(contacts.organizationId, organization),
+                  inArray(sql`lower(${contacts.email})`, missingLowerEmails)
+                )
+              )
+              .pipe(Effect.orDie);
+
+            for (const row of raced) {
+              contactByLowerEmail.set(row.lowerEmail, {
+                id: row.id,
+                optedOut: row.optedOutAt !== null,
+              });
+            }
+          }
+        }
+
+        return { batchCreated: inserted.length, contactByLowerEmail };
+      });
+
+    const upsertBatchFieldValues = (
+      organization: OrganizationId,
+      mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>,
+      contactByLowerEmail: ReadonlyMap<
+        string,
+        { readonly id: string; readonly optedOut: boolean }
+      >,
+      fieldDefinitionsByKey: ReadonlyMap<string, FieldDefinition>
+    ) =>
+      Effect.gen(function* upsertFields() {
+        const fieldValuesToUpsert: {
+          readonly contactId: string;
+          readonly fieldId: string;
+          readonly organizationId: OrganizationId;
+          readonly valueBoolean: boolean | null;
+          readonly valueDate: string | null;
+          readonly valueNumber: number | null;
+          readonly valueText: string | null;
+        }[] = [];
+
+        for (const entry of mergedByLowerEmail.values()) {
+          const resolved = contactByLowerEmail.get(entry.lowerEmail);
+
+          if (resolved === undefined || entry.fields.size === 0) {
+            continue;
+          }
+
+          for (const [key, typed] of entry.fields) {
+            const definition = fieldDefinitionsByKey.get(key);
+
+            if (definition === undefined) {
+              continue;
+            }
+
+            fieldValuesToUpsert.push({
+              contactId: resolved.id,
+              fieldId: definition.id,
+              organizationId: organization,
+              valueBoolean: typed.type === "boolean" ? typed.value : null,
+              valueDate: typed.type === "date" ? typed.value : null,
+              valueNumber: typed.type === "number" ? typed.value : null,
+              valueText: typed.type === "text" ? typed.value : null,
+            });
+          }
+        }
+
+        for (const chunk of sliceIntoChunks(
+          fieldValuesToUpsert,
+          FIELD_UPSERT_CHUNK_SIZE
+        )) {
+          yield* db
+            .insert(contactFieldValues)
+            .values(chunk)
+            .onConflictDoUpdate({
+              set: {
+                updatedAt: sql`now()`,
+                valueBoolean: sql`excluded.value_boolean`,
+                valueDate: sql`excluded.value_date`,
+                valueNumber: sql`excluded.value_number`,
+                valueText: sql`excluded.value_text`,
+              },
+              target: [
+                contactFieldValues.contactId,
+                contactFieldValues.fieldId,
+              ],
+            })
+            .pipe(Effect.orDie);
+        }
+      });
+
+    const subscribeBatchContacts = (
+      organization: OrganizationId,
+      targetLists: readonly {
+        readonly doubleOptIn: boolean;
+        readonly id: string;
+      }[],
+      contactByLowerEmail: ReadonlyMap<
+        string,
+        { readonly id: string; readonly optedOut: boolean }
+      >,
+      onPending: (
+        pending: readonly PendingSubscription[]
+      ) => Effect.Effect<void>
+    ) =>
+      Effect.gen(function* insertBatchSubscriptions() {
+        if (targetLists.length === 0) {
+          return;
+        }
+
+        // WARNING: Opted-out Contacts are never subscribed by an import; existing Subscriptions (including unsubscribed) are preserved by ON CONFLICT DO NOTHING.
+        const eligibleContactIds: string[] = [];
+
+        for (const entry of contactByLowerEmail.values()) {
+          if (!entry.optedOut) {
+            eligibleContactIds.push(entry.id);
+          }
+        }
+
+        if (eligibleContactIds.length === 0) {
+          return;
+        }
+
+        const doubleOptInListIds = new Set<string>();
+
+        for (const list of targetLists) {
+          if (list.doubleOptIn) {
+            doubleOptInListIds.add(list.id);
+          }
+        }
+
+        const subscriptionPairs: {
+          readonly contactId: string;
+          readonly doubleOptIn: boolean;
+          readonly listId: string;
+        }[] = [];
+
+        for (const list of targetLists) {
+          for (const contactId of eligibleContactIds) {
+            subscriptionPairs.push({
+              contactId,
+              doubleOptIn: list.doubleOptIn,
+              listId: list.id,
+            });
+          }
+        }
+
+        const pendingToEnqueue: PendingSubscription[] = [];
+
+        for (const chunk of sliceIntoChunks(
+          subscriptionPairs,
+          SUBSCRIPTION_INSERT_CHUNK_SIZE
+        )) {
+          const subIds = yield* Effect.all(
+            chunk.map(() => withRandom(newSubscriptionId))
+          );
+
+          const insertedSubs = yield* db
+            .insert(subscriptions)
+            .values(
+              chunk.map((pair, index) => ({
+                consentSource: pair.doubleOptIn ? null : "import",
+                consentedAt: pair.doubleOptIn ? null : sql`now()`,
+                contactId: pair.contactId,
+                id: subIds[index] ?? "",
+                listId: pair.listId,
+                organizationId: organization,
+                status: pair.doubleOptIn ? "pending" : "subscribed",
+              }))
+            )
+            .onConflictDoNothing({
+              target: [subscriptions.listId, subscriptions.contactId],
+            })
+            .returning({
+              contactId: subscriptions.contactId,
+              listId: subscriptions.listId,
+            })
+            .pipe(Effect.orDie);
+
+          for (const row of insertedSubs) {
+            if (doubleOptInListIds.has(row.listId)) {
+              pendingToEnqueue.push({
+                contactId: ContactIdSchema.make(row.contactId),
+                listId: ListIdSchema.make(row.listId),
+              });
+            }
+          }
+        }
+
+        if (pendingToEnqueue.length > 0) {
+          yield* onPending(pendingToEnqueue);
+        }
+      });
+
+    return {
+      createFromStream: (filename, stream) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* stageCsvImport() {
+              const organization = yield* currentOrganizationId;
+              const importId = yield* withRandom(newContactImportId);
+
+              yield* db
+                .insert(contactImports)
+                .values({
+                  filename,
+                  headers: [],
+                  id: importId,
+                  organizationId: organization,
+                  sampleRows: [],
+                  status: "pending_mapping",
+                  totalRows: 0,
+                })
+                .pipe(Effect.orDie);
+
+              const decoder = new TextDecoder("utf-8");
+              const parser = createCsvStreamParser();
+
+              let headers: readonly string[] | null = null;
+              const sampleRows: (readonly string[])[] = [];
+              let totalRows = 0;
+
+              let stagedBuffer: {
+                readonly importId: string;
+                readonly organizationId: OrganizationId;
+                readonly rowNumber: number;
+                readonly values: readonly string[];
+              }[] = [];
+
+              const flushBuffer = () =>
+                stagedBuffer.length === 0
+                  ? Effect.void
+                  : Effect.gen(function* insertStagedRows() {
+                      const batch = stagedBuffer;
+                      stagedBuffer = [];
+
+                      yield* db
+                        .insert(contactImportRows)
+                        .values(batch)
+                        .pipe(Effect.orDie);
+                    });
+
+              const acceptRows = (rows: readonly (readonly string[])[]) =>
+                Effect.gen(function* handleParsedRows() {
+                  for (const row of rows) {
+                    if (headers === null) {
+                      const trimmedHeaders = row.map((cell) => cell.trim());
+
+                      if (
+                        trimmedHeaders.every((header) => header.length === 0)
+                      ) {
+                        return yield* new InvalidCsvFile({
+                          detail: "CSV header row cannot be empty.",
+                        });
+                      }
+
+                      headers = trimmedHeaders;
+                      continue;
+                    }
+
+                    totalRows += 1;
+
+                    if (totalRows > MAX_CSV_IMPORT_ROWS) {
+                      return yield* new InvalidCsvFile({
+                        detail: `CSV has more than the maximum of ${MAX_CSV_IMPORT_ROWS} rows.`,
+                      });
+                    }
+
+                    if (sampleRows.length < MAX_CSV_IMPORT_SAMPLE_ROWS) {
+                      sampleRows.push(row);
+                    }
+
+                    stagedBuffer.push({
+                      importId,
+                      organizationId: organization,
+                      rowNumber: totalRows,
+                      values: row,
+                    });
+
+                    if (stagedBuffer.length >= CONTACT_IMPORT_BATCH_SIZE) {
+                      yield* flushBuffer();
+                    }
+                  }
+                });
+
+              yield* Stream.runForEach(stream, (chunk) =>
+                Effect.gen(function* processChunk() {
+                  const text = decoder.decode(chunk, { stream: true });
+                  const parsed = parser.push(text);
+
+                  if (!parsed.ok) {
+                    return yield* new InvalidCsvFile({
+                      detail: parsed.detail,
+                    });
+                  }
+
+                  yield* acceptRows(parsed.rows);
+                })
+              );
+
+              const trailingText = decoder.decode();
+
+              if (trailingText.length > 0) {
+                const parsedTrailing = parser.push(trailingText);
+
+                if (!parsedTrailing.ok) {
+                  return yield* new InvalidCsvFile({
+                    detail: parsedTrailing.detail,
+                  });
+                }
+
+                yield* acceptRows(parsedTrailing.rows);
+              }
+
+              const finished = parser.finish();
+
+              if (!finished.ok) {
+                return yield* new InvalidCsvFile({ detail: finished.detail });
+              }
+
+              yield* acceptRows(finished.rows);
+              yield* flushBuffer();
+
+              if (headers === null) {
+                return yield* new InvalidCsvFile({
+                  detail: "CSV file is empty.",
+                });
+              }
+
+              const [updated] = yield* db
+                .update(contactImports)
+                .set({
+                  headers: [...headers],
+                  sampleRows: sampleRows.map((row) => [...row]),
+                  totalRows,
+                  updatedAt: sql`now()`,
+                })
+                .where(
+                  and(
+                    eq(contactImports.organizationId, organization),
+                    eq(contactImports.id, importId)
+                  )
+                )
+                .returning(importColumns)
+                .pipe(Effect.orDie);
+
+              if (updated === undefined) {
+                return yield* Effect.die(
+                  new Error("Uploaded contact import row disappeared")
+                );
+              }
+
+              return yield* decodeContactImport(toContactImport(updated)).pipe(
+                Effect.orDie
+              );
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      get: (id) =>
+        Effect.gen(function* getImport() {
+          const organization = yield* currentOrganizationId;
+
+          const [row] = yield* db
+            .select(importColumns)
+            .from(contactImports)
+            .where(
+              and(
+                eq(contactImports.organizationId, organization),
+                eq(contactImports.id, id)
+              )
+            )
+            .pipe(Effect.orDie);
+
+          if (row === undefined) {
+            return yield* new ContactImportNotFound();
+          }
+
+          return yield* decodeContactImport(toContactImport(row)).pipe(
+            Effect.orDie
+          );
+        }),
+
+      page: (filter) =>
+        db
+          .transaction(
+            () =>
+              Effect.gen(function* pageImports() {
+                const organization = yield* currentOrganizationId;
+
+                const page = yield* newestFirstPage(db, {
+                  cursor: filter,
+                  id: contactImports.id,
+                  rows: (where, order, limit) =>
+                    db
+                      .select(importColumns)
+                      .from(contactImports)
+                      .where(where)
+                      .orderBy(order)
+                      .limit(limit),
+                  scope: eq(contactImports.organizationId, organization),
+                  table: contactImports,
+                });
+
+                return yield* decodeContactImportPage({
+                  imports: page.items.map(toContactImport),
+                  next: page.next,
+                  previous: page.previous,
+                  start: page.start,
+                  total: page.total,
+                }).pipe(Effect.orDie);
+              }),
+            { accessMode: "read only", isolationLevel: "repeatable read" }
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      processNextBatch: (id, batchSize, onPending) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* runBatch() {
+              const organization = yield* currentOrganizationId;
+
+              const [importRow] = yield* db
+                .select(importColumns)
+                .from(contactImports)
+                .where(
+                  and(
+                    eq(contactImports.organizationId, organization),
+                    eq(contactImports.id, id)
+                  )
+                )
+                .for("update")
+                .pipe(Effect.orDie);
+
+              if (
+                importRow === undefined ||
+                (importRow.status !== "queued" &&
+                  importRow.status !== "processing")
+              ) {
+                return { hasMore: false };
+              }
+
+              if (importRow.mapping === null) {
+                return { hasMore: false };
+              }
+
+              const mapping = decodeMapping(importRow.mapping);
+              const listIds = decodeListIds(importRow.listIds);
+
+              const stagedRows = yield* db
+                .select({
+                  rowNumber: contactImportRows.rowNumber,
+                  values: contactImportRows.values,
+                })
+                .from(contactImportRows)
+                .where(
+                  and(
+                    eq(contactImportRows.organizationId, organization),
+                    eq(contactImportRows.importId, id),
+                    gt(contactImportRows.rowNumber, importRow.processedRows)
+                  )
+                )
+                .orderBy(asc(contactImportRows.rowNumber))
+                .limit(batchSize)
+                .pipe(Effect.orDie);
+
+              if (stagedRows.length === 0) {
+                yield* db
+                  .update(contactImports)
+                  .set({
+                    completedAt: sql`now()`,
+                    status: "completed",
+                    updatedAt: sql`now()`,
+                  })
+                  .where(
+                    and(
+                      eq(contactImports.organizationId, organization),
+                      eq(contactImports.id, id)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                yield* db
+                  .delete(contactImportRows)
+                  .where(
+                    and(
+                      eq(contactImportRows.organizationId, organization),
+                      eq(contactImportRows.importId, id)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                return { hasMore: false };
+              }
+
+              const mappedKeys = Object.keys(mapping.fields);
+
+              const fieldRows =
+                mappedKeys.length === 0
+                  ? []
+                  : yield* db
+                      .select({
+                        id: contactFields.id,
+                        key: contactFields.key,
+                        type: contactFields.type,
+                      })
+                      .from(contactFields)
+                      .where(
+                        and(
+                          eq(contactFields.organizationId, organization),
+                          inArray(contactFields.key, mappedKeys)
+                        )
+                      )
+                      .pipe(Effect.orDie);
+
+              const fieldDefinitionsByKey = new Map<string, FieldDefinition>(
+                fieldRows.map((row) => [
+                  row.key,
+                  {
+                    id: row.id,
+                    key: row.key,
+                    type: decodeFieldType(row.type),
+                  },
+                ])
+              );
+
+              const targetLists =
+                listIds.length === 0
+                  ? []
+                  : yield* db
+                      .select({
+                        doubleOptIn: lists.doubleOptIn,
+                        id: lists.id,
+                      })
+                      .from(lists)
+                      .where(
+                        and(
+                          eq(lists.organizationId, organization),
+                          inArray(lists.id, [...listIds])
+                        )
+                      )
+                      .pipe(Effect.orDie);
+
+              const { mergedByLowerEmail, skipped, validRowCount } =
+                validateBatchRows(stagedRows, mapping, fieldDefinitionsByKey);
+
+              let batchCreated = 0;
+              let batchUpdated = 0;
+
+              if (mergedByLowerEmail.size > 0) {
+                const { batchCreated: created, contactByLowerEmail } =
+                  yield* resolveBatchContacts(organization, mergedByLowerEmail);
+
+                batchCreated = created;
+                batchUpdated = validRowCount - batchCreated;
+
+                yield* upsertBatchFieldValues(
+                  organization,
+                  mergedByLowerEmail,
+                  contactByLowerEmail,
+                  fieldDefinitionsByKey
+                );
+
+                yield* subscribeBatchContacts(
+                  organization,
+                  targetLists,
+                  contactByLowerEmail,
+                  onPending
+                );
+              }
+
+              if (skipped.length > 0) {
+                yield* db
+                  .insert(contactImportSkippedRows)
+                  .values(
+                    skipped.map((entry) => ({
+                      email: entry.email,
+                      importId: id,
+                      organizationId: organization,
+                      reason: entry.reason,
+                      rowNumber: entry.rowNumber,
+                    }))
+                  )
+                  .onConflictDoNothing({
+                    target: [
+                      contactImportSkippedRows.importId,
+                      contactImportSkippedRows.rowNumber,
+                    ],
+                  })
+                  .pipe(Effect.orDie);
+              }
+
+              const lastRowNumber =
+                stagedRows.at(-1)?.rowNumber ?? importRow.processedRows;
+
+              const isFinalBatch =
+                stagedRows.length < batchSize ||
+                lastRowNumber >= importRow.totalRows;
+
+              yield* db
+                .update(contactImports)
+                .set({
+                  completedAt: isFinalBatch ? sql`now()` : null,
+                  createdCount: sql`${contactImports.createdCount} + ${batchCreated}`,
+                  processedRows: lastRowNumber,
+                  skippedCount: sql`${contactImports.skippedCount} + ${skipped.length}`,
+                  status: isFinalBatch ? "completed" : "processing",
+                  updatedAt: sql`now()`,
+                  updatedCount: sql`${contactImports.updatedCount} + ${batchUpdated}`,
+                })
+                .where(
+                  and(
+                    eq(contactImports.organizationId, organization),
+                    eq(contactImports.id, id)
+                  )
+                )
+                .pipe(Effect.orDie);
+
+              if (isFinalBatch) {
+                yield* db
+                  .delete(contactImportRows)
+                  .where(
+                    and(
+                      eq(contactImportRows.organizationId, organization),
+                      eq(contactImportRows.importId, id)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+              }
+
+              return { hasMore: !isFinalBatch };
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      skippedRows: (id, filter) =>
+        db
+          .transaction(
+            () =>
+              Effect.gen(function* pageSkippedRows() {
+                const organization = yield* currentOrganizationId;
+
+                const [foundImport] = yield* db
+                  .select({ id: contactImports.id })
+                  .from(contactImports)
+                  .where(
+                    and(
+                      eq(contactImports.organizationId, organization),
+                      eq(contactImports.id, id)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                if (foundImport === undefined) {
+                  return yield* new ContactImportNotFound();
+                }
+
+                const scope = and(
+                  eq(contactImportSkippedRows.organizationId, organization),
+                  eq(contactImportSkippedRows.importId, id)
+                );
+
+                const selectRows = (
+                  where: ReturnType<typeof and>,
+                  order: ReturnType<typeof asc>
+                ) =>
+                  db
+                    .select({
+                      email: contactImportSkippedRows.email,
+                      reason: contactImportSkippedRows.reason,
+                      rowNumber: contactImportSkippedRows.rowNumber,
+                    })
+                    .from(contactImportSkippedRows)
+                    .where(where)
+                    .orderBy(order)
+                    .limit(PAGE_SIZE)
+                    .pipe(Effect.orDie);
+
+                const inWindow =
+                  filter.before === undefined
+                    ? yield* selectRows(
+                        and(
+                          scope,
+                          filter.after === undefined
+                            ? undefined
+                            : gt(
+                                contactImportSkippedRows.rowNumber,
+                                filter.after
+                              )
+                        ),
+                        asc(contactImportSkippedRows.rowNumber)
+                      )
+                    : (yield* selectRows(
+                        and(
+                          scope,
+                          lt(contactImportSkippedRows.rowNumber, filter.before)
+                        ),
+                        desc(contactImportSkippedRows.rowNumber)
+                      )).toReversed();
+
+                const cursorPassedEveryMatch =
+                  inWindow.length === 0 &&
+                  (filter.after !== undefined || filter.before !== undefined);
+
+                const items = cursorPassedEveryMatch
+                  ? yield* selectRows(
+                      scope,
+                      asc(contactImportSkippedRows.rowNumber)
+                    )
+                  : inWindow;
+
+                const firstRowNumber = items[0]?.rowNumber ?? 0;
+
+                const [counted] = yield* db
+                  .select({
+                    start: sql<number>`(count(*) filter (where ${contactImportSkippedRows.rowNumber} < ${firstRowNumber}))::int`,
+                    total: sql<number>`count(*)::int`,
+                  })
+                  .from(contactImportSkippedRows)
+                  .where(scope)
+                  .pipe(Effect.orDie);
+
+                const start = counted?.start ?? 0;
+                const total = counted?.total ?? 0;
+
+                return yield* decodeSkippedRowPage({
+                  next:
+                    start + items.length < total
+                      ? (items.at(-1)?.rowNumber ?? null)
+                      : null,
+                  previous: start > 0 ? (items[0]?.rowNumber ?? null) : null,
+                  rows: items,
+                  start,
+                  total,
+                }).pipe(Effect.orDie);
+              }),
+            { accessMode: "read only", isolationLevel: "repeatable read" }
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      start: (id, listIds, mapping, onStarted) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* startImport() {
+              const organization = yield* currentOrganizationId;
+
+              const [importRow] = yield* db
+                .select(importColumns)
+                .from(contactImports)
+                .where(
+                  and(
+                    eq(contactImports.organizationId, organization),
+                    eq(contactImports.id, id)
+                  )
+                )
+                .for("update")
+                .pipe(Effect.orDie);
+
+              if (importRow === undefined) {
+                return yield* new ContactImportNotFound();
+              }
+
+              if (importRow.status !== "pending_mapping") {
+                return yield* new ContactImportNotStartable();
+              }
+
+              const headers = decodeStringArray(importRow.headers);
+
+              if (mapping.emailColumn >= headers.length) {
+                return yield* new InvalidContactImportMapping({
+                  detail: `Email column index ${mapping.emailColumn} is out of range for ${headers.length} CSV columns.`,
+                });
+              }
+
+              const mappedFieldEntries = Object.entries(mapping.fields);
+
+              for (const [key, columnIndex] of mappedFieldEntries) {
+                if (columnIndex >= headers.length) {
+                  return yield* new InvalidContactImportMapping({
+                    detail: `Column index ${columnIndex} for field "${key}" is out of range for ${headers.length} CSV columns.`,
+                  });
+                }
+              }
+
+              const mappedKeys = mappedFieldEntries.map(([key]) => key);
+
+              if (mappedKeys.length > 0) {
+                const foundFields = yield* db
+                  .select({ key: contactFields.key })
+                  .from(contactFields)
+                  .where(
+                    and(
+                      eq(contactFields.organizationId, organization),
+                      inArray(contactFields.key, mappedKeys)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                const foundKeys = new Set(foundFields.map((row) => row.key));
+
+                for (const key of mappedKeys) {
+                  if (!foundKeys.has(key)) {
+                    return yield* new InvalidContactImportMapping({
+                      detail: `Unknown Contact custom field "${key}".`,
+                    });
+                  }
+                }
+              }
+
+              const uniqueListIds: readonly ListId[] = [...new Set(listIds)];
+
+              if (uniqueListIds.length > 0) {
+                yield* requireLists(db, organization, uniqueListIds);
+              }
+
+              const [updated] = yield* db
+                .update(contactImports)
+                .set({
+                  listIds: [...uniqueListIds],
+                  mapping,
+                  startedAt: sql`now()`,
+                  status: "queued",
+                  updatedAt: sql`now()`,
+                })
+                .where(
+                  and(
+                    eq(contactImports.organizationId, organization),
+                    eq(contactImports.id, id)
+                  )
+                )
+                .returning(importColumns)
+                .pipe(Effect.orDie);
+
+              if (updated === undefined) {
+                return yield* new ContactImportNotFound();
+              }
+
+              yield* onStarted();
+
+              return yield* decodeContactImport(toContactImport(updated)).pipe(
+                Effect.orDie
+              );
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+    };
+  })
+);

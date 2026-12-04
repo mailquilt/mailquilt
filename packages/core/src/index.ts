@@ -61,6 +61,8 @@ export { Scheduler } from "./scheduler.ts";
 
 export type { QueueMessage } from "./queue.ts";
 
+export { ProcessContactImport } from "./process-contact-import.ts";
+
 export { SendCampaignBatch } from "./send-campaign-batch.ts";
 
 export { SendConfirmationEmail } from "./send-confirmation-email.ts";
@@ -77,6 +79,24 @@ export {
 } from "./contact-fields.ts";
 
 export type { NewContactField } from "./contact-fields.ts";
+
+export {
+  CONTACT_IMPORT_BATCH_SIZE,
+  ContactImports,
+  getContactImport,
+  listContactImports,
+  listContactImportSkippedRows,
+  MAX_IMPORT_BATCHES_PER_DELIVERY,
+  processContactImport,
+  startContactImport,
+  uploadContactImport,
+} from "./contact-imports.ts";
+
+export type {
+  ContactImportBatchResult,
+  ContactImportFilter,
+  ContactImportSkippedRowFilter,
+} from "./contact-imports.ts";
 
 export {
   Contacts,
