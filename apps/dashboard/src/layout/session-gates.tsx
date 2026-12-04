@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect } from "react";
 
 import { authClient } from "../auth/auth-client.ts";
 import { FrameLoading } from "./frame.tsx";
-import { PageLoadFailed } from "./page-states.tsx";
+import { PageLoadFailed, PageLoading } from "./page-states.tsx";
 
 export interface Account {
   readonly id: string;
@@ -75,7 +75,11 @@ export const SignedInOnly = ({ children }: { children: React.ReactNode }) => {
  * another tab, lands here as soon as the session arrives.
  */
 export const SignedOutOnly = ({ children }: { children: React.ReactNode }) => {
-  const { data: session } = authClient.useSession();
+  const { data: session, isPending } = authClient.useSession();
+
+  if (isPending) {
+    return <PageLoading />;
+  }
 
   if (session) {
     return <Navigate replace to="/" />;

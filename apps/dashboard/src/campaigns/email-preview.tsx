@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 // WARNING: the frame may read its own document (allow-same-origin) so the page can size it to the email and stop its links, but it never runs the email's scripts, submits its forms or navigates the page (docs/security.md).
 const SANDBOX = "allow-same-origin";
@@ -38,6 +38,25 @@ const withDarkPreview = (html: string) => {
   }
 
   return `${DARK_PREVIEW_STYLE}${html}`;
+};
+
+// WARNING: links inside srcDoc can be activated before the iframe's load event fires (while images are still loading), so href/target and <base> are neutralized in the HTML before the frame parses it, keeping sandbox="allow-same-origin" intact.
+const neutralizePreviewLinks = (html: string) => {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+
+  for (const base of doc.querySelectorAll("base[href], base[target]")) {
+    base.removeAttribute("href");
+    base.removeAttribute("target");
+  }
+
+  for (const link of doc.querySelectorAll("a[href], area[href]")) {
+    link.setAttribute("href", "#");
+    link.removeAttribute("target");
+  }
+
+  const doctype = doc.doctype ? `<!DOCTYPE ${doc.doctype.name}>` : "";
+
+  return `${doctype}${doc.documentElement.outerHTML}`;
 };
 
 /**
@@ -85,6 +104,11 @@ export const EmailPreview = ({
     return () => resized.disconnect();
   }, [fit]);
 
+  const srcDoc = useMemo(
+    () => neutralizePreviewLinks(dark ? withDarkPreview(html) : html),
+    [dark, html]
+  );
+
   const iframe = (
     <iframe
       className={`block w-full ${bare ? "" : "rounded"} ${dark ? "mq-preview-frame-dark" : "bg-white"} ${className}`}
@@ -106,7 +130,7 @@ export const EmailPreview = ({
       }}
       ref={frame}
       sandbox={SANDBOX}
-      srcDoc={dark ? withDarkPreview(html) : html}
+      srcDoc={srcDoc}
       title="Preview of the email"
     />
   );

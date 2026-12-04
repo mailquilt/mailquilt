@@ -268,4 +268,46 @@ describe("session gates", () => {
 
     await expect(screen.findByText("Home for Ada")).resolves.toBeDefined();
   });
+
+  it("waits for the session check before drawing a signed-out page", async () => {
+    let releaseSession: ((value: undefined) => void) | undefined;
+
+    // oxlint-disable-next-line promise/avoid-new -- the test holds the session response open and releases it itself.
+    const sessionReady = new Promise<undefined>((resolve) => {
+      releaseSession = resolve;
+    });
+
+    const sessionAtom = authClient.$store.atoms.session;
+
+    if (!sessionAtom) {
+      throw new Error("Expected Better Auth session atom to exist");
+    }
+
+    sessionAtom.set({
+      ...sessionAtom.get(),
+      data: null,
+      error: null,
+      isPending: true,
+      isRefetching: false,
+    });
+
+    server.use(
+      http.get("*/api/auth/get-session", async () => {
+        await sessionReady;
+
+        return HttpResponse.json(SESSION);
+      })
+    );
+
+    renderAt("/sign-in");
+
+    await expect(
+      screen.findByRole("status", { name: "Loading" })
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+
+    releaseSession?.(undefined);
+
+    await expect(screen.findByText("Home for Ada")).resolves.toBeDefined();
+  });
 });
