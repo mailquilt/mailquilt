@@ -80,6 +80,7 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
     data: session,
     error: sessionError,
     isPending: sessionPending,
+    isRefetching: sessionRefetching,
     refetch: refetchSession,
   } = authClient.useSession();
 
@@ -101,6 +102,19 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
   }, [sessionPending]);
 
   useEffect(() => abortBootFetch, [abortBootFetch]);
+
+  // WARNING: discard any unconsumed boot fetch if another session request starts mid-load, so a response fetched under an earlier cookie can never populate a different account's cache.
+  useEffect(() => {
+    const signal = authClient.$store.atoms.$sessionSignal;
+
+    if (!signal) {
+      return;
+    }
+
+    return signal.listen(() => {
+      abortBootFetch();
+    });
+  }, [abortBootFetch]);
 
   useEffect(() => {
     if (signedOut) {
@@ -124,12 +138,16 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
   }, []);
 
   const { loading: organizationsLoading, state: organizationsState } =
-    useOrganizationsController(account?.id ?? null, consumeBootFetch);
+    useOrganizationsController(
+      account?.id ?? null,
+      consumeBootFetch,
+      sessionRefetching
+    );
 
   const retrySession = useCallback(() => {
     abortBootFetch();
-    bootFetchRef.current = startBootOrganizationsFetch();
     void refetchSession();
+    bootFetchRef.current = startBootOrganizationsFetch();
   }, [abortBootFetch, refetchSession]);
 
   if (sessionPending) {

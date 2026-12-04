@@ -436,6 +436,70 @@ describe("signed-in app loading", () => {
     ).toBeNull();
   });
 
+  it("shows OrganizationsUnavailable with Try again when organizations return SignInRequired and the session re-check fails", async () => {
+    let sessionCalls = 0;
+
+    api.use(
+      http.get("*/api/auth/get-session", () => {
+        sessionCalls += 1;
+
+        return sessionCalls === 1
+          ? HttpResponse.json(ADA_SESSION)
+          : HttpResponse.json({ message: "Unavailable" }, { status: 503 });
+      }),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 })
+      )
+    );
+
+    renderAppAt("/");
+
+    await expect(
+      screen.findByRole("heading", { name: "Your organizations didn’t load" })
+    ).resolves.toBeDefined();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
+    expect(sessionCalls).toBe(2);
+  });
+
+  it("discards a boot organizations response if a replacement session check settles for another account", async () => {
+    let sessionCalls = 0;
+    let orgsCalls = 0;
+    let resolveSecondSession = false;
+
+    api.use(
+      ...emptyOrgEndpoints,
+      http.get("*/api/auth/get-session", async () => {
+        sessionCalls += 1;
+
+        if (sessionCalls === 1) {
+          await vi.waitUntil(() => false, { timeout: 5000 }).catch(() => {});
+
+          return HttpResponse.json(ADA_SESSION);
+        }
+
+        await vi.waitUntil(() => resolveSecondSession, { timeout: 5000 });
+
+        return HttpResponse.json(GRACE_SESSION);
+      }),
+      http.get("*/api/organizations", () => {
+        orgsCalls += 1;
+
+        return HttpResponse.json(orgsCalls === 1 ? [ACME] : [BOLT]);
+      })
+    );
+
+    renderAppAt("/");
+    await vi.waitUntil(() => orgsCalls >= 1, { timeout: 2000 });
+
+    act(() => authClient.$store.notify("$sessionSignal"));
+    resolveSecondSession = true;
+
+    await expect(
+      screen.findByText(`Signed in as Grace in ${BOLT.name}`)
+    ).resolves.toBeDefined();
+    expect(screen.queryByText(ACME.name)).toBeNull();
+  });
+
   it("keeps organizations isolated per account across sign-out and a late create", async () => {
     let session: typeof ADA_SESSION | typeof GRACE_SESSION | null = ADA_SESSION;
     let createAsked = false;

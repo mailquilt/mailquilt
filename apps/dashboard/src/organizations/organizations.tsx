@@ -94,7 +94,8 @@ export const useOrganizationsController = (
   accountId: string | null,
   consumeBootFetch?: (
     signal: AbortSignal
-  ) => Promise<readonly Organization[]> | null
+  ) => Promise<readonly Organization[]> | null,
+  sessionRefetching = false
 ) => {
   const [chosenId, setChosenId] = useState(readRemembered);
 
@@ -153,10 +154,11 @@ export const useOrganizationsController = (
     [active, choose, organizations, retry, retrying]
   );
 
-  // WARNING: keep showing the loading frame while a 401 SignInRequired triggers the session re-check, so OrganizationsUnavailable never flashes before sign-in.
+  // WARNING: keep showing the loading frame only while a 401 SignInRequired is actively re-checking the session, so OrganizationsUnavailable never flashes before sign-in, yet recovers with Try again if the re-check fails.
   const awaitingSignOut =
     organizations === undefined &&
-    Predicate.isTagged(query.error, "SignInRequired");
+    Predicate.isTagged(query.error, "SignInRequired") &&
+    sessionRefetching;
 
   const loading = loadingFirstTime(query) || awaitingSignOut;
 
