@@ -23,6 +23,7 @@ import { SecurityEventsLive } from "./security-events.ts";
 import { SendingDomainsLive } from "./sending-domains.ts";
 import { SignupFormsLive } from "./signup-forms.ts";
 import { SuppressionsLive } from "./suppressions.ts";
+import { TemplatesLive } from "./templates.ts";
 import { TrackingEventsLive } from "./tracking.ts";
 import { UnsubscribesLive } from "./unsubscribes.ts";
 
@@ -74,6 +75,8 @@ export { SignupFormsLive } from "./signup-forms.ts";
 
 export { SuppressionsLive } from "./suppressions.ts";
 
+export { TemplatesLive } from "./templates.ts";
+
 export { TrackingEventsLive } from "./tracking.ts";
 
 export { UnsubscribesLive } from "./unsubscribes.ts";
@@ -105,6 +108,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   SendingDomainsLive,
   SignupFormsLive,
   SuppressionsLive,
+  TemplatesLive,
   TrackingEventsLive,
   UnsubscribesLive
 ).pipe(Layer.provide(DatabaseLive), Layer.provide(SecureRandom.layerWebCrypto));

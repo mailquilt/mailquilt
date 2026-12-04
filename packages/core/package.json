@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@mailquilt/core": "catalog:",
     "@repo/domain": "workspace:*",
     "effect": "catalog:",
     "html-to-text": "catalog:"

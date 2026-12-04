@@ -1184,3 +1184,44 @@ export const images = pgTable(
     ),
   ]
 );
+
+/**
+ * Reusable email Templates (`tpl_…`) belonging to an Organization. Each
+ * Template is authored in the visual Mailquilt editor (`visual`, storing its
+ * `document` JSON), raw HTML (`html`), or MJML (`mjml`, storing its `mjml`
+ * source), alongside its rendered `html` and generated plain `text`.
+ */
+export const templates = pgTable(
+  "templates",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    subject: text("subject"),
+    format: text("format").notNull(),
+    document: jsonb("document"),
+    mjml: text("mjml"),
+    html: text("html").notNull(),
+    text: text("text").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("templates_organization_id_id_idx").on(
+      table.organizationId,
+      table.id
+    ),
+    check(
+      "templates_format_check",
+      sql`${table.format} in ('visual', 'html', 'mjml')`
+    ),
+    check(
+      "templates_source_check",
+      sql`(${table.format} = 'visual' and ${table.document} is not null and ${table.mjml} is null)
+        or (${table.format} = 'mjml' and ${table.mjml} is not null and ${table.document} is null)
+        or (${table.format} = 'html' and ${table.document} is null and ${table.mjml} is null)`
+    ),
+  ]
+);

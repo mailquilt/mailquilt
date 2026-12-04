@@ -17,6 +17,7 @@ import type {
   Role,
   SendingDomainId,
   SuppressionId,
+  TemplateId,
 } from "@repo/domain";
 import {
   InvitationIdSchema,
@@ -159,6 +160,7 @@ interface RoleTarget {
   readonly providerConnectionId: ProviderConnectionId;
   readonly sendingDomainId: SendingDomainId;
   readonly suppressionId: SuppressionId;
+  readonly templateId: TemplateId;
 }
 
 type EndpointCall = (
@@ -398,6 +400,62 @@ const TENANT_ENDPOINT_ROLES = {
   "DELETE /api/organizations/:organizationId/images/:imageId": {
     call: (client, { imageId, organizationId }) =>
       client.images.remove({ params: { imageId, organizationId } }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/templates": {
+    call: (client, { organizationId }) =>
+      client.templates.list({ params: { organizationId }, query: {} }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/templates": {
+    call: (client, { organizationId }) =>
+      client.templates.create({
+        params: { organizationId },
+        payload: {
+          format: "html",
+          html: "<p>Role test</p>",
+          name: "Role test",
+        },
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/templates/:templateId": {
+    call: (client, { organizationId, templateId }) =>
+      client.templates.get({ params: { organizationId, templateId } }),
+    role: "member",
+  },
+  "PUT /api/organizations/:organizationId/templates/:templateId": {
+    call: (client, { organizationId, templateId }) =>
+      client.templates.update({
+        params: { organizationId, templateId },
+        payload: {
+          format: "html",
+          html: "<p>Role test</p>",
+          name: "Role test",
+        },
+      }),
+    role: "member",
+  },
+  "DELETE /api/organizations/:organizationId/templates/:templateId": {
+    call: (client, { organizationId, templateId }) =>
+      client.templates.remove({ params: { organizationId, templateId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/templates/:templateId/campaigns": {
+    call: (
+      client,
+      { listId, organizationId, providerConnectionId, templateId }
+    ) =>
+      client.templates.createCampaign({
+        params: { organizationId, templateId },
+        payload: {
+          excludedListIds: [],
+          from: { email: "news@acme.example" },
+          listIds: [listId],
+          providerConnectionId,
+          subject: "Role test",
+        },
+      }),
     role: "member",
   },
   "POST /api/organizations/:organizationId/lists": {
@@ -1154,6 +1212,16 @@ layer(TestApp, { timeout: "2 minutes" })(
             query: { filename: "banner.png" },
           });
 
+          const template = yield* owner.templates.create({
+            params,
+            payload: {
+              format: "html",
+              html: "<p>Role test</p>",
+              name: "Role test",
+              subject: "Role test",
+            },
+          });
+
           const target: RoleTarget = {
             apiKeyId: createdApiKey.apiKey.id,
             campaignId: campaign.id,
@@ -1168,6 +1236,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             providerConnectionId: connection.id,
             sendingDomainId: sendingDomain.id,
             suppressionId: suppression?.id ?? assert.fail(),
+            templateId: template.id,
           };
 
           const runRefused = (

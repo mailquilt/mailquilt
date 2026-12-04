@@ -39,6 +39,18 @@ export type {
 } from "./campaigns.ts";
 
 export {
+  createCampaignFromTemplate,
+  createTemplate,
+  deleteTemplate,
+  getTemplate,
+  listTemplates,
+  Templates,
+  updateTemplate,
+} from "./templates.ts";
+
+export type { NormalizedTemplateInput, TemplateFilter } from "./templates.ts";
+
+export {
   createDeliveryEventPartitions,
   DeliveryEventPartitions,
   maintainDeliveryEventPartitions,

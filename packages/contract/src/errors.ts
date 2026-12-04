@@ -21,6 +21,7 @@ import {
   InvalidContactImportMapping,
   InvalidCsvFile,
   InvalidImageFile,
+  InvalidTemplateContent,
   InvitationAlreadyExists,
   InvitationEmailMismatch,
   InvitationNotFound,
@@ -49,6 +50,7 @@ import {
   SuppressionNotFound,
   SuppressionNotRemovable,
   SystemMailerFromEnvironment,
+  TemplateNotFound,
   TrackingDomainRequired,
 } from "@repo/domain";
 import { HttpApiSchema } from "effect/http-api";
@@ -269,4 +271,14 @@ export const StorageUnavailableError = StorageUnavailable.pipe(
 /** On hosted installs, enabling open or click tracking requires the Organization to configure a tracking domain first. */
 export const TrackingDomainRequiredError = TrackingDomainRequired.pipe(
   HttpApiSchema.status(409)
+);
+
+/** No Template with this ID exists in the Organization. */
+export const TemplateNotFoundError = TemplateNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** The Template's editor document, MJML, or Campaign creation input is invalid. */
+export const InvalidTemplateContentError = InvalidTemplateContent.pipe(
+  HttpApiSchema.status(422)
 );
