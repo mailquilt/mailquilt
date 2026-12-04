@@ -54,15 +54,15 @@ const HTML_ESCAPES = new Map([
 
 const HTML_SPECIAL = /["&'<>]/gu;
 
-const HTML_ENTITY = /&(?:amp|quot|lt|gt|#39|#x27);/giu;
+const HTML_ENTITY =
+  /&(?:#(?<dec>\d+)|#x(?<hex>[0-9a-f]+)|(?<named>amp|quot|lt|gt|apos));/giu;
 
 const HTML_ENTITY_MAP = new Map([
-  ["&amp;", "&"],
-  ["&quot;", '"'],
-  ["&lt;", "<"],
-  ["&gt;", ">"],
-  ["&#39;", "'"],
-  ["&#x27;", "'"],
+  ["amp", "&"],
+  ["apos", "'"],
+  ["gt", ">"],
+  ["lt", "<"],
+  ["quot", '"'],
 ]);
 
 const COMMENT = /<!--[\s\S]*?(?:-->|$)/gu;
@@ -70,7 +70,7 @@ const COMMENT = /<!--[\s\S]*?(?:-->|$)/gu;
 const ANCHOR_TAG = /<a\b[^>]*>/giu;
 
 const HREF_ATTRIBUTE =
-  /\bhref\s*=\s*(?:"(?<dq>[^"]*)"|'(?<sq>[^']*)'|(?<uq>[^\s"'=<>`]+))/iu;
+  /(?<prefix>[\s/])href\s*=\s*(?:"(?<dq>[^"]*)"|'(?<sq>[^']*)'|(?<uq>[^\s"'=<>`]+))/iu;
 
 const CLOSING_BODY = /<\/body>/giu;
 
@@ -80,10 +80,44 @@ const escapeHtml = (text: string) =>
     (character) => HTML_ESCAPES.get(character) ?? character
   );
 
+const decodeCodePoint = (raw: string, radix: number, fallback: string) => {
+  const codePoint = Number.parseInt(raw, radix);
+
+  if (
+    !Number.isSafeInteger(codePoint) ||
+    codePoint < 0 ||
+    codePoint > 0x10_ff_ff ||
+    (codePoint >= 0xd8_00 && codePoint <= 0xdf_ff)
+  ) {
+    return fallback;
+  }
+
+  return String.fromCodePoint(codePoint);
+};
+
 const decodeHtmlEntities = (text: string) =>
   text.replaceAll(
     HTML_ENTITY,
-    (entity) => HTML_ENTITY_MAP.get(entity.toLowerCase()) ?? entity
+    (
+      match,
+      dec: string | undefined,
+      hex: string | undefined,
+      named: string | undefined
+    ) => {
+      if (named !== undefined) {
+        return HTML_ENTITY_MAP.get(named.toLowerCase()) ?? match;
+      }
+
+      if (dec !== undefined) {
+        return decodeCodePoint(dec, 10, match);
+      }
+
+      if (hex !== undefined) {
+        return decodeCodePoint(hex, 16, match);
+      }
+
+      return match;
+    }
   );
 
 /**
@@ -113,7 +147,11 @@ export const parseTrackableUrl = (input: string) => {
 
   const url = parsed.value;
 
-  if (!ALLOWED_SCHEMES.has(url.protocol) || url.hostname.length === 0) {
+  if (
+    !ALLOWED_SCHEMES.has(url.protocol) ||
+    url.hostname.length === 0 ||
+    url.href.length > MAX_TRACKABLE_URL_LENGTH
+  ) {
     return null;
   }
 
@@ -417,9 +455,10 @@ export const rewriteLinksForTracking = (
       ).pipe(Effect.orDie);
 
       const escapedTracked = escapeHtml(trackedUrl);
+      const prefix = groups?.prefix ?? "";
       const attrStart = hrefMatch.index;
       const attrEnd = attrStart + hrefMatch[0].length;
-      const rewrittenTag = `${tag.slice(0, attrStart)}href="${escapedTracked}"${tag.slice(attrEnd)}`;
+      const rewrittenTag = `${tag.slice(0, attrStart)}${prefix}href="${escapedTracked}"${tag.slice(attrEnd)}`;
 
       parts.push(html.slice(cursor, tagStart), rewrittenTag);
       cursor = tagStart + tag.length;

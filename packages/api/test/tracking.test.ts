@@ -281,7 +281,8 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           const openToken = openPath.slice("/t/o?token=".length);
           const clickToken = clickPath.slice("/t/c?token=".length);
-          const tamperedClick = `${clickToken.slice(0, -1)}${clickToken.endsWith("a") ? "b" : "a"}`;
+          const tagStart = clickToken.lastIndexOf(".") + 1;
+          const tamperedClick = `${clickToken.slice(0, tagStart)}${clickToken[tagStart] === "a" ? "b" : "a"}${clickToken.slice(tagStart + 1)}`;
 
           const missingOpen = yield* fetchNoRedirect("/t/o");
           const missingClick = yield* fetchNoRedirect("/t/c");

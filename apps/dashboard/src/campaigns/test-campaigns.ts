@@ -65,6 +65,8 @@ export const DRAFT = {
   sentAt: null,
   status: "draft",
   subject: "December roast: Ethiopia Guji Hambela",
+  trackClicks: false,
+  trackOpens: false,
 };
 
 export const SENDING = {

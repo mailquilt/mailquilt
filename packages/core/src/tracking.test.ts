@@ -77,6 +77,10 @@ describe("trackable URL validation", () => {
       "over max length",
       `https://example.com/${"a".repeat(MAX_TRACKABLE_URL_LENGTH)}`,
     ],
+    [
+      "percent-encoded over max length",
+      `https://example.com/${"界".repeat(500)}`,
+    ],
   ])("rejects %s", (_label, candidate) => {
     assert.isNull(parseTrackableUrl(candidate));
   });
@@ -92,7 +96,8 @@ describe("signed open and click tokens", () => {
 
         assert.deepStrictEqual(verified, TARGET);
 
-        const tampered = `${token.slice(0, -1)}${token.endsWith("a") ? "b" : "a"}`;
+        const tagStart = token.lastIndexOf(".") + 1;
+        const tampered = `${token.slice(0, tagStart)}${token[tagStart] === "a" ? "b" : "a"}${token.slice(tagStart + 1)}`;
 
         const tamperedError = yield* verifyOpenToken(tampered).pipe(
           Effect.flip
@@ -123,7 +128,8 @@ describe("signed open and click tokens", () => {
 
         assert.deepStrictEqual(verified, { ...TARGET, url: destination });
 
-        const tampered = `${token.slice(0, -1)}${token.endsWith("a") ? "b" : "a"}`;
+        const tagStart = token.lastIndexOf(".") + 1;
+        const tampered = `${token.slice(0, tagStart)}${token[tagStart] === "a" ? "b" : "a"}${token.slice(tagStart + 1)}`;
 
         const tamperedError = yield* verifyClickToken(tampered).pipe(
           Effect.flip
@@ -202,6 +208,9 @@ describe("HTML link rewriting and open pixel injection", () => {
         const html = [
           "<html><body>",
           '<p><a href="https://example.com/a?x=1&amp;y=2">Read more</a></p>',
+          '<p><a href="https://shop.example/buy?sku=1&#38;coupon=SAVE">Numeric entity</a></p>',
+          '<p><a data-href="https://placeholder.example" href="https://shop.example/real">Prefixed attr</a></p>',
+          `<p><a href="https://example.com/${"界".repeat(500)}">Too long encoded</a></p>`,
           "<p><A HREF='http://blog.example.org/post'>Blog</A></p>",
           "<p><a href=https://example.com/unquoted>Unquoted</a></p>",
           '<p><a href="mailto:hi@example.com">Email us</a></p>',
@@ -228,7 +237,7 @@ describe("HTML link rewriting and open pixel injection", () => {
           ),
         ];
 
-        assert.strictEqual(trackedMatches.length, 3);
+        assert.strictEqual(trackedMatches.length, 5);
 
         const decodedDestinations: string[] = [];
 
@@ -246,9 +255,17 @@ describe("HTML link rewriting and open pixel injection", () => {
 
         assert.deepStrictEqual(decodedDestinations, [
           "https://example.com/a?x=1&y=2",
+          "https://shop.example/buy?sku=1&coupon=SAVE",
+          "https://shop.example/real",
           "http://blog.example.org/post",
           "https://example.com/unquoted",
         ]);
+
+        assert.include(rewritten, 'data-href="https://placeholder.example"');
+        assert.include(
+          rewritten,
+          `href="https://example.com/${"界".repeat(500)}"`
+        );
 
         assert.include(rewritten, 'href="mailto:hi@example.com"');
         assert.include(rewritten, 'href="tel:+15551234567"');

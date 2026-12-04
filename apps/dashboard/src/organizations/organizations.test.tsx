@@ -73,6 +73,7 @@ const LATE = {
   name: "Late Gazette",
   postalAddress: null,
   role: "owner",
+  trackingDomain: null,
 } as const;
 
 const SignedInShell = () => (
