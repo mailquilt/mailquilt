@@ -18,7 +18,6 @@ import type {
   OrganizationId,
   OrganizationSuspended,
   PostalAddressRequired,
-  ProviderConnection,
   ProviderConnectionId,
   ScheduleRequest,
   SendFailureReason,
@@ -90,12 +89,6 @@ import { unsubscribeHeaders, unsubscribeUrl } from "./unsubscribe.ts";
 
 /** How many of a Campaign's recipients one queue message sends to. */
 export const SEND_BATCH_SIZE = 100;
-
-// WARNING: each email through SES or Cloudflare Email is one `fetch`, and a Workers Free invocation may make 50; a batch of 40, with SES's `GetAccount` read, leaves room to spare, where 100 would run out partway and fail the rest.
-const API_SEND_BATCH_SIZE = 40;
-
-const sendBatchSizeFor = (provider: ProviderConnection["provider"]) =>
-  provider === "smtp" ? SEND_BATCH_SIZE : API_SEND_BATCH_SIZE;
 
 /** Which page of Campaigns to list (ADR 0008). */
 export interface CampaignFilter {
@@ -186,7 +179,7 @@ export class Campaigns extends Context.Service<
      * goes to: every Contact with a subscribed Subscription to any of its
      * Lists, none to a List it leaves out, no Opt-out and an address that
      * isn't Suppressed, once each, in one query, split into batches of
-     * `batchSize` for the Provider of its connection. `enqueue` is given the
+     * `batchSize`. `enqueue` is given the
      * number of batches and runs inside that transaction, so if it fails
      * nothing changes. Fails, changing nothing, if the Campaign isn't a
      * draft (or isn't scheduled for `scheduledAt`), has no Provider
@@ -197,7 +190,7 @@ export class Campaigns extends Context.Service<
      */
     readonly startSending: (
       id: CampaignId,
-      batchSize: (provider: ProviderConnection["provider"]) => number,
+      batchSize: number,
       enqueue: (batches: number) => Effect.Effect<void>,
       scheduledAt?: DateTime.Utc
     ) => Effect.Effect<
@@ -709,7 +702,7 @@ export const sendCampaign = (id: CampaignId) =>
       yield* requireReadySendingDomain(campaign.from.email);
     }
 
-    return yield* campaigns.startSending(id, sendBatchSizeFor, (batches) =>
+    return yield* campaigns.startSending(id, SEND_BATCH_SIZE, (batches) =>
       queue.enqueue(batchMessages(organization.id, id, batches))
     );
   });
@@ -809,7 +802,7 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
     yield* campaigns
       .startSending(
         message.campaignId,
-        sendBatchSizeFor,
+        SEND_BATCH_SIZE,
         (batches) =>
           queue.enqueue(
             batchMessages(message.organizationId, message.campaignId, batches)
@@ -1190,25 +1183,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         );
       });
 
-    // WARNING: a batch was sized for the Provider its connection had when the Campaign started; one moved to SES since would make more requests in a Workers Free invocation than it allows, so a delivery sends at most a batch for its Provider now and queues the rest of the batch again.
-    const limit = Option.match(connection, {
-      onNone: () => batch.recipients.length,
-      onSome: (opened) => sendBatchSizeFor(opened.provider),
-    });
-
-    const now = batch.recipients.slice(0, limit);
-    const rest = batch.recipients.slice(limit);
-
-    yield* Effect.forEach(now, sendOnce, { discard: true });
-
-    // WARNING: once the server has failed for good, the rest of the batch is recorded with that failure here, without a request each, as decisions.md requires; queuing it again would give it fresh retries.
-    const failedForGood = Option.isSome(yield* Ref.get(serverFailure));
-
-    if (failedForGood) {
-      yield* Effect.forEach(rest, sendOnce, { discard: true });
-    }
-
-    const later = rest.length > 0 && !failedForGood;
+    yield* Effect.forEach(batch.recipients, sendOnce, { discard: true });
 
     const unsettled = yield* settle;
 
@@ -1219,18 +1194,6 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
 
     if (yield* Ref.get(anyPutOff)) {
       return yield* new BatchDeferred();
-    }
-
-    if (later) {
-      const queue = yield* Queue;
-
-      return yield* queue.enqueue([
-        new SendCampaignBatch({
-          batch: message.batch,
-          campaignId: message.campaignId,
-          organizationId: message.organizationId,
-        }),
-      ]);
     }
 
     if (unsettled) {

@@ -17,11 +17,6 @@
       "cache": false,
       "persistent": true
     },
-    "api-worker#dev": {
-      "dependsOn": ["dashboard#build"],
-      "cache": false,
-      "persistent": true
-    },
     "server#dev": {
       "dependsOn": ["dashboard#build"],
       "cache": false,

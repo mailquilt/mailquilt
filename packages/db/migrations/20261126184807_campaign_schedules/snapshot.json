@@ -41,16 +41,6 @@
       "reads": ["n|tbl|public.campaigns", "n|sch|public"]
     },
     {
-      "statementType": "add_column",
-      "statementTarget": ["column", "public", "queue_outbox", "deliver_after"],
-      "writes": [
-        "s|col|public.queue_outbox.deliver_after",
-        "n|col|public.queue_outbox.deliver_after",
-        "e|col|public.queue_outbox.deliver_after"
-      ],
-      "reads": ["n|tbl|public.queue_outbox", "n|sch|public"]
-    },
-    {
       "statementType": "add_check",
       "statementTarget": ["table", "public", "campaigns"],
       "writes": [
@@ -140,22 +130,6 @@
         "notNull": false,
         "dimensions": 0,
         "default": null,
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "queue_outbox",
-        "name": "deliver_after",
-        "type": "timestamp with time zone",
-        "typeSchema": null,
-        "notNull": true,
-        "dimensions": 0,
-        "default": "now()",
         "generated": null,
         "identity": null,
         "entityType": "columns"

@@ -52,10 +52,6 @@ const decodePage = Schema.decodeUnknownEffect(CampaignPage);
 
 const decodeReport = Schema.decodeUnknownEffect(CampaignReport);
 
-const decodeProvider = Schema.decodeUnknownEffect(
-  Schema.Literals(["smtp", "ses", "cloudflare"])
-);
-
 const summaryColumns = {
   createdAt: campaigns.createdAt,
   failed: campaigns.recipientsFailed,
@@ -969,7 +965,7 @@ export const CampaignsLive = Layer.effect(
               }
 
               const [connection] = yield* db
-                .select({ provider: providerConnections.provider })
+                .select({ id: providerConnections.id })
                 .from(providerConnections)
                 .where(
                   and(
@@ -983,10 +979,6 @@ export const CampaignsLive = Layer.effect(
                 return yield* new ProviderConnectionNotFound();
               }
 
-              const size = batchSize(
-                yield* decodeProvider(connection.provider).pipe(Effect.orDie)
-              );
-
               yield* requireNotSuspended(db, organization);
               yield* requirePostalAddress(db, organization);
 
@@ -995,7 +987,7 @@ export const CampaignsLive = Layer.effect(
                   with snapshot as (
                     insert into ${campaignRecipients} (organization_id, campaign_id, contact_id, email, batch)
                     select ${organization}, ${id}, r.id, r.email,
-                      (row_number() over (order by r.id) - 1) / ${size}
+                      (row_number() over (order by r.id) - 1) / ${batchSize}
                     from (${recipientsOf(organization, listsOfCampaign(organization, id))}) as r
                     returning 1
                   )
@@ -1015,7 +1007,7 @@ export const CampaignsLive = Layer.effect(
                 .where(inOrganization(organization, id))
                 .pipe(Effect.orDie);
 
-              yield* enqueue(Math.ceil(recipients / size));
+              yield* enqueue(Math.ceil(recipients / batchSize));
 
               return yield* one(organization, id).pipe(Effect.orDie);
             })

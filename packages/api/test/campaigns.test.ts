@@ -208,9 +208,7 @@ const ONE_SECOND_MS = 1000;
 
 const THOUSAND_A_SECOND = 1000;
 
-const FORTY_ONE = 41;
-
-const FORTY = 40;
+const ONE_HUNDRED_AND_ONE = 101;
 
 const MAX_CLOCK_TICKS = 120;
 
@@ -1507,31 +1505,36 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
       }).pipe(withOwnClock, Effect.scoped)
   );
 
-  test.effect(
-    "splits a Campaign through SES into batches of 40, so each fits a Workers Free invocation's 50 requests",
-    () =>
-      Effect.gen(function* sesBatches() {
-        const owner = yield* draftCampaign;
+  test.effect("splits a Campaign through SES into batches of 100", () =>
+    Effect.gen(function* sesBatches() {
+      const owner = yield* draftCampaign;
+      const sql = yield* SqlClient.SqlClient;
 
-        yield* sendThroughSes(owner, Option.some(THOUSAND_A_SECOND));
-        yield* addContacts(
-          owner,
-          Arr.makeBy(FORTY_ONE, (index) => `reader-${index}@example.com`),
-          [owner.list.id]
-        );
-        yield* owner.client.campaigns.send({ params: owner.campaignParams });
+      yield* sendThroughSes(owner, Option.some(THOUSAND_A_SECOND));
+      yield* sql`
+        with made as (
+          insert into contacts (id, organization_id, email)
+          select 'cnt_1' || lpad(n::text, 25, '0'), ${owner.params.organizationId}, 'ses-' || n || '@batch.example'
+          from generate_series(1, ${ONE_HUNDRED_AND_ONE}) as n
+          returning id
+        )
+        insert into subscriptions (id, organization_id, list_id, contact_id, status)
+        select 'sub_' || substr(id, 5), ${owner.params.organizationId}, ${owner.list.id}, id, 'subscribed'
+        from made`;
+      yield* owner.client.campaigns.send({ params: owner.campaignParams });
 
-        const batches = yield* (yield* QueueInbox).takeAll;
+      const batches = yield* (yield* QueueInbox).takeAll;
 
-        assert.lengthOf(batches, 2);
-      }).pipe(Effect.scoped)
+      assert.lengthOf(batches, 2);
+    }).pipe(Effect.scoped)
   );
 
   test.effect(
-    "sends a Campaign through Cloudflare Email in batches of 40, so each fits a Workers Free invocation's 50 requests",
+    "sends a Campaign through Cloudflare Email in batches of 100",
     () =>
       Effect.gen(function* cloudflareBatches() {
         const owner = yield* draftCampaign;
+        const sql = yield* SqlClient.SqlClient;
 
         yield* owner.client.providerConnections.update({
           params: {
@@ -1546,19 +1549,28 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
             provider: "cloudflare",
           },
         });
-        yield* addContacts(
-          owner,
-          Arr.makeBy(FORTY_ONE, (index) => `cloudflare-${index}@example.com`),
-          [owner.list.id]
-        );
+        yield* sql`
+          with made as (
+            insert into contacts (id, organization_id, email)
+            select 'cnt_2' || lpad(n::text, 25, '0'), ${owner.params.organizationId}, 'cloudflare-' || n || '@batch.example'
+            from generate_series(1, ${ONE_HUNDRED_AND_ONE}) as n
+            returning id
+          )
+          insert into subscriptions (id, organization_id, list_id, contact_id, status)
+          select 'sub_' || substr(id, 5), ${owner.params.organizationId}, ${owner.list.id}, id, 'subscribed'
+          from made`;
         yield* owner.client.campaigns.send({ params: owner.campaignParams });
 
         const batches = yield* (yield* QueueInbox).takeAll;
         const worker = yield* QueueWorker;
 
-        yield* Effect.forEach(batches, (batch) => worker.deliver(batch), {
-          discard: true,
+        yield* worker.deliver(batches[0] ?? assert.fail());
+
+        const halfway = yield* owner.client.campaigns.get({
+          params: owner.campaignParams,
         });
+
+        yield* worker.deliver(batches[1] ?? assert.fail());
         yield* worker.deliverAll;
 
         const sent = (yield* (yield* CloudflareEmailOutbox).sent).filter(
@@ -1566,79 +1578,15 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
         );
 
         assert.lengthOf(batches, 2);
-        assert.lengthOf(sent, FORTY_ONE);
+        assert.strictEqual(halfway.status, "sending");
+        assert.strictEqual(halfway.recipients.sent, 100);
+        assert.lengthOf(sent, ONE_HUNDRED_AND_ONE);
         assert.strictEqual(
           (yield* owner.client.campaigns.get({ params: owner.campaignParams }))
             .status,
           "sent"
         );
       })
-  );
-
-  test.effect(
-    "sends a batch at most 40 at a time once its connection moves to SES, queuing the rest of it again",
-    () =>
-      Effect.gen(function* movedToSes() {
-        const owner = yield* draftCampaign;
-
-        yield* addContacts(
-          owner,
-          Arr.makeBy(FORTY_ONE, (index) => `moved-${index}@example.com`),
-          [owner.list.id]
-        );
-        yield* owner.client.campaigns.send({ params: owner.campaignParams });
-        yield* sendThroughSes(owner, Option.some(THOUSAND_A_SECOND));
-
-        const times = yield* sendTimesOf(
-          (yield* SesOutbox).sent,
-          owner.campaign.subject,
-          FORTY
-        );
-
-        const rest = yield* (yield* QueueInbox).takeAll;
-
-        const sent = yield* owner.client.campaigns.get({
-          params: owner.campaignParams,
-        });
-
-        assert.lengthOf(times, FORTY);
-        assert.lengthOf(rest, 1);
-        assert.strictEqual(sent.status, "sending");
-      }).pipe(withOwnClock, Effect.scoped)
-  );
-
-  test.effect(
-    "records the rest of a batch moved to SES failed, untried, when SES puts off every email on its last delivery",
-    () =>
-      Effect.gen(function* movedToSesLastDelivery() {
-        const owner = yield* draftCampaign;
-
-        yield* addContacts(
-          owner,
-          Arr.makeBy(FORTY_ONE, (index) => `last-${index}@example.com`),
-          [owner.list.id]
-        );
-        yield* owner.client.campaigns.send({ params: owner.campaignParams });
-        yield* sendThroughSes(owner, Option.some(THOUSAND_A_SECOND));
-
-        const worker = yield* QueueWorker;
-        const [message] = yield* (yield* QueueInbox).takeAll;
-
-        yield* (yield* SesOutbox).failNextSend(SENDING_RATE_EXCEEDED);
-        yield* worker.deliver(message ?? assert.fail(), QUEUE_RETRIES + 1);
-
-        const queuedAgain = yield* (yield* QueueInbox).takeAll;
-
-        const done = yield* owner.client.campaigns.get({
-          params: owner.campaignParams,
-        });
-
-        assert.isEmpty(queuedAgain);
-        assert.deepStrictEqual(
-          { ...done.recipients },
-          { failed: FORTY_ONE, sent: 0, total: FORTY_ONE }
-        );
-      }).pipe(Effect.scoped)
   );
 
   test.effect(
