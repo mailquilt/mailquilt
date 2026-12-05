@@ -494,11 +494,16 @@ layer(makeTestApp({ hosted: true }), { timeout: "2 minutes" })(
           const { client, params } = owner;
           const worker = yield* QueueWorker;
 
+          const singleOptInList = yield* client.lists.create({
+            params,
+            payload: { doubleOptIn: false, name: "Hosted Single Opt-In" },
+          });
+
           yield* client.contacts.create({
             params,
             payload: {
               email: "scheduled-hosted@example.com",
-              listIds: [owner.listId],
+              listIds: [singleOptInList.id],
             },
           });
 
@@ -513,7 +518,7 @@ layer(makeTestApp({ hosted: true }), { timeout: "2 minutes" })(
               excludedListIds: [],
               from: { email: "news@acme.example" },
               html: '<p><a href="https://example.com">Hello</a></p>',
-              listIds: [owner.listId],
+              listIds: [singleOptInList.id],
               providerConnectionId: owner.connectionId,
               subject: "Hosted scheduled tracked",
               trackClicks: true,
@@ -594,6 +599,8 @@ layer(makeTestApp({ hosted: true }), { timeout: "2 minutes" })(
           });
 
           assert.strictEqual(resumed.status, "sending");
+
+          yield* worker.deliverAll;
         })
     );
   }

@@ -1333,6 +1333,8 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
         });
 
         assert.strictEqual(resumed.status, "sending");
+
+        yield* (yield* QueueWorker).deliverAll;
       })
   );
 
@@ -1374,6 +1376,9 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
           .pipe(Effect.flip);
 
         assert.strictEqual(refused._tag, "CampaignNotDraft");
+
+        yield* readyDomainRecords(domain);
+        yield* client.campaigns.cancelSchedule({ params: campaignParams });
       }).pipe(withOwnClock)
   );
 
