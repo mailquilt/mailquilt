@@ -1,8 +1,7 @@
-import { setTimeout as delay } from "node:timers/promises";
-
 import { assert, layer } from "@effect/vitest";
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Duration, Effect, Fiber } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 
 import { ownOrganization } from "./accounts.ts";
 import {
@@ -241,7 +240,7 @@ layer(TestApp, { timeout: "2 minutes" })("Preferences", (test) => {
               break;
             }
 
-            yield* Effect.promise(() => delay(10));
+            yield* TestClock.withLive(Effect.sleep(Duration.millis(10)));
           }
 
           assert.isTrue(bothWaiting);

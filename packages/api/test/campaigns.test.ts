@@ -1,5 +1,3 @@
-import { setTimeout } from "node:timers/promises";
-
 import { assert, layer } from "@effect/vitest";
 import { QUEUE_RETRIES, SendDeferred } from "@repo/core";
 import type { OutgoingEmail } from "@repo/core";
@@ -30,6 +28,7 @@ import {
   Fiber,
   Option,
   pipe,
+  Queue,
   Redacted,
 } from "effect";
 import { SqlClient } from "effect/sql";
@@ -196,7 +195,69 @@ const setClock = (time: DateTime.Utc) =>
 
 const withOwnClock = Effect.provide(TestClock.layer());
 
-const REAL_PAUSE_MS = 20;
+const SLEEP_WAIT_TIMEOUT = Duration.seconds(30);
+
+const trackSleeps = Effect.gen(function* makeSleepTracker() {
+  const sleeps = yield* Queue.unbounded<number>();
+  const testClock = yield* TestClock.testClockWith(Effect.succeed);
+
+  const trackedClock: TestClock.TestClock = {
+    ...testClock,
+    sleep: (duration) =>
+      Effect.suspend(() => {
+        const now = testClock.currentTimeMillisUnsafe();
+        const end = now + Duration.toMillis(duration);
+
+        if (end <= now) {
+          return testClock.sleep(duration);
+        }
+
+        return Effect.sync(() => {
+          Queue.offerUnsafe(sleeps, end);
+        }).pipe(Effect.andThen(testClock.sleep(duration)));
+      }),
+  };
+
+  const withTrackedClock = Effect.provideService(Clock.Clock, trackedClock);
+
+  const awaitSleep = (worker: Fiber.Fiber<unknown, unknown>) =>
+    Effect.raceFirst(
+      Queue.take(sleeps).pipe(
+        Effect.map((end) => ({ _tag: "slept" as const, end }))
+      ),
+      Fiber.await(worker).pipe(
+        Effect.map((exit) => ({ _tag: "exited" as const, exit }))
+      )
+    ).pipe(
+      Effect.timeoutOption(SLEEP_WAIT_TIMEOUT),
+      TestClock.withLive,
+      Effect.flatMap((result) => {
+        if (Option.isNone(result)) {
+          return Effect.sync(() =>
+            assert.fail(
+              "Timed out waiting for worker fiber to register a sleep on TestClock"
+            )
+          );
+        }
+
+        if (result.value._tag === "exited") {
+          const reason = Exit.isFailure(result.value.exit)
+            ? String(result.value.exit.cause)
+            : "succeeded";
+
+          return Effect.sync(() =>
+            assert.fail(
+              `Worker fiber exited before sleeping on TestClock (${reason})`
+            )
+          );
+        }
+
+        return Effect.yieldNow.pipe(Effect.as(result.value.end));
+      })
+    );
+
+  return { awaitSleep, sleeps, withTrackedClock };
+});
 
 const TEN_A_MINUTE = 10;
 
@@ -230,11 +291,13 @@ const sendTimesOf = (
     const batches = yield* (yield* QueueInbox).takeAll;
     const start = yield* Clock.currentTimeMillis;
 
+    const { sleeps, withTrackedClock } = yield* trackSleeps;
+
     const sending = yield* Effect.forEach(
       batches,
       (batch) => worker.deliver(batch),
       { concurrency: "unbounded" }
-    ).pipe(Effect.forkChild);
+    ).pipe(withTrackedClock, Effect.forkChild);
 
     const sentAt = sent.pipe(
       Effect.map((sends) =>
@@ -245,19 +308,45 @@ const sendTimesOf = (
       )
     );
 
-    // WARNING: the batches wait on the test's clock but query a real Postgres, so the clock moves a second at a time with a real pause between, and an email can be recorded after its slot but never before it; tests check only that each is no earlier than its slot.
-    const times = yield* TestClock.adjust(Duration.seconds(1)).pipe(
-      Effect.andThen(Effect.promise(() => setTimeout(REAL_PAUSE_MS))),
-      Effect.andThen(sentAt),
-      Effect.repeat({
-        times: MAX_CLOCK_TICKS,
-        until: (sentSoFar) => sentSoFar.length >= count,
-      })
-    );
+    let completed = false;
 
-    assert.lengthOf(times, count);
+    for (let tick = 0; tick < MAX_CLOCK_TICKS; tick += 1) {
+      const next = yield* Effect.raceFirst(
+        Queue.take(sleeps).pipe(
+          Effect.map((end) => ({ _tag: "slept" as const, end }))
+        ),
+        Fiber.await(sending).pipe(
+          Effect.map((exit) => ({ _tag: "done" as const, exit }))
+        )
+      ).pipe(Effect.timeoutOption(SLEEP_WAIT_TIMEOUT), TestClock.withLive);
+
+      if (Option.isNone(next)) {
+        assert.fail("Timed out waiting for sending batches to sleep or finish");
+      }
+
+      if (next.value._tag === "done") {
+        completed = true;
+        break;
+      }
+
+      yield* Effect.yieldNow;
+
+      const now = yield* Clock.currentTimeMillis;
+
+      if (next.value.end > now) {
+        yield* TestClock.adjust(Duration.millis(next.value.end - now));
+      }
+    }
+
+    if (!completed) {
+      assert.fail("Sending batches exceeded maximum TestClock sleep ticks");
+    }
 
     yield* Fiber.join(sending);
+
+    const times = yield* sentAt;
+
+    assert.lengthOf(times, count);
 
     return times;
   });
@@ -1765,31 +1854,27 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
           )
         );
 
-        // WARNING: the clock moves only when the test moves it, so each email is recorded at the exact time it was sent; the test waits in real time only for the batch's queries.
-        const sentOnce = (count: number) =>
-          Effect.promise(() => setTimeout(REAL_PAUSE_MS)).pipe(
-            Effect.andThen(sentAt),
-            Effect.repeat({
-              times: MAX_CLOCK_TICKS,
-              until: (sent) => sent.length >= count,
-            })
-          );
+        const { awaitSleep, withTrackedClock } = yield* trackSleeps;
 
         const sending = yield* worker
           .deliver(batch ?? assert.fail())
-          .pipe(Effect.forkChild);
+          .pipe(withTrackedClock, Effect.forkChild);
 
-        const beforeStall = yield* sentOnce(1);
+        yield* awaitSleep(sending);
+
+        const beforeStall = yield* sentAt;
 
         yield* TestClock.adjust(Duration.millis(STALL_MS));
 
-        const afterStall = yield* sentOnce(3);
+        yield* awaitSleep(sending);
+
+        const afterStall = yield* sentAt;
 
         yield* TestClock.adjust(Duration.millis(SIX_SECONDS_MS));
 
-        const all = yield* sentOnce(4);
-
         yield* Fiber.join(sending);
+
+        const all = yield* sentAt;
 
         assert.deepStrictEqual(beforeStall, [0]);
         assert.deepStrictEqual(afterStall, [0, STALL_MS, STALL_MS]);

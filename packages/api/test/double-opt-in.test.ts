@@ -1,5 +1,3 @@
-import { setTimeout } from "node:timers/promises";
-
 import { assert, layer } from "@effect/vitest";
 import {
   CONFIRMATION_TOKEN_LIFETIME_DAYS,
@@ -22,8 +20,17 @@ import {
   ProviderConnectionIdSchema,
   SendFailed,
 } from "@repo/domain";
-import { DateTime, Duration, Effect, Fiber, Redacted } from "effect";
-import { SqlClient } from "effect/sql";
+import {
+  Clock,
+  DateTime,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Queue,
+  Redacted,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { ownOrganization } from "./accounts.ts";
@@ -870,7 +877,7 @@ layer(TestApp, { timeout: "2 minutes" })("Double opt-in Lists", (test) => {
         const owner = yield* ownOrganization;
         const { client, params } = owner;
 
-        const connection = yield* client.providerConnections.create({
+        yield* client.providerConnections.create({
           params,
           payload: {
             emailsPerMinute: 10,
@@ -901,34 +908,76 @@ layer(TestApp, { timeout: "2 minutes" })("Double opt-in Lists", (test) => {
         const [first, second, third] = yield* (yield* QueueInbox).takeAll;
         const worker = yield* QueueWorker;
         const smtp = yield* SmtpOutbox;
-        const sql = yield* SqlClient.SqlClient;
-
-        const nextSendAt = sql<{ readonly nextAt: Date | null }>`
-          select next_at as "nextAt"
-          from send_slots
-          where provider_connection_id = ${connection.id}
-        `.pipe(Effect.map((rows) => rows[0]?.nextAt?.getTime() ?? 0));
-
-        const waitForSlotTaken = (previousMs: number) =>
-          Effect.promise(() => setTimeout(10)).pipe(
-            Effect.andThen(nextSendAt),
-            Effect.repeat({
-              times: 200,
-              until: (currentMs) => currentMs > previousMs,
-            }),
-            Effect.andThen(Effect.promise(() => setTimeout(20)))
-          );
 
         yield* Effect.gen(function* runUnderTestClock() {
-          yield* worker.deliver(first ?? assert.fail(), 1);
+          const sleeps = yield* Queue.unbounded<number>();
+          const testClock = yield* TestClock.testClockWith(Effect.succeed);
 
-          const afterFirst = yield* nextSendAt;
+          const trackedClock: TestClock.TestClock = {
+            ...testClock,
+            sleep: (duration) =>
+              Effect.suspend(() => {
+                const now = testClock.currentTimeMillisUnsafe();
+                const end = now + Duration.toMillis(duration);
+
+                if (end <= now) {
+                  return testClock.sleep(duration);
+                }
+
+                return Effect.sync(() => {
+                  Queue.offerUnsafe(sleeps, end);
+                }).pipe(Effect.andThen(testClock.sleep(duration)));
+              }),
+          };
+
+          const withTrackedClock = Effect.provideService(
+            Clock.Clock,
+            trackedClock
+          );
+
+          const awaitSleep = (fiber: Fiber.Fiber<unknown, unknown>) =>
+            Effect.raceFirst(
+              Queue.take(sleeps).pipe(
+                Effect.map((end) => ({ _tag: "slept" as const, end }))
+              ),
+              Fiber.await(fiber).pipe(
+                Effect.map((exit) => ({ _tag: "exited" as const, exit }))
+              )
+            ).pipe(
+              Effect.timeoutOption(Duration.seconds(30)),
+              TestClock.withLive,
+              Effect.flatMap((result) => {
+                if (Option.isNone(result)) {
+                  return Effect.sync(() =>
+                    assert.fail(
+                      "Timed out waiting for worker fiber to register a sleep on TestClock"
+                    )
+                  );
+                }
+
+                if (result.value._tag === "exited") {
+                  const reason = Exit.isFailure(result.value.exit)
+                    ? String(result.value.exit.cause)
+                    : "succeeded";
+
+                  return Effect.sync(() =>
+                    assert.fail(
+                      `Worker fiber exited before sleeping on TestClock (${reason})`
+                    )
+                  );
+                }
+
+                return Effect.yieldNow;
+              })
+            );
+
+          yield* worker.deliver(first ?? assert.fail(), 1);
 
           const waiting = yield* worker
             .deliver(second ?? assert.fail(), 1)
-            .pipe(Effect.forkChild);
+            .pipe(withTrackedClock, Effect.forkChild);
 
-          yield* waitForSlotTaken(afterFirst);
+          yield* awaitSleep(waiting);
 
           yield* client.suppressions.add({
             params,
@@ -938,13 +987,11 @@ layer(TestApp, { timeout: "2 minutes" })("Double opt-in Lists", (test) => {
           yield* TestClock.adjust(Duration.seconds(6));
           yield* Fiber.join(waiting);
 
-          const afterSecond = yield* nextSendAt;
-
           const thirdWaiting = yield* worker
             .deliver(third ?? assert.fail(), 1)
-            .pipe(Effect.forkChild);
+            .pipe(withTrackedClock, Effect.forkChild);
 
-          yield* waitForSlotTaken(afterSecond);
+          yield* awaitSleep(thirdWaiting);
 
           yield* TestClock.adjust(Duration.seconds(6));
           yield* Fiber.join(thirdWaiting);
