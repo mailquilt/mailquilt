@@ -3,7 +3,15 @@ import type { OutgoingEmail, SesSettings } from "@repo/core";
 import type { Sender } from "@repo/domain";
 import { SendFailed } from "@repo/domain";
 import { AwsV4Signer } from "aws4fetch";
-import { Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
+import {
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+  Stream,
+} from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import {
   encodeWord,
@@ -27,6 +35,8 @@ const ENCODED_WORD_LENGTH = 52;
 const NEEDS_QUOTES = /[()<>@,;:\\".[\]]/u;
 
 const LINE_BREAK = /[\r\n]/u;
+
+const LINE_BREAKS = /[\r\n]+/gu;
 
 const endpoint = (settings: SesSettings) =>
   `https://email.${settings.account.region}.amazonaws.com`;
@@ -77,7 +87,7 @@ const sendEmailRequest = (email: OutgoingEmail) => {
           Name,
           Value,
         })),
-        Subject: content(email.subject),
+        Subject: content(email.subject.replaceAll(LINE_BREAKS, "")),
       },
     },
     Destination: { ToAddresses: [email.to] },
@@ -273,7 +283,18 @@ export const sesProviderLayer = Layer.effect(
     return {
       maxSendRate: (settings) =>
         request(settings, "GET", ACCOUNT_PATH).pipe(
-          Effect.flatMap(HttpClientResponse.filterStatusOk),
+          Effect.flatMap((response) => {
+            if (response.status >= 200 && response.status < 300) {
+              return Effect.succeed(response);
+            }
+
+            return response.stream.pipe(
+              Stream.take(1),
+              Stream.runDrain,
+              Effect.ignore,
+              Effect.andThen(HttpClientResponse.filterStatusOk(response))
+            );
+          }),
           Effect.flatMap((response) => response.json),
           Effect.flatMap(decodeAccount),
           Effect.map((account) =>

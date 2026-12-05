@@ -493,4 +493,19 @@ layer(CloudflareLive)("Cloudflare Email Provider", (test) => {
         });
       })
   );
+
+  test.effect(
+    "strips CR/LF line breaks from email subjects before sending to Cloudflare",
+    () =>
+      Effect.gen(function* stripsSubjectCrlf() {
+        yield* send({
+          ...EMAIL,
+          subject: "Hello\r\nBcc: attacker@example.com\nWorld",
+        });
+
+        const { body } = yield* lastRequest;
+
+        assert.strictEqual(body.subject, "HelloBcc: attacker@example.comWorld");
+      })
+  );
 });

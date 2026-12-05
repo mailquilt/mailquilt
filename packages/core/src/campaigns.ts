@@ -27,7 +27,6 @@ import {
   CampaignPreview,
   postalAddressLine,
   ProviderConnectionNotFound,
-  RateLimited,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
   ScheduleInPast,
@@ -71,7 +70,7 @@ import { sendingRateOf, sendThrough } from "./provider.ts";
 import type { ProviderConnectionWithCredentials } from "./provider.ts";
 import { asQueuedFor, Queue, QUEUE_RETRIES } from "./queue.ts";
 import type { QueueMessage } from "./queue.ts";
-import { RateLimiter } from "./rate-limiter.ts";
+import { consumeRateLimit } from "./rate-limiter.ts";
 import { Scheduler } from "./scheduler.ts";
 import { SendCampaignBatch } from "./send-campaign-batch.ts";
 import type { SendDeferred } from "./send-deferred.ts";
@@ -541,21 +540,8 @@ export const sendCampaignTest = (
   Effect.gen(function* sendOrganizationCampaignTest() {
     yield* requireOrganizationNotSuspended;
     const user = yield* CurrentUser;
-    const limiter = yield* RateLimiter;
 
-    const decision = yield* limiter.consume(
-      `test-email:user:${user.id}`,
-      TEST_EMAIL_RULE
-    );
-
-    if (!decision.allowed) {
-      return yield* new RateLimited({
-        retryAfterSeconds: Math.max(
-          1,
-          Math.ceil(Duration.toSeconds(decision.retryAfter))
-        ),
-      });
-    }
+    yield* consumeRateLimit(`test-email:user:${user.id}`, TEST_EMAIL_RULE);
 
     const campaigns = yield* Campaigns;
     const connections = yield* ProviderConnections;
@@ -715,7 +701,11 @@ export const resumeCampaign = (id: CampaignId) =>
     const organization = yield* CurrentOrganization;
     const campaign = yield* campaigns.get(id);
 
-    if (campaign.status !== "paused" && campaign.status !== "sending") {
+    if (campaign.status === "sending") {
+      return campaign;
+    }
+
+    if (campaign.status !== "paused") {
       return yield* new CampaignNotSending();
     }
 
@@ -862,15 +852,6 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
     const campaigns = yield* Campaigns;
     const connections = yield* ProviderConnections;
 
-    const found = yield* campaigns.queuedBatch(
-      message.campaignId,
-      message.batch
-    );
-
-    if (Option.isNone(found)) {
-      return;
-    }
-
     const settle = Effect.gen(function* settleBatch() {
       const now = yield* DateTime.now;
 
@@ -883,6 +864,31 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
 
       return unsettled;
     });
+
+    const campaign = yield* campaigns
+      .get(message.campaignId)
+      .pipe(Effect.option);
+
+    if (Option.isNone(campaign)) {
+      return;
+    }
+
+    if (campaign.value.status !== "sending") {
+      if (campaign.value.status === "paused") {
+        yield* settle;
+      }
+
+      return;
+    }
+
+    const found = yield* campaigns.queuedBatch(
+      message.campaignId,
+      message.batch
+    );
+
+    if (Option.isNone(found)) {
+      return;
+    }
 
     if (found.value.recipients.length === 0) {
       if (yield* settle) {
@@ -903,10 +909,13 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         ? null
         : postalAddressLine(batch.organizationName, batch.postalAddress);
 
-    const loaded: LoadedConnection =
-      batch.providerConnectionId === null
-        ? { _tag: "unavailable", failure: NO_CONNECTION }
-        : yield* connections.withCredentials(batch.providerConnectionId).pipe(
+    const loadConnection = (id: ProviderConnectionId | null) =>
+      id === null
+        ? Effect.succeed<LoadedConnection>({
+            _tag: "unavailable",
+            failure: NO_CONNECTION,
+          })
+        : connections.withCredentials(id).pipe(
             Effect.map(
               (opened) => ({ _tag: "ready", opened }) satisfies LoadedConnection
             ),
@@ -928,16 +937,35 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
             })
           );
 
-    const connection =
-      loaded._tag === "ready" ? Option.some(loaded.opened) : Option.none();
+    const loaded = yield* loadConnection(batch.providerConnectionId);
 
-    const rate = Option.isSome(connection)
-      ? yield* sendingRateOf(connection.value)
-      : Option.none<number>();
+    const activeConnection = yield* Ref.make(
+      loaded._tag === "ready"
+        ? Option.some(loaded.opened)
+        : Option.none<ProviderConnectionWithCredentials>()
+    );
+
+    const rate =
+      loaded._tag === "ready"
+        ? yield* sendingRateOf(loaded.opened)
+        : Option.none<number>();
 
     const interval = rate.pipe(
       Option.map((perMinute) => Duration.millis(MINUTE_MS / perMinute))
     );
+
+    // WARNING: the queue drops a batch after its last delivery, so an email put off then would never be sent or recorded, and the Campaign would never finish; it's recorded failed instead.
+    const lastDelivery = attempt > QUEUE_RETRIES;
+
+    const serverFailure = yield* Ref.make(
+      loaded._tag === "unavailable"
+        ? Option.some(loaded.failure)
+        : Option.none<SendFailed>()
+    );
+
+    const serverPutOff = yield* Ref.make(false);
+    const anyPutOff = yield* Ref.make(false);
+    const stopped = yield* Ref.make(false);
 
     // WARNING: the slot is taken before the recipient is claimed, so however long the wait, the claim is never old enough for another delivery to take it as cut off.
     const waitForSendSlot = Effect.gen(function* waitForSendSlot() {
@@ -953,10 +981,26 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         now
       );
 
+      if (Option.isNone(slot)) {
+        yield* Ref.set(activeConnection, Option.none());
+        yield* Ref.set(serverFailure, Option.some(NO_CONNECTION));
+
+        return;
+      }
+
       const reserved = yield* DateTime.now;
 
-      if (Option.isSome(slot) && DateTime.isGreaterThan(slot.value, reserved)) {
+      if (DateTime.isGreaterThan(slot.value, reserved)) {
         yield* Effect.sleep(DateTime.distance(reserved, slot.value));
+
+        const refreshed = yield* loadConnection(batch.providerConnectionId);
+
+        if (refreshed._tag === "unavailable") {
+          yield* Ref.set(activeConnection, Option.none());
+          yield* Ref.set(serverFailure, Option.some(refreshed.failure));
+        } else {
+          yield* Ref.set(activeConnection, Option.some(refreshed.opened));
+        }
       }
     });
 
@@ -1028,30 +1072,19 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           email.replyTo = batch.replyTo;
         }
 
+        const currentConnection = yield* Ref.get(activeConnection);
+
         const sent: Effect.Effect<
           SentEmail,
           SendFailed | SendDeferred,
           SmtpProvider | SesProvider | CloudflareEmailProvider
-        > = Option.match(connection, {
+        > = Option.match(currentConnection, {
           onNone: () => Effect.fail(NO_CONNECTION),
           onSome: (opened) => sendThrough(opened, email),
         });
 
         return yield* sent;
       });
-
-    // WARNING: the queue drops a batch after its last delivery, so an email put off then would never be sent or recorded, and the Campaign would never finish; it's recorded failed instead.
-    const lastDelivery = attempt > QUEUE_RETRIES;
-
-    const serverFailure = yield* Ref.make(
-      loaded._tag === "unavailable"
-        ? Option.some(loaded.failure)
-        : Option.none<SendFailed>()
-    );
-
-    const serverPutOff = yield* Ref.make(false);
-    const anyPutOff = yield* Ref.make(false);
-    const stopped = yield* Ref.make(false);
 
     const sendUnlessServerFailed = (recipient: QueuedRecipient) =>
       Effect.flatMap(Ref.get(serverFailure), (earlier) =>

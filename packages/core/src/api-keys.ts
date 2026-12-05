@@ -13,7 +13,6 @@ import {
   CreatedApiKey,
   InsufficientScope,
   OrganizationNotFound,
-  RateLimited,
   SignInRequired,
 } from "@repo/domain";
 import { Context, DateTime, Duration, Effect, Option } from "effect";
@@ -23,7 +22,8 @@ import { Base64Url, Hex } from "effect/encoding";
 import { CurrentMembership } from "./current-membership.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
-import { RateLimiter } from "./rate-limiter.ts";
+import { consumeRateLimit } from "./rate-limiter.ts";
+import type { RateLimitInfo } from "./rate-limiter.ts";
 import { checkRecentSignIn } from "./recent-sign-in.ts";
 import {
   notifyOrganizationOwners,
@@ -47,12 +47,7 @@ export interface ActiveApiKey {
 }
 
 /** Rate-limit metadata reported after checking a key's per-minute quota. */
-export interface ApiKeyRateLimitInfo {
-  readonly limit: number;
-  readonly remaining: number;
-  readonly resetSeconds: number;
-  readonly retryAfterSeconds?: number | undefined;
-}
+export type ApiKeyRateLimitInfo = RateLimitInfo;
 
 /** Port: an Organization's API keys, stored as SHA-256 hashes at rest. */
 export class ApiKeys extends Context.Service<
@@ -201,31 +196,12 @@ export const asApiKeyOf =
       }
 
       const key = found.value;
-      const limiter = yield* RateLimiter;
 
-      const decision = yield* limiter.consume(
+      yield* consumeRateLimit(
         `api-key:${key.id}`,
-        API_KEY_RATE_LIMIT_RULE
+        API_KEY_RATE_LIMIT_RULE,
+        onRateLimit
       );
-
-      const retryAfterSeconds = decision.allowed
-        ? undefined
-        : Math.max(1, Math.ceil(Duration.toSeconds(decision.retryAfter)));
-
-      if (onRateLimit !== undefined) {
-        yield* onRateLimit({
-          limit: decision.limit,
-          remaining: decision.remaining,
-          resetSeconds: decision.resetSeconds,
-          retryAfterSeconds,
-        });
-      }
-
-      if (!decision.allowed) {
-        return yield* new RateLimited({
-          retryAfterSeconds: retryAfterSeconds ?? 1,
-        });
-      }
 
       const now = yield* DateTime.now;
       yield* apiKeys.touchLastUsed(key.id, now);

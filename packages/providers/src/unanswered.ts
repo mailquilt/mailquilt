@@ -9,7 +9,6 @@ const CONNECT_FAILURE_CODES = new Set([
   "EHOSTUNREACH",
   "ENETUNREACH",
   "ENOTFOUND",
-  "ETIMEDOUT",
   "UND_ERR_CONNECT_TIMEOUT",
 ]);
 
@@ -22,7 +21,12 @@ const ErrorWithCause = Schema.Struct({
   code: Schema.optionalKey(Schema.String),
   errors: Schema.optionalKey(Schema.Array(Schema.Unknown)),
   message: Schema.optionalKey(Schema.String),
+  syscall: Schema.optionalKey(Schema.String),
 });
+
+const isConnectFailure = ({ code = "", syscall }: typeof ErrorWithCause.Type) =>
+  CONNECT_FAILURE_CODES.has(code) ||
+  (code === "ETIMEDOUT" && syscall === "connect");
 
 const decodeErrorWithCause = Schema.decodeUnknownOption(ErrorWithCause);
 
@@ -102,7 +106,7 @@ export const unanswered = (
 
   const detail = `${provider} didn't answer: ${sanitizeProviderError(message)}`;
 
-  if (causes.some(({ code = "" }) => CONNECT_FAILURE_CODES.has(code))) {
+  if (causes.some(isConnectFailure)) {
     return new SendDeferred({
       everyEmail: true,
       failed: new SendFailed({ detail, reason: "unreachable" }),

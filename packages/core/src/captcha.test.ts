@@ -33,7 +33,11 @@ import {
 const fakeJsonResponse = (
   request: HttpClientRequest.HttpClientRequest,
   status: number,
-  body: Schema.Json
+  body: Schema.Json,
+  stream: Stream.Stream<
+    Uint8Array,
+    HttpClientError.HttpClientError
+  > = Stream.empty
 ) => {
   const unsupported = Effect.fail(
     new HttpClientError.HttpClientError({
@@ -59,7 +63,7 @@ const fakeJsonResponse = (
     remoteAddress: Option.none(),
     request,
     status,
-    stream: Stream.empty,
+    stream,
     text: Effect.succeed(JSON.stringify(body)),
     toJSON: request.toJSON,
     upgrade: unsupported,
@@ -186,13 +190,28 @@ describe("Captcha port", () => {
 
         assert.isFalse(rejected);
 
+        let errorBodyDrained = false;
+
         const errorLayer = turnstileCaptchaLayer({
           secretKey: Redacted.make("test-secret-key"),
           siteKey: "test-site-key",
         }).pipe(
           Layer.provide(
             fakeHttpClient((request) =>
-              Effect.succeed(fakeJsonResponse(request, 503, { error: "down" }))
+              Effect.succeed(
+                fakeJsonResponse(
+                  request,
+                  503,
+                  { error: "down" },
+                  Stream.make(new Uint8Array([1, 2, 3])).pipe(
+                    Stream.ensuring(
+                      Effect.sync(() => {
+                        errorBodyDrained = true;
+                      })
+                    )
+                  )
+                )
+              )
             )
           )
         );
@@ -208,6 +227,7 @@ describe("Captcha port", () => {
         }).pipe(Effect.provide(errorLayer));
 
         assert.isFalse(onUpstreamError);
+        assert.isTrue(errorBodyDrained);
       })
   );
 

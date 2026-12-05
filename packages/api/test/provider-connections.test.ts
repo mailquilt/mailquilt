@@ -992,7 +992,7 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
     "allows each person 10 test emails every 10 minutes across Organizations",
     () =>
       Effect.gen(function* testEmailLimit() {
-        const { client, params } = yield* owner;
+        const { client, cookie, params } = yield* owner;
 
         const secondOrganization = yield* client.organizations.create({
           payload: { name: "Beta" },
@@ -1029,8 +1029,25 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
         const secondOrgError = yield* secondOrgTestEmail.pipe(Effect.flip);
         const firstOrgError = yield* firstOrgTestEmail.pipe(Effect.flip);
 
+        const rawBlocked = yield* send(
+          "POST",
+          `/api/organizations/${params.organizationId}/provider-connections/${firstConnection.id}/test-emails`,
+          {
+            body: { to: "ada@example.com" },
+            headers: { cookie },
+          }
+        );
+
         assert.strictEqual(secondOrgError._tag, "RateLimited");
         assert.strictEqual(firstOrgError._tag, "RateLimited");
+        assert.strictEqual(rawBlocked.status, 429);
+        assert.strictEqual(rawBlocked.headers.get("ratelimit-limit"), "10");
+        assert.strictEqual(rawBlocked.headers.get("ratelimit-remaining"), "0");
+        assert.isAbove(Number(rawBlocked.headers.get("retry-after")), 0);
+        assert.strictEqual(
+          rawBlocked.headers.get("ratelimit-reset"),
+          rawBlocked.headers.get("retry-after")
+        );
       })
   );
 

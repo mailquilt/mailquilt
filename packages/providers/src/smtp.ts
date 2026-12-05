@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import { rootCertificates } from "node:tls";
 import type { ConnectionOptions } from "node:tls";
+import { domainToASCII } from "node:url";
 
 import { OutboundGuard, SendDeferred, SmtpProvider } from "@repo/core";
 import type {
@@ -68,6 +69,13 @@ const SERVICE_NOT_AVAILABLE = 421;
 
 const TRY_LATER_REPLY = { max: 499, min: 400 };
 
+const PERMANENT_GREETING_REFUSAL = { max: 599, min: 500 };
+
+const isPermanentGreetingRefusal = (responseCode: number | undefined) =>
+  responseCode !== undefined &&
+  responseCode >= PERMANENT_GREETING_REFUSAL.min &&
+  responseCode <= PERMANENT_GREETING_REFUSAL.max;
+
 // WARNING: only a failure that shows the server never took the email may be tried again; a connection lost or timed out later may be after the server took it, and trying again would send it twice.
 const showsNotTaken = ({
   code,
@@ -90,15 +98,23 @@ const toSendFailed = (error: typeof NodemailerError.Type) => {
     responseCode,
   } = error;
 
-  const reason = CERTIFICATE_OR_HANDSHAKE_CODE.test(originalCode)
-    ? "tls"
-    : (REASON_BY_CODE.get(code) ?? "failed");
+  const isConnectionProtocolError = code === "EPROTOCOL" && command === "CONN";
 
-  // WARNING: a greeting that isn't SMTP is another service's banner, such as SSH on a private network; never repeat it to the member.
+  let reason: SendFailureReason;
+
+  if (CERTIFICATE_OR_HANDSHAKE_CODE.test(originalCode)) {
+    reason = "tls";
+  } else if (isConnectionProtocolError) {
+    reason = "unreachable";
+  } else {
+    reason = REASON_BY_CODE.get(code) ?? "failed";
+  }
+
+  // WARNING: a greeting that isn't SMTP is another service's banner, such as SSH on a private network; never repeat it to the member. RFC 5321 421 and 5xx (554) greetings are genuine SMTP refusals whose reply helps the member diagnose blocks.
   if (
-    code === "EPROTOCOL" &&
-    command === "CONN" &&
-    responseCode !== SERVICE_NOT_AVAILABLE
+    isConnectionProtocolError &&
+    responseCode !== SERVICE_NOT_AVAILABLE &&
+    !isPermanentGreetingRefusal(responseCode)
   ) {
     return new SendFailed({
       detail: "The server didn't answer as an SMTP server.",
@@ -157,12 +173,23 @@ export interface SmtpProviderOptions {
   readonly trustedCertificates?: string;
 }
 
+const sniServerName = (host: string) => {
+  const stripped = host.replace(TRAILING_DOT, "");
+  const ascii = domainToASCII(stripped);
+
+  return ascii === "" ? stripped : ascii;
+};
+
 const tlsOptions = (host: string, options: SmtpProviderOptions) => {
   const tls: ConnectionOptions = { minVersion: "TLSv1.2" };
 
-  // WARNING: the socket goes to the checked IP, so the certificate must be checked against the host name; Node takes no server name for an IP.
+  // WARNING: the socket goes to the checked IP, so the certificate must be checked against the host name; Node takes no server name for an IP, and RFC 6066 SNI requires an ASCII A-label hostname.
   if (isIP(host) === 0) {
-    tls.servername = host.replace(TRAILING_DOT, "");
+    const servername = sniServerName(host);
+
+    if (servername !== "" && isIP(servername) === 0) {
+      tls.servername = servername;
+    }
   }
 
   if (options.trustedCertificates !== undefined) {

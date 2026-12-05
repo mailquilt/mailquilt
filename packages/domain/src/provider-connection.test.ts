@@ -4,11 +4,14 @@ import { Option, Redacted, Schema } from "effect";
 import {
   CloudflareCredentials,
   SesCredentials,
+  SmtpHost,
 } from "./provider-connection.ts";
 
 const decodeSes = Schema.decodeUnknownOption(SesCredentials);
 
 const decodeCloudflare = Schema.decodeUnknownOption(CloudflareCredentials);
+
+const decodeSmtpHost = Schema.decodeUnknownOption(SmtpHost);
 
 describe("Provider Connection access keys", () => {
   it("accepts valid AWS and Cloudflare credentials and trims surrounding spaces", () => {
@@ -81,5 +84,34 @@ describe("Provider Connection access keys", () => {
         `expected apiToken ${JSON.stringify(value)} to be rejected`
       );
     }
+  });
+});
+
+describe(SmtpHost, () => {
+  it.each([
+    "smtp.example.com",
+    "smtp.example.com.",
+    "localhost",
+    "127.0.0.1",
+    "::1",
+    "2001:db8::1",
+    "münchen.example",
+    "xn--mnchen-3ya.example",
+  ])("accepts valid SMTP host %s", (host) => {
+    assert.deepStrictEqual(decodeSmtpHost(`  ${host}  `), Option.some(host));
+  });
+
+  it.each([
+    ".",
+    "fe80::1%eth0",
+    "fe80::1%25eth0",
+    "[fe80::1%eth0]",
+    `${"ü".repeat(60)}.example`,
+    "smtp.ex ample.com",
+  ])("rejects invalid SMTP host %s", (host) => {
+    assert.isTrue(
+      Option.isNone(decodeSmtpHost(host)),
+      `expected SmtpHost ${JSON.stringify(host)} to be rejected`
+    );
   });
 });

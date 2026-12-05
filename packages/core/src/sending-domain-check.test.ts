@@ -41,6 +41,18 @@ describe("whether a DKIM selector's records publish a key", () => {
     ["only an empty key", ["v=DKIM1; k=rsa; p="], "revoked"],
     ["a record that isn't a key", ["v=spf1 -all"], "invalid"],
     ["another DKIM version", [`v=DKIM2; p=${PUBLISHED}`], "invalid"],
+    ["lowercase DKIM version value", [`v=dkim1; p=${PUBLISHED}`], "invalid"],
+    ["uppercase DKIM version tag", [`V=DKIM1; p=${PUBLISHED}`], "invalid"],
+    [
+      "whitespace around DKIM version equals",
+      [`v = DKIM1; p=${PUBLISHED}`],
+      "invalid",
+    ],
+    [
+      "DKIM version tag not at the start",
+      [`k=rsa; v=DKIM1; p=${PUBLISHED}`],
+      "invalid",
+    ],
     ["a key that isn't base64", ["v=DKIM1; p=not a key!"], "invalid"],
     [
       "a record that repeats a tag",
@@ -161,6 +173,30 @@ describe("what a DMARC record says for a domain", () => {
     [
       "a duplicate policy tag differing only in case",
       ["v=DMARC1; p=reject; P=none"],
+      true,
+      "fail",
+      "invalid",
+      null,
+    ],
+    [
+      "lowercase DMARC version value",
+      ["v=dmarc1; p=reject"],
+      true,
+      "fail",
+      "invalid",
+      null,
+    ],
+    [
+      "uppercase DMARC version tag",
+      ["V=DMARC1; p=reject"],
+      true,
+      "fail",
+      "invalid",
+      null,
+    ],
+    [
+      "whitespace around DMARC version equals",
+      ["v = DMARC1; p=reject"],
       true,
       "fail",
       "invalid",
@@ -357,6 +393,34 @@ describe("checking a Sending Domain's DNS", () => {
       assert.strictEqual(check.status, "ready");
       assert.strictEqual(check.dmarc.name, "_dmarc.acme.example");
     })
+  );
+
+  it.effect(
+    "ignores non-RFC DMARC records with wrong case or whitespace around equals",
+    () =>
+      Effect.gen(function* strictDmarcPrefix() {
+        const check = yield* checkSendingDomainDns({
+          ...ACME,
+          domain: "news.acme.example",
+        }).pipe(
+          Effect.provide(
+            zone({
+              "_dmarc.news.acme.example": [
+                txt("v=dmarc1; p=reject"),
+                txt("v = DMARC1; p=reject"),
+                txt("V=DMARC1; p=reject"),
+              ],
+              "news.acme.example": [txt("v=spf1 -all")],
+              "s1._domainkey.news.acme.example": [
+                txt(`v=DKIM1; p=${PUBLISHED}`),
+              ],
+            })
+          )
+        );
+
+        assert.strictEqual(check.status, "blocked");
+        assert.strictEqual(check.dmarc.problem, "missing");
+      })
   );
 
   it.effect("warns when the return path can't receive bounces", () =>

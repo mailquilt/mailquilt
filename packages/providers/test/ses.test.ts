@@ -37,7 +37,7 @@ const ERROR_TYPE_SUFFIX =
 
 interface RecordedResponse {
   readonly status: number;
-  readonly body: string;
+  readonly body: string | ReadableStream<Uint8Array>;
   readonly errorType?: string;
 }
 
@@ -582,5 +582,47 @@ layer(SesLive)("SES Provider", (test) => {
           reason: "failed",
         });
       })
+  );
+
+  test.effect(
+    "strips CR/LF line breaks from email subjects before sending to SES",
+    () =>
+      Effect.gen(function* stripsSubjectCrlf() {
+        yield* send({
+          ...EMAIL,
+          subject: "Hello\r\nBcc: attacker@example.com\nWorld",
+        });
+
+        const body = yield* lastBody;
+
+        assert.strictEqual(
+          body.Content.Simple.Subject.Data,
+          "HelloBcc: attacker@example.comWorld"
+        );
+      })
+  );
+
+  test.effect("drains non-2xx response bodies when reading maxSendRate", () =>
+    Effect.gen(function* drainsMaxSendRateErrorBody() {
+      const ses = yield* SesProvider;
+      const endpoint = yield* SesEndpoint;
+      let consumed = false;
+
+      const body = new ReadableStream<Uint8Array>({
+        cancel: () => {
+          consumed = true;
+        },
+        pull: (controller) => {
+          controller.enqueue(new TextEncoder().encode("access denied"));
+        },
+      });
+
+      yield* endpoint.answerNextWith({ body, status: 403 });
+
+      const limit = yield* ses.maxSendRate(SETTINGS);
+
+      assert.deepStrictEqual(limit, Option.none());
+      assert.isTrue(consumed);
+    })
   );
 });

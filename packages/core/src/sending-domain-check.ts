@@ -19,7 +19,11 @@ export interface SendingDomainToCheck {
 // WARNING: DMARCbis looks up at most 8 names, so a long domain jumps from itself to its last 7 labels; each lookup is a subrequest on Workers.
 const MAX_DMARC_LABELS = 7;
 
-const DMARC_RECORD = /^v\s*=\s*DMARC1\s*(?:;|$)/iu;
+// WARNING: RFC 7489 §6.6.1 / DMARCbis require exact case-sensitive `v=DMARC1` at the start without whitespace around `=`.
+const DMARC_RECORD = /^v=DMARC1(?:\s*;|\s*$)/u;
+
+// WARNING: RFC 6376 §3.6.1 requires `v=DKIM1` to be exact case-sensitive and the first tag when present.
+const DKIM_VERSION_PREFIX = /^v=DKIM1(?:\s*;|\s*$)/u;
 
 const SPF_RECORD = /^v=spf1(?:\s|$)/iu;
 
@@ -110,7 +114,7 @@ export const dkimProblemOf = (records: readonly string[]) => {
 
     const tags = tagsOf(record);
     const key = tags.get("p");
-    const isDkim = (tags.get("v") ?? "DKIM1").toUpperCase() === "DKIM1";
+    const isDkim = !tags.has("v") || DKIM_VERSION_PREFIX.test(record);
 
     return key !== undefined && isDkim ? [key.replaceAll(WHITESPACE, "")] : [];
   });
@@ -182,7 +186,7 @@ export const dmarcCheckOf = (
     };
   }
 
-  if (repeatsATag(record)) {
+  if (!DMARC_RECORD.test(record) || repeatsATag(record)) {
     return {
       check: {
         name,

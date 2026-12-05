@@ -36,7 +36,7 @@ interface SendRequest {
 const sendRequest = (email: OutgoingEmail) => {
   const request: SendRequest = {
     from: mailbox(email.from),
-    subject: email.subject,
+    subject: email.subject.replaceAll(LINE_BREAKS, ""),
     to: email.to,
   };
 

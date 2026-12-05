@@ -12,7 +12,6 @@ import type {
   SmtpServer,
 } from "@repo/domain";
 import {
-  RateLimited,
   SendFailed,
   TEST_EMAIL_LIMIT,
   TEST_EMAIL_SUBJECT,
@@ -27,7 +26,7 @@ import { CurrentUser } from "./current-user.ts";
 import { requireOrganizationNotSuspended } from "./organizations.ts";
 import { sendThrough } from "./provider.ts";
 import type { ProviderConnectionWithCredentials } from "./provider.ts";
-import { RateLimiter } from "./rate-limiter.ts";
+import { consumeRateLimit } from "./rate-limiter.ts";
 import { checkRecentSignIn } from "./recent-sign-in.ts";
 import {
   notifyOrganizationOwners,
@@ -298,18 +297,8 @@ export const sendTestEmail = (id: ProviderConnectionId, to: string) =>
   Effect.gen(function* sendProviderTestEmail() {
     yield* requireOrganizationNotSuspended;
     const user = yield* CurrentUser;
-    const limiter = yield* RateLimiter;
 
-    const decision = yield* limiter.consume(
-      `test-email:user:${user.id}`,
-      TEST_EMAIL_RULE
-    );
-
-    if (!decision.allowed) {
-      return yield* new RateLimited({
-        retryAfterSeconds: Math.ceil(Duration.toSeconds(decision.retryAfter)),
-      });
-    }
+    yield* consumeRateLimit(`test-email:user:${user.id}`, TEST_EMAIL_RULE);
 
     const connections = yield* ProviderConnections;
 

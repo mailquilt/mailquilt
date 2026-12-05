@@ -377,7 +377,18 @@ export const sesNotificationsLayer = Layer.effect(
         );
 
         const response = yield* http.get(url.href).pipe(
-          Effect.flatMap(HttpClientResponse.filterStatusOk),
+          Effect.flatMap((res) => {
+            if (res.status >= 200 && res.status < 300) {
+              return Effect.succeed(res);
+            }
+
+            return res.stream.pipe(
+              Stream.take(1),
+              Stream.runDrain,
+              Effect.ignore,
+              Effect.andThen(HttpClientResponse.filterStatusOk(res))
+            );
+          }),
           Effect.mapError(
             (error) =>
               new SnsUnreachable({
