@@ -87,6 +87,7 @@ export const SecurityEventsLive = Layer.effect(
                 where occurred_at < ${cutoffDate}
                 order by occurred_at asc, id asc
                 limit ${PRUNE_BATCH_SIZE}
+                for update skip locked
               ),
               removed as (
                 delete from security_events

@@ -1,10 +1,111 @@
-import { assert, describe, it } from "@effect/vitest";
-import { Effect, Stream } from "effect";
+import { PgClient } from "@effect/sql-pg";
+import { assert, describe, it, layer } from "@effect/vitest";
+import {
+  asMemberOf,
+  asSignedIn,
+  CONTACT_IMPORT_BATCH_SIZE,
+  ContactImports,
+  Sessions,
+} from "@repo/core";
+import {
+  ContactImportIdSchema,
+  OrganizationIdSchema,
+  UserIdSchema,
+} from "@repo/domain";
+import {
+  DateTime,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Redacted,
+  Stream,
+} from "effect";
+import { SecureRandom } from "effect/crypto";
+import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 
 import {
+  ContactImportsLive,
   parseCsvUploadStream,
   streamCsvUpload,
 } from "../src/contact-imports.ts";
+import { DatabaseLive } from "../src/database.ts";
+import { migrateDatabase } from "../src/migrate.ts";
+import { OrganizationsLive } from "../src/organizations.ts";
+import { RateLimiterLive } from "../src/rate-limiter.ts";
+import { emptyDatabase, PostgresLive } from "./postgres.ts";
+
+const OWNER_ID = UserIdSchema.make("usr_import_owner");
+const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
+
+const buildCsvLines = (start: number, count: number) => {
+  const lines: string[] = [];
+
+  for (let index = start; index < start + count; index += 1) {
+    lines.push(`user${index}@example.com,User ${index}`);
+  }
+
+  return `${lines.join("\n")}\n`;
+};
+
+const setupContactImportsDatabase = Effect.gen(function* setupDb() {
+  const url = yield* emptyDatabase;
+  const pg = PgClient.layer({ url: Redacted.make(url) });
+  const observerPg = PgClient.layer({ url: Redacted.make(url) });
+  const database = DatabaseLive.pipe(Layer.provideMerge(pg));
+
+  yield* migrateDatabase.pipe(Effect.provide(database));
+
+  yield* Effect.gen(function* seedOrgAndMember() {
+    const sql = yield* SqlClient.SqlClient;
+
+    yield* sql`
+      insert into users (id, name, email)
+      values (${OWNER_ID}, 'Owner', 'owner@example.com')
+    `;
+    yield* sql`
+      insert into organizations (id, name)
+      values (${ORG_ID}, 'Acme Imports')
+    `;
+    yield* sql`
+      insert into members (id, organization_id, user_id, role)
+      values ('mem_import_owner', ${ORG_ID}, ${OWNER_ID}, 'owner')
+    `;
+  }).pipe(Effect.provide(pg));
+
+  const sessions = Layer.succeed(Sessions, {
+    currentUser: Effect.succeed(
+      Option.some({
+        email: "owner@example.com",
+        id: OWNER_ID,
+        ipAddress: Option.none(),
+        signedInAt: DateTime.makeUnsafe("2026-12-05T10:00:00Z"),
+      })
+    ),
+  });
+
+  const repos = Layer.mergeAll(
+    pg,
+    sessions,
+    OrganizationsLive.pipe(
+      Layer.provide(database),
+      Layer.provide(SecureRandom.layerWebCrypto)
+    ),
+    ContactImportsLive.pipe(
+      Layer.provide(database),
+      Layer.provide(SecureRandom.layerWebCrypto)
+    ),
+    RateLimiterLive.pipe(Layer.provide(database))
+  );
+
+  return { observerPg, repos, url };
+});
+
+const runAsOrgOwner = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(asMemberOf(ORG_ID, "owner"), asSignedIn());
 
 describe(parseCsvUploadStream, () => {
   it.effect(
@@ -77,27 +178,41 @@ describe(parseCsvUploadStream, () => {
   );
 
   it.effect(
-    "flushes staged batches incrementally while streaming CSV chunks without buffering all rows",
+    "flushes earlier staged batches before the next stream chunk is even pulled",
     () =>
-      Effect.gen(function* streamInBatches() {
+      Effect.gen(function* streamInBatchesBeforeEof() {
         const events: string[] = [];
         const batchSizes: number[] = [];
+        const firstBatchFlushed = yield* Deferred.make<undefined>();
 
-        const chunks = [
-          new TextEncoder().encode(
-            "email,name\na@example.com,A\nb@example.com,B\n"
+        const gatedStream = Stream.concat(
+          Stream.succeed(
+            new TextEncoder().encode(
+              "email,name\na@example.com,A\nb@example.com,B\n"
+            )
           ),
-          new TextEncoder().encode(
-            "c@example.com,C\nd@example.com,D\ne@example.com,E\n"
-          ),
-        ];
+          Stream.fromEffect(
+            Effect.gen(function* waitForFirstBatch() {
+              assert.isTrue(yield* Deferred.isDone(firstBatchFlushed));
+              events.push("chunk2:pulled");
 
-        const result = yield* streamCsvUpload(Stream.fromIterable(chunks), {
+              return new TextEncoder().encode(
+                "c@example.com,C\nd@example.com,D\ne@example.com,E\n"
+              );
+            })
+          )
+        );
+
+        const result = yield* streamCsvUpload(gatedStream, {
           batchSize: 2,
           onBatch: (rows) =>
-            Effect.sync(() => {
+            Effect.gen(function* handleBatch() {
               events.push(`batch:${rows.map((r) => r.rowNumber).join(",")}`);
               batchSizes.push(rows.length);
+
+              if (rows[0]?.rowNumber === 1) {
+                yield* Deferred.succeed(firstBatchFlushed, undefined);
+              }
             }),
           onHeaders: (headers) =>
             Effect.sync(() => {
@@ -112,9 +227,407 @@ describe(parseCsvUploadStream, () => {
         assert.deepStrictEqual(events, [
           "headers:email,name",
           "batch:1,2",
+          "chunk2:pulled",
           "batch:3,4",
           "batch:5",
         ]);
       })
   );
 });
+
+layer(PostgresLive, { timeout: "2 minutes" })(
+  "ContactImportsLive Postgres streaming and pruning",
+  (test) => {
+    test.effect(
+      "commits staged row batches before EOF without holding a single transaction open, keeps incomplete uploads hidden and unstartable, and cleans up on mid-stream failure",
+      () =>
+        Effect.gen(function* verifyOutOfTransactionStreaming() {
+          const { observerPg, repos } = yield* setupContactImportsDatabase;
+
+          const chunk1 = new TextEncoder().encode(
+            `email,name\n${buildCsvLines(1, CONTACT_IMPORT_BATCH_SIZE)}`
+          );
+
+          const chunk2 = new TextEncoder().encode(
+            buildCsvLines(CONTACT_IMPORT_BATCH_SIZE + 1, 3)
+          );
+
+          const chunk1Emitted = yield* Deferred.make<undefined>();
+          const allowChunk2 = yield* Deferred.make<undefined>();
+
+          const slowUploadStream = Stream.concat(
+            Stream.fromEffect(
+              Effect.sync(() => chunk1).pipe(
+                Effect.tap(() => Deferred.succeed(chunk1Emitted, undefined))
+              )
+            ),
+            Stream.fromEffect(
+              Deferred.await(allowChunk2).pipe(Effect.as(chunk2))
+            )
+          );
+
+          const uploadFiber = yield* Effect.gen(function* runUpload() {
+            const contactImports = yield* ContactImports;
+
+            return yield* contactImports.createFromStream(
+              "slow.csv",
+              slowUploadStream
+            );
+          }).pipe(runAsOrgOwner, Effect.provide(repos), Effect.forkChild);
+
+          yield* Deferred.await(chunk1Emitted);
+
+          let committedImportId: string | null = null;
+          let visibleRowCount = 0;
+
+          for (let attempt = 0; attempt < 200; attempt += 1) {
+            const observed = yield* Effect.gen(function* inspectCommitted() {
+              const sql = yield* SqlClient.SqlClient;
+
+              const [row] = yield* sql<{
+                readonly id: string;
+                readonly staged_at: Date | null;
+                readonly row_count: number;
+              }>`
+                select
+                  ci.id,
+                  ci.staged_at,
+                  (select count(*)::int from contact_import_rows r where r.import_id = ci.id) as row_count
+                from contact_imports ci
+                where ci.organization_id = ${ORG_ID}
+                limit 1
+              `;
+
+              return row;
+            }).pipe(Effect.provide(observerPg));
+
+            if (
+              observed !== undefined &&
+              observed.row_count === CONTACT_IMPORT_BATCH_SIZE
+            ) {
+              assert.isNull(observed.staged_at);
+              committedImportId = observed.id;
+              visibleRowCount = observed.row_count;
+              break;
+            }
+
+            yield* TestClock.withLive(Effect.sleep(Duration.millis(10)));
+          }
+
+          assert.strictEqual(visibleRowCount, CONTACT_IMPORT_BATCH_SIZE);
+          assert.isNotNull(committedImportId);
+
+          const hiddenImportId = ContactImportIdSchema.make(
+            committedImportId ?? "imp_01h455vb4pex5vsknk084sn02q"
+          );
+
+          const [getWhileUploading, pageWhileUploading, startWhileUploading] =
+            yield* Effect.gen(function* checkVisibilityDuringUpload() {
+              const contactImports = yield* ContactImports;
+
+              const got = yield* contactImports
+                .get(hiddenImportId)
+                .pipe(Effect.flip);
+
+              const listed = yield* contactImports.page({});
+
+              const started = yield* contactImports
+                .start(
+                  hiddenImportId,
+                  [],
+                  { emailColumn: 0, fields: {} },
+                  () => Effect.void
+                )
+                .pipe(Effect.flip);
+
+              return [got, listed, started] as const;
+            }).pipe(runAsOrgOwner, Effect.provide(repos));
+
+          assert.strictEqual(getWhileUploading._tag, "ContactImportNotFound");
+          assert.strictEqual(pageWhileUploading.total, 0);
+          assert.strictEqual(startWhileUploading._tag, "ContactImportNotFound");
+
+          yield* Deferred.succeed(allowChunk2, undefined);
+          const created = yield* Fiber.join(uploadFiber);
+
+          assert.strictEqual(created.id, committedImportId);
+          assert.strictEqual(created.status, "pending_mapping");
+          assert.strictEqual(created.totalRows, CONTACT_IMPORT_BATCH_SIZE + 3);
+
+          const failingStream = Stream.make(
+            chunk1,
+            new TextEncoder().encode('"unclosed-quote@example.com,Broken')
+          );
+
+          const failedUpload = yield* Effect.gen(function* runFailingUpload() {
+            const contactImports = yield* ContactImports;
+
+            return yield* contactImports
+              .createFromStream("broken.csv", failingStream)
+              .pipe(Effect.flip);
+          }).pipe(runAsOrgOwner, Effect.provide(repos));
+
+          assert.strictEqual(failedUpload._tag, "InvalidCsvFile");
+
+          const remainingAfterFailure = yield* Effect.gen(
+            function* countRowsAfterFailure() {
+              const sql = yield* SqlClient.SqlClient;
+
+              const [counts] = yield* sql<{
+                readonly imports: number;
+                readonly rows: number;
+              }>`
+                select
+                  (select count(*)::int from contact_imports where organization_id = ${ORG_ID} and id <> ${created.id}) as imports,
+                  (select count(*)::int from contact_import_rows where organization_id = ${ORG_ID} and import_id <> ${created.id}) as rows
+              `;
+
+              return counts;
+            }
+          ).pipe(Effect.provide(observerPg));
+
+          assert.deepStrictEqual(remainingAfterFailure, {
+            imports: 0,
+            rows: 0,
+          });
+        })
+    );
+
+    test.effect(
+      "prunes abandoned pending_mapping, incomplete uploads, and stale queued/processing imports with bounded row deletion",
+      () =>
+        Effect.gen(function* verifyStaleAndChunkedPruning() {
+          const { observerPg, repos } = yield* setupContactImportsDatabase;
+
+          const uploaded = yield* Effect.gen(function* createTestImports() {
+            const contactImports = yield* ContactImports;
+
+            const largePending = yield* contactImports.createFromStream(
+              "large-pending.csv",
+              Stream.make(
+                new TextEncoder().encode(
+                  `email,name\n${buildCsvLines(1, 5500)}`
+                )
+              )
+            );
+
+            const staleQueued = yield* contactImports.createFromStream(
+              "stale-queued.csv",
+              Stream.make(
+                new TextEncoder().encode("email,name\na@example.com,A\n")
+              )
+            );
+
+            yield* contactImports.start(
+              staleQueued.id,
+              [],
+              { emailColumn: 0, fields: {} },
+              () => Effect.void
+            );
+
+            const staleProcessing = yield* contactImports.createFromStream(
+              "stale-processing.csv",
+              Stream.make(
+                new TextEncoder().encode("email,name\nb@example.com,B\n")
+              )
+            );
+
+            yield* contactImports.start(
+              staleProcessing.id,
+              [],
+              { emailColumn: 0, fields: {} },
+              () => Effect.void
+            );
+
+            const freshQueued = yield* contactImports.createFromStream(
+              "fresh-queued.csv",
+              Stream.make(
+                new TextEncoder().encode("email,name\nc@example.com,C\n")
+              )
+            );
+
+            yield* contactImports.start(
+              freshQueued.id,
+              [],
+              { emailColumn: 0, fields: {} },
+              () => Effect.void
+            );
+
+            return {
+              freshQueued,
+              largePending,
+              staleProcessing,
+              staleQueued,
+            };
+          }).pipe(runAsOrgOwner, Effect.provide(repos));
+
+          const abandonedUploadId = "imp_01h455vb4pex5vsknk084sn099";
+
+          yield* Effect.gen(function* ageImports() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              insert into contact_imports (id, organization_id, filename, status, headers, sample_rows, staged_at, created_at, updated_at)
+              values (${abandonedUploadId}, ${ORG_ID}, 'crashed.csv', 'pending_mapping', '["email"]'::jsonb, '[]'::jsonb, null, now() - interval '25 hours', now() - interval '25 hours')
+            `;
+            yield* sql`
+              insert into contact_import_rows (organization_id, import_id, row_number, values)
+              values (${ORG_ID}, ${abandonedUploadId}, 1, '["orphan@example.com"]'::jsonb)
+            `;
+            yield* sql`
+              update contact_imports
+              set created_at = now() - interval '25 hours'
+              where id = ${uploaded.largePending.id}
+            `;
+            yield* sql`
+              update contact_imports
+              set updated_at = now() - interval '25 hours'
+              where id = ${uploaded.staleQueued.id}
+            `;
+            yield* sql`
+              update contact_imports
+              set status = 'processing', updated_at = now() - interval '25 hours'
+              where id = ${uploaded.staleProcessing.id}
+            `;
+          }).pipe(Effect.provide(observerPg));
+
+          const prunedCount = yield* Effect.gen(function* runPrune() {
+            const contactImports = yield* ContactImports;
+            const now = yield* TestClock.withLive(DateTime.now);
+
+            return yield* contactImports.pruneAbandonedPendingMapping(
+              DateTime.subtract(now, { hours: 24 })
+            );
+          }).pipe(Effect.provide(repos));
+
+          assert.strictEqual(prunedCount, 4);
+
+          const summary = yield* Effect.gen(function* inspectAfterPrune() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const imports = yield* sql<{
+              readonly id: string;
+              readonly status: string;
+              readonly has_error: boolean;
+              readonly has_completed_at: boolean;
+            }>`
+              select
+                id,
+                status,
+                error_message is not null as has_error,
+                completed_at is not null as has_completed_at
+              from contact_imports
+              where organization_id = ${ORG_ID}
+              order by id
+            `;
+
+            const staged = yield* sql<{
+              readonly import_id: string;
+              readonly count: number;
+            }>`
+              select import_id, count(*)::int as count
+              from contact_import_rows
+              where organization_id = ${ORG_ID}
+              group by import_id
+            `;
+
+            return { imports, staged };
+          }).pipe(Effect.provide(observerPg));
+
+          const byId = new Map(summary.imports.map((row) => [row.id, row]));
+
+          assert.isUndefined(byId.get(abandonedUploadId));
+          assert.deepStrictEqual(byId.get(uploaded.largePending.id), {
+            has_completed_at: true,
+            has_error: true,
+            id: uploaded.largePending.id,
+            status: "failed",
+          });
+          assert.deepStrictEqual(byId.get(uploaded.staleQueued.id), {
+            has_completed_at: true,
+            has_error: true,
+            id: uploaded.staleQueued.id,
+            status: "failed",
+          });
+          assert.deepStrictEqual(byId.get(uploaded.staleProcessing.id), {
+            has_completed_at: true,
+            has_error: true,
+            id: uploaded.staleProcessing.id,
+            status: "failed",
+          });
+          assert.strictEqual(
+            byId.get(uploaded.freshQueued.id)?.status,
+            "queued"
+          );
+
+          assert.deepStrictEqual(summary.staged, [
+            { count: 1, import_id: uploaded.freshQueued.id },
+          ]);
+
+          const interruptedGate = yield* Deferred.make<undefined>();
+
+          const chunk1 = new TextEncoder().encode(
+            `email,name\n${buildCsvLines(1, CONTACT_IMPORT_BATCH_SIZE)}`
+          );
+
+          const interruptibleStream = Stream.concat(
+            Stream.fromEffect(
+              Effect.sync(() => chunk1).pipe(
+                Effect.tap(() => Deferred.succeed(interruptedGate, undefined))
+              )
+            ),
+            Stream.fromEffect(Effect.never)
+          );
+
+          const interruptedFiber = yield* Effect.gen(
+            function* runInterrupted() {
+              const contactImports = yield* ContactImports;
+
+              return yield* contactImports.createFromStream(
+                "interrupted.csv",
+                interruptibleStream
+              );
+            }
+          ).pipe(runAsOrgOwner, Effect.provide(repos), Effect.forkChild);
+
+          yield* Deferred.await(interruptedGate);
+
+          for (let attempt = 0; attempt < 200; attempt += 1) {
+            const [stagedCount] = yield* Effect.gen(function* countStaged() {
+              const sql = yield* SqlClient.SqlClient;
+
+              return yield* sql<{ readonly count: number }>`
+                select count(*)::int as count
+                from contact_import_rows
+                where organization_id = ${ORG_ID}
+                  and import_id <> ${uploaded.freshQueued.id}
+              `;
+            }).pipe(Effect.provide(observerPg));
+
+            if ((stagedCount?.count ?? 0) === CONTACT_IMPORT_BATCH_SIZE) {
+              break;
+            }
+
+            yield* TestClock.withLive(Effect.sleep(Duration.millis(10)));
+          }
+
+          yield* Fiber.interrupt(interruptedFiber);
+
+          const [leftover] = yield* Effect.gen(function* checkLeftover() {
+            const sql = yield* SqlClient.SqlClient;
+
+            return yield* sql<{
+              readonly imports: number;
+              readonly rows: number;
+            }>`
+              select
+                (select count(*)::int from contact_imports where organization_id = ${ORG_ID} and staged_at is null) as imports,
+                (select count(*)::int from contact_import_rows where organization_id = ${ORG_ID} and import_id <> ${uploaded.freshQueued.id}) as rows
+            `;
+          }).pipe(Effect.provide(observerPg));
+
+          assert.deepStrictEqual(leftover, { imports: 0, rows: 0 });
+        })
+    );
+  }
+);

@@ -119,7 +119,7 @@ export const PreferencesLive = Layer.effect(
                 where organization_id = ${organization}
                   and contact_id = ${contactId}
                   and list_id = ${listId}
-                  and status <> 'subscribed'
+                  and (status <> 'subscribed' or exists (select 1 from lifted))
               `);
             })
           );

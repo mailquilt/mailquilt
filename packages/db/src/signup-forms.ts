@@ -222,6 +222,7 @@ export const SignupFormsLive = Layer.effect(
                     sql`lower(${lists.signupFormSlug}) = lower(${slug})`
                   )
                 )
+                .for("key share")
                 .pipe(Effect.orDie);
 
               if (list === undefined || list.slug === null) {
@@ -276,6 +277,7 @@ export const SignupFormsLive = Layer.effect(
                     sql`lower(${contacts.email}) = lower(${email})`
                   )
                 )
+                .for("no key update")
                 .pipe(Effect.orDie);
 
               if (contact === undefined || contact.optedOutAt !== null) {
@@ -341,13 +343,14 @@ export const SignupFormsLive = Layer.effect(
                 return yield* new ListNotFound();
               }
 
-              if (changes.slug !== null) {
+              if (changes.enabled && changes.slug !== null) {
                 const [conflict] = yield* db
                   .select({ id: lists.id })
                   .from(lists)
                   .where(
                     and(
                       ne(lists.id, listId),
+                      eq(lists.signupFormEnabled, true),
                       sql`lower(${lists.signupFormSlug}) = lower(${changes.slug})`
                     )
                   )

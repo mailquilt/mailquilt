@@ -1,109 +1,147 @@
 import { PgClient } from "@effect/sql-pg";
-import { assert, describe, it } from "@effect/vitest";
-import { DeliveryEventPartitions } from "@repo/core";
-import { Effect, Layer, Stream } from "effect";
-import { Reactivity } from "effect/reactivity";
-import { SqlClient, Statement } from "effect/sql";
-import type { Connection } from "effect/sql/SqlConnection";
+import { assert, layer } from "@effect/vitest";
+import { DeliveryEventPartitions, PARTITION_MONTHS_AHEAD } from "@repo/core";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Redacted } from "effect";
+import { SqlClient } from "effect/sql";
 
 import { DatabaseLive } from "../src/database.ts";
-import { DeliveryEventPartitionsLive } from "../src/delivery-event-partitions.ts";
+import { deliveryEventPartitionsLayer } from "../src/delivery-event-partitions.ts";
+import { migrateDatabase } from "../src/migrate.ts";
+import { emptyDatabase, PostgresLive } from "./postgres.ts";
 
-describe("Delivery event partition retention", () => {
-  it.effect(
-    "sets a transaction-local lock_timeout before dropping expired delivery_events partitions",
-    () =>
-      Effect.gen(function* verifyDropOlderThanLockTimeout() {
-        const executed: {
-          readonly params: readonly unknown[];
-          readonly sql: string;
-        }[] = [];
+const migratedDatabaseWithSingleConnPool = Effect.gen(
+  function* setupDatabase() {
+    const url = yield* emptyDatabase;
 
-        const record = (sql: string, params: readonly unknown[]) =>
-          Effect.sync(() => {
-            executed.push({ params, sql });
+    const setupClient = PgClient.layer({ url: Redacted.make(url) });
 
-            return sql.includes("drop_delivery_event_partitions")
-              ? [{ dropped: 2 }]
-              : [];
-          });
+    yield* migrateDatabase.pipe(
+      Effect.provide(DatabaseLive),
+      Effect.provide(setupClient)
+    );
 
-        const connection: Connection = {
-          execute: (sql, params) => record(sql, params),
-          executeRaw: (sql, params) =>
-            record(sql, params).pipe(Effect.map((rows) => ({ rows }))),
-          executeStream: () => Stream.empty,
-          executeUnprepared: (sql, params) => record(sql, params),
-          executeValues: (sql, params) =>
-            record(sql, params).pipe(Effect.as([])),
-          executeValuesUnprepared: (sql, params) =>
-            record(sql, params).pipe(Effect.as([])),
-        };
+    yield* Effect.gen(function* seedPastPartition() {
+      const sql = yield* SqlClient.SqlClient;
 
-        const fakePgClient = Layer.effect(
-          PgClient.PgClient,
-          Effect.gen(function* makeFakePgClient() {
-            const client = yield* SqlClient.make({
-              acquirer: Effect.succeed(connection),
-              compiler: PgClient.makeCompiler(),
-              driver: "pg-fake",
-              spanAttributes: [],
-            });
+      yield* sql.unsafe(`
+        do $$
+        declare
+          m timestamp := date_trunc('month', now() at time zone 'UTC') - interval '15 months';
+        begin
+          execute format(
+            'create table if not exists %I partition of delivery_events for values from (%L) to (%L)',
+            'delivery_events_' || to_char(m, 'YYYY_MM'),
+            m at time zone 'UTC',
+            (m + interval '1 month') at time zone 'UTC'
+          );
+        end
+        $$`);
+    }).pipe(Effect.provide(setupClient));
 
-            return Object.assign(client, {
-              [PgClient.TypeId]: PgClient.TypeId,
-              config: {},
-              json: () => Statement.fragment([]),
-              listen: () => Effect.die("unused in test"),
-              notify: () => Effect.void,
-              poolStats: Effect.succeed({
-                idle: 0,
-                max: 1,
-                min: 1,
-                pending: 0,
-                used: 1,
-              }),
-            });
-          })
-        ).pipe(Layer.provide(Reactivity.layer));
+    const singleConnClient = PgClient.layer({
+      maxConnections: 1,
+      url: Redacted.make(url),
+    });
 
-        const partitionsLayer = DeliveryEventPartitionsLive.pipe(
-          Layer.provide(DatabaseLive),
-          Layer.provide(fakePgClient)
-        );
+    const partitions = deliveryEventPartitionsLayer({
+      lockTimeout: "100ms",
+    }).pipe(Layer.provide(DatabaseLive), Layer.provide(singleConnClient));
 
-        const dropped = yield* Effect.gen(function* runDrop() {
-          const partitions = yield* DeliveryEventPartitions;
+    return {
+      lockerClient: setupClient,
+      singleConnLayer: Layer.mergeAll(singleConnClient, partitions),
+    };
+  }
+);
 
-          return yield* partitions.dropOlderThan(13);
-        }).pipe(Effect.provide(partitionsLayer));
+const holdAccessShareOnDeliveryEvents = (
+  lockerClient: Layer.Layer<SqlClient.SqlClient | PgClient.PgClient, unknown>
+) =>
+  Effect.gen(function* startLocker() {
+    const lockHeld = yield* Deferred.make<undefined>();
+    const releaseLock = yield* Deferred.make<undefined>();
 
-        assert.strictEqual(dropped, 2);
+    const fiber = yield* Effect.gen(function* holdLock() {
+      const sql = yield* SqlClient.SqlClient;
 
-        const statements = executed.map((entry) => entry.sql.trim());
+      yield* sql.withTransaction(
+        Effect.gen(function* lockTable() {
+          yield* sql`lock table delivery_events in access share mode`;
+          yield* Deferred.succeed(lockHeld, undefined);
+          yield* Deferred.await(releaseLock);
+        })
+      );
+    }).pipe(Effect.provide(lockerClient), Effect.orDie, Effect.forkChild);
 
-        const beginIndex = statements.findIndex((s) =>
-          s.toUpperCase().startsWith("BEGIN")
-        );
+    yield* Deferred.await(lockHeld);
 
-        const lockTimeoutIndex = statements.findIndex((s) =>
-          s.includes("set_config('lock_timeout'")
-        );
+    const release = Deferred.succeed(releaseLock, undefined).pipe(
+      Effect.andThen(Fiber.join(fiber))
+    );
 
-        const dropIndex = statements.findIndex((s) =>
-          s.includes("drop_delivery_event_partitions(")
-        );
+    return { release };
+  });
 
-        const commitIndex = statements.findIndex((s) =>
-          s.toUpperCase().startsWith("COMMIT")
-        );
+const currentSessionLockTimeout = Effect.gen(function* showLockTimeout() {
+  const sql = yield* SqlClient.SqlClient;
 
-        assert.isAtLeast(beginIndex, 0);
-        assert.isAbove(lockTimeoutIndex, beginIndex);
-        assert.isAbove(dropIndex, lockTimeoutIndex);
-        assert.isAbove(commitIndex, dropIndex);
-        assert.deepStrictEqual(executed[lockTimeoutIndex]?.params, ["5s"]);
-        assert.deepStrictEqual(executed[dropIndex]?.params, [13]);
-      })
-  );
+  const [row] = yield* sql<{ readonly lock_timeout: string }>`
+    show lock_timeout
+  `;
+
+  return row?.lock_timeout;
 });
+
+layer(PostgresLive, { timeout: "2 minutes" })(
+  "Delivery event partition lock timeouts",
+  (test) => {
+    test.effect(
+      "fails fast with lock_timeout on both createAhead and dropOlderThan under ACCESS SHARE contention without leaking lock_timeout onto the session",
+      () =>
+        Effect.gen(function* testLockContention() {
+          const { lockerClient, singleConnLayer } =
+            yield* migratedDatabaseWithSingleConnPool;
+
+          yield* Effect.gen(function* runChecks() {
+            const partitions = yield* DeliveryEventPartitions;
+
+            const locker = yield* holdAccessShareOnDeliveryEvents(lockerClient);
+
+            const [createExit, dropExit] = yield* Effect.gen(
+              function* attemptContendedDdl() {
+                const create = yield* partitions
+                  .createAhead(PARTITION_MONTHS_AHEAD + 1)
+                  .pipe(Effect.exit);
+
+                const drop = yield* partitions
+                  .dropOlderThan(13)
+                  .pipe(Effect.exit);
+
+                return [create, drop] as const;
+              }
+            ).pipe(Effect.ensuring(locker.release));
+
+            assert.isTrue(Exit.isFailure(createExit));
+            assert.isTrue(Exit.isFailure(dropExit));
+
+            if (Exit.isFailure(createExit)) {
+              assert.match(Cause.pretty(createExit.cause), /lock timeout/iu);
+            }
+
+            if (Exit.isFailure(dropExit)) {
+              assert.match(Cause.pretty(dropExit.cause), /lock timeout/iu);
+            }
+
+            assert.strictEqual(yield* currentSessionLockTimeout, "0");
+
+            yield* partitions.createAhead(PARTITION_MONTHS_AHEAD + 1);
+            assert.strictEqual(yield* currentSessionLockTimeout, "0");
+
+            const dropped = yield* partitions.dropOlderThan(13);
+            assert.strictEqual(dropped, 1);
+            assert.strictEqual(yield* currentSessionLockTimeout, "0");
+          }).pipe(Effect.provide(singleConnLayer));
+        })
+    );
+  }
+);

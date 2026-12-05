@@ -6,6 +6,7 @@ import type {
   InvitationPreview,
   MemberAlreadyExists,
   Organization,
+  OrganizationNotFound,
   Role,
   UserId,
 } from "@repo/domain";
@@ -51,7 +52,7 @@ export class Invitations extends Context.Service<
         readonly invitation: Invitation;
         readonly organizationName: string;
       },
-      MemberAlreadyExists | InvitationAlreadyExists,
+      MemberAlreadyExists | InvitationAlreadyExists | OrganizationNotFound,
       CurrentOrganization
     >;
     /** Atomically revokes a pending invitation and creates a replacement with a fresh expiry. */
@@ -64,7 +65,7 @@ export class Invitations extends Context.Service<
         readonly invitation: Invitation;
         readonly organizationName: string;
       },
-      InvitationNotFound | MemberAlreadyExists,
+      InvitationNotFound | MemberAlreadyExists | OrganizationNotFound,
       CurrentOrganization
     >;
     /** Revokes a pending invitation in the Organization. */

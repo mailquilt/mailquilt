@@ -28,13 +28,12 @@ export const suspendOrganization = (
 
     return yield* securityEvents.withTransaction(
       Effect.gen(function* suspendAndRecord() {
-        const wasSuspended = yield* organizations.isSuspended.pipe(
-          Effect.provideService(CurrentOrganization, { id: organizationId })
+        const { changed, organization } = yield* organizations.suspend(
+          organizationId,
+          reason
         );
 
-        const suspended = yield* organizations.suspend(organizationId, reason);
-
-        if (!wasSuspended) {
+        if (changed) {
           yield* securityEvents
             .record({
               actorEmail: admin.email,
@@ -48,7 +47,7 @@ export const suspendOrganization = (
             );
         }
 
-        return suspended;
+        return organization;
       })
     );
   });
@@ -65,13 +64,10 @@ export const unsuspendOrganization = (organizationId: OrganizationId) =>
 
     return yield* securityEvents.withTransaction(
       Effect.gen(function* unsuspendAndRecord() {
-        const wasSuspended = yield* organizations.isSuspended.pipe(
-          Effect.provideService(CurrentOrganization, { id: organizationId })
-        );
+        const { changed, organization } =
+          yield* organizations.unsuspend(organizationId);
 
-        const unsuspended = yield* organizations.unsuspend(organizationId);
-
-        if (wasSuspended) {
+        if (changed) {
           yield* securityEvents
             .record({
               actorEmail: admin.email,
@@ -85,7 +81,7 @@ export const unsuspendOrganization = (organizationId: OrganizationId) =>
             );
         }
 
-        return unsuspended;
+        return organization;
       })
     );
   });

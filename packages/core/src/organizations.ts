@@ -51,7 +51,7 @@ export class Organizations extends Context.Service<
       postalAddress: string
     ) => Effect.Effect<
       Organization,
-      never,
+      OrganizationNotFound,
       CurrentOrganization | CurrentMembership
     >;
     /** Sets or clears the custom hostname used for open and click tracking links. */
@@ -59,7 +59,7 @@ export class Organizations extends Context.Service<
       trackingDomain: string | null
     ) => Effect.Effect<
       Organization,
-      never,
+      OrganizationNotFound,
       CurrentOrganization | CurrentMembership
     >;
     /** The current Organization's configured tracking domain, or `null` when unset. */
@@ -76,27 +76,31 @@ export class Organizations extends Context.Service<
       never,
       InstanceAdmin
     >;
-    /** Suspends an Organization so it cannot send email until unsuspended. */
+    /** Suspends an Organization so it cannot send email until unsuspended, reporting whether it transitioned into suspended state. */
     readonly suspend: (
       organizationId: OrganizationId,
       reason: string
     ) => Effect.Effect<
-      InstanceOrganization,
+      {
+        readonly changed: boolean;
+        readonly organization: InstanceOrganization;
+      },
       OrganizationNotFound,
       InstanceAdmin
     >;
-    /** Lifts an Organization's suspension so it can send email again. */
-    readonly unsuspend: (
-      organizationId: OrganizationId
-    ) => Effect.Effect<
-      InstanceOrganization,
+    /** Lifts an Organization's suspension so it can send email again, reporting whether it was suspended before the update. */
+    readonly unsuspend: (organizationId: OrganizationId) => Effect.Effect<
+      {
+        readonly changed: boolean;
+        readonly organization: InstanceOrganization;
+      },
       OrganizationNotFound,
       InstanceAdmin
     >;
     /** The Organization this request acts in, with the signed-in person's role. */
     readonly current: Effect.Effect<
       Organization,
-      never,
+      OrganizationNotFound,
       CurrentOrganization | CurrentMembership
     >;
     /** The current Organization's name and the email addresses of all its owners. */

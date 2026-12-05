@@ -63,9 +63,10 @@ export class ContactImports extends Context.Service<
   ContactImports,
   {
     /**
-     * Streams a CSV byte stream, validates its structure and row/column
-     * limits, stages its data rows in set-based batches, and creates a
-     * `pending_mapping` ContactImport in one transaction.
+     * Streams a CSV byte stream outside a single long-lived transaction,
+     * validates its structure and row/column limits, stages its data rows in
+     * short set-based batches, finalizes the `pending_mapping` ContactImport
+     * on EOF, and cleans up staged rows if the upload fails or is interrupted.
      */
     readonly createFromStream: (
       filename: string | null,
@@ -139,8 +140,10 @@ export class ContactImports extends Context.Service<
     ) => Effect.Effect<void, never, CurrentOrganization>;
     /**
      * Expires abandoned `pending_mapping` imports created before `olderThan`
-     * and deletes their staged rows inside one transaction, returning how many
-     * imports were pruned.
+     * (and deletes incomplete uploads whose staging never finished), fails
+     * stale `queued` or `processing` imports whose `updated_at` is before
+     * `olderThan`, and deletes their staged rows in bounded batches, returning
+     * how many imports were pruned.
      */
     readonly pruneAbandonedPendingMapping: (
       olderThan: DateTime.Utc
@@ -276,8 +279,9 @@ export const processContactImport = (
 
 /**
  * Daily maintenance: expires abandoned `pending_mapping` Contact CSV imports
- * older than `PENDING_CONTACT_IMPORT_TTL_HOURS` (24 hours) and deletes their
- * staged rows.
+ * and stale `queued`/`processing` imports older than
+ * `PENDING_CONTACT_IMPORT_TTL_HOURS` (24 hours) and deletes their staged rows
+ * in bounded batches.
  */
 export const pruneAbandonedContactImports = Effect.gen(
   function* pruneAbandonedImports() {

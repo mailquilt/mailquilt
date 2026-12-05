@@ -50,8 +50,11 @@ export const migrateFrom = (
 
     yield* db.transaction(() =>
       Effect.gen(function* migrateUnderLock() {
-        // WARNING: clear statement_timeout before taking the advisory lock, so neither a long migration nor a replica waiting behind one times out.
+        // WARNING: clear statement_timeout and idle_in_transaction_session_timeout before taking the advisory lock, so neither a long migration nor a replica waiting behind one times out.
         yield* db.execute(sql`set local statement_timeout = 0`);
+        yield* db.execute(
+          sql`set local idle_in_transaction_session_timeout = 0`
+        );
         yield* db.execute(
           sql`select pg_advisory_xact_lock(${MIGRATION_ADVISORY_LOCK})`
         );

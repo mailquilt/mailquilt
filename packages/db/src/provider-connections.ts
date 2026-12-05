@@ -345,6 +345,24 @@ export const ProviderConnectionsLive = Layer.effect(
 
               yield* lockDefaults(organization).pipe(Effect.orDie);
 
+              const [existing] = yield* db
+                .select(connectionColumns)
+                .from(providerConnections)
+                .where(inOrganization(organization, id))
+                .pipe(Effect.orDie);
+
+              if (existing === undefined) {
+                return yield* new ProviderConnectionNotFound();
+              }
+
+              if (existing.defaultForCampaigns) {
+                const connection = yield* decodeConnection(
+                  toConnection(existing)
+                ).pipe(Effect.orDie);
+
+                return { changed: false, connection };
+              }
+
               yield* db
                 .update(providerConnections)
                 .set({ defaultForCampaigns: false })
@@ -367,9 +385,11 @@ export const ProviderConnectionsLive = Layer.effect(
                 return yield* new ProviderConnectionNotFound();
               }
 
-              return yield* decodeConnection(toConnection(made)).pipe(
-                Effect.orDie
-              );
+              const connection = yield* decodeConnection(
+                toConnection(made)
+              ).pipe(Effect.orDie);
+
+              return { changed: true, connection };
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),

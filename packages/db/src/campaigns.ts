@@ -368,27 +368,41 @@ export const CampaignsLive = Layer.effect(
       to: "paused" | "cancelled"
     ) =>
       Effect.gen(function* moveSendingCampaign() {
-        const [moved] = yield* db
-          .update(campaigns)
-          .set({ status: to, updatedAt: sql`now()` })
-          .where(
-            and(
-              inOrganization(organization, id),
-              or(
-                to === "cancelled"
-                  ? eq(campaigns.status, "cancelled")
-                  : sql`false`,
-                and(
-                  inArray(campaigns.status, from),
-                  sql`${campaigns.recipientsSent} + ${campaigns.recipientsFailed} < ${campaigns.recipientsTotal}`
+        const moved = yield* db
+          .transaction(() =>
+            Effect.gen(function* moveInsideTransaction() {
+              const [updated] = yield* db
+                .update(campaigns)
+                .set({ status: to, updatedAt: sql`now()` })
+                .where(
+                  and(
+                    inOrganization(organization, id),
+                    or(
+                      to === "cancelled"
+                        ? eq(campaigns.status, "cancelled")
+                        : sql`false`,
+                      and(
+                        inArray(campaigns.status, from),
+                        sql`${campaigns.recipientsSent} + ${campaigns.recipientsFailed} < ${campaigns.recipientsTotal}`
+                      )
+                    )
+                  )
                 )
-              )
-            )
-          )
-          .returning({ id: campaigns.id })
-          .pipe(Effect.orDie);
+                .returning({ id: campaigns.id })
+                .pipe(Effect.orDie);
 
-        if (moved === undefined) {
+              if (updated === undefined) {
+                return Option.none();
+              }
+
+              return Option.some(
+                yield* one(organization, id).pipe(Effect.orDie)
+              );
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die));
+
+        if (Option.isNone(moved)) {
           yield* finishIfDone(organization, id).pipe(Effect.orDie);
 
           return yield* refusedOrMissing(
@@ -398,7 +412,7 @@ export const CampaignsLive = Layer.effect(
           );
         }
 
-        return yield* one(organization, id).pipe(Effect.orDie);
+        return moved.value;
       });
 
     return {
@@ -410,7 +424,7 @@ export const CampaignsLive = Layer.effect(
             Effect.provideService(SecureRandom.SecureRandom, random)
           );
 
-          yield* db
+          return yield* db
             .transaction(() =>
               Effect.gen(function* insertCampaign() {
                 yield* requireLists(
@@ -438,11 +452,11 @@ export const CampaignsLive = Layer.effect(
                   .insert(campaignLists)
                   .values(listRows(organization, id, draft))
                   .pipe(Effect.orDie);
+
+                return yield* one(organization, id).pipe(Effect.orDie);
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
-
-          return yield* one(organization, id).pipe(Effect.orDie);
         }),
 
       countRecipients: (lists) =>
@@ -1075,27 +1089,31 @@ export const CampaignsLive = Layer.effect(
           .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       cancelSchedule: (id) =>
-        Effect.gen(function* cancelSchedule() {
-          const organization = yield* currentOrganizationId;
+        db
+          .transaction(() =>
+            Effect.gen(function* cancelSchedule() {
+              const organization = yield* currentOrganizationId;
 
-          const [cancelled] = yield* db
-            .update(campaigns)
-            .set({ ...NO_SCHEDULE, status: "draft", updatedAt: sql`now()` })
-            .where(
-              and(
-                inOrganization(organization, id),
-                inArray(campaigns.status, ["draft", "scheduled"])
-              )
-            )
-            .returning({ id: campaigns.id })
-            .pipe(Effect.orDie);
+              const [cancelled] = yield* db
+                .update(campaigns)
+                .set({ ...NO_SCHEDULE, status: "draft", updatedAt: sql`now()` })
+                .where(
+                  and(
+                    inOrganization(organization, id),
+                    inArray(campaigns.status, ["draft", "scheduled"])
+                  )
+                )
+                .returning({ id: campaigns.id })
+                .pipe(Effect.orDie);
 
-          if (cancelled === undefined) {
-            return yield* notDraftOrMissing(organization, id);
-          }
+              if (cancelled === undefined) {
+                return yield* notDraftOrMissing(organization, id);
+              }
 
-          return yield* one(organization, id).pipe(Effect.orDie);
-        }),
+              return yield* one(organization, id).pipe(Effect.orDie);
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       missSchedule: (id, at, reason) =>
         Effect.gen(function* missSchedule() {
@@ -1118,65 +1136,57 @@ export const CampaignsLive = Layer.effect(
         }).pipe(Effect.orDie),
 
       update: (id, draft) =>
-        Effect.gen(function* updateCampaign() {
-          const organization = yield* currentOrganizationId;
+        db
+          .transaction(() =>
+            Effect.gen(function* replaceDraft() {
+              const organization = yield* currentOrganizationId;
 
-          const updated = yield* db
-            .transaction(() =>
-              Effect.gen(function* replaceDraft() {
-                yield* requireLists(
-                  db,
-                  organization,
-                  [...draft.listIds, ...draft.excludedListIds],
-                  { lock: true }
-                );
-                yield* requireConnection(
-                  db,
-                  organization,
-                  draft.providerConnectionId
-                );
+              yield* requireLists(
+                db,
+                organization,
+                [...draft.listIds, ...draft.excludedListIds],
+                { lock: true }
+              );
+              yield* requireConnection(
+                db,
+                organization,
+                draft.providerConnectionId
+              );
 
-                const [row] = yield* db
-                  .update(campaigns)
-                  .set({ ...draftColumns(draft), updatedAt: sql`now()` })
-                  .where(
-                    and(
-                      inOrganization(organization, id),
-                      eq(campaigns.status, "draft")
-                    )
+              const [row] = yield* db
+                .update(campaigns)
+                .set({ ...draftColumns(draft), updatedAt: sql`now()` })
+                .where(
+                  and(
+                    inOrganization(organization, id),
+                    eq(campaigns.status, "draft")
                   )
-                  .returning({ id: campaigns.id })
-                  .pipe(Effect.orDie);
+                )
+                .returning({ id: campaigns.id })
+                .pipe(Effect.orDie);
 
-                if (row === undefined) {
-                  return false;
-                }
+              if (row === undefined) {
+                return yield* notDraftOrMissing(organization, id);
+              }
 
-                yield* db
-                  .delete(campaignLists)
-                  .where(
-                    and(
-                      eq(campaignLists.organizationId, organization),
-                      eq(campaignLists.campaignId, id)
-                    )
+              yield* db
+                .delete(campaignLists)
+                .where(
+                  and(
+                    eq(campaignLists.organizationId, organization),
+                    eq(campaignLists.campaignId, id)
                   )
-                  .pipe(Effect.orDie);
-                yield* db
-                  .insert(campaignLists)
-                  .values(listRows(organization, id, draft))
-                  .pipe(Effect.orDie);
+                )
+                .pipe(Effect.orDie);
+              yield* db
+                .insert(campaignLists)
+                .values(listRows(organization, id, draft))
+                .pipe(Effect.orDie);
 
-                return true;
-              })
-            )
-            .pipe(Effect.catchTag("SqlError", Effect.die));
-
-          if (!updated) {
-            return yield* notDraftOrMissing(organization, id);
-          }
-
-          return yield* one(organization, id).pipe(Effect.orDie);
-        }),
+              return yield* one(organization, id).pipe(Effect.orDie);
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
     };
   })
 );
