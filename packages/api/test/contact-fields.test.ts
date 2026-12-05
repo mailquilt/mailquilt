@@ -419,6 +419,58 @@ layer(TestApp, { timeout: "2 minutes" })(
             },
           });
 
+          yield* client.contacts.create({
+            params,
+            payload: {
+              email: "vip-other@other.example",
+              fields: {
+                company: "Other Corp",
+                vip: true,
+              },
+              listIds: [news.id],
+            },
+          });
+
+          yield* client.contacts.create({
+            params,
+            payload: {
+              email: "vip-nolist@acme.example",
+              fields: {
+                company: "No List Corp",
+                vip: true,
+              },
+            },
+          });
+
+          const unsubVip = yield* client.contacts.create({
+            params,
+            payload: {
+              email: "vip-unsub@acme.example",
+              fields: {
+                company: "Unsub Corp",
+                vip: true,
+              },
+              listIds: [news.id],
+            },
+          });
+
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql`
+            update subscriptions
+            set status = 'unsubscribed'
+            where contact_id = ${unsubVip.id}
+              and list_id = ${news.id}
+          `;
+
+          yield* client.contacts.create({
+            params,
+            payload: {
+              email: "no-company@other.example",
+              fields: { vip: false },
+            },
+          });
+
           const textEq = yield* client.contacts.list({
             params,
             query: { fieldKey: "company", fieldValue: "acme corp" },
@@ -474,7 +526,13 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.deepStrictEqual(
             boolEq.contacts.map((contact) => contact.email).toSorted(),
-            ["ada@acme.example", "alan@other.example"]
+            [
+              "ada@acme.example",
+              "alan@other.example",
+              "vip-nolist@acme.example",
+              "vip-other@other.example",
+              "vip-unsub@acme.example",
+            ]
           );
 
           const combined = yield* client.contacts.list({
@@ -499,7 +557,11 @@ layer(TestApp, { timeout: "2 minutes" })(
             query: { fieldKey: "company", fieldOp: "exists" },
           });
 
-          assert.strictEqual(existsFilter.total, 3);
+          assert.strictEqual(existsFilter.total, 6);
+          assert.notInclude(
+            existsFilter.contacts.map((contact) => contact.email),
+            "no-company@other.example"
+          );
 
           const unknownField = yield* client.contacts
             .list({

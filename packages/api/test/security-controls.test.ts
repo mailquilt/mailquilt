@@ -1,216 +1,40 @@
-import { createHmac } from "node:crypto";
-
 import { assert, layer } from "@effect/vitest";
 import { pruneExpiredSecurityEvents } from "@repo/core";
 import { SystemMailerOutbox } from "@repo/core/testing";
-import type { OrganizationId, Role } from "@repo/domain";
 import {
   RECENT_SIGN_IN_REQUIRED,
   securityAlertEmailSubject,
-  VERIFICATION_EMAIL_SUBJECT,
 } from "@repo/domain";
 import { Effect, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
-import type { signedInClient } from "./accounts.ts";
 import {
+  activeCookies,
+  ageSessionsForEmail,
   clientWithCookie,
+  enableTwoFactorFor,
+  inviteAndJoin,
   PASSWORD,
   send,
   sessionCookie,
   signIn,
-  signUp,
+  signUpAndSignIn,
+  totpFromUri,
   uniqueEmail,
   uniqueIp,
 } from "./accounts.ts";
 import { APP_URL, AppFetch, TestApp, TRUSTED_IP_HEADER } from "./harness.ts";
 
-const URL_IN_TEXT = /https?:\/\/\S+/u;
-const INVITATION_LINK = /https?:\/\/\S+\/invitations\/accept\?token=\S+/u;
-const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-
-const decodeEnableTwoFactor = Schema.decodeUnknownSync(
-  Schema.Struct({ totpURI: Schema.String })
-);
-
 const decodeErrorCode = Schema.decodeUnknownSync(
   Schema.Struct({ code: Schema.String })
 );
 
-const decodeBase32 = (input: string) => {
-  const cleaned = input.replace(/[=]+$/u, "").toUpperCase();
-  const bytes: number[] = [];
-  let buffer = 0;
-  let bits = 0;
-
-  for (const char of cleaned) {
-    const value = BASE32_ALPHABET.indexOf(char);
-
-    if (value === -1) {
-      throw new Error(`Invalid base32 character: ${char}`);
-    }
-
-    buffer = buffer * 32 + value;
-    bits += 5;
-
-    if (bits >= 8) {
-      bits -= 8;
-
-      const byte = Math.floor(buffer / 2 ** bits);
-      bytes.push(byte);
-      buffer -= byte * 2 ** bits;
-    }
-  }
-
-  return Buffer.from(bytes);
-};
-
-const totpFromUri = (uri: string) => {
-  const parsed = new URL(uri);
-  const rawSecret = parsed.searchParams.get("secret");
-
-  if (rawSecret === null) {
-    throw new Error("TOTP URI is missing secret");
-  }
-
-  const digits = Number(parsed.searchParams.get("digits") ?? "6");
-  const period = Number(parsed.searchParams.get("period") ?? "30");
-  const secret = decodeBase32(rawSecret);
-  const counter = Math.floor(Date.now() / (period * 1000));
-  const counterBytes = Buffer.alloc(8);
-  counterBytes.writeBigUInt64BE(BigInt(counter), 0);
-
-  const digest = createHmac("sha1", secret).update(counterBytes).digest();
-  const offset = (digest.at(-1) ?? 0) % 16;
-  const binary = digest.readUInt32BE(offset) % 0x80_00_00_00;
-
-  return String(binary % 10 ** digits).padStart(digits, "0");
-};
-
-const signUpAndSignIn = (email: string) =>
-  Effect.gen(function* createAndSignInAccount() {
-    const created = yield* signUp(email);
-    assert.strictEqual(created.status, 200);
-
-    const outbox = yield* SystemMailerOutbox;
-
-    const verification = (yield* outbox.sent).find(
-      (item) => item.to === email && item.subject === VERIFICATION_EMAIL_SUBJECT
-    );
-
-    const link = verification?.text.match(URL_IN_TEXT)?.[0];
-
-    if (link === undefined) {
-      return yield* Effect.die(new Error("No verification email was sent"));
-    }
-
-    yield* send("GET", link.slice(APP_URL.length));
-
-    const cookie = sessionCookie(yield* signIn(email, PASSWORD, uniqueIp()));
-    const client = yield* clientWithCookie(cookie);
-
-    return { client, cookie, email };
-  });
-
-const invitationTokenFor = (email: string) =>
-  Effect.gen(function* readInvitationToken() {
-    const outbox = yield* SystemMailerOutbox;
-
-    const sent = (yield* outbox.sent).filter(
-      (item) => item.to === email && INVITATION_LINK.test(item.text)
-    );
-
-    const latest = sent.at(-1);
-    const match = latest?.text.match(INVITATION_LINK)?.[0];
-
-    const token =
-      match === undefined ? null : new URL(match).searchParams.get("token");
-
-    if (token === null) {
-      return yield* Effect.die(
-        new Error(`No invitation token sent to ${email}`)
-      );
-    }
-
-    return token;
-  });
-
-type Client = Effect.Success<typeof signedInClient>;
-
-const inviteAndJoin = (
-  ownerClient: Client,
-  organizationId: OrganizationId,
-  role: Role
-) =>
-  Effect.gen(function* inviteAndJoinOrganization() {
-    const email = uniqueEmail();
-    const person = yield* signUpAndSignIn(email);
-
-    yield* ownerClient.invitations.create({
-      params: { organizationId },
-      payload: { email, role },
-    });
-
-    const token = yield* invitationTokenFor(email);
-    yield* person.client.invitations.accept({ payload: { token } });
-
-    const members = yield* ownerClient.members.list({
-      params: { organizationId },
-    });
-
-    const member = members.find(
-      (item) => item.email.toLowerCase() === email.toLowerCase()
-    );
-
-    if (member === undefined) {
-      return yield* Effect.die(new Error("Joined member not found"));
-    }
-
-    return { ...person, member };
-  });
-
-const ageSessionsForEmail = (email: string, minutesAgo: number) =>
-  Effect.gen(function* backdateUserSessions() {
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`
-      update sessions
-      set created_at = now() - (${minutesAgo} * interval '1 minute')
-      where user_id = (select id from users where lower(email) = lower(${email}))
-    `;
-  });
-
 const nextCookie = (response: Response, fallback: string) => {
-  const rotated = sessionCookie(response);
+  const rotated = activeCookies(response);
 
   return rotated === "" ? fallback : rotated;
 };
-
-const enableTwoFactorFor = (cookie: string) =>
-  Effect.gen(function* enrolTwoFactor() {
-    const enabled = yield* send("POST", "/api/auth/two-factor/enable", {
-      body: { password: PASSWORD },
-      headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
-    });
-
-    assert.strictEqual(enabled.status, 200);
-
-    const { totpURI } = decodeEnableTwoFactor(
-      yield* Effect.promise(() => enabled.json())
-    );
-
-    const verified = yield* send("POST", "/api/auth/two-factor/verify-totp", {
-      body: { code: totpFromUri(totpURI) },
-      headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
-    });
-
-    assert.strictEqual(verified.status, 200);
-
-    const updatedCookie = nextCookie(verified, cookie);
-    const updatedClient = yield* clientWithCookie(updatedCookie);
-
-    return { client: updatedClient, cookie: updatedCookie, totpURI };
-  });
 
 const smtpPayload = (name: string) => ({
   credentials: {
@@ -549,12 +373,52 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(disabledAdmin2fa.status, 200);
 
+          const backupConnection =
+            yield* owner1.client.providerConnections.create({
+              params: { organizationId: organization.id },
+              payload: smtpPayload("Backup SMTP"),
+            });
+
+          yield* owner1.client.providerConnections.update({
+            params: {
+              organizationId: organization.id,
+              providerConnectionId: connection.id,
+            },
+            payload: smtpPayload("Renamed SMTP"),
+          });
+
+          yield* owner1.client.providerConnections.makeCampaignDefault({
+            params: {
+              organizationId: organization.id,
+              providerConnectionId: backupConnection.id,
+            },
+          });
+
+          yield* owner1.client.providerConnections.delete({
+            params: {
+              organizationId: organization.id,
+              providerConnectionId: connection.id,
+            },
+          });
+
           const alerts = (yield* outbox.sent).slice(beforeCount);
 
           const expectedSubjects = [
             securityAlertEmailSubject(
               "Alert Corp",
               "Provider connection added"
+            ),
+            securityAlertEmailSubject(
+              "Alert Corp",
+              "Provider connection updated"
+            ),
+            securityAlertEmailSubject(
+              "Alert Corp",
+              "Default provider connection changed"
+            ),
+            securityAlertEmailSubject(
+              "Alert Corp",
+              "Provider connection removed"
             ),
             securityAlertEmailSubject("Alert Corp", "Member invited"),
             securityAlertEmailSubject("Alert Corp", "Member role changed"),
@@ -575,8 +439,9 @@ layer(TestApp, { timeout: "2 minutes" })(
               .toSorted();
 
             assert.deepStrictEqual(
-              recipients,
-              [owner1.email, owner2.email].toSorted()
+              [...new Set(recipients)],
+              [owner1.email, owner2.email].toSorted(),
+              `Missing owner alert for subject: ${subject}`
             );
           }
 
@@ -598,13 +463,6 @@ layer(TestApp, { timeout: "2 minutes" })(
             assert.notInclude(email.text, "super-secret-smtp-password");
             assert.notInclude(email.text, PASSWORD);
           }
-
-          yield* owner1.client.providerConnections.delete({
-            params: {
-              organizationId: organization.id,
-              providerConnectionId: connection.id,
-            },
-          });
         })
     );
 
@@ -830,6 +688,55 @@ layer(TestApp, { timeout: "2 minutes" })(
           const remainingIds = new Set(afterPrune.events.map((e) => e.id));
           assert.isFalse(remainingIds.has(oldest.id));
           assert.isTrue(remainingIds.has(secondOldest.id));
+
+          for (let index = 0; index < 55; index += 1) {
+            const suffix = String(index).padStart(4, "0");
+
+            yield* sql`
+              insert into security_events (id, organization_id, kind, summary, occurred_at)
+              values (
+                ${`sec_01h455vb4pex5vsknk084s${suffix}`},
+                ${organization.id},
+                'sign_in',
+                ${`Paged event ${index}`},
+                now() - (${60 - index} * interval '1 second')
+              )
+            `;
+          }
+
+          const firstPage = yield* postDisableClient.securityEvents.list({
+            params: { organizationId: organization.id },
+            query: {},
+          });
+
+          assert.strictEqual(firstPage.events.length, 50);
+          assert.isNotNull(firstPage.next);
+          assert.isNull(firstPage.previous);
+
+          const secondPage = yield* postDisableClient.securityEvents.list({
+            params: { organizationId: organization.id },
+            query: { after: firstPage.next ?? assert.fail() },
+          });
+
+          assert.isAbove(secondPage.events.length, 0);
+          assert.isNotNull(secondPage.previous);
+          assert.isNull(secondPage.next);
+
+          const firstPageIds = new Set(firstPage.events.map((e) => e.id));
+
+          for (const event of secondPage.events) {
+            assert.isFalse(firstPageIds.has(event.id));
+          }
+
+          const backToFirst = yield* postDisableClient.securityEvents.list({
+            params: { organizationId: organization.id },
+            query: { before: secondPage.previous ?? assert.fail() },
+          });
+
+          assert.deepStrictEqual(
+            backToFirst.events.map((e) => e.id),
+            firstPage.events.map((e) => e.id)
+          );
         })
     );
 

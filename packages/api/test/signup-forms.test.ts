@@ -12,6 +12,7 @@ import {
   uniqueEmail,
   uniqueIp,
 } from "./accounts.ts";
+import { assertPublicPageHeaders } from "./campaign-emails.ts";
 import {
   APP_URL,
   AppFetch,
@@ -33,7 +34,7 @@ const postSignup = (
     const fetch = yield* AppFetch;
     const body = new URLSearchParams(Object.entries(fields)).toString();
 
-    return yield* Effect.promise(() =>
+    const response = yield* Effect.promise(() =>
       fetch(`${APP_URL}/subscribe/${encodeURIComponent(slug)}`, {
         body,
         headers: {
@@ -44,13 +45,21 @@ const postSignup = (
         redirect: "manual",
       })
     );
+
+    assertPublicPageHeaders(response.headers);
+
+    return response;
   });
 
 const getSignup = (path: string) =>
   Effect.gen(function* fetchPublicPage() {
     const fetch = yield* AppFetch;
 
-    return yield* Effect.promise(() => fetch(`${APP_URL}${path}`));
+    const response = yield* Effect.promise(() => fetch(`${APP_URL}${path}`));
+
+    assertPublicPageHeaders(response.headers);
+
+    return response;
   });
 
 const smtpConnection = {
@@ -339,6 +348,10 @@ layer(TestApp, { timeout: 60_000 })(
           });
 
           assert.strictEqual(response.status, 303);
+          assert.strictEqual(
+            response.headers.get("location"),
+            "/subscribe/double-opt-in-digest?submitted=1"
+          );
 
           const submittedPage = yield* getSignup(
             "/subscribe/double-opt-in-digest?submitted=1"
@@ -366,8 +379,9 @@ layer(TestApp, { timeout: 60_000 })(
             beforeConfirm.contacts[0]?.subscriptions[0]?.status,
             "pending"
           );
-          assert.isNull(
-            beforeConfirm.contacts[0]?.subscriptions[0]?.consentSource ?? null
+          assert.strictEqual(
+            beforeConfirm.contacts[0]?.subscriptions[0]?.consentSource,
+            null
           );
 
           const worker = yield* QueueWorker;
@@ -400,6 +414,12 @@ layer(TestApp, { timeout: 60_000 })(
           );
 
           assert.strictEqual(confirmPost.status, 303);
+          assertPublicPageHeaders(confirmPost.headers);
+          assert.strictEqual(
+            confirmPost.headers.get("location"),
+            new URL(confirmUrl ?? assert.fail()).pathname +
+              new URL(confirmUrl ?? assert.fail()).search
+          );
 
           const afterConfirm = yield* client.contacts.list({
             params: { organizationId: org.id },
@@ -472,6 +492,16 @@ layer(TestApp, { timeout: 60_000 })(
             and list_id = ${list.id}
         `;
 
+          const alreadySubscribedEmail = uniqueEmail();
+
+          const alreadySubscribedContact = yield* client.contacts.create({
+            params: { organizationId: org.id },
+            payload: { email: alreadySubscribedEmail, listIds: [list.id] },
+          });
+
+          const initialConsentSource =
+            alreadySubscribedContact.subscriptions[0]?.consentSource;
+
           const suppressedRes = yield* postSignup("consent-product-news", {
             email: suppressedEmail,
           });
@@ -484,9 +514,95 @@ layer(TestApp, { timeout: 60_000 })(
             email: unsubscribedEmail,
           });
 
-          assert.strictEqual(suppressedRes.status, 303);
-          assert.strictEqual(optedOutRes.status, 303);
-          assert.strictEqual(unsubscribedRes.status, 303);
+          const alreadySubscribedRes = yield* postSignup(
+            "consent-product-news",
+            {
+              email: alreadySubscribedEmail,
+            }
+          );
+
+          for (const res of [
+            suppressedRes,
+            optedOutRes,
+            unsubscribedRes,
+            alreadySubscribedRes,
+          ]) {
+            assert.strictEqual(res.status, 303);
+            assert.strictEqual(
+              res.headers.get("location"),
+              "/subscribe/consent-product-news?submitted=1"
+            );
+          }
+
+          const alreadyAfter = yield* client.contacts.get({
+            params: {
+              contactId: alreadySubscribedContact.id,
+              organizationId: org.id,
+            },
+          });
+
+          assert.strictEqual(
+            alreadyAfter.subscriptions[0]?.status,
+            "subscribed"
+          );
+          assert.strictEqual(
+            alreadyAfter.subscriptions[0]?.consentSource,
+            initialConsentSource
+          );
+
+          yield* client.providerConnections.create({
+            params: { organizationId: org.id },
+            payload: smtpConnection,
+          });
+
+          const doiList = yield* client.lists.create({
+            payload: { doubleOptIn: true, name: "Already Subscribed DOI" },
+            params: { organizationId: org.id },
+          });
+
+          yield* client.lists.updateSignupForm({
+            params: { listId: doiList.id, organizationId: org.id },
+            payload: { enabled: true, slug: "consent-doi-news" },
+          });
+
+          const doiAlreadyEmail = uniqueEmail();
+
+          const doiAlreadyContact = yield* client.contacts.create({
+            params: { organizationId: org.id },
+            payload: { email: doiAlreadyEmail, listIds: [doiList.id] },
+          });
+
+          yield* sql`
+            update subscriptions
+            set status = 'subscribed', consent_source = 'double-opt-in', consented_at = now()
+            where contact_id = ${ContactIdSchema.make(doiAlreadyContact.id)}
+              and list_id = ${doiList.id}
+          `;
+
+          const worker = yield* QueueWorker;
+          yield* TestClock.withLive(worker.deliverAll);
+
+          const sentBeforeDoiRepeat = (yield* (yield* SmtpOutbox).sent).filter(
+            (record) => record.email.to === doiAlreadyEmail
+          ).length;
+
+          const doiRepeatRes = yield* postSignup("consent-doi-news", {
+            email: doiAlreadyEmail,
+          });
+
+          assert.strictEqual(doiRepeatRes.status, 303);
+          assert.strictEqual(
+            doiRepeatRes.headers.get("location"),
+            "/subscribe/consent-doi-news?submitted=1"
+          );
+
+          yield* TestClock.withLive(worker.deliverAll);
+
+          const sentAfterDoiRepeat = (yield* (yield* SmtpOutbox).sent).filter(
+            (record) => record.email.to === doiAlreadyEmail
+          ).length;
+
+          assert.strictEqual(sentAfterDoiRepeat, sentBeforeDoiRepeat);
 
           const suppressedLookup = yield* client.contacts.list({
             params: { organizationId: org.id },
@@ -553,6 +669,10 @@ layer(TestApp, { timeout: 60_000 })(
             );
 
             assert.strictEqual(res.status, 303);
+            assert.strictEqual(
+              res.headers.get("location"),
+              "/subscribe/rate-limit-alerts?submitted=1"
+            );
           }
 
           const eleventh = yield* postSignup(
@@ -562,7 +682,12 @@ layer(TestApp, { timeout: 60_000 })(
           );
 
           assert.strictEqual(eleventh.status, 429);
-          assert.isNotNull(eleventh.headers.get("retry-after"));
+
+          const retryAfter = Number(eleventh.headers.get("retry-after"));
+
+          assert.isTrue(Number.isFinite(retryAfter));
+          assert.isAbove(retryAfter, 0);
+          assert.isAtMost(retryAfter, 60);
 
           const differentIp = yield* postSignup(
             "rate-limit-alerts",
@@ -571,6 +696,30 @@ layer(TestApp, { timeout: 60_000 })(
           );
 
           assert.strictEqual(differentIp.status, 303);
+          assert.strictEqual(
+            differentIp.headers.get("location"),
+            "/subscribe/rate-limit-alerts?submitted=1"
+          );
+
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql`
+            update rate_limits
+            set reset_at = reset_at - interval '61 seconds'
+            where key = ${`signup-form:ip:${sharedIp}`}
+          `;
+
+          const afterWindow = yield* postSignup(
+            "rate-limit-alerts",
+            { email: uniqueEmail() },
+            sharedIp
+          );
+
+          assert.strictEqual(afterWindow.status, 303);
+          assert.strictEqual(
+            afterWindow.headers.get("location"),
+            "/subscribe/rate-limit-alerts?submitted=1"
+          );
         })
     );
   }
@@ -651,6 +800,10 @@ layer(HostedTurnstileApp, { timeout: 60_000 })(
           });
 
           assert.strictEqual(withValidToken.status, 303);
+          assert.strictEqual(
+            withValidToken.headers.get("location"),
+            "/subscribe/hosted-default?submitted=1"
+          );
 
           const contacts = yield* client.contacts.list({
             params: { organizationId: org.id },

@@ -1,112 +1,29 @@
 import { assert, layer } from "@effect/vitest";
 import { CONTACT_EXPORT_BATCH_SIZE } from "@repo/core";
 import { SystemMailerOutbox } from "@repo/core/testing";
-import type { OrganizationId, Role } from "@repo/domain";
 import {
   ListIdSchema,
   parseCsvText,
   securityAlertEmailSubject,
-  VERIFICATION_EMAIL_SUBJECT,
 } from "@repo/domain";
 import { Effect, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
-import type { signedInClient } from "./accounts.ts";
 import {
+  ageSessionsForEmail,
   clientWithCookie,
+  inviteAndJoin,
   PASSWORD,
   send,
   sessionCookie,
   signIn,
-  signUp,
+  signUpAndSignIn,
   uniqueEmail,
   uniqueIp,
 } from "./accounts.ts";
-import { APP_URL, TestApp } from "./harness.ts";
+import { TestApp } from "./harness.ts";
 
-const URL_IN_TEXT = /https?:\/\/\S+/u;
-const INVITATION_LINK = /https?:\/\/\S+\/invitations\/accept\?token=\S+/u;
 const NO_SUCH_LIST = ListIdSchema.make("lst_00000000000000000000000000");
-
-type Client = Effect.Success<typeof signedInClient>;
-
-const signUpAndSignIn = (email: string) =>
-  Effect.gen(function* createAndSignInAccount() {
-    const created = yield* signUp(email);
-    assert.strictEqual(created.status, 200);
-
-    const outbox = yield* SystemMailerOutbox;
-
-    const verification = (yield* outbox.sent).find(
-      (item) => item.to === email && item.subject === VERIFICATION_EMAIL_SUBJECT
-    );
-
-    const link = verification?.text.match(URL_IN_TEXT)?.[0];
-
-    if (link === undefined) {
-      return yield* Effect.die(new Error("No verification email was sent"));
-    }
-
-    yield* send("GET", link.slice(APP_URL.length));
-
-    const cookie = sessionCookie(yield* signIn(email, PASSWORD, uniqueIp()));
-    const client = yield* clientWithCookie(cookie);
-
-    return { client, cookie, email };
-  });
-
-const invitationTokenFor = (email: string) =>
-  Effect.gen(function* readInvitationToken() {
-    const outbox = yield* SystemMailerOutbox;
-
-    const sent = (yield* outbox.sent).filter(
-      (item) => item.to === email && INVITATION_LINK.test(item.text)
-    );
-
-    const latest = sent.at(-1);
-    const match = latest?.text.match(INVITATION_LINK)?.[0];
-
-    const token =
-      match === undefined ? null : new URL(match).searchParams.get("token");
-
-    if (token === null) {
-      return yield* Effect.die(
-        new Error(`No invitation token sent to ${email}`)
-      );
-    }
-
-    return token;
-  });
-
-const inviteAndJoin = (
-  ownerClient: Client,
-  organizationId: OrganizationId,
-  role: Role
-) =>
-  Effect.gen(function* inviteAndJoinOrganization() {
-    const email = uniqueEmail();
-    const person = yield* signUpAndSignIn(email);
-
-    yield* ownerClient.invitations.create({
-      params: { organizationId },
-      payload: { email, role },
-    });
-
-    const token = yield* invitationTokenFor(email);
-    yield* person.client.invitations.accept({ payload: { token } });
-
-    return person;
-  });
-
-const ageSessionsForEmail = (email: string, minutesAgo: number) =>
-  Effect.gen(function* backdateUserSessions() {
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`
-      update sessions
-      set created_at = now() - (${minutesAgo} * interval '1 minute')
-      where user_id = (select id from users where lower(email) = lower(${email}))
-    `;
-  });
 
 const readUtf8Stream = (stream: Stream.Stream<Uint8Array, unknown>) =>
   stream.pipe(Stream.decodeText(), Stream.mkString);
@@ -327,9 +244,36 @@ layer(TestApp, { timeout: "2 minutes" })("Contacts CSV export", (test) => {
           payload: {
             email: "pro-other@other.example",
             fields: { plan: "pro" },
+            listIds: [list.id],
+          },
+        });
+
+        yield* owner.client.contacts.create({
+          params,
+          payload: {
+            email: "pro-unlisted@acme.example",
+            fields: { plan: "pro" },
             listIds: [],
           },
         });
+
+        const proUnsub = yield* owner.client.contacts.create({
+          params,
+          payload: {
+            email: "pro-unsub@acme.example",
+            fields: { plan: "pro" },
+            listIds: [list.id],
+          },
+        });
+
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* sql`
+          update subscriptions
+          set status = 'unsubscribed'
+          where contact_id = ${proUnsub.id}
+            and list_id = ${list.id}
+        `;
 
         const filtered = yield* owner.client.contacts.export({
           params,

@@ -1,13 +1,28 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Images, serveImage, Storage } from "@repo/core";
 import { ImageIdSchema, OrganizationIdSchema } from "@repo/domain";
-import { DateTime, Effect, Exit, Layer, Option, Redacted } from "effect";
+import {
+  ConfigProvider,
+  DateTime,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Redacted,
+} from "effect";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import type { HttpClientRequest } from "effect/http";
+import { TestClock } from "effect/testing";
 
-import { parseOptionalS3Storage, s3StorageLayer } from "../src/storage.ts";
+import {
+  parseOptionalS3Storage,
+  s3StorageLayer,
+  StorageFromEnv,
+} from "../src/storage.ts";
 
 interface RecordedRequest {
+  readonly body: Uint8Array | null;
   readonly method: string;
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
@@ -29,6 +44,10 @@ const fakeHttpClient = (
   const client = HttpClient.make((request) =>
     Effect.sync(() => {
       recorded.push({
+        body:
+          request.body._tag === "Uint8Array"
+            ? new Uint8Array(request.body.body)
+            : null,
         headers: { ...request.headers },
         method: request.method,
         url: request.url,
@@ -93,6 +112,7 @@ describe("S3 storage adapter", () => {
         fake.recorded[0]?.headers["content-type"],
         "image/png"
       );
+      assert.deepStrictEqual([...(fake.recorded[0]?.body ?? [])], [...body]);
       assert.strictEqual(fake.recorded[1]?.method, "GET");
       assert.strictEqual(fake.recorded[2]?.method, "DELETE");
     }).pipe(
@@ -135,10 +155,165 @@ describe("S3 storage adapter", () => {
       const getError = yield* Effect.flip(storage.get("k"));
       assert.strictEqual(getError._tag, "StorageError");
       assert.strictEqual(getError.reason, "unavailable");
+
+      const delete503 = yield* Effect.flip(storage.delete("k"));
+      assert.strictEqual(delete503._tag, "StorageError");
+      assert.strictEqual(delete503.reason, "unavailable");
     }).pipe(
       Effect.provide(s3StorageLayer(config).pipe(Layer.provide(fake.layer)))
     );
   });
+
+  it.effect(
+    "maps DELETE 403, failing GET body reads, and 30-second timeouts to StorageError",
+    () =>
+      Effect.gen(function* testDelete403BodyFailureAndTimeout() {
+        const delete403Client = fakeHttpClient(
+          () => new Response("AccessDenied", { status: 403 })
+        );
+
+        const delete403 = yield* Effect.gen(function* runDelete403() {
+          const storage = yield* Storage;
+
+          return yield* Effect.flip(storage.delete("k"));
+        }).pipe(
+          Effect.provide(
+            s3StorageLayer(config).pipe(Layer.provide(delete403Client.layer))
+          )
+        );
+
+        assert.strictEqual(delete403._tag, "StorageError");
+        assert.strictEqual(delete403.reason, "failed");
+
+        const brokenBodyClient = fakeHttpClient(
+          () =>
+            new Response(
+              new ReadableStream<Uint8Array>({
+                start: (controller) => {
+                  controller.error(new Error("stream reset by peer"));
+                },
+              }),
+              {
+                headers: { "content-type": "image/png" },
+                status: 200,
+              }
+            )
+        );
+
+        const getBodyError = yield* Effect.gen(function* runBrokenGet() {
+          const storage = yield* Storage;
+
+          return yield* Effect.flip(storage.get("k"));
+        }).pipe(
+          Effect.provide(
+            s3StorageLayer(config).pipe(Layer.provide(brokenBodyClient.layer))
+          )
+        );
+
+        assert.strictEqual(getBodyError._tag, "StorageError");
+        assert.strictEqual(getBodyError.reason, "unavailable");
+
+        const hangingClient = Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make(() => Effect.never)
+        );
+
+        const putTimeoutFiber = yield* Effect.gen(function* runHangingPut() {
+          const storage = yield* Storage;
+
+          return yield* Effect.flip(
+            storage.put("k", new Uint8Array([1, 2]), "image/png")
+          );
+        }).pipe(
+          Effect.provide(
+            s3StorageLayer(config).pipe(Layer.provide(hangingClient))
+          ),
+          Effect.forkChild
+        );
+
+        yield* TestClock.adjust("31 seconds");
+        const timeoutError = yield* Fiber.join(putTimeoutFiber);
+
+        assert.strictEqual(timeoutError._tag, "StorageError");
+        assert.strictEqual(timeoutError.reason, "unavailable");
+        assert.include(timeoutError.detail, "timed out");
+      })
+  );
+
+  it.effect(
+    "StorageFromEnv defaults to StorageUnconfigured, rejects partial or invalid config, and wires s3StorageLayer when complete",
+    () =>
+      Effect.gen(function* testStorageFromEnv() {
+        const fake = fakeHttpClient(() => new Response(null, { status: 200 }));
+
+        const runPutWithEnv = (env: Record<string, string>) =>
+          Effect.gen(function* runPut() {
+            const storage = yield* Storage;
+
+            return yield* storage.put("k", new Uint8Array([9]), "image/png");
+          }).pipe(
+            Effect.provide(
+              StorageFromEnv.pipe(
+                Layer.provide(fake.layer),
+                Layer.provide(
+                  ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
+                )
+              )
+            )
+          );
+
+        const unsetError = yield* Effect.flip(runPutWithEnv({}));
+        assert.strictEqual(unsetError._tag, "StorageError");
+        assert.strictEqual(unsetError.reason, "unconfigured");
+
+        const blankError = yield* Effect.flip(
+          runPutWithEnv({
+            S3_ACCESS_KEY_ID: "",
+            S3_BUCKET: "",
+            S3_ENDPOINT: "",
+            S3_REGION: "",
+            S3_SECRET_ACCESS_KEY: "",
+          })
+        );
+
+        assert.strictEqual(blankError._tag, "StorageError");
+        assert.strictEqual(blankError.reason, "unconfigured");
+
+        const partialExit = yield* Effect.exit(
+          runPutWithEnv({
+            S3_BUCKET: "media",
+            S3_ENDPOINT: "https://s3.example.test",
+          })
+        );
+
+        assert.isTrue(Exit.isFailure(partialExit));
+
+        const invalidEndpointExit = yield* Effect.exit(
+          runPutWithEnv({
+            S3_ACCESS_KEY_ID: "a".repeat(20),
+            S3_BUCKET: "media",
+            S3_ENDPOINT: "ftp://s3.example.test",
+            S3_SECRET_ACCESS_KEY: "b".repeat(40),
+          })
+        );
+
+        assert.isTrue(Exit.isFailure(invalidEndpointExit));
+
+        yield* runPutWithEnv({
+          S3_ACCESS_KEY_ID: "a".repeat(20),
+          S3_BUCKET: "media",
+          S3_ENDPOINT: "https://s3.example.test",
+          S3_SECRET_ACCESS_KEY: "b".repeat(40),
+        });
+
+        assert.strictEqual(fake.recorded.length, 1);
+        assert.strictEqual(
+          fake.recorded[0]?.url,
+          "https://s3.example.test/media/k"
+        );
+        assert.deepStrictEqual([...(fake.recorded[0]?.body ?? [])], [9]);
+      })
+  );
 
   it.effect(
     "parses optional S3 environment variables and rejects partial config",

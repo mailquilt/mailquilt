@@ -1,11 +1,7 @@
-import { createHmac } from "node:crypto";
+import { createHash, createSign, generateKeyPairSync } from "node:crypto";
 import { formatWithOptions } from "node:util";
 
 import { assert, layer } from "@effect/vitest";
-import {
-  HibpPasswordBreachCheckerLive,
-  hibpSha1PrefixAndSuffix,
-} from "@repo/core";
 import { SystemMailerOutbox } from "@repo/core/testing";
 import {
   EmailAddress,
@@ -13,26 +9,32 @@ import {
   MailAddress,
   PASSWORD_COMPROMISED,
   PASSWORD_RESET_EMAIL_SUBJECT,
+  SIGN_UP_CLOSED,
   VERIFICATION_EMAIL_SUBJECT,
 } from "@repo/domain";
-import { Effect, Fiber, Layer, Option, pipe, Redacted, Schema } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { Effect, Fiber, Option, pipe, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { vi } from "vitest";
 
 import {
+  activeCookies,
   clientWithCookie,
+  decodeBase32,
+  mockedHibpChecker,
   PASSWORD,
   send,
   sessionCookie,
+  signedInAccount,
   signedInPerson,
   signIn,
   signUp,
+  totpFromUri,
   uniqueEmail,
   uniqueIp,
   verificationLinkFor,
+  wrongTotpForUri,
 } from "./accounts.ts";
 import { betterAuthEndpoints } from "./better-auth-endpoints.ts";
 import {
@@ -166,112 +168,57 @@ const linkInEmailsFor = (email: string, subject: string) =>
     return match?.text.match(URL_IN_EMAIL)?.[0];
   });
 
-const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+const assertRetryAfterInRange = (response: Response, maxSeconds: number) => {
+  const raw =
+    response.headers.get("retry-after") ??
+    response.headers.get("x-retry-after");
 
-const EXPIRED_COOKIE = /max-age=0\b/iu;
+  assert.isNotNull(raw, "Expected Retry-After or X-Retry-After header");
 
-const decodeBase32 = (input: string) => {
-  const cleaned = input.replaceAll("=", "").toUpperCase();
-  const bytes: number[] = [];
-  let buffer = 0;
-  let bits = 0;
+  const seconds = Number(raw);
 
-  for (const char of cleaned) {
-    const value = BASE32_ALPHABET.indexOf(char);
+  assert.isTrue(Number.isFinite(seconds));
+  assert.isAbove(seconds, 0);
+  assert.isAtMost(seconds, maxSeconds);
+};
 
-    if (value === -1) {
-      throw new Error(`Invalid base32 character: ${char}`);
-    }
+const emailSha256 = (email: string) =>
+  createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
 
-    buffer = buffer * 32 + value;
-    bits += 5;
-
-    if (bits >= 8) {
-      bits -= 8;
-
-      const byte = Math.floor(buffer / 2 ** bits);
-      bytes.push(byte);
-      buffer -= byte * 2 ** bits;
-    }
+const signGoogleIdToken = (
+  privateKey: ReturnType<typeof generateKeyPairSync>["privateKey"],
+  claims: {
+    readonly aud: string;
+    readonly email: string;
+    readonly email_verified: boolean;
+    readonly name: string;
+    readonly sub: string;
   }
+) => {
+  const nowSeconds = Math.floor(Date.now() / 1000);
 
-  return Buffer.from(bytes);
+  const header = Buffer.from(
+    JSON.stringify({ alg: "RS256", kid: "test-google-kid", typ: "JWT" })
+  ).toString("base64url");
+
+  const payload = Buffer.from(
+    JSON.stringify({
+      ...claims,
+      exp: nowSeconds + 3600,
+      iat: nowSeconds,
+      iss: "https://accounts.google.com",
+    })
+  ).toString("base64url");
+
+  const signingInput = `${header}.${payload}`;
+  const signer = createSign("RSA-SHA256");
+
+  signer.update(signingInput);
+
+  const signature = signer.sign(privateKey).toString("base64url");
+
+  return `${signingInput}.${signature}`;
 };
-
-const hotpCode = (secret: Buffer, counter: number, digits: number) => {
-  const counterBytes = Buffer.alloc(8);
-  counterBytes.writeBigUInt64BE(BigInt(counter), 0);
-
-  const digest = createHmac("sha1", secret).update(counterBytes).digest();
-  const offset = (digest.at(-1) ?? 0) % 16;
-  const binary = digest.readUInt32BE(offset) % 0x80_00_00_00;
-
-  return String(binary % 10 ** digits).padStart(digits, "0");
-};
-
-const totpParamsFromUri = (uri: string) => {
-  const parsed = new URL(uri);
-  const secret = parsed.searchParams.get("secret");
-
-  if (secret === null) {
-    throw new Error("TOTP URI is missing secret");
-  }
-
-  return {
-    digits: Number(parsed.searchParams.get("digits") ?? "6"),
-    period: Number(parsed.searchParams.get("period") ?? "30"),
-    secret: decodeBase32(secret),
-  };
-};
-
-const totpFromUri = (uri: string, stepOffset = 0) => {
-  const { digits, period, secret } = totpParamsFromUri(uri);
-  const counter = Math.floor(Date.now() / (period * 1000)) + stepOffset;
-
-  return hotpCode(secret, counter, digits);
-};
-
-const wrongTotpForUri = (uri: string) => {
-  const valid = new Set([
-    totpFromUri(uri, -1),
-    totpFromUri(uri, 0),
-    totpFromUri(uri, 1),
-  ]);
-
-  for (let candidate = 0; candidate <= 9; candidate += 1) {
-    const code = String(candidate).repeat(6);
-
-    if (!valid.has(code)) {
-      return code;
-    }
-  }
-
-  throw new Error("No distinct wrong TOTP code found");
-};
-
-const activeCookies = (response: Response) =>
-  response.headers
-    .getSetCookie()
-    .filter((header) => !EXPIRED_COOKIE.test(header))
-    .map((header) => header.split(";")[0])
-    .join("; ");
-
-const signedInAccount = Effect.gen(function* signedInAccount() {
-  const email = uniqueEmail();
-  yield* signUp(email);
-
-  const link = yield* verificationLinkFor(email);
-
-  if (link === undefined) {
-    return yield* Effect.die(new Error("No verification email was sent"));
-  }
-
-  yield* send("GET", link.slice(APP_URL.length));
-
-  const signedIn = yield* signIn(email, PASSWORD, uniqueIp());
-
-  return { cookie: sessionCookie(signedIn), email };
-});
 
 const enrolledTwoFactorAccount = Effect.gen(
   function* enrolledTwoFactorAccount() {
@@ -451,6 +398,7 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         });
 
         assert.strictEqual(forged.status, 429);
+        assertRetryAfterInRange(forged, 60);
 
         const otherClient = yield* signIn(
           uniqueEmail(),
@@ -459,6 +407,18 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         );
 
         assert.strictEqual(otherClient.status, 401);
+
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* sql`
+          update rate_limits
+          set reset_at = reset_at - interval '61 seconds'
+          where key like ${`%${ip}%`}
+        `;
+
+        const afterWindow = yield* signIn(uniqueEmail(), "wrong password", ip);
+
+        assert.strictEqual(afterWindow.status, 401);
       })
   );
 
@@ -490,7 +450,21 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
       );
 
       assert.strictEqual(limited.status, 429);
+      assertRetryAfterInRange(limited, 3600);
       assert.strictEqual(limitedForm.status, 429);
+      assertRetryAfterInRange(limitedForm, 3600);
+
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* sql`
+        update rate_limits
+        set reset_at = reset_at - interval '61 minutes'
+        where key like ${`%:${emailSha256(email)}`}
+      `;
+
+      const afterWindow = yield* signIn(email, "wrong password", uniqueIp());
+
+      assert.strictEqual(afterWindow.status, 401);
     })
   );
 
@@ -1501,7 +1475,26 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         });
 
         assert.strictEqual(limited.status, 429);
-        assert.isNotNull(limited.headers.get("x-retry-after"));
+        assertRetryAfterInRange(limited, 3600);
+
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* sql`
+          update rate_limits
+          set reset_at = reset_at - interval '61 minutes'
+          where key like ${`%:${emailSha256(email)}`}
+        `;
+
+        const afterWindow = yield* send(
+          "POST",
+          "/api/auth/sign-in/magic-link",
+          {
+            body: { email },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(afterWindow.status, 200);
       })
   );
 
@@ -1537,7 +1530,26 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         );
 
         assert.strictEqual(limited.status, 429);
-        assert.isNotNull(limited.headers.get("x-retry-after"));
+        assertRetryAfterInRange(limited, 3600);
+
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* sql`
+          update rate_limits
+          set reset_at = reset_at - interval '61 minutes'
+          where key like ${`%:${emailSha256(email)}`}
+        `;
+
+        const afterWindow = yield* send(
+          "POST",
+          "/api/auth/send-verification-email",
+          {
+            body: { email },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(afterWindow.status, 200);
       })
   );
 
@@ -1671,6 +1683,26 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         );
 
         assert.strictEqual(resetLimited.status, 429);
+        assertRetryAfterInRange(resetLimited, 3600);
+
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* sql`
+          update rate_limits
+          set reset_at = reset_at - interval '61 minutes'
+          where key like ${`%:${emailSha256(missingEmail)}`}
+        `;
+
+        const afterResetWindow = yield* send(
+          "POST",
+          "/api/auth/request-password-reset",
+          {
+            body: { email: missingEmail },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(afterResetWindow.status, 200);
       })
   );
 
@@ -1948,114 +1980,227 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
   );
 });
 
-layer(makeTestApp({ install: "invite-only" }), { timeout: "2 minutes" })(
-  "invite-only magic link",
-  (test) => {
-    test.effect(
-      "returns 200 without sending an email for uninvited addresses, and signs up invited addresses",
-      () =>
-        Effect.gen(function* inviteOnlyMagicLink() {
-          const uninvitedEmail = uniqueEmail();
+const runInviteOnlyGithubCallback = (email: string, githubId: number) =>
+  Effect.gen(function* githubFlow() {
+    const started = yield* send("POST", "/api/auth/sign-in/social", {
+      body: {
+        callbackURL: `${APP_URL}/`,
+        disableRedirect: true,
+        provider: "github",
+      },
+      headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+    });
 
-          const uninvitedResponse = yield* send(
-            "POST",
-            "/api/auth/sign-in/magic-link",
-            {
-              body: { email: uninvitedEmail },
-              headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
-            }
-          );
+    assert.strictEqual(started.status, 200);
 
-          assert.strictEqual(uninvitedResponse.status, 200);
-          assert.isUndefined(
-            yield* linkInEmailsFor(uninvitedEmail, MAGIC_LINK_EMAIL_SUBJECT)
-          );
-
-          const adminCookie = yield* InstanceAdminCookie;
-          const adminClient = yield* clientWithCookie(adminCookie);
-
-          const organization = yield* adminClient.organizations.create({
-            payload: { name: "Invited Org" },
-          });
-
-          const invitedEmail = uniqueEmail();
-          yield* adminClient.invitations.create({
-            params: { organizationId: organization.id },
-            payload: { email: invitedEmail, role: "member" },
-          });
-
-          const invitedResponse = yield* send(
-            "POST",
-            "/api/auth/sign-in/magic-link",
-            {
-              body: {
-                callbackURL: `${APP_URL}/`,
-                email: invitedEmail,
-                name: "Invited Person",
-              },
-              headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
-            }
-          );
-
-          assert.strictEqual(invitedResponse.status, 200);
-
-          const link = yield* linkInEmailsFor(
-            invitedEmail,
-            MAGIC_LINK_EMAIL_SUBJECT
-          );
-
-          assert.isDefined(link);
-
-          const verified = yield* send("GET", link.slice(APP_URL.length), {
-            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
-          });
-
-          assert.strictEqual(verified.status, 302);
-          assert.strictEqual(
-            (yield* sessionFor(activeCookies(verified)))?.user.email,
-            invitedEmail
-          );
-        })
+    const startedBody = yield* Effect.promise(() => started.json()).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(SocialSignInResponse))
     );
-  }
-);
 
-const LEAKED_PASSWORD = "leaked-password-12345";
+    const state = new URL(startedBody.url).searchParams.get("state") ?? "";
 
-const mockedHibpChecker = Layer.unwrap(
-  Effect.gen(function* buildMockHibp() {
-    const { prefix, suffix } = yield* hibpSha1PrefixAndSuffix(LEAKED_PASSWORD);
+    assert.notStrictEqual(state, "");
 
-    const fakeClient = Layer.succeed(
-      HttpClient.HttpClient,
-      HttpClient.make((request) =>
-        Effect.succeed(
-          HttpClientResponse.fromWeb(
-            request,
-            new Response(
-              request.url.endsWith(`/${prefix}`) ? `${suffix}:999\r\n` : "",
-              { status: 200 }
-            )
-          )
-        )
+    const stateCookies = activeCookies(started);
+
+    const callbackHeaders =
+      stateCookies === ""
+        ? { [TRUSTED_IP_HEADER]: uniqueIp() }
+        : { cookie: stateCookies, [TRUSTED_IP_HEADER]: uniqueIp() };
+
+    const githubServer = setupServer(
+      http.post("https://github.com/login/oauth/access_token", () =>
+        HttpResponse.json({
+          access_token: "test-github-access",
+          scope: "read:user,user:email",
+          token_type: "bearer",
+        })
+      ),
+      http.get("https://api.github.com/user", () =>
+        HttpResponse.json({
+          avatar_url: null,
+          email,
+          id: githubId,
+          login: `user-${githubId}`,
+          name: "OAuth Invitee",
+        })
+      ),
+      http.get("https://api.github.com/user/emails", () =>
+        HttpResponse.json([{ email, primary: true, verified: true }])
       )
     );
 
-    return HibpPasswordBreachCheckerLive.pipe(Layer.provide(fakeClient));
-  })
-);
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => {
+        githubServer.listen({ onUnhandledFrame: "error" });
+      }),
+      () =>
+        send(
+          "GET",
+          `/api/auth/callback/github?code=code-${githubId}&state=${encodeURIComponent(state)}`,
+          { headers: callbackHeaders }
+        ),
+      () =>
+        Effect.sync(() => {
+          githubServer.close();
+        })
+    );
+  });
 
 layer(
   makeTestApp({
-    passwordBreachChecker: mockedHibpChecker,
+    install: "invite-only",
+    socialProviders: {
+      github: Option.some({
+        clientId: "github-invite-only-client-id",
+        clientSecret: Redacted.make("g".repeat(32)),
+      }),
+      google: Option.none(),
+    },
+  }),
+  { timeout: "2 minutes" }
+)("invite-only magic link and OAuth", (test) => {
+  test.effect(
+    "returns 200 without sending an email for uninvited addresses, and signs up invited addresses",
+    () =>
+      Effect.gen(function* inviteOnlyMagicLink() {
+        const uninvitedEmail = uniqueEmail();
+
+        const uninvitedResponse = yield* send(
+          "POST",
+          "/api/auth/sign-in/magic-link",
+          {
+            body: { email: uninvitedEmail },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(uninvitedResponse.status, 200);
+        assert.isUndefined(
+          yield* linkInEmailsFor(uninvitedEmail, MAGIC_LINK_EMAIL_SUBJECT)
+        );
+
+        const adminCookie = yield* InstanceAdminCookie;
+        const adminClient = yield* clientWithCookie(adminCookie);
+
+        const organization = yield* adminClient.organizations.create({
+          payload: { name: "Invited Org" },
+        });
+
+        const invitedEmail = uniqueEmail();
+        yield* adminClient.invitations.create({
+          params: { organizationId: organization.id },
+          payload: { email: invitedEmail, role: "member" },
+        });
+
+        const invitedResponse = yield* send(
+          "POST",
+          "/api/auth/sign-in/magic-link",
+          {
+            body: {
+              callbackURL: `${APP_URL}/`,
+              email: invitedEmail,
+              name: "Invited Person",
+            },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(invitedResponse.status, 200);
+
+        const link = yield* linkInEmailsFor(
+          invitedEmail,
+          MAGIC_LINK_EMAIL_SUBJECT
+        );
+
+        assert.isDefined(link);
+
+        const verified = yield* send("GET", link.slice(APP_URL.length), {
+          headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(verified.status, 302);
+        assert.strictEqual(
+          (yield* sessionFor(activeCookies(verified)))?.user.email,
+          invitedEmail
+        );
+      })
+  );
+
+  test.effect(
+    "refuses uninvited OAuth sign-ups on an invite-only install while allowing invited addresses",
+    () =>
+      Effect.gen(function* inviteOnlyOAuth() {
+        const sql = yield* SqlClient.SqlClient;
+        const uninvitedEmail = uniqueEmail();
+        const invitedEmail = uniqueEmail();
+
+        const adminCookie = yield* InstanceAdminCookie;
+        const admin = yield* clientWithCookie(adminCookie);
+
+        const organization = yield* admin.organizations.create({
+          payload: { name: "Invite-Only OAuth Org" },
+        });
+
+        yield* admin.invitations.create({
+          params: { organizationId: organization.id },
+          payload: { email: invitedEmail, role: "member" },
+        });
+
+        const refusedCallback = yield* runInviteOnlyGithubCallback(
+          uninvitedEmail,
+          777_001
+        );
+
+        assert.strictEqual(refusedCallback.status, 302);
+
+        const refusedLocation = new URL(
+          refusedCallback.headers.get("location") ?? "",
+          APP_URL
+        );
+
+        assert.strictEqual(refusedLocation.pathname, "/sign-in");
+        assert.strictEqual(
+          refusedLocation.searchParams.get("error"),
+          SIGN_UP_CLOSED
+        );
+        assert.isNull(yield* sessionFor(activeCookies(refusedCallback)));
+
+        const [uninvitedRow] = yield* sql<{ readonly count: number }>`
+            select count(*)::int as count from users
+            where lower(email) = lower(${uninvitedEmail})
+          `;
+
+        assert.isDefined(uninvitedRow);
+        assert.strictEqual(uninvitedRow.count, 0);
+
+        const allowedCallback = yield* runInviteOnlyGithubCallback(
+          invitedEmail,
+          777_002
+        );
+
+        assert.strictEqual(allowedCallback.status, 302);
+        assert.strictEqual(
+          (yield* sessionFor(activeCookies(allowedCallback)))?.user.email,
+          invitedEmail
+        );
+      })
+  );
+});
+
+const LEAKED_PASSWORD = "leaked-password-12345";
+
+layer(
+  makeTestApp({
+    passwordBreachChecker: mockedHibpChecker(LEAKED_PASSWORD),
     socialProviders: {
       github: Option.some({
         clientId: "github-test-client-id",
-        clientSecret: Redacted.make("github-test-client-secret"),
+        clientSecret: Redacted.make("g".repeat(32)),
       }),
       google: Option.some({
         clientId: "google-test-client-id",
-        clientSecret: Redacted.make("google-test-client-secret"),
+        clientSecret: Redacted.make("g".repeat(32)),
       }),
     },
   }),
@@ -2417,7 +2562,121 @@ layer(
           where lower(email) = lower(${unverifiedEmail})
         `;
 
-        assert.strictEqual(created?.count ?? 0, 0);
+        assert.isDefined(created);
+        assert.strictEqual(created.count, 0);
+      })
+  );
+
+  test.effect(
+    "enforces 2FA and refuses unverified emails on direct Google ID-token sign-in",
+    () =>
+      Effect.gen(function* directIdTokenSignIn() {
+        const sql = yield* SqlClient.SqlClient;
+        const { email, totpURI } = yield* enrolledTwoFactorAccount;
+        const unverifiedEmail = uniqueEmail();
+
+        const { privateKey, publicKey } = generateKeyPairSync("rsa", {
+          modulusLength: 2048,
+        });
+
+        const publicJwk = {
+          ...publicKey.export({ format: "jwk" }),
+          alg: "RS256",
+          kid: "test-google-kid",
+          use: "sig",
+        };
+
+        const enrolledIdToken = signGoogleIdToken(privateKey, {
+          aud: "google-test-client-id",
+          email,
+          email_verified: true,
+          name: "Ada 2FA",
+          sub: `google-sub-2fa-${Date.now()}`,
+        });
+
+        const unverifiedIdToken = signGoogleIdToken(privateKey, {
+          aud: "google-test-client-id",
+          email: unverifiedEmail,
+          email_verified: false,
+          name: "Unverified Google",
+          sub: `google-sub-unverified-${Date.now()}`,
+        });
+
+        const googleJwksServer = setupServer(
+          http.get("https://www.googleapis.com/oauth2/v3/certs", () =>
+            HttpResponse.json({ keys: [publicJwk] })
+          )
+        );
+
+        const [enrolledRes, unverifiedRes] = yield* Effect.acquireUseRelease(
+          Effect.sync(() => {
+            googleJwksServer.listen({ onUnhandledFrame: "error" });
+          }),
+          () =>
+            Effect.all([
+              send("POST", "/api/auth/sign-in/social", {
+                body: {
+                  idToken: { token: enrolledIdToken },
+                  provider: "google",
+                },
+                headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+              }),
+              send("POST", "/api/auth/sign-in/social", {
+                body: {
+                  idToken: { token: unverifiedIdToken },
+                  provider: "google",
+                },
+                headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+              }),
+            ]),
+          () =>
+            Effect.sync(() => {
+              googleJwksServer.close();
+            })
+        );
+
+        assert.strictEqual(enrolledRes.status, 200);
+
+        const challenge = yield* Effect.promise(() => enrolledRes.json()).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(TwoFactorRedirectResponse))
+        );
+
+        assert.strictEqual(challenge.twoFactorRedirect, true);
+        assert.deepStrictEqual(challenge.twoFactorMethods, ["totp"]);
+
+        const pendingCookies = activeCookies(enrolledRes);
+
+        assert.include(pendingCookies, "two_factor=");
+        assert.isNull(yield* sessionFor(pendingCookies));
+
+        const completed = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-totp",
+          {
+            body: { code: totpFromUri(totpURI) },
+            headers: {
+              cookie: pendingCookies,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(completed.status, 200);
+        assert.strictEqual(
+          (yield* sessionFor(activeCookies(completed)))?.user.email,
+          email
+        );
+
+        assert.strictEqual(unverifiedRes.status, 403);
+        assert.isNull(yield* sessionFor(activeCookies(unverifiedRes)));
+
+        const [unverifiedRow] = yield* sql<{ readonly count: number }>`
+          select count(*)::int as count from users
+          where lower(email) = lower(${unverifiedEmail})
+        `;
+
+        assert.isDefined(unverifiedRow);
+        assert.strictEqual(unverifiedRow.count, 0);
       })
   );
 });

@@ -4,6 +4,7 @@ import { Effect } from "effect";
 
 import { ownOrganization } from "./accounts.ts";
 import {
+  assertPublicPageHeaders,
   newList,
   open,
   post,
@@ -20,6 +21,20 @@ const ONE_CLICK = "List-Unsubscribe=One-Click";
 
 const FROM_PAGE = "from=page";
 
+const PREFERENCES_LINK = /href="(?<url>[^"]+\/preferences\?token=[^"]+)"/u;
+
+const preferencesTokenOf = (email: { readonly html?: string }) => {
+  const matchedUrl = email.html?.match(PREFERENCES_LINK)?.groups?.url;
+
+  assert.isDefined(matchedUrl, "Expected preferences link in email HTML");
+
+  const token = new URL(matchedUrl).searchParams.get("token");
+
+  assert.isNotNull(token, "Expected token query parameter in preferences link");
+
+  return token;
+};
+
 layer(TestApp, { timeout: "2 minutes" })("Unsubscribe", (test) => {
   test.effect(
     "gives each Campaign email its own one-click unsubscribe headers and link",
@@ -33,17 +48,22 @@ layer(TestApp, { timeout: "2 minutes" })("Unsubscribe", (test) => {
           "grace@example.com",
         ]);
 
-        const adaPath = unsubscribePath(ada ?? {});
+        assert.isDefined(ada);
+        assert.isDefined(grace);
+
+        const adaPath = unsubscribePath(ada);
+        const gracePath = unsubscribePath(grace);
 
         assert.match(adaPath, /^\/unsubscribe\?token=1\.[\w-]+\.[\w-]+$/u);
-        assert.notStrictEqual(adaPath, unsubscribePath(grace ?? {}));
+        assert.match(gracePath, /^\/unsubscribe\?token=1\.[\w-]+\.[\w-]+$/u);
+        assert.notStrictEqual(adaPath, gracePath);
         assert.strictEqual(
-          ada?.headers?.["List-Unsubscribe-Post"],
+          ada.headers?.["List-Unsubscribe-Post"],
           "List-Unsubscribe=One-Click"
         );
-        assert.include(ada?.html, `href="${APP_URL}${adaPath}"`);
+        assert.include(ada.html, `href="${APP_URL}${adaPath}"`);
         assert.include(
-          ada?.text,
+          ada.text,
           `Don’t want these emails? Unsubscribe:\n${APP_URL}${adaPath}\n`
         );
       })
@@ -61,8 +81,11 @@ layer(TestApp, { timeout: "2 minutes" })("Unsubscribe", (test) => {
           "grace@example.com",
         ]);
 
+        assert.isDefined(ada);
+        assert.isDefined(grace);
+
         const fetchApp = yield* AppFetch;
-        const adaPath = unsubscribePath(ada ?? {});
+        const adaPath = unsubscribePath(ada);
 
         const rawOneClick = yield* Effect.promise(() =>
           fetchApp(`${APP_URL}${adaPath}`, {
@@ -73,25 +96,17 @@ layer(TestApp, { timeout: "2 minutes" })("Unsubscribe", (test) => {
           })
         );
 
-        const multipart = yield* postMultipart(unsubscribePath(grace ?? {}));
+        const multipart = yield* postMultipart(unsubscribePath(grace));
 
         assert.deepStrictEqual(
           [rawOneClick.status, multipart.status],
           [200, 200]
         );
+        assertPublicPageHeaders(rawOneClick.headers);
         assert.strictEqual(
           rawOneClick.headers.get("content-security-policy"),
           "default-src 'none'; frame-ancestors 'none'"
         );
-        assert.strictEqual(
-          rawOneClick.headers.get("referrer-policy"),
-          "no-referrer"
-        );
-        assert.strictEqual(
-          rawOneClick.headers.get("cache-control"),
-          "no-store"
-        );
-        assert.strictEqual(rawOneClick.headers.get("x-robots-tag"), "noindex");
         assert.deepStrictEqual(
           [
             yield* statusOn(owner, list.id, "ada@example.com"),
@@ -109,7 +124,7 @@ layer(TestApp, { timeout: "2 minutes" })("Unsubscribe", (test) => {
         const owner = yield* ownOrganization;
         const list = yield* newList(owner, "Weekly picks");
         const [ada] = yield* sendCampaign(owner, list.id, ["ada@example.com"]);
-        const path = unsubscribePath(ada ?? {});
+        const path = unsubscribePath(ada ?? assert.fail());
 
         const opened = yield* open(path);
 
@@ -129,12 +144,16 @@ layer(TestApp, { timeout: "2 minutes" })("Unsubscribe", (test) => {
           yield* statusOn(owner, list.id, "ada@example.com"),
           "unsubscribed"
         );
-        assert.include((yield* open(path)).html, "You’re unsubscribed");
+
+        const afterUnsubscribe = yield* open(path);
+
+        assert.strictEqual(afterUnsubscribe.status, 200);
+        assert.include(afterUnsubscribe.html, "You’re unsubscribed");
       })
   );
 
   test.effect(
-    "names and unsubscribes from only the Campaign's Lists the Contact is on, never its other Lists",
+    "names and unsubscribes from every targeted Campaign List the Contact is on, never its untargeted Lists",
     () =>
       Effect.gen(function* onlyTheirLists() {
         const owner = yield* ownOrganization;
@@ -144,7 +163,10 @@ layer(TestApp, { timeout: "2 minutes" })("Unsubscribe", (test) => {
 
         yield* owner.client.contacts.create({
           params: owner.params,
-          payload: { email: "grace@example.com", listIds: [vip.id, club.id] },
+          payload: {
+            email: "grace@example.com",
+            listIds: [list.id, vip.id, club.id],
+          },
         });
 
         const sent = yield* sendCampaign(
@@ -155,24 +177,32 @@ layer(TestApp, { timeout: "2 minutes" })("Unsubscribe", (test) => {
         );
 
         const pathTo = (email: string) =>
-          unsubscribePath(sent.find((one) => one.to === email) ?? {});
+          unsubscribePath(
+            sent.find((one) => one.to === email) ?? assert.fail()
+          );
 
         const adaPage = yield* open(pathTo("ada@example.com"));
         const gracePage = yield* open(pathTo("grace@example.com"));
 
-        yield* post(pathTo("grace@example.com"), ONE_CLICK);
+        assert.strictEqual(adaPage.status, 200);
+        assert.strictEqual(gracePage.status, 200);
+
+        const graceUnsub = yield* post(pathTo("grace@example.com"), ONE_CLICK);
+
+        assert.strictEqual(graceUnsub.status, 200);
 
         assert.include(adaPage.html, "Unsubscribe from Weekly picks?");
         assert.notInclude(adaPage.html, "Lapsed VIPs");
-        assert.include(gracePage.html, "Unsubscribe from Lapsed VIPs?");
-        assert.notInclude(gracePage.html, "Weekly picks");
+        assert.include(gracePage.html, "Weekly picks");
+        assert.include(gracePage.html, "Lapsed VIPs");
         assert.notInclude(gracePage.html, "Roasting club");
         assert.deepStrictEqual(
           [
+            yield* statusOn(owner, list.id, "grace@example.com"),
             yield* statusOn(owner, vip.id, "grace@example.com"),
             yield* statusOn(owner, club.id, "grace@example.com"),
           ],
-          ["unsubscribed", "subscribed"]
+          ["unsubscribed", "unsubscribed", "subscribed"]
         );
         assert.strictEqual(
           yield* statusOn(owner, list.id, "ada@example.com"),
@@ -181,25 +211,54 @@ layer(TestApp, { timeout: "2 minutes" })("Unsubscribe", (test) => {
       })
   );
 
-  test.effect("refuses a link that was changed, and changes nothing", () =>
-    Effect.gen(function* changedLink() {
-      const owner = yield* ownOrganization;
-      const list = yield* newList(owner, "Weekly picks");
-      const [ada] = yield* sendCampaign(owner, list.id, ["ada@example.com"]);
-      const path = unsubscribePath(ada ?? {});
-      const changed = `${path.slice(0, -2)}${path.endsWith("AA") ? "BB" : "AA"}`;
+  test.effect(
+    "refuses tampered and wrong-purpose links across GET, form POST, one-click POST, and opt-out POST without changing state",
+    () =>
+      Effect.gen(function* changedLink() {
+        const owner = yield* ownOrganization;
+        const list = yield* newList(owner, "Weekly picks");
+        const [ada] = yield* sendCampaign(owner, list.id, ["ada@example.com"]);
+        const adaEmail = ada ?? assert.fail();
+        const path = unsubscribePath(adaEmail);
+        const changed = `${path.slice(0, -2)}${path.endsWith("AA") ? "BB" : "AA"}`;
 
-      const opened = yield* open(changed);
-      const posted = yield* post(changed, ONE_CLICK);
+        const changedAll = changed.replace(
+          "/unsubscribe?",
+          "/unsubscribe/all?"
+        );
 
-      assert.strictEqual(opened.status, 404);
-      assert.include(opened.html, "This unsubscribe link doesn’t work");
-      assert.strictEqual(posted.status, 404);
-      assert.strictEqual(
-        yield* statusOn(owner, list.id, "ada@example.com"),
-        "subscribed"
-      );
-    })
+        const wrongPurposeToken = preferencesTokenOf(adaEmail);
+        const wrongPurposePath = `/unsubscribe?token=${encodeURIComponent(wrongPurposeToken)}`;
+        const wrongPurposeAll = `/unsubscribe/all?token=${encodeURIComponent(wrongPurposeToken)}`;
+
+        const opened = yield* open(changed);
+        const postedOneClick = yield* post(changed, ONE_CLICK);
+        const postedFromPage = yield* post(changed, FROM_PAGE);
+        const postedAll = yield* post(changedAll, FROM_PAGE);
+
+        const wrongGet = yield* open(wrongPurposePath);
+        const wrongOneClick = yield* post(wrongPurposePath, ONE_CLICK);
+        const wrongFromPage = yield* post(wrongPurposePath, FROM_PAGE);
+        const wrongAll = yield* post(wrongPurposeAll, FROM_PAGE);
+
+        assert.strictEqual(opened.status, 404);
+        assert.include(opened.html, "This unsubscribe link doesn’t work");
+        assert.strictEqual(postedOneClick.status, 404);
+        assert.strictEqual(postedFromPage.status, 404);
+        assert.include(
+          postedFromPage.html,
+          "This unsubscribe link doesn’t work"
+        );
+        assert.strictEqual(postedAll.status, 404);
+        assert.strictEqual(wrongGet.status, 404);
+        assert.strictEqual(wrongOneClick.status, 404);
+        assert.strictEqual(wrongFromPage.status, 404);
+        assert.strictEqual(wrongAll.status, 404);
+        assert.strictEqual(
+          yield* statusOn(owner, list.id, "ada@example.com"),
+          "subscribed"
+        );
+      })
   );
 
   test.effect(
@@ -214,7 +273,7 @@ layer(TestApp, { timeout: "2 minutes" })("Unsubscribe", (test) => {
           "ada@example.com",
         ]);
 
-        const path = unsubscribePath(ada ?? {});
+        const path = unsubscribePath(ada ?? assert.fail());
 
         yield* owner.client.contacts
           .create({
@@ -244,10 +303,11 @@ layer(TestApp, { timeout: "2 minutes" })("Unsubscribe", (test) => {
 
         assert.strictEqual(stopped.status, 303);
         assert.strictEqual(stopped.location, path);
-        assert.include(
-          (yield* open(path)).html,
-          "You won’t get marketing email from"
-        );
+
+        const afterStop = yield* open(path);
+
+        assert.strictEqual(afterStop.status, 200);
+        assert.include(afterStop.html, "You won’t get marketing email from");
 
         const next = yield* sendCampaign(owner, offers.id, []);
 
@@ -271,13 +331,14 @@ layer(TestApp, { timeout: "2 minutes" })("Unsubscribe", (test) => {
           "grace@example.com",
         ]);
 
-        yield* post(
-          unsubscribePath(ada ?? {}).replace(
-            "/unsubscribe?",
-            "/unsubscribe/all?"
-          ),
-          FROM_PAGE
+        const optOutPath = unsubscribePath(ada ?? assert.fail()).replace(
+          "/unsubscribe?",
+          "/unsubscribe/all?"
         );
+
+        const stopped = yield* post(optOutPath, FROM_PAGE);
+
+        assert.strictEqual(stopped.status, 303);
 
         yield* (yield* QueueWorker).deliverAll;
 
@@ -325,12 +386,17 @@ layer(TestApp, { timeout: "2 minutes" })("Unsubscribe", (test) => {
         const next = yield* startCampaign(owner, list.id, []);
 
         const optOut = post(
-          unsubscribePath(link ?? {}).replace(
+          unsubscribePath(link ?? assert.fail()).replace(
             "/unsubscribe?",
             "/unsubscribe/all?"
           ),
           FROM_PAGE
         ).pipe(
+          Effect.tap((response) =>
+            Effect.sync(() => {
+              assert.strictEqual(response.status, 303);
+            })
+          ),
           Effect.asVoid,
           Effect.provideService(AppFetch, yield* AppFetch),
           Effect.orDie

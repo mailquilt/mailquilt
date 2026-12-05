@@ -1,29 +1,23 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   ConfigProvider,
+  Deferred,
   Effect,
   Exit,
-  Inspectable,
+  Fiber,
   Layer,
   Option,
   Schema,
-  Stream,
 } from "effect";
 import {
-  Cookies,
-  Headers,
   HttpClient,
-  HttpClientError,
   HttpClientRequest,
-  HttpClientResponse,
-  HttpIncomingMessage,
   HttpMiddleware,
   HttpRouter,
   HttpServerRequest,
   HttpServerResponse,
-  UrlParams,
 } from "effect/http";
-import { TestConsole } from "effect/testing";
+import { TestClock, TestConsole } from "effect/testing";
 
 import {
   flushObservability,
@@ -31,22 +25,18 @@ import {
   parseOtlpEndpoint,
   parseOtlpHeaders,
 } from "./observability.ts";
+import {
+  decodeRequestBody,
+  fakeHttpClient,
+  fakeHttpResponse,
+  fakeJsonResponse,
+} from "./test-http.ts";
 
 interface RecordedRequest {
   readonly body: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly url: string;
 }
-
-const decodeRequestBody = (request: HttpClientRequest.HttpClientRequest) => {
-  if (request.body._tag === "Uint8Array") {
-    return Array.from(request.body.body, (byte) =>
-      String.fromCodePoint(byte)
-    ).join("");
-  }
-
-  return "";
-};
 
 const LogLineSchema = Schema.fromJsonString(
   Schema.Struct({
@@ -56,42 +46,6 @@ const LogLineSchema = Schema.fromJsonString(
 );
 
 const decodeLogLine = Schema.decodeUnknownSync(LogLineSchema);
-
-const okResponse = (request: HttpClientRequest.HttpClientRequest) => {
-  const unsupported = Effect.fail(
-    new HttpClientError.HttpClientError({
-      reason: new HttpClientError.DecodeError({
-        cause: new Error("Unsupported in test response"),
-        request,
-        // SAFETY: DecodeError's response field is never read when unsupported is not triggered.
-        response: undefined as never,
-      }),
-    })
-  );
-
-  const response: HttpClientResponse.HttpClientResponse = {
-    [HttpClientResponse.TypeId]: HttpClientResponse.TypeId,
-    [HttpIncomingMessage.TypeId]: HttpIncomingMessage.TypeId,
-    [Inspectable.NodeInspectSymbol]: request[Inspectable.NodeInspectSymbol],
-    arrayBuffer: Effect.succeed(new ArrayBuffer(0)),
-    cookies: Cookies.empty,
-    formData: unsupported,
-    headers: Headers.empty,
-    json: Effect.succeed({}),
-    pipe: request.pipe,
-    remoteAddress: Option.none(),
-    request,
-    status: 200,
-    stream: Stream.empty,
-    text: Effect.succeed(""),
-    toJSON: request.toJSON,
-    upgrade: unsupported,
-    url: request.url,
-    urlParamsBody: Effect.succeed(UrlParams.empty),
-  };
-
-  return response;
-};
 
 const makeRecordingHttpClient = () => {
   const requests: RecordedRequest[] = [];
@@ -105,7 +59,7 @@ const makeRecordingHttpClient = () => {
           url: request.url,
         });
 
-        return okResponse(request);
+        return fakeJsonResponse(request, 200, {});
       })
   );
 
@@ -218,14 +172,36 @@ describe("observability", () => {
 
         assert.strictEqual(firstLine.level, "INFO");
 
-        const urls = requests.map((request) => request.url);
+        const traceRequests = requests.filter(
+          (request) =>
+            request.url === "https://otlp.example.test/collector/v1/traces"
+        );
 
-        assert.include(urls, "https://otlp.example.test/collector/v1/traces");
-        assert.include(urls, "https://otlp.example.test/collector/v1/logs");
+        const logRequests = requests.filter(
+          (request) =>
+            request.url === "https://otlp.example.test/collector/v1/logs"
+        );
+
+        assert.isAtLeast(traceRequests.length, 1);
+        assert.isAtLeast(logRequests.length, 1);
 
         for (const request of requests) {
           assert.strictEqual(request.headers.authorization, "Bearer tok-123");
         }
+
+        const traceBody = traceRequests
+          .map((request) => request.body)
+          .join("\n");
+
+        const logBody = logRequests.map((request) => request.body).join("\n");
+
+        assert.include(traceBody, "mailquilt-test");
+        assert.include(traceBody, "0.2.0");
+        assert.include(traceBody, "http.request");
+
+        assert.include(logBody, "mailquilt-test");
+        assert.include(logBody, "0.2.0");
+        assert.include(logBody, "Handled request");
       })
   );
 
@@ -259,29 +235,113 @@ describe("observability", () => {
       })
   );
 
-  it.effect("dies on an invalid OTEL_EXPORTER_OTLP_ENDPOINT", () =>
-    Effect.gen(function* invalidEndpoint() {
-      const { client } = makeRecordingHttpClient();
+  it.effect(
+    "dies on an invalid OTEL_EXPORTER_OTLP_ENDPOINT or OTEL_SDK_DISABLED",
+    () =>
+      Effect.gen(function* invalidEnv() {
+        const { client } = makeRecordingHttpClient();
 
-      const exit = yield* Effect.exit(
-        Effect.void.pipe(
-          Effect.provide(
-            ObservabilityFromEnv.pipe(
-              Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
-              Layer.provide(
-                ConfigProvider.layer(
-                  ConfigProvider.fromEnv({
-                    env: { OTEL_EXPORTER_OTLP_ENDPOINT: "not-a-url" },
-                  })
+        const buildWith = (env: Record<string, string>) =>
+          Effect.exit(
+            Effect.void.pipe(
+              Effect.provide(
+                ObservabilityFromEnv.pipe(
+                  Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
+                  Layer.provide(
+                    ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
+                  )
                 )
               )
             )
-          )
-        )
-      );
+          );
 
-      assert.isTrue(Exit.isFailure(exit));
-    })
+        const badEndpoint = yield* buildWith({
+          OTEL_EXPORTER_OTLP_ENDPOINT: "not-a-url",
+        });
+
+        const badDisabled = yield* buildWith({
+          OTEL_SDK_DISABLED: "yes",
+        });
+
+        assert.isTrue(Exit.isFailure(badEndpoint));
+        assert.isTrue(Exit.isFailure(badDisabled));
+      })
+  );
+
+  it.effect(
+    "bounds flushObservability to its 2-second timeout and survives collector errors",
+    () =>
+      Effect.gen(function* flushResilience() {
+        const env = {
+          OTEL_EXPORTER_OTLP_ENDPOINT: "https://otlp.example.test",
+          OTEL_SERVICE_NAME: "mailquilt-test",
+        };
+
+        const releaseCollector = yield* Deferred.make<boolean>();
+        let flushFinishedBeforeCollector = false;
+
+        const hangingFiber = yield* Effect.gen(function* runHanging() {
+          yield* Effect.logInfo("Stalled collector").pipe(
+            Effect.withSpan("http.stalled")
+          );
+          yield* flushObservability;
+          flushFinishedBeforeCollector = true;
+        }).pipe(
+          Effect.provide(
+            ObservabilityFromEnv.pipe(
+              Layer.provide(
+                fakeHttpClient((request) =>
+                  Deferred.await(releaseCollector).pipe(
+                    Effect.as(fakeJsonResponse(request, 200, {}))
+                  )
+                )
+              ),
+              Layer.provide(
+                ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
+              )
+            )
+          ),
+          Effect.provide(TestConsole.layer),
+          Effect.forkChild
+        );
+
+        yield* TestClock.adjust("2 seconds");
+        assert.isTrue(flushFinishedBeforeCollector);
+        yield* Deferred.succeed(releaseCollector, true);
+        yield* Fiber.join(hangingFiber);
+
+        const malformedFiber = yield* Effect.exit(
+          Effect.gen(function* runCollectorError() {
+            yield* Effect.logInfo("Erroring collector").pipe(
+              Effect.withSpan("http.error")
+            );
+            yield* flushObservability;
+          }).pipe(
+            Effect.provide(
+              ObservabilityFromEnv.pipe(
+                Layer.provide(
+                  fakeHttpClient((request) =>
+                    Effect.succeed(
+                      fakeHttpResponse(request, 503, "not-json{", {
+                        headers: { "content-type": "text/plain" },
+                      })
+                    )
+                  )
+                ),
+                Layer.provide(
+                  ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
+                )
+              )
+            ),
+            Effect.provide(TestConsole.layer)
+          )
+        ).pipe(Effect.forkChild);
+
+        yield* TestClock.adjust("10 seconds");
+        const malformedExit = yield* Fiber.join(malformedFiber);
+
+        assert.isTrue(Exit.isSuccess(malformedExit));
+      })
   );
 
   it.effect(

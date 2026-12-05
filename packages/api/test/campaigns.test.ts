@@ -45,6 +45,7 @@ import {
   addReadySendingDomain,
   readyDomainRecords,
 } from "./ready-sending-domain.ts";
+import { SES_ACCOUNT as SHARED_SES_ACCOUNT } from "./sns-helpers.ts";
 
 type Owner = Effect.Success<typeof ownOrganization>;
 
@@ -363,12 +364,9 @@ const assertNoEarlierThanSlots = (
 };
 
 const SES_ACCOUNT = {
-  credentials: {
-    accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
-    secretAccessKey: Redacted.make("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"),
-  },
-  provider: "ses",
-  ses: { region: "eu-west-1" },
+  credentials: SHARED_SES_ACCOUNT.credentials,
+  provider: SHARED_SES_ACCOUNT.provider,
+  ses: SHARED_SES_ACCOUNT.ses,
 } as const;
 
 const sendThroughSes = (
@@ -1470,6 +1468,8 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
 
         yield* readyDomainRecords(domain);
         yield* client.campaigns.cancelSchedule({ params: campaignParams });
+        yield* setClock(DateTime.makeUnsafe("2099-12-01T15:00:00Z"));
+        yield* (yield* QueueInbox).takeAll;
       }).pipe(withOwnClock)
   );
 
@@ -2099,6 +2099,36 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
   );
 
   test.effect(
+    "leaves out a Contact who unsubscribes from the Campaign's targeted List mid-send without opting out or being Suppressed",
+    () =>
+      Effect.gen(function* unsubscribedFromListMidSend() {
+        const owner = yield* draftCampaign;
+        const { campaign, campaignParams, client, list } = owner;
+
+        const [, grace] = yield* addContacts(
+          owner,
+          ["ada@example.com", "grace@example.com"],
+          [list.id]
+        );
+
+        yield* client.campaigns.send({ params: campaignParams });
+        yield* setStatus(grace?.id ?? assert.fail(), "unsubscribed");
+        yield* (yield* QueueWorker).deliverAll;
+
+        const sent = yield* client.campaigns.get({ params: campaignParams });
+
+        assert.deepStrictEqual(yield* sentTo(campaign.subject), [
+          "ada@example.com",
+        ]);
+        assert.strictEqual(sent.status, "sent");
+        assert.deepStrictEqual(
+          { ...sent.recipients },
+          { failed: 1, sent: 1, total: 2 }
+        );
+      })
+  );
+
+  test.effect(
     "keeps a Campaign a draft when its List has no subscribed Contact",
     () =>
       Effect.gen(function* noOneToSendTo() {
@@ -2483,7 +2513,11 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
         const halfPastThreeEdt = DateTime.makeUnsafe("2099-03-08T07:30:00Z");
 
         assert.deepStrictEqual(scheduled.schedule?.at, halfPastThreeEdt);
-      })
+
+        yield* client.campaigns.cancelSchedule({ params: campaignParams });
+        yield* setClock(halfPastThreeEdt);
+        yield* (yield* QueueInbox).takeAll;
+      }).pipe(withOwnClock)
   );
 
   test.effect(

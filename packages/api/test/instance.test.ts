@@ -1,16 +1,14 @@
 import { assert, layer } from "@effect/vitest";
-import {
-  HibpPasswordBreachCheckerLive,
-  hibpSha1PrefixAndSuffix,
-} from "@repo/core";
 import { SmtpOutbox } from "@repo/core/testing";
 import { MAX_PASSWORD_LENGTH, SIGN_UP_CLOSED } from "@repo/domain";
-import { Effect, Layer, Option, Redacted, Schema } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { Effect, Option, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
+  adminClient,
   clientWithCookie,
+  errorCode,
+  mockedHibpChecker,
   send,
   sessionCookie,
   signedInClient,
@@ -31,8 +29,6 @@ import {
 const SessionUser = Schema.Struct({
   user: Schema.Struct({ email: Schema.String, instanceAdmin: Schema.Boolean }),
 });
-
-const ErrorBody = Schema.Struct({ code: Schema.String });
 
 const USERNAME = "system-mailer-user";
 
@@ -57,12 +53,6 @@ const sessionUser = (cookie: string) =>
     );
   });
 
-const errorCode = (response: Response) =>
-  Effect.promise(() => response.json()).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(ErrorBody)),
-    Effect.map((body) => body.code)
-  );
-
 const setUp = (email: string) =>
   Effect.gen(function* setUpInstance() {
     const client = yield* ApiClient;
@@ -76,10 +66,6 @@ const setUp = (email: string) =>
     });
   });
 
-const adminClient = Effect.gen(function* adminClient() {
-  return yield* clientWithCookie(yield* InstanceAdminCookie);
-});
-
 const sentTo = (to: string) =>
   Effect.gen(function* smtpSentTo() {
     const outbox = yield* SmtpOutbox;
@@ -89,33 +75,10 @@ const sentTo = (to: string) =>
 
 const LEAKED_PASSWORD = "leaked-setup-password-12345";
 
-const mockedHibpChecker = Layer.unwrap(
-  Effect.gen(function* buildMockHibp() {
-    const { prefix, suffix } = yield* hibpSha1PrefixAndSuffix(LEAKED_PASSWORD);
-
-    const fakeClient = Layer.succeed(
-      HttpClient.HttpClient,
-      HttpClient.make((request) =>
-        Effect.succeed(
-          HttpClientResponse.fromWeb(
-            request,
-            new Response(
-              request.url.endsWith(`/${prefix}`) ? `${suffix}:999\r\n` : "",
-              { status: 200 }
-            )
-          )
-        )
-      )
-    );
-
-    return HibpPasswordBreachCheckerLive.pipe(Layer.provide(fakeClient));
-  })
-);
-
 layer(
   makeTestApp({
     install: "fresh",
-    passwordBreachChecker: mockedHibpChecker,
+    passwordBreachChecker: mockedHibpChecker(LEAKED_PASSWORD),
     systemMailer: "smtp",
   }),
   {
@@ -561,6 +524,24 @@ layer(makeTestApp({ install: "invite-only", systemMailer: "smtp" }), {
         assert.deepStrictEqual(
           { ...renamed.systemMailer?.from },
           { email: FROM.email, name: null }
+        );
+
+        const preservedEmail = uniqueEmail();
+        const preservedSignUp = yield* signUp(preservedEmail);
+
+        assert.strictEqual(preservedSignUp.status, 200);
+
+        const [deliveredAfterRename] = yield* sentTo(preservedEmail);
+
+        assert.isDefined(deliveredAfterRename);
+        assert.deepStrictEqual(
+          deliveredAfterRename?.settings.credentials.pipe(
+            Option.map((credentials) => [
+              Redacted.value(credentials.username),
+              Redacted.value(credentials.password),
+            ])
+          ),
+          Option.some([USERNAME, PASSWORD])
         );
 
         const removed = yield* admin.instance.updateSystemMailer({

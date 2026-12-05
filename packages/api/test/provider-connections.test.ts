@@ -665,6 +665,22 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
           yield* client.providerConnections.list({ params }),
           [renamed, noSignIn]
         );
+
+        yield* client.providerConnections.sendTestEmail({
+          params: connectionParams,
+          payload: { to: "ada@example.com" },
+        });
+
+        const { settings } = yield* lastSesSend;
+
+        assert.strictEqual(
+          Redacted.value(settings.credentials.accessKeyId),
+          ACCESS_KEY_ID
+        );
+        assert.strictEqual(
+          Redacted.value(settings.credentials.secretAccessKey),
+          SECRET_ACCESS_KEY
+        );
       })
   );
 
@@ -1040,6 +1056,17 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
 
         assert.strictEqual(secondOrgError._tag, "RateLimited");
         assert.strictEqual(firstOrgError._tag, "RateLimited");
+
+        if (firstOrgError._tag === "RateLimited") {
+          assert.isAbove(firstOrgError.retryAfterSeconds, 0);
+          assert.isAtMost(firstOrgError.retryAfterSeconds, 600);
+        }
+
+        if (secondOrgError._tag === "RateLimited") {
+          assert.isAbove(secondOrgError.retryAfterSeconds, 0);
+          assert.isAtMost(secondOrgError.retryAfterSeconds, 600);
+        }
+
         assert.strictEqual(rawBlocked.status, 429);
         assert.strictEqual(rawBlocked.headers.get("ratelimit-limit"), "10");
         assert.strictEqual(rawBlocked.headers.get("ratelimit-remaining"), "0");
@@ -1048,6 +1075,16 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
           rawBlocked.headers.get("ratelimit-reset"),
           rawBlocked.headers.get("retry-after")
         );
+
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* sql`
+          update rate_limits
+          set reset_at = reset_at - interval '11 minutes'
+          where key like 'test-email:user:%'
+        `;
+
+        yield* firstOrgTestEmail;
       })
   );
 

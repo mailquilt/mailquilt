@@ -1,5 +1,11 @@
 import { assert, layer } from "@effect/vitest";
-import { Captcha, StartScheduledCampaign } from "@repo/core";
+import {
+  Campaigns,
+  Captcha,
+  SendCampaignBatch,
+  StartScheduledCampaign,
+} from "@repo/core";
+import type { CurrentOrganization } from "@repo/core";
 import { SmtpOutbox } from "@repo/core/testing";
 import {
   CAPTCHA_FAILED,
@@ -7,10 +13,20 @@ import {
   DomainName,
   imagePublicPath,
 } from "@repo/domain";
-import { Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Stream,
+} from "effect";
+import { SqlClient } from "effect/sql";
 
 import {
-  clientWithCookie,
+  adminClient,
+  errorCode,
   PASSWORD,
   send,
   signedInClient,
@@ -20,10 +36,10 @@ import {
   uniqueIp,
   verificationLinkFor,
 } from "./accounts.ts";
+import { assertPublicPageHeaders } from "./campaign-emails.ts";
 import {
   APP_URL,
   AppFetch,
-  InstanceAdminCookie,
   makeTestApp,
   QueueWorker,
   TRUSTED_IP_HEADER,
@@ -38,18 +54,6 @@ const FUTURE_LOCAL_DATE_TIME = "2099-01-01T12:00";
 const PNG_BYTES = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
 ]);
-
-const ErrorBody = Schema.Struct({ code: Schema.String });
-
-const errorCode = (response: Response) =>
-  Effect.promise(() => response.json()).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(ErrorBody)),
-    Effect.map((body) => body.code)
-  );
-
-const adminClient = Effect.gen(function* adminClient() {
-  return yield* clientWithCookie(yield* InstanceAdminCookie);
-});
 
 const readySendingOrg = Effect.gen(function* setupSendingOrg() {
   const client = yield* signedInClient;
@@ -190,6 +194,15 @@ layer(
           assert.strictEqual(response.status, 200);
           assert.deepStrictEqual(response.headers.getSetCookie(), []);
           assert.strictEqual(
+            response.headers.get("cache-control"),
+            "public, max-age=300"
+          );
+          assert.strictEqual(
+            response.headers.get("referrer-policy"),
+            "strict-origin-when-cross-origin"
+          );
+          assert.strictEqual(response.headers.get("x-robots-tag"), "noindex");
+          assert.strictEqual(
             response.headers.get("strict-transport-security"),
             "max-age=31536000; includeSubDomains"
           );
@@ -255,7 +268,7 @@ layer(
         );
 
         assert.strictEqual(signupResponse.status, 200);
-        assert.deepStrictEqual(signupResponse.headers.getSetCookie(), []);
+        assertPublicPageHeaders(signupResponse.headers);
         const signupHtml = yield* Effect.promise(() => signupResponse.text());
 
         assert.include(signupHtml, 'href="/abuse"');
@@ -318,7 +331,7 @@ layer(
     "lets only an instance admin suspend and unsuspend an Organization, blocking sends, schedules, resumes, test emails, and in-flight batches",
     () =>
       Effect.gen(function* suspensionLifecycle() {
-        const { client, connection, createDraft, list, org } =
+        const { client, connection, contact, createDraft, list, org } =
           yield* readySendingOrg;
 
         const admin = yield* adminClient;
@@ -372,6 +385,21 @@ layer(
           payload: { localDateTime: FUTURE_LOCAL_DATE_TIME, timeZone: "UTC" },
         });
 
+        const doubleOptInList = yield* client.lists.create({
+          params: { organizationId: org.id },
+          payload: { doubleOptIn: true, name: "Double Opt-In Before Suspend" },
+        });
+
+        const pendingDoiEmail = uniqueEmail();
+
+        yield* client.contacts.create({
+          params: { organizationId: org.id },
+          payload: {
+            email: ContactEmail.make(pendingDoiEmail),
+            listIds: [doubleOptInList.id],
+          },
+        });
+
         const inFlightDraft = yield* createDraft("In-flight before suspend");
 
         yield* client.campaigns.send({
@@ -385,6 +413,12 @@ layer(
 
         assert.isNotNull(suspended.suspendedAt);
         assert.strictEqual(suspended.suspendedReason, "Spam complaint spike");
+
+        const pausedBySuspension = yield* client.campaigns.get({
+          params: { campaignId: inFlightDraft.id, organizationId: org.id },
+        });
+
+        assert.strictEqual(pausedBySuspension.status, "paused");
 
         const orgView = yield* client.organizations.get({
           params: { organizationId: org.id },
@@ -407,6 +441,50 @@ layer(
 
         yield* worker.deliverAll;
         assert.strictEqual((yield* outbox.sent).length, sentCountBefore);
+        assert.isUndefined(
+          (yield* outbox.sent).find(
+            (entry) => entry.email.to === pendingDoiEmail
+          )
+        );
+
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* sql`
+          update campaigns set status = 'sending' where id = ${inFlightDraft.id}
+        `;
+
+        const claimedWhileSuspended = yield* Effect.gen(
+          function* claimSuspended() {
+            const campaigns = yield* Campaigns;
+
+            return yield* campaigns.claim(
+              inFlightDraft.id,
+              contact.id,
+              yield* DateTime.now
+            );
+          }
+        ).pipe(
+          Effect.provide(
+            Context.makeUnsafe<CurrentOrganization>(
+              new Map([["@repo/core/CurrentOrganization", { id: org.id }]])
+            )
+          )
+        );
+
+        assert.strictEqual(claimedWhileSuspended, "stopped");
+
+        yield* worker.deliver(
+          new SendCampaignBatch({
+            batch: 0,
+            campaignId: inFlightDraft.id,
+            organizationId: org.id,
+          })
+        );
+        assert.strictEqual((yield* outbox.sent).length, sentCountBefore);
+
+        yield* sql`
+          update campaigns set status = 'paused' where id = ${inFlightDraft.id}
+        `;
 
         assert.isNotNull(scheduledCampaign.schedule);
 
@@ -451,10 +529,6 @@ layer(
           .pipe(Effect.flip);
 
         assert.strictEqual(scheduleError._tag, "OrganizationSuspended");
-
-        yield* client.campaigns.pause({
-          params: { campaignId: inFlightDraft.id, organizationId: org.id },
-        });
 
         const resumeError = yield* client.campaigns
           .resume({
@@ -669,6 +743,32 @@ layer(
         );
 
         assert.strictEqual(allowedSocialSignIn.status, 200);
+
+        const rejectedMagicLink = yield* send(
+          "POST",
+          "/api/auth/sign-in/magic-link",
+          {
+            body: { callbackURL: `${APP_URL}/`, email },
+            headers: { [TRUSTED_IP_HEADER]: ip },
+          }
+        );
+
+        assert.strictEqual(rejectedMagicLink.status, 403);
+        assert.strictEqual(yield* errorCode(rejectedMagicLink), CAPTCHA_FAILED);
+
+        const allowedMagicLink = yield* send(
+          "POST",
+          "/api/auth/sign-in/magic-link",
+          {
+            body: { callbackURL: `${APP_URL}/`, email },
+            headers: {
+              [TRUSTED_IP_HEADER]: ip,
+              "x-turnstile-token": VALID_TURNSTILE_TOKEN,
+            },
+          }
+        );
+
+        assert.strictEqual(allowedMagicLink.status, 200);
       })
   );
 });

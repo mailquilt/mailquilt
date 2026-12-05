@@ -6,6 +6,7 @@ import {
   signedTokensLayer,
   signOpenToken,
 } from "@repo/core";
+import { SystemMailerOutbox } from "@repo/core/testing";
 import { OrganizationIdSchema } from "@repo/domain";
 import type {
   ApiKeyId,
@@ -23,12 +24,14 @@ import type {
   SuppressionId,
   TemplateId,
 } from "@repo/domain";
+import { sesBounce } from "@repo/providers/testing";
 import { Effect, Redacted, Stream } from "effect";
 import { HttpApi } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 
 import { signedInClient } from "./accounts.ts";
 import { APP_URL, AppFetch, TEST_ENCRYPTION_KEYS, TestApp } from "./harness.ts";
+import { notification, postSignedSns, SES_ACCOUNT } from "./sns-helpers.ts";
 
 type Client = Effect.Success<typeof signedInClient>;
 
@@ -1460,6 +1463,9 @@ layer(TestApp, { timeout: "2 minutes" })(
           const own = yield* ownedData(outsider);
           const params = { organizationId: own.organizationId };
 
+          const outbox = yield* SystemMailerOutbox;
+          const sentBefore = (yield* outbox.sent).length;
+
           const roleChange = yield* outsider.members
             .updateRole({
               params: { ...params, memberId: target.memberId },
@@ -1473,6 +1479,12 @@ layer(TestApp, { timeout: "2 minutes" })(
             })
             .pipe(Effect.flip);
 
+          const resend = yield* outsider.invitations
+            .resend({
+              params: { ...params, invitationId: target.invitationId },
+            })
+            .pipe(Effect.flip);
+
           const revoke = yield* outsider.invitations
             .revoke({
               params: { ...params, invitationId: target.invitationId },
@@ -1481,7 +1493,9 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(roleChange._tag, "MemberNotFound");
           assert.strictEqual(remove._tag, "MemberNotFound");
+          assert.strictEqual(resend._tag, "InvitationNotFound");
           assert.strictEqual(revoke._tag, "InvitationNotFound");
+          assert.strictEqual((yield* outbox.sent).length, sentBefore);
 
           const targetMembers = yield* owner.members.list({
             params: { organizationId: target.organizationId },
@@ -1943,6 +1957,55 @@ layer(TestApp, { timeout: "2 minutes" })(
           `;
 
           assert.strictEqual(recordedEvents[0]?.count, "1");
+        })
+    );
+
+    test.effect(
+      "rejects mixed-Organization ses-notifications signed tokens with 404",
+      () =>
+        Effect.gen(function* foreignSesNotificationTokens() {
+          const owner = yield* signedInClient;
+          const outsider = yield* signedInClient;
+
+          const targetOrg = yield* owner.organizations.create({
+            payload: { name: "SES Target Org" },
+          });
+
+          const ownOrg = yield* outsider.organizations.create({
+            payload: { name: "SES Own Org" },
+          });
+
+          const targetConn = yield* owner.providerConnections.create({
+            params: { organizationId: targetOrg.id },
+            payload: SES_ACCOUNT,
+          });
+
+          const ownConn = yield* outsider.providerConnections.create({
+            params: { organizationId: ownOrg.id },
+            payload: SES_ACCOUNT,
+          });
+
+          const tokenLayer = signedTokensLayer(TEST_ENCRYPTION_KEYS);
+
+          const mixedPairs = [
+            `${ownOrg.id}.${targetConn.id}`,
+            `${targetOrg.id}.${ownConn.id}`,
+          ];
+
+          for (const payload of mixedPairs) {
+            const token = yield* Effect.gen(function* signSesToken() {
+              const tokens = yield* SignedTokens;
+
+              return yield* tokens.sign("ses-notifications", payload);
+            }).pipe(Effect.provide(tokenLayer));
+
+            const status = yield* postSignedSns(
+              `${APP_URL}/api/webhooks/ses?token=${encodeURIComponent(token)}`,
+              notification(sesBounce("ses-cross-org", "Permanent"))
+            );
+
+            assert.strictEqual(status, 404);
+          }
         })
     );
   }

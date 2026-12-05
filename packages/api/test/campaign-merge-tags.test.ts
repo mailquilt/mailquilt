@@ -1,13 +1,11 @@
 import { assert, layer } from "@effect/vitest";
-import { MailquiltApi } from "@repo/contract";
 import { QueueInbox, SmtpOutbox } from "@repo/core/testing";
 import { TEST_EMAIL_LIMIT } from "@repo/domain";
 import { Effect } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import { HttpApiClient } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 
 import {
+  clientWithApiKey,
   clientWithCookie,
   ownOrganization,
   PASSWORD,
@@ -23,6 +21,10 @@ import { APP_URL, AppFetch, QueueWorker, TestApp } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
 
 const POSTAL_ADDRESS = "14 Mill Lane\nBristol BS1 4XE";
+
+const TRACK_CLICK_HREFS = /href="(?<href>[^"]*\/t\/c\?token=[^"]+)"/gu;
+
+const UNSAFE_SCHEME_URL = ["javascript", "alert(1)"].join(":");
 
 const signInAsNewOwner = Effect.gen(function* newOwnerWithEmail() {
   const email = uniqueEmail();
@@ -68,21 +70,6 @@ const signInAsNewOwner = Effect.gen(function* newOwnerWithEmail() {
   return { client, connection, cookie, email, list, organization, params };
 });
 
-const clientWithApiKey = (token: string) =>
-  Effect.gen(function* makeApiKeyClient() {
-    const fetch = yield* AppFetch;
-
-    return yield* HttpApiClient.make(MailquiltApi, {
-      baseUrl: APP_URL,
-      transformClient: HttpClient.mapRequest(
-        HttpClientRequest.setHeader("authorization", `Bearer ${token}`)
-      ),
-    }).pipe(
-      Effect.provide(FetchHttpClient.layer),
-      Effect.provideService(FetchHttpClient.Fetch, fetch)
-    );
-  });
-
 layer(TestApp, { timeout: "2 minutes" })(
   "Campaign merge tags, previews, and test sends",
   (test) => {
@@ -105,11 +92,17 @@ layer(TestApp, { timeout: "2 minutes" })(
             payload: { key: "promo_code", name: "Promo code", type: "text" },
           });
 
+          yield* client.contactFields.create({
+            params,
+            payload: { key: "custom_url", name: "Custom URL", type: "text" },
+          });
+
           yield* client.contacts.create({
             params,
             payload: {
               email: "ada@example.com",
               fields: {
+                custom_url: UNSAFE_SCHEME_URL,
                 first_name: `Ada <script>alert("x")</script> & Co`,
                 promo_code: "ADA2026",
               },
@@ -131,7 +124,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             payload: {
               excludedListIds: [],
               from: { email: "news@acme.example", name: "Acme News" },
-              html: `<p>Hi {{ first_name | default: "there" }} ({{ email }})!</p><p><a href="https://example.com/offer/{{ promo_code | default: 'WELCOME' }}">Claim offer</a></p>`,
+              html: `<p>Hi {{ first_name | default: "there" }} ({{ email }})!</p><p><a href="https://example.com/offer/{{ promo_code | default: 'WELCOME' }}">Claim offer</a></p><p><a href="{{ custom_url | default: 'mailto:help@example.com' }}">Contact</a></p>`,
               listIds: [list.id],
               providerConnectionId: connection.id,
               subject: `Hello {{ first_name | default: "friend" }} — {{ field.promo_code | default: "WELCOME" }}`,
@@ -185,13 +178,54 @@ layer(TestApp, { timeout: "2 minutes" })(
             )
           );
           assert.isTrue(ada.email.text?.includes("/offer/ADA2026"));
-          assert.isTrue(ada.email.html?.includes(`${APP_URL}/t/c?token=`));
+
+          const fetchApp = yield* AppFetch;
+
+          const adaTrackedLinks = [
+            ...(ada.email.html ?? "").matchAll(TRACK_CLICK_HREFS),
+          ];
+
+          assert.strictEqual(adaTrackedLinks.length, 1);
+
+          const adaClickUrl = adaTrackedLinks[0]?.groups?.href ?? assert.fail();
+          assert.isTrue(adaClickUrl.startsWith(`${APP_URL}/t/c?token=`));
+
+          const adaClickRes = yield* Effect.promise(() =>
+            fetchApp(adaClickUrl, { redirect: "manual" })
+          );
+
+          assert.strictEqual(adaClickRes.status, 302);
+          assert.strictEqual(
+            adaClickRes.headers.get("location"),
+            "https://example.com/offer/ADA2026"
+          );
 
           assert.strictEqual(alan.email.subject, "Hello friend — WELCOME");
           assert.isTrue(
             alan.email.html?.includes("Hi there (alan@example.com)!")
           );
           assert.isTrue(alan.email.text?.includes("/offer/WELCOME"));
+
+          const alanTrackedLinks = [
+            ...(alan.email.html ?? "").matchAll(TRACK_CLICK_HREFS),
+          ];
+
+          assert.strictEqual(alanTrackedLinks.length, 1);
+
+          const alanClickUrl =
+            alanTrackedLinks[0]?.groups?.href ?? assert.fail();
+
+          assert.isTrue(alanClickUrl.startsWith(`${APP_URL}/t/c?token=`));
+
+          const alanClickRes = yield* Effect.promise(() =>
+            fetchApp(alanClickUrl, { redirect: "manual" })
+          );
+
+          assert.strictEqual(alanClickRes.status, 302);
+          assert.strictEqual(
+            alanClickRes.headers.get("location"),
+            "https://example.com/offer/WELCOME"
+          );
         })
     );
 
@@ -458,6 +492,12 @@ layer(TestApp, { timeout: "2 minutes" })(
           );
 
           assert.strictEqual(limited._tag, "RateLimited");
+
+          if (limited._tag === "RateLimited") {
+            assert.isAbove(limited.retryAfterSeconds, 0);
+            assert.isAtMost(limited.retryAfterSeconds, 600);
+          }
+
           assert.strictEqual(rawLimited.status, 429);
           assert.strictEqual(
             rawLimited.headers.get("ratelimit-limit"),
@@ -472,6 +512,19 @@ layer(TestApp, { timeout: "2 minutes" })(
             rawLimited.headers.get("ratelimit-reset"),
             rawLimited.headers.get("retry-after")
           );
+
+          yield* sql`
+            update rate_limits
+            set reset_at = reset_at - interval '11 minutes'
+            where key like 'test-email:user:%'
+          `;
+
+          const afterWindowReset = yield* client.campaigns.testSend({
+            params: { ...params, campaignId: campaign.id },
+            payload: {},
+          });
+
+          assert.isTrue(afterWindowReset.messageId.length > 0);
         })
     );
   }
