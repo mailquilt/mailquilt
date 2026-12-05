@@ -26,6 +26,20 @@ export default defineConfig({
   jsPlugins: [...shadcn.jsPlugins, ...landmines.jsPlugins],
   overrides: [
     {
+      files: ["packages/api/src/**/*.ts"],
+      rules: {
+        "no-restricted-properties": [
+          "error",
+          {
+            message:
+              "Do not use HttpServerResponse.jsonUnsafe in API handlers; define a typed Schema.TaggedError in @repo/domain and @repo/contract instead.",
+            object: "HttpServerResponse",
+            property: "jsonUnsafe",
+          },
+        ],
+      },
+    },
+    {
       files: ["packages/api/test/**/*.test.ts"],
       rules: {
         "no-restricted-globals": [

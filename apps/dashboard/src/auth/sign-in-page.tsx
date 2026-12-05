@@ -4,6 +4,7 @@ import { useLocation } from "@tanstack/react-router";
 import { useInstanceStatusOfGate } from "../instance/setup-gate.tsx";
 import { AuthHeading } from "../layout/auth-layout.tsx";
 import { SignedOutOnly } from "../layout/session-gates.tsx";
+import type { SignInCallbackError } from "./auth-client.ts";
 import { SignInForm } from "./sign-in-form.tsx";
 
 /**
@@ -12,8 +13,10 @@ import { SignInForm } from "./sign-in-form.tsx";
  * says the admin account is ready.
  */
 export const SignInPage = ({
+  callbackError,
   twoFactorRedirect = false,
 }: {
+  readonly callbackError?: SignInCallbackError | undefined;
   readonly twoFactorRedirect?: boolean;
 }) => {
   const { magicLinkEnabled, signUp, socialProviders, turnstileSiteKey } =
@@ -33,6 +36,7 @@ export const SignInPage = ({
         Sign in
       </AuthHeading>
       <SignInForm
+        initialError={callbackError}
         initialTwoFactor={twoFactorRedirect}
         magicLinkEnabled={magicLinkEnabled}
         socialProviders={socialProviders}

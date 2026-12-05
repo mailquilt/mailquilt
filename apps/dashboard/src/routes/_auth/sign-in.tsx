@@ -1,10 +1,12 @@
 import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
 import { Schema } from "effect";
 
+import { SignInCallbackErrorSchema } from "../../auth/auth-client.ts";
 import { SignInPage } from "../../auth/sign-in-page.tsx";
 import { droppedIfInvalid } from "../../search-in-url.ts";
 
 const SignInSearch = Schema.Struct({
+  error: Schema.optionalKey(droppedIfInvalid(SignInCallbackErrorSchema)),
   twoFactorRedirect: Schema.optionalKey(
     droppedIfInvalid(Schema.Literals(["true", true]))
   ),
@@ -13,10 +15,11 @@ const SignInSearch = Schema.Struct({
 const decodeSignInSearch = Schema.decodeUnknownSync(SignInSearch);
 
 const SignInRoute = () => {
-  const { twoFactorRedirect } = Route.useSearch();
+  const { error, twoFactorRedirect } = Route.useSearch();
 
   return (
     <SignInPage
+      callbackError={error}
       twoFactorRedirect={
         twoFactorRedirect === true || twoFactorRedirect === "true"
       }

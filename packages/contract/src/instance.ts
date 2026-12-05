@@ -19,6 +19,7 @@ import {
   CredentialsRequiredError,
   InstanceAdminRequiredError,
   OrganizationNotFoundError,
+  PasswordCompromisedError,
   RateLimitedError,
   SetupClosedError,
   SignInRequiredError,
@@ -44,7 +45,7 @@ export class InstanceApi extends HttpApiGroup.make("instance")
   )
   .add(
     HttpApiEndpoint.post("setUp", "/instance/setup", {
-      error: SetupClosedError,
+      error: [SetupClosedError, PasswordCompromisedError],
       payload: Schema.Struct({
         name: PersonName,
         email: EmailAddress,

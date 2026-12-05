@@ -4,11 +4,7 @@ import {
   hibpSha1PrefixAndSuffix,
 } from "@repo/core";
 import { SmtpOutbox } from "@repo/core/testing";
-import {
-  MAX_PASSWORD_LENGTH,
-  PASSWORD_COMPROMISED,
-  SIGN_UP_CLOSED,
-} from "@repo/domain";
+import { MAX_PASSWORD_LENGTH, SIGN_UP_CLOSED } from "@repo/domain";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -191,6 +187,18 @@ layer(
     Effect.gen(function* compromisedSetupPassword() {
       const client = yield* ApiClient;
 
+      const typedError = yield* client.instance
+        .setUp({
+          payload: {
+            email: uniqueEmail(),
+            name: "Ada",
+            password: Redacted.make(LEAKED_PASSWORD),
+          },
+        })
+        .pipe(Effect.flip);
+
+      assert.strictEqual(typedError._tag, "PasswordCompromised");
+
       const refused = yield* send("POST", "/api/instance/setup", {
         body: {
           email: uniqueEmail(),
@@ -200,7 +208,9 @@ layer(
       });
 
       assert.strictEqual(refused.status, 400);
-      assert.strictEqual(yield* errorCode(refused), PASSWORD_COMPROMISED);
+      assert.deepStrictEqual(yield* Effect.promise(() => refused.json()), {
+        _tag: "PasswordCompromised",
+      });
       assert.isFalse((yield* client.instance.status()).setUp);
     })
   );

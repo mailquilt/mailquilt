@@ -1,7 +1,10 @@
+import { Button } from "@cloudflare/kumo";
 import { Navigate } from "@tanstack/react-router";
 import { createContext, useContext } from "react";
 
 import { authClient } from "../auth/auth-client.ts";
+import { QuiltSlot } from "../brand/quilt-block.tsx";
+import { AuthHeading } from "./auth-layout.tsx";
 import { PageLoading } from "./page-states.tsx";
 
 export interface Account {
@@ -34,10 +37,36 @@ export const useAccount = () => {
  * another tab, lands here as soon as the session arrives.
  */
 export const SignedOutOnly = ({ children }: { children: React.ReactNode }) => {
-  const { data: session, isPending } = authClient.useSession();
+  const {
+    data: session,
+    error: sessionError,
+    isPending,
+    refetch,
+  } = authClient.useSession();
 
   if (isPending) {
     return <PageLoading />;
+  }
+
+  if (!session && sessionError) {
+    return (
+      <>
+        <QuiltSlot className="mb-7 size-12" />
+        <AuthHeading description="Check your connection, then try again.">
+          Mailquilt couldn’t check your session
+        </AuthHeading>
+        <Button
+          className="w-full justify-center"
+          onClick={() => {
+            void refetch();
+          }}
+          type="button"
+          variant="primary"
+        >
+          Try again
+        </Button>
+      </>
+    );
   }
 
   if (session) {

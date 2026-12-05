@@ -17,12 +17,11 @@ import {
 import {
   InstanceStatus,
   normalizeSender,
-  PASSWORD_COMPROMISED,
+  PasswordCompromised,
   SetupClosed,
 } from "@repo/domain";
 import { hashPassword } from "better-auth/crypto";
 import { Effect, Option, Redacted } from "effect";
-import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { AuthConfig } from "./auth/config.ts";
@@ -71,14 +70,7 @@ export const InstanceHandlers = HttpApiBuilder.group(
           const password = Redacted.value(payload.password);
 
           if (yield* breachChecker.isCompromised(password)) {
-            return HttpServerResponse.jsonUnsafe(
-              {
-                code: PASSWORD_COMPROMISED,
-                message:
-                  "This password has appeared in a data breach. Please choose a different password.",
-              },
-              { status: 400 }
-            );
+            return yield* new PasswordCompromised();
           }
 
           const passwordHash = yield* Effect.promise(() =>

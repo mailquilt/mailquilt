@@ -714,6 +714,62 @@ export const makeAuth: Effect.Effect<
     );
   };
 
+  const defaultMagicLinkErrorCallback = (ctx: AfterAuthContext) => {
+    const hasErrorCallback =
+      Schema.is(Schema.Struct({ errorCallbackURL: Schema.String }))(
+        ctx.query
+      ) && ctx.query.errorCallbackURL.length > 0;
+
+    if (hasErrorCallback) {
+      return;
+    }
+
+    return {
+      context: {
+        query: {
+          ...ctx.query,
+          errorCallbackURL: `${config.appUrl}/sign-in`,
+        },
+      },
+    };
+  };
+
+  const assertUserHasPasswordForTwoFactor = async (ctx: AfterAuthContext) => {
+    const session = await getSessionFromCtx(ctx);
+
+    if (session === null) {
+      return;
+    }
+
+    const credentialAccount =
+      await ctx.context.internalAdapter.findCredentialAccount(session.user.id);
+
+    if (!credentialAccount?.password) {
+      throw new APIError("BAD_REQUEST", {
+        code: "PASSWORD_NOT_SET",
+        message:
+          "Two-factor authentication requires an account password, which isn’t set on accounts created with a social provider or magic link.",
+      });
+    }
+  };
+
+  const assertRecentSignInForTwoFactor = async (ctx: AfterAuthContext) => {
+    const session = await getSessionFromCtx(ctx);
+
+    if (session === null) {
+      return;
+    }
+
+    const now = await runPromise(DateTime.now);
+
+    if (!isRecentSession(session.session.createdAt, now)) {
+      throw new APIError("FORBIDDEN", {
+        code: RECENT_SIGN_IN_REQUIRED,
+        message: "This action requires a sign-in within the last 10 minutes.",
+      });
+    }
+  };
+
   return betterAuth({
     account: { modelName: "accounts" },
     advanced: {
@@ -818,23 +874,21 @@ export const makeAuth: Effect.Effect<
         }
       }),
       before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/magic-link/verify") {
+          return defaultMagicLinkErrorCallback(ctx);
+        }
+
+        if (ctx.path === "/two-factor/enable") {
+          await assertUserHasPasswordForTwoFactor(ctx);
+
+          return;
+        }
+
         if (
           ctx.path === "/two-factor/disable" ||
           ctx.path === "/two-factor/generate-backup-codes"
         ) {
-          const session = await getSessionFromCtx(ctx);
-
-          if (session !== null) {
-            const now = await runPromise(DateTime.now);
-
-            if (!isRecentSession(session.session.createdAt, now)) {
-              throw new APIError("FORBIDDEN", {
-                code: RECENT_SIGN_IN_REQUIRED,
-                message:
-                  "This action requires a sign-in within the last 10 minutes.",
-              });
-            }
-          }
+          await assertRecentSignInForTwoFactor(ctx);
 
           return;
         }
@@ -954,6 +1008,9 @@ export const makeAuth: Effect.Effect<
           })
         );
       },
+    },
+    onAPIError: {
+      errorURL: `${config.appUrl}/sign-in`,
     },
     plugins: [
       magicLink({

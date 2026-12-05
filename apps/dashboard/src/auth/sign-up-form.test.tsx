@@ -136,4 +136,62 @@ describe("sign-up form", () => {
     ).resolves.toBeDefined();
     expect(signedUp).toBeFalsy();
   });
+
+  it("enforces Turnstile on hosted sign-up, sends x-turnstile-token, and resets on error", async () => {
+    let capturedHeader: string | null = null;
+    let requestCount = 0;
+    let resetCalls = 0;
+    let widgetCallback: ((token: string) => void) | undefined;
+
+    window.turnstile = {
+      remove: () => {},
+      render: (_container, options) => {
+        widgetCallback = options.callback;
+
+        return "signup-widget-1";
+      },
+      reset: () => {
+        resetCalls += 1;
+      },
+    };
+
+    server.use(
+      http.post("*/api/auth/sign-up/email", ({ request }) => {
+        requestCount += 1;
+        capturedHeader = request.headers.get("x-turnstile-token");
+
+        return HttpResponse.json(
+          { code: "CAPTCHA_FAILED", message: "Captcha failed" },
+          { status: 403 }
+        );
+      })
+    );
+
+    try {
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <SignUpForm
+            onSignedUp={() => {}}
+            turnstileSiteKey="0x4HOSTEDSITEKEY"
+          />
+        </QueryClientProvider>
+      );
+
+      fillAndSubmit();
+
+      await expect(
+        screen.findByText("Complete the verification challenge and try again.")
+      ).resolves.toBeDefined();
+      expect(requestCount).toBe(0);
+
+      widgetCallback?.("signup-turnstile-token");
+      fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+      await expect.poll(() => requestCount).toBe(1);
+      expect(capturedHeader).toBe("signup-turnstile-token");
+      await expect.poll(() => resetCalls).toBe(1);
+    } finally {
+      delete window.turnstile;
+    }
+  });
 });

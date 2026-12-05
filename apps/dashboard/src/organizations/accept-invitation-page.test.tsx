@@ -150,4 +150,48 @@ describe("Accept invitation page", () => {
       screen.findByText("Sign up landed: /sign-up?invited=1")
     ).resolves.toBeDefined();
   });
+
+  it("shows a retry error state instead of signed-out links when the session check fails", async () => {
+    let available = false;
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        available
+          ? HttpResponse.json({
+              session: { id: "s", token: "t" },
+              user: {
+                email: "alex@fernhillcoffee.com",
+                id: "u",
+                instanceAdmin: false,
+                name: "Alex",
+              },
+            })
+          : HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      ),
+      http.get("*/api/invitations/preview", () =>
+        HttpResponse.json({
+          expiresAt: "2026-12-11T10:00:00.000Z",
+          organizationName: "Fernhill Coffee",
+          role: "admin",
+        })
+      )
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderInvite("signed-invite-token");
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+
+    expect(
+      screen.getByText("Mailquilt couldn’t check your session")
+    ).toBeDefined();
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+
+    available = true;
+    fireEvent.click(retry);
+
+    await expect(
+      screen.findByRole("button", { name: "Accept invitation" })
+    ).resolves.toBeDefined();
+  });
 });

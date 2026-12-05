@@ -12,9 +12,14 @@ import {
   twoFactorClient,
 } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
+import { Schema } from "effect";
 
 /** Header carrying a Cloudflare Turnstile token for hosted JSON auth requests. */
 export const TURNSTILE_TOKEN_HEADER = "x-turnstile-token";
+
+/** Fetch options attaching the Turnstile token header when a token is present. */
+export const turnstileFetchOptions = (token: string | null) =>
+  token ? { headers: { [TURNSTILE_TOKEN_HEADER]: token } } : undefined;
 
 /**
  * Better Auth's client for the endpoints our router allows, on the origin
@@ -43,6 +48,38 @@ export const notifySignInRequired = () => {
   authClient.$store.notify("$sessionSignal");
 };
 
+export interface SessionRefreshResult {
+  readonly ok: boolean;
+  readonly hasSession: boolean;
+  readonly error: unknown;
+}
+
+/**
+ * Refetches Better Auth's session atom and reports whether the check succeeded
+ * and returned an active session. Better Auth's `refetch()` resolves even on
+ * HTTP or network errors, writing the failure to the atom instead of rejecting.
+ */
+export const refreshSession = async () => {
+  const sessionAtom = authClient.$store.atoms.session;
+
+  if (!sessionAtom) {
+    return {
+      error: new Error("Session store unavailable"),
+      hasSession: false,
+      ok: false,
+    } satisfies SessionRefreshResult;
+  }
+
+  await sessionAtom.get().refetch();
+  const { data, error } = sessionAtom.get();
+
+  return {
+    error,
+    hasSession: data !== null,
+    ok: error === null,
+  } satisfies SessionRefreshResult;
+};
+
 /**
  * Whether a Better Auth error response means the viewer's session has ended,
  * excluding credential/code verification errors that also use HTTP 401.
@@ -53,7 +90,6 @@ export const isAuthSessionExpired = (error: AuthError) =>
     error.code !== "INVALID_EMAIL_OR_PASSWORD" &&
     error.code !== "INVALID_PASSWORD" &&
     error.code !== "INVALID_CODE" &&
-    error.code !== "INVALID_TOTP_CODE" &&
     error.code !== "INVALID_BACKUP_CODE" &&
     error.code !== "INVALID_TWO_FACTOR_COOKIE");
 
@@ -68,6 +104,80 @@ interface AuthError {
 /** Shown when an auth request fails before Mailquilt answers it. */
 export const UNREACHABLE_MESSAGE =
   "Mailquilt couldn’t be reached. Check your connection, then try again.";
+
+/** Shown when a chosen password appears in Have I Been Pwned. */
+export const PASSWORD_COMPROMISED_MESSAGE =
+  "This password has appeared in a data breach. Choose a different password.";
+
+/**
+ * Allow-listed OAuth and magic-link callback error codes decoded from
+ * `/sign-in?error=…` and mapped to plain user-facing messages.
+ */
+export const SIGN_IN_CALLBACK_ERROR_MESSAGES = {
+  [SIGN_UP_CLOSED]:
+    "Sign-up is invite-only on this Mailquilt. Ask the person who runs it to invite you.",
+  EMAIL_NOT_VERIFIED:
+    "Your social provider account must have a verified email address to sign in.",
+  EXPIRED_TOKEN:
+    "That sign-in link has expired. Request a new link to sign in.",
+  INVALID_TOKEN:
+    "That sign-in link is invalid or has already been used. Request a new link to sign in.",
+  access_denied: "Sign-in was cancelled. Try again when you’re ready.",
+  account_already_linked_to_different_user:
+    "That social account is already linked to a different Mailquilt account.",
+  email_does_not_match:
+    "Your social provider email doesn’t match this account.",
+  email_not_found:
+    "Your social provider didn’t share an email address. Try another sign-in method.",
+  email_not_verified:
+    "Your social provider account must have a verified email address to sign in.",
+  failed_to_create_session: "Sign-in couldn’t be completed. Try again.",
+  failed_to_create_user: "Sign-in couldn’t be completed. Try again.",
+  invalid_callback_request:
+    "Sign-in couldn’t be completed. Try signing in again.",
+  invalid_code: "Sign-in couldn’t be completed. Try signing in again.",
+  new_user_signup_disabled:
+    "Sign-up is invite-only on this Mailquilt. Ask the person who runs it to invite you.",
+  no_code: "Sign-in couldn’t be completed. Try signing in again.",
+  oauth_provider_not_found:
+    "That sign-in provider isn’t available on this Mailquilt.",
+  state_mismatch: "Your sign-in session expired. Try signing in again.",
+  state_not_found: "Your sign-in session expired. Try signing in again.",
+  unable_to_get_user_info:
+    "Mailquilt couldn’t read your profile from the social provider. Try again.",
+  unable_to_link_account:
+    "Mailquilt couldn’t link that social account. Try signing in with email instead.",
+  user_not_found: "Sign-in couldn’t be completed. Try again.",
+} as const;
+
+export type SignInCallbackError = keyof typeof SIGN_IN_CALLBACK_ERROR_MESSAGES;
+
+export const SignInCallbackErrorSchema = Schema.Literals([
+  SIGN_UP_CLOSED,
+  "EMAIL_NOT_VERIFIED",
+  "EXPIRED_TOKEN",
+  "INVALID_TOKEN",
+  "access_denied",
+  "account_already_linked_to_different_user",
+  "email_does_not_match",
+  "email_not_found",
+  "email_not_verified",
+  "failed_to_create_session",
+  "failed_to_create_user",
+  "invalid_callback_request",
+  "invalid_code",
+  "new_user_signup_disabled",
+  "no_code",
+  "oauth_provider_not_found",
+  "state_mismatch",
+  "state_not_found",
+  "unable_to_get_user_info",
+  "unable_to_link_account",
+  "user_not_found",
+]);
+
+export const signInCallbackErrorMessage = (code: SignInCallbackError) =>
+  SIGN_IN_CALLBACK_ERROR_MESSAGES[code];
 
 /**
  * What to tell the person about a failed auth request. Sign-in never says
@@ -91,7 +201,11 @@ export const authErrorMessage = (error: AuthError) => {
   }
 
   if (error.code === PASSWORD_COMPROMISED) {
-    return "This password has appeared in a data breach. Choose a different password.";
+    return PASSWORD_COMPROMISED_MESSAGE;
+  }
+
+  if (error.code === "PASSWORD_NOT_SET") {
+    return "This account doesn’t have a password because it was created with a social provider or magic link. Two-factor authentication currently requires a password-based account.";
   }
 
   if (error.code === CAPTCHA_FAILED) {
@@ -106,11 +220,7 @@ export const authErrorMessage = (error: AuthError) => {
     return "Your verification window expired. Sign in again to continue.";
   }
 
-  if (
-    error.code === "INVALID_CODE" ||
-    error.code === "INVALID_TOTP_CODE" ||
-    error.code === "INVALID_BACKUP_CODE"
-  ) {
+  if (error.code === "INVALID_CODE" || error.code === "INVALID_BACKUP_CODE") {
     return "That verification code didn’t match. Check it and try again.";
   }
 

@@ -32,6 +32,7 @@ import {
   NoSubscribedContacts,
   OrganizationNotFound,
   OrganizationSuspended,
+  PasswordCompromised,
   PostalAddressRequired,
   ProviderConnectionNotFound,
   RateLimited,
@@ -121,6 +122,11 @@ export const InvitationEmailMismatchError = InvitationEmailMismatch.pipe(
 );
 
 export const SetupClosedError = SetupClosed.pipe(HttpApiSchema.status(409));
+
+/** The chosen password appears in the Have I Been Pwned breach corpus. */
+export const PasswordCompromisedError = PasswordCompromised.pipe(
+  HttpApiSchema.status(400)
+);
 
 export const SystemMailerFromEnvironmentError =
   SystemMailerFromEnvironment.pipe(HttpApiSchema.status(409));

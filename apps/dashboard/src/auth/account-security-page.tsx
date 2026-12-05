@@ -26,6 +26,7 @@ import {
   authErrorMessage,
   isAuthSessionExpired,
   notifySignInRequired,
+  refreshSession,
   UNREACHABLE_MESSAGE,
 } from "./auth-client.ts";
 import { PasswordField } from "./password-field.tsx";
@@ -281,29 +282,6 @@ const EnableTwoFactorSection = ({
     previousSetupRef.current = setup;
   }, [setup, startPasswordRef]);
 
-  const start = useMutation({
-    mutationFn: (password: string) => authClient.twoFactor.enable({ password }),
-    onSuccess: (result) => {
-      if (result.error && isAuthSessionExpired(result.error)) {
-        notifySignInRequired();
-
-        return;
-      }
-
-      if (
-        !result.error &&
-        result.data &&
-        "totpURI" in result.data &&
-        "backupCodes" in result.data
-      ) {
-        setSetup({
-          backupCodes: result.data.backupCodes,
-          totpURI: result.data.totpURI,
-        });
-      }
-    },
-  });
-
   const verify = useMutation({
     mutationFn: async (code: string) => {
       const result = await authClient.twoFactor.verifyTotp({
@@ -311,7 +289,7 @@ const EnableTwoFactorSection = ({
       });
 
       if (!result.error) {
-        await authClient.$store.atoms.session?.get().refetch();
+        await refreshSession();
       }
 
       return result;
@@ -330,16 +308,6 @@ const EnableTwoFactorSection = ({
     },
   });
 
-  const startForm = useForm({
-    defaultValues: { password: "" },
-    onSubmit: ({ value }) => {
-      if (!start.isPending) {
-        start.mutate(value.password);
-      }
-    },
-    validators: { onSubmit: Schema.toStandardSchemaV1(PasswordOnly) },
-  });
-
   const verifyForm = useForm({
     defaultValues: { code: "" },
     onSubmit: ({ value }) => {
@@ -348,6 +316,41 @@ const EnableTwoFactorSection = ({
       }
     },
     validators: { onSubmit: Schema.toStandardSchemaV1(TotpVerifyInput) },
+  });
+
+  const start = useMutation({
+    mutationFn: (password: string) => authClient.twoFactor.enable({ password }),
+    onSuccess: (result) => {
+      if (result.error && isAuthSessionExpired(result.error)) {
+        notifySignInRequired();
+
+        return;
+      }
+
+      if (
+        !result.error &&
+        result.data &&
+        "totpURI" in result.data &&
+        "backupCodes" in result.data
+      ) {
+        verify.reset();
+        verifyForm.reset();
+        setSetup({
+          backupCodes: result.data.backupCodes,
+          totpURI: result.data.totpURI,
+        });
+      }
+    },
+  });
+
+  const startForm = useForm({
+    defaultValues: { password: "" },
+    onSubmit: ({ value }) => {
+      if (!start.isPending) {
+        start.mutate(value.password);
+      }
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(PasswordOnly) },
   });
 
   if (setup === null) {
@@ -376,7 +379,8 @@ const EnableTwoFactorSection = ({
         >
           <p className="text-sm text-kumo-subtle">
             Confirm your current password to generate a QR code and backup
-            codes.
+            codes. Accounts created only with Google, GitHub, or a magic link
+            don’t have a password yet.
           </p>
           <startForm.Field name="password">
             {(field) => (
@@ -418,10 +422,16 @@ const EnableTwoFactorSection = ({
       footer={
         <div className="flex items-center gap-2">
           <Button
+            aria-disabled={verify.isPending || undefined}
             onClick={() => {
+              if (verify.isPending) {
+                return;
+              }
+
               setSetup(null);
               start.reset();
               verify.reset();
+              verifyForm.reset();
             }}
             type="button"
             variant="secondary"
@@ -629,7 +639,7 @@ const DisableTwoFactorDialog = ({
       const result = await authClient.twoFactor.disable({ password });
 
       if (!result.error) {
-        await authClient.$store.atoms.session?.get().refetch();
+        await refreshSession();
       }
 
       return result;
@@ -892,6 +902,34 @@ const SessionsTab = () => {
     },
   });
 
+  const revokingAny = revokeOne.isPending || revokeOthers.isPending;
+
+  const handleRevokeOne = (token: string) => {
+    if (revokingAny) {
+      return;
+    }
+
+    revokeOthers.reset();
+    revokeOne.mutate(token, {
+      onSuccess: () => {
+        revokeOthers.reset();
+      },
+    });
+  };
+
+  const handleRevokeOthers = () => {
+    if (revokingAny) {
+      return;
+    }
+
+    revokeOne.reset();
+    revokeOthers.mutate(undefined, {
+      onSuccess: () => {
+        revokeOne.reset();
+      },
+    });
+  };
+
   if (sessionsQuery.isPending && !retrying) {
     return (
       <div className="mt-6 flex justify-center py-10">
@@ -952,11 +990,10 @@ const SessionsTab = () => {
         {hasOtherSessions ? (
           <Button
             aria-busy={revokeOthers.isPending}
-            onClick={() => {
-              if (!revokeOthers.isPending) {
-                revokeOthers.mutate();
-              }
-            }}
+            aria-disabled={
+              (revokingAny && !revokeOthers.isPending) || undefined
+            }
+            onClick={handleRevokeOthers}
             size="sm"
             type="button"
             variant="secondary"
@@ -1012,16 +1049,13 @@ const SessionsTab = () => {
                 ) : (
                   <Button
                     aria-busy={revoking}
+                    aria-disabled={(revokingAny && !revoking) || undefined}
                     aria-label={
                       revoking
                         ? `Revoking ${describeUserAgent(session.userAgent)}`
                         : `Revoke ${describeUserAgent(session.userAgent)}`
                     }
-                    onClick={() => {
-                      if (!revokeOne.isPending) {
-                        revokeOne.mutate(session.token);
-                      }
-                    }}
+                    onClick={() => handleRevokeOne(session.token)}
                     size="sm"
                     type="button"
                     variant="secondary"
