@@ -301,7 +301,9 @@ describe("Instance settings", () => {
 
     await expect(screen.findByText("Fernhill Coffee")).resolves.toBeDefined();
 
-    fireEvent.click(screen.getByRole("button", { name: "Suspend" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Suspend Fernhill Coffee" })
+    );
     fireEvent.change(await screen.findByLabelText("Suspension reason"), {
       target: { value: "High spam complaint rate" },
     });
@@ -316,10 +318,12 @@ describe("Instance settings", () => {
       });
     await expect(screen.findByText("Suspended")).resolves.toBeDefined();
 
-    fireEvent.click(screen.getByRole("button", { name: "Unsuspend" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Unsuspend Fernhill Coffee" })
+    );
     await expect.poll(() => unsuspended).toBe(true);
     await expect(
-      screen.findByRole("button", { name: "Suspend" })
+      screen.findByRole("button", { name: "Suspend Fernhill Coffee" })
     ).resolves.toBeDefined();
     expect(screen.queryByText("Suspended")).toBeNull();
   });

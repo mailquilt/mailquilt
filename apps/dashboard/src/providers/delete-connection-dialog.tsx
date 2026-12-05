@@ -52,7 +52,7 @@ export const DeleteConnectionDialog = ({
   organization,
 }: {
   connection: ProviderConnection;
-  finalFocus?: React.RefObject<HTMLElement | null>;
+  finalFocus: React.RefObject<HTMLElement | null>;
   /** Called once the connection is gone, while its card and this dialog go with it. */
   onDeleted: (name: string) => void;
   /** `useDialog`'s `handleExited`, so it starts fresh after each close. */

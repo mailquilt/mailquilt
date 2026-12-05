@@ -86,7 +86,7 @@ export const FormField = ({
       <InputArea
         aria-invalid={invalid}
         autoComplete={inputProps.autoComplete}
-        className={`${TEXT_SAFARI_WONT_ZOOM_INTO} ${className ?? ""}`}
+        className={`${className ?? ""} ${TEXT_SAFARI_WONT_ZOOM_INTO}`}
         description={description}
         disabled={inputProps.disabled}
         error={error}
@@ -114,7 +114,7 @@ export const FormField = ({
         <InputGroup.Input
           {...inputProps}
           {...control}
-          className={`${TEXT_SAFARI_WONT_ZOOM_INTO} ${className ?? ""}`}
+          className={`${className ?? ""} ${TEXT_SAFARI_WONT_ZOOM_INTO}`}
         />
         <InputGroup.Addon align="end">{addon}</InputGroup.Addon>
       </InputGroup>
@@ -125,7 +125,7 @@ export const FormField = ({
     <Input
       {...inputProps}
       {...control}
-      className={`${TEXT_SAFARI_WONT_ZOOM_INTO} ${className ?? ""}`}
+      className={`${className ?? ""} ${TEXT_SAFARI_WONT_ZOOM_INTO}`}
       description={description}
       error={error}
       label={label}

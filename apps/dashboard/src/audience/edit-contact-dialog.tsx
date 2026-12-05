@@ -34,9 +34,9 @@ export const EditContactDialog = ({
   open,
   organization,
 }: {
-  contact: Contact;
+  contact: Contact | undefined;
   customFields: readonly ContactField[];
-  finalFocus?: React.RefObject<HTMLElement | null>;
+  finalFocus: React.RefObject<HTMLElement | null>;
   onExited?: () => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
@@ -51,11 +51,12 @@ export const EditContactDialog = ({
 
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
-  const [trackedContactId, setTrackedContactId] = useState(contact.id);
+  const contactId = contact?.id;
+  const [trackedContactId, setTrackedContactId] = useState(contactId);
   const [wasOpen, setWasOpen] = useState(open);
 
-  if (trackedContactId !== contact.id || (open && !wasOpen)) {
-    setTrackedContactId(contact.id);
+  if (trackedContactId !== contactId || (open && !wasOpen)) {
+    setTrackedContactId(contactId);
     setWasOpen(open);
     setEdits({});
     setErrors({});
@@ -70,15 +71,18 @@ export const EditContactDialog = ({
     }
   }, [open, resetUpdate]);
 
-  const drafts = {
-    ...draftsFromFields(customFields, contact.fields),
-    ...edits,
-  };
+  const drafts =
+    contact === undefined
+      ? {}
+      : {
+          ...draftsFromFields(customFields, contact.fields),
+          ...edits,
+        };
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
 
-    if (update.isPending) {
+    if (contact === undefined || update.isPending) {
       return;
     }
 
@@ -168,7 +172,11 @@ export const EditContactDialog = ({
     <ActionDialog
       actionLabel="Save changes"
       busy={update.isPending}
-      description={`Update custom field values for ${contact.email}.`}
+      description={
+        contact === undefined
+          ? ""
+          : `Update custom field values for ${contact.email}.`
+      }
       finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}

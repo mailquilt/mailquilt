@@ -12,6 +12,7 @@ export const OrganizationsUnavailable = () => {
 
   return (
     <div className="mq-page-body absolute inset-0 flex items-center justify-center">
+      <h1 className="sr-only">Organizations</h1>
       <LoadFailed
         description="Nothing in your account has changed. Check your connection, then try again."
         onRetry={retry}

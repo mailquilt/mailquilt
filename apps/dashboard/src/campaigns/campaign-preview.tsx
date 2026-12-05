@@ -9,6 +9,7 @@ import {
 import type { CampaignId, Contact, Organization, Sender } from "@repo/domain";
 import { useMemo, useState } from "react";
 
+import { BusyButton } from "../layout/busy-button.tsx";
 import {
   SAMPLE_CONTACT_VALUE,
   useContactPicker,
@@ -131,7 +132,7 @@ const PreviewToolbar = ({
               Couldn’t load contacts.
               <Button
                 onClick={picker.handleRetry}
-                size="xs"
+                size="sm"
                 variant="secondary"
               >
                 Try again
@@ -192,28 +193,30 @@ const PreviewToolbar = ({
         <div className="flex flex-wrap items-center gap-2">
           <Input
             aria-label="Filter preview contacts by email"
-            className="h-8 max-w-60 text-xs"
+            className="h-8 max-w-60 text-xs max-sm:text-lg pointer-coarse:text-lg"
             onChange={(event) => picker.setSearch(event.target.value)}
             placeholder="Find contact by email…"
             type="search"
             value={picker.search}
           />
-          <Button
-            disabled={!picker.hasPrevious || picker.isFetching}
+          <BusyButton
+            busy={picker.isFetching}
+            disabled={!picker.hasPrevious}
             onClick={picker.handlePreviousPage}
-            size="xs"
+            size="sm"
             variant="secondary"
           >
             Previous
-          </Button>
-          <Button
-            disabled={!picker.hasNext || picker.isFetching}
+          </BusyButton>
+          <BusyButton
+            busy={picker.isFetching}
+            disabled={!picker.hasNext}
             onClick={picker.handleNextPage}
-            size="xs"
+            size="sm"
             variant="secondary"
           >
             Next
-          </Button>
+          </BusyButton>
         </div>
       ) : null}
     </div>

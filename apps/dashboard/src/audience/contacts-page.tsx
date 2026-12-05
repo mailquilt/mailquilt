@@ -155,13 +155,15 @@ const quietDate = (date: DateTime.Utc) => (
   </span>
 );
 
-const editActionColumn = (onEdit: (contact: Contact) => void) =>
+const editActionColumn = (
+  onEdit: (contact: Contact, trigger: HTMLButtonElement) => void
+) =>
   helper.display({
     cell: ({ row }) => (
       <button
         aria-label={`Edit ${row.original.email}`}
         className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
-        onClick={() => onEdit(row.original)}
+        onClick={(event) => onEdit(row.original, event.currentTarget)}
         type="button"
       >
         <PencilSimpleIcon aria-hidden="true" className="size-4" />
@@ -174,7 +176,7 @@ const editActionColumn = (onEdit: (contact: Contact) => void) =>
 const allContactsColumns = (
   lists: readonly List[],
   showEdit: boolean,
-  onEdit: (contact: Contact) => void
+  onEdit: (contact: Contact, trigger: HTMLButtonElement) => void
 ) => {
   const names = new Map(lists.map((list) => [list.id, list.name]));
   const nameOf = (listId: ListId) => names.get(listId) ?? "List";
@@ -256,7 +258,7 @@ const allContactsColumns = (
 const listColumns = (
   list: List,
   showEdit: boolean,
-  onEdit: (contact: Contact) => void
+  onEdit: (contact: Contact, trigger: HTMLButtonElement) => void
 ) => {
   const onList = (contact: Contact) =>
     contact.subscriptions.find((s) => s.listId === list.id);
@@ -596,7 +598,7 @@ const ContactsTable = ({
   list: List | undefined;
   lists: readonly List[];
   onAddContact: () => void;
-  onEditContact: (contact: Contact) => void;
+  onEditContact: (contact: Contact, trigger: HTMLButtonElement) => void;
   onSearch: (search: ContactSearch) => void;
   organization: Organization;
   page: ContactPage;
@@ -972,13 +974,15 @@ export const ContactsPage = ({
 
   const startAdding = () => adding.setOpen(true);
 
-  const startEditing = (contact: Contact) => {
+  const startEditing = (contact: Contact, trigger: HTMLButtonElement) => {
+    editTriggerRef.current = trigger;
     setEditingContact(contact);
     editing.setOpen(true);
   };
 
   const addContactButton = useRef<HTMLButtonElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
+  const editTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [shownSearch, setShownSearch] = useState(search);
 
   const searchKey = JSON.stringify(search);
@@ -1135,20 +1139,19 @@ export const ContactsPage = ({
           stale={page.isPlaceholderData}
         />
       ) : null}
-      {editingContact === undefined ? null : (
-        <EditContactDialog
-          contact={editingContact}
-          customFields={customFields ?? []}
-          key={`${editing.key}-${editingContact.id}`}
-          onExited={() => {
-            editing.handleExited();
-            setEditingContact(undefined);
-          }}
-          onOpenChange={editing.handleOpenChange}
-          open={editing.open}
-          organization={organization}
-        />
-      )}
+      <EditContactDialog
+        contact={editingContact}
+        customFields={customFields ?? []}
+        finalFocus={editTriggerRef}
+        key={editing.key}
+        onExited={() => {
+          editing.handleExited();
+          setEditingContact(undefined);
+        }}
+        onOpenChange={editing.handleOpenChange}
+        open={editing.open}
+        organization={organization}
+      />
     </TablePage>
   );
 };

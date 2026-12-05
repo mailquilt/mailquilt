@@ -24,7 +24,7 @@ export const NewListDialog = ({
   open,
   organization,
 }: {
-  finalFocus?: React.RefObject<HTMLElement | null>;
+  finalFocus: React.RefObject<HTMLElement | null>;
   /** `useDialog`'s `handleExited`, so it starts fresh after each close. */
   onExited?: () => void;
   onOpenChange: (open: boolean) => void;

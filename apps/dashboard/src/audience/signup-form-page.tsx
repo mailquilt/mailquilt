@@ -72,6 +72,9 @@ const SignupFormEditor = ({
   const update = useUpdateSignupForm(organization.id, list.id);
   const toasts = useConfirmationToast();
   const formId = useId();
+  const enableSwitchId = useId();
+  const enableSwitchLabelId = useId();
+  const enableSwitchDescId = useId();
   const [enabled, setEnabled] = useState(signupForm.enabled);
 
   const form = useForm({
@@ -187,10 +190,17 @@ const SignupFormEditor = ({
           >
             <div className="flex items-start justify-between gap-6 border-b border-kumo-hairline pb-4">
               <div className="flex flex-col gap-1">
-                <span className="text-sm font-medium text-kumo-strong">
+                <label
+                  className="text-sm font-medium text-kumo-strong"
+                  htmlFor={enableSwitchId}
+                  id={enableSwitchLabelId}
+                >
                   Enable signup form
-                </span>
-                <span className="text-sm text-kumo-subtle">
+                </label>
+                <span
+                  className="text-sm text-kumo-subtle"
+                  id={enableSwitchDescId}
+                >
                   {list.doubleOptIn
                     ? "New signups will receive a double opt-in confirmation email."
                     : "New signups are subscribed immediately."}
@@ -198,8 +208,10 @@ const SignupFormEditor = ({
               </div>
               <div className="pt-0.5">
                 <Switch
-                  aria-label="Enable signup form"
+                  aria-describedby={enableSwitchDescId}
+                  aria-labelledby={enableSwitchLabelId}
                   checked={enabled}
+                  id={enableSwitchId}
                   onCheckedChange={setEnabled}
                 />
               </div>
@@ -364,6 +376,7 @@ export const SignupFormPage = ({
     return (
       <PageFrame>
         <div className="mq-capped">
+          <h1 className="sr-only">Signup form</h1>
           <EmptyState
             actions={
               <LinkButton href="/lists" variant="secondary">
@@ -382,6 +395,7 @@ export const SignupFormPage = ({
     return (
       <PageFrame>
         <div className="mq-capped">
+          <h1 className="sr-only">Signup form</h1>
           <LoadFailed
             onRetry={() => {
               listQuery.refetch();

@@ -96,6 +96,7 @@
   --text-color-kumo-default: #27272a;
   --text-color-kumo-strong: #111113;
   --text-color-kumo-subtle: #6b6b73;
+  --text-color-kumo-placeholder: #6b6b73;
   --text-color-kumo-inverse: #ffffff;
   --text-color-kumo-brand: #d4380f;
   --text-color-kumo-link: #111113;
@@ -135,6 +136,7 @@
   --text-color-kumo-default: #e4e4e7;
   --text-color-kumo-strong: #f0f6fc;
   --text-color-kumo-subtle: #8b949e;
+  --text-color-kumo-placeholder: #8b949e;
   --text-color-kumo-inverse: #111113;
   --text-color-kumo-brand: #ec6236;
   --text-color-kumo-link: #f0f6fc;
@@ -190,6 +192,7 @@
   :is(
     input:not([type="checkbox"], [type="radio"]),
     textarea,
+    select,
     [data-slot^="input-group"],
     [data-kumo-component="Select"][data-kumo-part="trigger"],
     [data-kumo-component="Combobox"][data-kumo-part="trigger"],
@@ -198,9 +201,17 @@
   --color-kumo-line: var(--mq-patch-grey);
 }
 
+[data-theme="mailquilt"] [role="switch"]:not([data-checked]) {
+  --color-kumo-interact: var(--mq-patch-grey);
+}
+
 [data-theme="mailquilt"]
   :is(
-    :is(input:not([type="checkbox"], [type="radio"]), textarea):focus-visible,
+    :is(
+      input:not([type="checkbox"], [type="radio"]),
+      textarea,
+      select
+    ):focus-visible,
     [data-slot="input-group"]:has(input:focus-visible),
     [data-kumo-component="Select"][data-kumo-part="trigger"]:focus-visible,
     [data-kumo-component="Combobox"][data-kumo-part="trigger"]:focus-visible,
@@ -1731,7 +1742,9 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
 
 @media (prefers-reduced-motion: reduce) {
   .mq-selbar,
-  .mq-selbar-button {
+  .mq-selbar-button,
+  .mq-done-block::after,
+  [data-theme="mailquilt"] [role="region"][aria-label="Notifications"] {
     transition: none;
   }
 

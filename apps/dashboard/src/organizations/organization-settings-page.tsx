@@ -1,4 +1,4 @@
-import { Banner, Button } from "@cloudflare/kumo";
+import { Banner, Button, Tabs } from "@cloudflare/kumo";
 import {
   DomainName,
   PostalAddress,
@@ -47,6 +47,11 @@ const SETTINGS_TABS: readonly {
   { id: "api-keys", label: "API keys" },
   { id: "security", label: "Security log" },
 ];
+
+const isOrganizationSettingsTab = (
+  value: string
+): value is OrganizationSettingsTab =>
+  SETTINGS_TABS.some((tab) => tab.id === value);
 
 const AddressForm = Schema.Struct({ postalAddress: PostalAddress });
 const TrackingDomainForm = Schema.Struct({ trackingDomain: DomainName });
@@ -544,6 +549,7 @@ export const OrganizationSettingsPage = ({
 }) => {
   const [localTab, setLocalTab] = useState<OrganizationSettingsTab>("general");
   const [localFilter, setLocalFilter] = useState<SecurityEventsFilter>({});
+  const tabsId = useId();
 
   const currentTab = activeTab ?? localTab;
   const currentFilter = onSecurityPage ? securityFilter : localFilter;
@@ -572,55 +578,59 @@ export const OrganizationSettingsPage = ({
           title="Settings"
           titleDetail={organization.name}
         />
-        <div
-          aria-label="Organization settings sections"
-          className="mt-6 flex gap-6 overflow-x-auto border-b border-kumo-hairline"
-          role="tablist"
-        >
-          {SETTINGS_TABS.map((tab) => {
-            const selected = tab.id === currentTab;
-
-            return (
-              <button
-                aria-selected={selected}
-                className={`shrink-0 pb-2.5 text-sm ${
-                  selected
-                    ? "border-b-2 border-(--mq-block-ink) font-semibold text-kumo-strong"
-                    : "text-kumo-subtle hover:text-kumo-strong"
-                }`}
-                key={tab.id}
-                onClick={() => selectTab(tab.id)}
-                role="tab"
-                type="button"
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        <div className="mt-6">
+          <Tabs
+            indicatorClassName="motion-reduce:transition-none"
+            onValueChange={(value) => {
+              if (isOrganizationSettingsTab(value)) {
+                selectTab(value);
+              }
+            }}
+            tabs={SETTINGS_TABS.map((tab) => ({
+              label: tab.label,
+              render: (props) => (
+                <button
+                  {...props}
+                  aria-controls={`${tabsId}-panel-${tab.id}`}
+                  id={`${tabsId}-tab-${tab.id}`}
+                  type="button"
+                />
+              ),
+              value: tab.id,
+            }))}
+            value={currentTab}
+            variant="underline"
+          />
         </div>
-        {currentTab === "general" ? (
-          <div>
-            <PostalAddressSection organization={organization} />
-            <TrackingDomainSection organization={organization} />
-            <DeleteOrganizationSection
-              onDeleted={onDeleted}
+        <div
+          aria-labelledby={`${tabsId}-tab-${currentTab}`}
+          id={`${tabsId}-panel-${currentTab}`}
+          role="tabpanel"
+        >
+          {currentTab === "general" ? (
+            <div>
+              <PostalAddressSection organization={organization} />
+              <TrackingDomainSection organization={organization} />
+              <DeleteOrganizationSection
+                onDeleted={onDeleted}
+                organization={organization}
+              />
+            </div>
+          ) : null}
+          {currentTab === "members" ? (
+            <MembersTab organization={organization} />
+          ) : null}
+          {currentTab === "api-keys" ? (
+            <ApiKeysTab organization={organization} />
+          ) : null}
+          {currentTab === "security" ? (
+            <SecurityLogTab
+              filter={currentFilter}
+              onPage={handleSecurityPage}
               organization={organization}
             />
-          </div>
-        ) : null}
-        {currentTab === "members" ? (
-          <MembersTab organization={organization} />
-        ) : null}
-        {currentTab === "api-keys" ? (
-          <ApiKeysTab organization={organization} />
-        ) : null}
-        {currentTab === "security" ? (
-          <SecurityLogTab
-            filter={currentFilter}
-            onPage={handleSecurityPage}
-            organization={organization}
-          />
-        ) : null}
+          ) : null}
+        </div>
       </div>
     </PageFrame>
   );

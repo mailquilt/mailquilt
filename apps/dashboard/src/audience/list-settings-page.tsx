@@ -134,6 +134,9 @@ const DoubleOptInSection = ({
   const update = useUpdateList(organization.id, list.id);
   const toasts = useConfirmationToast();
   const formId = useId();
+  const doubleOptInId = useId();
+  const doubleOptInLabelId = useId();
+  const doubleOptInDescId = useId();
   const [doubleOptIn, setDoubleOptIn] = useState(list.doubleOptIn);
 
   const [providerConnectionId, setProviderConnectionId] =
@@ -202,18 +205,24 @@ const DoubleOptInSection = ({
       >
         <div className="flex items-start justify-between gap-6 border-b border-kumo-hairline pb-4">
           <div className="flex flex-col gap-1">
-            <span className="text-sm font-medium text-kumo-strong">
+            <label
+              className="text-sm font-medium text-kumo-strong"
+              htmlFor={doubleOptInId}
+              id={doubleOptInLabelId}
+            >
               Require email confirmation
-            </span>
-            <span className="text-sm text-kumo-subtle">
+            </label>
+            <span className="text-sm text-kumo-subtle" id={doubleOptInDescId}>
               Recommended for public signup forms to prevent spam traps and
               typos.
             </span>
           </div>
           <div className="pt-0.5">
             <Switch
-              aria-label="Require email confirmation"
+              aria-describedby={doubleOptInDescId}
+              aria-labelledby={doubleOptInLabelId}
               checked={doubleOptIn}
+              id={doubleOptInId}
               onCheckedChange={(checked) => {
                 setDoubleOptIn(checked);
 
@@ -295,6 +304,7 @@ export const ListSettingsPage = ({
     return (
       <PageFrame>
         <div className="mq-capped">
+          <h1 className="sr-only">List settings</h1>
           <EmptyState
             actions={
               <LinkButton href="/lists" variant="secondary">
@@ -313,6 +323,7 @@ export const ListSettingsPage = ({
     return (
       <PageFrame>
         <div className="mq-capped">
+          <h1 className="sr-only">List settings</h1>
           <LoadFailed
             onRetry={() => listQuery.refetch()}
             retrying={listQuery.isFetching}

@@ -94,7 +94,7 @@ interface ActionDialogProps {
   /** On desktop, focused once the dialog has opened, such as its only field. */
   readonly initialFocus?: React.RefObject<HTMLElement | null>;
   /** Focused when it closes, such as the control that opened it, also when it opened by itself. */
-  readonly finalFocus?: React.RefObject<HTMLElement | null>;
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
   /** Called once a close has finished: `useDialog`'s `handleExited`. */
   readonly onExited?: () => void;
   readonly children: React.ReactNode;
@@ -187,11 +187,23 @@ export const ActionDialog = ({
   if (isDesktop) {
     // WARNING: LayerDialog focuses its own frame as it opens and takes no initialFocus or finalFocus, so focus moves once the open or close has finished.
     const settle = (isOpen: boolean) => {
-      (isOpen ? initialFocus : finalFocus)?.current?.focus();
+      if (isOpen) {
+        initialFocus?.current?.focus();
 
-      if (!isOpen) {
-        finishClosing();
+        return;
       }
+
+      const target = finalFocus.current;
+
+      if (target?.isConnected) {
+        target.focus();
+      } else {
+        document
+          .querySelector<HTMLElement>("#main")
+          ?.focus({ preventScroll: true });
+      }
+
+      finishClosing();
     };
 
     const Root = destructive ? LayerDialog.Alert : LayerDialog.Root;

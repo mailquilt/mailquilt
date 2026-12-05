@@ -310,4 +310,50 @@ describe("List double opt-in and signup form pages", () => {
     await expect(screen.findByText("Saved signup form")).resolves.toBeTruthy();
     expect(document.activeElement).toBe(saveButton);
   });
+
+  it("associates Switch controls with label elements", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json(NEWS)
+      ),
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(
+      <ListSettingsPage listId={LIST_ID} organization={organization} />
+    );
+
+    const toggle = await screen.findByRole("switch", {
+      name: "Require email confirmation",
+    });
+
+    const label = screen.getByText("Require email confirmation");
+
+    expect(label.tagName).toBe("LABEL");
+    expect(label.getAttribute("for")).toBe(toggle.id);
+    expect(toggle.getAttribute("aria-labelledby")).toBe(label.id);
+  });
+
+  it("renders an h1 heading in ListSettingsPage not-found state", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json(
+          { _tag: "ListNotFound", listId: LIST_ID },
+          { status: 404 }
+        )
+      )
+    );
+
+    renderWithOrganizations(
+      <ListSettingsPage listId={LIST_ID} organization={organization} />
+    );
+
+    await expect(
+      screen.findByRole("heading", { level: 1, name: "List settings" })
+    ).resolves.toBeTruthy();
+  });
 });

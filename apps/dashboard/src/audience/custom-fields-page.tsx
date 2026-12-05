@@ -88,7 +88,7 @@ const AddFieldDialog = ({
   open,
   organization,
 }: {
-  finalFocus?: React.RefObject<HTMLElement | null>;
+  finalFocus: React.RefObject<HTMLElement | null>;
   onExited?: () => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
@@ -244,14 +244,67 @@ const AddFieldDialog = ({
   );
 };
 
+const EditFieldForm = ({
+  field: target,
+  formId,
+  nameInput,
+  onSubmit,
+  update,
+}: {
+  field: ContactField;
+  formId: string;
+  nameInput: React.RefObject<HTMLInputElement | null>;
+  onSubmit: (name: string) => void;
+  update: ReturnType<typeof useUpdateContactField>;
+}) => {
+  const form = useForm({
+    defaultValues: { name: target.name },
+    onSubmit: ({ value }) => {
+      const { name } = Schema.decodeSync(EditFieldSchema)(value);
+      onSubmit(name);
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(EditFieldSchema) },
+  });
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      id={formId}
+      noValidate
+      onSubmit={(event) => submitForm(event, form)}
+    >
+      {update.isError ? (
+        <Banner
+          role="alert"
+          title="Mailquilt couldn’t save the field. Check your connection, then try again."
+          variant="error"
+        />
+      ) : null}
+      <form.Field name="name">
+        {(field) => (
+          <FormField
+            autoComplete="off"
+            className="w-full"
+            field={field}
+            label="Field name"
+            ref={nameInput}
+          />
+        )}
+      </form.Field>
+    </form>
+  );
+};
+
 const EditFieldDialog = ({
   field: target,
+  finalFocus,
   onExited,
   onOpenChange,
   open,
   organization,
 }: {
-  field: ContactField;
+  field: ContactField | undefined;
+  finalFocus: React.RefObject<HTMLElement | null>;
   onExited?: () => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
@@ -262,34 +315,21 @@ const EditFieldDialog = ({
   const formId = useId();
   const nameInput = useRef<HTMLInputElement>(null);
 
-  const form = useForm({
-    defaultValues: { name: target.name },
-    onSubmit: ({ value }) => {
-      const { name } = Schema.decodeSync(EditFieldSchema)(value);
-
-      update.mutate(
-        { contactFieldId: target.id, name },
-        {
-          onSuccess: (updated) => {
-            onOpenChange(false);
-            toasts.add({ title: `Renamed to ${updated.name}` });
-          },
-        }
-      );
-    },
-    validators: { onSubmit: Schema.toStandardSchemaV1(EditFieldSchema) },
-  });
-
   return (
     <ActionDialog
       actionLabel="Save changes"
       busy={update.isPending}
       description={
-        <>
-          Rename how this field appears in Mailquilt. Its merge tag stays{" "}
-          <span className="font-mono text-xs">{`{{ ${target.key} }}`}</span>.
-        </>
+        target === undefined ? (
+          ""
+        ) : (
+          <>
+            Rename how this field appears in Mailquilt. Its merge tag stays{" "}
+            <span className="font-mono text-xs">{`{{ ${target.key} }}`}</span>.
+          </>
+        )
       }
+      finalFocus={finalFocus}
       formId={formId}
       initialFocus={nameInput}
       onExited={onExited}
@@ -297,43 +337,42 @@ const EditFieldDialog = ({
       open={open}
       title="Edit custom field"
     >
-      <form
-        className="flex flex-col gap-4"
-        id={formId}
-        noValidate
-        onSubmit={(event) => submitForm(event, form)}
-      >
-        {update.isError ? (
-          <Banner
-            role="alert"
-            title="Mailquilt couldn’t save the field. Check your connection, then try again."
-            variant="error"
-          />
-        ) : null}
-        <form.Field name="name">
-          {(field) => (
-            <FormField
-              autoComplete="off"
-              className="w-full"
-              field={field}
-              label="Field name"
-              ref={nameInput}
-            />
-          )}
-        </form.Field>
-      </form>
+      {target === undefined ? null : (
+        <EditFieldForm
+          field={target}
+          formId={formId}
+          key={target.id}
+          nameInput={nameInput}
+          onSubmit={(name) => {
+            update.mutate(
+              { contactFieldId: target.id, name },
+              {
+                onSuccess: (updated) => {
+                  onOpenChange(false);
+                  toasts.add({ title: `Renamed to ${updated.name}` });
+                },
+              }
+            );
+          }}
+          update={update}
+        />
+      )}
     </ActionDialog>
   );
 };
 
 const DeleteFieldDialog = ({
   field: target,
+  finalFocus,
+  onDeleted,
   onExited,
   onOpenChange,
   open,
   organization,
 }: {
-  field: ContactField;
+  field: ContactField | undefined;
+  finalFocus: React.RefObject<HTMLElement | null>;
+  onDeleted?: () => void;
   onExited?: () => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
@@ -347,13 +386,20 @@ const DeleteFieldDialog = ({
     <ActionDialog
       actionLabel="Delete field"
       busy={remove.isPending}
-      description={`Deleting ${target.name} permanently removes this field and all values stored for it across contacts.`}
+      description={
+        target === undefined
+          ? ""
+          : `Deleting ${target.name} permanently removes this field and all values stored for it across contacts.`
+      }
       destructive
+      finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title={`Delete ${target.name}?`}
+      title={
+        target === undefined ? "Delete custom field" : `Delete ${target.name}?`
+      }
     >
       <form
         id={formId}
@@ -361,12 +407,13 @@ const DeleteFieldDialog = ({
         onSubmit={(event) => {
           event.preventDefault();
 
-          if (remove.isPending) {
+          if (target === undefined || remove.isPending) {
             return;
           }
 
           remove.mutate(target.id, {
             onSuccess: () => {
+              onDeleted?.();
               onOpenChange(false);
               toasts.add({ title: `Deleted ${target.name}` });
             },
@@ -406,6 +453,8 @@ export const CustomFieldsPage = ({
   >();
 
   const addButton = useRef<HTMLButtonElement>(null);
+  const editTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   if (loadingFirstTime(fieldsQuery)) {
     return <PageAreaLoading label="Loading custom fields" />;
@@ -468,7 +517,9 @@ export const CustomFieldsPage = ({
               <div className="flex items-center gap-2">
                 <Badge variant="outline">{FIELD_TYPE_LABELS[field.type]}</Badge>
                 <Button
-                  onClick={() => {
+                  aria-label={`Edit ${field.name}`}
+                  onClick={(event) => {
+                    editTriggerRef.current = event.currentTarget;
                     setEditingField(field);
                     editing.setOpen(true);
                   }}
@@ -481,7 +532,8 @@ export const CustomFieldsPage = ({
                 <Button
                   aria-label={`Delete ${field.name}`}
                   icon={TrashIcon}
-                  onClick={() => {
+                  onClick={(event) => {
+                    deleteTriggerRef.current = event.currentTarget;
                     setDeletingField(field);
                     deleting.setOpen(true);
                   }}
@@ -529,32 +581,33 @@ export const CustomFieldsPage = ({
         open={adding.open}
         organization={organization}
       />
-      {editingField === undefined ? null : (
-        <EditFieldDialog
-          field={editingField}
-          key={editing.key}
-          onExited={() => {
-            editing.handleExited();
-            setEditingField(undefined);
-          }}
-          onOpenChange={editing.handleOpenChange}
-          open={editing.open}
-          organization={organization}
-        />
-      )}
-      {deletingField === undefined ? null : (
-        <DeleteFieldDialog
-          field={deletingField}
-          key={deleting.key}
-          onExited={() => {
-            deleting.handleExited();
-            setDeletingField(undefined);
-          }}
-          onOpenChange={deleting.handleOpenChange}
-          open={deleting.open}
-          organization={organization}
-        />
-      )}
+      <EditFieldDialog
+        field={editingField}
+        finalFocus={editTriggerRef}
+        key={editing.key}
+        onExited={() => {
+          editing.handleExited();
+          setEditingField(undefined);
+        }}
+        onOpenChange={editing.handleOpenChange}
+        open={editing.open}
+        organization={organization}
+      />
+      <DeleteFieldDialog
+        field={deletingField}
+        finalFocus={deleteTriggerRef}
+        key={deleting.key}
+        onDeleted={() => {
+          deleteTriggerRef.current = addButton.current;
+        }}
+        onExited={() => {
+          deleting.handleExited();
+          setDeletingField(undefined);
+        }}
+        onOpenChange={deleting.handleOpenChange}
+        open={deleting.open}
+        organization={organization}
+      />
     </PageFrame>
   );
 };

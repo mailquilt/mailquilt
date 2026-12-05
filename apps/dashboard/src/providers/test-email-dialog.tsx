@@ -334,7 +334,7 @@ export const TestEmailDialog = ({
 }: {
   connection: ProviderConnection;
   defaultTo: string;
-  finalFocus?: React.RefObject<HTMLElement | null>;
+  finalFocus: React.RefObject<HTMLElement | null>;
   intro?: string;
   /** `useDialog`'s `handleExited`, so it starts fresh after each close. */
   onExited?: () => void;

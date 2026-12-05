@@ -18,6 +18,7 @@ const CONTACTS = "*/api/organizations/:organizationId/contacts";
 const renderDialog = () =>
   renderWithOrganizations(
     <AddContactDialog
+      finalFocus={{ current: null }}
       lists={[]}
       onOpenChange={() => {}}
       open

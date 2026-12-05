@@ -105,6 +105,7 @@ const ExpandingEditDialog = () => {
       </button>
       <EditContactDialog
         contact={ADA}
+        finalFocus={{ current: null }}
         customFields={fields}
         onOpenChange={vi.fn<(open: boolean) => void>()}
         open
@@ -221,6 +222,7 @@ describe("edit contact dialog", () => {
     renderWithOrganizations(
       <EditContactDialog
         contact={ADA}
+        finalFocus={{ current: null }}
         customFields={[PLAN_FIELD, SEATS_FIELD]}
         onOpenChange={vi.fn<(open: boolean) => void>()}
         open
@@ -264,6 +266,7 @@ describe("edit contact dialog", () => {
       renderWithOrganizations(
         <EditContactDialog
           contact={ADA}
+          finalFocus={{ current: null }}
           customFields={[PLAN_FIELD, SEATS_FIELD]}
           onOpenChange={vi.fn<(open: boolean) => void>()}
           open
@@ -308,6 +311,7 @@ describe("edit contact dialog", () => {
     renderWithOrganizations(
       <EditContactDialog
         contact={ADA}
+        finalFocus={{ current: null }}
         customFields={[PLAN_FIELD, RENEWAL_FIELD]}
         onOpenChange={vi.fn<(open: boolean) => void>()}
         open
@@ -351,6 +355,7 @@ describe("edit contact dialog", () => {
     renderWithOrganizations(
       <EditContactDialog
         contact={ADA}
+        finalFocus={{ current: null }}
         customFields={[PLAN_FIELD, SEATS_FIELD, RENEWAL_FIELD]}
         onOpenChange={vi.fn<(open: boolean) => void>()}
         open
@@ -397,6 +402,7 @@ describe("edit contact dialog", () => {
     renderWithOrganizations(
       <EditContactDialog
         contact={ADA}
+        finalFocus={{ current: null }}
         customFields={[PLAN_FIELD, SEATS_FIELD, RENEWAL_FIELD, OPTED_IN_FIELD]}
         onOpenChange={vi.fn<(open: boolean) => void>()}
         open
@@ -441,6 +447,7 @@ describe("edit contact dialog", () => {
     renderWithOrganizations(
       <EditContactDialog
         contact={ADA}
+        finalFocus={{ current: null }}
         customFields={[PLAN_FIELD]}
         onOpenChange={vi.fn<(open: boolean) => void>()}
         open
