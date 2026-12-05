@@ -112,6 +112,18 @@ describe("merge-tag rendering", () => {
     );
   });
 
+  it("ignores quotes inside HTML comments so subsequent unquoted attributes stay escaped", () => {
+    const rendered = renderMergeTagsHtml(
+      `<!-- don't break attr="unclosed --><!-->--><p title={{ first_name }}>Hi</p>`,
+      { fields: { first_name: "Ada onclick=alert(1)" } }
+    );
+
+    assert.strictEqual(
+      rendered,
+      `<!-- don't break attr="unclosed --><!-->--><p title=Ada&#32;onclick&#61;alert(1)>Hi</p>`
+    );
+  });
+
   it("ignores inherited prototype properties via Object.hasOwn while rendering own saved fields", () => {
     const proto = {
       inherited_name: "from-prototype",

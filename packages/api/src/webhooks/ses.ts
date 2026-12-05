@@ -1,4 +1,4 @@
-import { receiveSesNotification } from "@repo/core";
+import { receiveSesNotification, SignedTokens } from "@repo/core";
 import { ByteSize, Cause, Effect, Result } from "effect";
 import {
   HttpIncomingMessage,
@@ -17,6 +17,21 @@ const answer = (status: number, text: string) =>
 
 const receive = Effect.gen(function* receiveSesWebhook() {
   const token = yield* tokenParam;
+
+  if (token.length === 0) {
+    return answer(404, "This notifications URL doesn't work.");
+  }
+
+  const tokens = yield* SignedTokens;
+
+  const verified = yield* tokens
+    .verify("ses-notifications", token)
+    .pipe(Effect.result);
+
+  if (Result.isFailure(verified)) {
+    return answer(404, "This notifications URL doesn't work.");
+  }
+
   const request = yield* HttpServerRequest.HttpServerRequest;
 
   const body = yield* request.text.pipe(

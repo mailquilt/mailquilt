@@ -254,6 +254,30 @@ layer(SnsHostLive)("SES notifications through SNS", (it) => {
       certUrl: "https://user@sns.eu-west-1.amazonaws.com/a.pem",
       name: "with a user name",
     },
+    {
+      certUrl: "https://sns.eu-west-1.amazonaws.com/other.pem",
+      name: "with a non-SNS certificate pathname",
+    },
+    {
+      certUrl:
+        "https://sns.eu-west-1.amazonaws.com/SimpleNotificationService-nothex.pem",
+      name: "with a non-hex certificate identifier",
+    },
+    {
+      certUrl:
+        "https://sns.eu-west-1.amazonaws.com/nested/SimpleNotificationService-a.pem",
+      name: "in a nested path",
+    },
+    {
+      certUrl:
+        "https://sns.eu-west-1.amazonaws.com/SimpleNotificationService-a.pem?foo=bar",
+      name: "with a query string",
+    },
+    {
+      certUrl:
+        "https://sns.eu-west-1.amazonaws.com/SimpleNotificationService-a.pem#frag",
+      name: "with a URL fragment",
+    },
     { certUrl: "not a URL", name: "that isn't a URL" },
   ])(
     "refuses a signing certificate $name, without fetching it",
@@ -274,6 +298,7 @@ layer(SnsHostLive)("SES notifications through SNS", (it) => {
           .pipe(Effect.flip);
 
         assert.strictEqual(error._tag, "InvalidSnsMessage");
+        assert.notInclude(error.detail, certUrl);
         assert.deepStrictEqual(yield* host.fetched, before);
       })
   );
@@ -358,6 +383,7 @@ layer(SnsHostLive)("SES notifications through SNS", (it) => {
       const fetched = yield* host.fetched;
 
       assert.strictEqual(refused._tag, "InvalidSnsMessage");
+      assert.notInclude(refused.detail, "attacker.example.com");
       assert.include(fetched, subscribeUrl);
       assert.notInclude(
         fetched,

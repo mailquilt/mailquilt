@@ -33,7 +33,21 @@ const forwardedHeaders = (
 const handleAuthRequest = Effect.gen(function* handleAuthRequest() {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const config = yield* AuthConfig;
-  const url = new URL(request.url, config.appUrl);
+
+  if (request.url.startsWith("//")) {
+    return notFound;
+  }
+
+  const baseUrl = new URL(config.appUrl);
+  const url = new URL(request.url, baseUrl);
+
+  if (
+    url.origin !== baseUrl.origin ||
+    !url.pathname.startsWith(AUTH_BASE_PATH)
+  ) {
+    return notFound;
+  }
+
   const path = url.pathname.slice(AUTH_BASE_PATH.length);
 
   if (!isAllowedAuthEndpoint(request.method, path)) {

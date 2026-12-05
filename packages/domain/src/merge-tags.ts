@@ -285,6 +285,14 @@ const resolveTagValue = (tag: ParsedTag, context: MergeTagContext) => {
 
 type HtmlScanState =
   | "outside"
+  | "lt"
+  | "bang"
+  | "comment-open-dash"
+  | "comment-start"
+  | "comment-start-dash"
+  | "comment"
+  | "comment-end-dash"
+  | "comment-end"
   | "tag-open"
   | "tag-space"
   | "attr-name"
@@ -302,7 +310,57 @@ const isHtmlWhitespace = (char: string) =>
   char === "\f";
 
 const stepOutside = (char: string) =>
-  (char === "<" ? "tag-open" : "outside") satisfies HtmlScanState;
+  (char === "<" ? "lt" : "outside") satisfies HtmlScanState;
+
+const stepLt = (char: string) => {
+  if (char === "!") {
+    return "bang" satisfies HtmlScanState;
+  }
+
+  return stepTagOpen(char);
+};
+
+const stepBang = (char: string) => {
+  if (char === "-") {
+    return "comment-open-dash" satisfies HtmlScanState;
+  }
+
+  return stepTagOpen(char);
+};
+
+const stepCommentOpenDash = (char: string) => {
+  if (char === "-") {
+    return "comment-start" satisfies HtmlScanState;
+  }
+
+  return stepTagOpen(char);
+};
+
+const stepCommentStart = (char: string) => {
+  if (char === ">") {
+    return "outside" satisfies HtmlScanState;
+  }
+
+  return (
+    char === "-" ? "comment-start-dash" : "comment"
+  ) satisfies HtmlScanState;
+};
+
+const stepCommentStartDash = (char: string) => {
+  if (char === ">") {
+    return "outside" satisfies HtmlScanState;
+  }
+
+  return (char === "-" ? "comment-end" : "comment") satisfies HtmlScanState;
+};
+
+const stepCommentEnd = (char: string) => {
+  if (char === ">") {
+    return "outside" satisfies HtmlScanState;
+  }
+
+  return (char === "-" ? "comment-end" : "comment") satisfies HtmlScanState;
+};
 
 const stepTagOpen = (char: string) => {
   if (char === ">") {
@@ -378,49 +436,42 @@ const stepUnquotedAttr = (char: string) => {
   ) satisfies HtmlScanState;
 };
 
-const stepHtmlChar = (state: HtmlScanState, char: string) => {
-  switch (state) {
-    case "outside": {
-      return stepOutside(char);
-    }
+const stepDqAttr = (char: string) =>
+  (char === '"' ? "tag-space" : "dq-attr") satisfies HtmlScanState;
 
-    case "tag-open": {
-      return stepTagOpen(char);
-    }
+const stepSqAttr = (char: string) =>
+  (char === "'" ? "tag-space" : "sq-attr") satisfies HtmlScanState;
 
-    case "tag-space": {
-      return stepTagSpace(char);
-    }
+const stepComment = (char: string) =>
+  (char === "-" ? "comment-end-dash" : "comment") satisfies HtmlScanState;
 
-    case "attr-name": {
-      return stepAttrName(char);
-    }
+const stepCommentEndDash = (char: string) =>
+  (char === "-" ? "comment-end" : "comment") satisfies HtmlScanState;
 
-    case "after-attr-name": {
-      return stepAfterAttrName(char);
-    }
-
-    case "before-attr-value": {
-      return stepBeforeAttrValue(char);
-    }
-
-    case "dq-attr": {
-      return (char === '"' ? "tag-space" : "dq-attr") satisfies HtmlScanState;
-    }
-
-    case "sq-attr": {
-      return (char === "'" ? "tag-space" : "sq-attr") satisfies HtmlScanState;
-    }
-
-    case "unquoted-attr": {
-      return stepUnquotedAttr(char);
-    }
-
-    default: {
-      return "outside" satisfies HtmlScanState;
-    }
-  }
+const HTML_STEPPERS: Readonly<
+  Record<HtmlScanState, (char: string) => HtmlScanState>
+> = {
+  "after-attr-name": stepAfterAttrName,
+  "attr-name": stepAttrName,
+  bang: stepBang,
+  "before-attr-value": stepBeforeAttrValue,
+  comment: stepComment,
+  "comment-end": stepCommentEnd,
+  "comment-end-dash": stepCommentEndDash,
+  "comment-open-dash": stepCommentOpenDash,
+  "comment-start": stepCommentStart,
+  "comment-start-dash": stepCommentStartDash,
+  "dq-attr": stepDqAttr,
+  lt: stepLt,
+  outside: stepOutside,
+  "sq-attr": stepSqAttr,
+  "tag-open": stepTagOpen,
+  "tag-space": stepTagSpace,
+  "unquoted-attr": stepUnquotedAttr,
 };
+
+const stepHtmlChar = (state: HtmlScanState, char: string) =>
+  HTML_STEPPERS[state](char);
 
 const advanceHtmlState = (
   state: HtmlScanState,

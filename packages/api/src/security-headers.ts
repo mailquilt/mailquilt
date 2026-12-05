@@ -1,10 +1,11 @@
 import { Effect } from "effect";
 import {
   Headers as HttpHeaders,
+  HttpEffect,
   HttpRouter,
-  HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
+import type { HttpServerRequest } from "effect/http";
 
 /** HSTS policy sent on HTTPS responses (`docs/security.md`). */
 export const HSTS_HEADER = "max-age=31536000; includeSubDomains";
@@ -45,9 +46,23 @@ const isHttpsRequest = (url: string, forwardedProto: string | undefined) => {
   return parsed !== null && parsed.protocol === "https:";
 };
 
+const LEADING_SLASHES = /^\/+/u;
+
+const extractPathname = (url: string) => {
+  const absolute = URL.parse(url);
+
+  if (absolute !== null) {
+    return absolute.pathname;
+  }
+
+  const normalized = url.replace(LEADING_SLASHES, "/");
+  const relative = URL.parse(normalized, "http://localhost");
+
+  return relative?.pathname ?? normalized;
+};
+
 const isApiPath = (url: string) => {
-  const parsed = URL.parse(url, "http://localhost");
-  const pathname = parsed?.pathname ?? url;
+  const pathname = extractPathname(url).replace(LEADING_SLASHES, "/");
 
   return pathname === "/api" || pathname.startsWith("/api/");
 };
@@ -80,7 +95,7 @@ const addSecurityHeaders = (
 
   if (
     !HttpHeaders.has(existing, "strict-transport-security") &&
-    isHttpsRequest(request.url, request.headers["x-forwarded-proto"])
+    isHttpsRequest(request.originalUrl, request.headers["x-forwarded-proto"])
   ) {
     additions["strict-transport-security"] = HSTS_HEADER;
   }
@@ -99,55 +114,9 @@ const addSecurityHeaders = (
  */
 export const SecurityHeadersMiddleware = HttpRouter.middleware(
   Effect.succeed((effect) =>
-    Effect.gen(function* withSecurityHeaders() {
-      const request = yield* HttpServerRequest.HttpServerRequest;
-      const response = yield* effect;
-
-      return addSecurityHeaders(request, response);
-    })
+    HttpEffect.withPreResponseHandler(effect, (request, response) =>
+      Effect.succeed(addSecurityHeaders(request, response))
+    )
   ),
   { global: true }
 );
-
-/**
- * Applies the same security headers to a Fetch API `Response` (used by
- * `apps/api-worker` so every Worker response carries them).
- */
-export const applySecurityHeadersToResponse: (
-  request: Request,
-  response: Response
-) => Response = (request, response) => {
-  const headers = new Headers(response.headers);
-
-  if (!headers.has("x-content-type-options")) {
-    headers.set("x-content-type-options", "nosniff");
-  }
-
-  if (!headers.has("x-frame-options")) {
-    headers.set("x-frame-options", "DENY");
-  }
-
-  if (!headers.has("referrer-policy")) {
-    headers.set("referrer-policy", DEFAULT_REFERRER_POLICY);
-  }
-
-  if (!headers.has("content-security-policy")) {
-    headers.set("content-security-policy", defaultCspFor(request.url));
-  }
-
-  if (
-    !headers.has("strict-transport-security") &&
-    isHttpsRequest(
-      request.url,
-      request.headers.get("x-forwarded-proto") ?? undefined
-    )
-  ) {
-    headers.set("strict-transport-security", HSTS_HEADER);
-  }
-
-  return new Response(response.body, {
-    headers,
-    status: response.status,
-    statusText: response.statusText,
-  });
-};

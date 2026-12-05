@@ -42,4 +42,31 @@ describe("email preview", () => {
       linkTarget: null,
     });
   });
+
+  it("strips meta refresh tags case-insensitively and neutralizes SVG xlink:href links", () => {
+    const html =
+      '<!DOCTYPE html><html><head><meta http-equiv="Refresh" content="0;url=https://evil.example/a"><meta http-equiv="REFRESH" content="1;url=https://evil.example/b"><meta charset="utf-8"></head><body><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><a xlink:href="https://evil.example/svg" target="_top"><text>Click</text></a></svg></body></html>';
+
+    render(<EmailPreview html={html} />);
+
+    const frame = screen.getByTitle("Preview of the email");
+    const srcDoc = frame.getAttribute("srcdoc") ?? "";
+    const parsed = new DOMParser().parseFromString(srcDoc, "text/html");
+    const svgLink = parsed.querySelector("svg a");
+
+    expect(srcDoc).not.toContain("https://evil.example");
+    expect({
+      charsetMetaPresent: parsed.querySelector("meta[charset]") !== null,
+      httpEquivCount: parsed.querySelectorAll("meta[http-equiv]").length,
+      svgHref: svgLink?.getAttribute("href"),
+      svgTarget: svgLink?.getAttribute("target"),
+      svgXlinkHref: svgLink?.getAttribute("xlink:href"),
+    }).toStrictEqual({
+      charsetMetaPresent: true,
+      httpEquivCount: 0,
+      svgHref: "#",
+      svgTarget: null,
+      svgXlinkHref: null,
+    });
+  });
 });

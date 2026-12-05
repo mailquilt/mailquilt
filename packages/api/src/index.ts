@@ -2,7 +2,6 @@ export { ApiLive } from "./api.ts";
 
 export {
   API_CSP,
-  applySecurityHeadersToResponse,
   DASHBOARD_CSP,
   DEFAULT_REFERRER_POLICY,
   HSTS_HEADER,
