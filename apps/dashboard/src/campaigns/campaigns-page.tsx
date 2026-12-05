@@ -293,7 +293,7 @@ export const CampaignsPage = ({
   organization: Organization;
   search: CampaignSearch;
 }) => {
-  const page = useCampaignPage(organization.id, search);
+  const page = useCampaignPage(organization.id, search, true, { poll: true });
   const lists = useLists(organization.id);
   const connections = useProviderConnections(organization.id);
 

@@ -7,7 +7,7 @@ import {
 } from "@repo/domain";
 import { focusManager } from "@tanstack/react-query";
 import { act, fireEvent, screen, within } from "@testing-library/react";
-import { Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
@@ -80,9 +80,7 @@ describe("templates dashboard UI", () => {
       screen.findByRole("heading", { name: "No templates yet" })
     ).resolves.toBeDefined();
     expect(
-      screen
-        .getAllByRole("link", { name: "New template" })[0]
-        ?.getAttribute("href")
+      screen.getByRole("link", { name: "New template" }).getAttribute("href")
     ).toBe("/templates/new");
   });
 
@@ -484,5 +482,85 @@ describe("templates dashboard UI", () => {
     await vi.waitUntil(() => requests >= 2);
     expect(screen.getByText("Weekly digest")).toBeDefined();
     expect(screen.queryByText("Your templates didn’t load")).toBeNull();
+  });
+
+  it("keeps explicit row and cell roles on TemplatesPage table rows for phone Safari/VoiceOver semantics", async () => {
+    server.use(
+      organizationsHandler,
+      http.get(TEMPLATES_URL, () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          templates: [VISUAL_SUMMARY],
+          total: 1,
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <TemplatesPage
+        onSearch={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    const nameCell = await screen.findByText("Spring Roast Dispatch");
+    const row = nameCell.closest("tr");
+
+    expect(row?.getAttribute("role")).toBe("row");
+    expect(row?.querySelectorAll('td[role="cell"]').length).toBe(5);
+  });
+
+  it("edits and saves an existing HTML template through EditTemplatePage", async () => {
+    const saved = Deferred.makeUnsafe<typeof TemplateDraft.Type>();
+
+    server.use(
+      organizationsHandler,
+      http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
+        HttpResponse.json(HTML_TEMPLATE)
+      ),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      ),
+      http.put(`${TEMPLATES_URL}/${TEMPLATE_ID}`, async ({ request }) => {
+        Deferred.doneUnsafe(
+          saved,
+          Effect.succeed(decodeDraft(await request.json()))
+        );
+
+        return HttpResponse.json({
+          ...HTML_TEMPLATE,
+          html: "<p>Updated template HTML</p>",
+          name: "Updated Dispatch",
+          subject: "Updated subject",
+        });
+      })
+    );
+
+    renderWithOrganizations(
+      <EditTemplatePage organization={organization} templateId={TEMPLATE_ID} />
+    );
+
+    const nameInput = await screen.findByDisplayValue(HTML_TEMPLATE.name);
+
+    fireEvent.change(nameInput, { target: { value: "Updated Dispatch" } });
+    fireEvent.change(screen.getByLabelText("Default subject (optional)"), {
+      target: { value: "Updated subject" },
+    });
+    fireEvent.change(screen.getByLabelText("HTML source"), {
+      target: { value: "<p>Updated template HTML</p>" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+
+    await expect(
+      Effect.runPromise(Deferred.await(saved))
+    ).resolves.toMatchObject({
+      format: "html",
+      html: "<p>Updated template HTML</p>",
+      name: "Updated Dispatch",
+      subject: "Updated subject",
+    });
   });
 });

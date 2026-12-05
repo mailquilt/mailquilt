@@ -40,10 +40,18 @@ const StatusBlock = ({ tone }: { tone: BlockTone }) => {
 };
 
 const ProportionalBar = ({ report }: { report: CampaignReport }) => {
-  const total = Math.max(report.sent, 1);
-  const deliveredPct = (report.delivered / total) * ONE_HUNDRED;
-  const bouncedPct = (report.bounced / total) * ONE_HUNDRED;
-  const otherPct = Math.max(0, ONE_HUNDRED - deliveredPct - bouncedPct);
+  if (report.sent === 0) {
+    return <div aria-hidden="true" className="mq-report-bar" />;
+  }
+
+  const otherCount = Math.max(
+    0,
+    report.sent - report.delivered - report.bounced
+  );
+
+  const deliveredPct = (report.delivered / report.sent) * ONE_HUNDRED;
+  const bouncedPct = (report.bounced / report.sent) * ONE_HUNDRED;
+  const otherPct = (otherCount / report.sent) * ONE_HUNDRED;
 
   // SAFETY: a CSS custom property, which React passes through to the style attribute but CSSProperties doesn't list.
   const deliveredShare = {
@@ -62,19 +70,19 @@ const ProportionalBar = ({ report }: { report: CampaignReport }) => {
 
   return (
     <div aria-hidden="true" className="mq-report-bar">
-      {deliveredPct > 0 ? (
+      {report.delivered > 0 ? (
         <div
           className="mq-report-seg-delivered w-(--mq-share)"
           style={deliveredShare}
         />
       ) : null}
-      {bouncedPct > 0 ? (
+      {report.bounced > 0 ? (
         <div
           className="mq-report-seg-bounced w-(--mq-share)"
           style={bouncedShare}
         />
       ) : null}
-      {otherPct > 0 ? (
+      {otherCount > 0 ? (
         <div
           className="mq-report-seg-other w-(--mq-share)"
           style={otherShare}

@@ -161,7 +161,11 @@ const ConnectionActions = ({
     return null;
   }
 
-  const makeItDefault = () =>
+  const makeItDefault = () => {
+    if (makeDefault.isPending) {
+      return;
+    }
+
     makeDefault.mutate(connection.id, {
       onError: (error) =>
         problem.show({
@@ -175,6 +179,7 @@ const ConnectionActions = ({
         });
       },
     });
+  };
 
   return (
     <span className="flex items-center justify-end gap-1">
@@ -202,7 +207,11 @@ const ConnectionActions = ({
         </DropdownMenu.Trigger>
         <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
           {canMakeDefault ? (
-            <DropdownMenu.Item icon={MegaphoneIcon} onClick={makeItDefault}>
+            <DropdownMenu.Item
+              disabled={makeDefault.isPending}
+              icon={MegaphoneIcon}
+              onClick={makeItDefault}
+            >
               Make default for new Campaigns
             </DropdownMenu.Item>
           ) : null}

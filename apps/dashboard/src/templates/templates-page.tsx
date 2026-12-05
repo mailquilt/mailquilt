@@ -1,3 +1,4 @@
+/* oxlint-disable jsx-a11y/no-interactive-element-to-noninteractive-role, jsx-a11y/no-redundant-roles, jsx-a11y/prefer-tag-over-role -- WARNING: on phones the rows restack with display: flex, which drops table semantics in Safari, so each tr and td keeps its role explicitly. */
 import { Badge, Banner, Button, LinkButton } from "@cloudflare/kumo";
 import type {
   Organization,
@@ -5,9 +6,9 @@ import type {
   TemplateSummary,
 } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
-import { Predicate } from "effect";
 import { useId, useRef, useState } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { formatCount, formatDay } from "../audience/format.ts";
 import { PlusIcon } from "../icons/icons.tsx";
@@ -38,11 +39,13 @@ const deleteErrorMessage = (error: Error | null) => {
     return null;
   }
 
-  if (Predicate.isTagged(error, "TemplateNotFound")) {
-    return "This template was already deleted.";
-  }
-
-  return "Mailquilt couldn’t delete this template. Check your connection, then try again.";
+  return matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t delete this template. Check your connection, then try again.",
+    overrides: {
+      TemplateNotFound: "This template was already deleted.",
+    },
+  });
 };
 
 const DeleteTemplateDialog = ({
@@ -216,8 +219,12 @@ export const TemplatesPage = ({
               <tr
                 className="max-sm:flex max-sm:flex-col max-sm:gap-2 max-sm:px-4 max-sm:py-3.5"
                 key={template.id}
+                role="row"
               >
-                <td className="py-3 pr-4 pl-5 font-medium text-kumo-strong max-sm:p-0">
+                <td
+                  className="py-3 pr-4 pl-5 font-medium text-kumo-strong max-sm:p-0"
+                  role="cell"
+                >
                   <Link
                     className="hover:underline"
                     params={{ templateId: template.id }}
@@ -226,20 +233,27 @@ export const TemplatesPage = ({
                     {template.name}
                   </Link>
                 </td>
-                <td className="px-4 py-3 max-sm:p-0">
+                <td className="px-4 py-3 max-sm:p-0" role="cell">
                   <Badge variant="outline">
                     {formatLabel(template.format)}
                   </Badge>
                 </td>
-                <td className="hidden max-w-xs truncate px-4 py-3 text-kumo-subtle md:table-cell">
+                <td
+                  className="hidden max-w-xs truncate px-4 py-3 text-kumo-subtle md:table-cell"
+                  role="cell"
+                >
                   {template.subject ?? "—"}
                 </td>
-                <td className="hidden px-4 py-3 text-kumo-subtle sm:table-cell">
+                <td
+                  className="hidden px-4 py-3 text-kumo-subtle sm:table-cell"
+                  role="cell"
+                >
                   {formatDay(template.updatedAt)}
                 </td>
                 <td
                   aria-label={`Actions for ${template.name}`}
                   className="py-3 pr-5 pl-4 text-right max-sm:p-0 max-sm:text-left"
+                  role="cell"
                 >
                   <div className="inline-flex flex-wrap items-center gap-2">
                     <LinkButton
@@ -281,7 +295,7 @@ export const TemplatesPage = ({
   return (
     <PageFrame>
       <PageHeader
-        actions={newButton}
+        actions={count === undefined || count === 0 ? undefined : newButton}
         description={DESCRIPTION}
         title="Templates"
         titleDetail={

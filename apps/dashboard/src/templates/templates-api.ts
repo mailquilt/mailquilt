@@ -5,15 +5,20 @@ import type {
   TemplateDraft,
   TemplateId,
 } from "@repo/domain";
-import { MAX_IMAGE_BYTES, MAX_IMAGE_FILENAME_LENGTH } from "@repo/domain";
+import {
+  MAX_IMAGE_BYTES,
+  MAX_IMAGE_FILENAME_LENGTH,
+  SignInRequired,
+} from "@repo/domain";
 import {
   keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Effect, Predicate, Stream } from "effect";
+import { Effect, Stream } from "effect";
 
+import { matchApiError } from "../api-errors.ts";
 import { callApi } from "../api.ts";
 import { notifySignInRequired } from "../auth/auth-client.ts";
 import type { TemplateSearch } from "./template-search.ts";
@@ -172,27 +177,22 @@ const imageUploadErrorMessage = (error: Error | null) => {
     return "Couldn’t upload that image. Try again.";
   }
 
-  if (Predicate.isTagged(error, "InvalidImageFile")) {
-    const detail = "detail" in error ? String(error.detail) : "";
+  return matchApiError(error, {
+    fallback: "Couldn’t upload that image. Try again.",
+    overrides: {
+      InvalidImageFile: (failure) => {
+        const detail = "detail" in failure ? String(failure.detail) : "";
 
-    return detail === ""
-      ? "Only PNG, JPEG, GIF, and WebP images up to 5 MB are supported."
-      : detail;
-  }
-
-  if (Predicate.isTagged(error, "StorageUnavailable")) {
-    return "Image storage isn’t available right now. Ask your instance admin to check object storage settings.";
-  }
-
-  if (Predicate.isTagged(error, "RateLimited")) {
-    return "Too many uploads right now. Wait a moment and try again.";
-  }
-
-  if (Predicate.isTagged(error, "SignInRequired")) {
-    return "Your session expired. Sign in again to upload images.";
-  }
-
-  return "Couldn’t upload that image. Try again.";
+        return detail === ""
+          ? "Only PNG, JPEG, GIF, and WebP images up to 5 MB are supported."
+          : detail;
+      },
+      RateLimited: "Too many uploads right now. Wait a moment and try again.",
+      SignInRequired: "Your session expired. Sign in again to upload images.",
+      StorageUnavailable:
+        "Image storage isn’t available right now. Ask your instance admin to check object storage settings.",
+    },
+  });
 };
 
 /**
@@ -239,7 +239,7 @@ export const uploadEditorImage = async (
       throw error;
     }
 
-    if (error instanceof Error && Predicate.isTagged(error, "SignInRequired")) {
+    if (error instanceof SignInRequired) {
       notifySignInRequired();
     }
 

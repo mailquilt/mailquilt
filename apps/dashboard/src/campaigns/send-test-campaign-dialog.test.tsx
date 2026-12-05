@@ -3,15 +3,16 @@ import {
   Campaign,
   CampaignIdSchema,
   ListIdSchema,
+  MAX_CONTACT_SEARCH_LENGTH,
   Organization,
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
 } from "@repo/domain";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { DateTime, Schema } from "effect";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { DateTime, Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AccountContext } from "../layout/session-gates.tsx";
 import type { Account } from "../layout/session-gates.tsx";
@@ -59,6 +60,10 @@ const ACCOUNT: Account = {
 };
 
 describe(SendTestCampaignDialog, () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("does not submit the send form when pressing Enter inside the contact email filter", async () => {
     let sentRequests = 0;
 
@@ -116,5 +121,121 @@ describe(SendTestCampaignDialog, () => {
 
     expect(enterEvent.defaultPrevented).toBeTruthy();
     expect(sentRequests).toBe(0);
+  });
+
+  it("debounces contact search queries and caps search input at MAX_CONTACT_SEARCH_LENGTH", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const queries: string[] = [];
+    const searchReceived = Deferred.makeUnsafe<string>();
+
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/contacts`, ({ request }) => {
+        const search = new URL(request.url).searchParams.get("search") ?? "";
+        queries.push(search);
+
+        if (search !== "") {
+          Deferred.doneUnsafe(searchReceived, Effect.succeed(search));
+        }
+
+        return HttpResponse.json({
+          contacts: [],
+          next: "cnt_01h455vb4pex5vsknk084sn02q",
+          previous: null,
+          start: 0,
+          total: 60,
+        });
+      })
+    );
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <Toasty>
+          <AccountContext value={ACCOUNT}>
+            <SendTestCampaignDialog
+              campaign={CAMPAIGN}
+              connectionName="Postmark"
+              finalFocus={{ current: null }}
+              onOpenChange={() => {}}
+              open
+              organization={ORG}
+            />
+          </AccountContext>
+        </Toasty>
+      </QueryClientProvider>
+    );
+
+    const filterInput = await screen.findByLabelText<HTMLInputElement>(
+      "Filter test contacts by email"
+    );
+
+    expect(filterInput.maxLength).toBe(MAX_CONTACT_SEARCH_LENGTH);
+    const initialCount = queries.length;
+
+    fireEvent.change(filterInput, { target: { value: "a" } });
+    fireEvent.change(filterInput, { target: { value: "ad" } });
+    fireEvent.change(filterInput, {
+      target: { value: "x".repeat(MAX_CONTACT_SEARCH_LENGTH + 20) },
+    });
+
+    expect(queries).toHaveLength(initialCount);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+
+    const searched = await Effect.runPromise(Deferred.await(searchReceived));
+
+    expect(queries).toHaveLength(initialCount + 1);
+    expect(searched).toHaveLength(MAX_CONTACT_SEARCH_LENGTH);
+  });
+
+  it("moves focus to the picker container instead of body when retrying contact loading succeeds", async () => {
+    let attempts = 0;
+
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/contacts`, () => {
+        attempts += 1;
+
+        if (attempts === 1) {
+          return HttpResponse.error();
+        }
+
+        return HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        });
+      })
+    );
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <Toasty>
+          <AccountContext value={ACCOUNT}>
+            <SendTestCampaignDialog
+              campaign={CAMPAIGN}
+              connectionName="Postmark"
+              finalFocus={{ current: null }}
+              onOpenChange={() => {}}
+              open
+              organization={ORG}
+            />
+          </AccountContext>
+        </Toasty>
+      </QueryClientProvider>
+    );
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+
+    retry.focus();
+    fireEvent.click(retry);
+
+    await expect
+      .poll(() => screen.queryByText("Couldn’t load contacts."))
+      .toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
   });
 });

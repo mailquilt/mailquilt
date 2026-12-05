@@ -193,6 +193,30 @@ describe("pausing, resuming and cancelling a campaign", () => {
     expect(statusLine()).toContain("Sending to 100 contacts");
   });
 
+  it("shows rate-limit guidance in CancelCampaignDialog on 429 RateLimited", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(PARTWAY)),
+      http.post(CANCEL, () =>
+        HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 20 },
+          { status: 429 }
+        )
+      )
+    );
+    renderPage();
+
+    const dialog = await openCancel();
+
+    fireEvent.submit(dialog.querySelector("form") ?? document.body);
+
+    const alert = await within(dialog).findByRole("alert");
+
+    expect(alert.textContent).toContain("20 seconds");
+    expect(alert.textContent).toContain("It’s still sending.");
+    expect(alert.textContent).not.toContain("Check your connection");
+  });
+
   it("says it had already finished when a pause comes after its last email", async () => {
     server.use(
       ...ready(),

@@ -322,7 +322,7 @@ const FormatSwitcher = ({
       {(["visual", "mjml", "html"] as const).map((option) => (
         <button
           aria-pressed={format === option}
-          className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+          className={`cursor-pointer rounded px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${
             format === option
               ? "bg-kumo-base text-kumo-strong shadow-xs"
               : "text-kumo-subtle hover:text-kumo-default"
@@ -380,7 +380,7 @@ const CodeTemplatePane = ({
             {format === "mjml" ? "MJML source" : "HTML source"}
           </label>
           <textarea
-            className="focus:outline-kumo-ring min-h-[460px] w-full resize-y rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-6 text-kumo-default focus:outline-2 focus:outline-offset-2 max-sm:text-lg pointer-coarse:text-lg"
+            className="min-h-[460px] w-full resize-y rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-6 text-kumo-default focus:outline-2 focus:outline-offset-2 focus:outline-kumo-focus max-sm:text-lg pointer-coarse:text-lg"
             id="template-code-source"
             onChange={(event) => {
               if (format === "mjml") {

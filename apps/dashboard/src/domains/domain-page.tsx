@@ -7,10 +7,11 @@ import type {
 } from "@repo/domain";
 import { DnsLookupFailed } from "@repo/domain";
 import { useNavigate } from "@tanstack/react-router";
-import { DateTime, Predicate } from "effect";
+import { DateTime } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { loadingFirstTime } from "../api.ts";
+import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
+import { isTerminalClientError, loadingFirstTime } from "../api.ts";
 import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
 import type { StepState } from "../brand/quilt-block.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
@@ -279,31 +280,26 @@ const checkProblem = (
     };
   }
 
-  if (Predicate.isTagged(error, "InsufficientRole")) {
-    return {
-      description: `Only an organization owner or admin can check DNS records.${since}`,
-      title: "You don’t have permission to check this domain",
-    };
-  }
-
-  if (Predicate.isTagged(error, "SendingDomainNotFound")) {
-    return {
-      description:
-        "Someone may have removed it. Reload Domains to see your list.",
-      title: "This domain no longer exists",
-    };
-  }
-
-  if (Predicate.isTagged(error, "SignInRequired")) {
-    return {
-      description: "Sign in again, then check it.",
-      title: "You’ve been signed out",
-    };
-  }
-
   return {
-    description: `Check your connection, then try again.${since}`,
-    title: "Mailquilt couldn’t reach its server",
+    description: matchApiError(error, {
+      fallback: `Check your connection, then try again.${since}`,
+      overrides: {
+        InsufficientRole: `Only an organization owner or admin can check DNS records.${since}`,
+        RateLimited: (failure) => `${rateLimitedMessage(failure)}${since}`,
+        SendingDomainNotFound:
+          "Someone may have removed it. Reload Domains to see your list.",
+        SignInRequired: "Sign in again, then check it.",
+      },
+    }),
+    title: matchApiError(error, {
+      fallback: "Mailquilt couldn’t reach its server",
+      overrides: {
+        InsufficientRole: "You don’t have permission to check this domain",
+        RateLimited: "Too many checks right now",
+        SendingDomainNotFound: "This domain no longer exists",
+        SignInRequired: "You’ve been signed out",
+      },
+    }),
   };
 };
 
@@ -320,6 +316,56 @@ const NotHere = ({ organization }: { organization: Organization }) => (
     />
   </TableRegion>
 );
+
+const useDomainCheckPolling = ({
+  canManage,
+  checking,
+  checkNow,
+  error,
+  ready,
+  unchecked,
+}: {
+  canManage: boolean;
+  checking: boolean;
+  checkNow: () => void;
+  error: Error | null;
+  ready: boolean;
+  unchecked: boolean;
+}) => {
+  const checkingRef = useRef(checking);
+  const initialCheckStarted = useRef(false);
+
+  useEffect(() => {
+    checkingRef.current = checking;
+  }, [checking]);
+
+  const stopPolling = error !== null && isTerminalClientError(error);
+
+  // WARNING: a domain is checked once it's added, so its page never sits on "Not checked yet".
+  useEffect(() => {
+    if (!canManage || !unchecked || initialCheckStarted.current) {
+      return;
+    }
+
+    initialCheckStarted.current = true;
+    checkNow();
+  }, [canManage, checkNow, unchecked]);
+
+  // WARNING: check again every minute while it isn't ready and the page is in view, skipping overlapping checks and stopping on terminal client errors.
+  useEffect(() => {
+    if (!canManage || ready || stopPolling) {
+      return;
+    }
+
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible" && !checkingRef.current) {
+        checkNow();
+      }
+    }, CHECK_AGAIN_MS);
+
+    return () => clearInterval(timer);
+  }, [canManage, checkNow, ready, stopPolling]);
+};
 
 const DomainView = ({
   connections,
@@ -345,28 +391,14 @@ const DomainView = ({
   const { isPending: checking, mutate: checkNow } = check;
   const unchecked = domain.check === null;
 
-  // WARNING: a domain is checked once it's added, so its page never sits on "Not checked yet"; and again every minute while it isn't ready and the page is in view, so records added at the DNS host show up without a click.
-  useEffect(() => {
-    if (!canManage) {
-      return;
-    }
-
-    if (unchecked) {
-      checkNow();
-    }
-
-    if (ready) {
-      return;
-    }
-
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") {
-        checkNow();
-      }
-    }, CHECK_AGAIN_MS);
-
-    return () => clearInterval(timer);
-  }, [canManage, checkNow, ready, unchecked]);
+  useDomainCheckPolling({
+    canManage,
+    checking,
+    checkNow,
+    error: check.error,
+    ready,
+    unchecked,
+  });
 
   // WARNING: an unchecked domain is drawn as being checked from the first paint, as its check starts just after, and only a check that fails says it isn't checked; drawing "Not checked yet" first would flash.
   const firstCheckRunning =

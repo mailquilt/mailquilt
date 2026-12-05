@@ -1,4 +1,5 @@
 import { Button, Checkbox } from "@cloudflare/kumo";
+import { MAX_CAMPAIGN_LISTS } from "@repo/domain";
 import type { List, ListId, OrganizationId } from "@repo/domain";
 import type { AnyFieldApi } from "@tanstack/react-form";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -273,10 +274,12 @@ export const TryAgain = ({
   className,
   onRetry,
   retrying,
+  size,
 }: {
   className?: string;
   onRetry: () => void;
   retrying: boolean;
+  size?: React.ComponentProps<typeof Button>["size"];
 }) => {
   const button = useRef<HTMLButtonElement>(null);
 
@@ -301,6 +304,8 @@ export const TryAgain = ({
         }
       }}
       ref={button}
+      size={size}
+      type="button"
       variant="secondary"
     >
       {retrying ? "Trying again…" : "Try again"}
@@ -337,7 +342,25 @@ export const ReachLine = ({
   let action: React.ReactNode = null;
   let dimmed = false;
 
-  if (failedToCount(count)) {
+  const tooManySendTo = listIds.length > MAX_CAMPAIGN_LISTS;
+  const tooManyExcluded = excludedListIds.length > MAX_CAMPAIGN_LISTS;
+
+  if (tooManySendTo || tooManyExcluded) {
+    mark = <CampaignBlock status="draft" />;
+    main = (
+      <strong className="font-medium text-kumo-strong">
+        Too many lists chosen
+      </strong>
+    );
+
+    if (tooManySendTo && tooManyExcluded) {
+      detail = `Choose at most ${MAX_CAMPAIGN_LISTS} lists to send to and at most ${MAX_CAMPAIGN_LISTS} lists to leave out.`;
+    } else if (tooManySendTo) {
+      detail = `Choose at most ${MAX_CAMPAIGN_LISTS} lists to send to.`;
+    } else {
+      detail = `Choose at most ${MAX_CAMPAIGN_LISTS} lists to leave out.`;
+    }
+  } else if (failedToCount(count)) {
     mark = <CampaignBlock status="draft" />;
     main = (
       <span className="text-kumo-strong">

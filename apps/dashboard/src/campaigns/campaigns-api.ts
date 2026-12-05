@@ -1,3 +1,4 @@
+import { MAX_CAMPAIGN_LISTS } from "@repo/domain";
 import type {
   Campaign,
   CampaignDraft,
@@ -16,7 +17,7 @@ import {
 } from "@tanstack/react-query";
 import { Array as Arr, DateTime, Effect, Order } from "effect";
 
-import { callApi } from "../api.ts";
+import { callApi, isTerminalClientError } from "../api.ts";
 import type { CampaignSearch } from "./campaign-search.ts";
 
 /** How often a Campaign that is sending is asked for again, until it's sent. */
@@ -41,11 +42,14 @@ export const useCampaignPage = (
   search: CampaignSearch,
   enabled = true,
   options?: {
+    readonly poll?: boolean;
     readonly refetchOnWindowFocus?: boolean;
     readonly staleTime?: number;
   }
-) =>
-  useQuery({
+) => {
+  const poll = options?.poll ?? false;
+
+  return useQuery({
     enabled,
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
@@ -55,15 +59,28 @@ export const useCampaignPage = (
         signal
       ),
     queryKey: [...pagesKey(organizationId), search],
-    refetchInterval: (query) =>
-      query.state.data?.campaigns.some(
+    refetchInterval: (query) => {
+      if (!poll) {
+        return false;
+      }
+
+      if (
+        query.state.error !== null &&
+        isTerminalClientError(query.state.error)
+      ) {
+        return false;
+      }
+
+      return query.state.data?.campaigns.some(
         (campaign) => campaign.status === "sending"
       ) === true
         ? SENDING_POLL_MS
-        : false,
+        : false;
+    },
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
     staleTime: options?.staleTime ?? 0,
   });
+};
 
 const SCHEDULED_POLL_MAX_MS = 60 * 60 * 1000;
 
@@ -99,9 +116,14 @@ const nextAsk = (campaign: Campaign | null | undefined) => {
  */
 export const useCampaign = (
   organizationId: OrganizationId,
-  campaignId: CampaignId
-) =>
-  useQuery({
+  campaignId: CampaignId,
+  options?: {
+    readonly poll?: boolean;
+  }
+) => {
+  const poll = options?.poll ?? false;
+
+  return useQuery({
     queryFn: ({ signal }) =>
       callApi(
         (client) =>
@@ -113,8 +135,22 @@ export const useCampaign = (
         signal
       ),
     queryKey: campaignKey(organizationId, campaignId),
-    refetchInterval: (query) => nextAsk(query.state.data),
+    refetchInterval: (query) => {
+      if (!poll) {
+        return false;
+      }
+
+      if (
+        query.state.error !== null &&
+        isTerminalClientError(query.state.error)
+      ) {
+        return false;
+      }
+
+      return nextAsk(query.state.data);
+    },
   });
+};
 
 /** The Lists a Campaign goes to and leaves out, as the recipient count takes them. */
 export interface TargetedLists {
@@ -140,7 +176,11 @@ export const useRecipientCount = (
   };
 
   return useQuery({
-    enabled: enabled && query.listIds.length > 0,
+    enabled:
+      enabled &&
+      query.listIds.length > 0 &&
+      query.listIds.length <= MAX_CAMPAIGN_LISTS &&
+      query.excludedListIds.length <= MAX_CAMPAIGN_LISTS,
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
       const count = await callApi(

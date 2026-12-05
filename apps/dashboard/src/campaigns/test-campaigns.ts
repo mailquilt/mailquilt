@@ -1,3 +1,4 @@
+import { postalAddressLine, withFooterHtml } from "@repo/domain";
 import { http, HttpResponse } from "msw";
 
 import { ACME_DOMAIN } from "../domains/test-domains.ts";
@@ -115,9 +116,13 @@ export const campaignPageDefaults = [
   ),
   http.post(`${ORGANIZATION}/campaigns/:campaignId/preview`, () =>
     HttpResponse.json({
-      html: "<p>Preview</p>",
-      subject: "Preview",
-      text: "Preview",
+      html: withFooterHtml(DRAFT.html, {
+        addressLine: postalAddressLine(ACME.name, ACME.postalAddress),
+        preferencesUrl: null,
+        unsubscribeUrl: null,
+      }),
+      subject: DRAFT.subject,
+      text: "Hello",
     })
   ),
   http.get(`${ORGANIZATION}/campaigns/:campaignId/report`, () =>

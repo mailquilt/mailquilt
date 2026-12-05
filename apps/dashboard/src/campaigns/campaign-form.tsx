@@ -40,6 +40,7 @@ import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { SettingsSection } from "../layout/settings-section.tsx";
+import { hasOrgRole } from "../organizations/roles.ts";
 import { CampaignPreviewFrame } from "./campaign-preview.tsx";
 import { ListChecklists, ReachLine } from "./list-choice.tsx";
 
@@ -389,6 +390,8 @@ export const CampaignForm = ({
   const trackClicksLabelId = useId();
   const trackClicksDescId = useId();
 
+  const canManage = hasOrgRole(organization.role, "admin");
+
   const hostedBlocked =
     trackingDomainRequired && organization.trackingDomain === null;
 
@@ -596,14 +599,18 @@ export const CampaignForm = ({
                 <span>
                   Hosted installs require your organization’s own tracking
                   domain before open or click tracking can be turned on.{" "}
-                  <Link
-                    className="font-medium underline"
-                    rel="noopener noreferrer"
-                    target="_blank"
-                    to="/settings"
-                  >
-                    Add a tracking domain
-                  </Link>
+                  {canManage ? (
+                    <Link
+                      className="font-medium underline"
+                      rel="noopener noreferrer"
+                      target="_blank"
+                      to="/settings"
+                    >
+                      Add a tracking domain
+                    </Link>
+                  ) : (
+                    "Ask an organization admin or owner to add one in Organization settings."
+                  )}
                 </span>
               }
               title="Tracking domain required"

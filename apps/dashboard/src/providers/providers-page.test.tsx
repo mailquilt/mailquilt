@@ -732,4 +732,106 @@ describe("providers page", () => {
     expect(alert.textContent).toContain("last 10 minutes");
     expect(alert.textContent).not.toContain("couldn’t confirm");
   });
+
+  it("ignores duplicate Make default clicks while a request is pending", async () => {
+    const gate = Deferred.makeUnsafe<boolean>();
+    let requests = 0;
+
+    withConnections([POSTMARK, SES]);
+    server.use(
+      http.put(
+        `${CONNECTIONS}/:providerConnectionId/campaign-default`,
+        async () => {
+          requests += 1;
+          await Effect.runPromise(Deferred.await(gate));
+
+          return HttpResponse.json({ ...POSTMARK, defaultForCampaigns: true });
+        }
+      )
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More for Postmark" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "Make default for new Campaigns",
+      })
+    );
+
+    await expect.poll(() => requests).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "More for Postmark" }));
+
+    const item = await screen.findByRole("menuitem", {
+      name: "Make default for new Campaigns",
+    });
+
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(item);
+    expect(requests).toBe(1);
+
+    Deferred.doneUnsafe(gate, Effect.succeed(true));
+    await expect(
+      screen.findByText("New Campaigns now start with Postmark")
+    ).resolves.toBeTruthy();
+  });
+
+  it("shows SES unconfirmed-send copy on failed and never claims an email may arrive when credentials are unreadable", async () => {
+    withConnections([SES]);
+    server.use(
+      http.post(TEST_EMAILS, () =>
+        HttpResponse.json(
+          {
+            _tag: "SendFailed",
+            detail: "SES accepted the email but didn't say its ID.",
+            reason: "failed",
+          },
+          { status: 502 }
+        )
+      )
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Send test for SES" })
+    );
+    const to = await screen.findByLabelText("Send to");
+
+    fireEvent.submit(to.closest("form") ?? document.body);
+
+    const sesAlert = await screen.findByRole("alert");
+
+    expect(sesAlert.textContent).toContain(
+      "SES didn’t confirm it sent the email"
+    );
+    expect(sesAlert.textContent).toContain("What went wrong");
+
+    server.use(
+      http.post(TEST_EMAILS, () =>
+        HttpResponse.json(
+          {
+            _tag: "SendFailed",
+            detail:
+              "The provider connection's credentials couldn't be read. Re-enter them and try again.",
+            reason: "failed",
+          },
+          { status: 502 }
+        )
+      )
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Send again" }));
+
+    await expect
+      .poll(() => screen.getByRole("alert").textContent)
+      .toContain("Mailquilt couldn’t read the saved credentials");
+    expect(screen.getByRole("alert").textContent).toContain(
+      "No email was sent."
+    );
+    expect(screen.getByRole("alert").textContent).not.toContain(
+      "It may still arrive"
+    );
+  });
 });

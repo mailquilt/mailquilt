@@ -1,5 +1,11 @@
 import { CampaignIdSchema, Organization } from "@repo/domain";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -176,7 +182,59 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
     await expect(
       screen.findByText("delivered (2,590 of 2,604 sent)")
     ).resolves.toBeDefined();
+    expect(document.activeElement).toBe(
+      screen.getByRole("region", { name: "Campaign report" })
+    );
     expect(attempts).toBe(2);
+  });
+
+  it("renders an empty proportional bar when sent is 0 and avoids rounding-dust segments when delivered + bounced === sent", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(SENT)),
+      http.get(REPORT, () =>
+        HttpResponse.json({
+          bounced: 0,
+          clicked: 0,
+          complained: 0,
+          delivered: 0,
+          hardBounced: 0,
+          opened: 0,
+          opensInflatedByPrivacyProtection: false,
+          sent: 0,
+          softBounced: 0,
+          unsubscribed: 0,
+        })
+      )
+    );
+    renderCampaignPage();
+
+    await screen.findByText("delivered (0 of 0 sent)");
+    expect(document.querySelector(".mq-report-bar")?.children).toHaveLength(0);
+    cleanup();
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(SENT)),
+      http.get(REPORT, () =>
+        HttpResponse.json({
+          bounced: 1,
+          clicked: 0,
+          complained: 0,
+          delivered: 2,
+          hardBounced: 1,
+          opened: 0,
+          opensInflatedByPrivacyProtection: false,
+          sent: 3,
+          softBounced: 0,
+          unsubscribed: 0,
+        })
+      )
+    );
+    renderCampaignPage();
+
+    await screen.findByText("delivered (2 of 3 sent)");
+    expect(document.querySelector(".mq-report-seg-other")).toBeNull();
   });
 
   it("toggles Desktop/Mobile and Light/Dark preview in a sandboxed iframe", async () => {

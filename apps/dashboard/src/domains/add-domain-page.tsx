@@ -8,10 +8,11 @@ import {
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { useNavigate } from "@tanstack/react-router";
-import { Predicate, Schema } from "effect";
-import { useRef } from "react";
+import { Schema } from "effect";
+import { useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 
+import { matchApiError } from "../api-errors.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { PlusIcon, TrashIcon } from "../icons/icons.tsx";
@@ -25,6 +26,11 @@ import { ICON_BUTTON } from "./domain-status.tsx";
 import { useAddSendingDomain } from "./domains-api.ts";
 
 const FIELD = "w-full max-sm:h-11 pointer-coarse:h-11";
+
+const MAX_DNS_NAME_LENGTH = 253;
+
+const TOO_LONG_FOR_DNS =
+  "This domain and its selectors are too long for DNS to look up.";
 
 const DOMAIN_CHECK = Schema.toStandardSchemaV1(DomainName);
 
@@ -47,7 +53,23 @@ const firstIssue = (
   return result.issues.at(0);
 };
 
-const selectorIssue = (value: string, selectors: readonly string[]) => {
+const domainIssue = (value: string) => {
+  const issue = firstIssue(DOMAIN_CHECK, value);
+
+  if (issue !== undefined) {
+    return issue;
+  }
+
+  if (`_dmarc.${value.trim()}`.length > MAX_DNS_NAME_LENGTH) {
+    return { message: TOO_LONG_FOR_DNS };
+  }
+};
+
+const selectorIssue = (
+  value: string,
+  selectors: readonly string[],
+  domain: string
+) => {
   const issue = firstIssue(SELECTOR_CHECK, value);
 
   if (issue !== undefined) {
@@ -58,7 +80,18 @@ const selectorIssue = (value: string, selectors: readonly string[]) => {
     (other) => other.trim().toLowerCase() === value.trim().toLowerCase()
   );
 
-  return same.length > 1 ? { message: "Enter each selector once." } : undefined;
+  if (same.length > 1) {
+    return { message: "Enter each selector once." };
+  }
+
+  const trimmedDomain = domain.trim();
+
+  if (
+    trimmedDomain !== "" &&
+    `${value.trim()}._domainkey.${trimmedDomain}`.length > MAX_DNS_NAME_LENGTH
+  ) {
+    return { message: TOO_LONG_FOR_DNS };
+  }
 };
 
 const failureOf = (failure: Error | null, domain: string) => {
@@ -70,13 +103,14 @@ const failureOf = (failure: Error | null, domain: string) => {
     return `${domain} is already added. Open it from Domains to see its records.`;
   }
 
-  if (Predicate.isTagged(failure, "InsufficientRole")) {
-    return "Only an organization owner or admin can add a domain.";
-  }
-
-  return Predicate.isTagged(failure, "SignInRequired")
-    ? "You’ve been signed out. Sign in again, then add it."
-    : "Mailquilt couldn’t add the domain. Check your connection, then try again.";
+  return matchApiError(failure, {
+    fallback:
+      "Mailquilt couldn’t add the domain. Check your connection, then try again.",
+    overrides: {
+      InsufficientRole: "Only an organization owner or admin can add a domain.",
+      SignInRequired: "You’ve been signed out. Sign in again, then add it.",
+    },
+  });
 };
 
 /**
@@ -141,6 +175,15 @@ export const AddDomainPage = ({
     },
   });
 
+  const previousDomain = useRef(domain);
+
+  useEffect(() => {
+    if (previousDomain.current !== domain) {
+      previousDomain.current = domain;
+      form.setFieldValue("domain", domain ?? "");
+    }
+  }, [domain, form]);
+
   if (!hasOrgRole(organization.role, "admin")) {
     return (
       <PageFrame>
@@ -191,7 +234,7 @@ export const AddDomainPage = ({
           <form.Field
             name="domain"
             validators={{
-              onSubmit: ({ value }) => firstIssue(DOMAIN_CHECK, value),
+              onSubmit: ({ value }) => domainIssue(value),
             }}
           >
             {(field) => (
@@ -234,7 +277,8 @@ export const AddDomainPage = ({
                           onSubmit: ({ fieldApi, value }) =>
                             selectorIssue(
                               value,
-                              fieldApi.form.state.values.selectors
+                              fieldApi.form.state.values.selectors,
+                              fieldApi.form.state.values.domain
                             ),
                         }}
                       >

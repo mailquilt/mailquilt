@@ -1,6 +1,6 @@
-import { Button, Input, Select } from "@cloudflare/kumo";
 import {
   ContactIdSchema,
+  findLastClosingBodyIndex,
   postalAddressLine,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
@@ -9,12 +9,13 @@ import {
 import type { CampaignId, Contact, Organization, Sender } from "@repo/domain";
 import { useMemo, useState } from "react";
 
-import { BusyButton } from "../layout/busy-button.tsx";
-import {
-  SAMPLE_CONTACT_VALUE,
-  useContactPicker,
-} from "./campaign-contact-picker.ts";
+import { useContactPicker } from "./campaign-contact-picker.ts";
 import { useCampaignPreview } from "./campaigns-api.ts";
+import {
+  ContactPickerSearchPager,
+  ContactPickerSelect,
+  ContactPickerStatus,
+} from "./contact-picker.tsx";
 import { EmailPreview } from "./email-preview.tsx";
 
 const SAMPLE_EMAIL = "preview@example.com";
@@ -23,17 +24,40 @@ const ADDRESS_SLOT = "Your postal address goes here";
 const DASHED_SLOT =
   "display:inline-block;padding:2px 10px;border:1.5px dashed #a1a1aa;border-radius:6px";
 
+const FOOTER_STYLE =
+  "font-family:Arial,sans-serif;font-size:13px;line-height:1.5;color:#52525b;text-align:center";
+
+const ADDRESS_SLOT_PARAGRAPH = `<p style="margin:6px 0 32px;${FOOTER_STYLE}"><span style="${DASHED_SLOT}">${ADDRESS_SLOT}</span></p>`;
+
 type Viewport = "desktop" | "mobile";
 
 type PreviewTheme = "dark" | "light";
 
-const appendPreviewFooter = (html: string, organization: Organization) => {
+const replaceLast = (text: string, search: string, replacement: string) => {
+  const at = text.lastIndexOf(search);
+
+  if (at === -1) {
+    return text;
+  }
+
+  return `${text.slice(0, at)}${replacement}${text.slice(at + search.length)}`;
+};
+
+/**
+ * Appends the Campaign footer for previewing: the Organization's postal
+ * address when set, or the preview-only dashed placeholder slot when absent.
+ */
+export const appendPreviewFooter = (
+  html: string,
+  organization: Organization
+) => {
   if (organization.postalAddress === null) {
-    return withFooterHtml(html, {
-      addressLine: ADDRESS_SLOT,
-      preferencesUrl: "#",
-      unsubscribeUrl: "#",
-    }).replace(
+    return replaceLast(
+      withFooterHtml(html, {
+        addressLine: ADDRESS_SLOT,
+        preferencesUrl: "#",
+        unsubscribeUrl: "#",
+      }),
       `>${ADDRESS_SLOT}</p>`,
       `><span style="${DASHED_SLOT}">${ADDRESS_SLOT}</span></p>`
     );
@@ -47,6 +71,35 @@ const appendPreviewFooter = (html: string, organization: Organization) => {
     preferencesUrl: "#",
     unsubscribeUrl: "#",
   });
+};
+
+const withMissingAddressSlot = (html: string, organization: Organization) => {
+  if (
+    organization.postalAddress !== null ||
+    html.includes(`>${ADDRESS_SLOT}</span></p>`)
+  ) {
+    return html;
+  }
+
+  const noAddressFooterPrefix = `<p style="margin:32px 0 32px;${FOOTER_STYLE}">`;
+  const footerStart = html.lastIndexOf(noAddressFooterPrefix);
+
+  if (footerStart !== -1) {
+    const footerEnd = html.indexOf("</p>", footerStart);
+
+    if (footerEnd !== -1) {
+      const afterParagraph = footerEnd + "</p>".length;
+      const adjustedPrefix = `<p style="margin:32px 0 0;${FOOTER_STYLE}">`;
+
+      return `${html.slice(0, footerStart)}${adjustedPrefix}${html.slice(footerStart + noAddressFooterPrefix.length, afterParagraph)}${ADDRESS_SLOT_PARAGRAPH}${html.slice(afterParagraph)}`;
+    }
+  }
+
+  const bodyClose = findLastClosingBodyIndex(html);
+
+  return bodyClose === undefined
+    ? `${html}${ADDRESS_SLOT_PARAGRAPH}`
+    : `${html.slice(0, bodyClose)}${ADDRESS_SLOT_PARAGRAPH}${html.slice(bodyClose)}`;
 };
 
 const firstFieldHint = (contact: Contact | undefined) => {
@@ -87,58 +140,22 @@ const PreviewToolbar = ({
   const mobile = viewport === "mobile";
 
   return (
-    <div className="flex flex-col gap-2 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5">
+    <div
+      className="flex flex-col gap-2 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 outline-none"
+      tabIndex={-1}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           <span className="shrink-0 text-xs font-medium text-kumo-subtle">
             Preview as
           </span>
-          <Select
-            aria-label="Preview as"
+          <ContactPickerSelect
+            ariaLabel="Preview as"
             className="h-8 max-w-60 min-w-44 text-sm"
-            onValueChange={(value) =>
-              picker.selectByValue(
-                value === null ? SAMPLE_CONTACT_VALUE : String(value)
-              )
-            }
-            renderValue={() =>
-              picker.selectedContact === undefined
-                ? "Sample values"
-                : picker.selectedContact.email
-            }
-            value={
-              picker.selectedContact === undefined
-                ? SAMPLE_CONTACT_VALUE
-                : picker.selectedContact.id
-            }
-          >
-            <Select.Option value={SAMPLE_CONTACT_VALUE}>
-              Sample values
-            </Select.Option>
-            {picker.contacts.map((contact) => (
-              <Select.Option key={contact.id} value={contact.id}>
-                {contact.email}
-              </Select.Option>
-            ))}
-          </Select>
-          {picker.isPending ? (
-            <span className="text-xs text-kumo-subtle">Loading contacts…</span>
-          ) : null}
-          {picker.isError ? (
-            <span
-              className="inline-flex items-center gap-2 text-xs text-kumo-danger"
-              role="alert"
-            >
-              Couldn’t load contacts.
-              <Button
-                onClick={picker.handleRetry}
-                size="sm"
-                variant="secondary"
-              >
-                Try again
-              </Button>
-            </span>
-          ) : null}
+            picker={picker}
+            sampleLabel="Sample values"
+          />
+          <ContactPickerStatus inline picker={picker} />
           {fieldHint === undefined ? null : (
             <span className="hidden text-xs text-kumo-subtle sm:inline">
               {fieldHint}
@@ -189,36 +206,11 @@ const PreviewToolbar = ({
         </div>
       </div>
 
-      {picker.hasMoreControls ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            aria-label="Filter preview contacts by email"
-            className="h-8 max-w-60 text-xs max-sm:text-lg pointer-coarse:text-lg"
-            onChange={(event) => picker.setSearch(event.target.value)}
-            placeholder="Find contact by email…"
-            type="search"
-            value={picker.search}
-          />
-          <BusyButton
-            busy={picker.isFetching}
-            disabled={!picker.hasPrevious}
-            onClick={picker.handlePreviousPage}
-            size="sm"
-            variant="secondary"
-          >
-            Previous
-          </BusyButton>
-          <BusyButton
-            busy={picker.isFetching}
-            disabled={!picker.hasNext}
-            onClick={picker.handleNextPage}
-            size="sm"
-            variant="secondary"
-          >
-            Next
-          </BusyButton>
-        </div>
-      ) : null}
+      <ContactPickerSearchPager
+        inputClassName="h-8 max-w-60 text-xs max-sm:text-lg pointer-coarse:text-lg"
+        picker={picker}
+        searchLabel="Filter preview contacts by email"
+      />
     </div>
   );
 };
@@ -336,7 +328,7 @@ export const CampaignPreviewFrame = ({
     : clientSubject;
 
   const renderedHtml = hasCurrentServerPreview
-    ? serverPreview.data.html
+    ? withMissingAddressSlot(serverPreview.data.html, organization)
     : clientHtml;
 
   return (

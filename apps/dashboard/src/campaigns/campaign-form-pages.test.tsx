@@ -1,4 +1,8 @@
-import { CampaignIdSchema, Organization } from "@repo/domain";
+import {
+  CampaignIdSchema,
+  MAX_CAMPAIGN_LISTS,
+  Organization,
+} from "@repo/domain";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
@@ -15,6 +19,7 @@ import {
   CAMPAIGNS,
   DRAFT,
   OFFERS,
+  ORGANIZATION,
   POSTMARK,
   ready,
   RECIPIENT_COUNT,
@@ -510,4 +515,154 @@ describe("writing and editing a campaign", () => {
       expect(screen.queryByLabelText("Subject")).toBeNull();
     }
   );
+
+  it("does not submit CampaignForm when pressing Enter in the Preview tab contact filter", async () => {
+    let created = 0;
+
+    server.use(
+      ...ready(),
+      http.get(`${ORGANIZATION}/contacts`, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: "cnt_01h455vb4pex5vsknk084sn02q",
+          previous: null,
+          start: 0,
+          total: 60,
+        })
+      ),
+      http.post(CAMPAIGNS, () => {
+        created += 1;
+
+        return HttpResponse.json(DRAFT, { status: 201 });
+      })
+    );
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    await screen.findByLabelText("Subject");
+    type("Subject", "Unfinished draft");
+    type("Content", "<p>Hello {{ email }}</p>");
+    fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
+
+    const filterInput = await screen.findByLabelText(
+      "Filter preview contacts by email"
+    );
+
+    const enter = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: "Enter",
+    });
+
+    fireEvent(filterInput, enter);
+    expect(enter.defaultPrevented).toBeTruthy();
+    expect(created).toBe(0);
+  });
+
+  it("keeps CampaignForm mounted with unsaved edits when CampaignNotDraft or ListNotFound happens on save", async () => {
+    let campaignData: typeof DRAFT | typeof SENT = DRAFT;
+    let listsData: readonly (typeof ROAST)[] = [ROAST];
+
+    server.use(
+      ...ready(),
+      http.get(`${ORGANIZATION}/lists`, () => HttpResponse.json(listsData)),
+      http.get(CAMPAIGN, () => HttpResponse.json(campaignData)),
+      http.put(CAMPAIGN, () => {
+        campaignData = { ...SENT };
+
+        return HttpResponse.json({ _tag: "CampaignNotDraft" }, { status: 409 });
+      })
+    );
+
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />
+    );
+
+    await screen.findByDisplayValue(DRAFT.subject);
+    type("Subject", "Important unsaved edits");
+    submit("Save changes");
+
+    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "This campaign was scheduled or has started sending, so it can’t be changed now."
+    );
+    expect(screen.getByDisplayValue("Important unsaved edits")).toBeDefined();
+
+    server.use(
+      http.put(CAMPAIGN, () => {
+        listsData = [];
+
+        return HttpResponse.json({ _tag: "ListNotFound" }, { status: 404 });
+      })
+    );
+    submit("Save changes");
+
+    await expect(
+      screen.findByText("A list you chose was deleted. Choose another.")
+    ).resolves.toBeDefined();
+    expect(screen.getByDisplayValue("Important unsaved edits")).toBeDefined();
+  });
+
+  it("shows rate-limit guidance when saving a draft returns RateLimited", async () => {
+    server.use(
+      ...ready(),
+      http.post(CAMPAIGNS, () =>
+        HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 30 },
+          { status: 429 }
+        )
+      )
+    );
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    await screen.findByLabelText("Subject");
+    type("Subject", "Rate limited draft");
+    type("Content", "<p>Hello</p>");
+    submit("Save draft");
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("30 seconds");
+    expect(alert.textContent).not.toContain("Check your connection");
+  });
+
+  it("does not query recipient count when more than MAX_CAMPAIGN_LISTS lists are selected", async () => {
+    let countCalls = 0;
+
+    const manyLists = Array.from(
+      { length: MAX_CAMPAIGN_LISTS + 1 },
+      (_, index) => ({
+        ...ROAST,
+        id: `lst_01h455vb4pex5vsknk084sn${String(index).padStart(3, "0")}`,
+        name: `List ${index + 1}`,
+      })
+    );
+
+    server.use(
+      ...ready({ lists: manyLists }),
+      http.get(RECIPIENT_COUNT, () => {
+        countCalls += 1;
+
+        return HttpResponse.json({ recipients: 10 });
+      })
+    );
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    await screen.findByText("List 1");
+
+    for (const list of manyLists) {
+      tick("Send to", list);
+    }
+
+    await expect(
+      screen.findByText("Too many lists chosen")
+    ).resolves.toBeDefined();
+    const callsAtLimit = countCalls;
+    expect(
+      screen.queryByText("Mailquilt couldn’t count who it goes to.")
+    ).toBeNull();
+    expect(callsAtLimit).toBeLessThanOrEqual(MAX_CAMPAIGN_LISTS);
+  });
 });

@@ -1,5 +1,4 @@
 import { Banner, Button, LinkButton } from "@cloudflare/kumo";
-import { postalAddressLine, withFooterHtml } from "@repo/domain";
 import type {
   Campaign,
   CampaignId,
@@ -9,10 +8,17 @@ import type {
   ProviderConnection,
   SendingDomain,
 } from "@repo/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { DateTime } from "effect";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
@@ -40,9 +46,12 @@ import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
+import { useAccount } from "../layout/session-gates.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
+import { organizationsQueryKey } from "../organizations/organizations.tsx";
+import { hasOrgRole } from "../organizations/roles.ts";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { formatMoment, formatSince } from "./campaign-dates.ts";
 import {
@@ -51,7 +60,10 @@ import {
   listsInWords,
   namesOf,
 } from "./campaign-lists.tsx";
-import { CampaignPreviewFrame } from "./campaign-preview.tsx";
+import {
+  appendPreviewFooter,
+  CampaignPreviewFrame,
+} from "./campaign-preview.tsx";
 import { CampaignProgress, stillToSend } from "./campaign-progress.tsx";
 import { CampaignReportSection } from "./campaign-report.tsx";
 import { CampaignBlock } from "./campaign-status.tsx";
@@ -369,16 +381,26 @@ const audienceFacts = (
 const FACT_LINK =
   "font-medium text-kumo-strong underline decoration-kumo-hairline underline-offset-4 hover:decoration-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus";
 
-const domainFact = (campaign: Campaign, domain: SendingDomain | undefined) =>
+const domainFact = (
+  campaign: Campaign,
+  domain: SendingDomain | undefined,
+  canManage: boolean
+) =>
   domain === undefined ? (
     <span className="flex flex-col gap-0.5">
-      <Link
-        className={`${FACT_LINK} w-fit`}
-        search={{ domain: domainOf(campaign.from.email) }}
-        to="/domains/new"
-      >
-        Add {domainOf(campaign.from.email)}
-      </Link>
+      {canManage ? (
+        <Link
+          className={`${FACT_LINK} w-fit`}
+          search={{ domain: domainOf(campaign.from.email) }}
+          to="/domains/new"
+        >
+          Add {domainOf(campaign.from.email)}
+        </Link>
+      ) : (
+        <span className="font-medium text-kumo-strong">
+          {domainOf(campaign.from.email)}
+        </span>
+      )}
       <Missing>Not a sending domain yet</Missing>
     </span>
   ) : (
@@ -400,7 +422,8 @@ const domainFact = (campaign: Campaign, domain: SendingDomain | undefined) =>
 const senderFacts = (
   campaign: Campaign,
   connection: ProviderConnection | undefined,
-  domain: SendingDomain | undefined
+  domain: SendingDomain | undefined,
+  canManage: boolean
 ) =>
   [
     [
@@ -419,7 +442,7 @@ const senderFacts = (
       </span>,
     ],
     ...(isUnsent(campaign)
-      ? [["Sending domain", domainFact(campaign, domain)] as const]
+      ? [["Sending domain", domainFact(campaign, domain, canManage)] as const]
       : []),
     [
       "Reply-to",
@@ -436,6 +459,14 @@ const senderFacts = (
       ),
     ],
   ] satisfies FactRows;
+
+const hasMissedTrackingProblem = (
+  campaign: Campaign,
+  organization: Organization
+) =>
+  campaign.schedule?.missed === "tracking-domain-required" &&
+  organization.trackingDomain === null &&
+  (campaign.trackOpens || campaign.trackClicks);
 
 const problemOf = (
   campaign: Campaign,
@@ -461,7 +492,10 @@ const problemOf = (
     return;
   }
 
-  if (refusal === "tracking-domain") {
+  if (
+    refusal === "tracking-domain" ||
+    hasMissedTrackingProblem(campaign, organization)
+  ) {
     return "tracking-domain" satisfies Problem;
   }
 
@@ -517,34 +551,6 @@ const aboutTheEmail = (campaign: Campaign) => {
   return campaign.status === "draft"
     ? "The email exactly as it’s sent, in a preview that runs no scripts."
     : "The email as it went out, in a preview that runs no scripts. Its footer shows your postal address as it is now.";
-};
-
-const ADDRESS_SLOT = "Your postal address goes here";
-
-const DASHED_SLOT =
-  "display:inline-block;padding:2px 10px;border:1.5px dashed #a1a1aa;border-radius:6px";
-
-// WARNING: the slot is the preview's own and is never sent; `withFooterHtml` leaves its plain text as it is, so it's found by that text and drawn as the dashed missing piece.
-const asSent = (campaign: Campaign, organization: Organization) => {
-  if (organization.postalAddress === null) {
-    return withFooterHtml(campaign.html, {
-      addressLine: ADDRESS_SLOT,
-      preferencesUrl: "#",
-      unsubscribeUrl: "#",
-    }).replace(
-      `>${ADDRESS_SLOT}</p>`,
-      `><span style="${DASHED_SLOT}">${ADDRESS_SLOT}</span></p>`
-    );
-  }
-
-  return withFooterHtml(campaign.html, {
-    addressLine: postalAddressLine(
-      organization.name,
-      organization.postalAddress
-    ),
-    preferencesUrl: "#",
-    unsubscribeUrl: "#",
-  });
 };
 
 const alreadySentWhen = (campaign: Campaign) => {
@@ -615,9 +621,13 @@ const ProblemBanner = ({
     );
   }
 
+  const canManage = hasOrgRole(organization.role, "admin");
+
   const blocked = {
     address: {
-      description: `Every campaign ends with ${organization.name}’s postal address, as anti-spam laws require. Add it once in Organization settings.`,
+      description: canManage
+        ? `Every campaign ends with ${organization.name}’s postal address, as anti-spam laws require. Add it once in Organization settings.`
+        : `Every campaign ends with ${organization.name}’s postal address, as anti-spam laws require. Ask an organization admin or owner to add it in Organization settings.`,
       title: "Add a postal address before sending",
     },
     connection: {
@@ -626,7 +636,9 @@ const ProblemBanner = ({
       title: "Choose a provider connection before sending",
     },
     domain: {
-      description: `It’s from ${campaign.from.email}, and Campaigns are sent only from a domain whose DNS records Mailquilt has checked. Add ${domainOf(campaign.from.email)}, then add the records it shows.`,
+      description: canManage
+        ? `It’s from ${campaign.from.email}, and Campaigns are sent only from a domain whose DNS records Mailquilt has checked. Add ${domainOf(campaign.from.email)}, then add the records it shows.`
+        : `It’s from ${campaign.from.email}, and Campaigns are sent only from a domain whose DNS records Mailquilt has checked. Ask an organization admin or owner to add ${domainOf(campaign.from.email)} and verify its DNS records.`,
       title: `Add ${domainOf(campaign.from.email)} before sending`,
     },
     "domain-held": {
@@ -643,8 +655,9 @@ const ProblemBanner = ({
       title: "Sending for this organization is suspended",
     },
     "tracking-domain": {
-      description:
-        "Hosted installs require your organization’s own tracking domain before open or click tracking can be used. Configure a tracking domain in Organization settings, or edit the draft to turn off tracking.",
+      description: canManage
+        ? "Hosted installs require your organization’s own tracking domain before open or click tracking can be used. Configure a tracking domain in Organization settings, or edit the draft to turn off tracking."
+        : "Hosted installs require your organization’s own tracking domain before open or click tracking can be used. Ask an organization admin or owner to configure one in Organization settings, or edit the draft to turn off tracking.",
       title: "Add a tracking domain before sending",
     },
   }[problem];
@@ -689,12 +702,14 @@ const nextAfterMissed = (schedule: Schedule, counted: number | undefined) =>
 
 const MissedBanner = ({
   campaign,
+  canManage,
   counted,
   lists,
   schedule,
   stillHolds,
 }: {
   campaign: Campaign;
+  canManage: boolean;
   counted: number | undefined;
   lists: readonly List[];
   schedule: Schedule;
@@ -708,14 +723,17 @@ const MissedBanner = ({
     const what = {
       "no-provider-connection":
         "Edit it to choose another connection, then schedule it again or send it now.",
-      "no-sending-domain": `Add ${domainOf(campaign.from.email)} as a sending domain, then schedule it again or send it now.`,
+      "no-sending-domain": canManage
+        ? `Add ${domainOf(campaign.from.email)} as a sending domain, then schedule it again or send it now.`
+        : `Ask an organization admin or owner to add ${domainOf(campaign.from.email)} as a sending domain, then schedule it again or send it now.`,
       "no-subscribed-contacts": nobodyWhy(campaign, lists),
       "organization-suspended":
         "Contact the instance administrator before scheduling or sending it again.",
       "sending-domain-not-ready":
         "Fix its DKIM and DMARC records, then schedule it again or send it now.",
-      "tracking-domain-required":
-        "Configure a tracking domain in Organization settings or turn off tracking, then schedule it again or send it now.",
+      "tracking-domain-required": canManage
+        ? "Configure a tracking domain in Organization settings or turn off tracking, then schedule it again or send it now."
+        : "Ask an organization admin or owner to configure a tracking domain in Organization settings, or turn off tracking, then schedule it again or send it now.",
     }[schedule.missed ?? "no-subscribed-contacts"];
 
     return (
@@ -741,9 +759,13 @@ const ScheduledProblemBanner = ({
   problem: Exclude<Problem, "already">;
   schedule: Schedule;
 }) => {
+  const canManage = hasOrgRole(organization.role, "admin");
+
   const said = {
     address: {
-      description: `Every campaign ends with ${organization.name}’s postal address, as anti-spam laws require. Add it once in Organization settings.`,
+      description: canManage
+        ? `Every campaign ends with ${organization.name}’s postal address, as anti-spam laws require. Add it once in Organization settings.`
+        : `Every campaign ends with ${organization.name}’s postal address, as anti-spam laws require. Ask an organization admin or owner to add it in Organization settings.`,
       title: `It won’t be sent at ${missedWhen(schedule)} without a postal address`,
     },
     connection: {
@@ -752,7 +774,9 @@ const ScheduledProblemBanner = ({
       title: `It won’t be sent at ${missedWhen(schedule)}`,
     },
     domain: {
-      description: `${domainOf(campaign.from.email)} isn’t a sending domain any more. Add it again, and pass its DNS checks, or it goes back to being a draft at its time.`,
+      description: canManage
+        ? `${domainOf(campaign.from.email)} isn’t a sending domain any more. Add it again, and pass its DNS checks, or it goes back to being a draft at its time.`
+        : `${domainOf(campaign.from.email)} isn’t a sending domain any more. Ask an organization admin or owner to add it again and pass its DNS checks, or it goes back to being a draft at its time.`,
       title: `It won’t be sent at ${missedWhen(schedule)}`,
     },
     "domain-held": {
@@ -769,8 +793,9 @@ const ScheduledProblemBanner = ({
       title: `It won’t be sent at ${missedWhen(schedule)}`,
     },
     "tracking-domain": {
-      description:
-        "Configure a tracking domain in Organization settings or cancel the schedule and turn off tracking, or it goes back to being a draft at its time.",
+      description: canManage
+        ? "Configure a tracking domain in Organization settings or cancel the schedule and turn off tracking, or it goes back to being a draft at its time."
+        : "Ask an organization admin or owner to configure a tracking domain in Organization settings, or cancel the schedule and turn off tracking, or it goes back to being a draft at its time.",
       title: `It won’t be sent at ${missedWhen(schedule)}`,
     },
   }[problem];
@@ -781,6 +806,7 @@ const ScheduledProblemBanner = ({
 };
 
 const missedStillHolds = (
+  campaign: Campaign,
   missed: MissedScheduleReason | null,
   organization: Organization,
   problem: Problem | undefined
@@ -794,7 +820,10 @@ const missedStillHolds = (
   }
 
   if (missed === "tracking-domain-required") {
-    return organization.trackingDomain === null;
+    return (
+      organization.trackingDomain === null &&
+      (campaign.trackOpens || campaign.trackClicks)
+    );
   }
 
   return problem !== undefined && problem === MISSED_AS_PROBLEM[missed];
@@ -838,7 +867,7 @@ const PageBanner = ({
   const missed =
     campaign.status === "draft" ? (schedule?.missed ?? null) : null;
 
-  const stillHolds = missedStillHolds(missed, organization, problem);
+  const stillHolds = missedStillHolds(campaign, missed, organization, problem);
 
   if (
     schedule !== null &&
@@ -848,6 +877,7 @@ const PageBanner = ({
     return (
       <MissedBanner
         campaign={campaign}
+        canManage={hasOrgRole(organization.role, "admin")}
         counted={counted}
         lists={lists}
         schedule={schedule}
@@ -882,13 +912,20 @@ const EditLink = ({
 const fixElsewhere = (
   problem: Problem,
   campaign: Campaign,
-  domain: SendingDomain | undefined
+  domain: SendingDomain | undefined,
+  canManage: boolean
 ) => {
   if (problem === "address") {
-    return { href: "/settings", label: "Add postal address" };
+    return canManage
+      ? { href: "/settings", label: "Add postal address" }
+      : undefined;
   }
 
   if (problem === "domain") {
+    if (!canManage) {
+      return;
+    }
+
     const name = domainOf(campaign.from.email);
 
     return {
@@ -902,9 +939,17 @@ const fixElsewhere = (
   }
 
   if (problem === "tracking-domain") {
-    return { href: "/settings", label: "Add tracking domain" };
+    return canManage
+      ? { href: "/settings", label: "Add tracking domain" }
+      : undefined;
   }
 };
+
+const canSendTest = (problem: Problem | undefined) =>
+  problem === undefined ||
+  problem === "nobody" ||
+  problem === "address" ||
+  problem === "tracking-domain";
 
 const BlockedActions = ({
   editHref,
@@ -1051,6 +1096,7 @@ const CampaignView = ({
 
   const draft = campaign.status === "draft";
   const unsent = isUnsent(campaign);
+  const canManage = hasOrgRole(organization.role, "admin");
   const editHref = `/campaigns/${campaign.id}/edit`;
   const toasts = useConfirmationToast();
   const cancelling = useCancelSchedule(organization.id, campaign.id);
@@ -1083,7 +1129,6 @@ const CampaignView = ({
 
         if (reason !== undefined) {
           refuse(reason);
-          problemRegion.current?.focus();
 
           return;
         }
@@ -1138,9 +1183,23 @@ const CampaignView = ({
     shownProblem.current = problem;
 
     if (problem !== undefined && document.activeElement === document.body) {
-      problemRegion.current?.focus();
+      if ((problemRegion.current?.childElementCount ?? 0) > 0) {
+        problemRegion.current?.focus();
+      } else {
+        statusLine.current?.focus();
+      }
     }
   }, [problem, shownProblem]);
+
+  // WARNING: problemRegion uses empty:hidden (display: none when empty); if a refusal refetch clears its banner before a dialog finishes closing, move returnFocus to statusLine so focus never drops to document.body.
+  useLayoutEffect(() => {
+    if (
+      returnFocus.current === problemRegion.current &&
+      (problemRegion.current?.childElementCount ?? 0) === 0
+    ) {
+      returnFocus.current = statusLine.current;
+    }
+  });
 
   const sayMovedOn = async (tried: string) => {
     moveProblem.clear();
@@ -1222,6 +1281,19 @@ const CampaignView = ({
     </Button>
   );
 
+  const sendTestButton = (
+    <Button
+      onClick={() => {
+        returnFocus.current = testButton.current;
+        testing.setOpen(true);
+      }}
+      ref={testButton}
+      variant="secondary"
+    >
+      Send test
+    </Button>
+  );
+
   let actions: React.ReactNode;
 
   if (campaign.status === "sending") {
@@ -1265,24 +1337,18 @@ const CampaignView = ({
     );
   } else if (draft && problem !== undefined) {
     actions = (
-      <BlockedActions
-        editHref={editHref}
-        fix={fixElsewhere(problem, campaign, sendingDomain)}
-      />
+      <>
+        {canSendTest(problem) ? sendTestButton : null}
+        <BlockedActions
+          editHref={editHref}
+          fix={fixElsewhere(problem, campaign, sendingDomain, canManage)}
+        />
+      </>
     );
   } else if (draft) {
     actions = (
       <>
-        <Button
-          onClick={() => {
-            returnFocus.current = testButton.current;
-            testing.setOpen(true);
-          }}
-          ref={testButton}
-          variant="secondary"
-        >
-          Send test
-        </Button>
+        {sendTestButton}
         <EditLink href={editHref} variant="secondary" />
         <Button
           icon={CalendarIcon}
@@ -1357,7 +1423,9 @@ const CampaignView = ({
             about="Who it says it’s from, and the provider connection it goes out through."
             title="From"
           >
-            <Facts rows={senderFacts(campaign, connection, sendingDomain)} />
+            <Facts
+              rows={senderFacts(campaign, connection, sendingDomain, canManage)}
+            />
           </SettingsSection>
           <SettingsSection about={aboutTheEmail(campaign)} title="Email">
             {unsent ? (
@@ -1375,7 +1443,7 @@ const CampaignView = ({
               <EmailPreview
                 className="h-[38rem]"
                 fit
-                html={asSent(campaign, organization)}
+                html={appendPreviewFooter(campaign.html, organization)}
               />
             )}
           </SettingsSection>
@@ -1392,7 +1460,8 @@ const CampaignView = ({
         onOpenChange={sending.handleOpenChange}
         onRefused={(reason) => {
           refuse(reason);
-          returnFocus.current = problemRegion.current;
+          returnFocus.current =
+            reason === "gone" ? statusLine.current : problemRegion.current;
           sending.setOpen(false);
         }}
         onSent={() => {
@@ -1444,7 +1513,11 @@ const CampaignView = ({
         }}
         onRefused={(reason) => {
           refuse(reason);
-          returnFocus.current = problemRegion.current;
+          returnFocus.current =
+            reason === "gone" ||
+            (reason === "already" && campaign.status === "scheduled")
+              ? statusLine.current
+              : problemRegion.current;
           scheduling.setOpen(false);
         }}
         onScheduled={(scheduled) => {
@@ -1493,10 +1566,20 @@ export const CampaignPage = ({
   campaignId: CampaignId;
   organization: Organization;
 }) => {
-  const campaign = useCampaign(organization.id, campaignId);
+  const campaign = useCampaign(organization.id, campaignId, { poll: true });
   const connections = useProviderConnections(organization.id);
   const domains = useSendingDomains(organization.id);
   const lists = useLists(organization.id);
+  const account = useAccount();
+  const queryClient = useQueryClient();
+
+  const refreshOrganization = useCallback(
+    () =>
+      queryClient.invalidateQueries({
+        queryKey: organizationsQueryKey(account.id),
+      }),
+    [account.id, queryClient]
+  );
 
   const unsent =
     campaign.data !== undefined &&
@@ -1518,14 +1601,17 @@ export const CampaignPage = ({
   const status = campaign.data?.status;
   const { refetch: countAgain } = count;
   const { refetch: checkedAgain } = domains;
+  const { refetch: connectionsAgain } = connections;
 
-  // WARNING: a scheduled Campaign that couldn't start at its time comes back as a draft; the count and the domains' checks kept from while it waited would say who'd get it now and whether it can go, so they're asked for again. Declared before the effect below, which moves seenStatus on.
+  // WARNING: a scheduled Campaign that couldn't start at its time comes back as a draft; the count, domains, connections, and organization kept from while it waited would say who'd get it now and whether it can go, so they're asked for again. Declared before the effect below, which moves seenStatus on.
   useEffect(() => {
     if (seenStatus.current === "scheduled" && status === "draft") {
       countAgain();
       checkedAgain();
+      connectionsAgain();
+      void refreshOrganization();
     }
-  }, [checkedAgain, countAgain, status]);
+  }, [checkedAgain, connectionsAgain, countAgain, refreshOrganization, status]);
 
   // WARNING: only a send this page watched finish gets a toast; a Campaign opened already sent doesn't.
   useEffect(() => {
@@ -1646,6 +1732,7 @@ export const CampaignPage = ({
         domains.refetch();
         lists.refetch();
         count.refetch();
+        void refreshOrganization();
       }}
       organization={organization}
     />
