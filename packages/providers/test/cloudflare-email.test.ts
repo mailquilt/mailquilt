@@ -40,6 +40,10 @@ const HOST_NOT_FOUND = new TypeError("fetch failed", {
   }),
 });
 
+const INVALID_HEADER_ERROR = new TypeError(
+  'Headers.append: "Bearer secret-cf-token\r\nX-Injected: 1" is an invalid header value.'
+);
+
 const sent = (result: {
   readonly delivered?: readonly string[];
   readonly permanent_bounces?: readonly string[];
@@ -84,7 +88,11 @@ class CloudflareEndpoint extends Context.Service<
   {
     readonly requests: Effect.Effect<readonly RecordedRequest[]>;
     readonly answerNextWith: (
-      response: RecordedResponse | "unanswered" | "unreachable"
+      response:
+        | RecordedResponse
+        | "unanswered"
+        | "unreachable"
+        | "invalid-header"
     ) => Effect.Effect<void>;
   }
 >()("test/CloudflareEndpoint") {}
@@ -103,7 +111,9 @@ const CloudflareEndpointLive = Layer.effectContext(
     const requests = yield* Ref.make<readonly RecordedRequest[]>([]);
 
     const next = yield* Ref.make(
-      Option.none<RecordedResponse | "unanswered" | "unreachable">()
+      Option.none<
+        RecordedResponse | "unanswered" | "unreachable" | "invalid-header"
+      >()
     );
 
     const http = HttpClient.make((request) =>
@@ -118,10 +128,20 @@ const CloudflareEndpointLive = Layer.effectContext(
           () => SENT
         );
 
-        if (response === "unanswered" || response === "unreachable") {
+        if (
+          response === "unanswered" ||
+          response === "unreachable" ||
+          response === "invalid-header"
+        ) {
+          const causes = {
+            "invalid-header": INVALID_HEADER_ERROR,
+            unanswered: HUNG_UP,
+            unreachable: HOST_NOT_FOUND,
+          } as const;
+
           return yield* new HttpClientError.HttpClientError({
             reason: new HttpClientError.TransportError({
-              cause: response === "unanswered" ? HUNG_UP : HOST_NOT_FOUND,
+              cause: causes[response],
               request,
             }),
           });
@@ -380,6 +400,46 @@ layer(CloudflareLive)("Cloudflare Email Provider", (test) => {
           address: "news@acme.example",
           name: "Acme Bcc: everyone@attacker.example",
         });
+      })
+  );
+
+  test.effect(
+    "redacts API tokens from send failures when a token has invalid characters or fetch rejects the Authorization header",
+    () =>
+      Effect.gen(function* redactedTokenFailures() {
+        const cloudflare = yield* CloudflareEmailProvider;
+        const endpoint = yield* CloudflareEndpoint;
+
+        const badToken = "cf_secret_token\r\nX-Injected: 1";
+
+        const invalidCharOutcome = yield* Effect.flip(
+          cloudflare.send(
+            {
+              account: { accountId: ACCOUNT_ID },
+              credentials: { apiToken: Redacted.make(badToken) },
+            },
+            EMAIL
+          )
+        );
+
+        assert.strictEqual(invalidCharOutcome._tag, "SendFailed");
+
+        if (invalidCharOutcome._tag === "SendFailed") {
+          assert.strictEqual(invalidCharOutcome.reason, "auth");
+          assert.notInclude(invalidCharOutcome.detail, "cf_secret_token");
+          assert.notInclude(invalidCharOutcome.detail, "X-Injected");
+        }
+
+        const headerErrorOutcome = yield* endpoint
+          .answerNextWith("invalid-header")
+          .pipe(Effect.andThen(Effect.flip(send())));
+
+        assert.strictEqual(headerErrorOutcome._tag, "SendFailed");
+
+        if (headerErrorOutcome._tag === "SendFailed") {
+          assert.notInclude(headerErrorOutcome.detail, "secret-cf-token");
+          assert.notInclude(headerErrorOutcome.detail, "X-Injected");
+        }
       })
   );
 });

@@ -172,6 +172,8 @@ const Credential = (message: string) =>
     )
   );
 
+const HEADER_SAFE_CREDENTIAL = /^[\u0020-\u007E]+$/u;
+
 // WARNING: an AWS access key or a Cloudflare API token never has spaces, so one pasted with them is trimmed rather than failing every request.
 const AccessKeyPart = (message: string) =>
   Schema.RedactedFromValue(
@@ -179,6 +181,9 @@ const AccessKeyPart = (message: string) =>
       Schema.isNonEmpty({ message }),
       Schema.isMaxLength(MAX_CREDENTIAL_LENGTH, {
         message: `Use at most ${MAX_CREDENTIAL_LENGTH} characters.`,
+      }),
+      Schema.isPattern(HEADER_SAFE_CREDENTIAL, {
+        message: "Use only printable ASCII characters without line breaks.",
       })
     )
   );

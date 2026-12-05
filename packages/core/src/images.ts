@@ -117,8 +117,32 @@ const toImage = (origin: string, record: ImageRecord) =>
     url: `${trimTrailingSlashes(origin)}${imagePublicPath(record.organizationId, record.id)}`,
   });
 
-const mapStorageError = (error: StorageError) =>
-  new StorageUnavailable({ detail: error.detail });
+const STORAGE_UNAVAILABLE_DETAIL = "Image storage is temporarily unavailable.";
+
+const STORAGE_UNCONFIGURED_DETAIL = "Object storage is not configured.";
+
+const URL_PATTERN = /\bhttps?:\/\/[^\s)]+/giu;
+
+const sanitizeStorageDetail = (detail: string) =>
+  detail.replaceAll(URL_PATTERN, "[redacted-url]");
+
+const handleStorageError =
+  (operation: "upload" | "delete" | "read") => (error: StorageError) =>
+    Effect.logWarning(`Image storage ${operation} failed`, {
+      detail: sanitizeStorageDetail(error.detail),
+      reason: error.reason,
+    }).pipe(
+      Effect.andThen(
+        Effect.fail(
+          new StorageUnavailable({
+            detail:
+              error.reason === "unconfigured"
+                ? STORAGE_UNCONFIGURED_DETAIL
+                : STORAGE_UNAVAILABLE_DETAIL,
+          })
+        )
+      )
+    );
 
 const collectBoundedBytes = (
   stream: Stream.Stream<Uint8Array, never, never>,
@@ -200,7 +224,7 @@ export const uploadImage = (
 
     yield* storage
       .put(storageKey, bytes, contentType)
-      .pipe(Effect.mapError(mapStorageError));
+      .pipe(Effect.catchTag("StorageError", handleStorageError("upload")));
 
     const record = yield* images
       .create({
@@ -247,7 +271,7 @@ export const deleteImage = (id: ImageId) =>
 
     yield* storage
       .delete(record.storageKey)
-      .pipe(Effect.mapError(mapStorageError));
+      .pipe(Effect.catchTag("StorageError", handleStorageError("delete")));
 
     yield* images.remove(id);
   });
@@ -268,7 +292,7 @@ export const serveImage = (organizationId: OrganizationId, imageId: ImageId) =>
 
     const stored = yield* storage
       .get(record.storageKey)
-      .pipe(Effect.mapError(mapStorageError));
+      .pipe(Effect.catchTag("StorageError", handleStorageError("read")));
 
     if (Option.isNone(stored)) {
       return yield* new ImageNotFound({ id: imageId });

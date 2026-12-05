@@ -82,6 +82,60 @@ const encodeMessage = Schema.encodeEffect(QueueMessageSchema);
 
 const decodeMessage = Schema.decodeUnknownEffect(QueueMessageSchema);
 
+const URL_CREDENTIALS_PATTERN =
+  /(?<scheme>[a-z][a-z0-9+.-]*:\/\/)(?:[^/\s@]+)@/giu;
+
+const BEARER_TOKEN_PATTERN = /\bBearer\s+\S+/giu;
+
+const API_KEY_PATTERN = /\bmq_[A-Za-z0-9_-]+/gu;
+
+const AWS_CREDENTIAL_PATTERN = /\bCredential=[^\s,/"]+/giu;
+
+const EMAIL_ADDRESS_PATTERN = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/giu;
+
+const scrubLogText = (text: string) =>
+  text
+    .replaceAll(URL_CREDENTIALS_PATTERN, "$<scheme>[redacted]@")
+    .replaceAll(BEARER_TOKEN_PATTERN, "Bearer [redacted]")
+    .replaceAll(API_KEY_PATTERN, "[redacted]")
+    .replaceAll(AWS_CREDENTIAL_PATTERN, "Credential=[redacted]")
+    .replaceAll(EMAIL_ADDRESS_PATTERN, "[redacted-email]");
+
+const isDeferred = (cause: Cause.Cause<unknown>) => {
+  const error = Cause.squash(cause);
+
+  return error instanceof BatchDeferred || error instanceof BatchStillSending;
+};
+
+const isTagged = Schema.is(Schema.Struct({ _tag: Schema.String }));
+
+const failureReason = (cause: Cause.Cause<unknown>) => {
+  const error = Cause.squash(cause);
+
+  if (isTagged(error)) {
+    if (error instanceof Error && error.message.length > 0) {
+      return scrubLogText(`${error._tag}: ${error.message}`);
+    }
+
+    return error._tag;
+  }
+
+  if (error instanceof Error) {
+    return error.message.length > 0
+      ? scrubLogText(`${error.name}: ${error.message}`)
+      : error.name;
+  }
+
+  return scrubLogText(String(error));
+};
+
+export const logBossError = (error: Error) =>
+  Effect.logError("The queue hit an error").pipe(
+    Effect.annotateLogs({
+      reason: failureReason(Cause.fail(error)),
+    })
+  );
+
 class Boss extends Context.Service<Boss, PgBoss>()("@repo/runtime-node/Boss") {}
 
 const BossLive = Layer.effect(
@@ -89,6 +143,8 @@ const BossLive = Layer.effect(
   Effect.acquireRelease(
     Effect.gen(function* startBoss() {
       const url = yield* Config.Redacted("DATABASE_URL");
+      const context = yield* Effect.context<never>();
+      const runFork = Effect.runForkWith(context);
 
       const boss = new PgBoss({
         application_name: "mailquilt-queue",
@@ -96,9 +152,7 @@ const BossLive = Layer.effect(
       });
 
       boss.on("error", (error) => {
-        Effect.runFork(
-          Effect.logError("The queue hit an error", Cause.fail(error))
-        );
+        runFork(logBossError(error));
       });
 
       yield* Effect.promise(() => boss.start());
@@ -199,50 +253,6 @@ export interface NodeQueueJob {
   readonly id: string;
   readonly retryCount: number;
 }
-
-const URL_CREDENTIALS_PATTERN =
-  /(?<scheme>[a-z][a-z0-9+.-]*:\/\/)(?:[^/\s@]+)@/giu;
-
-const BEARER_TOKEN_PATTERN = /\bBearer\s+\S+/giu;
-
-const API_KEY_PATTERN = /\bmq_[A-Za-z0-9_-]+/gu;
-
-const EMAIL_ADDRESS_PATTERN = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/giu;
-
-const scrubLogText = (text: string) =>
-  text
-    .replaceAll(URL_CREDENTIALS_PATTERN, "$<scheme>[redacted]@")
-    .replaceAll(BEARER_TOKEN_PATTERN, "Bearer [redacted]")
-    .replaceAll(API_KEY_PATTERN, "[redacted]")
-    .replaceAll(EMAIL_ADDRESS_PATTERN, "[redacted-email]");
-
-const isDeferred = (cause: Cause.Cause<unknown>) => {
-  const error = Cause.squash(cause);
-
-  return error instanceof BatchDeferred || error instanceof BatchStillSending;
-};
-
-const isTagged = Schema.is(Schema.Struct({ _tag: Schema.String }));
-
-const failureReason = (cause: Cause.Cause<unknown>) => {
-  const error = Cause.squash(cause);
-
-  if (isTagged(error)) {
-    if (error instanceof Error && error.message.length > 0) {
-      return scrubLogText(`${error._tag}: ${error.message}`);
-    }
-
-    return error._tag;
-  }
-
-  if (error instanceof Error) {
-    return error.message.length > 0
-      ? scrubLogText(`${error.name}: ${error.message}`)
-      : error.name;
-  }
-
-  return scrubLogText(String(error));
-};
 
 const consumeQueueJob = (job: NodeQueueJob) => {
   const attempt = job.retryCount + 1;

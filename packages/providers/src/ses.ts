@@ -208,6 +208,11 @@ const TIMED_OUT = new SendFailed({
   reason: "failed",
 });
 
+const SIGNING_FAILED = new SendFailed({
+  detail: "SES credentials couldn't be used to sign the request.",
+  reason: "auth",
+});
+
 /**
  * Sends through Amazon SES's v2 API, each request signed with the
  * connection's access key by `aws4fetch`, which needs only `fetch`'s Web
@@ -229,21 +234,25 @@ export const sesProviderLayer = Layer.effect(
       Effect.gen(function* signedRequest() {
         const url = `${endpoint(settings)}${path}`;
 
-        const signed = yield* Effect.promise(() =>
-          new AwsV4Signer({
-            accessKeyId: Redacted.value(settings.credentials.accessKeyId),
-            body: json ?? null,
-            headers:
-              json === undefined ? {} : { "content-type": "application/json" },
-            method,
-            region: settings.account.region,
-            secretAccessKey: Redacted.value(
-              settings.credentials.secretAccessKey
-            ),
-            service: "ses",
-            url,
-          }).sign()
-        );
+        const signed = yield* Effect.tryPromise({
+          catch: () => SIGNING_FAILED,
+          try: () =>
+            new AwsV4Signer({
+              accessKeyId: Redacted.value(settings.credentials.accessKeyId),
+              body: json ?? null,
+              headers:
+                json === undefined
+                  ? {}
+                  : { "content-type": "application/json" },
+              method,
+              region: settings.account.region,
+              secretAccessKey: Redacted.value(
+                settings.credentials.secretAccessKey
+              ),
+              service: "ses",
+              url,
+            }).sign(),
+        });
 
         const headers = Object.fromEntries(signed.headers.entries());
 
