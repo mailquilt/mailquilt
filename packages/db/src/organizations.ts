@@ -18,13 +18,7 @@ import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
-import {
-  campaignLists,
-  campaigns,
-  members,
-  organizations,
-  users,
-} from "./schema.ts";
+import { campaigns, members, organizations, users } from "./schema.ts";
 
 const decodeOrganization = Schema.decodeUnknownEffect(Organization);
 
@@ -91,14 +85,19 @@ export const OrganizationsLive = Layer.effect(
             trackingDomain: organizations.trackingDomain,
           })
           .from(organizations)
-          .where(eq(organizations.id, organizationId));
+          .where(eq(organizations.id, organizationId))
+          .pipe(Effect.orDie);
+
+        if (row === undefined) {
+          return yield* new OrganizationNotFound();
+        }
 
         return yield* decodeOrganization({
           ...row,
           role,
-          suspendedAt: toNullableUtc(row?.suspendedAt ?? null),
-        });
-      }).pipe(Effect.orDie),
+          suspendedAt: toNullableUtc(row.suspendedAt),
+        }).pipe(Effect.orDie);
+      }),
 
       listFor: (user) =>
         db
@@ -146,14 +145,19 @@ export const OrganizationsLive = Layer.effect(
               suspendedAt: organizations.suspendedAt,
               suspendedReason: organizations.suspendedReason,
               trackingDomain: organizations.trackingDomain,
-            });
+            })
+            .pipe(Effect.orDie);
+
+          if (row === undefined) {
+            return yield* new OrganizationNotFound();
+          }
 
           return yield* decodeOrganization({
             ...row,
             role,
-            suspendedAt: toNullableUtc(row?.suspendedAt ?? null),
-          });
-        }).pipe(Effect.orDie),
+            suspendedAt: toNullableUtc(row.suspendedAt),
+          }).pipe(Effect.orDie);
+        }),
 
       updateTrackingDomain: (trackingDomain) =>
         Effect.gen(function* updateTrackingDomain() {
@@ -171,14 +175,19 @@ export const OrganizationsLive = Layer.effect(
               suspendedAt: organizations.suspendedAt,
               suspendedReason: organizations.suspendedReason,
               trackingDomain: organizations.trackingDomain,
-            });
+            })
+            .pipe(Effect.orDie);
+
+          if (row === undefined) {
+            return yield* new OrganizationNotFound();
+          }
 
           return yield* decodeOrganization({
             ...row,
             role,
-            suspendedAt: toNullableUtc(row?.suspendedAt ?? null),
-          });
-        }).pipe(Effect.orDie),
+            suspendedAt: toNullableUtc(row.suspendedAt),
+          }).pipe(Effect.orDie);
+        }),
 
       trackingDomain: Effect.gen(function* currentOrganizationTrackingDomain() {
         const organizationId = yield* currentOrganizationId;
@@ -231,6 +240,19 @@ export const OrganizationsLive = Layer.effect(
         db
           .transaction(() =>
             Effect.gen(function* suspendOrganizationRow() {
+              const [existing] = yield* db
+                .select({ suspendedAt: organizations.suspendedAt })
+                .from(organizations)
+                .where(eq(organizations.id, organizationId))
+                .for("no key update")
+                .pipe(Effect.orDie);
+
+              if (existing === undefined) {
+                return yield* new OrganizationNotFound();
+              }
+
+              const wasSuspended = existing.suspendedAt !== null;
+
               const [row] = yield* db
                 .update(organizations)
                 .set({
@@ -265,46 +287,67 @@ export const OrganizationsLive = Layer.effect(
                 )
                 .pipe(Effect.orDie);
 
-              return yield* decodeInstanceOrganization({
+              const organization = yield* decodeInstanceOrganization({
                 ...row,
                 createdAt: DateTime.fromDateUnsafe(row.createdAt),
                 suspendedAt: toNullableUtc(row.suspendedAt),
               }).pipe(Effect.orDie);
+
+              return { changed: !wasSuspended, organization };
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       unsuspend: (organizationId) =>
-        Effect.gen(function* unsuspendOrganizationRow() {
-          const [row] = yield* db
-            .update(organizations)
-            .set({
-              suspendedAt: null,
-              suspendedReason: null,
-              updatedAt: sql`now()`,
-            })
-            .where(eq(organizations.id, organizationId))
-            .returning({
-              createdAt: organizations.createdAt,
-              id: organizations.id,
-              name: organizations.name,
-              postalAddress: organizations.postalAddress,
-              suspendedAt: organizations.suspendedAt,
-              suspendedReason: organizations.suspendedReason,
-              trackingDomain: organizations.trackingDomain,
-            })
-            .pipe(Effect.orDie);
+        db
+          .transaction(() =>
+            Effect.gen(function* unsuspendOrganizationRow() {
+              const [existing] = yield* db
+                .select({ suspendedAt: organizations.suspendedAt })
+                .from(organizations)
+                .where(eq(organizations.id, organizationId))
+                .for("no key update")
+                .pipe(Effect.orDie);
 
-          if (row === undefined) {
-            return yield* new OrganizationNotFound();
-          }
+              if (existing === undefined) {
+                return yield* new OrganizationNotFound();
+              }
 
-          return yield* decodeInstanceOrganization({
-            ...row,
-            createdAt: DateTime.fromDateUnsafe(row.createdAt),
-            suspendedAt: toNullableUtc(row.suspendedAt),
-          }).pipe(Effect.orDie);
-        }),
+              const wasSuspended = existing.suspendedAt !== null;
+
+              const [row] = yield* db
+                .update(organizations)
+                .set({
+                  suspendedAt: null,
+                  suspendedReason: null,
+                  updatedAt: sql`now()`,
+                })
+                .where(eq(organizations.id, organizationId))
+                .returning({
+                  createdAt: organizations.createdAt,
+                  id: organizations.id,
+                  name: organizations.name,
+                  postalAddress: organizations.postalAddress,
+                  suspendedAt: organizations.suspendedAt,
+                  suspendedReason: organizations.suspendedReason,
+                  trackingDomain: organizations.trackingDomain,
+                })
+                .pipe(Effect.orDie);
+
+              if (row === undefined) {
+                return yield* new OrganizationNotFound();
+              }
+
+              const organization = yield* decodeInstanceOrganization({
+                ...row,
+                createdAt: DateTime.fromDateUnsafe(row.createdAt),
+                suspendedAt: toNullableUtc(row.suspendedAt),
+              }).pipe(Effect.orDie);
+
+              return { changed: wasSuspended, organization };
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       roleOf: (user, organization) =>
         db
@@ -458,11 +501,6 @@ export const OrganizationsLive = Layer.effect(
                   )
                 )
                 .orderBy(asc(members.createdAt), asc(members.id))
-                .pipe(Effect.orDie);
-
-              yield* db
-                .delete(campaignLists)
-                .where(eq(campaignLists.organizationId, organizationId))
                 .pipe(Effect.orDie);
 
               yield* db

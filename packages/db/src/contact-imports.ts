@@ -33,11 +33,23 @@ import {
   PAGE_SIZE,
   parseCsvFieldValue,
 } from "@repo/domain";
-import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  sql,
+} from "drizzle-orm";
 import {
   DateTime,
   Duration,
   Effect,
+  Exit,
   Layer,
   Option,
   Result,
@@ -67,6 +79,10 @@ const UPLOAD_READ_TIMEOUT = Duration.seconds(30);
 
 const SUBSCRIPTION_INSERT_CHUNK_SIZE = 2000;
 
+const PRUNE_IMPORT_BATCH_SIZE = 500;
+
+const STAGED_ROW_DELETE_BATCH_SIZE = 5000;
+
 const MAX_SKIPPED_EMAIL_LENGTH = 254;
 
 const INVALID_UTF8_DETAIL =
@@ -74,6 +90,9 @@ const INVALID_UTF8_DETAIL =
 
 const ABANDONED_IMPORT_EXPIRED_MESSAGE =
   "Import expired before column mapping was started.";
+
+const STALE_PROCESSING_IMPORT_MESSAGE =
+  "Import stalled before processing finished. Please upload the CSV and try again.";
 
 const decodeContactImport = Schema.decodeUnknownEffect(ContactImport);
 
@@ -486,7 +505,7 @@ export const ContactImportsLive = Layer.effect(
             )
           )
           .orderBy(asc(contacts.id))
-          .for("key share")
+          .for("no key update")
           .pipe(Effect.orDie);
 
         const contactByLowerEmail = new Map<
@@ -779,80 +798,155 @@ export const ContactImportsLive = Layer.effect(
         }
       });
 
+    const deleteStagedRowsForImports = (importIds: readonly string[]) =>
+      Effect.gen(function* deleteStagedRowsInBatches() {
+        if (importIds.length === 0) {
+          return;
+        }
+
+        for (const idChunk of sliceIntoChunks(
+          importIds,
+          PRUNE_IMPORT_BATCH_SIZE
+        )) {
+          for (;;) {
+            const { rows } = yield* db
+              .execute<{ readonly deleted: number }>(sql`
+                with doomed as (
+                  select import_id, row_number
+                  from contact_import_rows
+                  where import_id in (${sql.join(
+                    idChunk.map((id) => sql`${id}`),
+                    sql`, `
+                  )})
+                  order by import_id asc, row_number asc
+                  limit ${STAGED_ROW_DELETE_BATCH_SIZE}
+                  for update skip locked
+                ),
+                removed as (
+                  delete from contact_import_rows as r
+                  using doomed as d
+                  where r.import_id = d.import_id
+                    and r.row_number = d.row_number
+                  returning 1
+                )
+                select count(*)::int as deleted from removed
+              `)
+              .pipe(Effect.orDie);
+
+            const deleted = rows[0]?.deleted ?? 0;
+
+            if (deleted < STAGED_ROW_DELETE_BATCH_SIZE) {
+              break;
+            }
+          }
+        }
+      });
+
+    const cleanupAbortedUpload = (
+      organization: OrganizationId,
+      importId: string
+    ) =>
+      Effect.gen(function* cleanupUpload() {
+        yield* deleteStagedRowsForImports([importId]);
+        yield* db
+          .delete(contactImports)
+          .where(
+            and(
+              eq(contactImports.organizationId, organization),
+              eq(contactImports.id, importId),
+              isNull(contactImports.stagedAt)
+            )
+          )
+          .pipe(Effect.orDie);
+      }).pipe(Effect.catchCause(() => Effect.void));
+
     return {
+      // WARNING: never wrap upload stream parsing in a single Postgres transaction; a slow client stream would hold a pooled connection and transaction open for the entire upload. Each staged batch writes in its own short statement, and `staged_at` stays NULL until EOF so incomplete uploads remain invisible and unstartable.
       createFromStream: (filename, stream) =>
         Effect.gen(function* stageCsvImport() {
           const organization = yield* currentOrganizationId;
+          const importId = yield* withRandom(newContactImportId);
+          let uploadRowAttempted = false;
+          let finalized = false;
 
-          return yield* db
-            .transaction(() =>
-              Effect.gen(function* persistStagedCsv() {
-                const importId = yield* withRandom(newContactImportId);
-
-                const parsedUpload = yield* streamCsvUpload(stream, {
-                  onBatch: (batch) =>
-                    db
-                      .insert(contactImportRows)
-                      .values(
-                        batch.map((row) => ({
-                          importId,
-                          organizationId: organization,
-                          rowNumber: row.rowNumber,
-                          values: row.values,
-                        }))
-                      )
-                      .pipe(Effect.orDie),
-                  onHeaders: (headers) =>
-                    db
-                      .insert(contactImports)
-                      .values({
-                        filename,
-                        headers: [...headers],
-                        id: importId,
-                        organizationId: organization,
-                        sampleRows: [],
-                        status: "pending_mapping",
-                        totalRows: 0,
-                      })
-                      .pipe(Effect.orDie),
-                }).pipe(Effect.timeoutOption(UPLOAD_READ_TIMEOUT));
-
-                if (Option.isNone(parsedUpload)) {
-                  return yield* new InvalidCsvFile({
-                    detail: "CSV upload timed out.",
-                  });
-                }
-
-                const { sampleRows, totalRows } = parsedUpload.value;
-
-                const [created] = yield* db
-                  .update(contactImports)
-                  .set({
-                    sampleRows: sampleRows.map((row) => [...row]),
-                    totalRows,
-                    updatedAt: sql`now()`,
-                  })
-                  .where(
-                    and(
-                      eq(contactImports.organizationId, organization),
-                      eq(contactImports.id, importId)
-                    )
+          return yield* Effect.gen(function* persistStagedCsv() {
+            const parsedUpload = yield* streamCsvUpload(stream, {
+              onBatch: (batch) =>
+                db
+                  .insert(contactImportRows)
+                  .values(
+                    batch.map((row) => ({
+                      importId,
+                      organizationId: organization,
+                      rowNumber: row.rowNumber,
+                      values: row.values,
+                    }))
                   )
-                  .returning(importColumns)
-                  .pipe(Effect.orDie);
+                  .pipe(Effect.orDie),
+              onHeaders: (headers) =>
+                Effect.suspend(() => {
+                  uploadRowAttempted = true;
 
-                if (created === undefined) {
-                  return yield* Effect.die(
-                    new Error("Uploaded contact import row disappeared")
-                  );
-                }
+                  return db
+                    .insert(contactImports)
+                    .values({
+                      filename,
+                      headers: [...headers],
+                      id: importId,
+                      organizationId: organization,
+                      sampleRows: [],
+                      stagedAt: null,
+                      status: "pending_mapping",
+                      totalRows: 0,
+                    })
+                    .pipe(Effect.orDie);
+                }),
+            }).pipe(Effect.timeoutOption(UPLOAD_READ_TIMEOUT));
 
-                return yield* decodeContactImport(
-                  toContactImport(created)
-                ).pipe(Effect.orDie);
+            if (Option.isNone(parsedUpload)) {
+              return yield* new InvalidCsvFile({
+                detail: "CSV upload timed out.",
+              });
+            }
+
+            const { sampleRows, totalRows } = parsedUpload.value;
+
+            const [created] = yield* db
+              .update(contactImports)
+              .set({
+                sampleRows: sampleRows.map((row) => [...row]),
+                stagedAt: sql`now()`,
+                totalRows,
+                updatedAt: sql`now()`,
               })
+              .where(
+                and(
+                  eq(contactImports.organizationId, organization),
+                  eq(contactImports.id, importId),
+                  isNull(contactImports.stagedAt)
+                )
+              )
+              .returning(importColumns)
+              .pipe(Effect.orDie);
+
+            if (created === undefined) {
+              return yield* Effect.die(
+                new Error("Uploaded contact import row disappeared")
+              );
+            }
+
+            finalized = true;
+
+            return yield* decodeContactImport(toContactImport(created)).pipe(
+              Effect.orDie
+            );
+          }).pipe(
+            Effect.onExit((exit) =>
+              !finalized && uploadRowAttempted && Exit.isFailure(exit)
+                ? cleanupAbortedUpload(organization, importId)
+                : Effect.void
             )
-            .pipe(Effect.catchTag("SqlError", Effect.die));
+          );
         }),
 
       get: (id) =>
@@ -865,7 +959,8 @@ export const ContactImportsLive = Layer.effect(
             .where(
               and(
                 eq(contactImports.organizationId, organization),
-                eq(contactImports.id, id)
+                eq(contactImports.id, id),
+                isNotNull(contactImports.stagedAt)
               )
             )
             .pipe(Effect.orDie);
@@ -889,6 +984,7 @@ export const ContactImportsLive = Layer.effect(
                 const page = yield* newestFirstPage(db, {
                   cursor: filter,
                   id: contactImports.id,
+                  matching: isNotNull(contactImports.stagedAt),
                   rows: (where, order, limit) =>
                     db
                       .select(importSummaryColumns)
@@ -913,87 +1009,189 @@ export const ContactImportsLive = Layer.effect(
           .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       markFailed: (id, errorMessage) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* failImport() {
-              const organization = yield* currentOrganizationId;
+        Effect.gen(function* failImport() {
+          const organization = yield* currentOrganizationId;
 
-              const [updated] = yield* db
-                .update(contactImports)
-                .set({
-                  completedAt: sql`now()`,
-                  errorMessage,
-                  status: "failed",
-                  updatedAt: sql`now()`,
-                })
-                .where(
-                  and(
-                    eq(contactImports.organizationId, organization),
-                    eq(contactImports.id, id),
-                    inArray(contactImports.status, ["queued", "processing"])
-                  )
-                )
-                .returning({ id: contactImports.id })
-                .pipe(Effect.orDie);
-
-              if (updated === undefined) {
-                return;
-              }
-
-              yield* db
-                .delete(contactImportRows)
-                .where(
-                  and(
-                    eq(contactImportRows.organizationId, organization),
-                    eq(contactImportRows.importId, id)
-                  )
-                )
-                .pipe(Effect.orDie);
+          const updated = yield* db
+            .update(contactImports)
+            .set({
+              completedAt: sql`now()`,
+              errorMessage,
+              status: "failed",
+              updatedAt: sql`now()`,
             })
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            .where(
+              and(
+                eq(contactImports.organizationId, organization),
+                eq(contactImports.id, id),
+                inArray(contactImports.status, ["queued", "processing"])
+              )
+            )
+            .returning({ id: contactImports.id })
+            .pipe(Effect.orDie);
+
+          if (updated.length === 0) {
+            return;
+          }
+
+          yield* deleteStagedRowsForImports([id]);
+        }),
 
       pruneAbandonedPendingMapping: (olderThan) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* pruneAbandoned() {
-              const expired = yield* db
-                .update(contactImports)
-                .set({
-                  completedAt: sql`now()`,
-                  errorMessage: ABANDONED_IMPORT_EXPIRED_MESSAGE,
-                  status: "failed",
-                  updatedAt: sql`now()`,
-                })
-                .where(
-                  and(
-                    eq(contactImports.status, "pending_mapping"),
-                    lt(contactImports.createdAt, DateTime.toDateUtc(olderThan))
-                  )
+        Effect.gen(function* pruneAbandoned() {
+          const cutoffDate = DateTime.toDateUtc(olderThan);
+          let totalPruned = 0;
+
+          for (;;) {
+            const abandonedUploads = yield* db
+              .select({ id: contactImports.id })
+              .from(contactImports)
+              .where(
+                and(
+                  eq(contactImports.status, "pending_mapping"),
+                  isNull(contactImports.stagedAt),
+                  lt(contactImports.createdAt, cutoffDate)
                 )
-                .returning({ id: contactImports.id })
-                .pipe(Effect.orDie);
+              )
+              .orderBy(asc(contactImports.createdAt), asc(contactImports.id))
+              .limit(PRUNE_IMPORT_BATCH_SIZE)
+              .pipe(Effect.orDie);
 
-              if (expired.length === 0) {
-                return 0;
-              }
+            if (abandonedUploads.length === 0) {
+              break;
+            }
 
-              const expiredIds = expired.map((row) => row.id);
+            const uploadIds = abandonedUploads.map((row) => row.id);
 
-              for (const chunk of sliceIntoChunks(
-                expiredIds,
-                CONTACT_IMPORT_BATCH_SIZE
-              )) {
-                yield* db
-                  .delete(contactImportRows)
-                  .where(inArray(contactImportRows.importId, chunk))
-                  .pipe(Effect.orDie);
-              }
+            yield* deleteStagedRowsForImports(uploadIds);
 
-              return expired.length;
-            })
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            const deletedUploads = yield* db
+              .delete(contactImports)
+              .where(
+                and(
+                  inArray(contactImports.id, uploadIds),
+                  isNull(contactImports.stagedAt)
+                )
+              )
+              .returning({ id: contactImports.id })
+              .pipe(Effect.orDie);
+
+            totalPruned += deletedUploads.length;
+
+            if (abandonedUploads.length < PRUNE_IMPORT_BATCH_SIZE) {
+              break;
+            }
+          }
+
+          for (;;) {
+            const expiredPending = yield* db
+              .execute<{ readonly id: string }>(sql`
+                with doomed as (
+                  select id
+                  from contact_imports
+                  where status = 'pending_mapping'
+                    and staged_at is not null
+                    and created_at < ${cutoffDate}
+                  order by created_at asc, id asc
+                  limit ${PRUNE_IMPORT_BATCH_SIZE}
+                  for update skip locked
+                )
+                update contact_imports as ci
+                set status = 'failed',
+                    error_message = ${ABANDONED_IMPORT_EXPIRED_MESSAGE},
+                    completed_at = now(),
+                    updated_at = now()
+                from doomed
+                where ci.id = doomed.id
+                returning ci.id
+              `)
+              .pipe(Effect.orDie);
+
+            const expiredIds = expiredPending.rows.map((row) => row.id);
+
+            if (expiredIds.length === 0) {
+              break;
+            }
+
+            yield* deleteStagedRowsForImports(expiredIds);
+            totalPruned += expiredIds.length;
+
+            if (expiredIds.length < PRUNE_IMPORT_BATCH_SIZE) {
+              break;
+            }
+          }
+
+          for (;;) {
+            const staleProcessing = yield* db
+              .execute<{ readonly id: string }>(sql`
+                with doomed as (
+                  select id
+                  from contact_imports
+                  where status in ('queued', 'processing')
+                    and updated_at < ${cutoffDate}
+                  order by updated_at asc, id asc
+                  limit ${PRUNE_IMPORT_BATCH_SIZE}
+                  for update skip locked
+                )
+                update contact_imports as ci
+                set status = 'failed',
+                    error_message = ${STALE_PROCESSING_IMPORT_MESSAGE},
+                    completed_at = now(),
+                    updated_at = now()
+                from doomed
+                where ci.id = doomed.id
+                returning ci.id
+              `)
+              .pipe(Effect.orDie);
+
+            const staleIds = staleProcessing.rows.map((row) => row.id);
+
+            if (staleIds.length === 0) {
+              break;
+            }
+
+            yield* deleteStagedRowsForImports(staleIds);
+            totalPruned += staleIds.length;
+
+            if (staleIds.length < PRUNE_IMPORT_BATCH_SIZE) {
+              break;
+            }
+          }
+
+          for (;;) {
+            const { rows } = yield* db
+              .execute<{ readonly deleted: number }>(sql`
+                with doomed as (
+                  select r.import_id, r.row_number
+                  from contact_import_rows as r
+                  join contact_imports as ci
+                    on ci.organization_id = r.organization_id
+                   and ci.id = r.import_id
+                  where ci.status in ('completed', 'failed')
+                  order by r.import_id asc, r.row_number asc
+                  limit ${STAGED_ROW_DELETE_BATCH_SIZE}
+                  for update of r skip locked
+                ),
+                removed as (
+                  delete from contact_import_rows as r
+                  using doomed as d
+                  where r.import_id = d.import_id
+                    and r.row_number = d.row_number
+                  returning 1
+                )
+                select count(*)::int as deleted from removed
+              `)
+              .pipe(Effect.orDie);
+
+            const deleted = rows[0]?.deleted ?? 0;
+
+            if (deleted < STAGED_ROW_DELETE_BATCH_SIZE) {
+              break;
+            }
+          }
+
+          return totalPruned;
+        }),
 
       processNextBatch: (id, batchSize, onPending, onContinue) =>
         db
@@ -1007,7 +1205,8 @@ export const ContactImportsLive = Layer.effect(
                 .where(
                   and(
                     eq(contactImports.organizationId, organization),
-                    eq(contactImports.id, id)
+                    eq(contactImports.id, id),
+                    isNotNull(contactImports.stagedAt)
                   )
                 )
                 .for("no key update")
@@ -1233,7 +1432,8 @@ export const ContactImportsLive = Layer.effect(
                   .where(
                     and(
                       eq(contactImports.organizationId, organization),
-                      eq(contactImports.id, id)
+                      eq(contactImports.id, id),
+                      isNotNull(contactImports.stagedAt)
                     )
                   )
                   .pipe(Effect.orDie);
@@ -1337,7 +1537,8 @@ export const ContactImportsLive = Layer.effect(
                 .where(
                   and(
                     eq(contactImports.organizationId, organization),
-                    eq(contactImports.id, id)
+                    eq(contactImports.id, id),
+                    isNotNull(contactImports.stagedAt)
                   )
                 )
                 .for("no key update")

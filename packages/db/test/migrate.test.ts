@@ -14,8 +14,9 @@ import { PgClient } from "@effect/sql-pg";
 import { assert, layer } from "@effect/vitest";
 import { migrate } from "drizzle-orm/effect-postgres/migrator";
 import { getTableConfig } from "drizzle-orm/pg-core";
-import { Deferred, Effect, Fiber, Redacted } from "effect";
+import { Deferred, Duration, Effect, Fiber, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 
 import { Database, DatabaseLive } from "../src/database.ts";
 import { migrateDatabase, migrateFrom } from "../src/migrate.ts";
@@ -43,15 +44,22 @@ const migrateFromOneReplica = (
     Effect.provide(PgClient.layer({ url: Redacted.make(url) }))
   );
 
-const showStatementTimeout = (url: string) =>
-  Effect.gen(function* showTimeout() {
+const showRoleTimeouts = (url: string) =>
+  Effect.gen(function* showTimeouts() {
     const sql = yield* SqlClient.SqlClient;
 
-    const rows = yield* sql<{
+    const [statement] = yield* sql<{
       readonly statement_timeout: string;
     }>`show statement_timeout`;
 
-    return rows[0]?.statement_timeout;
+    const [idleInTx] = yield* sql<{
+      readonly idle_in_transaction_session_timeout: string;
+    }>`show idle_in_transaction_session_timeout`;
+
+    return {
+      idleInTransaction: idleInTx?.idle_in_transaction_session_timeout,
+      statement: statement?.statement_timeout,
+    };
   }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
 
 const withTempMigrationFolder = (
@@ -301,7 +309,87 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
   );
 
   test.effect(
-    "sets a 30s statement_timeout for the role in that database only",
+    "validates every public constraint, drops redundant indexes, sets cascade on campaign_lists_list_fkey, and pins search_path on DB functions",
+    () =>
+      Effect.gen(function* verifyConstraintValidationAndFunctionConfig() {
+        const url = yield* emptyDatabase;
+
+        yield* migrateFromOneReplica(url);
+
+        const inspection = yield* Effect.gen(function* inspectPgCatalog() {
+          const sql = yield* SqlClient.SqlClient;
+
+          const unvalidated = yield* sql<{ readonly conname: string }>`
+            select c.conname
+            from pg_constraint as c
+            join pg_namespace as n on n.oid = c.connamespace
+            where n.nspname = 'public' and not c.convalidated
+            order by c.conname
+          `;
+
+          const redundantIndexes = yield* sql<{ readonly indexname: string }>`
+            select indexname
+            from pg_indexes
+            where schemaname = 'public'
+              and indexname in (
+                'delivery_events_campaign_id_idx',
+                'subscriptions_list_id_id_idx'
+              )
+            order by indexname
+          `;
+
+          const [campaignListsFk] = yield* sql<{
+            readonly confdeltype: string;
+          }>`
+            select c.confdeltype::text as confdeltype
+            from pg_constraint as c
+            join pg_namespace as n on n.oid = c.connamespace
+            where n.nspname = 'public'
+              and c.conname = 'campaign_lists_list_fkey'
+          `;
+
+          const functions = yield* sql<{
+            readonly proname: string;
+            readonly proconfig: readonly string[] | null;
+          }>`
+            select p.proname, p.proconfig
+            from pg_proc as p
+            join pg_namespace as n on n.oid = p.pronamespace
+            where n.nspname = 'public'
+              and p.proname in (
+                'ensure_organization_has_owner',
+                'create_delivery_event_partitions',
+                'drop_delivery_event_partitions'
+              )
+            order by p.proname
+          `;
+
+          return {
+            campaignListsDeleteType: campaignListsFk?.confdeltype,
+            functions,
+            redundantIndexes: redundantIndexes.map((row) => row.indexname),
+            unvalidated: unvalidated.map((row) => row.conname),
+          };
+        }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
+
+        assert.deepStrictEqual(inspection.unvalidated, []);
+        assert.deepStrictEqual(inspection.redundantIndexes, []);
+        assert.strictEqual(inspection.campaignListsDeleteType, "c");
+        assert.strictEqual(inspection.functions.length, 3);
+
+        for (const fn of inspection.functions) {
+          assert.isNotNull(fn.proconfig);
+          assert.include(
+            fn.proconfig ?? [],
+            "search_path=public, pg_catalog",
+            `Expected ${fn.proname} to pin search_path`
+          );
+        }
+      })
+  );
+
+  test.effect(
+    "sets 30s statement_timeout and idle_in_transaction_session_timeout for the role in that database only",
     () =>
       Effect.gen(function* setsDatabaseRoleTimeout() {
         const migrated = yield* emptyDatabase;
@@ -309,8 +397,14 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
 
         yield* migrateFromOneReplica(migrated);
 
-        assert.strictEqual(yield* showStatementTimeout(migrated), "30s");
-        assert.strictEqual(yield* showStatementTimeout(other), "0");
+        assert.deepStrictEqual(yield* showRoleTimeouts(migrated), {
+          idleInTransaction: "30s",
+          statement: "30s",
+        });
+        assert.deepStrictEqual(yield* showRoleTimeouts(other), {
+          idleInTransaction: "0",
+          statement: "0",
+        });
       })
   );
 
@@ -414,6 +508,48 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
 
         assert.strictEqual(error._tag, "EffectDrizzleQueryError");
         assert.match(String(error.cause), /lock timeout/iu);
+      })
+  );
+
+  test.effect(
+    "sets lock_timeout after acquiring the migration advisory lock so a replica waiting on another migration does not time out",
+    () =>
+      Effect.gen(function* waitsOnAdvisoryLockPastLockTimeout() {
+        const url = yield* emptyDatabase;
+
+        yield* migrateFromOneReplica(url);
+
+        const advisoryHeld = yield* Deferred.make<undefined>();
+
+        const holder = yield* Effect.gen(function* holdAdvisoryLock() {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql.withTransaction(
+            Effect.gen(function* lockFor250ms() {
+              yield* sql`select pg_advisory_xact_lock(4242001)`;
+              yield* Deferred.succeed(advisoryHeld, undefined);
+              yield* TestClock.withLive(Effect.sleep(Duration.millis(250)));
+            })
+          );
+        }).pipe(
+          Effect.provide(PgClient.layer({ url: Redacted.make(url) })),
+          Effect.orDie,
+          Effect.forkChild
+        );
+
+        yield* Deferred.await(advisoryHeld);
+
+        const emptyFolder = yield* withTempMigrationFolder(
+          "mailquilt-noop-migration-",
+          "20990103000000_noop_migration",
+          "SELECT 1;\n"
+        );
+
+        yield* migrateFromOneReplica(url, emptyFolder, {
+          lockTimeout: "100ms",
+        });
+
+        yield* Fiber.join(holder);
       })
   );
 

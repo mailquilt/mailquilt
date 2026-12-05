@@ -129,12 +129,13 @@ export class ProviderConnections extends Context.Service<
     ) => Effect.Effect<void, ProviderConnectionNotFound, CurrentOrganization>;
     /**
      * Makes a connection the one a new Campaign starts with, in place of
-     * any other.
+     * any other, reporting whether the default actually changed.
      */
-    readonly makeCampaignDefault: (
-      id: ProviderConnectionId
-    ) => Effect.Effect<
-      ProviderConnection,
+    readonly makeCampaignDefault: (id: ProviderConnectionId) => Effect.Effect<
+      {
+        readonly changed: boolean;
+        readonly connection: ProviderConnection;
+      },
       ProviderConnectionNotFound,
       CurrentOrganization
     >;
@@ -237,23 +238,31 @@ export const makeCampaignDefault = (id: ProviderConnectionId) =>
     yield* checkRecentSignIn;
     const connections = yield* ProviderConnections;
 
-    const { detail, updated } = yield* withSecurityEventTransaction(
+    const { changed, detail, updated } = yield* withSecurityEventTransaction(
       Effect.gen(function* setDefaultAndRecord() {
-        const saved = yield* connections.makeCampaignDefault(id);
+        const { changed: defaultChanged, connection: saved } =
+          yield* connections.makeCampaignDefault(id);
+
+        if (!defaultChanged) {
+          return { changed: false as const, detail: "", updated: saved };
+        }
+
         const summary = `Set "${saved.name}" as the default provider connection for campaigns.`;
         yield* recordSecurityEvent(
           "provider_connection_default_changed",
           summary
         );
 
-        return { detail: summary, updated: saved };
+        return { changed: true as const, detail: summary, updated: saved };
       })
     );
 
-    yield* notifyOrganizationOwners({
-      action: "Default provider connection changed",
-      detail,
-    });
+    if (changed) {
+      yield* notifyOrganizationOwners({
+        action: "Default provider connection changed",
+        detail,
+      });
+    }
 
     return updated;
   });

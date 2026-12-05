@@ -9,6 +9,7 @@ import {
   newInvitationId,
   newMemberId,
   Organization,
+  OrganizationNotFound,
 } from "@repo/domain";
 import { and, desc, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
@@ -196,9 +197,7 @@ export const InvitationsLive = Layer.effect(
                   .pipe(Effect.orDie);
 
                 if (org === undefined) {
-                  return yield* Effect.die(
-                    new Error("Current organization not found")
-                  );
+                  return yield* new OrganizationNotFound();
                 }
 
                 const [existingMember] = yield* db
@@ -390,9 +389,7 @@ export const InvitationsLive = Layer.effect(
                   .pipe(Effect.orDie);
 
                 if (org === undefined) {
-                  return yield* Effect.die(
-                    new Error("Current organization not found")
-                  );
+                  return yield* new OrganizationNotFound();
                 }
 
                 const [existing] = yield* db

@@ -74,6 +74,8 @@ describe("schema and migrations sync", () => {
       "campaign_lists_organization_id_list_id_idx",
       "campaigns_provider_connection_idx",
       "contact_field_values_organization_id_field_id_idx",
+      "contact_imports_status_created_at_idx",
+      "contact_imports_status_updated_at_idx",
       "delivery_events_organization_id_campaign_id_contact_id_idx",
       "images_uploaded_by_user_id_idx",
       "invitations_invited_by_user_id_idx",

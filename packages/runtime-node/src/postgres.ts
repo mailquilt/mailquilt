@@ -1,11 +1,14 @@
 import { PgClient } from "@effect/sql-pg";
 import { DatabasePortsLive } from "@repo/db";
-import { Config, Layer } from "effect";
+import { Config, Duration, Layer } from "effect";
 
 import { CredentialCipherFromEnv } from "./credential-cipher.ts";
 import { PgBossLive } from "./queue.ts";
 
+const POOL_ACQUIRE_TIMEOUT = Duration.seconds(10);
+
 const PostgresLive = PgClient.layerConfig({
+  acquireTimeout: Config.succeed(POOL_ACQUIRE_TIMEOUT),
   url: Config.Redacted("DATABASE_URL"),
 });
 

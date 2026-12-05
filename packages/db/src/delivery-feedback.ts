@@ -212,13 +212,17 @@ export const DeliveryFeedbackLive = Layer.effect(
               const organization = yield* currentOrganizationId;
 
               yield* db.execute(sql`
-                delete from sns_messages
-                where (organization_id, message_id) in (
+                with doomed as (
                   select organization_id, message_id
                   from sns_messages
                   where organization_id = ${organization} and expires_at < now()
-                  order by expires_at asc
+                  order by expires_at asc, message_id asc
                   limit ${SNS_EXPIRY_DELETE_BATCH_SIZE}
+                  for update skip locked
+                )
+                delete from sns_messages
+                where (organization_id, message_id) in (
+                  select organization_id, message_id from doomed
                 )
               `);
 

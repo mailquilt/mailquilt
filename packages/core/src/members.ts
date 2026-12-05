@@ -25,12 +25,16 @@ export class Members extends Context.Service<
   {
     /** Every member of the Organization, oldest first. */
     readonly list: Effect.Effect<readonly Member[], never, CurrentOrganization>;
-    /** Changes a member's role; rechecks acting owner under lock and refuses to demote the last owner. */
+    /** Changes a member's role; rechecks acting owner under lock, refuses to demote the last owner, and reports whether the role changed. */
     readonly updateRole: (
       memberId: MemberId,
       role: Role
     ) => Effect.Effect<
-      Member,
+      {
+        readonly changed: boolean;
+        readonly member: Member;
+        readonly previousRole: Role;
+      },
       | MemberNotFound
       | LastOwnerRequired
       | OrganizationNotFound
@@ -94,22 +98,19 @@ export const updateMemberRole = (memberId: MemberId, role: Role) =>
     const { changed, detail, organizationName, ownerEmails, updated } =
       yield* withSecurityEventTransaction(
         Effect.gen(function* updateRoleAndRecord() {
-          const existingMembers = yield* members.list;
+          const {
+            changed: roleChanged,
+            member: saved,
+            previousRole,
+          } = yield* members.updateRole(memberId, role);
 
-          const previousRole = existingMembers.find(
-            (member) => member.id === memberId
-          )?.role;
-
-          const before = yield* organizations.ownerEmails;
-          const saved = yield* members.updateRole(memberId, role);
-
-          if (previousRole === saved.role) {
+          if (!roleChanged) {
             const emptyRecipients: readonly string[] = [];
 
             return {
               changed: false as const,
               detail: "",
-              organizationName: before.organizationName,
+              organizationName: "",
               ownerEmails: emptyRecipients,
               updated: saved,
             };
@@ -118,15 +119,17 @@ export const updateMemberRole = (memberId: MemberId, role: Role) =>
           const summary = `Changed role of ${saved.email} to ${saved.role}.`;
           yield* recordSecurityEvent("member_role_changed", summary);
 
+          const after = yield* organizations.ownerEmails;
+
           const recipients =
-            saved.role === "owner"
-              ? [...before.ownerEmails, saved.email]
-              : before.ownerEmails;
+            previousRole === "owner"
+              ? [...after.ownerEmails, saved.email]
+              : after.ownerEmails;
 
           return {
             changed: true as const,
             detail: summary,
-            organizationName: before.organizationName,
+            organizationName: after.organizationName,
             ownerEmails: recipients,
             updated: saved,
           };

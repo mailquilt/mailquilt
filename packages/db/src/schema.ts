@@ -150,7 +150,10 @@ export const rateLimits = pgTable(
     count: integer("count").notNull(),
     resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
   },
-  (table) => [index("rate_limits_reset_at_idx").on(table.resetAt)]
+  (table) => [
+    index("rate_limits_reset_at_idx").on(table.resetAt),
+    check("rate_limits_count_check", sql`${table.count} >= 0`),
+  ]
 );
 
 /**
@@ -215,6 +218,10 @@ export const organizations = pgTable(
     check(
       "organizations_suspension_pair_check",
       sql`(${table.suspendedAt} is null) = (${table.suspendedReason} is null)`
+    ),
+    check(
+      "organizations_tracking_domain_lowercase_check",
+      sql`${table.trackingDomain} is null or ${table.trackingDomain} = lower(${table.trackingDomain})`
     ),
   ]
 );
@@ -353,6 +360,10 @@ export const contactFields = pgTable(
       "contact_fields_type_check",
       sql`${table.type} in ('text', 'number', 'date', 'boolean')`
     ),
+    check(
+      "contact_fields_key_lowercase_check",
+      sql`${table.key} = lower(${table.key})`
+    ),
   ]
 );
 
@@ -484,10 +495,16 @@ export const lists = pgTable(
     ),
     uniqueIndex("lists_signup_form_slug_key")
       .on(sql`lower(${table.signupFormSlug})`)
-      .where(sql`${table.signupFormSlug} is not null`),
+      .where(
+        sql`${table.signupFormEnabled} and ${table.signupFormSlug} is not null`
+      ),
     check(
       "lists_signup_form_slug_required_check",
       sql`not ${table.signupFormEnabled} or ${table.signupFormSlug} is not null`
+    ),
+    check(
+      "lists_signup_form_slug_lowercase_check",
+      sql`${table.signupFormSlug} is null or ${table.signupFormSlug} = lower(${table.signupFormSlug})`
     ),
     // WARNING: the migration narrows this to `on delete set null (confirmation_provider_connection_id)`, which Drizzle can't declare; a regenerated migration would null `organization_id` too.
     foreignKey({
@@ -524,7 +541,6 @@ export const subscriptions = pgTable(
       table.listId,
       table.contactId
     ),
-    index("subscriptions_list_id_id_idx").on(table.listId, table.id),
     index("subscriptions_organization_id_contact_id_idx").on(
       table.organizationId,
       table.contactId
@@ -613,6 +629,14 @@ export const sendingDomains = pgTable(
     uniqueIndex("sending_domains_organization_id_domain_key").on(
       table.organizationId,
       table.domain
+    ),
+    check(
+      "sending_domains_domain_lowercase_check",
+      sql`${table.domain} = lower(${table.domain})`
+    ),
+    check(
+      "sending_domains_return_path_lowercase_check",
+      sql`${table.returnPath} is null or ${table.returnPath} = lower(${table.returnPath})`
     ),
   ]
 );
@@ -781,6 +805,10 @@ export const campaigns = pgTable(
       "campaigns_schedule_missed_check",
       sql`${table.scheduleMissed} in ('no-provider-connection', 'no-subscribed-contacts', 'no-sending-domain', 'sending-domain-not-ready', 'organization-suspended', 'tracking-domain-required')`
     ),
+    check(
+      "campaigns_recipients_counts_check",
+      sql`${table.recipientsTotal} >= 0 and ${table.recipientsSent} >= 0 and ${table.recipientsFailed} >= 0 and ${table.recipientsSent} + ${table.recipientsFailed} <= ${table.recipientsTotal}`
+    ),
   ]
 );
 
@@ -811,7 +839,7 @@ export const campaignLists = pgTable(
       columns: [table.organizationId, table.listId],
       foreignColumns: [lists.organizationId, lists.id],
       name: "campaign_lists_list_fkey",
-    }),
+    }).onDelete("cascade"),
   ]
 );
 
@@ -867,6 +895,7 @@ export const campaignRecipients = pgTable(
       "campaign_recipients_failure_pair_check",
       sql`(${table.failureReason} is null) = (${table.failureDetail} is null)`
     ),
+    check("campaign_recipients_batch_check", sql`${table.batch} >= 0`),
   ]
 );
 
@@ -964,7 +993,6 @@ export const deliveryEvents = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.occurredAt, table.id] }),
-    index("delivery_events_campaign_id_idx").on(table.campaignId),
     index("delivery_events_organization_id_campaign_id_contact_id_idx").on(
       table.organizationId,
       table.campaignId,
@@ -1039,6 +1067,7 @@ export const contactImports = pgTable(
     updatedCount: integer("updated_count").notNull().default(0),
     skippedCount: integer("skipped_count").notNull().default(0),
     errorMessage: text("error_message"),
+    stagedAt: timestamp("staged_at", { withTimezone: true }),
     createdAt: createdAt(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
@@ -1049,6 +1078,14 @@ export const contactImports = pgTable(
       table.organizationId,
       table.id
     ),
+    index("contact_imports_status_created_at_idx").on(
+      table.status,
+      table.createdAt
+    ),
+    index("contact_imports_status_updated_at_idx").on(
+      table.status,
+      table.updatedAt
+    ),
     check(
       "contact_imports_status_check",
       sql`${table.status} in ('pending_mapping', 'queued', 'processing', 'completed', 'failed')`
@@ -1056,6 +1093,10 @@ export const contactImports = pgTable(
     check(
       "contact_imports_counts_check",
       sql`${table.totalRows} >= 0 and ${table.processedRows} >= 0 and ${table.processedRows} <= ${table.totalRows} and ${table.createdCount} >= 0 and ${table.updatedCount} >= 0 and ${table.skippedCount} >= 0`
+    ),
+    check(
+      "contact_imports_started_pair_check",
+      sql`(${table.mapping} is null) = (${table.startedAt} is null)`
     ),
     check(
       "contact_imports_completed_at_check",

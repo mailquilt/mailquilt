@@ -5,6 +5,7 @@ import {
   Member,
   MemberNotFound,
   OrganizationNotFound,
+  RoleSchema,
 } from "@repo/domain";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
@@ -15,6 +16,8 @@ import { members, organizations, users } from "./schema.ts";
 const decodeMember = Schema.decodeUnknownEffect(Member);
 
 const decodeMembers = Schema.decodeUnknownEffect(Schema.Array(Member));
+
+const decodeRole = Schema.decodeUnknownEffect(RoleSchema);
 
 interface MemberRow {
   readonly id: string;
@@ -189,16 +192,24 @@ export const MembersLive = Layer.effect(
                   return yield* new LastOwnerRequired();
                 }
 
-                yield* db
-                  .update(members)
-                  .set({ role })
-                  .where(
-                    and(
-                      eq(members.organizationId, organizationId),
-                      eq(members.id, memberId)
+                const previousRole = yield* decodeRole(target.role).pipe(
+                  Effect.orDie
+                );
+
+                const changed = previousRole !== role;
+
+                if (changed) {
+                  yield* db
+                    .update(members)
+                    .set({ role })
+                    .where(
+                      and(
+                        eq(members.organizationId, organizationId),
+                        eq(members.id, memberId)
+                      )
                     )
-                  )
-                  .pipe(Effect.orDie);
+                    .pipe(Effect.orDie);
+                }
 
                 const [updated] = yield* db
                   .select({
@@ -224,9 +235,11 @@ export const MembersLive = Layer.effect(
                   );
                 }
 
-                return yield* decodeMember(toMember(updated)).pipe(
+                const member = yield* decodeMember(toMember(updated)).pipe(
                   Effect.orDie
                 );
+
+                return { changed, member, previousRole };
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));

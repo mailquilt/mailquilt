@@ -4,9 +4,11 @@ import {
   Member,
   MemberIdSchema,
   OrganizationIdSchema,
+  ProviderConnectionIdSchema,
+  ProviderConnectionSchema,
   UserIdSchema,
 } from "@repo/domain";
-import { DateTime, Effect, Layer, Option } from "effect";
+import { DateTime, Effect, Layer, Option, Schema } from "effect";
 
 import { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
@@ -17,6 +19,10 @@ import {
   unsuspendOrganization,
 } from "./organization-suspension.ts";
 import { Organizations } from "./organizations.ts";
+import {
+  makeCampaignDefault,
+  ProviderConnections,
+} from "./provider-connections.ts";
 import { SecurityEvents } from "./security-events.ts";
 import { SystemMailer } from "./system-mailer.ts";
 
@@ -67,16 +73,18 @@ describe("no-op state changes skip duplicate security events and alert emails", 
             roleOf: () => Effect.succeed(Option.none()),
             suspend: () =>
               Effect.sync(() => {
+                const changed = !suspended;
                 suspended = true;
 
-                return makeOrg();
+                return { changed, organization: makeOrg() };
               }),
             trackingDomain: Effect.succeed(null),
             unsuspend: () =>
               Effect.sync(() => {
+                const changed = suspended;
                 suspended = false;
 
-                return makeOrg();
+                return { changed, organization: makeOrg() };
               }),
             updatePostalAddress: () => Effect.die("unused"),
             updateTrackingDomain: () => Effect.die("unused"),
@@ -150,9 +158,14 @@ describe("no-op state changes skip duplicate security events and alert emails", 
             remove: () => Effect.void,
             updateRole: (_id, role) =>
               Effect.sync(() => {
+                const previousRole = currentRole;
                 currentRole = role;
 
-                return currentMember();
+                return {
+                  changed: previousRole !== role,
+                  member: currentMember(),
+                  previousRole,
+                };
               }),
           }),
           Layer.succeed(Organizations, {
@@ -200,6 +213,115 @@ describe("no-op state changes skip duplicate security events and alert emails", 
 
           yield* updateMemberRole(MEMBER_ID, "member");
           assert.deepStrictEqual(recordedKinds, ["member_role_changed"]);
+          assert.deepStrictEqual(sentEmails, ["owner@example.com"]);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect(
+    "skips recording security event and owner alert email when setting a connection that is already campaign default",
+    () =>
+      Effect.gen(function* testNoOpCampaignDefault() {
+        const recordedKinds: string[] = [];
+        const sentEmails: string[] = [];
+
+        const connectionId = ProviderConnectionIdSchema.make(
+          "pcn_01h455vb4pex5vsknk084sn02q"
+        );
+
+        let isDefault = true;
+
+        const makeConnection = () =>
+          Schema.decodeUnknownSync(ProviderConnectionSchema)({
+            createdAt: NOW,
+            defaultForCampaigns: isDefault,
+            emailsPerMinute: null,
+            from: {
+              email: "news@example.com",
+              name: "Acme",
+            },
+            id: connectionId,
+            name: "Primary SMTP",
+            provider: "smtp",
+            signsIn: false,
+            smtp: {
+              host: "smtp.example.com",
+              port: 587,
+              security: "starttls",
+            },
+          });
+
+        const layer = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.succeed(CurrentUser, {
+            email: "owner@example.com",
+            id: USER_ID,
+            ipAddress: Option.none(),
+            signedInAt: NOW,
+          }),
+          Layer.succeed(ProviderConnections, {
+            all: Effect.succeed([]),
+            create: () => Effect.die("unused"),
+            makeCampaignDefault: () =>
+              Effect.sync(() => {
+                const changed = !isDefault;
+                isDefault = true;
+
+                return { changed, connection: makeConnection() };
+              }),
+            remove: () => Effect.void,
+            takeSendSlot: () => Effect.succeed(Option.none()),
+            update: () => Effect.die("unused"),
+            withCredentials: () => Effect.die("unused"),
+          }),
+          Layer.succeed(Organizations, {
+            create: () => Effect.die("unused"),
+            current: Effect.die("unused"),
+            isSuspended: Effect.succeed(false),
+            listAll: Effect.succeed([]),
+            listFor: () => Effect.succeed([]),
+            ownerAlertTargetsForUser: () => Effect.succeed([]),
+            ownerEmails: Effect.succeed({
+              organizationName: "Acme",
+              ownerEmails: ["owner@example.com"],
+            }),
+            remove: Effect.die("unused"),
+            roleOf: () => Effect.succeed(Option.none()),
+            suspend: () => Effect.die("unused"),
+            trackingDomain: Effect.succeed(null),
+            unsuspend: () => Effect.die("unused"),
+            updatePostalAddress: () => Effect.die("unused"),
+            updateTrackingDomain: () => Effect.die("unused"),
+          }),
+          Layer.succeed(SecurityEvents, {
+            page: () => Effect.die("unused"),
+            pruneOlderThan: () => Effect.succeed(0),
+            record: (input) =>
+              Effect.sync(() => {
+                recordedKinds.push(input.kind);
+              }),
+            recordForEmailOrganizations: () => Effect.void,
+            recordForUserOrganizations: () => Effect.void,
+            withTransaction: (effect) => effect,
+          }),
+          Layer.succeed(SystemMailer, {
+            send: (email) =>
+              Effect.sync(() => {
+                sentEmails.push(email.to);
+              }),
+          })
+        );
+
+        yield* Effect.gen(function* run() {
+          yield* makeCampaignDefault(connectionId);
+          assert.deepStrictEqual(recordedKinds, []);
+          assert.deepStrictEqual(sentEmails, []);
+
+          isDefault = false;
+          yield* makeCampaignDefault(connectionId);
+          assert.deepStrictEqual(recordedKinds, [
+            "provider_connection_default_changed",
+          ]);
           assert.deepStrictEqual(sentEmails, ["owner@example.com"]);
         }).pipe(Effect.provide(layer));
       })
