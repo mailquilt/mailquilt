@@ -65,7 +65,7 @@ const signInAsNewOwner = Effect.gen(function* newOwnerWithEmail() {
     },
   });
 
-  return { client, connection, email, list, organization, params };
+  return { client, connection, cookie, email, list, organization, params };
 });
 
 const clientWithApiKey = (token: string) =>
@@ -295,6 +295,7 @@ layer(TestApp, { timeout: "2 minutes" })(
           const {
             client,
             connection,
+            cookie,
             email: memberEmail,
             list,
             params,
@@ -447,7 +448,30 @@ layer(TestApp, { timeout: "2 minutes" })(
             })
             .pipe(Effect.flip);
 
+          const rawLimited = yield* request(
+            "POST",
+            `/api/organizations/${params.organizationId}/campaigns/${campaign.id}/test-send`,
+            {
+              body: {},
+              headers: { cookie },
+            }
+          );
+
           assert.strictEqual(limited._tag, "RateLimited");
+          assert.strictEqual(rawLimited.status, 429);
+          assert.strictEqual(
+            rawLimited.headers.get("ratelimit-limit"),
+            String(TEST_EMAIL_LIMIT.max)
+          );
+          assert.strictEqual(
+            rawLimited.headers.get("ratelimit-remaining"),
+            "0"
+          );
+          assert.isAbove(Number(rawLimited.headers.get("retry-after")), 0);
+          assert.strictEqual(
+            rawLimited.headers.get("ratelimit-reset"),
+            rawLimited.headers.get("retry-after")
+          );
         })
     );
   }

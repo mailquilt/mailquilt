@@ -39,7 +39,11 @@ interface FakeReleaseBody {
 const fakeResponse = (
   request: HttpClientRequest.HttpClientRequest,
   status: number,
-  body?: FakeReleaseBody
+  body?: FakeReleaseBody,
+  stream: Stream.Stream<
+    Uint8Array,
+    HttpClientError.HttpClientError
+  > = Stream.empty
 ) => {
   const unsupported = Effect.fail(
     new HttpClientError.HttpClientError({
@@ -69,7 +73,7 @@ const fakeResponse = (
     remoteAddress: Option.none(),
     request,
     status,
-    stream: Stream.empty,
+    stream,
     text: Effect.succeed(body === undefined ? "" : JSON.stringify(body)),
     toJSON: request.toJSON,
     upgrade: unsupported,
@@ -228,12 +232,24 @@ describe("update check", () => {
     () =>
       Effect.gen(function* offlineInstall() {
         let calls = 0;
+        let drainedCount = 0;
 
         const fakeHttp = HttpClient.make((request) =>
           Effect.sync(() => {
             calls += 1;
 
-            return fakeResponse(request, 403);
+            return fakeResponse(
+              request,
+              403,
+              undefined,
+              Stream.make(new Uint8Array([1, 2, 3])).pipe(
+                Stream.ensuring(
+                  Effect.sync(() => {
+                    drainedCount += 1;
+                  })
+                )
+              )
+            );
           })
         );
 
@@ -258,6 +274,7 @@ describe("update check", () => {
         assert.isFalse(result.second.updateAvailable);
         assert.isFalse(result.third.updateAvailable);
         assert.strictEqual(calls, 2);
+        assert.strictEqual(drainedCount, 2);
       })
   );
 

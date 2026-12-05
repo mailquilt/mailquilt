@@ -1,0 +1,548 @@
+import { assert, describe, it } from "@effect/vitest";
+import {
+  Campaign,
+  CampaignIdSchema,
+  ContactIdSchema,
+  ListIdSchema,
+  OrganizationIdSchema,
+  ProviderConnectionIdSchema,
+  ProviderConnectionNotFound,
+  SmtpConnection,
+} from "@repo/domain";
+import type { CampaignStatus } from "@repo/domain";
+import {
+  DateTime,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Redacted,
+} from "effect";
+import { Dns } from "effect/net";
+import { TestClock } from "effect/testing";
+
+import { Campaigns, handleQueueMessage, resumeCampaign } from "./campaigns.ts";
+import type { CampaignBatch, RecipientOutcome } from "./campaigns.ts";
+import { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
+import { Confirmations } from "./confirmations.ts";
+import { ContactImports } from "./contact-imports.ts";
+import { CurrentOrganization } from "./current-organization.ts";
+import { DeploymentMode } from "./deployment-mode.ts";
+import { Organizations } from "./organizations.ts";
+import { ProviderConnections } from "./provider-connections.ts";
+import type { ProviderConnectionWithCredentials } from "./provider.ts";
+import { PublicPagesUrl } from "./public-pages-url.ts";
+import { PublicUrl } from "./public-url.ts";
+import { Queue } from "./queue.ts";
+import { consumeRateLimit, RateLimiter } from "./rate-limiter.ts";
+import { SendCampaignBatch } from "./send-campaign-batch.ts";
+import { SendingDomains } from "./sending-domains.ts";
+import { SesProvider } from "./ses-provider.ts";
+import { SignedTokens } from "./signed-tokens.ts";
+import { SmtpProvider } from "./smtp-provider.ts";
+
+const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
+const CAMPAIGN_ID = CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02q");
+const LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
+const CONTACT_1 = ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn02q");
+const CONTACT_2 = ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn02r");
+
+const CONN_ID = ProviderConnectionIdSchema.make(
+  "pcn_01h455vb4pex5vsknk084sn02q"
+);
+
+const CREATED_AT = DateTime.makeUnsafe("2026-11-27T10:00:00Z");
+
+const unused = () => {
+  throw new Error("Unexpected call in test");
+};
+
+const unusedEffect = Effect.die(new Error("Unexpected effect in test"));
+
+const makeCampaign = (status: CampaignStatus) =>
+  new Campaign({
+    createdAt: CREATED_AT,
+    excludedListIds: [],
+    from: { email: "news@acme.example", name: "Acme" },
+    html: "<p>Hello</p>",
+    id: CAMPAIGN_ID,
+    listIds: [LIST_ID],
+    providerConnectionId: CONN_ID,
+    recipients: { failed: 0, sent: 0, total: 2 },
+    replyTo: null,
+    schedule: null,
+    sendingStartedAt: CREATED_AT,
+    sentAt: null,
+    status,
+    subject: "Hello",
+    trackClicks: false,
+    trackOpens: false,
+  });
+
+const makeBatch = () =>
+  ({
+    from: { email: "news@acme.example", name: "Acme" },
+    html: "<p>Hello</p>",
+    organizationName: "Acme",
+    postalAddress: "123 Main St",
+    providerConnectionId: CONN_ID,
+    recipients: [
+      { contactId: CONTACT_1, email: "ada@example.com", fields: {} },
+      { contactId: CONTACT_2, email: "grace@example.com", fields: {} },
+    ],
+    replyTo: null,
+    subject: "Hello",
+    trackClicks: false,
+    trackingDomain: null,
+    trackOpens: false,
+  }) satisfies CampaignBatch;
+
+const smtpOpened = (password: string) =>
+  ({
+    connection: new SmtpConnection({
+      createdAt: CREATED_AT,
+      defaultForCampaigns: true,
+      emailsPerMinute: 60,
+      from: { email: "news@acme.example", name: "Acme" },
+      id: CONN_ID,
+      name: "SMTP",
+      provider: "smtp",
+      signsIn: true,
+      smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+    }),
+    credentials: Option.some({
+      password: Redacted.make(password),
+      username: Redacted.make("smtp-user"),
+    }),
+    provider: "smtp",
+  }) satisfies ProviderConnectionWithCredentials;
+
+const BATCH_MESSAGE = new SendCampaignBatch({
+  batch: 0,
+  campaignId: CAMPAIGN_ID,
+  organizationId: ORG_ID,
+});
+
+const organizationsLayer = Layer.succeed(Organizations, {
+  create: unused,
+  current: unusedEffect,
+  isSuspended: Effect.succeed(false),
+  listAll: unusedEffect,
+  listFor: unused,
+  ownerAlertTargetsForUser: unused,
+  ownerEmails: unusedEffect,
+  remove: unusedEffect,
+  roleOf: unused,
+  suspend: unused,
+  trackingDomain: Effect.succeed(null),
+  unsuspend: unused,
+  updatePostalAddress: unused,
+  updateTrackingDomain: unused,
+});
+
+const commonBatchLayers = Layer.mergeAll(
+  organizationsLayer,
+  Layer.succeed(DeploymentMode, { hosted: false }),
+  Layer.succeed(PublicPagesUrl, {
+    origin: "https://pages.acme.example",
+    separateDomain: false,
+  }),
+  Layer.succeed(PublicUrl, { origin: "https://app.acme.example" }),
+  Layer.succeed(Queue, { enqueue: unused }),
+  Layer.succeed(SendingDomains, {
+    create: unused,
+    find: unused,
+    get: unused,
+    list: unused,
+    remove: unused,
+    saveCheck: unused,
+  }),
+  Layer.succeed(
+    Dns.Dns,
+    Dns.make({
+      lookup: unused,
+      resolve: unused,
+    })
+  ),
+  Layer.succeed(SignedTokens, {
+    sign: () => Effect.succeed("signed-token"),
+    verify: unused,
+  }),
+  Layer.succeed(CloudflareEmailProvider, { send: unused }),
+  Layer.succeed(Confirmations, {
+    confirm: unused,
+    confirmationOf: unused,
+    pendingFor: unused,
+  }),
+  Layer.succeed(ContactImports, {
+    createFromStream: unused,
+    get: unused,
+    markFailed: unused,
+    page: unused,
+    processNextBatch: unused,
+    pruneAbandonedPendingMapping: unused,
+    skippedRows: unused,
+    start: unused,
+  })
+);
+
+describe("campaign sending and resume reliability", () => {
+  it.effect(
+    "returns immediately on idempotent resume when Campaign is already sending without DNS lookups",
+    () =>
+      Effect.gen(function* idempotentResume() {
+        let dnsLookups = 0;
+        let resumeCalls = 0;
+
+        const sending = makeCampaign("sending");
+
+        const result = yield* resumeCampaign(CAMPAIGN_ID).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+              Layer.succeed(Campaigns, {
+                cancel: unused,
+                cancelSchedule: unused,
+                claim: unused,
+                countRecipients: unused,
+                create: unused,
+                get: () => Effect.succeed(sending),
+                missSchedule: unused,
+                page: unused,
+                pause: unused,
+                putBack: unused,
+                queuedBatch: unused,
+                recordOutcome: unused,
+                report: unused,
+                resume: () => {
+                  resumeCalls += 1;
+
+                  return Effect.succeed(sending);
+                },
+                schedule: unused,
+                settleBatch: unused,
+                startSending: unused,
+                update: unused,
+              }),
+              Layer.succeed(Queue, { enqueue: unused }),
+              organizationsLayer,
+              Layer.succeed(DeploymentMode, { hosted: false }),
+              Layer.succeed(SendingDomains, {
+                create: unused,
+                find: unused,
+                get: unused,
+                list: unused,
+                remove: unused,
+                saveCheck: unused,
+              }),
+              Layer.succeed(
+                Dns.Dns,
+                Dns.make({
+                  lookup: () => {
+                    dnsLookups += 1;
+
+                    return Effect.die("DNS should not be called");
+                  },
+                  resolve: (hostname, recordType) => {
+                    dnsLookups += 1;
+
+                    return Effect.fail(
+                      new Dns.DnsError({
+                        hostname,
+                        method: "resolve",
+                        reason: "Timeout",
+                        recordType,
+                      })
+                    );
+                  },
+                })
+              )
+            )
+          )
+        );
+
+        assert.strictEqual(result.status, "sending");
+        assert.strictEqual(dnsLookups, 0);
+        assert.strictEqual(resumeCalls, 0);
+      })
+  );
+
+  it.effect(
+    "skips credentials, rate lookups, and send slots when a batch arrives for a paused or cancelled Campaign",
+    () =>
+      Effect.gen(function* skipsNonSendingBatch() {
+        for (const status of ["paused", "cancelled"] as const) {
+          let queuedBatchCalls = 0;
+          let credentialLoads = 0;
+          let slotTakes = 0;
+          let settleCalls = 0;
+
+          yield* handleQueueMessage(BATCH_MESSAGE, 1).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                commonBatchLayers,
+                Layer.succeed(Campaigns, {
+                  cancel: unused,
+                  cancelSchedule: unused,
+                  claim: unused,
+                  countRecipients: unused,
+                  create: unused,
+                  get: () => Effect.succeed(makeCampaign(status)),
+                  missSchedule: unused,
+                  page: unused,
+                  pause: unused,
+                  putBack: unused,
+                  queuedBatch: () => {
+                    queuedBatchCalls += 1;
+
+                    return Effect.succeed(Option.some(makeBatch()));
+                  },
+                  recordOutcome: unused,
+                  report: unused,
+                  resume: unused,
+                  schedule: unused,
+                  settleBatch: () => {
+                    settleCalls += 1;
+
+                    return Effect.succeed({ unsettled: false });
+                  },
+                  startSending: unused,
+                  update: unused,
+                }),
+                Layer.succeed(ProviderConnections, {
+                  all: unusedEffect,
+                  create: unused,
+                  makeCampaignDefault: unused,
+                  remove: unused,
+                  takeSendSlot: () => {
+                    slotTakes += 1;
+
+                    return Effect.succeed(Option.none());
+                  },
+                  update: unused,
+                  withCredentials: () => {
+                    credentialLoads += 1;
+
+                    return Effect.fail(new ProviderConnectionNotFound());
+                  },
+                }),
+                Layer.succeed(SmtpProvider, { send: unused }),
+                Layer.succeed(SesProvider, {
+                  maxSendRate: unused,
+                  send: unused,
+                })
+              )
+            )
+          );
+
+          assert.strictEqual(queuedBatchCalls, 0);
+          assert.strictEqual(credentialLoads, 0);
+          assert.strictEqual(slotTakes, 0);
+          assert.strictEqual(settleCalls, status === "paused" ? 1 : 0);
+        }
+      })
+  );
+
+  it.effect(
+    "fails remaining recipients cleanly when the Provider Connection is deleted during waitForSendSlot",
+    () =>
+      Effect.gen(function* deletedMidBatch() {
+        let deleted = false;
+        let slotCalls = 0;
+        const sentPasswords: string[] = [];
+        const outcomes: RecipientOutcome[] = [];
+
+        const fiber = yield* handleQueueMessage(BATCH_MESSAGE, 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              commonBatchLayers,
+              Layer.succeed(Campaigns, {
+                cancel: unused,
+                cancelSchedule: unused,
+                claim: () => Effect.succeed("consents" as const),
+                countRecipients: unused,
+                create: unused,
+                get: () => Effect.succeed(makeCampaign("sending")),
+                missSchedule: unused,
+                page: unused,
+                pause: unused,
+                putBack: unused,
+                queuedBatch: () => Effect.succeed(Option.some(makeBatch())),
+                recordOutcome: (_id, outcome) =>
+                  Effect.sync(() => {
+                    outcomes.push(outcome);
+                  }),
+                report: unused,
+                resume: unused,
+                schedule: unused,
+                settleBatch: () => Effect.succeed({ unsettled: false }),
+                startSending: unused,
+                update: unused,
+              }),
+              Layer.succeed(ProviderConnections, {
+                all: unusedEffect,
+                create: unused,
+                makeCampaignDefault: unused,
+                remove: unused,
+                takeSendSlot: (_id, _interval, now) => {
+                  slotCalls += 1;
+
+                  if (slotCalls === 1) {
+                    return Effect.succeed(Option.some(now));
+                  }
+
+                  deleted = true;
+
+                  return Effect.succeed(
+                    Option.some(DateTime.add(now, { seconds: 5 }))
+                  );
+                },
+                update: unused,
+                withCredentials: () =>
+                  deleted
+                    ? Effect.fail(new ProviderConnectionNotFound())
+                    : Effect.succeed(smtpOpened("initial-secret")),
+              }),
+              Layer.succeed(SmtpProvider, {
+                send: (settings) =>
+                  Effect.sync(() => {
+                    const pass = settings.credentials.pipe(
+                      Option.map(({ password }) => Redacted.value(password)),
+                      Option.getOrElse(() => "")
+                    );
+
+                    sentPasswords.push(pass);
+
+                    return { messageId: "msg-1" };
+                  }),
+              }),
+              Layer.succeed(SesProvider, {
+                maxSendRate: unused,
+                send: unused,
+              })
+            )
+          ),
+          Effect.forkChild
+        );
+
+        yield* TestClock.adjust("6 seconds");
+        yield* Fiber.join(fiber);
+
+        assert.deepStrictEqual(sentPasswords, ["initial-secret"]);
+        assert.lengthOf(outcomes, 2);
+        assert.isTrue("sent" in (outcomes[0] ?? {}));
+        assert.isTrue("failed" in (outcomes[1] ?? {}));
+
+        if (outcomes[1] !== undefined && "failed" in outcomes[1]) {
+          assert.include(outcomes[1].failed.detail, "was deleted");
+        }
+      })
+  );
+
+  it.effect(
+    "uses rotated credentials reloaded after sleeping in waitForSendSlot",
+    () =>
+      Effect.gen(function* rotatedMidBatch() {
+        let currentPassword = "secret-v1";
+        let slotCalls = 0;
+        const sentPasswords: string[] = [];
+
+        const fiber = yield* handleQueueMessage(BATCH_MESSAGE, 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              commonBatchLayers,
+              Layer.succeed(Campaigns, {
+                cancel: unused,
+                cancelSchedule: unused,
+                claim: () => Effect.succeed("consents" as const),
+                countRecipients: unused,
+                create: unused,
+                get: () => Effect.succeed(makeCampaign("sending")),
+                missSchedule: unused,
+                page: unused,
+                pause: unused,
+                putBack: unused,
+                queuedBatch: () => Effect.succeed(Option.some(makeBatch())),
+                recordOutcome: () => Effect.void,
+                report: unused,
+                resume: unused,
+                schedule: unused,
+                settleBatch: () => Effect.succeed({ unsettled: false }),
+                startSending: unused,
+                update: unused,
+              }),
+              Layer.succeed(ProviderConnections, {
+                all: unusedEffect,
+                create: unused,
+                makeCampaignDefault: unused,
+                remove: unused,
+                takeSendSlot: (_id, _interval, now) => {
+                  slotCalls += 1;
+
+                  if (slotCalls === 1) {
+                    return Effect.succeed(Option.some(now));
+                  }
+
+                  currentPassword = "secret-v2";
+
+                  return Effect.succeed(
+                    Option.some(DateTime.add(now, { seconds: 5 }))
+                  );
+                },
+                update: unused,
+                withCredentials: () =>
+                  Effect.succeed(smtpOpened(currentPassword)),
+              }),
+              Layer.succeed(SmtpProvider, {
+                send: (settings) =>
+                  Effect.sync(() => {
+                    const pass = settings.credentials.pipe(
+                      Option.map(({ password }) => Redacted.value(password)),
+                      Option.getOrElse(() => "")
+                    );
+
+                    sentPasswords.push(pass);
+
+                    return { messageId: "msg-1" };
+                  }),
+              }),
+              Layer.succeed(SesProvider, {
+                maxSendRate: unused,
+                send: unused,
+              })
+            )
+          ),
+          Effect.forkChild
+        );
+
+        yield* TestClock.adjust("6 seconds");
+        yield* Fiber.join(fiber);
+
+        assert.deepStrictEqual(sentPasswords, ["secret-v1", "secret-v2"]);
+      })
+  );
+
+  it.effect("clamps rate-limit retryAfterSeconds to at least 1 second", () =>
+    Effect.gen(function* clampsZeroRetryAfter() {
+      const zeroLimiter = Layer.succeed(RateLimiter, {
+        consume: () =>
+          Effect.succeed({
+            allowed: false as const,
+            limit: 10,
+            remaining: 0 as const,
+            resetSeconds: 0,
+            retryAfter: Duration.zero,
+          }),
+      });
+
+      const error = yield* consumeRateLimit("test-email:user:u1", {
+        max: 10,
+        window: Duration.minutes(10),
+      }).pipe(Effect.provide(zeroLimiter), Effect.flip);
+
+      assert.strictEqual(error._tag, "RateLimited");
+      assert.strictEqual(error.retryAfterSeconds, 1);
+    })
+  );
+});

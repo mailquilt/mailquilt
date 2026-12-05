@@ -22,7 +22,11 @@ import {
 const fakeResponse = (
   request: HttpClientRequest.HttpClientRequest,
   status: number,
-  body: string
+  body: string,
+  stream: Stream.Stream<
+    Uint8Array,
+    HttpClientError.HttpClientError
+  > = Stream.empty
 ) => {
   const unsupported = Effect.fail(
     new HttpClientError.HttpClientError({
@@ -48,7 +52,7 @@ const fakeResponse = (
     remoteAddress: Option.none(),
     request,
     status,
-    stream: Stream.empty,
+    stream,
     text: Effect.succeed(body),
     toJSON: request.toJSON,
     upgrade: unsupported,
@@ -159,8 +163,23 @@ describe("HIBP password breach checker", () => {
     "fails open when HIBP returns an error status or transport failure",
     () =>
       Effect.gen(function* checkFailOpen() {
+        let errorBodyDrained = false;
+
         const serverErrorClient = fakeHttpClient((request) =>
-          Effect.succeed(fakeResponse(request, 503, "error"))
+          Effect.succeed(
+            fakeResponse(
+              request,
+              503,
+              "error",
+              Stream.make(new Uint8Array([1, 2, 3])).pipe(
+                Stream.ensuring(
+                  Effect.sync(() => {
+                    errorBodyDrained = true;
+                  })
+                )
+              )
+            )
+          )
         );
 
         const transportErrorClient = fakeHttpClient((request) =>
@@ -197,6 +216,7 @@ describe("HIBP password breach checker", () => {
         );
 
         assert.isFalse(onHttpError);
+        assert.isTrue(errorBodyDrained);
         assert.isFalse(onTransportError);
       })
   );

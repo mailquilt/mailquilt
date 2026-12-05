@@ -230,9 +230,8 @@ export const sendConfirmationEmail = (
 
     const connections = yield* ProviderConnections;
 
-    const opened = yield* connections
-      .withCredentials(pending.providerConnectionId)
-      .pipe(
+    const loadConnection = (id: ProviderConnectionId) =>
+      connections.withCredentials(id).pipe(
         Effect.map(Option.some),
         Effect.catchTags({
           CredentialsUnreadable: () =>
@@ -246,9 +245,15 @@ export const sendConfirmationEmail = (
         })
       );
 
+    const opened = yield* loadConnection(pending.providerConnectionId);
+
     if (Option.isNone(opened)) {
       return;
     }
+
+    const queriedRemoteRate =
+      opened.value.provider === "ses" &&
+      opened.value.connection.emailsPerMinute === null;
 
     const rate = yield* sendingRateOf(opened.value);
     let waited = false;
@@ -263,17 +268,24 @@ export const sendConfirmationEmail = (
         now
       );
 
+      if (Option.isNone(slot)) {
+        return yield* Effect.logWarning(
+          "Confirmation email couldn't be sent: the provider connection was removed"
+        );
+      }
+
       const reserved = yield* DateTime.now;
 
-      if (Option.isSome(slot) && DateTime.isGreaterThan(slot.value, reserved)) {
+      if (DateTime.isGreaterThan(slot.value, reserved)) {
         yield* Effect.sleep(DateTime.distance(reserved, slot.value));
         waited = true;
       }
     }
 
     let current = pending;
+    let active = opened.value;
 
-    if (waited) {
+    if (waited || queriedRemoteRate) {
       const rechecked = yield* confirmations.pendingFor(
         message.listId,
         message.contactId
@@ -284,6 +296,20 @@ export const sendConfirmationEmail = (
       }
 
       current = rechecked.value;
+
+      if (current.providerConnectionId === null) {
+        return yield* Effect.logWarning(
+          "Confirmation email couldn't be sent: the organization has no provider connection"
+        );
+      }
+
+      const reloaded = yield* loadConnection(current.providerConnectionId);
+
+      if (Option.isNone(reloaded)) {
+        return;
+      }
+
+      active = reloaded.value;
     }
 
     const confirmUrl = yield* confirmationUrl({
@@ -306,8 +332,8 @@ export const sendConfirmationEmail = (
       organizationName: current.organizationName,
     };
 
-    yield* sendThrough(opened.value, {
-      from: opened.value.connection.from,
+    yield* sendThrough(active, {
+      from: active.connection.from,
       html: confirmationEmailHtml(content),
       subject: current.subject,
       text: confirmationEmailText(content),

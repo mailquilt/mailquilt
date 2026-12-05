@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 
 import { assert, describe, it as plainIt, layer } from "@effect/vitest";
 import { OutboundBlocked, OutboundGuard, SesNotifications } from "@repo/core";
-import { Context, Effect, Layer, Option, Ref } from "effect";
+import { Context, Effect, Fiber, Layer, Option, Ref } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { NetAddress } from "effect/net";
+import { TestClock } from "effect/testing";
 
 import { publicKeyOfCertificate, sesNotificationsLayer } from "../src/sns.ts";
 import { makeSnsSigner, SNS_CERT_URL, sesBounce, sesComplaint } from "./sns.ts";
@@ -25,11 +26,25 @@ const notification = (
   Type: "Notification" as const,
 });
 
+const VALID_CERT_PATH =
+  "/SimpleNotificationService-0123456789abcdef0123456789abcdef.pem";
+
+type PlannedSnsResponse =
+  | {
+      readonly body: string | ReadableStream<Uint8Array>;
+      readonly headers?: Record<string, string>;
+      readonly status: number;
+    }
+  | "never";
+
 class SnsHost extends Context.Service<
   SnsHost,
   {
     readonly fetched: Effect.Effect<readonly string[]>;
     readonly block: (host: string) => Effect.Effect<void>;
+    readonly answerNextWith: (
+      response: PlannedSnsResponse
+    ) => Effect.Effect<void>;
   }
 >()("test/SnsHost") {}
 
@@ -37,10 +52,32 @@ const SnsHostLive = Layer.effectContext(
   Effect.gen(function* snsHost() {
     const fetched = yield* Ref.make<readonly string[]>([]);
     const blocked = yield* Ref.make<ReadonlySet<string>>(new Set());
+    const next = yield* Ref.make(Option.none<PlannedSnsResponse>());
 
     const http = HttpClient.make((request) =>
       Effect.gen(function* answer() {
         yield* Ref.update(fetched, (earlier) => [...earlier, request.url]);
+
+        const planned = yield* Ref.getAndSet(next, Option.none());
+
+        if (Option.isSome(planned)) {
+          if (planned.value === "never") {
+            return yield* Effect.never;
+          }
+
+          const init: ResponseInit =
+            planned.value.headers === undefined
+              ? { status: planned.value.status }
+              : {
+                  headers: planned.value.headers,
+                  status: planned.value.status,
+                };
+
+          return HttpClientResponse.fromWeb(
+            request,
+            new Response(planned.value.body, init)
+          );
+        }
 
         const body =
           request.url === SNS_CERT_URL
@@ -76,6 +113,7 @@ const SnsHostLive = Layer.effectContext(
       notifications,
       SnsHost,
       SnsHost.of({
+        answerNextWith: (response) => Ref.set(next, Option.some(response)),
         block: (host) =>
           Ref.update(blocked, (hosts) => new Set([...hosts, host])),
         fetched: Ref.get(fetched),
@@ -235,24 +273,28 @@ layer(SnsHostLive)("SES notifications through SNS", (it) => {
       name: "on another amazonaws.com host",
     },
     {
-      certUrl: "https://sns.eu-west-1.amazonaws.com.example.com/a.pem",
+      certUrl: `https://sns.eu-west-1.amazonaws.com.example.com${VALID_CERT_PATH}`,
       name: "on a host that only starts like SNS's",
     },
     {
-      certUrl: "https://sns.s3.amazonaws.com/a.pem",
+      certUrl: `https://sns.s3.amazonaws.com${VALID_CERT_PATH}`,
       name: "in the S3 bucket named sns",
     },
     {
-      certUrl: "https://sns.s3-us-west-2.amazonaws.com/a.pem",
+      certUrl: `https://sns.s3-us-west-2.amazonaws.com${VALID_CERT_PATH}`,
       name: "in an S3 bucket named sns in a Region",
     },
     {
-      certUrl: "https://sns.eu-west-1.amazonaws.com:8443/a.pem",
+      certUrl: `https://sns.eu-west-1.amazonaws.com:8443${VALID_CERT_PATH}`,
       name: "on another port",
     },
     {
-      certUrl: "https://user@sns.eu-west-1.amazonaws.com/a.pem",
+      certUrl: `https://user@sns.eu-west-1.amazonaws.com${VALID_CERT_PATH}`,
       name: "with a user name",
+    },
+    {
+      certUrl: `https://:secret@sns.eu-west-1.amazonaws.com${VALID_CERT_PATH}`,
+      name: "with a password",
     },
     {
       certUrl: "https://sns.eu-west-1.amazonaws.com/other.pem",
@@ -389,6 +431,145 @@ layer(SnsHostLive)("SES notifications through SNS", (it) => {
         fetched,
         "https://attacker.example.com/?Action=ConfirmSubscription"
       );
+    })
+  );
+
+  it.effect(
+    "fails with SnsUnreachable when fetching a signing certificate times out after 10 seconds",
+    () =>
+      Effect.gen(function* certFetchTimeout() {
+        const notifications = yield* SesNotifications;
+        const host = yield* SnsHost;
+
+        const certUrl =
+          "https://sns.us-east-1.amazonaws.com/SimpleNotificationService-11111111111111111111111111111111.pem";
+
+        yield* host.answerNextWith("never");
+
+        const reading = yield* notifications
+          .read(
+            JSON.stringify(
+              signer.sign(notification(sesComplaint(SES_MESSAGE_ID)), {
+                certUrl,
+              })
+            )
+          )
+          .pipe(Effect.flip, Effect.forkChild);
+
+        yield* TestClock.adjust("11 seconds");
+
+        const error = yield* Fiber.join(reading);
+
+        assert.strictEqual(error._tag, "SnsUnreachable");
+        assert.strictEqual(error.detail, "SNS didn't answer within 10s.");
+      })
+  );
+
+  it.effect("refuses a signing certificate response larger than 16 KiB", () =>
+    Effect.gen(function* oversizedCertificate() {
+      const notifications = yield* SesNotifications;
+      const host = yield* SnsHost;
+
+      const certUrl =
+        "https://sns.us-east-1.amazonaws.com/SimpleNotificationService-22222222222222222222222222222222.pem";
+
+      yield* host.answerNextWith({
+        body: "A".repeat(16 * 1024 + 1),
+        status: 200,
+      });
+
+      const error = yield* notifications
+        .read(
+          JSON.stringify(
+            signer.sign(notification(sesComplaint(SES_MESSAGE_ID)), {
+              certUrl,
+            })
+          )
+        )
+        .pipe(Effect.flip);
+
+      assert.strictEqual(error._tag, "SnsUnreachable");
+      assert.include(error.detail, "over 16384 bytes");
+    })
+  );
+
+  it.effect.each([
+    {
+      headers: { location: "https://evil.example/cert.pem" },
+      name: "3xx redirect",
+      status: 302,
+    },
+    {
+      headers: undefined,
+      name: "5xx server error",
+      status: 503,
+    },
+  ])(
+    "fails with SnsUnreachable and drains the response body on $name",
+    ({ headers, status }) =>
+      Effect.gen(function* nonOkResponse() {
+        const notifications = yield* SesNotifications;
+        const host = yield* SnsHost;
+        let consumed = false;
+
+        const body = new ReadableStream<Uint8Array>({
+          cancel: () => {
+            consumed = true;
+          },
+          pull: (controller) => {
+            controller.enqueue(new TextEncoder().encode("error body"));
+          },
+        });
+
+        const certUrl = `https://sns.us-east-1.amazonaws.com/SimpleNotificationService-33333333333333333333333333333${status}.pem`;
+
+        const planned: PlannedSnsResponse =
+          headers === undefined ? { body, status } : { body, headers, status };
+
+        yield* host.answerNextWith(planned);
+
+        const error = yield* notifications
+          .read(
+            JSON.stringify(
+              signer.sign(notification(sesComplaint(SES_MESSAGE_ID)), {
+                certUrl,
+              })
+            )
+          )
+          .pipe(Effect.flip);
+
+        assert.strictEqual(error._tag, "SnsUnreachable");
+        assert.isTrue(consumed);
+      })
+  );
+
+  it.effect.each([
+    { body: "not a PEM certificate", name: "missing PEM headers" },
+    {
+      body: "-----BEGIN CERTIFICATE-----\nZm9v\n-----END CERTIFICATE-----\n",
+      name: "invalid DER inside PEM",
+    },
+  ])("refuses a malformed signing certificate ($name)", ({ body }) =>
+    Effect.gen(function* malformedPem() {
+      const notifications = yield* SesNotifications;
+      const host = yield* SnsHost;
+      const suffix = body.startsWith("-----") ? "4444" : "5555";
+
+      const certUrl = `https://sns.us-east-1.amazonaws.com/SimpleNotificationService-${suffix.repeat(8)}.pem`;
+
+      yield* host.answerNextWith({ body, status: 200 });
+
+      const error = yield* notifications
+        .read(
+          JSON.stringify(
+            signer.sign(notification(sesComplaint(SES_MESSAGE_ID)), {
+              certUrl,
+            })
+          )
+        )
+        .pipe(Effect.flip);
+
+      assert.strictEqual(error._tag, "InvalidSnsMessage");
     })
   );
 });

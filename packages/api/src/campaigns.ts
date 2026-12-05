@@ -16,9 +16,12 @@ import {
   sendCampaignTest,
   updateCampaign,
 } from "@repo/core";
+import { TEST_EMAIL_LIMIT } from "@repo/domain";
+import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { authorizeOrganization } from "./auth/authorize.ts";
+import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
 /** An Organization's Campaigns, for its members or scoped API keys (ADR 0007). */
@@ -135,6 +138,14 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       )
       .handle("testSend", ({ params, payload }) =>
         sendCampaignTest(params.campaignId, payload).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: TEST_EMAIL_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
           asMemberOf(params.organizationId, "member"),
           signedIn
         )

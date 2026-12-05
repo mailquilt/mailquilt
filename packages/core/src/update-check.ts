@@ -10,6 +10,7 @@ import {
   Ref,
   Schema,
   Semaphore,
+  Stream,
 } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
@@ -161,6 +162,12 @@ export const makeUpdateCheckerLayer = (options: {
         const response = yield* http.execute(request);
 
         if (response.status < 200 || response.status >= 300) {
+          yield* response.stream.pipe(
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.ignore
+          );
+
           return yield* Effect.fail(
             new Error(`Update check returned HTTP ${response.status}`)
           );

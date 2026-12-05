@@ -1,13 +1,10 @@
-import {
-  DASHBOARD_API_RATE_LIMIT,
-  RateLimited,
-  SignInRequired,
-} from "@repo/domain";
+import { DASHBOARD_API_RATE_LIMIT, SignInRequired } from "@repo/domain";
 import { Context, Duration, Effect, Option } from "effect";
 
 import { CurrentUser } from "./current-user.ts";
 import type { SessionUser } from "./current-user.ts";
-import { RateLimiter } from "./rate-limiter.ts";
+import { consumeRateLimit } from "./rate-limiter.ts";
+import type { RateLimitInfo } from "./rate-limiter.ts";
 
 /** Port: verifies the current request's session and returns the signed-in person. */
 export class Sessions extends Context.Service<
@@ -22,12 +19,7 @@ export class Sessions extends Context.Service<
 >()("@repo/core/Sessions") {}
 
 /** Rate-limit metadata reported by `asSignedIn` for HTTP response headers. */
-export interface SessionRateLimitInfo {
-  readonly limit: number;
-  readonly remaining: number;
-  readonly resetSeconds: number;
-  readonly retryAfterSeconds?: number | undefined;
-}
+export type SessionRateLimitInfo = RateLimitInfo;
 
 const DASHBOARD_API_RATE_LIMIT_RULE = {
   max: DASHBOARD_API_RATE_LIMIT.max,
@@ -53,31 +45,11 @@ export const asSignedIn =
         return yield* new SignInRequired();
       }
 
-      const rateLimiter = yield* RateLimiter;
-
-      const decision = yield* rateLimiter.consume(
+      yield* consumeRateLimit(
         `dashboard-api:user:${user.value.id}`,
-        DASHBOARD_API_RATE_LIMIT_RULE
+        DASHBOARD_API_RATE_LIMIT_RULE,
+        onRateLimit
       );
-
-      const retryAfterSeconds = decision.allowed
-        ? undefined
-        : Math.max(1, Math.ceil(Duration.toSeconds(decision.retryAfter)));
-
-      if (onRateLimit !== undefined) {
-        yield* onRateLimit({
-          limit: decision.limit,
-          remaining: decision.remaining,
-          resetSeconds: decision.resetSeconds,
-          retryAfterSeconds,
-        });
-      }
-
-      if (!decision.allowed) {
-        return yield* new RateLimited({
-          retryAfterSeconds: retryAfterSeconds ?? 1,
-        });
-      }
 
       return yield* effect.pipe(Effect.provideService(CurrentUser, user.value));
     });

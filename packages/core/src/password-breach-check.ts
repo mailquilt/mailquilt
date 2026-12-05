@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Layer } from "effect";
+import { Context, Duration, Effect, Layer, Stream } from "effect";
 import { Digest } from "effect/crypto";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
@@ -113,6 +113,12 @@ export const HibpPasswordBreachCheckerLive = Layer.effect(
           const response = yield* http.execute(request);
 
           if (response.status < 200 || response.status >= 300) {
+            yield* response.stream.pipe(
+              Stream.take(1),
+              Stream.runDrain,
+              Effect.ignore
+            );
+
             return yield* Effect.fail(
               new Error(`HIBP range check returned HTTP ${response.status}`)
             );

@@ -8,6 +8,7 @@ import {
   Option,
   Redacted,
   Schema,
+  Stream,
 } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
@@ -118,6 +119,12 @@ export const turnstileCaptchaLayer = (config: TurnstileConfig) =>
             const response = yield* http.execute(request);
 
             if (response.status < 200 || response.status >= 300) {
+              yield* response.stream.pipe(
+                Stream.take(1),
+                Stream.runDrain,
+                Effect.ignore
+              );
+
               return yield* Effect.fail(
                 new Error(
                   `Turnstile siteverify returned HTTP ${response.status}`

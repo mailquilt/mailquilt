@@ -121,16 +121,40 @@ export const normalizeSender = (sender: typeof SenderInput.Type) =>
     name: normalizeSenderName(sender.name),
   }) satisfies typeof Sender.Type;
 
+const isString = Schema.is(Schema.String);
+
+const isValidSmtpHost = (host: string) => {
+  const parsed = Host.hostFromString(host);
+
+  if (Result.isFailure(parsed)) {
+    return false;
+  }
+
+  const value = parsed.success;
+
+  if (!isString(value)) {
+    return true;
+  }
+
+  return (
+    value !== "." &&
+    !value.includes("%") &&
+    !value.includes(":") &&
+    value.length <= MAX_HOST_LENGTH
+  );
+};
+
 /**
  * An SMTP server's host: a domain name or an IP address. Spaces around it are
- * trimmed.
+ * trimmed. Rejects the root dot `"."`, scoped IPv6 literals, and invalid or
+ * overlong internationalized domain names.
  */
 export const SmtpHost = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter the server’s host name." }),
   Schema.isMaxLength(MAX_HOST_LENGTH, {
     message: `Use at most ${MAX_HOST_LENGTH} characters.`,
   }),
-  Schema.makeFilter((host) => Result.isSuccess(Host.hostFromString(host)), {
+  Schema.makeFilter(isValidSmtpHost, {
     message: "Enter a host name like smtp.example.com, or an IP address.",
   })
 );

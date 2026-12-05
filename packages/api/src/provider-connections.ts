@@ -9,10 +9,15 @@ import {
   sesNotificationsUrl,
   updateProviderConnection,
 } from "@repo/core";
-import { normalizeSender, SesNotificationsUrl } from "@repo/domain";
+import {
+  normalizeSender,
+  SesNotificationsUrl,
+  TEST_EMAIL_LIMIT,
+} from "@repo/domain";
 import { Effect, Option } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
+import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
 /** An Organization's Provider Connections, for its members (ADR 0007). */
@@ -120,6 +125,14 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
       )
       .handle("sendTestEmail", ({ params, payload }) =>
         sendTestEmail(params.providerConnectionId, payload.to).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: TEST_EMAIL_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
           asMemberOf(params.organizationId, "admin"),
           signedIn
         )

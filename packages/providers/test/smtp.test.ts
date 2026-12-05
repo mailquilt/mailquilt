@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import { createServer } from "node:net";
 import type { AddressInfo, Socket } from "node:net";
+import { createServer as createTlsServer } from "node:tls";
 
 import { assert, layer } from "@effect/vitest";
 import type { OutgoingEmail, SmtpSettings } from "@repo/core";
@@ -15,7 +16,7 @@ import {
   Option,
   Redacted,
 } from "effect";
-import { AddressResolver, Dns } from "effect/net";
+import { AddressResolver, Dns, NetAddress } from "effect/net";
 import { TestClock } from "effect/testing";
 
 import { smtpProviderLayer } from "../src/smtp.ts";
@@ -434,9 +435,84 @@ layer(MailpitsLive, { timeout: "2 minutes" })("SMTP Provider", (test) => {
         emailTo("not-smtp@example.com")
       );
 
+      assert.strictEqual(error.reason, "unreachable");
       assert.notInclude(error.detail, "OpenSSH");
       assert.notInclude(error.detail, "internal-host");
     })
+  );
+
+  test.effect(
+    "preserves the server's reply and marks the server unreachable on a 554 greeting refusal",
+    () =>
+      Effect.gen(function* refusedGreeting() {
+        const port = yield* localServer((socket) => {
+          socket.end("554 5.7.1 Your IP address is blocked\r\n");
+        });
+
+        const error = yield* failedFor(
+          toLocal(port),
+          emailTo("refused-greeting@example.com")
+        );
+
+        assert.strictEqual(error.reason, "unreachable");
+        assert.include(error.detail, "554 5.7.1 Your IP address is blocked");
+        assert.notInclude(error.detail, "didn't answer as an SMTP server");
+      })
+  );
+
+  test.effect(
+    "converts Unicode IDN hostnames to ASCII punycode for TLS SNI",
+    () =>
+      Effect.gen(function* punycodeSni() {
+        let receivedServerName: string | undefined;
+
+        const port = yield* Effect.acquireRelease(
+          Effect.promise(async () => {
+            const server = createTlsServer({
+              SNICallback: (servername, finish) => {
+                receivedServerName = servername;
+                finish(new Error("stop handshake after capturing SNI"));
+              },
+            }).listen(0, "127.0.0.1");
+
+            await once(server, "listening");
+
+            return server;
+          }),
+          (server) => Effect.sync(() => server.close())
+        ).pipe(
+          // SAFETY: a server listening on a TCP address reports it as an AddressInfo.
+          Effect.map((server) => (server.address() as AddressInfo).port)
+        );
+
+        const localGuard = Layer.succeed(OutboundGuard, {
+          check: (_host, targetPort) =>
+            Effect.succeed(
+              NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", targetPort)
+            ),
+        });
+
+        yield* Effect.gen(function* sendWithIdn() {
+          const provider = yield* SmtpProvider;
+
+          return yield* provider.send(
+            {
+              credentials: Option.none(),
+              server: {
+                host: "münchen.example.",
+                port,
+                security: "tls",
+              },
+            },
+            emailTo("idn-sni@example.com")
+          );
+        }).pipe(
+          Effect.provide(smtpProviderLayer().pipe(Layer.provide(localGuard))),
+          Effect.flip
+        );
+
+        assert.strictEqual(receivedServerName, "xn--mnchen-3ya.example");
+      })
   );
 
   test.effect(
