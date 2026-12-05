@@ -1,8 +1,9 @@
 import { Banner } from "@cloudflare/kumo";
+import { CampaignNotFound, CampaignNotSending } from "@repo/domain";
 import type { Campaign, Organization } from "@repo/domain";
-import { Predicate } from "effect";
 import { useEffect, useId } from "react";
 
+import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { stillToSend } from "./campaign-progress.tsx";
@@ -10,8 +11,7 @@ import { useCancelCampaign } from "./campaigns-api.ts";
 
 /** Whether the API refused because the Campaign had already moved on, such as finished or cancelled elsewhere. */
 export const movedOn = (failure: Error) =>
-  Predicate.isTagged(failure, "CampaignNotSending") ||
-  Predicate.isTagged(failure, "CampaignNotFound");
+  failure instanceof CampaignNotSending || failure instanceof CampaignNotFound;
 
 const contacts = (count: number) =>
   `${formatCount(count)} ${count === 1 ? "contact" : "contacts"}`;
@@ -94,11 +94,13 @@ export const CancelCampaignDialog = ({
   const problem =
     cancel.error === null || movedOn(cancel.error)
       ? null
-      : `${
-          Predicate.isTagged(cancel.error, "SignInRequired")
-            ? "You’ve been signed out. Sign in again, then cancel it."
-            : "Mailquilt couldn’t reach its server. Check your connection, then try again."
-        } ${stillWhat}`;
+      : matchApiError(cancel.error, {
+          fallback: `Mailquilt couldn’t reach its server. Check your connection, then try again. ${stillWhat}`,
+          overrides: {
+            RateLimited: (error) => `${rateLimitedMessage(error)} ${stillWhat}`,
+            SignInRequired: `You’ve been signed out. Sign in again, then cancel it. ${stillWhat}`,
+          },
+        });
 
   return (
     <ActionDialog

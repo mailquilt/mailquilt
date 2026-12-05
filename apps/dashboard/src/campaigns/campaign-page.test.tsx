@@ -1,4 +1,4 @@
-import { CampaignIdSchema, Organization } from "@repo/domain";
+import { CampaignIdSchema, Organization, withFooterHtml } from "@repo/domain";
 import { focusManager } from "@tanstack/react-query";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { DateTime, Deferred, Effect, Schema } from "effect";
@@ -13,6 +13,7 @@ import {
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { CampaignPage } from "./campaign-page.tsx";
+import { appendPreviewFooter } from "./campaign-preview.tsx";
 import { SENDING_POLL_MS } from "./campaigns-api.ts";
 import {
   CAMPAIGN,
@@ -516,9 +517,24 @@ describe("one campaign's page", () => {
   });
 
   it("asks for a postal address, with a link to add it, before a draft can be sent", async () => {
+    let previewCalls = 0;
+
     server.use(
       ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.post(`${CAMPAIGN}/preview`, () => {
+        previewCalls += 1;
+
+        return HttpResponse.json({
+          html: withFooterHtml(DRAFT.html, {
+            addressLine: null,
+            preferencesUrl: null,
+            unsubscribeUrl: null,
+          }),
+          subject: DRAFT.subject,
+          text: "Hello",
+        });
+      })
     );
     renderPage(
       Schema.decodeUnknownSync(Organization)({ ...ACME, postalAddress: null })
@@ -528,11 +544,13 @@ describe("one campaign's page", () => {
       screen.findByText("Add a postal address before sending")
     ).resolves.toBeDefined();
     expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Send test" })).toBeDefined();
     expect(
       screen
         .getByRole("link", { name: "Add postal address" })
         .getAttribute("href")
     ).toBe("/settings");
+    await expect.poll(() => previewCalls).toBe(1);
     expect(
       screen.getByTitle("Preview of the email").getAttribute("srcdoc")
     ).toContain(">Your postal address goes here</span></p>");
@@ -567,14 +585,30 @@ describe("one campaign's page", () => {
   });
 
   it("previews the email with the footer it's sent with", async () => {
+    let previewCalls = 0;
+
     server.use(
       ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.post(`${CAMPAIGN}/preview`, () => {
+        previewCalls += 1;
+
+        return HttpResponse.json({
+          html: withFooterHtml(DRAFT.html, {
+            addressLine: "Acme Newsletter, 14 Mill Lane, Bristol BS1 4XE",
+            preferencesUrl: null,
+            unsubscribeUrl: null,
+          }),
+          subject: DRAFT.subject,
+          text: "Hello",
+        });
+      })
     );
     renderPage();
 
     const preview = await screen.findByTitle("Preview of the email");
 
+    await expect.poll(() => previewCalls).toBe(1);
     expect(preview.getAttribute("srcdoc")).toContain(
       ">Acme Newsletter, 14 Mill Lane, Bristol BS1 4XE</p>"
     );
@@ -690,5 +724,92 @@ describe("one campaign's page", () => {
     expect(alert.textContent).toContain("Too many requests");
     expect(alert.textContent).toContain("45 seconds");
     expect(alert.textContent).not.toContain("Check your connection");
+  });
+
+  it("blocks sending while a missed tracking-domain schedule still has tracking enabled, while keeping Send test available", async () => {
+    const missedTracked = {
+      ...DRAFT,
+      schedule: {
+        at: "2026-11-25T09:00:00.000Z",
+        missed: "tracking-domain-required",
+        timeZone: "UTC",
+      },
+      trackOpens: true,
+    };
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(missedTracked))
+    );
+    renderPage();
+
+    await expect(
+      screen.findByText(/Configure a tracking domain in Organization settings/u)
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Send test" })).toBeDefined();
+  });
+
+  it("unblocks a missed tracking-domain draft once open and click tracking are turned off", async () => {
+    const missedUntracked = {
+      ...DRAFT,
+      schedule: {
+        at: "2026-11-25T09:00:00.000Z",
+        missed: "tracking-domain-required",
+        timeZone: "UTC",
+      },
+      trackClicks: false,
+      trackOpens: false,
+    };
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(missedUntracked))
+    );
+    renderPage();
+
+    await expect(
+      screen.findByText(/Schedule it again, or send it now\./u)
+    ).resolves.toBeDefined();
+    expect(screen.getByRole("button", { name: "Send now" })).toBeDefined();
+  });
+
+  it("hides admin-only setup links from members on CampaignPage", async () => {
+    const memberOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      postalAddress: null,
+      role: "member",
+    });
+
+    server.use(
+      ...ready({ domains: [] }),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, postalAddress: null, role: "member" }])
+      ),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+    renderPage(memberOrg);
+
+    await expect(
+      screen.findByText(/Ask an organization admin or owner/u)
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByRole("link", { name: "Add postal address" })
+    ).toBeNull();
+    expect(screen.queryByRole("link", { name: "Add acme.example" })).toBeNull();
+  });
+
+  it("replaces only the trailing footer slot in appendPreviewFooter when the body contains matching text", () => {
+    const noAddressOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      postalAddress: null,
+    });
+
+    const body = "<p>Your postal address goes here</p>";
+    const result = appendPreviewFooter(body, noAddressOrg);
+
+    expect(result.startsWith(body)).toBeTruthy();
+    expect(result).toContain(">Your postal address goes here</span></p>");
   });
 });

@@ -532,6 +532,17 @@ const findReadyDomain = (domains: readonly SendingDomain[] | undefined) =>
     return status === "ready" || status === "warning";
   });
 
+const waitingForData = (query: {
+  readonly errorUpdatedAt: number;
+  readonly isPending: boolean;
+  readonly isPlaceholderData: boolean;
+}) => loadingFirstTime(query) || query.isPlaceholderData;
+
+const hasActiveCampaign = (campaigns: readonly { readonly status: string }[]) =>
+  campaigns.some(
+    (campaign) => campaign.status !== "draft" && campaign.status !== "cancelled"
+  );
+
 /**
  * How many setup steps are done, the first connected provider's name, and
  * the first Sending Domain that can send (or, while none can, the first
@@ -598,7 +609,7 @@ export const useSetupProgress = () => {
     };
   }
 
-  if (loadingFirstTime(contacts) || loadingFirstTime(campaigns)) {
+  if (waitingForData(contacts) || waitingForData(campaigns)) {
     return;
   }
 
@@ -625,9 +636,7 @@ export const useSetupProgress = () => {
     };
   }
 
-  const sentCampaign = campaigns.data.campaigns.some(
-    (campaign) => campaign.status !== "draft"
-  );
+  const sentCampaign = hasActiveCampaign(campaigns.data.campaigns);
 
   return {
     connectedProvider: first.name,

@@ -12,6 +12,7 @@ const decodeFieldIssue = Schema.decodeUnknownOption(FieldIssue);
 type InputProps = Omit<
   React.ComponentProps<typeof Input>,
   | "aria-invalid"
+  | "className"
   | "description"
   | "error"
   | "label"
@@ -34,14 +35,17 @@ export const FormField = ({
   areaRef,
   className,
   description,
+  disabled,
   field,
   label,
+  required,
   rows,
   size,
   ...inputProps
 }: InputProps & {
   addon?: React.ReactNode;
   areaRef?: React.Ref<HTMLTextAreaElement>;
+  className?: string;
   description?: React.ReactNode;
   field: AnyFieldApi;
   label: string;
@@ -88,7 +92,7 @@ export const FormField = ({
         autoComplete={inputProps.autoComplete}
         className={`${className ?? ""} ${TEXT_SAFARI_WONT_ZOOM_INTO}`}
         description={description}
-        disabled={inputProps.disabled}
+        disabled={disabled}
         error={error}
         id={inputProps.id}
         label={label}
@@ -96,7 +100,7 @@ export const FormField = ({
         onChange={(event) => field.handleChange(event.target.value)}
         placeholder={inputProps.placeholder}
         ref={areaRef}
-        required={inputProps.required}
+        required={required}
         rows={rows}
         value={String(field.state.value)}
       />
@@ -106,15 +110,18 @@ export const FormField = ({
   if (addon !== undefined) {
     return (
       <InputGroup
+        className={className}
         description={description}
+        disabled={disabled}
         error={error}
         label={label}
+        required={required}
         size={size}
       >
         <InputGroup.Input
           {...inputProps}
           {...control}
-          className={`${className ?? ""} ${TEXT_SAFARI_WONT_ZOOM_INTO}`}
+          className={TEXT_SAFARI_WONT_ZOOM_INTO}
         />
         <InputGroup.Addon align="end">{addon}</InputGroup.Addon>
       </InputGroup>
@@ -127,8 +134,10 @@ export const FormField = ({
       {...control}
       className={`${className ?? ""} ${TEXT_SAFARI_WONT_ZOOM_INTO}`}
       description={description}
+      disabled={disabled}
       error={error}
       label={label}
+      required={required}
       size={size}
     />
   );

@@ -234,6 +234,7 @@ describe("scheduling a campaign", () => {
     await expect(
       screen.findByText("No one to send to yet")
     ).resolves.toBeDefined();
+    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
     expect(statusLine()).toContain("Draft");
   });
 

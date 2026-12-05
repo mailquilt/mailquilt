@@ -1,28 +1,22 @@
 import { Banner, DropdownMenu } from "@cloudflare/kumo";
 import type { Organization, SendingDomain } from "@repo/domain";
-import { Predicate } from "effect";
 import { useId } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { DotsThreeIcon, TrashIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useRemoveSendingDomain } from "./domains-api.ts";
 
-const removeDomainError = (error: Error, domain: string) => {
-  if (Predicate.isTagged(error, "InsufficientRole")) {
-    return "Only an organization owner or admin can remove a domain.";
-  }
-
-  if (Predicate.isTagged(error, "SendingDomainNotFound")) {
-    return `${domain} no longer exists. Someone may have removed it.`;
-  }
-
-  if (Predicate.isTagged(error, "SignInRequired")) {
-    return "You’ve been signed out. Sign in again, then try again.";
-  }
-
-  return `Mailquilt couldn’t confirm that ${domain} was removed. Try again.`;
-};
+const removeDomainError = (error: Error, domain: string) =>
+  matchApiError(error, {
+    fallback: `Mailquilt couldn’t confirm that ${domain} was removed. Try again.`,
+    overrides: {
+      InsufficientRole:
+        "Only an organization owner or admin can remove a domain.",
+      SendingDomainNotFound: `${domain} no longer exists. Someone may have removed it.`,
+    },
+  });
 
 /**
  * Asks before removing a Sending Domain, and removes it. Its row, or its

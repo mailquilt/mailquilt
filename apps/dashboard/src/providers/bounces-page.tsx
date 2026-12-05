@@ -1,12 +1,17 @@
 import { Button, ClipboardText, LinkButton } from "@cloudflare/kumo";
+import {
+  InsufficientRole,
+  ProviderConnectionNotFound,
+  SignInRequired,
+} from "@repo/domain";
 import type {
   Organization,
   ProviderConnectionId,
   SesConnection,
 } from "@repo/domain";
-import { Predicate } from "effect";
 import { useLayoutEffect, useRef } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
 import { ArrowSquareOutIcon, WarningCircleIcon } from "../icons/icons.tsx";
@@ -60,35 +65,31 @@ const ConsoleLink = ({
 );
 
 const addressFailureOf = (error: Error | null) => {
-  if (error !== null && Predicate.isTagged(error, "InsufficientRole")) {
+  if (error === null) {
     return {
-      canRetry: false,
+      canRetry: true,
       message:
+        "The address didn’t load. Check your connection, then try again.",
+    };
+  }
+
+  const canRetry = !(
+    error instanceof InsufficientRole ||
+    error instanceof ProviderConnectionNotFound ||
+    error instanceof SignInRequired
+  );
+
+  const message = matchApiError(error, {
+    fallback: "The address didn’t load. Check your connection, then try again.",
+    overrides: {
+      InsufficientRole:
         "Only an organization owner or admin can view this notifications address.",
-    };
-  }
+      ProviderConnectionNotFound:
+        "This connection no longer exists. Someone may have deleted it.",
+    },
+  });
 
-  if (
-    error !== null &&
-    Predicate.isTagged(error, "ProviderConnectionNotFound")
-  ) {
-    return {
-      canRetry: false,
-      message: "This connection no longer exists. Someone may have deleted it.",
-    };
-  }
-
-  if (error !== null && Predicate.isTagged(error, "SignInRequired")) {
-    return {
-      canRetry: false,
-      message: "You’ve been signed out. Sign in again, then try again.",
-    };
-  }
-
-  return {
-    canRetry: true,
-    message: "The address didn’t load. Check your connection, then try again.",
-  };
+  return { canRetry, message };
 };
 
 const AddressFailed = ({

@@ -27,7 +27,8 @@ import type {
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
-import { Predicate, Redacted, Schema } from "effect";
+import { Redacted, Schema } from "effect";
+import { useId } from "react";
 
 import { matchApiError, recentSignInMessage } from "../api-errors.ts";
 import { PasswordField } from "../auth/password-field.tsx";
@@ -120,16 +121,36 @@ const FIELD = "w-full max-sm:h-11 pointer-coarse:h-11";
 /** What the form hands back: the connection to save, its credentials left out to keep the saved ones. */
 export type ConnectionFormResult = ConnectionToSave;
 
+const HEADER_SAFE_CREDENTIAL = /^[\u0020-\u007E]+$/u;
+
 const issue = (message: string) => ({ message });
 
-const credentialIssue = (value: string, missing: string) => {
-  if (value.trim() === "") {
+const credentialIssue = (value: string, missing: string, trim = false) => {
+  const checked = trim ? value.trim() : value;
+
+  if (checked.trim() === "") {
     return issue(missing);
   }
 
-  return value.length > MAX_CREDENTIAL_LENGTH
+  return checked.length > MAX_CREDENTIAL_LENGTH
     ? issue(`Use at most ${MAX_CREDENTIAL_LENGTH} characters.`)
     : undefined;
+};
+
+const accessKeyIssue = (value: string, missing: string) => {
+  const trimmed = value.trim();
+
+  if (trimmed === "") {
+    return issue(missing);
+  }
+
+  if (trimmed.length > MAX_CREDENTIAL_LENGTH) {
+    return issue(`Use at most ${MAX_CREDENTIAL_LENGTH} characters.`);
+  }
+
+  return HEADER_SAFE_CREDENTIAL.test(trimmed)
+    ? undefined
+    : issue("Use only printable ASCII characters without line breaks.");
 };
 
 /** An SMTP server already saved, as the API shows it: without its credentials, only whether it has them. */
@@ -176,16 +197,34 @@ export const serverFailureMessage = (
     return;
   }
 
-  return Predicate.isTagged(failure, "CredentialsRequired")
-    ? SERVER_CHANGED_MESSAGE
-    : otherwise(failure);
+  return matchApiError(failure, {
+    fallback: otherwise,
+    overrides: {
+      CredentialsRequired: SERVER_CHANGED_MESSAGE,
+    },
+  });
 };
 
-const otherConnectionFailure = (failure: Error) =>
-  matchApiError(failure, {
+const CREDENTIALS_MESSAGE: Record<Provider, string> = {
+  cloudflare: ACCOUNT_CHANGED_MESSAGE,
+  ses: REGION_CHANGED_MESSAGE,
+  smtp: SERVER_CHANGED_MESSAGE,
+};
+
+/** What to say when saving a Provider Connection through `provider` failed. */
+export const connectionFailureMessage = (
+  failure: Error | null,
+  provider: Provider
+) => {
+  if (failure === null) {
+    return;
+  }
+
+  return matchApiError(failure, {
     fallback:
       "Mailquilt couldn’t save the connection. Check your connection, then try again.",
     overrides: {
+      CredentialsRequired: CREDENTIALS_MESSAGE[provider],
       InsufficientRole:
         "Only an organization owner or admin can manage provider connections.",
       ProviderConnectionNotFound:
@@ -193,25 +232,6 @@ const otherConnectionFailure = (failure: Error) =>
       RecentSignInRequired: recentSignInMessage("Saving a provider connection"),
     },
   });
-
-/** What to say when saving a Provider Connection through `provider` failed. */
-export const connectionFailureMessage = (
-  failure: Error | null,
-  provider: Provider
-) => {
-  if (provider === "smtp") {
-    return serverFailureMessage(failure, otherConnectionFailure);
-  }
-
-  if (failure === null) {
-    return;
-  }
-
-  if (!Predicate.isTagged(failure, "CredentialsRequired")) {
-    return otherConnectionFailure(failure);
-  }
-
-  return provider === "ses" ? REGION_CHANGED_MESSAGE : ACCOUNT_CHANGED_MESSAGE;
 };
 
 const decodeHost = Schema.decodeSync(SmtpHost);
@@ -429,11 +449,8 @@ const SignInChoice = ({
   field: AnyFieldApi;
   saved: boolean;
 }) => {
-  const error = field.state.meta.errors.at(0);
-
-  const message = Predicate.hasProperty(error, "message")
-    ? String(error.message)
-    : undefined;
+  const { message, submissions } = useFieldError(field);
+  const errorId = useId();
 
   if (!saved) {
     return (
@@ -448,19 +465,31 @@ const SignInChoice = ({
   }
 
   return (
-    <Radio.Group
-      error={message}
-      legend="Username and password"
-      name={field.name}
-      onValueChange={(value) =>
-        field.handleChange(Schema.decodeUnknownSync(SignInSchema)(value))
-      }
-      value={field.state.value}
-    >
-      <Radio.Item label="Keep the saved ones" value="keep" />
-      <Radio.Item label="Enter new ones" value="new" />
-      <Radio.Item label="This server doesn’t need a sign-in" value="none" />
-    </Radio.Group>
+    <div className="flex flex-col gap-2">
+      <Radio.Group
+        aria-describedby={message === undefined ? undefined : errorId}
+        legend="Username and password"
+        name={field.name}
+        onValueChange={(value) =>
+          field.handleChange(Schema.decodeUnknownSync(SignInSchema)(value))
+        }
+        value={field.state.value}
+      >
+        <Radio.Item label="Keep the saved ones" value="keep" />
+        <Radio.Item label="Enter new ones" value="new" />
+        <Radio.Item label="This server doesn’t need a sign-in" value="none" />
+      </Radio.Group>
+      {message === undefined ? null : (
+        <p
+          className="text-sm text-kumo-danger"
+          id={errorId}
+          key={submissions}
+          role="alert"
+        >
+          {message}
+        </p>
+      )}
+    </div>
   );
 };
 
@@ -471,21 +500,34 @@ const SavedSecretChoice = ({
   field: AnyFieldApi;
   legend: string;
 }) => {
-  const { message } = useFieldError(field);
+  const { message, submissions } = useFieldError(field);
+  const errorId = useId();
 
   return (
-    <Radio.Group
-      error={message}
-      legend={legend}
-      name={field.name}
-      onValueChange={(value) =>
-        field.handleChange(Schema.decodeUnknownSync(AccessKeySchema)(value))
-      }
-      value={field.state.value}
-    >
-      <Radio.Item label="Keep the saved one" value="keep" />
-      <Radio.Item label="Enter a new one" value="new" />
-    </Radio.Group>
+    <div className="flex flex-col gap-2">
+      <Radio.Group
+        aria-describedby={message === undefined ? undefined : errorId}
+        legend={legend}
+        name={field.name}
+        onValueChange={(value) =>
+          field.handleChange(Schema.decodeUnknownSync(AccessKeySchema)(value))
+        }
+        value={field.state.value}
+      >
+        <Radio.Item label="Keep the saved one" value="keep" />
+        <Radio.Item label="Enter a new one" value="new" />
+      </Radio.Group>
+      {message === undefined ? null : (
+        <p
+          className="text-sm text-kumo-danger"
+          id={errorId}
+          key={submissions}
+          role="alert"
+        >
+          {message}
+        </p>
+      )}
+    </div>
   );
 };
 
@@ -786,7 +828,7 @@ export const ConnectionForm = ({
                   name="username"
                   validators={{
                     onSubmit: ({ value }) =>
-                      credentialIssue(value, "Enter the username."),
+                      credentialIssue(value, "Enter the username.", true),
                   }}
                 >
                   {(field) => (
@@ -871,7 +913,7 @@ export const ConnectionForm = ({
                   name="accessKeyId"
                   validators={{
                     onSubmit: ({ value }) =>
-                      credentialIssue(value, "Enter the access key ID."),
+                      accessKeyIssue(value, "Enter the access key ID."),
                   }}
                 >
                   {(field) => (
@@ -891,7 +933,7 @@ export const ConnectionForm = ({
                   name="secretAccessKey"
                   validators={{
                     onSubmit: ({ value }) =>
-                      credentialIssue(value, "Enter the secret access key."),
+                      accessKeyIssue(value, "Enter the secret access key."),
                   }}
                 >
                   {(field) => (
@@ -973,7 +1015,7 @@ export const ConnectionForm = ({
                 name="apiToken"
                 validators={{
                   onSubmit: ({ value }) =>
-                    credentialIssue(value, "Enter the API token."),
+                    accessKeyIssue(value, "Enter the API token."),
                 }}
               >
                 {(field) => (

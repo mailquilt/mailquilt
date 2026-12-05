@@ -1,10 +1,13 @@
+import { MAX_CONTACT_SEARCH_LENGTH } from "@repo/domain";
 import type { Contact, ContactId, OrganizationId } from "@repo/domain";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { callApi } from "../api.ts";
 
 export const SAMPLE_CONTACT_VALUE = "__sample__";
+
+const SEARCH_DEBOUNCE_MS = 250;
 
 type PageCursor =
   | { readonly direction: "after"; readonly id: ContactId }
@@ -17,7 +20,7 @@ interface ContactPickerQuery {
 }
 
 const buildQuery = (search: string, cursor: PageCursor | undefined) => {
-  const trimmed = search.trim();
+  const trimmed = search.trim().slice(0, MAX_CONTACT_SEARCH_LENGTH);
 
   const query: ContactPickerQuery = {};
 
@@ -44,12 +47,21 @@ export const useContactPicker = (
   enabled = true
 ) => {
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [cursor, setCursor] = useState<PageCursor>();
   const [selectedContact, setSelectedContact] = useState<Contact>();
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, SEARCH_DEBOUNCE_MS);
+
+    return () => clearTimeout(timer);
+  }, [search]);
+
   const queryParams = useMemo(
-    () => buildQuery(search, cursor),
-    [cursor, search]
+    () => buildQuery(debouncedSearch, cursor),
+    [cursor, debouncedSearch]
   );
 
   const pageQuery = useQuery({
@@ -104,7 +116,7 @@ export const useContactPicker = (
   };
 
   const updateSearch = (next: string) => {
-    setSearch(next);
+    setSearch(next.slice(0, MAX_CONTACT_SEARCH_LENGTH));
     setCursor(undefined);
   };
 

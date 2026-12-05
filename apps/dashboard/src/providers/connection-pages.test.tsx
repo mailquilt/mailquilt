@@ -1,5 +1,5 @@
 import { Organization, ProviderConnectionIdSchema } from "@repo/domain";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -528,6 +528,18 @@ describe("connecting and editing an SMTP server", () => {
     ).resolves.toBeTruthy();
     expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
 
+    cleanup();
+
+    let connectionsRequested = 0;
+
+    server.use(
+      http.get(CONNECTIONS, () => {
+        connectionsRequested += 1;
+
+        return HttpResponse.json([POSTMARK]);
+      })
+    );
+
     renderWithOrganizations(
       <EditPage
         organization={memberOrg}
@@ -535,7 +547,11 @@ describe("connecting and editing an SMTP server", () => {
       />
     );
 
+    await expect(
+      screen.findByRole("heading", { name: "Admin access required" })
+    ).resolves.toBeTruthy();
     expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(connectionsRequested).toBe(0);
   });
 
   it("shows a permission message when saving a connection returns InsufficientRole", async () => {
@@ -602,5 +618,56 @@ describe("connecting and editing an SMTP server", () => {
 
     expect(alert.textContent).toContain("last 10 minutes");
     expect(alert.textContent).not.toContain("Check your connection");
+  });
+
+  it("rejects non-ASCII characters in Cloudflare API tokens client-side without calling the API", async () => {
+    let posted = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(CONNECTIONS, () => {
+        posted += 1;
+
+        return HttpResponse.json(CLOUDFLARE, { status: 201 });
+      })
+    );
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    fireEvent.click(
+      await screen.findByRole("radio", { name: /Cloudflare Email/u })
+    );
+    type("Name", "Cloudflare");
+    type("Account ID", "023e105f4ecef8ad9ca31a8372d0c353");
+    fireEvent.change(
+      screen.getByLabelText("API token", { selector: "input" }),
+      { target: { value: "tok\u200Ben" } }
+    );
+    type("From email", "news@acme.example");
+    submit();
+
+    await expect(
+      screen.findByText(
+        "Use only printable ASCII characters without line breaks."
+      )
+    ).resolves.toBeDefined();
+    expect(posted).toBe(0);
+  });
+
+  it("announces the saved-credentials radio error with role=alert when keeping credentials for a changed server", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK]))
+    );
+    renderEdit();
+
+    await screen.findByDisplayValue("Postmark");
+    type("Host", "smtp.changed.example");
+    fireEvent.click(screen.getByRole("radio", { name: "Keep the saved ones" }));
+    submit();
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("You changed the server");
   });
 });

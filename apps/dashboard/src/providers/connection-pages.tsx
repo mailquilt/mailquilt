@@ -5,7 +5,6 @@ import type {
   ProviderConnectionId,
 } from "@repo/domain";
 import { useNavigate } from "@tanstack/react-router";
-import { Predicate } from "effect";
 
 import { loadingFirstTime } from "../api.ts";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
@@ -57,17 +56,6 @@ const FormPage = ({
 const senderDescription = (provider: keyof typeof SENDER_DESCRIPTION) =>
   SENDER_DESCRIPTION[provider];
 
-const saveFailureMessage = (
-  failure: Error | null,
-  provider: Parameters<typeof connectionFailureMessage>[1]
-) => {
-  if (failure !== null && Predicate.isTagged(failure, "InsufficientRole")) {
-    return "Only an organization owner or admin can manage provider connections.";
-  }
-
-  return connectionFailureMessage(failure, provider);
-};
-
 const AdminOnlyConnectionState = ({ description }: { description: string }) => (
   <div className="mq-capped">
     <TableRegion label="Provider connection">
@@ -118,7 +106,7 @@ export const ConnectPage = ({
         cancelHref="/providers"
         chooseProvider
         failureMessage={(provider) =>
-          saveFailureMessage(create.error, provider)
+          connectionFailureMessage(create.error, provider)
         }
         onProviderChange={() => {
           if (!create.isPending) {
@@ -235,7 +223,7 @@ export const EditPage = ({
         connection={connection}
         cancelHref="/providers"
         failureMessage={(provider) =>
-          saveFailureMessage(update.error, provider)
+          connectionFailureMessage(update.error, provider)
         }
         senderDescription={senderDescription}
         senderExample={SENDER_EXAMPLE}

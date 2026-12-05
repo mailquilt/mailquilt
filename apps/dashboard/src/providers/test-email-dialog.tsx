@@ -1,10 +1,12 @@
 import { ClipboardText, Collapsible, LinkButton } from "@cloudflare/kumo";
 import {
+  InsufficientRole,
   MailAddress,
   OrganizationSuspended,
   ProviderConnectionNotFound,
   RateLimited,
   SendFailed,
+  SignInRequired,
   TEST_EMAIL_LIMIT,
   TEST_EMAIL_SUBJECT,
 } from "@repo/domain";
@@ -15,7 +17,7 @@ import type {
   TestEmailSent,
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
-import { Predicate, Schema } from "effect";
+import { Schema } from "effect";
 import { useId, useRef, useState } from "react";
 
 import { QuiltSlot } from "../brand/quilt-block.tsx";
@@ -69,6 +71,16 @@ const sendFailure = (
   reason: SendFailureReason,
   detail: string
 ) => {
+  if (reason === "failed" && detail.includes("credentials couldn't be read")) {
+    return {
+      canEdit: true,
+      detail,
+      detailLabel: "What went wrong",
+      fix: "Re-enter the connection’s credentials, then try again. No email was sent.",
+      title: "Mailquilt couldn’t read the saved credentials",
+    } satisfies Failure;
+  }
+
   const { host, server } = whereItSends(connection);
 
   const byReason: Record<SendFailureReason, Omit<Failure, "detail">> = {
@@ -156,6 +168,12 @@ const sendFailure = (
       fix: "Check the access key ID and secret access key in AWS IAM, that the key may send email through SES, and that sending isn’t paused in the SES console.",
       title: "SES refused to send for this account",
     },
+    failed: {
+      ...byReason.failed,
+      detailLabel: "What went wrong",
+      fix: "It may still arrive. Check the inbox before you send again.",
+      title: "SES didn’t confirm it sent the email",
+    },
     unreachable: {
       ...byReason.unreachable,
       fix: "Check the connection’s Region, and that this Mailquilt server can reach AWS.",
@@ -199,7 +217,7 @@ const failureOf = (connection: ProviderConnection, error: Error) => {
     } satisfies Failure;
   }
 
-  if (Predicate.isTagged(error, "InsufficientRole")) {
+  if (error instanceof InsufficientRole) {
     return {
       canEdit: false,
       fix: "Ask an organization admin or owner to send test emails through this provider.",
@@ -207,7 +225,7 @@ const failureOf = (connection: ProviderConnection, error: Error) => {
     } satisfies Failure;
   }
 
-  if (Predicate.isTagged(error, "SignInRequired")) {
+  if (error instanceof SignInRequired) {
     return {
       canEdit: false,
       fix: "Sign in again, then try again.",

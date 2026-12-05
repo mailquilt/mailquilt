@@ -662,4 +662,95 @@ describe("Sending Domains in the dashboard", () => {
     ).resolves.toBeDefined();
     expect(screen.queryByRole("button", { name: "Add domain" })).toBeNull();
   });
+
+  it("enforces the 253-character DNS name limit in AddDomainPage and updates the domain input when the domain prop changes", async () => {
+    let posted = 0;
+    let switchDomain: ((next: string) => void) | undefined;
+
+    const SwitchableAddDomain = () => {
+      const [domain, setDomain] = useState("first.example");
+      switchDomain = setDomain;
+
+      return <AddDomainPage domain={domain} organization={organization} />;
+    };
+
+    server.use(
+      organizations,
+      http.post(DOMAINS, () => {
+        posted += 1;
+
+        return HttpResponse.json(ACME_DOMAIN, { status: 201 });
+      })
+    );
+
+    renderWithOrganizations(<SwitchableAddDomain />);
+
+    const domainInput = await screen.findByRole<HTMLInputElement>("textbox", {
+      name: "Domain",
+    });
+
+    expect(domainInput.value).toBe("first.example");
+
+    act(() => {
+      switchDomain?.("second.example");
+    });
+
+    await expect.poll(() => domainInput.value).toBe("second.example");
+
+    const label = "a".repeat(60);
+    const longDomain = `${label}.${label}.${label}.${label}.com`;
+
+    fireEvent.change(domainInput, { target: { value: longDomain } });
+    fireEvent.change(screen.getByLabelText("Selector 1"), {
+      target: { value: "s1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add domain" }));
+
+    await expect(
+      screen.findAllByText(
+        "This domain and its selectors are too long for DNS to look up."
+      )
+    ).resolves.not.toHaveLength(0);
+    expect(posted).toBe(0);
+  });
+
+  it("stops 60-second polling in DomainPage after a terminal error", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let checks = 0;
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD])),
+      http.post(CHECK, () => {
+        checks += 1;
+
+        return HttpResponse.json(
+          { _tag: "SendingDomainNotFound" },
+          { status: 404 }
+        );
+      })
+    );
+
+    renderWithOrganizations(
+      <DomainPage
+        organization={organization}
+        sendingDomainId={SendingDomainIdSchema.make(ACME_DOMAIN_HELD.id)}
+      />
+    );
+
+    await screen.findByRole("heading", { name: ACME_DOMAIN_HELD.domain });
+    fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+
+    await expect(
+      screen.findByText("This domain no longer exists")
+    ).resolves.toBeDefined();
+    expect(checks).toBe(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(130_000);
+    });
+
+    expect(checks).toBe(1);
+  });
 });

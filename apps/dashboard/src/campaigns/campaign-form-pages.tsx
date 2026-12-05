@@ -1,14 +1,22 @@
 import { Banner, LinkButton } from "@cloudflare/kumo";
+import {
+  CampaignNotDraft,
+  ListNotFound,
+  ProviderConnectionNotFound,
+  TrackingDomainRequired,
+} from "@repo/domain";
 import type {
+  Campaign,
   CampaignId,
   Organization,
   Template,
   TemplateId,
 } from "@repo/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Predicate } from "effect";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { useLists } from "../audience/audience-api.ts";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
@@ -66,46 +74,52 @@ const saveFailureMessage = (failure: Error | null, saving: string) => {
     return;
   }
 
-  if (Predicate.isTagged(failure, "ListNotFound")) {
-    return "A list you chose was deleted. Choose another.";
-  }
-
-  if (Predicate.isTagged(failure, "ProviderConnectionNotFound")) {
-    return "The provider connection you chose was deleted. Choose another.";
-  }
-
-  if (Predicate.isTagged(failure, "CampaignNotDraft")) {
-    return "This campaign was scheduled or has started sending, so it can’t be changed now.";
-  }
-
-  if (Predicate.isTagged(failure, "CampaignNotFound")) {
-    return "This campaign was deleted, so it can’t be saved.";
-  }
-
-  if (Predicate.isTagged(failure, "TrackingDomainRequired")) {
-    return "Hosted installs require your organization’s own tracking domain before open or click tracking can be turned on.";
-  }
-
-  return `Mailquilt couldn’t save ${saving}. Check your connection, then try again.`;
+  return matchApiError(failure, {
+    fallback: `Mailquilt couldn’t save ${saving}. Check your connection, then try again.`,
+    overrides: {
+      CampaignNotDraft:
+        "This campaign was scheduled or has started sending, so it can’t be changed now.",
+      CampaignNotFound: "This campaign was deleted, so it can’t be saved.",
+      ListNotFound: "A list you chose was deleted. Choose another.",
+      ProviderConnectionNotFound:
+        "The provider connection you chose was deleted. Choose another.",
+      TrackingDomainRequired:
+        "Hosted installs require your organization’s own tracking domain before open or click tracking can be turned on.",
+    },
+  });
 };
 
 const useChoices = (organization: Organization) => {
   const lists = useLists(organization.id);
   const connections = useProviderConnections(organization.id);
+  const [formWasReady, setFormWasReady] = useState(false);
 
-  const loading = [lists, connections].some(loadingFirstTime);
+  if (
+    !formWasReady &&
+    lists.data !== undefined &&
+    connections.data !== undefined &&
+    isReadyToWrite(connections.data, lists.data)
+  ) {
+    setFormWasReady(true);
+  }
+
+  const loading = !formWasReady && [lists, connections].some(loadingFirstTime);
 
   const refetchDeleted = (failure: Error) => {
-    if (Predicate.isTagged(failure, "ListNotFound")) {
+    if (failure instanceof ListNotFound) {
       lists.refetch();
     }
 
-    if (Predicate.isTagged(failure, "ProviderConnectionNotFound")) {
+    if (failure instanceof ProviderConnectionNotFound) {
       connections.refetch();
     }
   };
 
   const unavailable = () => {
+    if (formWasReady) {
+      return null;
+    }
+
     if (lists.data === undefined || connections.data === undefined) {
       return (
         <InPlaceOfForm>
@@ -279,10 +293,7 @@ export const NewCampaignPage = ({
         organization={organization}
         submitLabel="Save draft"
         template={copiedTemplate}
-        trackingDomainRequired={Predicate.isTagged(
-          create.error,
-          "TrackingDomainRequired"
-        )}
+        trackingDomainRequired={create.error instanceof TrackingDomainRequired}
       />
     </FormPage>
   );
@@ -301,12 +312,35 @@ export const EditCampaignPage = ({
   const update = useUpdateCampaign(organization.id, campaignId);
   const navigate = useNavigate();
   const toasts = useConfirmationToast();
+  const queryClient = useQueryClient();
+  const [lockedDraft, setLockedDraft] = useState<Campaign | null>(null);
+  const staleDraft = useRef(false);
 
-  if (choices.loading || loadingFirstTime(campaign)) {
+  if (
+    lockedDraft === null &&
+    campaign.data !== undefined &&
+    campaign.data !== null &&
+    campaign.data.status === "draft"
+  ) {
+    setLockedDraft(campaign.data);
+  }
+
+  useEffect(
+    () => () => {
+      if (staleDraft.current) {
+        void queryClient.invalidateQueries({
+          queryKey: ["organizations", organization.id, "campaigns"],
+        });
+      }
+    },
+    [organization.id, queryClient]
+  );
+
+  if (choices.loading || (lockedDraft === null && loadingFirstTime(campaign))) {
     return <PageAreaLoading label="Loading the draft" />;
   }
 
-  const draft = campaign.data;
+  const draft = lockedDraft ?? campaign.data;
   const ownPage = `/campaigns/${campaignId}`;
 
   const crumbs =
@@ -387,8 +421,8 @@ export const EditCampaignPage = ({
             onError: (failure) => {
               choices.refetchDeleted(failure);
 
-              if (Predicate.isTagged(failure, "CampaignNotDraft")) {
-                campaign.refetch();
+              if (failure instanceof CampaignNotDraft) {
+                staleDraft.current = true;
               }
             },
             onSuccess: () => {
@@ -402,10 +436,7 @@ export const EditCampaignPage = ({
         }
         organization={organization}
         submitLabel="Save changes"
-        trackingDomainRequired={Predicate.isTagged(
-          update.error,
-          "TrackingDomainRequired"
-        )}
+        trackingDomainRequired={update.error instanceof TrackingDomainRequired}
       />
     );
   };

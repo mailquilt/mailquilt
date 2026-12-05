@@ -11,7 +11,7 @@ import type {
   SmtpServer,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Effect, Predicate } from "effect";
+import { Effect } from "effect";
 
 import { callApi, retryUnlessSignedOut } from "../api.ts";
 
@@ -231,11 +231,6 @@ export const useSendTestEmail = (
       ),
   });
 
-const retrySesNotificationsUrl = (failures: number, error: Error) =>
-  !Predicate.isTagged(error, "InsufficientRole") &&
-  !Predicate.isTagged(error, "ProviderConnectionNotFound") &&
-  retryUnlessSignedOut(failures, error);
-
 /**
  * The URL an SES connection's SNS topic posts its bounces and complaints
  * to. It doesn't change, so it's asked for once per page. Only an SES
@@ -262,6 +257,6 @@ export const useSesNotificationsUrl = (
       providerConnectionId,
       "ses-notifications-url",
     ],
-    retry: retrySesNotificationsUrl,
+    retry: retryUnlessSignedOut,
     staleTime: Number.POSITIVE_INFINITY,
   });

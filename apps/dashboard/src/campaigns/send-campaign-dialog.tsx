@@ -1,7 +1,17 @@
 import { Banner } from "@cloudflare/kumo";
-import { DnsLookupFailed } from "@repo/domain";
+import {
+  CampaignNotDraft,
+  CampaignNotFound,
+  DnsLookupFailed,
+  NoSubscribedContacts,
+  OrganizationSuspended,
+  PostalAddressRequired,
+  ProviderConnectionNotFound,
+  SendingDomainNotReady,
+  SendingDomainRequired,
+  TrackingDomainRequired,
+} from "@repo/domain";
 import type { Campaign, List, Organization } from "@repo/domain";
-import { Predicate } from "effect";
 import { useId } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
@@ -24,39 +34,39 @@ export type SendRefusal =
 
 /** The refusal a failure to send or schedule is, if it is one. */
 export const refusalOf = (failure: Error) => {
-  if (Predicate.isTagged(failure, "CampaignNotDraft")) {
+  if (failure instanceof CampaignNotDraft) {
     return "already" satisfies SendRefusal;
   }
 
-  if (Predicate.isTagged(failure, "ProviderConnectionNotFound")) {
+  if (failure instanceof ProviderConnectionNotFound) {
     return "connection" satisfies SendRefusal;
   }
 
-  if (Predicate.isTagged(failure, "NoSubscribedContacts")) {
+  if (failure instanceof NoSubscribedContacts) {
     return "nobody" satisfies SendRefusal;
   }
 
-  if (Predicate.isTagged(failure, "PostalAddressRequired")) {
+  if (failure instanceof PostalAddressRequired) {
     return "address" satisfies SendRefusal;
   }
 
-  if (Predicate.isTagged(failure, "SendingDomainRequired")) {
+  if (failure instanceof SendingDomainRequired) {
     return "domain" satisfies SendRefusal;
   }
 
-  if (Predicate.isTagged(failure, "SendingDomainNotReady")) {
+  if (failure instanceof SendingDomainNotReady) {
     return "domain-held" satisfies SendRefusal;
   }
 
-  if (Predicate.isTagged(failure, "CampaignNotFound")) {
+  if (failure instanceof CampaignNotFound) {
     return "gone" satisfies SendRefusal;
   }
 
-  if (Predicate.isTagged(failure, "OrganizationSuspended")) {
+  if (failure instanceof OrganizationSuspended) {
     return "suspended" satisfies SendRefusal;
   }
 
-  if (Predicate.isTagged(failure, "TrackingDomainRequired")) {
+  if (failure instanceof TrackingDomainRequired) {
     return "tracking-domain" satisfies SendRefusal;
   }
 };

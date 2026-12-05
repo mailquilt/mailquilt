@@ -6,8 +6,9 @@ import {
   inputVariants,
   Popover,
 } from "@cloudflare/kumo";
+import { ScheduleInPast } from "@repo/domain";
 import type { Campaign, Organization } from "@repo/domain";
-import { Array as Arr, DateTime, Option, Order, Predicate } from "effect";
+import { Array as Arr, DateTime, Option, Order } from "effect";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
@@ -585,7 +586,7 @@ export const ScheduleCampaignDialog = ({
   const problem =
     failure === null ||
     refusalOf(failure) !== undefined ||
-    Predicate.isTagged(failure, "ScheduleInPast")
+    failure instanceof ScheduleInPast
       ? undefined
       : problemOf(failure, moving);
 
@@ -619,7 +620,7 @@ export const ScheduleCampaignDialog = ({
       { localDateTime: `${day}T${exactTime}`, timeZone: zone },
       {
         onError: (error) => {
-          if (Predicate.isTagged(error, "ScheduleInPast")) {
+          if (error instanceof ScheduleInPast) {
             setRefusedAsPast(true);
             timeInput.current?.focus();
 

@@ -1,11 +1,14 @@
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ACME_DOMAIN, ACME_DOMAIN_HELD } from "../domains/test-domains.ts";
 import { SignedInApp } from "../layout/signed-in-app.tsx";
+import { useOrganizations } from "../organizations/organizations.tsx";
 import {
   ACME,
+  BOLT,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
 import { Route as HomeRoute } from "../routes/_app/index.tsx";
@@ -71,7 +74,21 @@ const POSTMARK = {
   smtp: { host: "smtp.postmarkapp.com", port: 587, security: "starttls" },
 };
 
+const SwitchToBoltButton = () => {
+  const { switchTo } = useOrganizations();
+
+  return (
+    <button onClick={() => switchTo(BOLT.id)} type="button">
+      Switch to Bolt
+    </button>
+  );
+};
+
 describe("setup steps", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("starts with naming an organization", async () => {
     server.use(http.get("*/api/organizations", () => HttpResponse.json([])));
 
@@ -354,5 +371,206 @@ describe("setup steps", () => {
     expect(alert.textContent).toContain("Your setup didn’t load");
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Connect provider" })).toBeNull();
+  });
+
+  it("does not mark step 5 done for cancelled-only campaigns and does not poll while sending", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let campaignRequests = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      http.get(CONTACTS, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 5,
+        })
+      ),
+      http.get(CAMPAIGNS, () => {
+        campaignRequests += 1;
+
+        return HttpResponse.json({
+          campaigns: [
+            {
+              createdAt: "2026-11-22T09:00:00.000Z",
+              excludedListIds: [],
+              from: { email: "news@acme.example", name: null },
+              id: "cmp_01h455vb4pex5vsknk084sn02q",
+              listIds: ["lst_01h455vb4pex5vsknk084sn02q"],
+              providerConnectionId: POSTMARK.id,
+              recipients: { failed: 0, sent: 1, total: 5 },
+              replyTo: null,
+              schedule: null,
+              sendingStartedAt: "2026-11-22T09:05:00.000Z",
+              sentAt: null,
+              status: "cancelled",
+              subject: "Cancelled issue",
+              trackClicks: false,
+              trackOpens: false,
+            },
+          ],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        });
+      })
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    await expect(
+      screen.findByRole("list", {
+        name: "Steps to your first campaign, 4 of 5 done",
+      })
+    ).resolves.toBeDefined();
+    cleanup();
+
+    campaignRequests = 0;
+    server.use(
+      http.get(CAMPAIGNS, () => {
+        campaignRequests += 1;
+
+        return HttpResponse.json({
+          campaigns: [
+            {
+              createdAt: "2026-11-22T09:00:00.000Z",
+              excludedListIds: [],
+              from: { email: "news@acme.example", name: null },
+              id: "cmp_01h455vb4pex5vsknk084sn02q",
+              listIds: ["lst_01h455vb4pex5vsknk084sn02q"],
+              providerConnectionId: POSTMARK.id,
+              recipients: { failed: 0, sent: 1, total: 5 },
+              replyTo: null,
+              schedule: null,
+              sendingStartedAt: "2026-11-22T09:05:00.000Z",
+              sentAt: null,
+              status: "sending",
+              subject: "Sending issue",
+              trackClicks: false,
+              trackOpens: false,
+            },
+          ],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        });
+      })
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    await expect(
+      screen.findByRole("list", {
+        name: "Steps to your first campaign, 5 of 5 done",
+      })
+    ).resolves.toBeDefined();
+    const afterLoad = campaignRequests;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+
+    expect(campaignRequests).toBe(afterLoad);
+  });
+
+  it("does not flash the previous Organization's contact or campaign progress while switching Organizations", async () => {
+    const boltContactsGate = Deferred.makeUnsafe<boolean>();
+
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/organizations", () => HttpResponse.json([ACME, BOLT])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      http.get(CONTACTS, async ({ params }) => {
+        if (params.organizationId === BOLT.id) {
+          await Effect.runPromise(Deferred.await(boltContactsGate));
+
+          return HttpResponse.json({
+            contacts: [],
+            next: null,
+            previous: null,
+            start: 0,
+            total: 0,
+          });
+        }
+
+        return HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 12,
+        });
+      }),
+      http.get(CAMPAIGNS, ({ params }) =>
+        HttpResponse.json({
+          campaigns:
+            params.organizationId === ACME.id
+              ? [
+                  {
+                    createdAt: "2026-11-22T09:00:00.000Z",
+                    excludedListIds: [],
+                    from: { email: "news@acme.example", name: null },
+                    id: "cmp_01h455vb4pex5vsknk084sn02q",
+                    listIds: ["lst_01h455vb4pex5vsknk084sn02q"],
+                    providerConnectionId: POSTMARK.id,
+                    recipients: { failed: 0, sent: 12, total: 12 },
+                    replyTo: null,
+                    schedule: null,
+                    sendingStartedAt: "2026-11-22T09:05:00.000Z",
+                    sentAt: "2026-11-22T09:06:00.000Z",
+                    status: "sent",
+                    subject: "November issue",
+                    trackClicks: false,
+                    trackOpens: false,
+                  },
+                ]
+              : [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: params.organizationId === ACME.id ? 1 : 0,
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <>
+        <SwitchToBoltButton />
+        <Home />
+      </>
+    );
+
+    await expect(
+      screen.findByRole("list", {
+        name: "Steps to your first campaign, 5 of 5 done",
+      })
+    ).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to Bolt" }));
+
+    await expect(
+      screen.findByText("Loading your setup")
+    ).resolves.toBeDefined();
+    expect(screen.queryByText("12 contacts")).toBeNull();
+    expect(
+      screen.queryByRole("list", {
+        name: "Steps to your first campaign, 5 of 5 done",
+      })
+    ).toBeNull();
+
+    Deferred.doneUnsafe(boltContactsGate, Effect.succeed(true));
+
+    await expect(
+      screen.findByRole("list", {
+        name: "Steps to your first campaign, 3 of 5 done",
+      })
+    ).resolves.toBeDefined();
   });
 });

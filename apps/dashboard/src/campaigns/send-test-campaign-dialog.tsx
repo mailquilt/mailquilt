@@ -1,4 +1,4 @@
-import { Banner, Button, Input, Select } from "@cloudflare/kumo";
+import { Banner } from "@cloudflare/kumo";
 import {
   ContactIdSchema,
   RateLimited,
@@ -12,13 +12,14 @@ import { matchApiError } from "../api-errors.ts";
 import { domainOf } from "../domains/dns-records.ts";
 import { LockSimpleIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
-import { BusyButton } from "../layout/busy-button.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
-import {
-  SAMPLE_CONTACT_VALUE,
-  useContactPicker,
-} from "./campaign-contact-picker.ts";
+import { useContactPicker } from "./campaign-contact-picker.ts";
 import { useSendCampaignTest } from "./campaigns-api.ts";
+import {
+  ContactPickerSearchPager,
+  ContactPickerSelect,
+  ContactPickerStatus,
+} from "./contact-picker.tsx";
 import { dnsProblemOf } from "./send-campaign-dialog.tsx";
 
 const SECONDS_PER_MINUTE = 60;
@@ -161,96 +162,21 @@ export const SendTestCampaignDialog = ({
           </span>
         </div>
 
-        <div className="flex flex-col gap-2">
-          <Select
+        <div className="flex flex-col gap-2 outline-none" tabIndex={-1}>
+          <ContactPickerSelect
             className="w-full max-sm:h-11 pointer-coarse:h-11"
             description="Choose any Contact to check how their custom fields and fallbacks render."
             label="Fill merge tags as"
-            onValueChange={(value) => {
-              picker.selectByValue(
-                value === null ? SAMPLE_CONTACT_VALUE : String(value)
-              );
-              setOutcome(undefined);
-            }}
-            renderValue={() =>
-              chosenContact === undefined
-                ? `${account.email} (sample values)`
-                : chosenContact.email
-            }
-            value={
-              chosenContact === undefined
-                ? SAMPLE_CONTACT_VALUE
-                : chosenContact.id
-            }
-          >
-            <Select.Option value={SAMPLE_CONTACT_VALUE}>
-              {account.email} (sample values)
-            </Select.Option>
-            {picker.contacts.map((contact) => (
-              <Select.Option key={contact.id} value={contact.id}>
-                {contact.email}
-              </Select.Option>
-            ))}
-          </Select>
-
-          {picker.isPending ? (
-            <p className="text-xs text-kumo-subtle">Loading contacts…</p>
-          ) : null}
-
-          {picker.isError ? (
-            <div
-              className="flex items-center justify-between gap-2 text-xs text-kumo-danger"
-              role="alert"
-            >
-              <span>Couldn’t load contacts.</span>
-              <Button
-                onClick={picker.handleRetry}
-                size="sm"
-                type="button"
-                variant="secondary"
-              >
-                Try again
-              </Button>
-            </div>
-          ) : null}
-
-          {picker.hasMoreControls ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Input
-                aria-label="Filter test contacts by email"
-                className="h-8 flex-1 text-xs max-sm:text-lg pointer-coarse:text-lg"
-                onChange={(event) => picker.setSearch(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                  }
-                }}
-                placeholder="Find contact by email…"
-                type="search"
-                value={picker.search}
-              />
-              <BusyButton
-                busy={picker.isFetching}
-                disabled={!picker.hasPrevious}
-                onClick={picker.handlePreviousPage}
-                size="sm"
-                type="button"
-                variant="secondary"
-              >
-                Previous
-              </BusyButton>
-              <BusyButton
-                busy={picker.isFetching}
-                disabled={!picker.hasNext}
-                onClick={picker.handleNextPage}
-                size="sm"
-                type="button"
-                variant="secondary"
-              >
-                Next
-              </BusyButton>
-            </div>
-          ) : null}
+            onSelect={() => setOutcome(undefined)}
+            picker={picker}
+            sampleLabel={`${account.email} (sample values)`}
+          />
+          <ContactPickerStatus picker={picker} />
+          <ContactPickerSearchPager
+            inputClassName="h-8 flex-1 text-xs max-sm:text-lg pointer-coarse:text-lg"
+            picker={picker}
+            searchLabel="Filter test contacts by email"
+          />
         </div>
 
         {outcome?.kind === "sent" ? (
