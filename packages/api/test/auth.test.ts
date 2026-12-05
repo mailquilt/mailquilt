@@ -1726,6 +1726,35 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
   );
 
   test.effect(
+    "lists active sessions after a session is older than 24 hours",
+    () =>
+      Effect.gen(function* listSessionsAfter24Hours() {
+        const account = yield* signedInAccount;
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* sql`
+          update sessions
+          set created_at = now() - interval '25 hours'
+          where user_id = (
+            select id from users where lower(email) = lower(${account.email})
+          )
+        `;
+
+        const listed = yield* send("GET", "/api/auth/list-sessions", {
+          headers: { cookie: account.cookie },
+        });
+
+        assert.strictEqual(listed.status, 200);
+
+        const sessions = yield* Effect.promise(() => listed.json()).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(ListedSessionsResponse))
+        );
+
+        assert.isAbove(sessions.length, 0);
+      })
+  );
+
+  test.effect(
     "returns 404 for unconfigured OAuth providers and disallowed OAuth callbacks",
     () =>
       Effect.gen(function* unconfiguredSocial() {
