@@ -60,8 +60,7 @@ const SenderNameLength = Schema.isMaxLength(MAX_NAME_LENGTH, {
   message: `Use at most ${MAX_NAME_LENGTH} characters.`,
 });
 
-/** The name an email shows as its sender. Spaces around it are trimmed. */
-export const SenderName = Schema.Trim.check(
+const SenderName = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a sender name." }),
   SenderNameLength
 );
@@ -225,12 +224,7 @@ const MAX_REGION_LENGTH = 30;
 
 const AWS_REGION = /^[a-z]{2}(?:-[a-z]+)+-\d{1,2}$/u;
 
-/**
- * The AWS Region an SES account sends from, such as `eu-west-1`. Spaces
- * around it are trimmed. Mailquilt calls only SES's own endpoint for it,
- * `email.<region>.amazonaws.com`, so it's never a host a member chooses.
- */
-export const SesRegion = Schema.Trim.check(
+const SesRegion = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter the AWS Region." }),
   Schema.isMaxLength(MAX_REGION_LENGTH, {
     message: `Use at most ${MAX_REGION_LENGTH} characters.`,

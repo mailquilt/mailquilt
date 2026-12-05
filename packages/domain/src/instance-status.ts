@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 
 import { SignUpPolicySchema } from "./instance.ts";
 
-export const SocialProvidersStatus = Schema.Struct({
+const SocialProvidersStatus = Schema.Struct({
   github: Schema.Boolean,
   google: Schema.Boolean,
 });

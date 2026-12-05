@@ -19,11 +19,9 @@ import { callApi, retryUnlessSignedOut } from "../api.ts";
 export const connectionsKey = (organizationId: OrganizationId) =>
   ["organizations", organizationId, "provider-connections"] as const;
 
-/** A Provider Connection's settings as the connect and edit forms send them, without its credentials. */
-export type ConnectionSettings = {
+type ConnectionSettings = {
   readonly name: string;
   readonly from: typeof Sender.Type;
-  /** Its sending rate; `null` for none. */
   readonly emailsPerMinute: number | null;
 } & (
   | { readonly provider: "smtp"; readonly smtp: typeof SmtpServer.Type }

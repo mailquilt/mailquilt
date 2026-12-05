@@ -8,12 +8,14 @@
     "check-types": "turbo run check-types",
     "check": "ultracite check",
     "fix": "ultracite fix",
+    "knip": "knip",
     "test": "turbo run test"
   },
   "devDependencies": {
     "@astrojs/compiler-rs": "catalog:",
     "@interfere/landmines": "catalog:",
     "@shadcn/lint": "catalog:",
+    "knip": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "turbo": "catalog:",

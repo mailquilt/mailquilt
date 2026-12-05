@@ -18,7 +18,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { matchApiError } from "../api-errors.ts";
+import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { FileArrowUpIcon, FileCsvIcon } from "../icons/icons.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
@@ -1010,7 +1010,7 @@ export const ContactImportPage = ({
 
       if (
         activeImportQuery.isError &&
-        Predicate.isTagged(activeImportQuery.error, "ContactImportNotFound")
+        isApiErrorTag(activeImportQuery.error, "ContactImportNotFound")
       ) {
         return (
           <EmptyState

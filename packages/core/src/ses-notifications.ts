@@ -77,8 +77,7 @@ const requireSesConnection = (id: ProviderConnectionId) =>
   });
 
 // WARNING: SNS stops retrying an HTTP delivery within an hour, so no genuine message is older; one that is is a replay, and a copy within the hour is caught by its recorded ID.
-/** How long after SNS first sends a message it's accepted, and its ID kept. */
-export const SNS_MESSAGE_LIFETIME = Duration.hours(1);
+const SNS_MESSAGE_LIFETIME = Duration.hours(1);
 
 interface NotificationsTarget {
   readonly organizationId: OrganizationId;
@@ -89,7 +88,12 @@ const Target = Schema.Tuple([OrganizationIdSchema, ProviderConnectionIdSchema]);
 
 const decodeTarget = Schema.decodeUnknownEffect(Target);
 
-const targetOf = (token: string) =>
+/**
+ * Verifies an SES notifications webhook token and decodes the Organization
+ * and Provider Connection IDs it names. Fails with `InvalidToken` if the
+ * signature is invalid or the payload does not decode to a valid target pair.
+ */
+export const verifySesNotificationsToken = (token: string) =>
   Effect.gen(function* target() {
     const tokens = yield* SignedTokens;
     const payload = yield* tokens.verify("ses-notifications", token);
@@ -142,9 +146,11 @@ const inOrganizationOf =
  * still has fails with `InvalidToken`, and a message SNS didn't sign, or
  * older than an hour, with `InvalidSnsMessage`.
  */
-export const receiveSesNotification = (token: string, body: string) =>
+export const receiveSesNotification = (
+  target: NotificationsTarget,
+  body: string
+) =>
   Effect.gen(function* receiveNotification() {
-    const target = yield* targetOf(token);
     const notifications = yield* SesNotifications;
     const feedback = yield* DeliveryFeedback;
 

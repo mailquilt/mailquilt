@@ -54,8 +54,7 @@ export const DkimSelector = Schema.Trim.pipe(
   )
 );
 
-/** A Sending Domain's DKIM selectors: at least one, each once. */
-export const DkimSelectors = Schema.NonEmptyArray(DkimSelector).check(
+const DkimSelectors = Schema.NonEmptyArray(DkimSelector).check(
   Schema.isMaxLength(MAX_DKIM_SELECTORS, {
     message: `Enter at most ${MAX_DKIM_SELECTORS} selectors.`,
   }),

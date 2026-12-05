@@ -14,8 +14,7 @@ export const API_KEY_RATE_LIMIT = {
   minutes: 1,
 } as const;
 
-/** Maximum length of an API key's display name. */
-export const MAX_API_KEY_NAME_LENGTH = 100;
+const MAX_API_KEY_NAME_LENGTH = 100;
 
 /** All scopes an API key may be granted. */
 export const API_KEY_SCOPES = [

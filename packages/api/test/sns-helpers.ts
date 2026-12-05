@@ -37,8 +37,7 @@ export const notification = (message: string, timestamp = new Date()) =>
     Type: "Notification",
   }) satisfies UnsignedSnsMessage;
 
-/** Asserts every required security header on the SES webhook endpoint (`docs/agents/testing.md`). */
-export const assertWebhookSecurityHeaders = (headers: Headers) => {
+const assertWebhookSecurityHeaders = (headers: Headers) => {
   assert.strictEqual(headers.get("content-security-policy"), API_CSP);
   assert.strictEqual(headers.get("x-content-type-options"), "nosniff");
   assert.strictEqual(headers.get("x-frame-options"), "DENY");

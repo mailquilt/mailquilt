@@ -26,8 +26,7 @@ import { RateLimiter } from "./rate-limiter.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
 import { SignupFormNotFound } from "./signup-form-not-found.ts";
 
-/** Public signup form rate limit: 10 submissions per minute per IP (`docs/security.md`). */
-export const SIGNUP_FORM_RATE_LIMIT: RateLimitRule = {
+const SIGNUP_FORM_RATE_LIMIT: RateLimitRule = {
   max: 10,
   window: Duration.minutes(1),
 };
@@ -188,8 +187,7 @@ export const updateSignupForm = (listId: ListId, changes: SignupFormChanges) =>
     return toSignupForm(saved, origin, challenge);
   });
 
-/** What the public signup page renders for an enabled slug. */
-export interface PublicSignupPage {
+interface PublicSignupPage {
   readonly form: PublicSignupForm;
   readonly challenge: SignupFormChallenge;
 }

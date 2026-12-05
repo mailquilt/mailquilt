@@ -5,7 +5,7 @@ import { useForm } from "@tanstack/react-form";
 import { Option, Predicate, Schema } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { matchApiError } from "../api-errors.ts";
+import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
@@ -169,7 +169,7 @@ export const AddContactDialog = ({
               form.getFieldValue("email") === value.email;
 
             if (
-              Predicate.isTagged(error, "ContactAlreadyExists") &&
+              isApiErrorTag(error, "ContactAlreadyExists") &&
               stillTheSameAddress
             ) {
               form.setFieldMeta("email", (meta) => ({
@@ -225,7 +225,7 @@ export const AddContactDialog = ({
   };
 
   const failedOtherwise =
-    create.isError && !Predicate.isTagged(create.error, "ContactAlreadyExists");
+    create.isError && !isApiErrorTag(create.error, "ContactAlreadyExists");
 
   return (
     <ActionDialog

@@ -14,8 +14,7 @@ export interface SocialProvidersConfig {
   readonly google?: Option.Option<OAuthProviderCredentials>;
 }
 
-/** Normalized social sign-in providers stored on `AuthConfig`. */
-export interface ResolvedSocialProviders {
+interface ResolvedSocialProviders {
   readonly github: Option.Option<OAuthProviderCredentials>;
   readonly google: Option.Option<OAuthProviderCredentials>;
 }

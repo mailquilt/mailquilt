@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@cloudflare/kumo": "catalog:",
+    "@phosphor-icons/react": "catalog:",
     "@repo/contract": "workspace:*",
     "@repo/core": "workspace:*",
     "@repo/domain": "workspace:*",

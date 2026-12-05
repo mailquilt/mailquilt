@@ -17,7 +17,6 @@
     "@hugeicons/core-free-icons": "catalog:",
     "@hugeicons/react": "catalog:",
     "@mailquilt/core": "catalog:",
-    "@mailquilt/editor": "catalog:",
     "@mailquilt/react": "catalog:",
     "@phosphor-icons/react": "catalog:",
     "@repo/contract": "workspace:*",

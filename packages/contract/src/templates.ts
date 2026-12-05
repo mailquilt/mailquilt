@@ -23,8 +23,7 @@ import { cursorPageQuery, organizationParams } from "./params.ts";
 
 const templateParams = { ...organizationParams, templateId: TemplateIdSchema };
 
-/** Which page of Templates to list: the `next` or `previous` cursor of another page (ADR 0008). */
-export const TemplateQuery = cursorPageQuery(TemplateIdSchema);
+const TemplateQuery = cursorPageQuery(TemplateIdSchema);
 
 /**
  * An Organization's reusable email Templates (`tpl_…`). Each Template is

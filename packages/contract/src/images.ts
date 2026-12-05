@@ -24,8 +24,7 @@ const imageParams = {
   imageId: ImageIdSchema,
 };
 
-/** Which page of uploaded images to list (ADR 0008). */
-export const ImageQuery = cursorPageQuery(ImageIdSchema);
+const ImageQuery = cursorPageQuery(ImageIdSchema);
 
 /**
  * Uploaded images for an Organization (PNG, JPEG, GIF, and WebP up to 5 MiB).

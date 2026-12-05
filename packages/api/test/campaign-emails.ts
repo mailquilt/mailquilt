@@ -141,7 +141,7 @@ export const assertPublicPageHeaders = (headers: Headers) => {
   assert.deepStrictEqual(headers.getSetCookie(), []);
 };
 
-export const responseOf = (response: Response) =>
+const responseOf = (response: Response) =>
   Effect.gen(function* readResponse() {
     assertPublicPageHeaders(response.headers);
 

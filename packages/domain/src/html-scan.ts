@@ -313,27 +313,17 @@ export const advanceHtmlState = (
   return current;
 };
 
-/** One parsed attribute on an HTML opening tag. */
-export interface HtmlAttribute {
-  /** Lowercased attribute name. */
+interface HtmlAttribute {
   readonly name: string;
-  /** Start offset of the attribute name in the HTML string. */
   readonly start: number;
-  /** Exclusive end offset of the attribute (past the closing quote or value). */
   readonly end: number;
-  /** Raw attribute value without surrounding quotes, or `null` for a boolean attribute. */
   readonly value: string | null;
 }
 
-/** One parsed HTML opening tag outside HTML comments and other tags' attributes. */
-export interface HtmlOpenTag {
-  /** Lowercased tag name. */
+interface HtmlOpenTag {
   readonly name: string;
-  /** Start offset of `<` in the HTML string. */
   readonly start: number;
-  /** Exclusive end offset (one past `>`). */
   readonly end: number;
-  /** Parsed attributes in source order. */
   readonly attributes: readonly HtmlAttribute[];
 }
 

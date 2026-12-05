@@ -1,5 +1,4 @@
-/** Result of compiling MJML source to responsive email HTML in the browser. */
-export type MjmlCompileResult =
+type MjmlCompileResult =
   | { readonly ok: true; readonly html: string }
   | { readonly ok: false; readonly error: string };
 

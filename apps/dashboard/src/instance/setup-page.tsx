@@ -1,8 +1,8 @@
 import { Banner, Button } from "@cloudflare/kumo";
 import { Navigate, useNavigate } from "@tanstack/react-router";
-import { Predicate } from "effect";
 import { useCallback, useState } from "react";
 
+import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import {
   PASSWORD_COMPROMISED_MESSAGE,
   UNREACHABLE_MESSAGE,
@@ -45,16 +45,17 @@ export const SetupPage = () => {
     return <Navigate replace to="/sign-in" />;
   }
 
-  const taken = Predicate.isTagged(setUp.error, "SetupClosed");
-  const compromised = Predicate.isTagged(setUp.error, "PasswordCompromised");
+  const taken = isApiErrorTag(setUp.error, "SetupClosed");
 
-  let problem: string | null = null;
-
-  if (compromised) {
-    problem = PASSWORD_COMPROMISED_MESSAGE;
-  } else if (setUp.isError) {
-    problem = UNREACHABLE_MESSAGE;
-  }
+  const problem =
+    setUp.isError && !taken
+      ? matchApiError(setUp.error, {
+          fallback: UNREACHABLE_MESSAGE,
+          overrides: {
+            PasswordCompromised: PASSWORD_COMPROMISED_MESSAGE,
+          },
+        })
+      : null;
 
   const goToSignIn = async ({ justSetUp }: { justSetUp: boolean }) => {
     await markSetUp();

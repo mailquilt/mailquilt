@@ -113,4 +113,32 @@ describe("unanswered HTTP send errors", () => {
       assert.strictEqual(outcome.failed.reason, "unreachable");
     }
   });
+
+  it("scrubs quoted auth headers, URL credentials, tokens, API keys, and emails from details", () => {
+    const raw = [
+      'header "Bearer tok with spaces"',
+      'auth "AWS4-HMAC-SHA256 Credential=EXAMPLE/20261205/us-east-1/ses/aws4_request, Signature=abcdef"',
+      "https://user:pass@proxy.example/send?token=1.abc.def",
+      "mq_test_aaa_bbb",
+      "recipient alice@example.com",
+    ].join(" | ");
+
+    const outcome = unanswered("SES", transportError(new Error(raw)));
+
+    assert.strictEqual(outcome._tag, "SendFailed");
+
+    if (outcome._tag === "SendFailed") {
+      assert.isFalse(outcome.detail.includes("tok with spaces"));
+      assert.isFalse(outcome.detail.includes("Signature=abcdef"));
+      assert.isFalse(outcome.detail.includes("user:pass"));
+      assert.isFalse(outcome.detail.includes("1.abc.def"));
+      assert.isFalse(outcome.detail.includes("mq_test_aaa_bbb"));
+      assert.isFalse(outcome.detail.includes("alice@example.com"));
+      assert.isTrue(
+        outcome.detail.includes("https://[redacted]@proxy.example")
+      );
+      assert.isTrue(outcome.detail.includes("?token=[redacted]"));
+      assert.isTrue(outcome.detail.includes("[redacted-email]"));
+    }
+  });
 });

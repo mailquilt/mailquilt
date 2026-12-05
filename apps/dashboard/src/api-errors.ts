@@ -3,8 +3,7 @@ import { Predicate } from "effect";
 
 const SECONDS_PER_MINUTE = 60;
 
-/** Tagged API errors with shared plain-English copy across the dashboard. */
-export const COMMON_API_ERROR_TAGS = [
+const COMMON_API_ERROR_TAGS = [
   "RecentSignInRequired",
   "OrganizationSuspended",
   "TrackingDomainRequired",

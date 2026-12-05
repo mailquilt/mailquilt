@@ -9,8 +9,28 @@ import {
   formatContactFieldCsvValue,
   formatCsvRow,
 } from "./csv-export.ts";
-import { parseCsvText } from "./csv-parser.ts";
+import { createCsvStreamParser } from "./csv-parser.ts";
 import { ListIdSchema } from "./ids.ts";
+
+const parseCsvText = (text: string) => {
+  const parser = createCsvStreamParser();
+  const pushed = parser.push(text);
+
+  if (!pushed.ok) {
+    return pushed;
+  }
+
+  const finished = parser.finish();
+
+  if (!finished.ok) {
+    return finished;
+  }
+
+  return {
+    ok: true as const,
+    rows: [...pushed.rows, ...finished.rows],
+  };
+};
 
 const LIST_NEWSLETTER = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
 const LIST_UPDATES = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02r");

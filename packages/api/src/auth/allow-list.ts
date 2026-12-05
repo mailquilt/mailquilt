@@ -4,12 +4,7 @@ export const AUTH_BASE_PATH = "/api/auth";
 const ALLOWED_OAUTH_CALLBACK = /^\/callback\/(?:google|github)$/u;
 const RESET_PASSWORD_CALLBACK = /^\/reset-password\/[^/]+$/u;
 
-/**
- * The Better Auth endpoints Mailquilt uses, by method and path below
- * `AUTH_BASE_PATH`. Our router forwards only these; every other request
- * returns 404 before it reaches Better Auth.
- */
-export const ALLOWED_AUTH_ENDPOINTS = [
+const ALLOWED_AUTH_ENDPOINTS = [
   { method: "POST", path: "/sign-up/email" },
   { method: "POST", path: "/sign-in/email" },
   { method: "POST", path: "/sign-in/magic-link" },

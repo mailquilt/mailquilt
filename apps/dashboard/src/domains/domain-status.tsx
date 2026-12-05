@@ -8,12 +8,7 @@ import type { DnsRecordRow, DomainStatus, Mark } from "./dns-records.ts";
 export const ICON_BUTTON =
   "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus";
 
-/**
- * A domain's status as a small block of the logo: ink can send, the dashed
- * slot is a piece still missing, and pulses while it's checked. Decorative:
- * the words beside it say the same.
- */
-export const DomainBlock = ({
+const DomainBlock = ({
   checking = false,
   status,
 }: {

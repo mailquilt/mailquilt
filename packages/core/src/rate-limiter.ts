@@ -45,8 +45,7 @@ export class RateLimiter extends Context.Service<
   }
 >()("@repo/core/RateLimiter") {}
 
-/** Rounds a rate-limit retry duration up to at least one whole second. */
-export const retryAfterSecondsOf = (retryAfter: Duration.Duration) =>
+const retryAfterSecondsOf = (retryAfter: Duration.Duration) =>
   Math.max(1, Math.ceil(Duration.toSeconds(retryAfter)));
 
 /**

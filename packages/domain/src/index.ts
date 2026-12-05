@@ -1,7 +1,6 @@
 export {
   CAPTCHA_FAILED,
   EmailAddress,
-  MAX_EMAIL_LENGTH,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
   NewPassword,
@@ -26,7 +25,6 @@ export {
   ApiKeyName,
   ApiKeyScopes,
   ApiKeyScopeSchema,
-  MAX_API_KEY_NAME_LENGTH,
 } from "./api-key.ts";
 
 export type { ApiKeyScope } from "./api-key.ts";
@@ -44,7 +42,6 @@ export {
   CampaignHtml,
   CampaignListIds,
   CampaignLists,
-  CampaignStatusSchema,
   campaignHtmlBytes,
   CampaignSubject,
   ExcludedListIds,
@@ -60,16 +57,7 @@ export {
   withFooterText,
 } from "./campaign-footer.ts";
 
-export type { CampaignFooter } from "./campaign-footer.ts";
-
-export {
-  CampaignSchedule,
-  LocalDateTime,
-  MissedScheduleReasonSchema,
-  ScheduleRequest,
-  scheduledInstant,
-  TimeZoneName,
-} from "./campaign-schedule.ts";
+export { ScheduleRequest, scheduledInstant } from "./campaign-schedule.ts";
 
 export type { MissedScheduleReason } from "./campaign-schedule.ts";
 
@@ -89,13 +77,7 @@ export {
   CampaignTestSendRequest,
 } from "./campaign-preview.ts";
 
-export {
-  renderMergeTagsHtml,
-  renderMergeTagsSubject,
-  renderMergeTagsText,
-} from "./merge-tags.ts";
-
-export type { MergeTagContext } from "./merge-tags.ts";
+export { renderMergeTagsHtml, renderMergeTagsSubject } from "./merge-tags.ts";
 
 export { CampaignReport } from "./campaign-report.ts";
 
@@ -116,13 +98,9 @@ export {
   ContactFieldKey,
   ContactFieldName,
   ContactFieldsInput,
-  ContactFieldsSchema,
   ContactFieldTypeSchema,
-  ContactFieldValueSchema,
   ContactSearch,
-  isValidIsoDate,
   MAX_CONTACT_FIELD_KEY_LENGTH,
-  MAX_CONTACT_FIELD_NAME_LENGTH,
   MAX_CONTACT_FIELD_TEXT_LENGTH,
   MAX_CONTACT_FIELDS,
   MAX_CONTACT_SEARCH_LENGTH,
@@ -136,7 +114,6 @@ export type {
   ContactFieldsPatch,
   ContactFieldType,
   ContactFieldValue,
-  FieldValidationResult,
   TypedContactFieldValue,
 } from "./contact-field.ts";
 
@@ -148,60 +125,31 @@ export { ContactImportNotStartable } from "./contact-import-not-startable.ts";
 
 export {
   ContactImport,
-  ContactImportColumnIndex,
   ContactImportFilename,
   ContactImportMappingSchema,
   ContactImportStartInput,
-  ContactImportStatusSchema,
   MAX_CSV_IMPORT_BYTES,
   MAX_CSV_IMPORT_CELL_LENGTH,
   MAX_CSV_IMPORT_COLUMNS,
-  MAX_CSV_IMPORT_FILENAME_LENGTH,
   MAX_CSV_IMPORT_LISTS,
   MAX_CSV_IMPORT_ROWS,
   MAX_CSV_IMPORT_SAMPLE_ROWS,
   parseCsvFieldValue,
 } from "./contact-import.ts";
 
-export { ContactImportSummary } from "./contact-import-summary.ts";
-
 export { ContactImportPage } from "./contact-import-page.ts";
 
-export {
-  ContactImportRowNumber,
-  ContactImportSkippedRow,
-} from "./contact-import-skipped-row.ts";
+export { ContactImportRowNumber } from "./contact-import-skipped-row.ts";
 
 export { ContactImportSkippedRowPage } from "./contact-import-skipped-row-page.ts";
 
-export type {
-  ContactImportMapping,
-  ContactImportStatus,
-} from "./contact-import.ts";
+export type { ContactImportMapping } from "./contact-import.ts";
 
-export {
-  escapeCsvCell,
-  formatContactCsvHeader,
-  formatContactCsvRow,
-  formatContactCsvRows,
-  formatContactFieldCsvValue,
-  formatCsvRow,
-} from "./csv-export.ts";
+export { formatContactCsvHeader, formatContactCsvRows } from "./csv-export.ts";
 
-export type {
-  ContactCsvFieldColumn,
-  ContactCsvListColumn,
-  ContactCsvRow,
-} from "./csv-export.ts";
+export type { ContactCsvRow } from "./csv-export.ts";
 
-export { createCsvStreamParser, parseCsvText } from "./csv-parser.ts";
-
-export type {
-  CsvParseFailure,
-  CsvParseResult,
-  CsvParseRows,
-  CsvStreamParser,
-} from "./csv-parser.ts";
+export { createCsvStreamParser } from "./csv-parser.ts";
 
 export { InvalidContactImportMapping } from "./invalid-contact-import-mapping.ts";
 
@@ -213,6 +161,11 @@ export { ContactPage, PAGE_SIZE } from "./contact-page.ts";
 
 export { Contact, ContactEmail } from "./contact.ts";
 
+/**
+ * Required by `@repo/contract` declaration portability for `Contact.engagement`.
+ *
+ * @public
+ */
 export { ContactEngagement } from "./contact-engagement.ts";
 
 export { Count } from "./count.ts";
@@ -231,11 +184,8 @@ export {
   scanHtmlOpenTags,
 } from "./html-scan.ts";
 
-export type { HtmlAttribute, HtmlOpenTag } from "./html-scan.ts";
-
 export {
   Image,
-  IMAGE_CONTENT_TYPES,
   ImageContentTypeSchema,
   ImageFilename,
   imagePublicPath,
@@ -262,7 +212,6 @@ export {
   ContactFieldIdSchema,
   ContactIdSchema,
   ContactImportIdSchema,
-  encodeTypeId,
   ImageIdSchema,
   InvitationIdSchema,
   ListIdSchema,
@@ -287,7 +236,6 @@ export {
   ProviderConnectionIdSchema,
   SecurityEventIdSchema,
   SendingDomainIdSchema,
-  SubscriptionIdSchema,
   SuppressionIdSchema,
   TemplateIdSchema,
   UserIdSchema,
@@ -307,13 +255,12 @@ export type {
   ProviderConnectionId,
   SecurityEventId,
   SendingDomainId,
-  SubscriptionId,
   SuppressionId,
   TemplateId,
   UserId,
 } from "./ids.ts";
 
-export { SignUpPolicySchema, SystemMailerSourceSchema } from "./instance.ts";
+export { SignUpPolicySchema } from "./instance.ts";
 
 export { InstanceSettings } from "./instance-settings.ts";
 
@@ -323,12 +270,18 @@ export { UpdateCheck } from "./update-check.ts";
 
 export { SystemMailerSettings } from "./system-mailer-settings.ts";
 
-export type { SignUpPolicy, SystemMailerSource } from "./instance.ts";
+export type { SignUpPolicy } from "./instance.ts";
 
 export { InstanceAdminRequired } from "./instance-admin-required.ts";
 
+/**
+ * Required by `@repo/contract` declaration portability for `List.confirmationEmail`.
+ *
+ * @public
+ */
+export { ConfirmationEmail } from "./confirmation-email.ts";
+
 export {
-  ConfirmationEmail,
   ConfirmationEmailBody,
   ConfirmationEmailButtonLabel,
   ConfirmationEmailInput,
@@ -339,8 +292,6 @@ export {
   DEFAULT_CONFIRMATION_BUTTON_LABEL,
   DEFAULT_CONFIRMATION_SUBJECT,
 } from "./confirmation-email.ts";
-
-export type { ConfirmationEmailContent } from "./confirmation-email.ts";
 
 export { ListNotFound } from "./list-not-found.ts";
 
@@ -405,11 +356,9 @@ export {
   ProviderConnectionName,
   Sender,
   SenderInput,
-  SenderName,
   SenderNameInput,
   SesAccount,
   SesCredentials,
-  SesRegion,
   SmtpCredentials,
   SmtpHost,
   SmtpPort,
@@ -435,7 +384,6 @@ export { RecentSignInRequired } from "./recent-sign-in-required.ts";
 
 export {
   SECURITY_EVENT_RETENTION_DAYS,
-  SecurityEvent,
   SecurityEventKindSchema,
 } from "./security-event.ts";
 
@@ -443,7 +391,7 @@ export type { SecurityEventKind } from "./security-event.ts";
 
 export { SecurityEventPage } from "./security-event-page.ts";
 
-export { SendFailed, SendFailureReasonSchema } from "./send-failed.ts";
+export { SendFailed } from "./send-failed.ts";
 
 export type { SendFailureReason } from "./send-failed.ts";
 
@@ -452,7 +400,6 @@ export { SesNotificationsUrl } from "./ses-notifications-url.ts";
 export {
   DkimCheck,
   DkimSelector,
-  DkimSelectors,
   DmarcCheck,
   DomainName,
   MAX_DKIM_SELECTORS,
@@ -488,15 +435,9 @@ export { TemplateSummary } from "./template-summary.ts";
 export {
   CampaignFromTemplateDraft,
   MAX_TEMPLATE_CONTENT_BYTES,
-  MAX_TEMPLATE_NAME_LENGTH,
-  TEMPLATE_FORMATS,
   TemplateDocument,
   TemplateDraft,
-  TemplateFormatSchema,
-  TemplateHtml,
-  TemplateMjml,
   TemplateName,
-  TemplateText,
   templateContentBytes,
 } from "./template-content.ts";
 
@@ -505,13 +446,9 @@ export type {
   TemplateFormat,
 } from "./template-content.ts";
 
-export {
-  ConsentSourceSchema,
-  Subscription,
-  SubscriptionStatusSchema,
-} from "./subscription.ts";
+export { Subscription, SubscriptionStatusSchema } from "./subscription.ts";
 
-export type { ConsentSource, SubscriptionStatus } from "./subscription.ts";
+export type { SubscriptionStatus } from "./subscription.ts";
 
 export { SuppressionNotFound } from "./suppression-not-found.ts";
 
@@ -519,7 +456,7 @@ export { SuppressionNotRemovable } from "./suppression-not-removable.ts";
 
 export { SuppressionPage } from "./suppression-page.ts";
 
-export { Suppression, SuppressionReasonSchema } from "./suppression.ts";
+export { Suppression } from "./suppression.ts";
 
 export type { SuppressionReason } from "./suppression.ts";
 
@@ -535,7 +472,6 @@ export { SetupClosed } from "./setup-closed.ts";
 export { SignInRequired } from "./sign-in-required.ts";
 
 export {
-  CaptchaModeSchema,
   DEFAULT_SIGNUP_CONFIRMATION_MESSAGE,
   DEFAULT_SIGNUP_SUCCESS_MESSAGE,
   SignupForm,
@@ -548,11 +484,7 @@ export {
   signupFormEmbedHtml,
 } from "./signup-form.ts";
 
-export type {
-  CaptchaMode,
-  SignupFormChallenge,
-  SignupFormEmbedContent,
-} from "./signup-form.ts";
+export type { SignupFormChallenge } from "./signup-form.ts";
 
 export { SignupFormSlugRequired } from "./signup-form-slug-required.ts";
 

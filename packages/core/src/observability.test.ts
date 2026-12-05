@@ -1,7 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   ConfigProvider,
-  Deferred,
   Effect,
   Exit,
   Fiber,
@@ -20,7 +19,6 @@ import {
 import { TestClock, TestConsole } from "effect/testing";
 
 import {
-  flushObservability,
   ObservabilityFromEnv,
   parseOtlpEndpoint,
   parseOtlpHeaders,
@@ -109,7 +107,6 @@ describe("observability", () => {
           yield* Effect.logInfo("Started").pipe(
             Effect.annotateLogs({ component: "server" })
           );
-          yield* flushObservability;
 
           return yield* TestConsole.logLines;
         }).pipe(
@@ -151,7 +148,6 @@ describe("observability", () => {
           yield* Effect.logInfo("Handled request").pipe(
             Effect.withSpan("http.request")
           );
-          yield* flushObservability;
 
           return yield* TestConsole.logLines;
         }).pipe(
@@ -218,7 +214,6 @@ describe("observability", () => {
 
         yield* Effect.gen(function* run() {
           yield* Effect.logInfo("No export").pipe(Effect.withSpan("noop"));
-          yield* flushObservability;
         }).pipe(
           Effect.provide(
             ObservabilityFromEnv.pipe(
@@ -268,31 +263,27 @@ describe("observability", () => {
       })
   );
 
-  it.effect(
-    "bounds flushObservability to its 2-second timeout and survives collector errors",
-    () =>
-      Effect.gen(function* flushResilience() {
-        const env = {
-          OTEL_EXPORTER_OTLP_ENDPOINT: "https://otlp.example.test",
-          OTEL_SERVICE_NAME: "mailquilt-test",
-        };
+  it.effect("survives malformed collector responses during OTLP export", () =>
+    Effect.gen(function* collectorResilience() {
+      const env = {
+        OTEL_EXPORTER_OTLP_ENDPOINT: "https://otlp.example.test",
+        OTEL_SERVICE_NAME: "mailquilt-test",
+      };
 
-        const releaseCollector = yield* Deferred.make<boolean>();
-        let flushFinishedBeforeCollector = false;
-
-        const hangingFiber = yield* Effect.gen(function* runHanging() {
-          yield* Effect.logInfo("Stalled collector").pipe(
-            Effect.withSpan("http.stalled")
+      const malformedFiber = yield* Effect.exit(
+        Effect.gen(function* runCollectorError() {
+          yield* Effect.logInfo("Erroring collector").pipe(
+            Effect.withSpan("http.error")
           );
-          yield* flushObservability;
-          flushFinishedBeforeCollector = true;
         }).pipe(
           Effect.provide(
             ObservabilityFromEnv.pipe(
               Layer.provide(
                 fakeHttpClient((request) =>
-                  Deferred.await(releaseCollector).pipe(
-                    Effect.as(fakeJsonResponse(request, 200, {}))
+                  Effect.succeed(
+                    fakeHttpResponse(request, 503, "not-json{", {
+                      headers: { "content-type": "text/plain" },
+                    })
                   )
                 )
               ),
@@ -301,47 +292,15 @@ describe("observability", () => {
               )
             )
           ),
-          Effect.provide(TestConsole.layer),
-          Effect.forkChild
-        );
+          Effect.provide(TestConsole.layer)
+        )
+      ).pipe(Effect.forkChild);
 
-        yield* TestClock.adjust("2 seconds");
-        assert.isTrue(flushFinishedBeforeCollector);
-        yield* Deferred.succeed(releaseCollector, true);
-        yield* Fiber.join(hangingFiber);
+      yield* TestClock.adjust("10 seconds");
+      const malformedExit = yield* Fiber.join(malformedFiber);
 
-        const malformedFiber = yield* Effect.exit(
-          Effect.gen(function* runCollectorError() {
-            yield* Effect.logInfo("Erroring collector").pipe(
-              Effect.withSpan("http.error")
-            );
-            yield* flushObservability;
-          }).pipe(
-            Effect.provide(
-              ObservabilityFromEnv.pipe(
-                Layer.provide(
-                  fakeHttpClient((request) =>
-                    Effect.succeed(
-                      fakeHttpResponse(request, 503, "not-json{", {
-                        headers: { "content-type": "text/plain" },
-                      })
-                    )
-                  )
-                ),
-                Layer.provide(
-                  ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
-                )
-              )
-            ),
-            Effect.provide(TestConsole.layer)
-          )
-        ).pipe(Effect.forkChild);
-
-        yield* TestClock.adjust("10 seconds");
-        const malformedExit = yield* Fiber.join(malformedFiber);
-
-        assert.isTrue(Exit.isSuccess(malformedExit));
-      })
+      assert.isTrue(Exit.isSuccess(malformedExit));
+    })
   );
 
   it.effect(
@@ -364,18 +323,12 @@ describe("observability", () => {
         const response = yield* Effect.gen(function* run() {
           const router = yield* HttpRouter.HttpRouter;
 
-          const result = yield* HttpMiddleware.tracer(
-            router.asHttpEffect()
-          ).pipe(
+          return yield* HttpMiddleware.tracer(router.asHttpEffect()).pipe(
             Effect.provideService(
               HttpServerRequest.HttpServerRequest,
               serverRequest
             )
           );
-
-          yield* flushObservability;
-
-          return result;
         }).pipe(
           Effect.provide(
             HttpRouter.add(

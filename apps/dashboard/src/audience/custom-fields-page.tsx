@@ -12,10 +12,10 @@ import type {
   Organization,
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
-import { Predicate, Schema } from "effect";
+import { Schema } from "effect";
 import { useId, useRef, useState } from "react";
 
-import { matchApiError } from "../api-errors.ts";
+import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
@@ -161,7 +161,7 @@ const AddFieldDialog = ({
 
       create.mutate(decoded, {
         onError: (error) => {
-          if (Predicate.isTagged(error, "ContactFieldAlreadyExists")) {
+          if (isApiErrorTag(error, "ContactFieldAlreadyExists")) {
             form.setFieldMeta("key", (meta) => ({
               ...meta,
               errorMap: {
@@ -187,8 +187,7 @@ const AddFieldDialog = ({
   });
 
   const problem =
-    create.isError &&
-    !Predicate.isTagged(create.error, "ContactFieldAlreadyExists")
+    create.isError && !isApiErrorTag(create.error, "ContactFieldAlreadyExists")
       ? addFieldFailureMessage(create.error)
       : undefined;
 

@@ -1,7 +1,7 @@
-import { ApiKeys, asApiKeyOf, asMemberOf, hashApiKeyToken } from "@repo/core";
+import { asApiKeyOf, asMemberOf } from "@repo/core";
 import type { ApiKeyScope, ListId, OrganizationId, Role } from "@repo/domain";
-import { InsufficientScope, SignInRequired } from "@repo/domain";
-import { Effect, Option } from "effect";
+import { SignInRequired } from "@repo/domain";
+import { Effect } from "effect";
 import { HttpServerRequest } from "effect/http";
 
 import { attachRateLimitHeaders } from "./rate-limit-headers.ts";
@@ -31,26 +31,6 @@ export const requireListScopes = (
     access === "read" ? ["lists:read"] : ["lists:write"]
   ) satisfies readonly ApiKeyScope[];
 };
-
-const requireExtraScopes = (
-  token: string,
-  extraScopes: readonly ApiKeyScope[]
-) =>
-  Effect.gen(function* verifyExtraScopes() {
-    const apiKeys = yield* ApiKeys;
-    const tokenHash = yield* hashApiKeyToken(token);
-    const found = yield* apiKeys.findActiveByHash(tokenHash);
-
-    if (Option.isNone(found)) {
-      return yield* new SignInRequired();
-    }
-
-    for (const scope of extraScopes) {
-      if (!found.value.scopes.includes(scope)) {
-        return yield* new InsufficientScope({ required: scope });
-      }
-    }
-  });
 
 /**
  * Authorizes an Organization-scoped public API endpoint via either a Bearer
@@ -99,17 +79,15 @@ export const authorizeOrganization =
         return yield* new SignInRequired();
       }
 
-      const extraScopes = required.extraScopes ?? [];
+      const requiredScopes: readonly [ApiKeyScope, ...ApiKeyScope[]] = [
+        required.scope,
+        ...(required.extraScopes ?? []),
+      ];
 
-      const scopedEffect =
-        extraScopes.length === 0
-          ? effect
-          : requireExtraScopes(token, extraScopes).pipe(Effect.andThen(effect));
-
-      return yield* scopedEffect.pipe(
+      return yield* effect.pipe(
         asApiKeyOf(
           organizationId,
-          required.scope,
+          requiredScopes,
           token,
           attachRateLimitHeaders
         )

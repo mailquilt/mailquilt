@@ -94,8 +94,7 @@ export interface CampaignFilter {
   readonly before?: CampaignId;
 }
 
-/** A Contact a Campaign is still to be sent to, at the address they had when it started sending. */
-export interface QueuedRecipient {
+interface QueuedRecipient {
   readonly contactId: ContactId;
   readonly email: string;
   readonly fields: ContactFields;

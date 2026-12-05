@@ -7,7 +7,7 @@ export const MAX_CONTACT_FIELDS = 100;
 
 export const MAX_CONTACT_FIELD_KEY_LENGTH = 64;
 
-export const MAX_CONTACT_FIELD_NAME_LENGTH = 100;
+const MAX_CONTACT_FIELD_NAME_LENGTH = 100;
 
 /**
  * Maximum length of a `text` custom field value. Capped at 500 characters so
@@ -121,8 +121,7 @@ const noNulCharacters = Schema.makeFilter(
   { message: "Text cannot contain NUL characters." }
 );
 
-/** One Contact custom field value (text, finite number, ISO date string, or boolean). */
-export const ContactFieldValueSchema = Schema.Union([
+const ContactFieldValueSchema = Schema.Union([
   Schema.String.check(
     Schema.isMaxLength(MAX_CONTACT_FIELD_TEXT_LENGTH, {
       message: `Use at most ${MAX_CONTACT_FIELD_TEXT_LENGTH} characters.`,

@@ -2,8 +2,8 @@ import { assert, layer } from "@effect/vitest";
 import { CONTACT_EXPORT_BATCH_SIZE } from "@repo/core";
 import { SystemMailerOutbox } from "@repo/core/testing";
 import {
+  createCsvStreamParser,
   ListIdSchema,
-  parseCsvText,
   securityAlertEmailSubject,
 } from "@repo/domain";
 import { Effect, Stream } from "effect";
@@ -27,6 +27,26 @@ const NO_SUCH_LIST = ListIdSchema.make("lst_00000000000000000000000000");
 
 const readUtf8Stream = (stream: Stream.Stream<Uint8Array, unknown>) =>
   stream.pipe(Stream.decodeText(), Stream.mkString);
+
+const parseCsvText = (text: string) => {
+  const parser = createCsvStreamParser();
+  const pushed = parser.push(text);
+
+  if (!pushed.ok) {
+    return pushed;
+  }
+
+  const finished = parser.finish();
+
+  if (!finished.ok) {
+    return finished;
+  }
+
+  return {
+    ok: true as const,
+    rows: [...pushed.rows, ...finished.rows],
+  };
+};
 
 layer(TestApp, { timeout: "2 minutes" })("Contacts CSV export", (test) => {
   test.effect(

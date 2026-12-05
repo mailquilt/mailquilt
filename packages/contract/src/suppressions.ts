@@ -18,8 +18,7 @@ import {
 } from "./errors.ts";
 import { cursorPageQuery, organizationParams } from "./params.ts";
 
-/** Which page of Suppressions to list: `after` and `before` are another page's `next` and `previous` cursors (ADR 0008). */
-export const SuppressionQuery = cursorPageQuery(SuppressionIdSchema);
+const SuppressionQuery = cursorPageQuery(SuppressionIdSchema);
 
 /**
  * An Organization's Suppressions. `add` Suppresses addresses by hand, up to

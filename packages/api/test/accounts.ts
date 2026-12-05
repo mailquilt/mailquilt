@@ -30,8 +30,7 @@ export const PASSWORD = "correct horse battery staple";
 
 export const URL_IN_TEXT = /https?:\/\/\S+/u;
 
-export const INVITATION_LINK =
-  /https?:\/\/\S+\/invitations\/accept\?token=\S+/u;
+const INVITATION_LINK = /https?:\/\/\S+\/invitations\/accept\?token=\S+/u;
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
@@ -286,8 +285,7 @@ export const invitationDetailsFor = (email: string) =>
     return { email: latest, token };
   });
 
-/** Finds the latest invitation token sent to `email`. */
-export const invitationTokenFor = (email: string) =>
+const invitationTokenFor = (email: string) =>
   invitationDetailsFor(email).pipe(Effect.map(({ token }) => token));
 
 type ApiClientInstance = Effect.Success<typeof signedInClient>;

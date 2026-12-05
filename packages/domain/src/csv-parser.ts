@@ -8,14 +8,14 @@ export interface CsvParseFailure {
   readonly detail: string;
 }
 
-export interface CsvParseRows {
+interface CsvParseRows {
   readonly ok: true;
   readonly rows: readonly (readonly string[])[];
 }
 
-export type CsvParseResult = CsvParseRows | CsvParseFailure;
+type CsvParseResult = CsvParseRows | CsvParseFailure;
 
-export interface CsvStreamParser {
+interface CsvStreamParser {
   readonly push: (chunk: string) => CsvParseResult;
   readonly finish: () => CsvParseResult;
 }
@@ -240,25 +240,4 @@ export const createCsvStreamParser = () => {
       return { ok: true, rows } satisfies CsvParseResult;
     },
   } satisfies CsvStreamParser;
-};
-
-/** Parses a complete CSV string using the same streaming RFC 4180 parser. */
-export const parseCsvText = (text: string) => {
-  const parser = createCsvStreamParser();
-  const pushed = parser.push(text);
-
-  if (!pushed.ok) {
-    return pushed;
-  }
-
-  const finished = parser.finish();
-
-  if (!finished.ok) {
-    return finished;
-  }
-
-  return {
-    ok: true,
-    rows: [...pushed.rows, ...finished.rows],
-  } satisfies CsvParseResult;
 };

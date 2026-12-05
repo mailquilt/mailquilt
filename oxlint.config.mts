@@ -40,6 +40,21 @@ export default defineConfig({
       },
     },
     {
+      excludeFiles: ["apps/dashboard/src/api-errors.ts"],
+      files: ["apps/dashboard/src/**/*.{ts,tsx}"],
+      rules: {
+        "no-restricted-properties": [
+          "error",
+          {
+            message:
+              "Use matchApiError or isApiErrorTag from api-errors.ts instead of hand-rolling Predicate.isTagged error checks in dashboard components.",
+            object: "Predicate",
+            property: "isTagged",
+          },
+        ],
+      },
+    },
+    {
       files: ["packages/api/test/**/*.test.ts"],
       rules: {
         "no-restricted-globals": [

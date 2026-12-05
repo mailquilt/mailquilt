@@ -10,8 +10,7 @@ import {
 import { ProviderConnectionIdSchema } from "./ids.ts";
 import { MailAddress, SenderInput } from "./provider-connection.ts";
 
-/** Maximum length of a Template's display name. */
-export const MAX_TEMPLATE_NAME_LENGTH = 100;
+const MAX_TEMPLATE_NAME_LENGTH = 100;
 
 /**
  * Maximum combined UTF-8 JSON size of a Template's content fields (`document`,
@@ -20,8 +19,7 @@ export const MAX_TEMPLATE_NAME_LENGTH = 100;
  */
 export const MAX_TEMPLATE_CONTENT_BYTES = MAX_CAMPAIGN_HTML_BYTES;
 
-/** How a Template is authored: in the visual Mailquilt editor, raw HTML, or MJML. */
-export const TEMPLATE_FORMATS = ["visual", "html", "mjml"] as const;
+const TEMPLATE_FORMATS = ["visual", "html", "mjml"] as const;
 
 export const TemplateFormatSchema = Schema.Literals(TEMPLATE_FORMATS);
 

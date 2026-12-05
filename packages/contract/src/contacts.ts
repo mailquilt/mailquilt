@@ -67,15 +67,7 @@ const forbidExistsValueFilter = Schema.makeFilter(
   { message: "The exists filter does not take a value." }
 );
 
-/**
- * Which Contacts to list. `after` and `before` are the `next` and `previous`
- * cursors of another page (ADR 0008). `listId` keeps the Contacts with a
- * Subscription to that List, and `status` only those whose Subscription to it
- * has that status, so it needs `listId`. `search` matches email addresses
- * case-insensitively. `fieldKey`, `fieldOp` (default `eq`) and `fieldValue`
- * filter by a custom field.
- */
-export const ContactQuery = Schema.Struct({
+const ContactQuery = Schema.Struct({
   after: Schema.optionalKey(ContactIdSchema),
   before: Schema.optionalKey(ContactIdSchema),
   ...contactFilterFields,

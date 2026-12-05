@@ -30,6 +30,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      - run: pnpm knip
+      - name: Check for retired Workers references
+        run: |
+          ! git grep -nE "[C]loudflare Workers|[H]yperdrive|\.[w]rangler" -- ':!docs/adr/' ':!docs/agents/decisions.md' ':!CHANGELOG.md' ':!.agents/' ':!packages/db/migrations/' ':!ROADMAP.md'
 
   docs:
     name: Docs build

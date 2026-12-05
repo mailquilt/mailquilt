@@ -27,55 +27,7 @@ import { TemplatesLive } from "./templates.ts";
 import { TrackingEventsLive } from "./tracking.ts";
 import { UnsubscribesLive } from "./unsubscribes.ts";
 
-export { ApiKeysLive } from "./api-keys.ts";
-
-export { CampaignsLive } from "./campaigns.ts";
-
-export { ConfirmationsLive } from "./confirmations.ts";
-
-export { ContactFieldsLive } from "./contact-fields.ts";
-
-export { ContactImportsLive } from "./contact-imports.ts";
-
-export { ContactsLive } from "./contacts.ts";
-
-export { Database, DatabaseHealthLive, DatabaseLive } from "./database.ts";
-
-export { DeliveryEventPartitionsLive } from "./delivery-event-partitions.ts";
-
-export { DeliveryFeedbackLive } from "./delivery-feedback.ts";
-
-export { ImagesLive } from "./images.ts";
-
-export { InstanceLive } from "./instance.ts";
-
-export { InvitationsLive } from "./invitations.ts";
-
-export { ListsLive } from "./lists.ts";
-
-export { MembersLive } from "./members.ts";
-
-export { OrganizationsLive } from "./organizations.ts";
-
-export { PreferencesLive } from "./preferences.ts";
-
-export { ProviderConnectionsLive } from "./provider-connections.ts";
-
-export { RateLimiterLive } from "./rate-limiter.ts";
-
-export { SecurityEventsLive } from "./security-events.ts";
-
-export { SendingDomainsLive } from "./sending-domains.ts";
-
-export { SignupFormsLive } from "./signup-forms.ts";
-
-export { SuppressionsLive } from "./suppressions.ts";
-
-export { TemplatesLive } from "./templates.ts";
-
-export { TrackingEventsLive } from "./tracking.ts";
-
-export { UnsubscribesLive } from "./unsubscribes.ts";
+export { DatabaseLive } from "./database.ts";
 
 /**
  * Every port backed by Postgres. Needs a `PgClient` and the

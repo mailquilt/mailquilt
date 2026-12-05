@@ -325,11 +325,7 @@ const returnPathCheckOf = (
   } satisfies typeof ReturnPathCheck.Type;
 };
 
-/**
- * `blocked` when a DKIM selector or DMARC fails, `warning` when anything
- * else warns, and `ready` otherwise.
- */
-export const sendingDomainStatusOf = (
+const sendingDomainStatusOf = (
   check: Omit<typeof SendingDomainCheck.Type, "checkedAt" | "status">
 ) => {
   if (

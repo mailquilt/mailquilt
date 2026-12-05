@@ -115,8 +115,7 @@ const Target = Schema.Tuple([
 
 const decodeTarget = Schema.decodeUnknownEffect(Target);
 
-/** The full URL of a Contact's double opt-in confirmation page, valid for 7 days. */
-export const confirmationUrl = (target: ConfirmationTarget) =>
+const confirmationUrl = (target: ConfirmationTarget) =>
   Effect.gen(function* confirmationLink() {
     const tokens = yield* SignedTokens;
     const { origin } = yield* PublicPagesUrl;

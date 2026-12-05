@@ -33,12 +33,9 @@ const RowNumberFromString = Schema.FiniteFromString.pipe(
   Schema.decodeTo(ContactImportRowNumber)
 );
 
-/** Which page of Contact CSV imports to list (ADR 0008). */
-export const ContactImportQuery = cursorPageQuery(ContactImportIdSchema);
+const ContactImportQuery = cursorPageQuery(ContactImportIdSchema);
 
-/** Which page of skipped rows to list, ordered by CSV data row number ascending. */
-export const ContactImportSkippedRowQuery =
-  cursorPageQuery(RowNumberFromString);
+const ContactImportSkippedRowQuery = cursorPageQuery(RowNumberFromString);
 
 /**
  * Contact CSV imports for an Organization. Members upload a CSV stream (capped

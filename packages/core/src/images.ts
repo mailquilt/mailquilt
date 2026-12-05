@@ -68,8 +68,7 @@ export interface NewImageRecord {
   readonly uploadedByUserId: UserId | null;
 }
 
-/** A resolved image ready to be served with safe response headers. */
-export interface ServedImage {
+interface ServedImage {
   readonly body: Uint8Array;
   readonly contentType: ImageContentType;
   readonly filename: string;
@@ -145,8 +144,7 @@ const handleStorageError =
       )
     );
 
-/** Maximum time allowed to read an uploaded image stream before failing. */
-export const IMAGE_UPLOAD_TIMEOUT = Duration.seconds(30);
+const IMAGE_UPLOAD_TIMEOUT = Duration.seconds(30);
 
 const collectBoundedBytes = (
   stream: Stream.Stream<Uint8Array, never, never>,

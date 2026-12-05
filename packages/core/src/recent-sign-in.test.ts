@@ -4,7 +4,7 @@ import { DateTime, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 
 import { CurrentUser } from "./current-user.ts";
-import { checkRecentSignIn, requireRecentSignIn } from "./recent-sign-in.ts";
+import { checkRecentSignIn } from "./recent-sign-in.ts";
 
 const SIGNED_IN_AT = DateTime.makeUnsafe("2026-12-04T12:00:00.000Z");
 
@@ -27,21 +27,12 @@ describe("recent sign-in window", () => {
         yield* TestClock.setTime(signedInMs + windowMs - 1);
         yield* checkRecentSignIn;
 
-        const belowResult = yield* requireRecentSignIn(Effect.succeed("ok"));
-        assert.strictEqual(belowResult, "ok");
-
         yield* TestClock.setTime(signedInMs + windowMs);
         yield* checkRecentSignIn;
 
         yield* TestClock.adjust(Duration.millis(1));
         const expired = yield* checkRecentSignIn.pipe(Effect.flip);
         assert.strictEqual(expired._tag, "RecentSignInRequired");
-
-        const wrappedExpired = yield* requireRecentSignIn(
-          Effect.succeed("ok")
-        ).pipe(Effect.flip);
-
-        assert.strictEqual(wrappedExpired._tag, "RecentSignInRequired");
       }).pipe(Effect.provide(userLayer))
   );
 });

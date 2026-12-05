@@ -1,0 +1,17 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "includeEntryExports": true,
+  "tags": ["-public"],
+  "ignore": [".agents/**", ".claude/**", "apps/docs/blume.config.ts"],
+  "workspaces": {
+    "apps/dashboard": {
+      "entry": ["src/router.tsx", "src/routes/**/*.{ts,tsx}"]
+    },
+    "packages/db": {
+      "entry": ["scripts/*.ts"]
+    },
+    "packages/providers": {
+      "ignoreBinaries": ["openssl"]
+    }
+  }
+}

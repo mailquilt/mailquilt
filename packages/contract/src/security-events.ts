@@ -14,12 +14,7 @@ import {
 } from "./errors.ts";
 import { organizationParams, singleCursorFilter } from "./params.ts";
 
-/**
- * Which page of security events to list: `after` and `before` are another
- * page's `next` and `previous` cursors (ADR 0008), and `kind` optionally
- * narrows to one event kind.
- */
-export const SecurityEventQuery = Schema.Struct({
+const SecurityEventQuery = Schema.Struct({
   after: Schema.optionalKey(SecurityEventIdSchema),
   before: Schema.optionalKey(SecurityEventIdSchema),
   kind: Schema.optionalKey(SecurityEventKindSchema),

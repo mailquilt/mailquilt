@@ -13,13 +13,15 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/sql-pg": "catalog:",
+    "@opentelemetry/api": "catalog:",
     "@repo/core": "workspace:*",
     "@repo/db": "workspace:*",
     "@repo/domain": "workspace:*",
     "@repo/providers": "workspace:*",
     "aws4fetch": "catalog:",
     "effect": "catalog:",
-    "pg-boss": "catalog:"
+    "pg-boss": "catalog:",
+    "redis": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

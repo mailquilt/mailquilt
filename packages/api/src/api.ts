@@ -83,21 +83,7 @@ const extractRequestHostname = (
   return URL.parse(request.originalUrl)?.hostname.toLowerCase() ?? null;
 };
 
-/**
- * Enforces host-based routing isolation when `PUBLIC_PAGES_URL` is configured
- * on a distinct hostname (`separateDomain: true`):
- *
- * - Public pages (`/unsubscribe`, `/preferences`, `/confirm`, `/subscribe`,
- *   `/legal`, `/abuse`) and `/images/*` are served only on `PUBLIC_PAGES_URL`.
- * - Tracking routes (`/t/*`) are refused on `APP_URL` and allowed on
- *   `PUBLIC_PAGES_URL` or custom Organization tracking domains.
- * - Shared static assets linked by public pages (`/public-pages.css`,
- *   `/favicon.svg`) are allowed on both hosts.
- * - `/health` is refused on `PUBLIC_PAGES_URL` (remaining reachable on
- *   `APP_URL` and container loopback for health checks).
- * - `/api/*` and dashboard SPA routes are served only on `APP_URL`.
- */
-export const isHostAllowedForRequest = (
+const isHostAllowedForRequest = (
   request: HttpServerRequest.HttpServerRequest,
   origins: {
     readonly appOrigin: string;

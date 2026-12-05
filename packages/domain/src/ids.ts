@@ -99,12 +99,9 @@ export const newListId = newId("lst").pipe(
   Effect.map((id) => ListIdSchema.make(id))
 );
 
-/** A Subscription's ID, `sub_…`. */
-export const SubscriptionIdSchema = Schema.String.check(hasPrefix("sub")).pipe(
+const SubscriptionIdSchema = Schema.String.check(hasPrefix("sub")).pipe(
   Schema.brand("SubscriptionId")
 );
-
-export type SubscriptionId = typeof SubscriptionIdSchema.Type;
 
 /** A new Subscription ID. IDs made later sort after earlier ones. */
 export const newSubscriptionId = newId("sub").pipe(
