@@ -124,6 +124,69 @@ describe("merge-tag rendering", () => {
     );
   });
 
+  it("handles HTML5 --!> and abrupt empty comments and stray < characters in text", () => {
+    const withBangComment = renderMergeTagsHtml(
+      `<!-- attr="unclosed --!><p title={{ first_name }}>1 < 2 and a < "b"</p><p data-x={{ first_name }}><<p data-y={{ first_name }}>`,
+      { fields: { first_name: "Ada onclick=alert(1)" } }
+    );
+
+    assert.strictEqual(
+      withBangComment,
+      `<!-- attr="unclosed --!><p title=Ada&#32;onclick&#61;alert(1)>1 < 2 and a < "b"</p><p data-x=Ada&#32;onclick&#61;alert(1)><<p data-y=Ada&#32;onclick&#61;alert(1)>`
+    );
+
+    const withAbruptComments = renderMergeTagsHtml(
+      `<!--><p title={{ first_name }}><!---><p data-x={{ first_name }}>`,
+      { fields: { first_name: "Ada onclick=alert(1)" } }
+    );
+
+    assert.strictEqual(
+      withAbruptComments,
+      `<!--><p title=Ada&#32;onclick&#61;alert(1)><!---><p data-x=Ada&#32;onclick&#61;alert(1)>`
+    );
+  });
+
+  it("keeps HTML attribute parsing synchronized when an unquoted merge tag resolves to empty", () => {
+    const withQuotedNext = renderMergeTagsHtml(
+      `<p data-a={{ missing }} class="foo {{ evil }}">Hi</p>`,
+      { fields: { evil: 'x onclick=alert(1) "' } }
+    );
+
+    assert.strictEqual(
+      withQuotedNext,
+      `<p data-a="" class="foo x onclick=alert(1) &quot;">Hi</p>`
+    );
+
+    const withMultipleEmpty = renderMergeTagsHtml(
+      `<p data-a={{ a }}{{ b }} title={{ evil }}>Hi</p>`,
+      { fields: { evil: "Ada onclick=alert(1)" } }
+    );
+
+    assert.strictEqual(
+      withMultipleEmpty,
+      `<p data-a="" title=Ada&#32;onclick&#61;alert(1)>Hi</p>`
+    );
+
+    const withSuffixAndAdjacent = renderMergeTagsHtml(
+      `<p data-a={{ missing }}-suffix data-b={{ missing }}{{ first_name }}>Hi</p>`,
+      { fields: { first_name: "Ada onclick=1" } }
+    );
+
+    assert.strictEqual(
+      withSuffixAndAdjacent,
+      `<p data-a=-suffix data-b=Ada&#32;onclick&#61;1>Hi</p>`
+    );
+  });
+
+  it("renders merge tags wrapped in extra literal braces", () => {
+    assert.strictEqual(
+      renderMergeTagsText("{{{ first_name }}} and {{{{ first_name }}}}", {
+        fields: { first_name: "Ada" },
+      }),
+      "{Ada} and {{Ada}}"
+    );
+  });
+
   it("ignores inherited prototype properties via Object.hasOwn while rendering own saved fields", () => {
     const proto = {
       inherited_name: "from-prototype",

@@ -1,7 +1,10 @@
 import {
   CampaignIdSchema,
   ContactIdSchema,
+  escapeHtml,
+  findLastClosingBodyIndex,
   OrganizationIdSchema,
+  scanHtmlOpenTags,
 } from "@repo/domain";
 import type { CampaignId, ContactId, OrganizationId } from "@repo/domain";
 import { Context, Effect, Option, Schema } from "effect";
@@ -45,16 +48,6 @@ const INTERNAL_PATHS = new Set([
   "/t/c",
 ]);
 
-const HTML_ESCAPES = new Map([
-  ['"', "&quot;"],
-  ["&", "&amp;"],
-  ["'", "&#39;"],
-  ["<", "&lt;"],
-  [">", "&gt;"],
-]);
-
-const HTML_SPECIAL = /["&'<>]/gu;
-
 const HTML_ENTITY =
   /&(?:#(?<dec>\d+)|#x(?<hex>[0-9a-f]+)|(?<named>amp|quot|lt|gt|apos));/giu;
 
@@ -65,21 +58,6 @@ const HTML_ENTITY_MAP = new Map([
   ["lt", "<"],
   ["quot", '"'],
 ]);
-
-const COMMENT = /<!--[\s\S]*?(?:-->|$)/gu;
-
-const ANCHOR_TAG = /<a\b[^>]*>/giu;
-
-const HREF_ATTRIBUTE =
-  /(?<prefix>[\s/])href\s*=\s*(?:"(?<dq>[^"]*)"|'(?<sq>[^']*)'|(?<uq>[^\s"'=<>`]+))/iu;
-
-const CLOSING_BODY = /<\/body>/giu;
-
-const escapeHtml = (text: string) =>
-  text.replaceAll(
-    HTML_SPECIAL,
-    (character) => HTML_ESCAPES.get(character) ?? character
-  );
 
 const decodeCodePoint = (raw: string, radix: number, fallback: string) => {
   const codePoint = Number.parseInt(raw, radix);
@@ -384,16 +362,6 @@ const isInternalMailquiltLink = (
   return false;
 };
 
-const commentRanges = (html: string) =>
-  [...html.matchAll(COMMENT)].map(
-    (comment) => [comment.index, comment.index + comment[0].length] as const
-  );
-
-const isInsideRanges = (
-  index: number,
-  ranges: readonly (readonly [number, number])[]
-) => ranges.some(([start, end]) => index >= start && index < end);
-
 /**
  * Rewrites trackable `<a href="...">` links in a Campaign's HTML body to
  * signed click-tracking URLs. Leaves HTML comments, `mailto:`, `tel:`, `#`
@@ -415,34 +383,23 @@ export const rewriteLinksForTracking = (
       trackingOrigin,
     ]);
 
-    const comments = commentRanges(html);
+    const anchorTags = scanHtmlOpenTags(html, "a");
 
-    const matches = [...html.matchAll(ANCHOR_TAG)];
-
-    if (matches.length === 0) {
+    if (anchorTags.length === 0) {
       return html;
     }
 
     const parts: string[] = [];
     let cursor = 0;
 
-    for (const match of matches) {
-      const tagStart = match.index;
-      const [tag] = match;
+    for (const tag of anchorTags) {
+      const hrefAttr = tag.attributes.find((attr) => attr.name === "href");
 
-      if (isInsideRanges(tagStart, comments)) {
+      if (hrefAttr === undefined || hrefAttr.value === null) {
         continue;
       }
 
-      const hrefMatch = HREF_ATTRIBUTE.exec(tag);
-
-      if (hrefMatch === null) {
-        continue;
-      }
-
-      const { groups } = hrefMatch;
-      const rawValue = groups?.dq ?? groups?.sq ?? groups?.uq ?? "";
-      const decodedHref = decodeHtmlEntities(rawValue);
+      const decodedHref = decodeHtmlEntities(hrefAttr.value);
       const normalized = parseTrackableUrl(decodedHref);
 
       if (
@@ -463,13 +420,12 @@ export const rewriteLinksForTracking = (
       ).pipe(Effect.orDie);
 
       const escapedTracked = escapeHtml(trackedUrl);
-      const prefix = groups?.prefix ?? "";
-      const attrStart = hrefMatch.index;
-      const attrEnd = attrStart + hrefMatch[0].length;
-      const rewrittenTag = `${tag.slice(0, attrStart)}${prefix}href="${escapedTracked}"${tag.slice(attrEnd)}`;
 
-      parts.push(html.slice(cursor, tagStart), rewrittenTag);
-      cursor = tagStart + tag.length;
+      parts.push(
+        html.slice(cursor, hrefAttr.start),
+        `href="${escapedTracked}"`
+      );
+      cursor = hrefAttr.end;
     }
 
     if (cursor === 0) {
@@ -487,13 +443,7 @@ export const rewriteLinksForTracking = (
  */
 export const injectOpenPixel = (html: string, pixelUrl: string) => {
   const pixel = `<img src="${escapeHtml(pixelUrl)}" alt="" width="1" height="1" style="display:block;width:1px;height:1px;border:0;margin:0;padding:0;overflow:hidden" />`;
-  const comments = commentRanges(html);
-
-  const outside = [...html.matchAll(CLOSING_BODY)].filter(
-    (closing) => !isInsideRanges(closing.index, comments)
-  );
-
-  const at = outside.at(-1)?.index;
+  const at = findLastClosingBodyIndex(html);
 
   return at === undefined
     ? `${html}${pixel}`

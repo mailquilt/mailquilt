@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { escapeHtml } from "./html-scan.ts";
 import { ListIdSchema } from "./ids.ts";
 
 const MIN_SLUG_LENGTH = 3;
@@ -113,22 +114,6 @@ export interface SignupFormEmbedContent {
   readonly buttonLabel: string;
   readonly challenge: SignupFormChallenge;
 }
-
-const HTML_ESCAPES = new Map([
-  ['"', "&quot;"],
-  ["&", "&amp;"],
-  ["'", "&#39;"],
-  ["<", "&lt;"],
-  [">", "&gt;"],
-]);
-
-const HTML_SPECIAL = /["&'<>]/gu;
-
-const escapeHtml = (text: string) =>
-  text.replaceAll(
-    HTML_SPECIAL,
-    (character) => HTML_ESCAPES.get(character) ?? character
-  );
 
 /**
  * Renders a self-contained HTML `<form>` snippet a member can embed on any

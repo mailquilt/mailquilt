@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { escapeHtml } from "./html-scan.ts";
 import { ProviderConnectionIdSchema } from "./ids.ts";
 
 const MAX_SUBJECT_LENGTH = 200;
@@ -18,11 +19,16 @@ export const DEFAULT_CONFIRMATION_BODY =
 /** Default button label of a double opt-in List's confirmation email. */
 export const DEFAULT_CONFIRMATION_BUTTON_LABEL = "Confirm subscription";
 
+const SINGLE_LINE_SUBJECT = /^[^\r\n]+$/u;
+
 /** Subject line of a double opt-in List's confirmation email. */
 export const ConfirmationEmailSubject = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a subject." }),
   Schema.isMaxLength(MAX_SUBJECT_LENGTH, {
     message: `Use at most ${MAX_SUBJECT_LENGTH} characters.`,
+  }),
+  Schema.isPattern(SINGLE_LINE_SUBJECT, {
+    message: "Use a single line without line breaks.",
   })
 );
 
@@ -80,25 +86,9 @@ export interface ConfirmationEmailContent {
   readonly addressLine: string | null;
 }
 
-const HTML_ESCAPES = new Map([
-  ['"', "&quot;"],
-  ["&", "&amp;"],
-  ["'", "&#39;"],
-  ["<", "&lt;"],
-  [">", "&gt;"],
-]);
-
-const HTML_SPECIAL = /["&'<>]/gu;
-
 const PARAGRAPH_BREAK = /\r?\n(?:\s*\r?\n)+/u;
 
 const LINE_BREAK = /\r?\n|\r/gu;
-
-const escapeHtml = (text: string) =>
-  text.replaceAll(
-    HTML_SPECIAL,
-    (character) => HTML_ESCAPES.get(character) ?? character
-  );
 
 const FONT = "font-family:Arial,sans-serif;";
 

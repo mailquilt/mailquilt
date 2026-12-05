@@ -224,6 +224,14 @@ export { DnsLookupFailed } from "./dns-lookup-failed.ts";
 export { Health } from "./health.ts";
 
 export {
+  escapeHtml,
+  findLastClosingBodyIndex,
+  scanHtmlOpenTags,
+} from "./html-scan.ts";
+
+export type { HtmlAttribute, HtmlOpenTag } from "./html-scan.ts";
+
+export {
   Image,
   IMAGE_CONTENT_TYPES,
   ImageContentTypeSchema,

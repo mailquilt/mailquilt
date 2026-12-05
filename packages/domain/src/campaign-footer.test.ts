@@ -75,4 +75,20 @@ describe("a Campaign email's footer", () => {
       /Acme<\/p><\/body><\/html><!-- old template <\/body> -->$/u
     );
   });
+
+  it("handles HTML5 --!> and abrupt empty comments when placing the footer before </body>", () => {
+    for (const template of [
+      "<html><body><p>Hi</p><!-- </body> --!></body></html>",
+      "<html><body><p>Hi</p><!--></body></html>",
+      "<html><body><p>Hi</p><!---></body></html>",
+    ]) {
+      const html = withFooterHtml(template, {
+        addressLine: "Acme",
+        preferencesUrl: PREFERENCES,
+        unsubscribeUrl: URL,
+      });
+
+      assert.match(html, /Acme<\/p><\/body><\/html>$/u);
+    }
+  });
 });

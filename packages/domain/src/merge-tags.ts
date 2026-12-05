@@ -1,6 +1,13 @@
 import { Schema } from "effect";
 
 import type { ContactFieldValue } from "./contact-field.ts";
+import {
+  advanceHtmlState,
+  escapeHtml,
+  escapeHtmlUnquotedAttr,
+  isHtmlWhitespace,
+} from "./html-scan.ts";
+import type { HtmlScanState } from "./html-scan.ts";
 
 const isString = Schema.is(Schema.String);
 
@@ -22,42 +29,7 @@ interface ParsedTag {
   readonly key: string;
 }
 
-const HTML_ESCAPES = new Map([
-  ['"', "&quot;"],
-  ["&", "&amp;"],
-  ["'", "&#39;"],
-  ["<", "&lt;"],
-  [">", "&gt;"],
-]);
-
-const HTML_SPECIAL = /["&'<>]/gu;
-
-const UNQUOTED_ATTR_ESCAPES = new Map([
-  ...HTML_ESCAPES,
-  ["\t", "&#9;"],
-  ["\n", "&#10;"],
-  ["\f", "&#12;"],
-  ["\r", "&#13;"],
-  [" ", "&#32;"],
-  ["=", "&#61;"],
-  ["`", "&#96;"],
-]);
-
-const UNQUOTED_ATTR_SPECIAL = /["&'<>\t\n\f\r =`]/gu;
-
 const LINE_BREAKS = /[\r\n]+/gu;
-
-const escapeHtml = (text: string) =>
-  text.replaceAll(
-    HTML_SPECIAL,
-    (character) => HTML_ESCAPES.get(character) ?? character
-  );
-
-const escapeHtmlUnquotedAttr = (text: string) =>
-  text.replaceAll(
-    UNQUOTED_ATTR_SPECIAL,
-    (character) => UNQUOTED_ATTR_ESCAPES.get(character) ?? character
-  );
 
 const isSpace = (code: number) => code === 0x20 || code === 0x09;
 
@@ -283,210 +255,10 @@ const resolveTagValue = (tag: ParsedTag, context: MergeTagContext) => {
   return tag.fallback ?? "";
 };
 
-type HtmlScanState =
-  | "outside"
-  | "lt"
-  | "bang"
-  | "comment-open-dash"
-  | "comment-start"
-  | "comment-start-dash"
-  | "comment"
-  | "comment-end-dash"
-  | "comment-end"
-  | "tag-open"
-  | "tag-space"
-  | "attr-name"
-  | "after-attr-name"
-  | "before-attr-value"
-  | "dq-attr"
-  | "sq-attr"
-  | "unquoted-attr";
-
-const isHtmlWhitespace = (char: string) =>
-  char === " " ||
-  char === "\t" ||
-  char === "\n" ||
-  char === "\r" ||
-  char === "\f";
-
-const stepOutside = (char: string) =>
-  (char === "<" ? "lt" : "outside") satisfies HtmlScanState;
-
-const stepLt = (char: string) => {
-  if (char === "!") {
-    return "bang" satisfies HtmlScanState;
-  }
-
-  return stepTagOpen(char);
-};
-
-const stepBang = (char: string) => {
-  if (char === "-") {
-    return "comment-open-dash" satisfies HtmlScanState;
-  }
-
-  return stepTagOpen(char);
-};
-
-const stepCommentOpenDash = (char: string) => {
-  if (char === "-") {
-    return "comment-start" satisfies HtmlScanState;
-  }
-
-  return stepTagOpen(char);
-};
-
-const stepCommentStart = (char: string) => {
-  if (char === ">") {
-    return "outside" satisfies HtmlScanState;
-  }
-
-  return (
-    char === "-" ? "comment-start-dash" : "comment"
-  ) satisfies HtmlScanState;
-};
-
-const stepCommentStartDash = (char: string) => {
-  if (char === ">") {
-    return "outside" satisfies HtmlScanState;
-  }
-
-  return (char === "-" ? "comment-end" : "comment") satisfies HtmlScanState;
-};
-
-const stepCommentEnd = (char: string) => {
-  if (char === ">") {
-    return "outside" satisfies HtmlScanState;
-  }
-
-  return (char === "-" ? "comment-end" : "comment") satisfies HtmlScanState;
-};
-
-const stepTagOpen = (char: string) => {
-  if (char === ">") {
-    return "outside" satisfies HtmlScanState;
-  }
-
-  return (
-    isHtmlWhitespace(char) ? "tag-space" : "tag-open"
-  ) satisfies HtmlScanState;
-};
-
-const stepTagSpace = (char: string) => {
-  if (char === ">") {
-    return "outside" satisfies HtmlScanState;
-  }
-
-  return (
-    isHtmlWhitespace(char) || char === "/" ? "tag-space" : "attr-name"
-  ) satisfies HtmlScanState;
-};
-
-const stepAttrName = (char: string) => {
-  if (char === ">") {
-    return "outside" satisfies HtmlScanState;
-  }
-
-  if (char === "=") {
-    return "before-attr-value" satisfies HtmlScanState;
-  }
-
-  return (
-    isHtmlWhitespace(char) ? "after-attr-name" : "attr-name"
-  ) satisfies HtmlScanState;
-};
-
-const stepAfterAttrName = (char: string) => {
-  if (char === ">") {
-    return "outside" satisfies HtmlScanState;
-  }
-
-  if (char === "=") {
-    return "before-attr-value" satisfies HtmlScanState;
-  }
-
-  return (
-    isHtmlWhitespace(char) ? "after-attr-name" : "attr-name"
-  ) satisfies HtmlScanState;
-};
-
-const stepBeforeAttrValue = (char: string) => {
-  if (char === ">") {
-    return "outside" satisfies HtmlScanState;
-  }
-
-  if (isHtmlWhitespace(char)) {
-    return "before-attr-value" satisfies HtmlScanState;
-  }
-
-  if (char === '"') {
-    return "dq-attr" satisfies HtmlScanState;
-  }
-
-  return (char === "'" ? "sq-attr" : "unquoted-attr") satisfies HtmlScanState;
-};
-
-const stepUnquotedAttr = (char: string) => {
-  if (char === ">") {
-    return "outside" satisfies HtmlScanState;
-  }
-
-  return (
-    isHtmlWhitespace(char) ? "tag-space" : "unquoted-attr"
-  ) satisfies HtmlScanState;
-};
-
-const stepDqAttr = (char: string) =>
-  (char === '"' ? "tag-space" : "dq-attr") satisfies HtmlScanState;
-
-const stepSqAttr = (char: string) =>
-  (char === "'" ? "tag-space" : "sq-attr") satisfies HtmlScanState;
-
-const stepComment = (char: string) =>
-  (char === "-" ? "comment-end-dash" : "comment") satisfies HtmlScanState;
-
-const stepCommentEndDash = (char: string) =>
-  (char === "-" ? "comment-end" : "comment") satisfies HtmlScanState;
-
-const HTML_STEPPERS: Readonly<
-  Record<HtmlScanState, (char: string) => HtmlScanState>
-> = {
-  "after-attr-name": stepAfterAttrName,
-  "attr-name": stepAttrName,
-  bang: stepBang,
-  "before-attr-value": stepBeforeAttrValue,
-  comment: stepComment,
-  "comment-end": stepCommentEnd,
-  "comment-end-dash": stepCommentEndDash,
-  "comment-open-dash": stepCommentOpenDash,
-  "comment-start": stepCommentStart,
-  "comment-start-dash": stepCommentStartDash,
-  "dq-attr": stepDqAttr,
-  lt: stepLt,
-  outside: stepOutside,
-  "sq-attr": stepSqAttr,
-  "tag-open": stepTagOpen,
-  "tag-space": stepTagSpace,
-  "unquoted-attr": stepUnquotedAttr,
-};
-
-const stepHtmlChar = (state: HtmlScanState, char: string) =>
-  HTML_STEPPERS[state](char);
-
-const advanceHtmlState = (
-  state: HtmlScanState,
-  input: string,
-  from: number,
-  to: number
-) => {
-  let current = state;
-
-  for (let i = from; i < to; i += 1) {
-    current = stepHtmlChar(current, input[i] ?? "");
-  }
-
-  return current;
-};
+interface RenderHtmlState {
+  emptyBeforeAttrValue: boolean;
+  htmlState: HtmlScanState;
+}
 
 const renderMergeTags = (
   template: string,
@@ -500,43 +272,79 @@ const renderMergeTags = (
 
   const parts: string[] = [];
   let cursor = 0;
-  let htmlState: HtmlScanState = "outside";
+
+  const tracker: RenderHtmlState = {
+    emptyBeforeAttrValue: false,
+    htmlState: "outside",
+  };
+
+  const emitLiteral = (from: number, to: number) => {
+    if (to <= from) {
+      return;
+    }
+
+    if (trackHtmlState && tracker.emptyBeforeAttrValue) {
+      const nextChar = template[from] ?? "";
+
+      if (isHtmlWhitespace(nextChar) || nextChar === ">" || nextChar === "/") {
+        parts.push('""');
+        tracker.htmlState = "tag-space";
+      }
+
+      tracker.emptyBeforeAttrValue = false;
+    }
+
+    if (trackHtmlState) {
+      tracker.htmlState = advanceHtmlState(
+        tracker.htmlState,
+        template,
+        from,
+        to
+      );
+    }
+
+    parts.push(template.slice(from, to));
+  };
 
   while (cursor < template.length) {
     const open = template.indexOf("{{", cursor);
 
     if (open === -1) {
-      parts.push(template.slice(cursor));
+      emitLiteral(cursor, template.length);
       break;
     }
 
     const parsed = scanTag(template, open);
 
     if (parsed === null) {
-      if (trackHtmlState) {
-        htmlState = advanceHtmlState(htmlState, template, cursor, open + 2);
-      }
-
-      parts.push(template.slice(cursor, open + 2));
-      cursor = open + 2;
+      emitLiteral(cursor, open + 1);
+      cursor = open + 1;
       continue;
     }
 
-    if (open > cursor) {
-      if (trackHtmlState) {
-        htmlState = advanceHtmlState(htmlState, template, cursor, open);
+    emitLiteral(cursor, open);
+
+    const formatted = formatOutput(
+      resolveTagValue(parsed, context),
+      tracker.htmlState
+    );
+
+    parts.push(formatted);
+
+    if (trackHtmlState && tracker.htmlState === "before-attr-value") {
+      if (formatted.length > 0) {
+        tracker.htmlState = "unquoted-attr";
+        tracker.emptyBeforeAttrValue = false;
+      } else {
+        tracker.emptyBeforeAttrValue = true;
       }
-
-      parts.push(template.slice(cursor, open));
-    }
-
-    parts.push(formatOutput(resolveTagValue(parsed, context), htmlState));
-
-    if (trackHtmlState && htmlState === "before-attr-value") {
-      htmlState = "unquoted-attr";
     }
 
     cursor = parsed.end;
+  }
+
+  if (trackHtmlState && tracker.emptyBeforeAttrValue) {
+    parts.push('""');
   }
 
   return parts.join("");
