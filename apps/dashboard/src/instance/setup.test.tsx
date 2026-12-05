@@ -17,7 +17,7 @@ import { authClient } from "../auth/auth-client.ts";
 import { SignInPage } from "../auth/sign-in-page.tsx";
 import { SignUpPage } from "../auth/sign-up-page.tsx";
 import { RouterLink } from "../layout/router-link.tsx";
-import { SignedInOnly } from "../layout/session-gates.tsx";
+import { SignedInApp } from "../layout/signed-in-app.tsx";
 import { SignedOutPages } from "../layout/signed-out-pages.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
@@ -92,18 +92,18 @@ const renderAt = (path: string, queryClient = createTestQueryClient()) => {
       ]),
       createRoute({
         component: () => (
-          <SignedInOnly>
+          <SignedInApp>
             <p>Home</p>
-          </SignedInOnly>
+          </SignedInApp>
         ),
         getParentRoute: () => root,
         path: "/",
       }),
       createRoute({
         component: () => (
-          <SignedInOnly>
+          <SignedInApp>
             <InstanceSettingsStandIn />
-          </SignedInOnly>
+          </SignedInApp>
         ),
         getParentRoute: () => root,
         path: "/instance",

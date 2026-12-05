@@ -14,10 +14,9 @@ import {
   WarningCircleIcon,
 } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
-import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
+import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
-import { PageAreaLoading } from "../layout/page-states.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
@@ -894,10 +893,16 @@ const SessionsTab = () => {
   });
 
   if (sessionsQuery.isPending && !retrying) {
-    return <PageAreaLoading label="Loading active sessions" />;
+    return (
+      <div className="mt-6 flex justify-center py-10">
+        <output aria-label="Loading active sessions">
+          <PatchLoader />
+        </output>
+      </div>
+    );
   }
 
-  if (sessionsQuery.isError || retrying) {
+  if (sessionsQuery.data === undefined && (sessionsQuery.isError || retrying)) {
     return (
       <div className="mt-6">
         <TableRegion label="Active sessions">

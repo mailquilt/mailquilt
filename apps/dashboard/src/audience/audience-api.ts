@@ -58,7 +58,11 @@ const suppressionsKey = (organizationId: OrganizationId) =>
 export const useContactPage = (
   organizationId: OrganizationId,
   search: ContactSearch,
-  enabled = true
+  enabled = true,
+  options?: {
+    readonly refetchOnWindowFocus?: boolean;
+    readonly staleTime?: number;
+  }
 ) =>
   useQuery({
     enabled,
@@ -72,10 +76,18 @@ export const useContactPage = (
         signal
       ),
     queryKey: [...contactsKey(organizationId), search],
+    refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
+    staleTime: options?.staleTime ?? 0,
   });
 
 /** Every List in the Organization, oldest first, with its counts. */
-export const useLists = (organizationId: OrganizationId) =>
+export const useLists = (
+  organizationId: OrganizationId,
+  options?: {
+    readonly refetchOnWindowFocus?: boolean;
+    readonly staleTime?: number;
+  }
+) =>
   useQuery({
     queryFn: ({ signal }) =>
       callApi(
@@ -83,6 +95,8 @@ export const useLists = (organizationId: OrganizationId) =>
         signal
       ),
     queryKey: listsKey(organizationId),
+    refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
+    staleTime: options?.staleTime ?? 0,
   });
 
 /** One List in the Organization, or `null` when it doesn't exist. */
@@ -131,7 +145,7 @@ export const useUpdateList = (
             : cached.map((item) => (item.id === updated.id ? updated : item))
       );
 
-      return queryClient.invalidateQueries({
+      void queryClient.invalidateQueries({
         queryKey: listsKey(organizationId),
       });
     },
@@ -173,7 +187,7 @@ export const useUpdateSignupForm = (
         updated
       );
 
-      return queryClient.invalidateQueries({
+      void queryClient.invalidateQueries({
         queryKey: signupFormKey(organizationId, listId),
       });
     },
@@ -452,7 +466,11 @@ export const useAddToList = (organizationId: OrganizationId) => {
  */
 export const useSuppressionPage = (
   organizationId: OrganizationId,
-  search: SuppressionSearch
+  search: SuppressionSearch,
+  options?: {
+    readonly refetchOnWindowFocus?: boolean;
+    readonly staleTime?: number;
+  }
 ) =>
   useQuery({
     placeholderData: keepPreviousData,
@@ -466,6 +484,8 @@ export const useSuppressionPage = (
         signal
       ),
     queryKey: [...suppressionsKey(organizationId), search],
+    refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
+    staleTime: options?.staleTime ?? 0,
   });
 
 const suppressAddresses = (

@@ -39,7 +39,11 @@ const campaignKey = (organizationId: OrganizationId, campaignId: CampaignId) =>
 export const useCampaignPage = (
   organizationId: OrganizationId,
   search: CampaignSearch,
-  enabled = true
+  enabled = true,
+  options?: {
+    readonly refetchOnWindowFocus?: boolean;
+    readonly staleTime?: number;
+  }
 ) =>
   useQuery({
     enabled,
@@ -57,6 +61,8 @@ export const useCampaignPage = (
       ) === true
         ? SENDING_POLL_MS
         : false,
+    refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
+    staleTime: options?.staleTime ?? 0,
   });
 
 const SCHEDULED_POLL_MAX_MS = 60 * 60 * 1000;
@@ -162,7 +168,10 @@ const useKeepCampaign = (organizationId: OrganizationId) => {
     await queryClient.cancelQueries({ exact: true, queryKey: key });
     queryClient.setQueryData(key, campaign);
 
-    return queryClient.invalidateQueries({
+    void queryClient.invalidateQueries({
+      queryKey: [...key, "preview"],
+    });
+    void queryClient.invalidateQueries({
       queryKey: pagesKey(organizationId),
     });
   };

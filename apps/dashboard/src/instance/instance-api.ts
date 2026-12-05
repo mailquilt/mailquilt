@@ -182,6 +182,10 @@ const useKeepInstanceOrganization = () => {
       (organizations = []) =>
         organizations.map((org) => (org.id === updated.id ? updated : org))
     );
+    void queryClient.invalidateQueries({
+      predicate: (query) =>
+        query.queryKey.length === 2 && query.queryKey[0] === "organizations",
+    });
   };
 };
 

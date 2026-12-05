@@ -67,6 +67,10 @@ export const SuppressAddressesDialog = ({
   const form = useForm({
     defaultValues: { addresses: "" },
     onSubmit: ({ value }) => {
+      if (suppress.isPending) {
+        return;
+      }
+
       const typed = typedIn(value.addresses);
 
       if (!Arr.isReadonlyArrayNonEmpty(typed)) {

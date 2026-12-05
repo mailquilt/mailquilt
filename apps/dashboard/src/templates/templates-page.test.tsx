@@ -5,7 +5,8 @@ import {
   TemplateDraft,
   TemplateIdSchema,
 } from "@repo/domain";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
@@ -441,5 +442,47 @@ describe("templates dashboard UI", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "New template" })
     ).toBeDefined();
+  });
+
+  it("keeps loaded templates visible when a background refetch fails", async () => {
+    let requests = 0;
+
+    server.use(
+      organizationsHandler,
+      http.get(TEMPLATES_URL, () => {
+        requests += 1;
+
+        if (requests > 1) {
+          return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
+        }
+
+        return HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          templates: [{ ...VISUAL_SUMMARY, name: "Weekly digest" }],
+          total: 1,
+        });
+      })
+    );
+
+    renderWithOrganizations(
+      <TemplatesPage
+        onSearch={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    await expect(screen.findByText("Weekly digest")).resolves.toBeDefined();
+
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+    await vi.waitUntil(() => requests >= 2);
+    expect(screen.getByText("Weekly digest")).toBeDefined();
+    expect(screen.queryByText("Your templates didn’t load")).toBeNull();
   });
 });

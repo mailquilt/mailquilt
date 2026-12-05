@@ -11,7 +11,7 @@ export const OrganizationsUnavailable = () => {
   const { retry, retrying } = useOrganizationsStatus();
 
   return (
-    <div className="mq-page-body absolute inset-0 flex items-center justify-center">
+    <div className="mq-page-body flex min-h-full flex-1 items-center justify-center py-8">
       <h1 className="sr-only">Organizations</h1>
       <LoadFailed
         description="Nothing in your account has changed. Check your connection, then try again."

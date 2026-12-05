@@ -14,7 +14,7 @@ import {
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { callApi } from "../api.ts";
 import { AccountMenu } from "../auth/account-menu.tsx";
@@ -22,7 +22,8 @@ import { authClient } from "../auth/auth-client.ts";
 import { SignInForm } from "../auth/sign-in-form.tsx";
 import { createQueryClient } from "../router.tsx";
 import { server } from "../test-setup.ts";
-import { SignedInOnly, SignedOutOnly, useAccount } from "./session-gates.tsx";
+import { SignedOutOnly, useAccount } from "./session-gates.tsx";
+import { SignedInApp } from "./signed-in-app.tsx";
 
 const SESSION = {
   session: { expiresAt: "2026-12-01T00:00:00.000Z", id: "s", userId: "u" },
@@ -72,18 +73,18 @@ const renderAt = (path: string, queryClient = createQueryClient()) => {
     routeTree: root.addChildren([
       createRoute({
         component: () => (
-          <SignedInOnly>
+          <SignedInApp>
             <Home />
-          </SignedInOnly>
+          </SignedInApp>
         ),
         getParentRoute: () => root,
         path: "/",
       }),
       createRoute({
         component: () => (
-          <SignedInOnly>
+          <SignedInApp>
             <Organizations />
-          </SignedInOnly>
+          </SignedInApp>
         ),
         getParentRoute: () => root,
         path: "/organizations",
@@ -110,6 +111,15 @@ const renderAt = (path: string, queryClient = createQueryClient()) => {
 };
 
 describe("session gates", () => {
+  beforeEach(() => {
+    server.use(http.get("*/api/organizations", () => HttpResponse.json([])));
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
   it("sends a signed-out person from the app to sign in", async () => {
     server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(null))

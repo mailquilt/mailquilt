@@ -32,7 +32,7 @@ import type { AnyFieldApi } from "@tanstack/react-form";
 import { Link } from "@tanstack/react-router";
 import { Schema } from "effect";
 import type { Types } from "effect";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { formatCount } from "../audience/format.ts";
@@ -426,6 +426,35 @@ export const CampaignForm = ({
   const connection = connections.find(
     (candidate) => candidate.id === connectionId
   );
+
+  // WARNING: if a List or Provider Connection is deleted while the form is open (for example after `refetchDeleted`), prune its stale ID so the user isn't stuck resubmitting a deleted reference.
+  useEffect(() => {
+    const validListIds = new Set<string>(lists.map((list) => list.id));
+    const currentListIds = form.getFieldValue("listIds");
+    const nextListIds = currentListIds.filter((id) => validListIds.has(id));
+
+    if (nextListIds.length !== currentListIds.length) {
+      form.setFieldValue("listIds", nextListIds);
+    }
+
+    const currentExcluded = form.getFieldValue("excludedListIds");
+    const nextExcluded = currentExcluded.filter((id) => validListIds.has(id));
+
+    if (nextExcluded.length !== currentExcluded.length) {
+      form.setFieldValue("excludedListIds", nextExcluded);
+    }
+  }, [form, lists]);
+
+  useEffect(() => {
+    const currentConnection = form.getFieldValue("providerConnectionId");
+
+    if (
+      currentConnection !== "" &&
+      !connections.some((candidate) => candidate.id === currentConnection)
+    ) {
+      form.setFieldValue("providerConnectionId", "");
+    }
+  }, [connections, form]);
 
   return (
     <form

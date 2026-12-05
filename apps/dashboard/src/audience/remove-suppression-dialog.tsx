@@ -37,6 +37,10 @@ export const RemoveSuppressionDialog = ({
 
   // WARNING: the removal takes away this row, and this dialog with it, before mutate's own callbacks would run; mutateAsync's promise still settles.
   const removeSuppression = async () => {
+    if (remove.isPending) {
+      return;
+    }
+
     const gone = await remove
       .mutateAsync(suppression.id)
       .then(() => true)

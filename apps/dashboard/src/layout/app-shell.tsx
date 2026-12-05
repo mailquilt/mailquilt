@@ -21,18 +21,47 @@ import { CrashPlaceContext } from "./crash-place.ts";
 import { Frame, Navigation } from "./frame.tsx";
 import { useAccount } from "./session-gates.tsx";
 
+const EMPTY_SEARCH = {} as const;
+
+const NAV_COUNT_OPTIONS = {
+  refetchOnWindowFocus: false,
+  staleTime: 30_000,
+} as const;
+
 const OrganizationNavigation = ({
   organizationId,
 }: {
   organizationId: OrganizationId;
 }) => {
-  const campaigns = useCampaignPage(organizationId, {});
-  const contacts = useContactPage(organizationId, {});
-  const lists = useLists(organizationId);
-  const domains = useSendingDomains(organizationId);
-  const providers = useProviderConnections(organizationId);
-  const suppressions = useSuppressionPage(organizationId, {});
-  const templates = useTemplatePage(organizationId, {});
+  const campaigns = useCampaignPage(
+    organizationId,
+    EMPTY_SEARCH,
+    true,
+    NAV_COUNT_OPTIONS
+  );
+
+  const contacts = useContactPage(
+    organizationId,
+    EMPTY_SEARCH,
+    true,
+    NAV_COUNT_OPTIONS
+  );
+
+  const lists = useLists(organizationId, NAV_COUNT_OPTIONS);
+  const domains = useSendingDomains(organizationId, NAV_COUNT_OPTIONS);
+  const providers = useProviderConnections(organizationId, NAV_COUNT_OPTIONS);
+
+  const suppressions = useSuppressionPage(
+    organizationId,
+    EMPTY_SEARCH,
+    NAV_COUNT_OPTIONS
+  );
+
+  const templates = useTemplatePage(
+    organizationId,
+    EMPTY_SEARCH,
+    NAV_COUNT_OPTIONS
+  );
 
   return (
     <Navigation

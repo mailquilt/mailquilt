@@ -31,8 +31,7 @@ import { CopyIcon, WarningCircleIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import type { PageCursor } from "../layout/cursor-pager.tsx";
-import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
-import { PageAreaLoading } from "../layout/page-states.tsx";
+import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -53,6 +52,14 @@ import {
 import { ROLE_LABELS } from "./roles.tsx";
 import { useSecurityEvents } from "./security-events-api.ts";
 import type { SecurityEventsFilter } from "./security-events-api.ts";
+
+const TabLoading = ({ label }: { readonly label: string }) => (
+  <div className="mt-8 flex justify-center py-12">
+    <output aria-label={label}>
+      <PatchLoader />
+    </output>
+  </div>
+);
 
 const InviteFormSchema = Schema.Struct({
   email: InvitationEmail,
@@ -333,10 +340,13 @@ const PendingInvitationsSection = ({
 
   const content = (() => {
     if (invitationsQuery.isPending && !retryingInvites) {
-      return <PageAreaLoading label="Loading invitations" />;
+      return <TabLoading label="Loading invitations" />;
     }
 
-    if (invitationsQuery.isError || retryingInvites) {
+    if (
+      invitationsQuery.data === undefined &&
+      (invitationsQuery.isError || retryingInvites)
+    ) {
       return (
         <TableRegion label="Pending invitations">
           <LoadFailed
@@ -488,10 +498,13 @@ export const MembersTab = ({
   const removeTriggerRef = useRef<HTMLElement | null>(null);
 
   if (membersQuery.isPending && !retryingMembers) {
-    return <PageAreaLoading label="Loading members" />;
+    return <TabLoading label="Loading members" />;
   }
 
-  if (membersQuery.isError || retryingMembers) {
+  if (
+    membersQuery.data === undefined &&
+    (membersQuery.isError || retryingMembers)
+  ) {
     return (
       <div className="mt-8">
         <TableRegion label="Members">
@@ -893,7 +906,7 @@ export const ApiKeysTab = ({
   const revokeTriggerRef = useRef<HTMLElement | null>(null);
 
   if (keysQuery.isPending && !retrying) {
-    return <PageAreaLoading label="Loading API keys" />;
+    return <TabLoading label="Loading API keys" />;
   }
 
   const notAllowed = Predicate.isTagged(keysQuery.error, "InsufficientRole");
@@ -911,7 +924,7 @@ export const ApiKeysTab = ({
     );
   }
 
-  if (keysQuery.isError || retrying) {
+  if (keysQuery.data === undefined && (keysQuery.isError || retrying)) {
     return (
       <div className="mt-8">
         <TableRegion label="API keys">
@@ -1103,7 +1116,7 @@ export const SecurityLogTab = ({
   const [retrying, setRetrying] = useState(false);
 
   if (eventsQuery.isPending && !retrying) {
-    return <PageAreaLoading label="Loading security log" />;
+    return <TabLoading label="Loading security log" />;
   }
 
   const notOwner = Predicate.isTagged(eventsQuery.error, "InsufficientRole");
@@ -1121,7 +1134,7 @@ export const SecurityLogTab = ({
     );
   }
 
-  if (eventsQuery.isError || retrying) {
+  if (eventsQuery.data === undefined && (eventsQuery.isError || retrying)) {
     return (
       <div className="mt-8">
         <TableRegion label="Security log">

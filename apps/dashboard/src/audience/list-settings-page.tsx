@@ -144,6 +144,19 @@ const DoubleOptInSection = ({
       list.confirmationEmail.providerConnectionId
     );
 
+  const clearUpdateError = () => {
+    if (update.isError) {
+      update.reset();
+    }
+  };
+
+  const effectiveProviderConnectionId =
+    providerConnectionId !== null &&
+    connectionsQuery.data !== undefined &&
+    !connectionsQuery.data.some((item) => item.id === providerConnectionId)
+      ? null
+      : providerConnectionId;
+
   const form = useForm({
     defaultValues: {
       body: list.confirmationEmail.body,
@@ -162,7 +175,7 @@ const DoubleOptInSection = ({
           confirmationEmail: {
             body: decoded.body,
             buttonLabel: decoded.buttonLabel,
-            providerConnectionId,
+            providerConnectionId: effectiveProviderConnectionId,
             subject: decoded.subject,
           },
           doubleOptIn,
@@ -234,7 +247,7 @@ const DoubleOptInSection = ({
           </div>
         </div>
 
-        <form.Field name="subject">
+        <form.Field listeners={{ onChange: clearUpdateError }} name="subject">
           {(field) => (
             <FormField
               className="w-full"
@@ -244,7 +257,7 @@ const DoubleOptInSection = ({
           )}
         </form.Field>
 
-        <form.Field name="body">
+        <form.Field listeners={{ onChange: clearUpdateError }} name="body">
           {(field) => (
             <FormField
               className="w-full"
@@ -255,7 +268,10 @@ const DoubleOptInSection = ({
           )}
         </form.Field>
 
-        <form.Field name="buttonLabel">
+        <form.Field
+          listeners={{ onChange: clearUpdateError }}
+          name="buttonLabel"
+        >
           {(field) => (
             <FormField className="w-full" field={field} label="Button label" />
           )}
@@ -263,8 +279,11 @@ const DoubleOptInSection = ({
 
         <ProviderConnectionField
           connectionsQuery={connectionsQuery}
-          onChange={setProviderConnectionId}
-          value={providerConnectionId}
+          onChange={(next) => {
+            setProviderConnectionId(next);
+            clearUpdateError();
+          }}
+          value={effectiveProviderConnectionId}
         />
 
         {update.isError ? (

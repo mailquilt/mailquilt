@@ -17,7 +17,6 @@ import {
 
 import { callApi, loadingFirstTime } from "../api.ts";
 import { sendingDomainsKey } from "../domains/domains-api.ts";
-import { FrameLoading } from "../layout/frame.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
 import { connectionsKey } from "../providers/providers-api.ts";
 
@@ -76,9 +75,7 @@ const useOrganizationsState = () => {
   const state = useContext(OrganizationsContext);
 
   if (!state) {
-    throw new Error(
-      "Organizations are only known inside OrganizationsProvider"
-    );
+    throw new Error("Organizations are only known inside SignedInApp");
   }
 
   return state;
@@ -166,34 +163,6 @@ export const useOrganizationsController = (
 };
 
 /**
- * Loads the signed-in person's Organizations and holds which one this tab
- * works in. Wraps the signed-in pages, and shows them only once the list has
- * loaded, so no page draws "no Organization yet" and then changes its mind.
- * If it can't be loaded, the app shell stays and its page area says so
- * (`OrganizationsUnavailable`), with Try again.
- *
- * The choice is remembered per tab in session storage, so two tabs can work
- * in two Organizations (ADR 0007), and as the last choice in local storage,
- * for new tabs. A tab keeps whichever Organization it shows, chosen or not,
- * so another tab's later choice never moves it on reload. Where storage is
- * blocked, the choice lasts until the page reloads.
- */
-export const OrganizationsProvider = ({
-  children,
-}: {
-  children: React.ReactNode;
-}) => {
-  const account = useAccount();
-  const { loading, state } = useOrganizationsController(account.id);
-
-  if (loading) {
-    return <FrameLoading />;
-  }
-
-  return <OrganizationsContext value={state}>{children}</OrganizationsContext>;
-};
-
-/**
  * The signed-in person's Organizations and the one this tab works in: the
  * last one chosen, or their first if that one is gone. `null` until they
  * have one.
@@ -264,6 +233,7 @@ const useKeepOrganization = () => {
  * for it, such as a Campaign's, sees it at once.
  */
 export const useUpdatePostalAddress = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
   const keep = useKeepOrganization();
 
   return useMutation({
@@ -274,7 +244,22 @@ export const useUpdatePostalAddress = (organizationId: OrganizationId) => {
           payload: { postalAddress },
         })
       ),
-    onSuccess: keep,
+    onSuccess: async (saved) => {
+      await keep(saved);
+      void queryClient.invalidateQueries({
+        predicate: (query) => {
+          const [root, orgId, area, scope, , kind] = query.queryKey;
+
+          return (
+            root === "organizations" &&
+            orgId === organizationId &&
+            area === "campaigns" &&
+            scope === "one" &&
+            kind === "preview"
+          );
+        },
+      });
+    },
   });
 };
 

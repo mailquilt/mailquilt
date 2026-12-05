@@ -1,5 +1,7 @@
 import {
+  DatabaseUnreachable,
   InsufficientRole,
+  ListNotFound,
   OrganizationSuspended,
   RateLimited,
   RecentSignInRequired,
@@ -14,6 +16,7 @@ import {
   rateLimitedMessage,
   recentSignInMessage,
 } from "./api-errors.ts";
+import { isTerminalClientError, retryUnlessSignedOut } from "./api.ts";
 
 const FALLBACK = "Check your connection, then try again.";
 
@@ -102,5 +105,38 @@ describe("api error mapping", () => {
       FALLBACK
     );
     expect(commonApiErrorMessage(new Error("network"))).toBeUndefined();
+  });
+
+  it("skips automatic retries on terminal 4xx errors while retrying transient 5xx and network failures", () => {
+    const terminalErrors: readonly Error[] = [
+      new SignInRequired({}),
+      new InsufficientRole({ required: "admin" }),
+      new ListNotFound({}),
+      new RateLimited({ retryAfterSeconds: 30 }),
+      Object.assign(new Error("Bad Request"), { status: 400 }),
+      Object.assign(new Error("Not Found"), { response: { status: 404 } }),
+      Object.assign(new Error("Unprocessable"), {
+        reason: { response: { status: 422 } },
+      }),
+    ];
+
+    for (const error of terminalErrors) {
+      expect(isTerminalClientError(error)).toBeTruthy();
+      expect(retryUnlessSignedOut(0, error)).toBeFalsy();
+    }
+
+    const transientErrors: readonly Error[] = [
+      new Error("Failed to fetch"),
+      new DatabaseUnreachable({}),
+      Object.assign(new Error("Server Error"), { response: { status: 503 } }),
+      Object.assign(new Error("Request Timeout"), { status: 408 }),
+    ];
+
+    for (const error of transientErrors) {
+      expect(isTerminalClientError(error)).toBeFalsy();
+      expect(retryUnlessSignedOut(0, error)).toBeTruthy();
+      expect(retryUnlessSignedOut(2, error)).toBeTruthy();
+      expect(retryUnlessSignedOut(3, error)).toBeFalsy();
+    }
   });
 });

@@ -30,7 +30,11 @@ const templateKey = (organizationId: OrganizationId, templateId: TemplateId) =>
 /** One page of an Organization's Templates, newest first (ADR 0008). */
 export const useTemplatePage = (
   organizationId: OrganizationId,
-  search: TemplateSearch
+  search: TemplateSearch,
+  options?: {
+    readonly refetchOnWindowFocus?: boolean;
+    readonly staleTime?: number;
+  }
 ) =>
   useQuery({
     placeholderData: keepPreviousData,
@@ -41,6 +45,8 @@ export const useTemplatePage = (
         signal
       ),
     queryKey: [...pagesKey(organizationId), search],
+    refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
+    staleTime: options?.staleTime ?? 0,
   });
 
 /** One Template, or `null` when the Organization has no such Template. */

@@ -73,16 +73,22 @@ const rewriteInlineScripts = (
 const externalizeRuntimeInlineScripts = () =>
   ({
     buildApp: {
-      handler: async () => {
-        const clientDir = path.resolve(import.meta.dirname, "dist/client");
-        const indexPath = path.join(clientDir, "index.html");
-        let html: string;
+      handler: async (builder) => {
+        const clientEnv = builder.environments.client;
 
-        try {
-          html = await readFile(indexPath, "utf-8");
-        } catch {
-          return;
+        if (!clientEnv) {
+          throw new Error(
+            "mailquilt-externalize-runtime-inline-scripts: missing Vite client environment"
+          );
         }
+
+        const clientDir = path.resolve(
+          builder.config.root,
+          clientEnv.config.build.outDir
+        );
+
+        const indexPath = path.join(clientDir, "index.html");
+        const html = await readFile(indexPath, "utf-8");
 
         const assetsDir = path.join(clientDir, "assets");
 
@@ -140,18 +146,26 @@ const publicPagesStylesheet = () =>
       );
     },
     generateBundle(_, bundle) {
+      if (this.environment.name !== "client") {
+        return;
+      }
+
       const stylesheet = Object.values(bundle).find(
         (output) =>
           output.type === "asset" && APP_STYLESHEET.test(output.fileName)
       );
 
-      if (stylesheet?.type === "asset") {
-        this.emitFile({
-          fileName: PUBLIC_PAGES_STYLESHEET,
-          source: stylesheet.source,
-          type: "asset",
-        });
+      if (stylesheet?.type !== "asset") {
+        this.error(
+          `mailquilt-public-pages-stylesheet: could not find built stylesheet matching ${APP_STYLESHEET.source}`
+        );
       }
+
+      this.emitFile({
+        fileName: PUBLIC_PAGES_STYLESHEET,
+        source: stylesheet.source,
+        type: "asset",
+      });
     },
     name: "mailquilt-public-pages-stylesheet",
   }) satisfies Plugin;
@@ -171,9 +185,15 @@ const config = defineConfig({
   server: {
     port: 3001,
     proxy: {
+      "^/abuse": DEV_API_URL,
       "^/api/": DEV_API_URL,
+      "^/confirm": DEV_API_URL,
       "^/health$": DEV_API_URL,
+      "^/images/": DEV_API_URL,
+      "^/legal/": DEV_API_URL,
       "^/preferences": DEV_API_URL,
+      "^/subscribe": DEV_API_URL,
+      "^/t/": DEV_API_URL,
       "^/unsubscribe": DEV_API_URL,
     },
     strictPort: true,

@@ -28,23 +28,18 @@ const fitToContent = (frame: HTMLIFrameElement) => {
   frame.style.height = `${page.scrollHeight}px`;
 };
 
-const DARK_PREVIEW_STYLE =
-  "<style>:root{color-scheme:dark}html,body{background-color:#18181b;color:#f4f4f5}a{color:#93c5fd}</style>";
-
-const withDarkPreview = (html: string) => {
-  if (/<head[\s>]/iu.test(html)) {
-    return html.replace(
-      /<head(?<attrs>[^>]*)>/iu,
-      `<head$<attrs>>${DARK_PREVIEW_STYLE}`
-    );
-  }
-
-  return `${DARK_PREVIEW_STYLE}${html}`;
-};
+const DARK_PREVIEW_CSS =
+  ":root{color-scheme:dark}html,body{background-color:#18181b;color:#f4f4f5}a{color:#93c5fd}";
 
 // WARNING: links inside srcDoc can be activated before the iframe's load event fires (while images are still loading), so href/target, <base>, and <meta http-equiv="refresh"> are neutralized in the HTML before the frame parses it, keeping sandbox="allow-same-origin" intact.
-const neutralizePreviewLinks = (html: string) => {
+const preparePreviewHtml = (html: string, dark: boolean) => {
   const doc = new DOMParser().parseFromString(html, "text/html");
+
+  if (dark) {
+    const style = doc.createElement("style");
+    style.textContent = DARK_PREVIEW_CSS;
+    doc.head.prepend(style);
+  }
 
   for (const meta of doc.querySelectorAll("meta[http-equiv]")) {
     if (meta.getAttribute("http-equiv")?.trim().toLowerCase() === "refresh") {
@@ -126,10 +121,7 @@ export const EmailPreview = ({
     return () => resized.disconnect();
   }, [fit]);
 
-  const srcDoc = useMemo(
-    () => neutralizePreviewLinks(dark ? withDarkPreview(html) : html),
-    [dark, html]
-  );
+  const srcDoc = useMemo(() => preparePreviewHtml(html, dark), [dark, html]);
 
   const iframe = (
     <iframe

@@ -8,10 +8,29 @@ import {
 } from "@tanstack/react-router";
 import { render } from "@testing-library/react";
 
+import { FrameLoading } from "../layout/frame.tsx";
 import { RouterLink } from "../layout/router-link.tsx";
-import { AccountContext } from "../layout/session-gates.tsx";
+import { AccountContext, useAccount } from "../layout/session-gates.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
-import { OrganizationsProvider } from "./organizations.tsx";
+import {
+  OrganizationsContext,
+  useOrganizationsController,
+} from "./organizations.tsx";
+
+export const TestOrganizationsProvider = ({
+  children,
+}: {
+  children: React.ReactNode;
+}) => {
+  const account = useAccount();
+  const { loading, state } = useOrganizationsController(account.id);
+
+  if (loading) {
+    return <FrameLoading />;
+  }
+
+  return <OrganizationsContext value={state}>{children}</OrganizationsContext>;
+};
 
 export const ACME = {
   id: "org_01h455vb4pex5vsknk084sn02q",
@@ -54,9 +73,9 @@ export const renderWithOrganizations = (ui: React.ReactNode) => {
         <LinkProvider component={RouterLink}>
           <Toasty>
             <AccountContext value={ADA}>
-              <OrganizationsProvider>
+              <TestOrganizationsProvider>
                 <Sidebar.Provider>{ui}</Sidebar.Provider>
-              </OrganizationsProvider>
+              </TestOrganizationsProvider>
             </AccountContext>
           </Toasty>
         </LinkProvider>

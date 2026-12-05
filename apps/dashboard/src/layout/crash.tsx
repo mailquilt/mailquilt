@@ -87,7 +87,7 @@ const ErrorDetails = ({
 
 const PageCrash = ({ error }: { error: unknown }) => (
   <div
-    className="mq-page-body absolute inset-0 flex items-center justify-center"
+    className="mq-page-body flex min-h-full flex-1 items-center justify-center py-8"
     role="alert"
   >
     <div className="mq-state w-full max-w-[36rem]">

@@ -8,6 +8,7 @@ import { Link } from "@tanstack/react-router";
 import { Predicate } from "effect";
 import { useId, useRef, useState } from "react";
 
+import { loadingFirstTime } from "../api.ts";
 import { formatCount, formatDay } from "../audience/format.ts";
 import { PlusIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
@@ -155,9 +156,9 @@ export const TemplatesPage = ({
 
   let body: React.ReactNode;
 
-  if (page.isPending) {
+  if (loadingFirstTime(page)) {
     body = <PageAreaLoading label="Templates" />;
-  } else if (page.isError) {
+  } else if (page.data === undefined) {
     body = (
       <TableRegion bordered label="Templates">
         <LoadFailed

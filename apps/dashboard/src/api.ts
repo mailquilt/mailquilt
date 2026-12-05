@@ -3,11 +3,19 @@ import { Effect, Predicate } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
-const apiClient = HttpApiClient.make(MailquiltApi).pipe(
+const makeApiClient = HttpApiClient.make(MailquiltApi).pipe(
   Effect.provide(FetchHttpClient.layer)
 );
 
-type ApiClient = Effect.Success<typeof apiClient>;
+type ApiClient = Effect.Success<typeof makeApiClient>;
+
+let cachedApiClient: ApiClient | undefined;
+
+const getApiClient = () => {
+  cachedApiClient ??= Effect.runSync(makeApiClient);
+
+  return cachedApiClient;
+};
 
 /**
  * Runs one call of the typed client generated from `contract`, as a promise
@@ -18,17 +26,129 @@ type ApiClient = Effect.Success<typeof apiClient>;
 export const callApi = <A, E>(
   call: (client: ApiClient) => Effect.Effect<A, E>,
   signal?: AbortSignal
-) => Effect.runPromise(apiClient.pipe(Effect.flatMap(call)), { signal });
+) => Effect.runPromise(call(getApiClient()), { signal });
 
 const RETRIES = 3;
 
+const TERMINAL_CLIENT_ERROR_TAGS = new Set([
+  "ApiKeyNotFound",
+  "BadRequest",
+  "CampaignNotDraft",
+  "CampaignNotFound",
+  "CampaignNotSending",
+  "Conflict",
+  "ContactAlreadyExists",
+  "ContactFieldAlreadyExists",
+  "ContactFieldLimitReached",
+  "ContactFieldNotFound",
+  "ContactImportNotFound",
+  "ContactImportNotStartable",
+  "ContactNotFound",
+  "CredentialsRequired",
+  "Forbidden",
+  "Gone",
+  "HttpApiDecodeError",
+  "ImageNotFound",
+  "InstanceAdminRequired",
+  "InsufficientRole",
+  "InsufficientScope",
+  "InvalidContactFieldValue",
+  "InvalidContactImportMapping",
+  "InvalidCsvFile",
+  "InvalidImageFile",
+  "InvalidTemplateContent",
+  "InvitationAlreadyExists",
+  "InvitationEmailMismatch",
+  "InvitationNotFound",
+  "LastOwnerRequired",
+  "ListNotFound",
+  "MemberAlreadyExists",
+  "MemberNotFound",
+  "MethodNotAllowed",
+  "NoSubscribedContacts",
+  "NotAcceptable",
+  "NotFound",
+  "OrganizationNotFound",
+  "OrganizationSuspended",
+  "PostalAddressRequired",
+  "ProviderConnectionNotFound",
+  "RateLimited",
+  "RecentSignInRequired",
+  "ScheduleInPast",
+  "SendingDomainAlreadyExists",
+  "SendingDomainNotFound",
+  "SendingDomainNotReady",
+  "SendingDomainRequired",
+  "SetupClosed",
+  "SignInRequired",
+  "SignupFormSlugRequired",
+  "SignupFormSlugTaken",
+  "SuppressionNotFound",
+  "SuppressionNotRemovable",
+  "SystemMailerFromEnvironment",
+  "TemplateNotFound",
+  "TooManyRequests",
+  "TrackingDomainRequired",
+  "Unauthorized",
+  "UnprocessableEntity",
+]);
+
+const isTerminalClientStatus = (status: number | undefined) =>
+  status !== undefined && status >= 400 && status < 500 && status !== 408;
+
+const extractHttpStatus = (error: Error) => {
+  if (
+    Predicate.hasProperty(error, "status") &&
+    Predicate.isNumber(error.status)
+  ) {
+    return error.status;
+  }
+
+  if (
+    Predicate.hasProperty(error, "response") &&
+    Predicate.isObject(error.response) &&
+    Predicate.hasProperty(error.response, "status") &&
+    Predicate.isNumber(error.response.status)
+  ) {
+    return error.response.status;
+  }
+
+  if (
+    Predicate.hasProperty(error, "reason") &&
+    Predicate.isObject(error.reason) &&
+    Predicate.hasProperty(error.reason, "response") &&
+    Predicate.isObject(error.reason.response) &&
+    Predicate.hasProperty(error.reason.response, "status") &&
+    Predicate.isNumber(error.reason.response.status)
+  ) {
+    return error.reason.response.status;
+  }
+};
+
 /**
- * Whether a failed query is asked again: up to 3 times, but never after the
- * API refused it with `SignInRequired`, which another try can't change. The
- * query client's default; a query adds its own exceptions to it.
+ * Whether an error is a terminal 4xx client error (400/401/403/404/409/422/429,
+ * etc.) that automatic retries cannot resolve. Network failures and 5xx errors
+ * return `false` so TanStack Query can retry them.
+ */
+export const isTerminalClientError = (error: Error) => {
+  if (
+    Predicate.hasProperty(error, "_tag") &&
+    Predicate.isString(error._tag) &&
+    TERMINAL_CLIENT_ERROR_TAGS.has(error._tag)
+  ) {
+    return true;
+  }
+
+  return isTerminalClientStatus(extractHttpStatus(error));
+};
+
+/**
+ * Whether a failed query is asked again: up to 3 times on network or 5xx
+ * failures, but never after a terminal 4xx API error (such as `SignInRequired`,
+ * `InsufficientRole`, or `*NotFound`) that another try can't change.
  */
 export const retryUnlessSignedOut = (failures: number, error: Error) =>
-  !Predicate.isTagged(error, "SignInRequired") && failures < RETRIES;
+  !isTerminalClientError(error) && failures < RETRIES;
 
 /**
  * Whether a query is loading for the first time: waiting, and never failed.

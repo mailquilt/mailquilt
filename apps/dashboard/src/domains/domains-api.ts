@@ -22,8 +22,15 @@ export const useSendingDomains = (
   organizationId: OrganizationId,
   {
     enabled = true,
+    refetchOnWindowFocus,
     retryWhenFailed = true,
-  }: { readonly enabled?: boolean; readonly retryWhenFailed?: boolean } = {}
+    staleTime,
+  }: {
+    readonly enabled?: boolean;
+    readonly refetchOnWindowFocus?: boolean;
+    readonly retryWhenFailed?: boolean;
+    readonly staleTime?: number;
+  } = {}
 ) =>
   useQuery({
     enabled,
@@ -33,7 +40,9 @@ export const useSendingDomains = (
         signal
       ),
     queryKey: sendingDomainsKey(organizationId),
+    refetchOnWindowFocus: refetchOnWindowFocus ?? true,
     retry: retryWhenFailed ? retryUnlessSignedOut : false,
+    staleTime: staleTime ?? 0,
   });
 
 const byDomain = (domains: readonly SendingDomain[]) =>
@@ -54,7 +63,7 @@ const useChangeDomains = (organizationId: OrganizationId) => {
       cached === undefined ? cached : change(cached)
     );
 
-    return queryClient.invalidateQueries({ queryKey });
+    void queryClient.invalidateQueries({ queryKey });
   };
 };
 

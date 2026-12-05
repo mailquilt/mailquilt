@@ -11,7 +11,7 @@ import {
 import { server } from "../test-setup.ts";
 import { AppShell } from "./app-shell.tsx";
 import { RouterLink } from "./router-link.tsx";
-import { SignedInOnly } from "./session-gates.tsx";
+import { SignedInApp } from "./signed-in-app.tsx";
 
 const SESSION = {
   session: { expiresAt: "2026-12-01T00:00:00.000Z", id: "s", userId: "u" },
@@ -87,11 +87,11 @@ const contactsPage = (total: number) => ({
 const renderShell = () =>
   renderWithOrganizations(
     <LinkProvider component={RouterLink}>
-      <SignedInOnly>
+      <SignedInApp>
         <AppShell>
           <p>Page</p>
         </AppShell>
-      </SignedInOnly>
+      </SignedInApp>
     </LinkProvider>
   );
 
