@@ -394,6 +394,8 @@ describe("Node queue consumer", () => {
         const { layer: loggerLayer, lines } = recordingLogger();
 
         const databaseDown = Layer.mock(Campaigns, {
+          // SAFETY: sendCampaignBatch only checks campaign.status before loading queuedBatch.
+          get: () => Effect.succeed({ status: "sending" } as never),
           queuedBatch: () =>
             Effect.die(
               new Error(
@@ -441,6 +443,8 @@ describe("Node queue consumer", () => {
         const { layer: loggerLayer, lines } = recordingLogger();
 
         const stillSending = Layer.mock(Campaigns, {
+          // SAFETY: sendCampaignBatch only checks campaign.status before loading queuedBatch.
+          get: () => Effect.succeed({ status: "sending" } as never),
           queuedBatch: () =>
             Effect.succeed(
               // SAFETY: sendCampaignBatch returns early when recipients is empty and only calls settleBatch.
@@ -713,6 +717,8 @@ describe("QueueWorkersLive and maintenance", () => {
         const fakeBoss = recordingBoss(handlers);
 
         const slowCampaigns = Layer.mock(Campaigns, {
+          // SAFETY: sendCampaignBatch only checks campaign.status before loading queuedBatch.
+          get: () => Effect.succeed({ status: "sending" } as never),
           queuedBatch: () =>
             Deferred.succeed(started, undefined).pipe(
               Effect.andThen(Effect.never),
