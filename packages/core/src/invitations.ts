@@ -54,6 +54,19 @@ export class Invitations extends Context.Service<
       MemberAlreadyExists | InvitationAlreadyExists,
       CurrentOrganization
     >;
+    /** Atomically revokes a pending invitation and creates a replacement with a fresh expiry. */
+    readonly resend: (input: {
+      readonly invitationId: InvitationId;
+      readonly invitedBy: UserId;
+      readonly expiresAt: DateTime.Utc;
+    }) => Effect.Effect<
+      {
+        readonly invitation: Invitation;
+        readonly organizationName: string;
+      },
+      InvitationNotFound | MemberAlreadyExists,
+      CurrentOrganization
+    >;
     /** Revokes a pending invitation in the Organization. */
     readonly revoke: (
       invitationId: InvitationId
@@ -125,6 +138,58 @@ export const inviteMember = (email: string, role: Role) =>
             detail: summary,
             invitation: created.invitation,
             organizationName: created.organizationName,
+          };
+        })
+      );
+
+    const token = yield* tokens.sign("invitation", invitation.id, {
+      expiresAt: invitation.expiresAt,
+    });
+
+    const url = `${publicUrl.origin}/invitations/accept?token=${encodeURIComponent(token)}`;
+
+    yield* sendInvitationEmail({
+      organizationName,
+      role: invitation.role,
+      to: invitation.email,
+      url,
+    });
+
+    yield* notifyOrganizationOwners({
+      action: "Member invited",
+      detail,
+    });
+
+    return invitation;
+  });
+
+/** Atomically replaces a pending invitation with a fresh link and sends it through the System Mailer. */
+export const resendInvitation = (invitationId: InvitationId) =>
+  Effect.gen(function* resendOrganizationInvitation() {
+    yield* checkRecentSignIn;
+    const user = yield* CurrentUser;
+    const invitations = yield* Invitations;
+    const tokens = yield* SignedTokens;
+    const publicUrl = yield* PublicUrl;
+    const now = yield* DateTime.now;
+    const expiresAt = DateTime.add(now, { days: INVITATION_LIFETIME_DAYS });
+
+    const { detail, invitation, organizationName } =
+      yield* withSecurityEventTransaction(
+        Effect.gen(function* resendAndRecordInvitation() {
+          const replaced = yield* invitations.resend({
+            expiresAt,
+            invitationId,
+            invitedBy: user.id,
+          });
+
+          const summary = `Resent invitation to ${replaced.invitation.email} with role ${replaced.invitation.role}.`;
+          yield* recordSecurityEvent("member_invited", summary);
+
+          return {
+            detail: summary,
+            invitation: replaced.invitation,
+            organizationName: replaced.organizationName,
           };
         })
       );

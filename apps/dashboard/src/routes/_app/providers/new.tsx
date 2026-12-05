@@ -12,7 +12,7 @@ const Connect = () => {
     return (
       <NeedsOrganization
         description={PROVIDERS_NEED_AN_ORGANIZATION}
-        title="Connect an SMTP server"
+        title="Connect a provider"
       />
     );
   }
@@ -22,5 +22,5 @@ const Connect = () => {
 
 export const Route = createFileRoute("/_app/providers/new")({
   component: Connect,
-  head: () => ({ meta: [{ title: "Connect an SMTP server – Mailquilt" }] }),
+  head: () => ({ meta: [{ title: "Connect a provider – Mailquilt" }] }),
 });

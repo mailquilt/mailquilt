@@ -10,6 +10,7 @@ import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
+import { authClient } from "../auth/auth-client.ts";
 import { NewCampaignPage } from "../campaigns/campaign-form-pages.tsx";
 import { ready } from "../campaigns/test-campaigns.ts";
 import {
@@ -17,7 +18,7 @@ import {
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
-import { NewTemplatePage } from "./template-editor-page.tsx";
+import { EditTemplatePage, NewTemplatePage } from "./template-editor-page.tsx";
 import { uploadEditorImage } from "./templates-api.ts";
 import { TemplatesPage } from "./templates-page.tsx";
 
@@ -355,5 +356,85 @@ describe("templates dashboard UI", () => {
     await expect(uploadEditorImage(organization.id, png)).rejects.toThrow(
       "Image storage isn’t available right now. Ask your instance admin to check object storage settings."
     );
+  });
+
+  it("notifies the session signal when uploadEditorImage receives SignInRequired", async () => {
+    let notified = false;
+
+    const unsubscribe = authClient.$store.atoms.$sessionSignal?.listen(() => {
+      notified = true;
+    });
+
+    server.use(
+      http.post(IMAGES_URL, async ({ request }) => {
+        await request.arrayBuffer();
+
+        return HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 });
+      })
+    );
+
+    const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "a.png", {
+      type: "image/png",
+    });
+
+    await expect(uploadEditorImage(organization.id, png)).rejects.toThrow(
+      "Your session expired. Sign in again to upload images."
+    );
+    expect(notified).toBeTruthy();
+    unsubscribe?.();
+  });
+
+  it("refuses to overwrite a visual template with a blank document when its stored document is unreadable", async () => {
+    server.use(
+      organizationsHandler,
+      http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
+        HttpResponse.json({
+          createdAt: "2026-12-04T10:00:00.000Z",
+          document: null,
+          format: "visual",
+          html: "<p>Saved content</p>",
+          id: TEMPLATE_ID,
+          mjml: null,
+          name: "Broken visual",
+          subject: null,
+          text: "Saved content",
+          updatedAt: "2026-12-04T10:00:00.000Z",
+        })
+      ),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(
+      <EditTemplatePage organization={organization} templateId={TEMPLATE_ID} />
+    );
+
+    await expect(
+      screen.findByRole("heading", { name: "Template couldn’t be opened" })
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Save template" })).toBeNull();
+  });
+
+  it("validates template name length on save without showing an MJML compile error banner", async () => {
+    server.use(
+      organizationsHandler,
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "MJML" }));
+    fireEvent.change(screen.getByLabelText("Template name"), {
+      target: { value: "a".repeat(101) },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+
+    await expect(
+      screen.findByText("Template name must be at most 100 characters.")
+    ).resolves.toBeDefined();
+    expect(screen.queryByText("MJML didn’t compile")).toBeNull();
   });
 });

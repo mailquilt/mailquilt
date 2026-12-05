@@ -15,6 +15,7 @@ import {
 import { Effect, Predicate, Stream } from "effect";
 
 import { callApi } from "../api.ts";
+import { notifySignInRequired } from "../auth/auth-client.ts";
 import type { TemplateSearch } from "./template-search.ts";
 
 const templatesKey = (organizationId: OrganizationId) =>
@@ -230,6 +231,10 @@ export const uploadEditorImage = async (
   } catch (error) {
     if (options.signal?.aborted) {
       throw error;
+    }
+
+    if (error instanceof Error && Predicate.isTagged(error, "SignInRequired")) {
+      notifySignInRequired();
     }
 
     throw new Error(

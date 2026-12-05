@@ -1,25 +1,26 @@
 import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
 
 import { NeedsOrganization } from "../../audience/needs-organization.tsx";
 import { readSuppressionSearch } from "../../audience/suppression-search.ts";
 import type { SuppressionSearch } from "../../audience/suppression-search.ts";
 import { SuppressionsPage } from "../../audience/suppressions-page.tsx";
 import { useOrganizations } from "../../organizations/organizations.tsx";
+import { useOrganizationScopedSearch } from "../../organizations/use-organization-scoped-search.ts";
+
+const EMPTY_SEARCH: SuppressionSearch = {};
+const clearSearch = () => EMPTY_SEARCH;
 
 const Suppressions = () => {
   const { active } = useOrganizations();
-  const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  const shownFor = useRef(active?.id);
 
-  // WARNING: cursors belong to one Organization; switching keeps the page but must drop them.
-  useEffect(() => {
-    if (shownFor.current !== active?.id) {
-      shownFor.current = active?.id;
-      navigate({ replace: true, search: {} });
-    }
-  }, [active?.id, navigate]);
+  // WARNING: cursors belong to one Organization; switching keeps the page, clears the URL, and holds back the old search until the URL catches up.
+  const search = useOrganizationScopedSearch({
+    navigate,
+    organizationId: active?.id,
+    sanitize: clearSearch,
+    search: Route.useSearch(),
+  });
 
   if (!active) {
     return (

@@ -4,11 +4,25 @@ import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
 import { NewCampaignPage } from "../../../campaigns/campaign-form-pages.tsx";
 import { CAMPAIGNS_NEED_AN_ORGANIZATION } from "../../../campaigns/campaign-search.ts";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
+import { useOrganizationScopedSearch } from "../../../organizations/use-organization-scoped-search.ts";
 import { readNewCampaignSearch } from "../../../templates/template-search.ts";
+
+type NewCampaignSearch = ReturnType<typeof readNewCampaignSearch>;
+
+const EMPTY_SEARCH: NewCampaignSearch = {};
+const clearSearch = () => EMPTY_SEARCH;
 
 const NewCampaign = () => {
   const { active } = useOrganizations();
-  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+
+  // WARNING: templateId belongs to one Organization; switching clears it synchronously so the new Organization never queries it.
+  const search = useOrganizationScopedSearch({
+    navigate,
+    organizationId: active?.id,
+    sanitize: clearSearch,
+    search: Route.useSearch(),
+  });
 
   if (!active) {
     return (

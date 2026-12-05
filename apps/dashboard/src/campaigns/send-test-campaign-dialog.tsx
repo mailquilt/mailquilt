@@ -205,6 +205,7 @@ export const SendTestCampaignDialog = ({
               <Button
                 onClick={picker.handleRetry}
                 size="xs"
+                type="button"
                 variant="secondary"
               >
                 Try again
@@ -218,6 +219,11 @@ export const SendTestCampaignDialog = ({
                 aria-label="Filter test contacts by email"
                 className="h-8 flex-1 text-xs"
                 onChange={(event) => picker.setSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                  }
+                }}
                 placeholder="Find contact by email…"
                 type="search"
                 value={picker.search}
@@ -226,6 +232,7 @@ export const SendTestCampaignDialog = ({
                 disabled={!picker.hasPrevious || picker.isFetching}
                 onClick={picker.handlePreviousPage}
                 size="xs"
+                type="button"
                 variant="secondary"
               >
                 Previous
@@ -234,6 +241,7 @@ export const SendTestCampaignDialog = ({
                 disabled={!picker.hasNext || picker.isFetching}
                 onClick={picker.handleNextPage}
                 size="xs"
+                type="button"
                 variant="secondary"
               >
                 Next

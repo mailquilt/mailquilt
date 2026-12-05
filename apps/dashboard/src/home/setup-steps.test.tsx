@@ -16,7 +16,31 @@ const CONNECTIONS = "*/api/organizations/:organizationId/provider-connections";
 
 const DOMAINS = "*/api/organizations/:organizationId/sending-domains";
 
+const CONTACTS = "*/api/organizations/:organizationId/contacts";
+
+const CAMPAIGNS = "*/api/organizations/:organizationId/campaigns";
+
 const NO_DOMAINS = http.get(DOMAINS, () => HttpResponse.json([]));
+
+const NO_CONTACTS = http.get(CONTACTS, () =>
+  HttpResponse.json({
+    contacts: [],
+    next: null,
+    previous: null,
+    start: 0,
+    total: 0,
+  })
+);
+
+const NO_CAMPAIGNS = http.get(CAMPAIGNS, () =>
+  HttpResponse.json({
+    campaigns: [],
+    next: null,
+    previous: null,
+    start: 0,
+    total: 0,
+  })
+);
 
 const SESSION = {
   session: { expiresAt: "2026-12-01T00:00:00.000Z", id: "s", userId: "u" },
@@ -170,7 +194,7 @@ describe("setup steps", () => {
     renderWithOrganizations(<SetupSteps />);
 
     const connect = await screen.findByRole("link", {
-      name: "Connect SMTP server",
+      name: "Connect provider",
     });
 
     expect(connect.getAttribute("href")).toBe("/providers/new");
@@ -184,9 +208,7 @@ describe("setup steps", () => {
         name: "Steps to your first campaign, 2 of 5 done",
       })
     ).resolves.toBeDefined();
-    expect(
-      screen.queryByRole("link", { name: "Connect SMTP server" })
-    ).toBeNull();
+    expect(screen.queryByRole("link", { name: "Connect provider" })).toBeNull();
   });
 
   it("leads to adding a domain, or to its records while it can't send, and marks it done once one is ready", async () => {
@@ -194,7 +216,9 @@ describe("setup steps", () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-      http.get(DOMAINS, () => HttpResponse.json(domains))
+      http.get(DOMAINS, () => HttpResponse.json(domains)),
+      NO_CONTACTS,
+      NO_CAMPAIGNS
     );
 
     renderWithOrganizations(<SetupSteps />);
@@ -227,21 +251,90 @@ describe("setup steps", () => {
     expect(screen.getByText("Manage it in Domains")).toBeDefined();
   });
 
-  it("points to contacts and lists while the next step isn't built yet", async () => {
+  it("leads to importing contacts and creating a campaign once the domain is ready", async () => {
+    let contactTotal = 0;
+    let campaigns: readonly object[] = [];
+
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN]))
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      http.get(CONTACTS, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: contactTotal,
+        })
+      ),
+      http.get(CAMPAIGNS, () =>
+        HttpResponse.json({
+          campaigns,
+          next: null,
+          previous: null,
+          start: 0,
+          total: campaigns.length,
+        })
+      )
     );
 
     renderWithOrganizations(<SetupSteps />);
 
-    const contacts = await screen.findByRole("link", { name: "add contacts" });
+    const importLink = await screen.findByRole("link", {
+      name: "Import contacts",
+    });
 
-    expect(contacts.getAttribute("href")).toBe("/contacts");
+    expect(importLink.getAttribute("href")).toBe("/contacts/import");
     expect(
-      screen.getByRole("link", { name: "make lists" }).getAttribute("href")
-    ).toBe("/lists");
+      screen.queryByText("arrives in a later Mailquilt update", {
+        exact: false,
+      })
+    ).toBeNull();
+    cleanup();
+
+    contactTotal = 12;
+    renderWithOrganizations(<SetupSteps />);
+
+    await expect(
+      screen.findByRole("list", {
+        name: "Steps to your first campaign, 4 of 5 done",
+      })
+    ).resolves.toBeDefined();
+
+    const campaignLink = screen.getByRole("link", {
+      name: "Create a campaign",
+    });
+
+    expect(campaignLink.getAttribute("href")).toBe("/campaigns/new");
+    cleanup();
+
+    campaigns = [
+      {
+        createdAt: "2026-11-22T09:00:00.000Z",
+        excludedListIds: [],
+        from: { email: "news@acme.example", name: null },
+        id: "cmp_01h455vb4pex5vsknk084sn02q",
+        listIds: ["lst_01h455vb4pex5vsknk084sn02q"],
+        providerConnectionId: POSTMARK.id,
+        recipients: { failed: 0, sent: 12, total: 12 },
+        replyTo: null,
+        schedule: null,
+        sendingStartedAt: "2026-11-22T09:05:00.000Z",
+        sentAt: "2026-11-22T09:06:00.000Z",
+        status: "sent",
+        subject: "November issue",
+        trackClicks: false,
+        trackOpens: false,
+      },
+    ];
+    renderWithOrganizations(<SetupSteps />);
+
+    await expect(
+      screen.findByRole("list", {
+        name: "Steps to your first campaign, 5 of 5 done",
+      })
+    ).resolves.toBeDefined();
   });
 
   it("says the setup didn't load, rather than guessing the next step", async () => {
@@ -257,8 +350,6 @@ describe("setup steps", () => {
 
     expect(alert.textContent).toContain("Your setup didn’t load");
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-    expect(
-      screen.queryByRole("link", { name: "Connect SMTP server" })
-    ).toBeNull();
+    expect(screen.queryByRole("link", { name: "Connect provider" })).toBeNull();
   });
 });

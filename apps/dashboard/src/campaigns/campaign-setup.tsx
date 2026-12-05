@@ -8,7 +8,7 @@ import { hasOrgRole } from "../organizations/roles.ts";
 
 const ConnectButton = () => (
   <LinkButton href="/providers/new" icon={PlusIcon} variant="primary">
-    Connect SMTP server
+    Connect provider
   </LinkButton>
 );
 
@@ -68,7 +68,7 @@ export const CampaignSetupNeeded = ({
         actions={canManage ? <ConnectButton /> : undefined}
         description={
           canManage
-            ? "Campaigns go out through your own provider. Connect an SMTP server, then come back to write your first campaign."
+            ? "Campaigns go out through your own provider. Connect a provider, then come back to write your first campaign."
             : "Campaigns go out through your organization’s provider. Ask an organization admin or owner to connect one, then come back to write your first campaign."
         }
         title={

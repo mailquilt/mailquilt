@@ -5,8 +5,13 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { loadingFirstTime } from "../api.ts";
+import { useContactPage } from "../audience/audience-api.ts";
+import type { ContactSearch } from "../audience/contact-search.ts";
+import { formatCount } from "../audience/format.ts";
 import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
 import type { StepState } from "../brand/quilt-block.tsx";
+import type { CampaignSearch } from "../campaigns/campaign-search.ts";
+import { useCampaignPage } from "../campaigns/campaigns-api.ts";
 import { useSendingDomains } from "../domains/domains-api.ts";
 import { PlusIcon } from "../icons/icons.tsx";
 import { LoadFailed } from "../layout/empty-state.tsx";
@@ -39,7 +44,8 @@ const SETUP_STEPS: readonly SetupStep[] = [
       "Mailquilt sends through your own account, at your provider’s price.",
     built: true,
     title: "Connect your sending provider",
-    youllNeed: "your SMTP server’s host, port and sign-in, from your provider.",
+    youllNeed:
+      "your provider’s credentials (Amazon SES, Cloudflare Email, or SMTP).",
   },
   {
     about:
@@ -51,13 +57,13 @@ const SETUP_STEPS: readonly SetupStep[] = [
   },
   {
     about: "Bring your audience over from the tool you use today.",
-    built: false,
+    built: true,
     title: "Import your contacts",
     youllNeed: "a CSV exported from your current tool.",
   },
   {
     about: "Write it, choose who gets it, and send it.",
-    built: false,
+    built: true,
     title: "Send your first campaign",
     youllNeed: "a list with subscribed contacts, and your email as HTML.",
   },
@@ -203,30 +209,62 @@ const DomainAction = ({
   );
 };
 
+const ContactsDone = ({
+  contactCount,
+  state,
+}: {
+  contactCount?: number;
+  state: StepState;
+}) =>
+  state === "done" && contactCount !== undefined ? (
+    <p className="mt-1 text-base text-kumo-default">
+      <span className="font-medium text-kumo-strong">
+        {formatCount(contactCount)}{" "}
+        {contactCount === 1 ? "contact" : "contacts"}
+      </span>{" "}
+      in your audience.{" "}
+      <Link className={INLINE_LINK} to="/contacts">
+        View in Contacts
+      </Link>
+    </p>
+  ) : null;
+
+const ContactsAction = () => (
+  <LinkButton
+    className="mt-3.5 w-fit"
+    href="/contacts/import"
+    icon={PlusIcon}
+    variant="primary"
+  >
+    Import contacts
+  </LinkButton>
+);
+
+const CampaignDone = ({ state }: { state: StepState }) =>
+  state === "done" ? (
+    <p className="mt-1 text-base text-kumo-default">
+      Your first campaign is underway.{" "}
+      <Link className={INLINE_LINK} to="/campaigns">
+        View in Campaigns
+      </Link>
+    </p>
+  ) : null;
+
+const CampaignAction = () => (
+  <LinkButton
+    className="mt-3.5 w-fit"
+    href="/campaigns/new"
+    icon={PlusIcon}
+    variant="primary"
+  >
+    Create a campaign
+  </LinkButton>
+);
+
 const YoullNeed = ({ children }: { children: string }) => (
   <p className="max-w-[36rem] text-base text-pretty text-kumo-subtle">
     <span className="font-semibold text-kumo-default">You’ll need</span>{" "}
     {children}
-  </p>
-);
-
-const NotBuiltYet = () => (
-  <p className="mt-2.5 max-w-[36rem] rounded-lg bg-kumo-elevated px-3.5 py-3 text-base text-pretty text-kumo-default ring ring-kumo-hairline">
-    This step arrives in a later Mailquilt update. Until then, you can{" "}
-    <Link className={INLINE_LINK} to="/contacts">
-      add contacts
-    </Link>
-    ,{" "}
-    <Link className={INLINE_LINK} to="/lists">
-      make lists
-    </Link>{" "}
-    and{" "}
-    <span className="whitespace-nowrap">
-      <Link className={INLINE_LINK} to="/campaigns">
-        send a campaign
-      </Link>
-      .
-    </span>
   </p>
 );
 
@@ -270,7 +308,7 @@ const ProviderAction = ({ canManage }: { canManage: boolean }) =>
       icon={PlusIcon}
       variant="primary"
     >
-      Connect SMTP server
+      Connect provider
     </LinkButton>
   ) : (
     <p className="mt-2 max-w-[36rem] text-sm text-pretty text-kumo-subtle">
@@ -302,9 +340,92 @@ const shouldShowYoullNeed = ({
   return state === "later" || (state === "next" && unreadyDomain === undefined);
 };
 
+const StepDoneDetail = ({
+  canManage,
+  connectedProvider,
+  contactCount,
+  index,
+  readyDomain,
+  state,
+}: {
+  canManage: boolean;
+  connectedProvider?: string;
+  contactCount?: number;
+  index: number;
+  readyDomain?: string;
+  state: StepState;
+}) => {
+  if (index === 0) {
+    return <NameOrganization />;
+  }
+
+  if (state !== "done") {
+    return null;
+  }
+
+  if (index === 1 && connectedProvider !== undefined) {
+    return <ProviderConnected canManage={canManage} name={connectedProvider} />;
+  }
+
+  if (index === 2) {
+    return (
+      <DomainDone
+        canManage={canManage}
+        readyDomain={readyDomain}
+        state={state}
+      />
+    );
+  }
+
+  if (index === 3) {
+    return <ContactsDone contactCount={contactCount} state={state} />;
+  }
+
+  if (index === 4) {
+    return <CampaignDone state={state} />;
+  }
+
+  return null;
+};
+
+const StepNextAction = ({
+  canManage,
+  index,
+  state,
+  unreadyDomain,
+}: {
+  canManage: boolean;
+  index: number;
+  state: StepState;
+  unreadyDomain?: SendingDomain;
+}) => {
+  if (state !== "next") {
+    return null;
+  }
+
+  if (index === 1) {
+    return <ProviderAction canManage={canManage} />;
+  }
+
+  if (index === 2) {
+    return <DomainAction canManage={canManage} unready={unreadyDomain} />;
+  }
+
+  if (index === 3) {
+    return <ContactsAction />;
+  }
+
+  if (index === 4) {
+    return <CampaignAction />;
+  }
+
+  return null;
+};
+
 const StepRow = ({
   canManage,
   connectedProvider,
+  contactCount,
   index,
   last,
   readyDomain,
@@ -314,6 +435,7 @@ const StepRow = ({
 }: {
   canManage: boolean;
   connectedProvider?: string;
+  contactCount?: number;
   readyDomain?: string;
   unreadyDomain?: SendingDomain;
   index: number;
@@ -355,29 +477,25 @@ const StepRow = ({
             {step.about}
           </p>
         ) : null}
-        {index === 0 ? <NameOrganization /> : null}
-        {index === 1 && state === "done" && connectedProvider !== undefined ? (
-          <ProviderConnected canManage={canManage} name={connectedProvider} />
-        ) : null}
-        {index === 2 ? (
-          <DomainDone
-            canManage={canManage}
-            readyDomain={readyDomain}
-            state={state}
-          />
-        ) : null}
+        <StepDoneDetail
+          canManage={canManage}
+          connectedProvider={connectedProvider}
+          contactCount={contactCount}
+          index={index}
+          readyDomain={readyDomain}
+          state={state}
+        />
         {showYoullNeed && step.youllNeed ? (
           <div className={state === "later" ? "mt-1" : undefined}>
             <YoullNeed>{step.youllNeed}</YoullNeed>
           </div>
         ) : null}
-        {state === "next" && index === 1 ? (
-          <ProviderAction canManage={canManage} />
-        ) : null}
-        {index === 2 && state === "next" ? (
-          <DomainAction canManage={canManage} unready={unreadyDomain} />
-        ) : null}
-        {state === "waiting" ? <NotBuiltYet /> : null}
+        <StepNextAction
+          canManage={canManage}
+          index={index}
+          state={state}
+          unreadyDomain={unreadyDomain}
+        />
       </div>
     </li>
   );
@@ -387,25 +505,71 @@ const NO_ORGANIZATION = OrganizationIdSchema.make(
   "org_00000000000000000000000000"
 );
 
+const EMPTY_CONTACT_SEARCH: ContactSearch = {};
+const EMPTY_CAMPAIGN_SEARCH: CampaignSearch = {};
+
+const retryFailedQueries = (
+  queries: readonly {
+    readonly isError: boolean;
+    readonly isFetching: boolean;
+    readonly refetch: () => Promise<object>;
+  }[]
+) => ({
+  retry: () => {
+    for (const query of queries) {
+      if (query.isError) {
+        query.refetch();
+      }
+    }
+  },
+  retrying: queries.some((query) => query.isFetching),
+});
+
+const findReadyDomain = (domains: readonly SendingDomain[] | undefined) =>
+  domains?.find((domain) => {
+    const status = domain.check?.status;
+
+    return status === "ready" || status === "warning";
+  });
+
 /**
  * How many setup steps are done, the first connected provider's name, and
  * the first Sending Domain that can send (or, while none can, the first
  * added), or `undefined` while that isn't known yet, so Home can wait
- * instead of drawing a step as next and then as done. If the connections or
- * domains can't be loaded, Home says its setup didn't load.
+ * instead of drawing a step as next and then as done. If the setup queries
+ * can't be loaded, Home says its setup didn't load.
  */
 export const useSetupProgress = () => {
   const { active } = useOrganizations();
+  const organizationId = active?.id ?? NO_ORGANIZATION;
 
-  const connections = useProviderConnections(active?.id ?? NO_ORGANIZATION, {
+  const connections = useProviderConnections(organizationId, {
     enabled: active !== null,
     retryWhenFailed: false,
   });
 
-  const domains = useSendingDomains(active?.id ?? NO_ORGANIZATION, {
+  const domains = useSendingDomains(organizationId, {
     enabled: active !== null,
     retryWhenFailed: false,
   });
+
+  const first = connections.data?.[0];
+  const ready = findReadyDomain(domains.data);
+
+  const checkAudienceAndCampaigns =
+    active !== null && first !== undefined && ready !== undefined;
+
+  const contacts = useContactPage(
+    organizationId,
+    EMPTY_CONTACT_SEARCH,
+    checkAudienceAndCampaigns
+  );
+
+  const campaigns = useCampaignPage(
+    organizationId,
+    EMPTY_CAMPAIGN_SEARCH,
+    checkAudienceAndCampaigns
+  );
 
   if (!active) {
     return { doneCount: 0 };
@@ -418,42 +582,59 @@ export const useSetupProgress = () => {
   if (connections.data === undefined || domains.data === undefined) {
     return {
       doneCount: 1,
-      failed: {
-        retry: () => {
-          for (const query of [connections, domains]) {
-            if (query.isError) {
-              query.refetch();
-            }
-          }
-        },
-        retrying: connections.isFetching || domains.isFetching,
-      },
+      failed: retryFailedQueries([connections, domains]),
     };
   }
-
-  const [first] = connections.data;
 
   if (first === undefined) {
     return { doneCount: 1 };
   }
 
-  const ready = domains.data.find((domain) => {
-    const status = domain.check?.status;
+  if (ready === undefined) {
+    return {
+      connectedProvider: first.name,
+      doneCount: 2,
+      unreadyDomain: domains.data.at(0),
+    };
+  }
 
-    return status === "ready" || status === "warning";
-  });
+  if (loadingFirstTime(contacts) || loadingFirstTime(campaigns)) {
+    return;
+  }
 
-  return ready === undefined
-    ? {
-        connectedProvider: first.name,
-        doneCount: 2,
-        unreadyDomain: domains.data.at(0),
-      }
-    : {
-        connectedProvider: first.name,
-        doneCount: 3,
-        readyDomain: ready.domain,
-      };
+  if (
+    contacts.data === undefined ||
+    contacts.data === null ||
+    campaigns.data === undefined
+  ) {
+    return {
+      connectedProvider: first.name,
+      doneCount: 3,
+      failed: retryFailedQueries([contacts, campaigns]),
+      readyDomain: ready.domain,
+    };
+  }
+
+  const contactCount = contacts.data.total;
+
+  if (contactCount === 0) {
+    return {
+      connectedProvider: first.name,
+      doneCount: 3,
+      readyDomain: ready.domain,
+    };
+  }
+
+  const sentCampaign = campaigns.data.campaigns.some(
+    (campaign) => campaign.status !== "draft"
+  );
+
+  return {
+    connectedProvider: first.name,
+    contactCount,
+    doneCount: sentCampaign ? 5 : 4,
+    readyDomain: ready.domain,
+  };
 };
 
 /** The five steps from a new account to the first Campaign, in order. */
@@ -461,10 +642,16 @@ export const SetupSteps = () => {
   const { active } = useOrganizations();
   const canManage = active !== null && hasOrgRole(active.role, "admin");
 
-  const { connectedProvider, doneCount, failed, readyDomain, unreadyDomain } =
-    useSetupProgress() ?? {
-      doneCount: 1,
-    };
+  const {
+    connectedProvider,
+    contactCount,
+    doneCount,
+    failed,
+    readyDomain,
+    unreadyDomain,
+  } = useSetupProgress() ?? {
+    doneCount: 1,
+  };
 
   if (failed !== undefined) {
     return (
@@ -487,6 +674,7 @@ export const SetupSteps = () => {
         <StepRow
           canManage={canManage}
           connectedProvider={connectedProvider}
+          contactCount={contactCount}
           readyDomain={readyDomain}
           unreadyDomain={unreadyDomain}
           index={index}

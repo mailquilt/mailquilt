@@ -10,7 +10,6 @@ import {
   API_KEY_SCOPES,
   ApiKeyName,
   InvitationEmail,
-  RECENT_SIGN_IN_WINDOW_MINUTES,
   RoleSchema,
 } from "@repo/domain";
 import type {
@@ -25,6 +24,7 @@ import { useForm } from "@tanstack/react-form";
 import { DateTime, Predicate, Schema } from "effect";
 import { useId, useRef, useState } from "react";
 
+import { matchApiError, recentSignInMessage } from "../api-errors.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { CopyIcon, WarningCircleIcon } from "../icons/icons.tsx";
@@ -42,7 +42,6 @@ import {
   useRevokeApiKey,
 } from "./api-keys-api.ts";
 import {
-  ResendInvitationCreateError,
   useCreateInvitation,
   useInvitations,
   useMembers,
@@ -75,52 +74,32 @@ const formatDate = (dt: DateTime.Utc) =>
     DateTime.toDateUtc(dt)
   );
 
-const recentSignInMessage = (action: string) =>
-  `To ${action}, sign out and sign back in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes.`;
+const apiKeyErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t create the API key. Check your connection, then try again.",
+    overrides: {
+      InsufficientRole:
+        "Only an organization owner or admin can create API keys.",
+      RecentSignInRequired: recentSignInMessage("Creating an API key"),
+    },
+  });
 
-const apiKeyErrorMessage = (error: Error) => {
-  if (Predicate.isTagged(error, "RecentSignInRequired")) {
-    return recentSignInMessage("create an API key");
-  }
-
-  if (Predicate.isTagged(error, "InsufficientRole")) {
-    return "Only an organization owner or admin can create API keys.";
-  }
-
-  return "Mailquilt couldn’t create the API key. Check your connection, then try again.";
-};
-
-const memberErrorMessage = (error: Error, fallback: string) => {
-  if (error instanceof ResendInvitationCreateError) {
-    if (Predicate.isTagged(error.cause, "RecentSignInRequired")) {
-      return `The previous invitation was revoked, but sending a new one requires signing out and back in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes. Sign in again, then send a fresh invite.`;
-    }
-
-    return "The previous invitation was revoked, but Mailquilt couldn’t send a replacement. Send a fresh invite to try again.";
-  }
-
-  if (Predicate.isTagged(error, "RecentSignInRequired")) {
-    return recentSignInMessage("change team membership");
-  }
-
-  if (Predicate.isTagged(error, "LastOwnerRequired")) {
-    return "An organization must keep at least one owner.";
-  }
-
-  if (Predicate.isTagged(error, "InsufficientRole")) {
-    return "Only an organization owner can manage members.";
-  }
-
-  if (Predicate.isTagged(error, "MemberAlreadyExists")) {
-    return "That email address already belongs to a member of this organization.";
-  }
-
-  if (Predicate.isTagged(error, "InvitationAlreadyExists")) {
-    return "A pending invitation already exists for that email address.";
-  }
-
-  return fallback;
-};
+const memberErrorMessage = (error: Error, fallback: string) =>
+  matchApiError(error, {
+    fallback,
+    overrides: {
+      InsufficientRole: "Only an organization owner can manage members.",
+      InvitationAlreadyExists:
+        "A pending invitation already exists for that email address.",
+      InvitationNotFound:
+        "That invitation is no longer pending. Refresh to see the current list.",
+      LastOwnerRequired: "An organization must keep at least one owner.",
+      MemberAlreadyExists:
+        "That email address already belongs to a member of this organization.",
+      RecentSignInRequired: recentSignInMessage("Changing team membership"),
+    },
+  });
 
 interface InviteFormValues {
   readonly email: string;
@@ -388,7 +367,7 @@ const PendingInvitationsSection = ({
 
             const resending =
               resendInvitation.isPending &&
-              resendInvitation.variables?.invitationId === invitation.id;
+              resendInvitation.variables === invitation.id;
 
             return (
               <div
@@ -409,19 +388,12 @@ const PendingInvitationsSection = ({
                     aria-busy={resending}
                     onClick={() => {
                       if (!resendInvitation.isPending) {
-                        resendInvitation.mutate(
-                          {
-                            email: invitation.email,
-                            invitationId: invitation.id,
-                            role: invitation.role,
-                          },
-                          {
-                            onSuccess: () =>
-                              toasts.add({
-                                title: `Resent invitation to ${invitation.email}`,
-                              }),
-                          }
-                        );
+                        resendInvitation.mutate(invitation.id, {
+                          onSuccess: () =>
+                            toasts.add({
+                              title: `Resent invitation to ${invitation.email}`,
+                            }),
+                        });
                       }
                     }}
                     size="sm"

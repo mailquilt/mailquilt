@@ -10,13 +10,15 @@ import type {
   TemplateId,
 } from "@repo/domain";
 import {
+  CampaignSubject,
   MAX_TEMPLATE_CONTENT_BYTES,
   TemplateDocument,
   TemplateIdSchema,
+  TemplateName,
   templateContentBytes,
 } from "@repo/domain";
 import { useNavigate } from "@tanstack/react-router";
-import { Option, Predicate, Schema } from "effect";
+import { Option, Schema } from "effect";
 import {
   useEffect,
   useMemo,
@@ -25,6 +27,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { useContactFields } from "../audience/audience-api.ts";
 import { EmailPreview } from "../campaigns/email-preview.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
@@ -63,6 +66,8 @@ const PLACEHOLDER_TEMPLATE_ID = TemplateIdSchema.make(
 );
 
 const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
+const decodeTemplateName = Schema.decodeUnknownOption(TemplateName);
+const decodeCampaignSubject = Schema.decodeUnknownOption(CampaignSubject);
 
 const readMode = () => {
   if (typeof document === "undefined") {
@@ -99,16 +104,32 @@ const formatLabel = (format: TemplateFormat) => {
   return format === "mjml" ? "MJML" : "HTML";
 };
 
-const initialBlocksDocument = (initial: Template | null) => {
-  if (initial?.format === "visual" && initial.document !== null) {
-    const loaded = loadDocument(initial.document);
+type InitialDocumentResult =
+  | { readonly ok: true; readonly document: BlocksDocument }
+  | { readonly ok: false };
 
-    if (loaded.ok) {
-      return loaded.document;
-    }
+const initialBlocksDocument = (initial: Template | null) => {
+  if (initial === null || initial.format !== "visual") {
+    return {
+      document: createEmail(),
+      ok: true,
+    } satisfies InitialDocumentResult;
   }
 
-  return createEmail();
+  if (initial.document === null) {
+    return { ok: false } satisfies InitialDocumentResult;
+  }
+
+  const loaded = loadDocument(initial.document);
+
+  if (!loaded.ok) {
+    return { ok: false } satisfies InitialDocumentResult;
+  }
+
+  return {
+    document: loaded.document,
+    ok: true,
+  } satisfies InitialDocumentResult;
 };
 
 const saveErrorMessage = (failure: Error | null) => {
@@ -116,26 +137,27 @@ const saveErrorMessage = (failure: Error | null) => {
     return null;
   }
 
-  if (Predicate.isTagged(failure, "InvalidTemplateContent")) {
-    const detail = "detail" in failure ? String(failure.detail) : "";
+  return matchApiError(failure, {
+    fallback:
+      "Mailquilt couldn’t save this template. Check your connection, then try again.",
+    overrides: {
+      InvalidTemplateContent: (error) => {
+        const detail = "detail" in error ? String(error.detail) : "";
 
-    return detail === "" ? "The template content isn’t valid." : detail;
-  }
-
-  if (Predicate.isTagged(failure, "TemplateNotFound")) {
-    return "This template was deleted, so it can’t be saved.";
-  }
-
-  if (failure.message !== "") {
-    return failure.message;
-  }
-
-  return "Mailquilt couldn’t save this template. Check your connection, then try again.";
+        return detail === "" ? "The template content isn’t valid." : detail;
+      },
+      TemplateNotFound: "This template was deleted, so it can’t be saved.",
+    },
+  });
 };
 
 type BuildPayloadResult =
   | { readonly ok: true; readonly payload: typeof TemplateDraft.Type }
-  | { readonly ok: false; readonly error: string };
+  | {
+      readonly ok: false;
+      readonly error: string;
+      readonly kind: "mjml" | "validation";
+    };
 
 const buildTemplatePayload = async ({
   documentValue,
@@ -159,12 +181,37 @@ const buildTemplatePayload = async ({
   if (trimmedName === "") {
     return {
       error: "Enter a template name.",
+      kind: "validation",
+      ok: false,
+    } satisfies BuildPayloadResult;
+  }
+
+  const validName = decodeTemplateName(trimmedName);
+
+  if (Option.isNone(validName)) {
+    return {
+      error: "Template name must be at most 100 characters.",
+      kind: "validation",
       ok: false,
     } satisfies BuildPayloadResult;
   }
 
   const trimmedSubject = subject.trim();
-  const subjectOrNull = trimmedSubject === "" ? null : trimmedSubject;
+  let subjectOrNull: string | null = null;
+
+  if (trimmedSubject !== "") {
+    const validSubject = decodeCampaignSubject(trimmedSubject);
+
+    if (Option.isNone(validSubject)) {
+      return {
+        error: "Default subject must be at most 200 characters.",
+        kind: "validation",
+        ok: false,
+      } satisfies BuildPayloadResult;
+    }
+
+    subjectOrNull = validSubject.value;
+  }
 
   let payload: typeof TemplateDraft.Type;
 
@@ -172,6 +219,7 @@ const buildTemplatePayload = async ({
     if (editorElement === null) {
       return {
         error: "The visual editor is still loading. Try again.",
+        kind: "validation",
         ok: false,
       } satisfies BuildPayloadResult;
     }
@@ -181,6 +229,7 @@ const buildTemplatePayload = async ({
     if (Option.isNone(decoded)) {
       return {
         error: "The visual editor document isn’t valid.",
+        kind: "validation",
         ok: false,
       } satisfies BuildPayloadResult;
     }
@@ -188,11 +237,19 @@ const buildTemplatePayload = async ({
     const exportedText = editorElement.exportText();
     const renderedHtml = await editorElement.exportHtml();
 
+    if (renderedHtml.trim() === "") {
+      return {
+        error: "Add content to your template before saving.",
+        kind: "validation",
+        ok: false,
+      } satisfies BuildPayloadResult;
+    }
+
     payload = {
       document: decoded.value,
       format: "visual",
       html: renderedHtml,
-      name: trimmedName,
+      name: validName.value,
       subject: subjectOrNull,
       text: exportedText,
     };
@@ -200,20 +257,25 @@ const buildTemplatePayload = async ({
     const compiled = await compileMjml(mjmlSource);
 
     if (!compiled.ok) {
-      return { error: compiled.error, ok: false } satisfies BuildPayloadResult;
+      return {
+        error: compiled.error,
+        kind: "mjml",
+        ok: false,
+      } satisfies BuildPayloadResult;
     }
 
     payload = {
       format: "mjml",
       html: compiled.html,
       mjml: mjmlSource,
-      name: trimmedName,
+      name: validName.value,
       subject: subjectOrNull,
     };
   } else {
     if (htmlSource.trim() === "") {
       return {
         error: "Paste the email’s HTML.",
+        kind: "validation",
         ok: false,
       } satisfies BuildPayloadResult;
     }
@@ -221,7 +283,7 @@ const buildTemplatePayload = async ({
     payload = {
       format: "html",
       html: htmlSource,
-      name: trimmedName,
+      name: validName.value,
       subject: subjectOrNull,
     };
   }
@@ -230,6 +292,7 @@ const buildTemplatePayload = async ({
     return {
       error:
         "The template content is too large to save. Keep the combined content under 60 KB.",
+      kind: "validation",
       ok: false,
     } satisfies BuildPayloadResult;
   }
@@ -605,8 +668,10 @@ const TemplateStudio = ({
     initial?.format ?? "visual"
   );
 
+  const initialDoc = useMemo(() => initialBlocksDocument(initial), [initial]);
+
   const [documentValue, setDocumentValue] = useState<BlocksDocument>(() =>
-    initialBlocksDocument(initial)
+    initialDoc.ok ? initialDoc.document : createEmail()
   );
 
   const [htmlSource, setHtmlSource] = useState(initialSources.html);
@@ -644,6 +709,30 @@ const TemplateStudio = ({
       initial === null ? createTemplate.error : updateTemplate.error
     );
 
+  const clearErrors = () => {
+    setLocalError(null);
+    createTemplate.reset();
+    updateTemplate.reset();
+  };
+
+  if (!initialDoc.ok) {
+    return (
+      <PageFrame>
+        <TableRegion bordered label="Template">
+          <EmptyState
+            actions={
+              <LinkButton href="/templates" variant="primary">
+                Back to templates
+              </LinkButton>
+            }
+            description="This template’s visual document couldn’t be loaded, so it wasn’t opened in the editor to protect your saved content."
+            title="Template couldn’t be opened"
+          />
+        </TableRegion>
+      </PageFrame>
+    );
+  }
+
   const handleTogglePlainText = () => {
     if (!showPlainText && format === "visual" && editorRef.current !== null) {
       setPlainTextPreview(editorRef.current.exportText());
@@ -672,7 +761,7 @@ const TemplateStudio = ({
       });
 
       if (!built.ok) {
-        if (format === "mjml") {
+        if (built.kind === "mjml") {
           mjml.setError(built.error);
         }
 
@@ -719,10 +808,16 @@ const TemplateStudio = ({
         name={name}
         onChangeFormat={(next) => {
           setFormat(next);
-          setLocalError(null);
+          clearErrors();
         }}
-        onChangeName={setName}
-        onChangeSubject={setSubject}
+        onChangeName={(value) => {
+          setName(value);
+          clearErrors();
+        }}
+        onChangeSubject={(value) => {
+          setSubject(value);
+          clearErrors();
+        }}
         onSave={() => {
           void handleSave();
         }}
@@ -745,7 +840,10 @@ const TemplateStudio = ({
           editorRef={editorRef}
           mergeTags={mergeTags}
           mode={mode}
-          onChangeDocument={setDocumentValue}
+          onChangeDocument={(next) => {
+            setDocumentValue(next);
+            clearErrors();
+          }}
           onClosePlainText={() => setShowPlainText(false)}
           onError={(reason) => setLocalError(reason)}
           organizationName={organization.name}
@@ -761,8 +859,14 @@ const TemplateStudio = ({
           htmlSource={htmlSource}
           mjmlError={mjml.error}
           mjmlSource={mjmlSource}
-          onChangeHtml={setHtmlSource}
-          onChangeMjml={setMjmlSource}
+          onChangeHtml={(value) => {
+            setHtmlSource(value);
+            clearErrors();
+          }}
+          onChangeMjml={(value) => {
+            setMjmlSource(value);
+            clearErrors();
+          }}
           plainTextPreview={plainTextPreview}
         />
       )}

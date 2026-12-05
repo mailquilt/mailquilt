@@ -71,6 +71,25 @@ export class InvitationsApi extends HttpApiGroup.make("invitations")
     )
   )
   .add(
+    HttpApiEndpoint.post(
+      "resend",
+      "/organizations/:organizationId/invitations/:invitationId/resend",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          RecentSignInRequiredError,
+          InvitationNotFoundError,
+          MemberAlreadyExistsError,
+          RateLimitedError,
+        ],
+        params: invitationParams,
+        success: Invitation.pipe(HttpApiSchema.status(201)),
+      }
+    )
+  )
+  .add(
     HttpApiEndpoint.delete(
       "revoke",
       "/organizations/:organizationId/invitations/:invitationId",

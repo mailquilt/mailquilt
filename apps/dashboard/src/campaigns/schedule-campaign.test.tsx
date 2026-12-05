@@ -719,4 +719,42 @@ describe("scheduling a campaign", () => {
     expect(alert.textContent).toContain("30 seconds");
     expect(alert.textContent).not.toContain("Check your connection");
   });
+
+  it("closes the schedule dialog automatically if the campaign starts sending while it is open", async () => {
+    let asked = 0;
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => {
+        asked += 1;
+
+        if (asked === 1) {
+          return HttpResponse.json(SCHEDULED);
+        }
+
+        return HttpResponse.json({
+          ...SCHEDULED,
+          recipients: { failed: 0, sent: 1, total: 10 },
+          sendingStartedAt: "2026-11-30T14:00:00.000Z",
+          status: "sending",
+        });
+      })
+    );
+    renderPage();
+
+    await expect.poll(statusLine).toContain("Scheduled for");
+
+    fireEvent.click(screen.getByRole("button", { name: "Change time" }));
+    await expect(
+      screen.findByRole("dialog", { name: "Change when it sends" })
+    ).resolves.toBeDefined();
+
+    await act(() => vi.advanceTimersByTimeAsync(60 * 60 * 1000));
+
+    await expect
+      .poll(() =>
+        screen.queryByRole("dialog", { name: "Change when it sends" })
+      )
+      .toBeNull();
+  });
 });

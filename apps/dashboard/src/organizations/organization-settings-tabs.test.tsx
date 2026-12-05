@@ -300,4 +300,62 @@ describe("Organization settings tabs (Direction A)", () => {
 
     await expect.poll(() => deleted).toBe(true);
   });
+
+  it("resends pending invitations atomically without revoking first when RecentSignInRequired is returned", async () => {
+    const invitationId = "inv_01h455vb4pex5vsknk084sn02q";
+    let deleteCalled = false;
+    let resendCalled = false;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-01T00:00:00.000Z",
+            email: "invitee@example.com",
+            expiresAt: "2026-12-08T00:00:00.000Z",
+            id: invitationId,
+            role: "member",
+          },
+        ])
+      ),
+      http.delete(
+        `*/api/organizations/${BOLT.id}/invitations/${invitationId}`,
+        () => {
+          deleteCalled = true;
+
+          return new HttpResponse(null, { status: 204 });
+        }
+      ),
+      http.post(
+        `*/api/organizations/${BOLT.id}/invitations/${invitationId}/resend`,
+        () => {
+          resendCalled = true;
+
+          return HttpResponse.json(
+            { _tag: "RecentSignInRequired" },
+            { status: 403 }
+          );
+        }
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="members" />);
+
+    await expect(
+      screen.findByText("invitee@example.com")
+    ).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Resend" }));
+
+    const alert = await screen.findByRole("alert");
+
+    expect(resendCalled).toBeTruthy();
+    expect(deleteCalled).toBeFalsy();
+    expect(alert.textContent).toContain("last 10 minutes");
+    expect(screen.getByText("invitee@example.com")).toBeDefined();
+  });
 });
