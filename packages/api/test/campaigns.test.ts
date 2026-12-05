@@ -5,6 +5,7 @@ import { QUEUE_RETRIES, SendDeferred } from "@repo/core";
 import type { OutgoingEmail } from "@repo/core";
 import {
   CloudflareEmailOutbox,
+  DnsZone,
   QueueInbox,
   RECORDING_SES_MAX_SEND_RATE,
   SesOutbox,
@@ -41,7 +42,10 @@ import {
   signedInPerson,
 } from "./accounts.ts";
 import { QueueWorker, TestApp } from "./harness.ts";
-import { addReadySendingDomain } from "./ready-sending-domain.ts";
+import {
+  addReadySendingDomain,
+  readyDomainRecords,
+} from "./ready-sending-domain.ts";
 
 type Owner = Effect.Success<typeof ownOrganization>;
 
@@ -1266,6 +1270,116 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
           "ada@example.com",
         ]);
       })
+  );
+
+  test.effect(
+    "refuses to resume a paused Campaign whose Sending Domain is broken or removed",
+    () =>
+      Effect.gen(function* resumeChecksSendingDomain() {
+        const owner = yield* draftCampaign;
+        const { client, connection, list, params } = owner;
+        const zone = yield* DnsZone;
+        const domain = "resume-domain-check.example";
+
+        const added = yield* addReadySendingDomain(owner, domain);
+
+        const campaign = yield* client.campaigns.create({
+          params,
+          payload: {
+            ...CONTENT,
+            excludedListIds: [],
+            from: { email: `news@${domain}`, name: "Resume Check" },
+            listIds: [list.id],
+            providerConnectionId: connection.id,
+            subject: "Resume domain check",
+          },
+        });
+
+        const campaignParams = { ...params, campaignId: campaign.id };
+
+        yield* addContacts(owner, ["ada@example.com"], [list.id]);
+        yield* client.campaigns.send({ params: campaignParams });
+        yield* client.campaigns.pause({ params: campaignParams });
+
+        yield* zone.set(`_dmarc.${domain}`, []);
+
+        const notReady = yield* client.campaigns
+          .resume({ params: campaignParams })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(notReady._tag, "SendingDomainNotReady");
+
+        yield* readyDomainRecords(domain);
+        yield* client.sendingDomains.remove({
+          params: { ...params, sendingDomainId: added.id },
+        });
+
+        const missingDomain = yield* client.campaigns
+          .resume({ params: campaignParams })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(missingDomain._tag, "SendingDomainRequired");
+
+        const stillPaused = yield* client.campaigns.get({
+          params: campaignParams,
+        });
+
+        assert.strictEqual(stillPaused.status, "paused");
+
+        yield* addReadySendingDomain(owner, domain);
+
+        const resumed = yield* client.campaigns.resume({
+          params: campaignParams,
+        });
+
+        assert.strictEqual(resumed.status, "sending");
+
+        yield* (yield* QueueWorker).deliverAll;
+      })
+  );
+
+  test.effect(
+    "refuses sending a non-draft Campaign immediately without checking its Sending Domain",
+    () =>
+      Effect.gen(function* sendRefusesNonDraftImmediately() {
+        const owner = yield* draftCampaign;
+        const { client, connection, list, params } = owner;
+        const zone = yield* DnsZone;
+        const domain = "non-draft-send-check.example";
+
+        yield* addReadySendingDomain(owner, domain);
+
+        const campaign = yield* client.campaigns.create({
+          params,
+          payload: {
+            ...CONTENT,
+            excludedListIds: [],
+            from: { email: `news@${domain}`, name: "Non-draft Check" },
+            listIds: [list.id],
+            providerConnectionId: connection.id,
+            subject: "Non-draft send check",
+          },
+        });
+
+        const campaignParams = { ...params, campaignId: campaign.id };
+
+        yield* addContacts(owner, ["ada@example.com"], [list.id]);
+        yield* client.campaigns.schedule({
+          params: campaignParams,
+          payload: NINE_IN_NEW_YORK,
+        });
+
+        yield* zone.fail(`_dmarc.${domain}`, "ServerFailure");
+
+        const refused = yield* client.campaigns
+          .send({ params: campaignParams })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(refused._tag, "CampaignNotDraft");
+
+        yield* readyDomainRecords(domain);
+        yield* client.campaigns.cancelSchedule({ params: campaignParams });
+      }).pipe(withOwnClock)
   );
 
   test.effect(

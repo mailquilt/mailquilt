@@ -735,7 +735,7 @@ export const campaigns = pgTable(
     ),
     check(
       "campaigns_schedule_missed_check",
-      sql`${table.scheduleMissed} in ('no-provider-connection', 'no-subscribed-contacts', 'no-sending-domain', 'sending-domain-not-ready', 'organization-suspended')`
+      sql`${table.scheduleMissed} in ('no-provider-connection', 'no-subscribed-contacts', 'no-sending-domain', 'sending-domain-not-ready', 'organization-suspended', 'tracking-domain-required')`
     ),
   ]
 );

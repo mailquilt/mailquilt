@@ -3,9 +3,7 @@ import type {
   CampaignDraft,
   CampaignLists,
   CampaignId,
-  CampaignNotDraft,
   CampaignNotFound,
-  CampaignNotSending,
   CampaignPage,
   CampaignPreviewRequest,
   CampaignReport,
@@ -24,6 +22,8 @@ import type {
   Sender,
 } from "@repo/domain";
 import {
+  CampaignNotDraft,
+  CampaignNotSending,
   CampaignPreview,
   postalAddressLine,
   ProviderConnectionNotFound,
@@ -365,6 +365,18 @@ const requireTrackingDomainIfHosted = (
     }
   });
 
+const requireCampaignReadyToSend = (
+  campaign: Pick<Campaign, "from" | "trackClicks" | "trackOpens">
+) =>
+  Effect.gen(function* checkCampaignReadyToSend() {
+    yield* requireOrganizationNotSuspended;
+    yield* requireTrackingDomainIfHosted(
+      campaign.trackOpens,
+      campaign.trackClicks
+    );
+    yield* requireReadySendingDomain(campaign.from.email);
+  });
+
 /** Creates a draft Campaign in the Organization this request acts in. */
 export const createCampaign = (draft: typeof CampaignDraft.Type) =>
   Effect.gen(function* createOrganizationCampaign() {
@@ -656,14 +668,11 @@ export const scheduleCampaign = (
 
     const campaign = yield* campaigns.get(id);
 
-    if (campaign.status === "draft" || campaign.status === "scheduled") {
-      yield* requireOrganizationNotSuspended;
-      yield* requireTrackingDomainIfHosted(
-        campaign.trackOpens,
-        campaign.trackClicks
-      );
-      yield* requireReadySendingDomain(campaign.from.email);
+    if (campaign.status !== "draft" && campaign.status !== "scheduled") {
+      return yield* new CampaignNotDraft();
     }
+
+    yield* requireCampaignReadyToSend(campaign);
 
     return yield* campaigns.schedule(
       id,
@@ -692,14 +701,11 @@ export const sendCampaign = (id: CampaignId) =>
     const organization = yield* CurrentOrganization;
     const campaign = yield* campaigns.get(id);
 
-    if (campaign.status === "draft") {
-      yield* requireOrganizationNotSuspended;
-      yield* requireTrackingDomainIfHosted(
-        campaign.trackOpens,
-        campaign.trackClicks
-      );
-      yield* requireReadySendingDomain(campaign.from.email);
+    if (campaign.status !== "draft") {
+      return yield* new CampaignNotDraft();
     }
+
+    yield* requireCampaignReadyToSend(campaign);
 
     return yield* campaigns.startSending(id, SEND_BATCH_SIZE, (batches) =>
       queue.enqueue(batchMessages(organization.id, id, batches))
@@ -725,10 +731,16 @@ export const pauseCampaign = (id: CampaignId) =>
 /** Sends a paused Campaign's emails not yet sent, queuing again each batch that has any. */
 export const resumeCampaign = (id: CampaignId) =>
   Effect.gen(function* resumeOrganizationCampaign() {
-    yield* requireOrganizationNotSuspended;
     const campaigns = yield* Campaigns;
     const queue = yield* Queue;
     const organization = yield* CurrentOrganization;
+    const campaign = yield* campaigns.get(id);
+
+    if (campaign.status !== "paused" && campaign.status !== "sending") {
+      return yield* new CampaignNotSending();
+    }
+
+    yield* requireCampaignReadyToSend(campaign);
 
     return yield* campaigns.resume(id, (batches) =>
       queue.enqueue(
@@ -771,29 +783,23 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
       DateTime.toEpochMillis(campaign.value.schedule.at) ===
         DateTime.toEpochMillis(message.at)
     ) {
-      const organizations = yield* Organizations;
-
-      if (yield* organizations.isSuspended) {
-        yield* missed("organization-suspended")();
-
-        return;
-      }
-
-      const domainReady = yield* requireReadySendingDomain(
-        campaign.value.from.email
-      ).pipe(
+      const ready = yield* requireCampaignReadyToSend(campaign.value).pipe(
         Effect.as(true),
         Effect.catchTags({
+          OrganizationSuspended: () =>
+            missed("organization-suspended")().pipe(Effect.as(false)),
           SendingDomainNotReady: () =>
             missed("sending-domain-not-ready")().pipe(Effect.as(false)),
           SendingDomainRequired: () =>
             missed("no-sending-domain")().pipe(Effect.as(false)),
+          TrackingDomainRequired: () =>
+            missed("tracking-domain-required")().pipe(Effect.as(false)),
         }),
         // WARNING: a lookup that failed, such as a DNS timeout, is a defect here, so the queue delivers the message again rather than the Campaign missing its time.
         Effect.orDie
       );
 
-      if (!domainReady) {
+      if (!ready) {
         return;
       }
     }
