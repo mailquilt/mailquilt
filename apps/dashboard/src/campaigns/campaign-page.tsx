@@ -636,6 +636,7 @@ const MISSED_AS_PROBLEM = {
   "no-subscribed-contacts": "nobody",
   "organization-suspended": null,
   "sending-domain-not-ready": "domain-held",
+  "tracking-domain-required": null,
 } as const satisfies Record<MissedScheduleReason, Problem | null>;
 
 const MISSED_WHY = {
@@ -649,6 +650,8 @@ const MISSED_WHY = {
     "Sending for this organization was suspended then, so it went back to being a draft.",
   "sending-domain-not-ready":
     "Its sending domain failed its DKIM or DMARC check then, so Gmail and Yahoo would have rejected it, and it went back to being a draft.",
+  "tracking-domain-required":
+    "This organization didn’t have a tracking domain configured then, so it went back to being a draft.",
 } as const satisfies Record<MissedScheduleReason, string>;
 
 const nextAfterMissed = (schedule: Schedule, counted: number | undefined) =>
@@ -683,6 +686,8 @@ const MissedBanner = ({
         "Contact the instance administrator before scheduling or sending it again.",
       "sending-domain-not-ready":
         "Fix its DKIM and DMARC records, then schedule it again or send it now.",
+      "tracking-domain-required":
+        "Configure a tracking domain in Organization settings or turn off tracking, then schedule it again or send it now.",
     }[schedule.missed ?? "no-subscribed-contacts"];
 
     return (
@@ -737,6 +742,26 @@ const ScheduledProblemBanner = ({
   );
 };
 
+const missedStillHolds = (
+  missed: MissedScheduleReason | null,
+  organization: Organization,
+  problem: Problem | undefined
+) => {
+  if (missed === null) {
+    return false;
+  }
+
+  if (missed === "organization-suspended") {
+    return organization.suspendedAt !== null;
+  }
+
+  if (missed === "tracking-domain-required") {
+    return organization.trackingDomain === null;
+  }
+
+  return problem !== undefined && problem === MISSED_AS_PROBLEM[missed];
+};
+
 // WARNING: one banner at most: a missed schedule's note takes the place of the problem that made it miss while that problem still holds, but a different problem since then is the one to show.
 const PageBanner = ({
   campaign,
@@ -775,12 +800,7 @@ const PageBanner = ({
   const missed =
     campaign.status === "draft" ? (schedule?.missed ?? null) : null;
 
-  const stillHolds =
-    missed === "organization-suspended"
-      ? organization.suspendedAt !== null
-      : missed !== null &&
-        problem !== undefined &&
-        problem === MISSED_AS_PROBLEM[missed];
+  const stillHolds = missedStillHolds(missed, organization, problem);
 
   if (
     schedule !== null &&

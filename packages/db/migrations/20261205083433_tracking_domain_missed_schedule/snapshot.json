@@ -1,0 +1,30 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "fb8a1505-3e8b-4f62-a3f5-a2188b08098d",
+  "prevIds": ["6f2bbf40-4354-4329-a3f4-dad8848a0a2a"],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": ["s|ck|public.campaigns.campaigns_schedule_missed_check"],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.schedule_missed",
+        "e|col|public.campaigns.schedule_missed"
+      ],
+      "sqlHash": "bfb4e65f53de42c4"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"campaigns\",\"campaigns_schedule_missed_check\"]",
+      "set": {
+        "value": "\"schedule_missed\" in ('no-provider-connection', 'no-subscribed-contacts', 'no-sending-domain', 'sending-domain-not-ready', 'organization-suspended', 'tracking-domain-required')"
+      }
+    }
+  ]
+}

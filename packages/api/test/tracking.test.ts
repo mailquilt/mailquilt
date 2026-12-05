@@ -1,5 +1,9 @@
 import { assert, layer } from "@effect/vitest";
-import { SignedTokens, signedTokensLayer } from "@repo/core";
+import {
+  SignedTokens,
+  signedTokensLayer,
+  StartScheduledCampaign,
+} from "@repo/core";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -479,6 +483,117 @@ layer(makeTestApp({ hosted: true }), { timeout: "2 minutes" })(
             .pipe(Effect.flip);
 
           assert.strictEqual(scheduleBlocked._tag, "TrackingDomainRequired");
+        })
+    );
+
+    test.effect(
+      "returns a scheduled tracked Campaign to draft with tracking-domain-required and blocks resuming a paused tracked Campaign when trackingDomain is cleared",
+      () =>
+        Effect.gen(function* hostedScheduledAndResumeGuards() {
+          const owner = yield* setupOrganization;
+          const { client, params } = owner;
+          const worker = yield* QueueWorker;
+
+          yield* client.contacts.create({
+            params,
+            payload: {
+              email: "scheduled-hosted@example.com",
+              listIds: [owner.listId],
+            },
+          });
+
+          yield* client.organizations.updateTrackingDomain({
+            params,
+            payload: { trackingDomain: "track.hosted.example" },
+          });
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              from: { email: "news@acme.example" },
+              html: '<p><a href="https://example.com">Hello</a></p>',
+              listIds: [owner.listId],
+              providerConnectionId: owner.connectionId,
+              subject: "Hosted scheduled tracked",
+              trackClicks: true,
+              trackOpens: true,
+            },
+          });
+
+          const campaignParams = { ...params, campaignId: campaign.id };
+
+          const scheduled = yield* client.campaigns.schedule({
+            params: campaignParams,
+            payload: {
+              localDateTime: "2099-12-01T09:00",
+              timeZone: "Europe/London",
+            },
+          });
+
+          assert.isNotNull(scheduled.schedule);
+
+          yield* client.organizations.updateTrackingDomain({
+            params,
+            payload: { trackingDomain: null },
+          });
+
+          if (scheduled.schedule !== null) {
+            yield* worker.deliver(
+              new StartScheduledCampaign({
+                at: scheduled.schedule.at,
+                campaignId: campaign.id,
+                organizationId: params.organizationId,
+              })
+            );
+          }
+
+          const missed = yield* client.campaigns.get({
+            params: campaignParams,
+          });
+
+          assert.strictEqual(missed.status, "draft");
+          assert.strictEqual(
+            missed.schedule?.missed,
+            "tracking-domain-required"
+          );
+          assert.isEmpty(yield* sentWith("Hosted scheduled tracked"));
+
+          yield* client.organizations.updateTrackingDomain({
+            params,
+            payload: { trackingDomain: "track.hosted.example" },
+          });
+
+          yield* client.campaigns.send({ params: campaignParams });
+          yield* client.campaigns.pause({ params: campaignParams });
+
+          yield* client.organizations.updateTrackingDomain({
+            params,
+            payload: { trackingDomain: null },
+          });
+
+          const resumeBlocked = yield* client.campaigns
+            .resume({ params: campaignParams })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(resumeBlocked._tag, "TrackingDomainRequired");
+
+          const stillPaused = yield* client.campaigns.get({
+            params: campaignParams,
+          });
+
+          assert.strictEqual(stillPaused.status, "paused");
+
+          yield* client.organizations.updateTrackingDomain({
+            params,
+            payload: { trackingDomain: "track.hosted.example" },
+          });
+
+          const resumed = yield* client.campaigns.resume({
+            params: campaignParams,
+          });
+
+          assert.strictEqual(resumed.status, "sending");
         })
     );
   }

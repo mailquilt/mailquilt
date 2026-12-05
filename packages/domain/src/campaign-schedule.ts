@@ -51,10 +51,11 @@ export const scheduledInstant = (request: typeof ScheduleRequest.Type) =>
 /**
  * Why a scheduled Campaign didn't start when it was due, and went back to
  * being a draft: its Provider Connection was deleted, no one would get it,
- * its From address's domain was no longer a Sending Domain, or its Sending
- * Domain failed DKIM or DMARC when checked then. Its Organization's postal
- * address can't be missing, since scheduling needs one and it can't be
- * removed.
+ * its From address's domain was no longer a Sending Domain, its Sending
+ * Domain failed DKIM or DMARC when checked then, its Organization was
+ * suspended, or on a hosted install its Organization cleared its tracking
+ * domain while tracking was enabled. Its Organization's postal address can't
+ * be missing, since scheduling needs one and it can't be removed.
  */
 export const MissedScheduleReasonSchema = Schema.Literals([
   "no-provider-connection",
@@ -62,6 +63,7 @@ export const MissedScheduleReasonSchema = Schema.Literals([
   "no-sending-domain",
   "sending-domain-not-ready",
   "organization-suspended",
+  "tracking-domain-required",
 ]);
 
 export type MissedScheduleReason = typeof MissedScheduleReasonSchema.Type;
