@@ -12,6 +12,8 @@ const SOFT_BOUNCES_TO_SUPPRESS = 3;
 
 const SOFT_BOUNCE_DAYS = 7;
 
+const SNS_EXPIRY_DELETE_BATCH_SIZE = 5000;
+
 const EVENT_KIND = {
   complaint: "complained",
   "hard-bounce": "bounced",
@@ -175,7 +177,9 @@ export const DeliveryFeedbackLive = Layer.effect(
           yield* db.execute(sql`
             insert into suppressions (id, organization_id, email, reason)
             values (${id}, ${organization}, ${recipient.email}, ${kind})
-            on conflict do nothing
+            on conflict (organization_id, lower(email)) do update
+              set reason = excluded.reason
+              where suppressions.reason = 'manual'
           `);
 
           return;
@@ -194,7 +198,9 @@ export const DeliveryFeedbackLive = Layer.effect(
               and e.occurred_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
               and lower(r.email) = lower(${recipient.email})
           ) >= ${SOFT_BOUNCES_TO_SUPPRESS}
-          on conflict do nothing
+          on conflict (organization_id, lower(email)) do update
+            set reason = excluded.reason
+            where suppressions.reason = 'manual'
         `);
       });
 
@@ -207,7 +213,13 @@ export const DeliveryFeedbackLive = Layer.effect(
 
               yield* db.execute(sql`
                 delete from sns_messages
-                where organization_id = ${organization} and expires_at < now()
+                where (organization_id, message_id) in (
+                  select organization_id, message_id
+                  from sns_messages
+                  where organization_id = ${organization} and expires_at < now()
+                  order by expires_at asc
+                  limit ${SNS_EXPIRY_DELETE_BATCH_SIZE}
+                )
               `);
 
               const { rows: fresh } = yield* db.execute(sql`
@@ -235,7 +247,7 @@ export const DeliveryFeedbackLive = Layer.effect(
                 where organization_id = ${organization}
                   and provider_message_id = ${feedback.providerMessageId}
                 limit 1
-                for update
+                for no key update
               `);
 
               yield* recordFor(organization, recipients[0], feedback.kind);

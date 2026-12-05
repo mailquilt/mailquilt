@@ -13,11 +13,13 @@ import { fileURLToPath } from "node:url";
 import { PgClient } from "@effect/sql-pg";
 import { assert, layer } from "@effect/vitest";
 import { migrate } from "drizzle-orm/effect-postgres/migrator";
+import { getTableConfig } from "drizzle-orm/pg-core";
 import { Deferred, Effect, Fiber, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { Database, DatabaseLive } from "../src/database.ts";
 import { migrateDatabase, migrateFrom } from "../src/migrate.ts";
+import * as schema from "../src/schema.ts";
 import { emptyDatabase, PostgresLive } from "./postgres.ts";
 
 const MIGRATIONS_DIR = fileURLToPath(new URL("../migrations", import.meta.url));
@@ -105,6 +107,67 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
         }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
 
         assert.strictEqual(applied[0]?.count, MIGRATION_NAMES.length);
+      })
+  );
+
+  test.effect(
+    "creates every index and check constraint declared in schema.ts",
+    () =>
+      Effect.gen(function* verifySchemaIndexesAndChecks() {
+        const url = yield* emptyDatabase;
+
+        yield* migrateFromOneReplica(url);
+
+        const { checks, indexes } = yield* Effect.gen(
+          function* inspectCatalog() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const indexRows = yield* sql<{ readonly indexname: string }>`
+              select indexname
+              from pg_indexes
+              where schemaname = 'public'
+            `;
+
+            const checkRows = yield* sql<{ readonly conname: string }>`
+              select c.conname
+              from pg_constraint as c
+              join pg_namespace as n on n.oid = c.connamespace
+              where n.nspname = 'public' and c.contype = 'c'
+            `;
+
+            return {
+              checks: new Set(checkRows.map((row) => row.conname)),
+              indexes: new Set(indexRows.map((row) => row.indexname)),
+            };
+          }
+        ).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
+
+        const tables = Object.values(schema);
+
+        const missingIndexes: string[] = [];
+        const missingChecks: string[] = [];
+
+        for (const table of tables) {
+          const config = getTableConfig(table);
+
+          for (const idx of config.indexes) {
+            if (
+              idx.config.name !== undefined &&
+              !indexes.has(idx.config.name)
+            ) {
+              missingIndexes.push(`${config.name}.${idx.config.name}`);
+            }
+          }
+
+          for (const checkConstraint of config.checks) {
+            if (!checks.has(checkConstraint.name)) {
+              missingChecks.push(`${config.name}.${checkConstraint.name}`);
+            }
+          }
+        }
+
+        assert.deepStrictEqual(missingIndexes, []);
+        assert.deepStrictEqual(missingChecks, []);
       })
   );
 

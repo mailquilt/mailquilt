@@ -70,7 +70,7 @@ export const ContactFieldsLive = Layer.effect(
                   .select({ id: organizations.id })
                   .from(organizations)
                   .where(eq(organizations.id, organization))
-                  .for("update")
+                  .for("no key update")
                   .pipe(Effect.orDie);
 
                 const [existing] = yield* db

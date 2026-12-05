@@ -31,6 +31,10 @@ import type { SQL } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import {
+  groupContactFieldValuesByContact,
+  toContactFieldValueRow,
+} from "./contact-field-values.ts";
 import { Database } from "./database.ts";
 import { newestFirstPage } from "./newest-first-page.ts";
 import { requireLists } from "./require-lists.ts";
@@ -83,16 +87,6 @@ interface ContactRow {
   readonly id: string;
   readonly email: string;
   readonly createdAt: Date;
-}
-
-interface FieldValueRow {
-  readonly contactId: string;
-  readonly key: string;
-  readonly type: string;
-  readonly valueText: string | null;
-  readonly valueNumber: number | null;
-  readonly valueDate: string | null;
-  readonly valueBoolean: boolean | null;
 }
 
 interface ResolvedFieldUpsert {
@@ -159,22 +153,6 @@ const fieldValueColumns = {
 const optionalDate = (date: Date | null) =>
   date === null ? null : DateTime.fromDateUnsafe(date);
 
-const extractFieldValue = (row: FieldValueRow) => {
-  if (row.type === "text") {
-    return row.valueText;
-  }
-
-  if (row.type === "number") {
-    return row.valueNumber;
-  }
-
-  if (row.type === "date") {
-    return row.valueDate;
-  }
-
-  return row.valueBoolean;
-};
-
 const toContact = (
   row: ContactRow & EngagementRow,
   subscriptionRows: readonly SubscriptionRow[],
@@ -205,20 +183,6 @@ const toContact = (
     listId: subscription.listId,
     status: subscription.status,
   })),
-});
-
-const fieldRowValues = (
-  organization: OrganizationId,
-  contactId: string,
-  entry: ResolvedFieldUpsert
-) => ({
-  contactId,
-  fieldId: entry.fieldId,
-  organizationId: organization,
-  valueBoolean: entry.typed.type === "boolean" ? entry.typed.value : null,
-  valueDate: entry.typed.type === "date" ? entry.typed.value : null,
-  valueNumber: entry.typed.type === "number" ? entry.typed.value : null,
-  valueText: entry.typed.type === "text" ? entry.typed.value : null,
 });
 
 const comparisonOperator = (operator: ContactFieldFilterOperator) => {
@@ -372,27 +336,7 @@ export const ContactsLive = Layer.effect(
                 inArray(contactFieldValues.contactId, [...ids])
               )
             )
-            .pipe(
-              Effect.orDie,
-              Effect.map((rows) => {
-                const byContact = new Map<
-                  string,
-                  Record<string, ContactFieldValue>
-                >();
-
-                for (const row of rows) {
-                  const value = extractFieldValue(row);
-
-                  if (value !== null) {
-                    const forContact = byContact.get(row.contactId) ?? {};
-                    forContact[row.key] = value;
-                    byContact.set(row.contactId, forContact);
-                  }
-                }
-
-                return byContact;
-              })
-            );
+            .pipe(Effect.orDie, Effect.map(groupContactFieldValuesByContact));
 
     const resolveFieldWrites = (
       organization: OrganizationId,
@@ -423,6 +367,7 @@ export const ContactsLive = Layer.effect(
               inArray(contactFields.key, keys)
             )
           )
+          .orderBy(asc(contactFields.id))
           .for("key share")
           .pipe(Effect.orDie);
 
@@ -465,8 +410,18 @@ export const ContactsLive = Layer.effect(
         }
 
         return {
-          toDeleteFieldIds,
-          toUpsert,
+          toDeleteFieldIds: toDeleteFieldIds.toSorted(),
+          toUpsert: toUpsert.toSorted((a, b) => {
+            if (a.fieldId < b.fieldId) {
+              return -1;
+            }
+
+            if (a.fieldId > b.fieldId) {
+              return 1;
+            }
+
+            return 0;
+          }),
         } satisfies ResolvedFieldWrites;
       });
 
@@ -496,7 +451,12 @@ export const ContactsLive = Layer.effect(
             .insert(contactFieldValues)
             .values(
               writes.toUpsert.map((entry) =>
-                fieldRowValues(organization, contactId, entry)
+                toContactFieldValueRow(
+                  organization,
+                  contactId,
+                  entry.fieldId,
+                  entry.typed
+                )
               )
             )
             .onConflictDoUpdate({
@@ -580,7 +540,7 @@ export const ContactsLive = Layer.effect(
       create: (email, listIds, fields, onPending) =>
         Effect.gen(function* createContact() {
           const organization = yield* currentOrganizationId;
-          const uniqueListIds = [...new Set<ListId>(listIds)];
+          const uniqueListIds = [...new Set<ListId>(listIds)].toSorted();
 
           const id = yield* withRandom(newContactId);
 
@@ -608,6 +568,8 @@ export const ContactsLive = Layer.effect(
                             inArray(lists.id, uniqueListIds)
                           )
                         )
+                        .orderBy(asc(lists.id))
+                        .for("key share")
                         .pipe(Effect.orDie);
 
                 if (chosenLists.length !== uniqueListIds.length) {
@@ -634,7 +596,12 @@ export const ContactsLive = Layer.effect(
                     .insert(contactFieldValues)
                     .values(
                       writes.toUpsert.map((entry) =>
-                        fieldRowValues(organization, id, entry)
+                        toContactFieldValueRow(
+                          organization,
+                          id,
+                          entry.fieldId,
+                          entry.typed
+                        )
                       )
                     )
                     .pipe(Effect.orDie);
@@ -910,7 +877,7 @@ export const ContactsLive = Layer.effect(
                     eq(contacts.id, id)
                   )
                 )
-                .for("update")
+                .for("no key update")
                 .pipe(Effect.orDie);
 
               if (locked === undefined) {

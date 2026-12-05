@@ -4,6 +4,8 @@ import { Effect, Layer } from "effect";
 
 import { Database } from "./database.ts";
 
+const PARTITION_DROP_LOCK_TIMEOUT = "5s";
+
 /** Makes and drops delivery events' monthly partitions with the functions their migrations define. */
 export const DeliveryEventPartitionsLive = Layer.effect(
   DeliveryEventPartitions,
@@ -18,13 +20,21 @@ export const DeliveryEventPartitionsLive = Layer.effect(
 
       dropOlderThan: (months) =>
         db
-          .execute<{ readonly dropped: number }>(
-            sql`select drop_delivery_event_partitions(${months}) as dropped`
+          .transaction(() =>
+            Effect.gen(function* dropPartitionsWithLockTimeout() {
+              // WARNING: bound lock_timeout so dropping an old partition fails fast instead of queueing live traffic behind an AccessExclusiveLock on delivery_events.
+              yield* db.execute(
+                sql`select set_config('lock_timeout', ${PARTITION_DROP_LOCK_TIMEOUT}, true)`
+              );
+
+              const { rows } = yield* db.execute<{ readonly dropped: number }>(
+                sql`select drop_delivery_event_partitions(${months}) as dropped`
+              );
+
+              return rows[0]?.dropped ?? 0;
+            })
           )
-          .pipe(
-            Effect.map(({ rows }) => rows[0]?.dropped ?? 0),
-            Effect.orDie
-          ),
+          .pipe(Effect.orDie),
     };
   })
 );

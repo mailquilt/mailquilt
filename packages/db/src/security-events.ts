@@ -1,6 +1,6 @@
 import { currentOrganizationId, SecurityEvents } from "@repo/core";
 import { newSecurityEventId, SecurityEventPage } from "@repo/domain";
-import { eq, lt, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -9,6 +9,8 @@ import { newestFirstPage } from "./newest-first-page.ts";
 import { members, securityEvents, users } from "./schema.ts";
 
 const decodePage = Schema.decodeUnknownEffect(SecurityEventPage);
+
+const PRUNE_BATCH_SIZE = 5000;
 
 const securityEventColumns = {
   actorEmail: securityEvents.actorEmail,
@@ -71,14 +73,37 @@ export const SecurityEventsLive = Layer.effect(
           .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       pruneOlderThan: (cutoff) =>
-        db
-          .delete(securityEvents)
-          .where(lt(securityEvents.occurredAt, DateTime.toDateUtc(cutoff)))
-          .returning({ id: securityEvents.id })
-          .pipe(
-            Effect.map((deleted) => deleted.length),
-            Effect.orDie
-          ),
+        Effect.gen(function* pruneSecurityEvents() {
+          const cutoffDate = DateTime.toDateUtc(cutoff);
+          let totalDeleted = 0;
+
+          while (true) {
+            const { rows } = yield* db.execute<{
+              readonly deleted: number;
+            }>(sql`
+              with doomed as (
+                select id
+                from security_events
+                where occurred_at < ${cutoffDate}
+                order by occurred_at asc, id asc
+                limit ${PRUNE_BATCH_SIZE}
+              ),
+              removed as (
+                delete from security_events
+                where id in (select id from doomed)
+                returning 1
+              )
+              select count(*)::int as deleted from removed
+            `);
+
+            const deleted = rows[0]?.deleted ?? 0;
+            totalDeleted += deleted;
+
+            if (deleted < PRUNE_BATCH_SIZE) {
+              return totalDeleted;
+            }
+          }
+        }).pipe(Effect.orDie),
 
       record: (event) =>
         Effect.gen(function* recordOrganizationSecurityEvent() {

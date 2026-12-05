@@ -4,7 +4,6 @@ import type {
   CampaignDraft,
   CampaignId,
   CampaignLists,
-  ContactFieldValue,
   OrganizationId,
   ProviderConnectionId,
 } from "@repo/domain";
@@ -30,6 +29,7 @@ import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { groupContactFieldValuesByContact } from "./contact-field-values.ts";
 import { Database } from "./database.ts";
 import { newestFirstPage } from "./newest-first-page.ts";
 import { requireLists } from "./require-lists.ts";
@@ -155,20 +155,31 @@ const listRows = (
   organization: OrganizationId,
   id: CampaignId,
   draft: typeof CampaignDraft.Type
-) => [
-  ...draft.listIds.map((listId) => ({
-    campaignId: id,
-    excluded: false,
-    listId,
-    organizationId: organization,
-  })),
-  ...draft.excludedListIds.map((listId) => ({
-    campaignId: id,
-    excluded: true,
-    listId,
-    organizationId: organization,
-  })),
-];
+) =>
+  [
+    ...draft.listIds.map((listId) => ({
+      campaignId: id,
+      excluded: false,
+      listId,
+      organizationId: organization,
+    })),
+    ...draft.excludedListIds.map((listId) => ({
+      campaignId: id,
+      excluded: true,
+      listId,
+      organizationId: organization,
+    })),
+  ].toSorted((a, b) => {
+    if (a.listId < b.listId) {
+      return -1;
+    }
+
+    if (a.listId > b.listId) {
+      return 1;
+    }
+
+    return 0;
+  });
 
 type ListCondition = (listId: SQL, excluded: boolean) => SQL;
 
@@ -231,6 +242,7 @@ const requireConnection = (
         eq(providerConnections.id, id)
       )
     )
+    .for("key share")
     .pipe(
       Effect.orDie,
       Effect.flatMap(([row]) =>
@@ -248,6 +260,7 @@ const requireNotSuspended = (
     .select({ suspendedAt: organizations.suspendedAt })
     .from(organizations)
     .where(eq(organizations.id, organization))
+    .for("share")
     .pipe(
       Effect.orDie,
       Effect.flatMap(([row]) =>
@@ -257,21 +270,21 @@ const requireNotSuspended = (
       )
     );
 
-const requirePostalAddress = (
+const lockOrganizationForSend = (
   db: EffectPgDatabase,
   organization: OrganizationId
 ) =>
   db
-    .select({ postalAddress: organizations.postalAddress })
+    .select({
+      postalAddress: organizations.postalAddress,
+      suspendedAt: organizations.suspendedAt,
+    })
     .from(organizations)
     .where(eq(organizations.id, organization))
+    .for("share")
     .pipe(
       Effect.orDie,
-      Effect.flatMap(([sender]) =>
-        sender === undefined || sender.postalAddress === null
-          ? Effect.fail(new PostalAddressRequired())
-          : Effect.void
-      )
+      Effect.map(([row]) => row)
     );
 
 const NO_SCHEDULE = {
@@ -362,7 +375,9 @@ export const CampaignsLive = Layer.effect(
             and(
               inOrganization(organization, id),
               or(
-                eq(campaigns.status, to),
+                to === "cancelled"
+                  ? eq(campaigns.status, "cancelled")
+                  : sql`false`,
                 and(
                   inArray(campaigns.status, from),
                   sql`${campaigns.recipientsSent} + ${campaigns.recipientsFailed} < ${campaigns.recipientsTotal}`
@@ -391,16 +406,6 @@ export const CampaignsLive = Layer.effect(
         Effect.gen(function* createCampaign() {
           const organization = yield* currentOrganizationId;
 
-          yield* requireLists(db, organization, [
-            ...draft.listIds,
-            ...draft.excludedListIds,
-          ]);
-          yield* requireConnection(
-            db,
-            organization,
-            draft.providerConnectionId
-          );
-
           const id = yield* newCampaignId.pipe(
             Effect.provideService(SecureRandom.SecureRandom, random)
           );
@@ -408,18 +413,34 @@ export const CampaignsLive = Layer.effect(
           yield* db
             .transaction(() =>
               Effect.gen(function* insertCampaign() {
-                yield* db.insert(campaigns).values({
-                  ...draftColumns(draft),
-                  id,
-                  organizationId: organization,
-                });
+                yield* requireLists(
+                  db,
+                  organization,
+                  [...draft.listIds, ...draft.excludedListIds],
+                  { lock: true }
+                );
+                yield* requireConnection(
+                  db,
+                  organization,
+                  draft.providerConnectionId
+                );
+
+                yield* db
+                  .insert(campaigns)
+                  .values({
+                    ...draftColumns(draft),
+                    id,
+                    organizationId: organization,
+                  })
+                  .pipe(Effect.orDie);
 
                 yield* db
                   .insert(campaignLists)
-                  .values(listRows(organization, id, draft));
+                  .values(listRows(organization, id, draft))
+                  .pipe(Effect.orDie);
               })
             )
-            .pipe(Effect.orDie);
+            .pipe(Effect.catchTag("SqlError", Effect.die));
 
           return yield* one(organization, id).pipe(Effect.orDie);
         }),
@@ -650,71 +671,41 @@ export const CampaignsLive = Layer.effect(
             )
             .orderBy(asc(campaignRecipients.contactId));
 
-          const fieldsByContact = new Map<
-            string,
-            Record<string, ContactFieldValue>
-          >();
-
-          if (recipients.length > 0) {
-            const contactIds = recipients.map(
-              (recipient) => recipient.contactId
-            );
-
-            const fieldRows = yield* db
-              .select({
-                contactId: contactFieldValues.contactId,
-                key: contactFields.key,
-                type: contactFields.type,
-                valueBoolean: contactFieldValues.valueBoolean,
-                valueDate: contactFieldValues.valueDate,
-                valueNumber: contactFieldValues.valueNumber,
-                valueText: contactFieldValues.valueText,
-              })
-              .from(contactFieldValues)
-              .innerJoin(
-                contactFields,
-                and(
-                  eq(
-                    contactFields.organizationId,
-                    contactFieldValues.organizationId
-                  ),
-                  eq(contactFields.id, contactFieldValues.fieldId)
-                )
-              )
-              .where(
-                and(
-                  eq(contactFieldValues.organizationId, organization),
-                  inArray(contactFieldValues.contactId, contactIds)
-                )
-              );
-
-            for (const row of fieldRows) {
-              let value: ContactFieldValue | null;
-
-              if (row.type === "text") {
-                value = row.valueText;
-              } else if (row.type === "number") {
-                value = row.valueNumber;
-              } else if (row.type === "date") {
-                value = row.valueDate;
-              } else {
-                value = row.valueBoolean;
-              }
-
-              if (value === null) {
-                continue;
-              }
-
-              let map = fieldsByContact.get(row.contactId);
-
-              if (map === undefined) {
-                map = {};
-                fieldsByContact.set(row.contactId, map);
-              }
-
-              map[row.key] = value;
-            }
-          }
+          const fieldsByContact =
+            recipients.length === 0
+              ? new Map<string, Record<string, never>>()
+              : groupContactFieldValuesByContact(
+                  yield* db
+                    .select({
+                      contactId: contactFieldValues.contactId,
+                      key: contactFields.key,
+                      type: contactFields.type,
+                      valueBoolean: contactFieldValues.valueBoolean,
+                      valueDate: contactFieldValues.valueDate,
+                      valueNumber: contactFieldValues.valueNumber,
+                      valueText: contactFieldValues.valueText,
+                    })
+                    .from(contactFieldValues)
+                    .innerJoin(
+                      contactFields,
+                      and(
+                        eq(
+                          contactFields.organizationId,
+                          contactFieldValues.organizationId
+                        ),
+                        eq(contactFields.id, contactFieldValues.fieldId)
+                      )
+                    )
+                    .where(
+                      and(
+                        eq(contactFieldValues.organizationId, organization),
+                        inArray(
+                          contactFieldValues.contactId,
+                          recipients.map((recipient) => recipient.contactId)
+                        )
+                      )
+                    )
+                );
 
           return Option.some({
             from: {
@@ -928,6 +919,9 @@ export const CampaignsLive = Layer.effect(
               const organization = yield* currentOrganizationId;
               const sendNow = scheduledAt === undefined;
 
+              // WARNING: lock the Organization row FOR SHARE before updating the Campaign so concurrent `OrganizationsLive.suspend` cannot commit between reading `suspended_at` and marking the Campaign `sending`.
+              const org = yield* lockOrganizationForSend(db, organization);
+
               const sending = {
                 sendingStartedAt: sql`now()`,
                 status: "sending",
@@ -973,14 +967,20 @@ export const CampaignsLive = Layer.effect(
                     eq(providerConnections.id, started.providerConnectionId)
                   )
                 )
+                .for("key share")
                 .pipe(Effect.orDie);
 
               if (connection === undefined) {
                 return yield* new ProviderConnectionNotFound();
               }
 
-              yield* requireNotSuspended(db, organization);
-              yield* requirePostalAddress(db, organization);
+              if (org !== undefined && org.suspendedAt !== null) {
+                return yield* new OrganizationSuspended();
+              }
+
+              if (org === undefined || org.postalAddress === null) {
+                return yield* new PostalAddressRequired();
+              }
 
               const snapshot = yield* db
                 .execute<{ readonly recipients: number }>(sql`
@@ -1019,6 +1019,7 @@ export const CampaignsLive = Layer.effect(
           .transaction(() =>
             Effect.gen(function* scheduleCampaign() {
               const organization = yield* currentOrganizationId;
+              const org = yield* lockOrganizationForSend(db, organization);
 
               const [scheduled] = yield* db
                 .update(campaigns)
@@ -1048,8 +1049,13 @@ export const CampaignsLive = Layer.effect(
                 return yield* new ProviderConnectionNotFound();
               }
 
-              yield* requireNotSuspended(db, organization);
-              yield* requirePostalAddress(db, organization);
+              if (org !== undefined && org.suspendedAt !== null) {
+                return yield* new OrganizationSuspended();
+              }
+
+              if (org === undefined || org.postalAddress === null) {
+                return yield* new PostalAddressRequired();
+              }
 
               const { rows } = yield* db
                 .execute<{ readonly anyone: boolean }>(sql`
@@ -1115,19 +1121,21 @@ export const CampaignsLive = Layer.effect(
         Effect.gen(function* updateCampaign() {
           const organization = yield* currentOrganizationId;
 
-          yield* requireLists(db, organization, [
-            ...draft.listIds,
-            ...draft.excludedListIds,
-          ]);
-          yield* requireConnection(
-            db,
-            organization,
-            draft.providerConnectionId
-          );
-
           const updated = yield* db
             .transaction(() =>
               Effect.gen(function* replaceDraft() {
+                yield* requireLists(
+                  db,
+                  organization,
+                  [...draft.listIds, ...draft.excludedListIds],
+                  { lock: true }
+                );
+                yield* requireConnection(
+                  db,
+                  organization,
+                  draft.providerConnectionId
+                );
+
                 const [row] = yield* db
                   .update(campaigns)
                   .set({ ...draftColumns(draft), updatedAt: sql`now()` })
@@ -1137,7 +1145,8 @@ export const CampaignsLive = Layer.effect(
                       eq(campaigns.status, "draft")
                     )
                   )
-                  .returning({ id: campaigns.id });
+                  .returning({ id: campaigns.id })
+                  .pipe(Effect.orDie);
 
                 if (row === undefined) {
                   return false;
@@ -1150,15 +1159,17 @@ export const CampaignsLive = Layer.effect(
                       eq(campaignLists.organizationId, organization),
                       eq(campaignLists.campaignId, id)
                     )
-                  );
+                  )
+                  .pipe(Effect.orDie);
                 yield* db
                   .insert(campaignLists)
-                  .values(listRows(organization, id, draft));
+                  .values(listRows(organization, id, draft))
+                  .pipe(Effect.orDie);
 
                 return true;
               })
             )
-            .pipe(Effect.orDie);
+            .pipe(Effect.catchTag("SqlError", Effect.die));
 
           if (!updated) {
             return yield* notDraftOrMissing(organization, id);

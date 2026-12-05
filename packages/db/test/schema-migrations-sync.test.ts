@@ -1,0 +1,94 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { assert, describe, it } from "@effect/vitest";
+import { getTableConfig } from "drizzle-orm/pg-core";
+
+import * as schema from "../src/schema.ts";
+
+const MIGRATIONS_DIR = fileURLToPath(new URL("../migrations", import.meta.url));
+
+const allSchemaTables = Object.values(schema);
+
+const allMigrationSql = readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name)
+  .toSorted()
+  .map((name) =>
+    readFileSync(path.join(MIGRATIONS_DIR, name, "migration.sql"), "utf-8")
+  )
+  .join("\n");
+
+describe("schema and migrations sync", () => {
+  it("declares every schema index in the SQL migrations", () => {
+    const missing: string[] = [];
+
+    for (const table of allSchemaTables) {
+      const config = getTableConfig(table);
+
+      for (const idx of config.indexes) {
+        const { name } = idx.config;
+
+        if (name !== undefined && !allMigrationSql.includes(`"${name}"`)) {
+          missing.push(`${config.name}.${name}`);
+        }
+      }
+    }
+
+    assert.deepStrictEqual(missing, []);
+  });
+
+  it("declares every schema check constraint in the SQL migrations", () => {
+    const missing: string[] = [];
+
+    for (const table of allSchemaTables) {
+      const config = getTableConfig(table);
+
+      for (const checkConstraint of config.checks) {
+        const { name } = checkConstraint;
+
+        if (!allMigrationSql.includes(`"${name}"`)) {
+          missing.push(`${config.name}.${name}`);
+        }
+      }
+    }
+
+    assert.deepStrictEqual(missing, []);
+  });
+
+  it("defines required unique, foreign-key, and filter indexes in schema.ts", () => {
+    const declaredIndexes = new Set<string>();
+
+    for (const table of allSchemaTables) {
+      for (const idx of getTableConfig(table).indexes) {
+        if (idx.config.name !== undefined) {
+          declaredIndexes.add(idx.config.name);
+        }
+      }
+    }
+
+    const requiredIndexes = [
+      "accounts_provider_id_account_id_key",
+      "api_keys_created_by_user_id_idx",
+      "campaign_lists_organization_id_list_id_idx",
+      "campaigns_provider_connection_idx",
+      "contact_field_values_organization_id_field_id_idx",
+      "delivery_events_organization_id_campaign_id_contact_id_idx",
+      "images_uploaded_by_user_id_idx",
+      "invitations_invited_by_user_id_idx",
+      "lists_confirmation_provider_connection_idx",
+      "security_events_actor_user_id_idx",
+      "sns_messages_organization_id_expires_at_idx",
+      "users_email_lower_idx",
+      "verifications_expires_at_idx",
+    ];
+
+    for (const indexName of requiredIndexes) {
+      assert.isTrue(
+        declaredIndexes.has(indexName),
+        `Expected index ${indexName} to be declared in schema.ts`
+      );
+    }
+  });
+});
