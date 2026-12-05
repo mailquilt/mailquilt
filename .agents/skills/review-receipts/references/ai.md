@@ -11,7 +11,7 @@
 
 ## AI-written code
 
-These mistakes are common and often pass a quick read. Check them against the actual code and installed versions, since an unfamiliar API may be real and a familiar-looking one may not exist.
+Check these against the actual code and installed versions. They are common and often pass a quick read. An unfamiliar API may be real, and a familiar-looking one may not exist.
 
 - **Invented APIs:** does each function, method, option, and package exist in the installed version? Pay most attention on paths the tests don't reach.
 - **Tests that prove little:** do they assert only what the code happens to do, mock out the risky part, or skip the failure path?

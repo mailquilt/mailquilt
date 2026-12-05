@@ -29,4 +29,6 @@ Old code or data alone doesn't mean backward compatibility is needed. Check whet
 4. Rerun the original failing case to show it's resolved.
 5. Review the final diff as a new change, ignoring your own reasoning. Trace changed inputs, outputs, errors, and callers for anything the fix broke.
 
-Report each finding as resolved, unresolved, or unverified, and report any new problem with the same ratings as the review.
+## Report
+
+Report each finding as resolved, unresolved, or unverified. Report any new problem with the same ratings as the review.
