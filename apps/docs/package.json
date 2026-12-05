@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "blume dev",
     "build": "blume build",
+    "check-types": "tsc --noEmit",
     "doctor": "blume doctor"
   },
   "dependencies": {

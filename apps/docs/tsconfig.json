@@ -1,0 +1,4 @@
+{
+  "extends": "../../packages/typescript-config/library.json",
+  "include": ["blume.config.ts"]
+}
