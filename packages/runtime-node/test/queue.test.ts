@@ -5,7 +5,9 @@ import {
   CloudflareEmailProvider,
   Confirmations,
   ContactImports,
+  DeliveryEventPartitions,
   deploymentModeLayer,
+  EventRetention,
   Organizations,
   ProviderConnections,
   PublicPagesUrl,
@@ -15,6 +17,7 @@ import {
   QUEUE_RETRY_DELAY_SECONDS,
   queueRetryDelaySeconds,
   Scheduler,
+  SecurityEvents,
   SEND_BATCH_SIZE,
   SendCampaignBatch,
   SendingDomains,
@@ -29,21 +32,41 @@ import { SEND_TIMEOUT_SECONDS } from "@repo/providers/smtp";
 import {
   ConfigProvider,
   DateTime,
+  Deferred,
   Effect,
   Exit,
   Layer,
   Logger,
   Option,
   Redacted,
+  Ref,
   Schema,
 } from "effect";
 import { Dns } from "effect/net";
 import { SqlClient } from "effect/sql";
 import { PgBoss, TestClock } from "pg-boss";
+import type {
+  Job,
+  QueueOptions,
+  ScheduleOptions,
+  StopOptions,
+  WorkHandler,
+} from "pg-boss";
 
-import { consumeQueueJobs, logBossError, PgBossLive } from "../src/queue.ts";
+import {
+  acquireBoss,
+  Boss,
+  consumeQueueJobs,
+  logBossError,
+  MAINTENANCE_QUEUE_OPTIONS,
+  PgBossLive,
+  QueueWorkersLive,
+  runMaintenanceJob,
+} from "../src/queue.ts";
 
 const MESSAGES_QUEUE = "mailquilt";
+
+const MAINTENANCE_QUEUE = "maintenance";
 
 const HEARTBEAT_LAPSED_MS = 31 * 1000;
 
@@ -313,6 +336,7 @@ const LogEntrySchema = Schema.fromJsonString(
       organizationId: Schema.optional(Schema.String),
       queue: Schema.optional(Schema.String),
       reason: Schema.optional(Schema.String),
+      task: Schema.optional(Schema.String),
     }),
     level: Schema.String,
     message: Schema.String,
@@ -503,6 +527,349 @@ describe("Node queue consumer", () => {
         assert.notInclude(line, "topsecret");
         assert.notInclude(line, "tok_999");
         assert.notInclude(line, "mq_live_abc");
+      })
+  );
+});
+
+const makeJob = <T>(id: string, data: T, signal: AbortSignal, retryCount = 0) =>
+  ({
+    data,
+    expireInSeconds: 60,
+    heartbeatSeconds: 30,
+    id,
+    name: MESSAGES_QUEUE,
+    retryCount,
+    signal,
+  }) satisfies Job<T>;
+
+const workerPorts = (overrides?: {
+  readonly campaigns?: Layer.Layer<Campaigns>;
+  readonly partitions?: Layer.Layer<DeliveryEventPartitions>;
+  readonly securityEvents?: Layer.Layer<SecurityEvents>;
+}) =>
+  Layer.mergeAll(
+    consumerPorts(overrides?.campaigns ?? Layer.mock(Campaigns, {})),
+    overrides?.partitions ??
+      Layer.mock(DeliveryEventPartitions, {
+        createAhead: () => Effect.void,
+        dropOlderThan: () => Effect.succeed(0),
+      }),
+    Layer.succeed(EventRetention, { window: 13 }),
+    overrides?.securityEvents ??
+      Layer.mock(SecurityEvents, {
+        pruneOlderThan: () => Effect.succeed(0),
+      })
+  );
+
+type RecordedHandler = WorkHandler<object, void>;
+
+const recordingBoss = (handlers: Map<string, RecordedHandler>) =>
+  Layer.mock(Boss, {
+    insert: () => Promise.resolve(null),
+    schedule: () => Promise.resolve(),
+    // SAFETY: QueueWorkersLive always registers two-argument work(name, handler) callbacks.
+    work: ((name: string, handler: RecordedHandler) => {
+      handlers.set(name, handler);
+
+      return Promise.resolve(`worker-${name}`);
+    }) as PgBoss["work"],
+  });
+
+const settlePromise = (promise: Promise<void>) =>
+  Effect.promise(() =>
+    promise.then(() => "resolved" as const).catch(() => "rejected" as const)
+  );
+
+describe("QueueWorkersLive and maintenance", () => {
+  vitestIt.effect(
+    "creates delivery event partitions before registering workers and schedules daily maintenance with missed: once",
+    () =>
+      Effect.gen(function* startupOrdering() {
+        const events: string[] = [];
+
+        const schedules: {
+          readonly cron: string;
+          readonly name: string;
+          readonly options: ScheduleOptions | undefined;
+        }[] = [];
+
+        const schedule: PgBoss["schedule"] = (name, cron, _data, options) => {
+          events.push(`schedule:${name}`);
+          schedules.push({ cron, name, options });
+
+          return Promise.resolve();
+        };
+
+        const work: PgBoss["work"] = (name: string) => {
+          events.push(`work:${name}`);
+
+          return Promise.resolve(`worker-${name}`);
+        };
+
+        const fakeBoss = Layer.mock(Boss, {
+          insert: () => Promise.resolve(null),
+          schedule,
+          work,
+        });
+
+        const partitions = Layer.mock(DeliveryEventPartitions, {
+          createAhead: () =>
+            Effect.sync(() => {
+              events.push("partitions:createAhead");
+            }),
+          dropOlderThan: () => Effect.succeed(0),
+        });
+
+        yield* Layer.build(QueueWorkersLive).pipe(
+          Effect.scoped,
+          Effect.provide(Layer.mergeAll(fakeBoss, workerPorts({ partitions })))
+        );
+
+        assert.deepStrictEqual(events, [
+          "partitions:createAhead",
+          `work:${MESSAGES_QUEUE}`,
+          `work:${MAINTENANCE_QUEUE}`,
+          `schedule:${MAINTENANCE_QUEUE}`,
+        ]);
+        assert.deepStrictEqual(schedules, [
+          {
+            cron: "0 3 * * *",
+            name: MAINTENANCE_QUEUE,
+            options: { missed: "once" },
+          },
+        ]);
+      })
+  );
+
+  vitestIt.effect(
+    "interrupts an in-flight message worker fiber when pg-boss aborts job.signal",
+    () =>
+      Effect.gen(function* abortMessageWorker() {
+        const { layer: loggerLayer, lines } = recordingLogger();
+        const started = yield* Deferred.make<undefined>();
+        const interrupted = yield* Ref.make(false);
+
+        const handlers = new Map<string, RecordedHandler>();
+        const fakeBoss = recordingBoss(handlers);
+
+        const slowCampaigns = Layer.mock(Campaigns, {
+          queuedBatch: () =>
+            Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Effect.never),
+              Effect.onInterrupt(() => Ref.set(interrupted, true))
+            ),
+        });
+
+        yield* Layer.build(QueueWorkersLive).pipe(
+          Effect.scoped,
+          Effect.provide(
+            Layer.mergeAll(
+              fakeBoss,
+              workerPorts({ campaigns: slowCampaigns }),
+              loggerLayer
+            )
+          )
+        );
+
+        const messageHandler = handlers.get(MESSAGES_QUEUE);
+        assert.isDefined(messageHandler);
+
+        const controller = new AbortController();
+
+        const jobPromise = messageHandler([
+          makeJob("job-abort-1", ENCODED_BATCH, controller.signal),
+        ]);
+
+        yield* Deferred.await(started);
+        controller.abort();
+
+        const settled = yield* settlePromise(jobPromise);
+
+        assert.strictEqual(settled, "rejected");
+        assert.isTrue(yield* Ref.get(interrupted));
+        assert.strictEqual(lines.length, 1);
+
+        const entry = decodeLogEntry(lines[0] ?? "");
+        assert.strictEqual(entry.level, "WARN");
+        assert.strictEqual(entry.annotations.jobId, "job-abort-1");
+        assert.strictEqual(entry.annotations.queue, MESSAGES_QUEUE);
+      })
+  );
+
+  vitestIt.effect(
+    "interrupts an in-flight maintenance worker fiber when pg-boss aborts job.signal without starting the next task",
+    () =>
+      Effect.gen(function* abortMaintenanceWorker() {
+        const { layer: loggerLayer, lines } = recordingLogger();
+        const started = yield* Deferred.make<undefined>();
+        const interrupted = yield* Ref.make(false);
+        const pruneCalled = yield* Ref.make(false);
+
+        const handlers = new Map<string, RecordedHandler>();
+        const fakeBoss = recordingBoss(handlers);
+
+        const callCount = yield* Ref.make(0);
+
+        const slowPartitions = Layer.mock(DeliveryEventPartitions, {
+          createAhead: () =>
+            Ref.getAndUpdate(callCount, (n) => n + 1).pipe(
+              Effect.flatMap((n) =>
+                n === 0
+                  ? Effect.void
+                  : Deferred.succeed(started, undefined).pipe(
+                      Effect.andThen(Effect.never),
+                      Effect.onInterrupt(() => Ref.set(interrupted, true))
+                    )
+              )
+            ),
+          dropOlderThan: () => Effect.succeed(0),
+        });
+
+        const trackedSecurity = Layer.mock(SecurityEvents, {
+          pruneOlderThan: () => Ref.set(pruneCalled, true).pipe(Effect.as(0)),
+        });
+
+        yield* Layer.build(QueueWorkersLive).pipe(
+          Effect.scoped,
+          Effect.provide(
+            Layer.mergeAll(
+              fakeBoss,
+              workerPorts({
+                partitions: slowPartitions,
+                securityEvents: trackedSecurity,
+              }),
+              loggerLayer
+            )
+          )
+        );
+
+        const maintenanceHandler = handlers.get(MAINTENANCE_QUEUE);
+        assert.isDefined(maintenanceHandler);
+
+        const controller = new AbortController();
+
+        const jobPromise = maintenanceHandler([
+          makeJob("maint-abort-1", {}, controller.signal),
+        ]);
+
+        yield* Deferred.await(started);
+        controller.abort();
+
+        const settled = yield* settlePromise(jobPromise);
+
+        assert.strictEqual(settled, "rejected");
+        assert.isTrue(yield* Ref.get(interrupted));
+        assert.isFalse(yield* Ref.get(pruneCalled));
+        assert.strictEqual(lines.length, 1);
+
+        const entry = decodeLogEntry(lines[0] ?? "");
+        assert.strictEqual(entry.level, "WARN");
+        assert.strictEqual(entry.annotations.jobId, "maint-abort-1");
+        assert.strictEqual(entry.annotations.queue, MAINTENANCE_QUEUE);
+      })
+  );
+
+  vitestIt.effect(
+    "runs security event pruning even when partition maintenance fails, scrubs logs, and fails the job for retry",
+    () =>
+      Effect.gen(function* independentMaintenance() {
+        const { layer: loggerLayer, lines } = recordingLogger();
+        const pruned = yield* Ref.make(false);
+
+        const failingPartitions = Layer.mock(DeliveryEventPartitions, {
+          createAhead: () =>
+            Effect.die(
+              new Error(
+                "lock timeout on postgres://admin:s3cr3t@db.internal:5432/mailquilt"
+              )
+            ),
+          dropOlderThan: () => Effect.succeed(0),
+        });
+
+        const workingSecurity = Layer.mock(SecurityEvents, {
+          pruneOlderThan: () => Ref.set(pruned, true).pipe(Effect.as(0)),
+        });
+
+        const exit = yield* runMaintenanceJob("maint-1").pipe(
+          Effect.provide(
+            workerPorts({
+              partitions: failingPartitions,
+              securityEvents: workingSecurity,
+            })
+          ),
+          Effect.provide(loggerLayer),
+          Effect.exit
+        );
+
+        assert.isTrue(Exit.isFailure(exit));
+        assert.isTrue(yield* Ref.get(pruned));
+        assert.strictEqual(lines.length, 1);
+
+        const [line = ""] = lines;
+        const entry = decodeLogEntry(line);
+        assert.strictEqual(entry.level, "ERROR");
+        assert.strictEqual(entry.annotations.jobId, "maint-1");
+        assert.strictEqual(entry.annotations.queue, MAINTENANCE_QUEUE);
+        assert.strictEqual(
+          entry.annotations.task,
+          "maintainDeliveryEventPartitions"
+        );
+        assert.include(entry.annotations.reason ?? "", "lock timeout");
+        assert.notInclude(line, "s3cr3t");
+      })
+  );
+
+  vitestIt.effect(
+    "stops pg-boss if queue setup fails after start, and configures retry backoff on the maintenance queue",
+    () =>
+      Effect.gen(function* bossAcquireCleanup() {
+        const created: {
+          readonly name: string;
+          readonly options: QueueOptions | undefined;
+        }[] = [];
+
+        const updated: {
+          readonly name: string;
+          readonly options: QueueOptions | undefined;
+        }[] = [];
+
+        const listeners: ((error: Error) => void)[] = [];
+
+        let stoppedWith: StopOptions | undefined;
+
+        const failingExit = yield* acquireBoss(() => ({
+          createQueue: (name: string, options?: QueueOptions) => {
+            created.push({ name, options });
+
+            if (name === MAINTENANCE_QUEUE) {
+              return Promise.reject(new Error("permission denied"));
+            }
+
+            return Promise.resolve();
+          },
+          on: (_event, listener) => {
+            listeners.push(listener);
+          },
+          start: () => Promise.resolve(),
+          stop: (options?: StopOptions) => {
+            stoppedWith = options;
+
+            return Promise.resolve();
+          },
+          updateQueue: (name: string, options?: QueueOptions) => {
+            updated.push({ name, options });
+
+            return Promise.resolve();
+          },
+        })).pipe(Effect.scoped, Effect.exit);
+
+        assert.isTrue(Exit.isFailure(failingExit));
+        assert.strictEqual(listeners.length, 1);
+        assert.deepStrictEqual(stoppedWith, { graceful: true });
+        assert.deepStrictEqual(
+          created.find((entry) => entry.name === MAINTENANCE_QUEUE)?.options,
+          MAINTENANCE_QUEUE_OPTIONS
+        );
       })
   );
 });

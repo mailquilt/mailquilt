@@ -7,7 +7,15 @@ import {
   VERIFICATION_EMAIL_SUBJECT,
 } from "@repo/domain";
 import type { Role } from "@repo/domain";
-import { Cause, Context, Effect, Layer, Option } from "effect";
+import {
+  Cause,
+  Context,
+  Duration,
+  Effect,
+  FiberSet,
+  Layer,
+  Option,
+} from "effect";
 
 import { Instance } from "./instance.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
@@ -115,6 +123,9 @@ export const SystemMailerLive = Layer.effect(
   })
 );
 
+/** How long shutdown waits for in-flight account emails before interrupting them. */
+export const SYSTEM_MAILER_DRAIN_TIMEOUT = Duration.seconds(10);
+
 /**
  * Makes a System Mailer's `send` answer at once and send afterwards.
  * Otherwise sign-up answers more slowly for a new address, which is sent a
@@ -122,15 +133,34 @@ export const SystemMailerLive = Layer.effect(
  * delay reveals who has an account. Only for a runtime whose process
  * outlives the request, such as Node; a Worker's connections close with its
  * response.
+ *
+ * Tracks in-flight sends in a scoped `FiberSet` and drains them up to
+ * `SYSTEM_MAILER_DRAIN_TIMEOUT` when the layer's scope closes, so graceful
+ * shutdown delivers pending account emails before the database and SMTP
+ * layers close.
  */
 export const SystemMailerAfterResponding = Layer.effect(
   SystemMailer,
   Effect.gen(function* systemMailerAfterResponding() {
     const mailer = yield* SystemMailer;
+    const fibers = yield* FiberSet.make();
+
+    yield* Effect.addFinalizer(() =>
+      FiberSet.awaitEmpty(fibers).pipe(
+        Effect.timeoutOption(SYSTEM_MAILER_DRAIN_TIMEOUT),
+        Effect.flatMap((drained) =>
+          Option.isSome(drained)
+            ? Effect.void
+            : Effect.logWarning(
+                "Timed out waiting for in-flight System Mailer emails to finish during shutdown"
+              )
+        )
+      )
+    );
 
     return {
       send: (email) =>
-        mailer.send(email).pipe(Effect.forkDetach, Effect.asVoid),
+        FiberSet.run(fibers, mailer.send(email)).pipe(Effect.asVoid),
     };
   })
 );
