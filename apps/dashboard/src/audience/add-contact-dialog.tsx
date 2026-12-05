@@ -67,7 +67,7 @@ export const AddContactDialog = ({
   preselected,
 }: {
   customFields?: readonly ContactField[];
-  finalFocus?: React.RefObject<HTMLElement | null>;
+  finalFocus: React.RefObject<HTMLElement | null>;
   lists: readonly List[];
   /** `useDialog`'s `handleExited`, so it starts fresh after each close. */
   onExited?: () => void;

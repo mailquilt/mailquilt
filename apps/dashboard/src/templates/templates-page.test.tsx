@@ -123,11 +123,13 @@ describe("templates dashboard UI", () => {
     expect(within(row).getByText("Visual")).toBeDefined();
     expect(
       within(row)
-        .getByRole("link", { name: "Use in campaign" })
+        .getByRole("link", { name: "Use Spring Roast Dispatch in campaign" })
         .getAttribute("href")
     ).toBe(`/campaigns/new?templateId=${TEMPLATE_ID}`);
 
-    fireEvent.click(within(row).getByRole("button", { name: "Delete" }));
+    fireEvent.click(
+      within(row).getByRole("button", { name: "Delete Spring Roast Dispatch" })
+    );
 
     const confirm = await screen.findByRole("button", {
       name: "Delete template",
@@ -436,5 +438,8 @@ describe("templates dashboard UI", () => {
       screen.findByText("Template name must be at most 100 characters.")
     ).resolves.toBeDefined();
     expect(screen.queryByText("MJML didn’t compile")).toBeNull();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "New template" })
+    ).toBeDefined();
   });
 });

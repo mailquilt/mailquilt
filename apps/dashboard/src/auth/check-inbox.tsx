@@ -1,8 +1,9 @@
-import { Button, Link, LinkButton } from "@cloudflare/kumo";
+import { Link, LinkButton } from "@cloudflare/kumo";
 import { VERIFICATION_EMAIL_SUBJECT } from "@repo/domain";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AuthHeading } from "../layout/auth-layout.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { SendLinkForm } from "./send-link-form.tsx";
 import {
   LINK_NOT_SENT_MESSAGE,
@@ -85,6 +86,7 @@ const ResendLink = ({ email }: { email: string }) => {
   const countdown = useCountdown(RESEND_COOLDOWN_SECONDS);
   const send = useSendVerificationLink();
   const waiting = countdown.remaining > 0;
+  const outputRef = useRef<HTMLOutputElement>(null);
 
   let status = "";
 
@@ -96,18 +98,30 @@ const ResendLink = ({ email }: { email: string }) => {
 
   return (
     <div className="flex flex-col gap-2">
-      <Button
+      <BusyButton
+        busy={send.isPending}
+        busyLabel="Sending…"
         className="w-full justify-center"
         disabled={waiting}
-        loading={send.isPending}
-        onClick={() => send.mutate(email, { onSettled: countdown.restart })}
+        onClick={() =>
+          send.mutate(email, {
+            onSettled: () => {
+              outputRef.current?.focus();
+              countdown.restart();
+            },
+          })
+        }
         variant="secondary"
       >
         {waiting
           ? `${SEND_LINK_LABEL} in ${countdown.remaining}s`
           : SEND_LINK_LABEL}
-      </Button>
-      <output className="block min-h-5 text-base wrap-anywhere text-kumo-subtle">
+      </BusyButton>
+      <output
+        className="block min-h-5 text-base wrap-anywhere text-kumo-subtle outline-none"
+        ref={outputRef}
+        tabIndex={-1}
+      >
         {send.isPending ? "" : status}
       </output>
     </div>

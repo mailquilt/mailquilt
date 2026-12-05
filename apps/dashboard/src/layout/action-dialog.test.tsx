@@ -40,16 +40,20 @@ const pressBackdrop = () => {
   fireEvent.click(target);
 };
 
+const EMPTY_REF: React.RefObject<HTMLElement | null> = { current: null };
+
 interface TestDialogProps {
   readonly open?: boolean;
   readonly busy?: boolean;
   readonly destructive?: boolean;
+  readonly finalFocus?: React.RefObject<HTMLElement | null>;
   readonly onOpenChange?: (open: boolean) => void;
 }
 
 const TestDialog = ({
   busy = false,
   destructive = false,
+  finalFocus = EMPTY_REF,
   onOpenChange = noop,
   open = true,
 }: TestDialogProps) => (
@@ -58,6 +62,7 @@ const TestDialog = ({
     busy={busy}
     description="This cannot be undone."
     destructive={destructive}
+    finalFocus={finalFocus}
     formId="test-action-form"
     onOpenChange={onOpenChange}
     open={open}
@@ -192,5 +197,38 @@ describe(ActionDialog, () => {
 
     view.rerender(<TestDialog busy={false} open />);
     expect(document.activeElement).toBe(submitButton);
+  });
+
+  it("restores focus to finalFocus when closed on desktop", async () => {
+    setViewport(true);
+
+    const triggerRef: React.RefObject<HTMLButtonElement | null> = {
+      current: null,
+    };
+
+    const view = render(
+      <>
+        <button ref={triggerRef} type="button">
+          Open dialog
+        </button>
+        <TestDialog finalFocus={triggerRef} open />
+      </>
+    );
+
+    const trigger = triggerRef.current;
+
+    expect(trigger).not.toBeNull();
+    expect(document.activeElement).not.toBe(trigger);
+
+    view.rerender(
+      <>
+        <button ref={triggerRef} type="button">
+          Open dialog
+        </button>
+        <TestDialog finalFocus={triggerRef} open={false} />
+      </>
+    );
+
+    await expect.poll(() => document.activeElement).toBe(trigger);
   });
 });

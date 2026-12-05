@@ -162,7 +162,9 @@ describe("Account security page", () => {
     expect(screen.getByText("macOS · Safari")).toBeDefined();
     expect(screen.getByText("iOS · Mobile Safari")).toBeDefined();
 
-    fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Revoke iOS · Mobile Safari" })
+    );
     await expect.poll(() => revokedToken).toBe("tok_other");
 
     fireEvent.click(

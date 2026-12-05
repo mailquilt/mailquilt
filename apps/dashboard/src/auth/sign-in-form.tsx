@@ -1,4 +1,4 @@
-import { Banner, Button } from "@cloudflare/kumo";
+import { Banner } from "@cloudflare/kumo";
 import { EmailAddress, Password } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import {
   authClient,
   authErrorMessage,
@@ -55,10 +56,17 @@ const turnstileFetchOptions = (token: string | null) =>
 
 const VerifyFirst = ({ email }: { email: string }) => {
   const send = useSendVerificationLink();
+  const sentOutputRef = useRef<HTMLOutputElement>(null);
+
+  useEffect(() => {
+    if (send.isSuccess) {
+      sentOutputRef.current?.focus();
+    }
+  }, [send.isSuccess]);
 
   if (send.isSuccess) {
     return (
-      <output>
+      <output className="block outline-none" ref={sentOutputRef} tabIndex={-1}>
         <Banner className="wrap-anywhere" title={LINK_SENT_MESSAGE(email)} />
       </output>
     );
@@ -67,13 +75,16 @@ const VerifyFirst = ({ email }: { email: string }) => {
   return (
     <Banner
       action={
-        <Banner.Action
-          loading={send.isPending}
+        <BusyButton
+          busy={send.isPending}
+          busyLabel="Sending…"
           onClick={() => send.mutate(email)}
+          size="sm"
+          type="button"
           variant="secondary"
         >
           {SEND_LINK_LABEL}
-        </Banner.Action>
+        </BusyButton>
       }
       description={
         send.isError
@@ -90,6 +101,11 @@ const VerifyFirst = ({ email }: { email: string }) => {
 
 const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
   const [method, setMethod] = useState<"backup" | "totp">("totp");
+  const codeInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    codeInputRef.current?.focus();
+  }, []);
 
   const verify = useMutation({
     mutationFn: async (input: {
@@ -172,18 +188,20 @@ const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
             inputMode={method === "totp" ? "numeric" : "text"}
             label={method === "totp" ? "Verification code" : "Backup code"}
             placeholder={method === "totp" ? "000000" : "xxxx-xxxx"}
+            ref={codeInputRef}
             required
           />
         )}
       </form.Field>
-      <Button
-        aria-busy={verify.isPending}
+      <BusyButton
+        busy={verify.isPending}
+        busyLabel="Verifying…"
         className="mt-1 w-full justify-center"
         type="submit"
         variant="primary"
       >
-        {verify.isPending ? "Verifying…" : "Verify"}
-      </Button>
+        Verify
+      </BusyButton>
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <button
           className="font-medium text-kumo-default underline"
@@ -191,6 +209,7 @@ const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
             verify.reset();
             form.setFieldValue("code", "");
             setMethod((current) => (current === "totp" ? "backup" : "totp"));
+            codeInputRef.current?.focus();
           }}
           type="button"
         >
@@ -222,10 +241,15 @@ const MagicLinkStep = ({
   const [resetSignal, setResetSignal] = useState(0);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const emailInputRef = useRef<HTMLInputElement>(null);
+  const sentOutputRef = useRef<HTMLOutputElement>(null);
 
   useEffect(() => {
-    emailInputRef.current?.focus();
-  }, []);
+    if (sentTo === null) {
+      emailInputRef.current?.focus();
+    } else {
+      sentOutputRef.current?.focus();
+    }
+  }, [sentTo]);
 
   const handleToken = useCallback((token: string | null) => {
     setTurnstileToken(token);
@@ -284,7 +308,11 @@ const MagicLinkStep = ({
   if (sentTo !== null) {
     return (
       <div className="flex flex-col gap-5">
-        <output>
+        <output
+          className="block outline-none"
+          ref={sentOutputRef}
+          tabIndex={-1}
+        >
           <Banner
             className="wrap-anywhere"
             description="Open the link in your email to sign in. It expires shortly."
@@ -366,14 +394,15 @@ const MagicLinkStep = ({
         resetSignal={resetSignal}
         siteKey={turnstileSiteKey}
       />
-      <Button
-        aria-busy={sendMagicLink.isPending}
+      <BusyButton
+        busy={sendMagicLink.isPending}
+        busyLabel="Sending link…"
         className="mt-1 w-full justify-center"
         type="submit"
         variant="primary"
       >
-        {sendMagicLink.isPending ? "Sending link…" : "Send sign-in link"}
-      </Button>
+        Send sign-in link
+      </BusyButton>
       <button
         className="text-center text-sm font-medium text-kumo-default underline"
         onClick={onBackToPassword}
@@ -423,38 +452,36 @@ const SocialButtons = ({
       ) : null}
       <div className={both ? "grid grid-cols-2 gap-2" : "flex flex-col gap-2"}>
         {providers.google ? (
-          <Button
-            aria-busy={activeProvider === "google"}
+          <BusyButton
+            busy={social.isPending}
+            busyLabel={
+              activeProvider === "google"
+                ? "Continuing…"
+                : "Continue with Google"
+            }
             className="w-full justify-center"
-            onClick={() => {
-              if (!social.isPending) {
-                social.mutate("google");
-              }
-            }}
+            onClick={() => social.mutate("google")}
             type="button"
             variant="secondary"
           >
-            {activeProvider === "google"
-              ? "Continuing…"
-              : "Continue with Google"}
-          </Button>
+            Continue with Google
+          </BusyButton>
         ) : null}
         {providers.github ? (
-          <Button
-            aria-busy={activeProvider === "github"}
+          <BusyButton
+            busy={social.isPending}
+            busyLabel={
+              activeProvider === "github"
+                ? "Continuing…"
+                : "Continue with GitHub"
+            }
             className="w-full justify-center"
-            onClick={() => {
-              if (!social.isPending) {
-                social.mutate("github");
-              }
-            }}
+            onClick={() => social.mutate("github")}
             type="button"
             variant="secondary"
           >
-            {activeProvider === "github"
-              ? "Continuing…"
-              : "Continue with GitHub"}
-          </Button>
+            Continue with GitHub
+          </BusyButton>
         ) : null}
       </div>
       <div className="flex items-center gap-3 text-xs text-kumo-subtle">
@@ -509,7 +536,7 @@ export const SignInForm = ({
   useEffect(() => {
     modeRef.current = mode;
 
-    if (previousModeRef.current === "magic-link" && mode === "password") {
+    if (previousModeRef.current !== "password" && mode === "password") {
       passwordEmailRef.current?.focus();
     }
 
@@ -652,18 +679,19 @@ export const SignInForm = ({
           resetSignal={resetSignal}
           siteKey={turnstileSiteKey}
         />
-        <Button
+        <BusyButton
+          busy={signIn.isPending}
+          busyLabel="Signing in…"
           className="mt-1 w-full justify-center"
-          loading={signIn.isPending}
           type="submit"
           variant="primary"
         >
           Sign in
-        </Button>
+        </BusyButton>
         {magicLinkEnabled ? (
           <button
-            className="text-center text-sm font-medium text-kumo-default underline disabled:opacity-50"
-            disabled={signIn.isPending}
+            aria-disabled={signIn.isPending || undefined}
+            className="text-center text-sm font-medium text-kumo-default underline aria-disabled:opacity-50"
             onClick={() => {
               if (!signIn.isPending) {
                 switchMode("magic-link");

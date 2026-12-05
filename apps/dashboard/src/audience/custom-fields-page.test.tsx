@@ -122,7 +122,7 @@ describe("Custom fields page", () => {
 
     await expect(screen.findByText("{{ first_name }}")).resolves.toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit First name" }));
 
     const renameInput = await screen.findByLabelText("Field name");
 

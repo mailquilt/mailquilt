@@ -92,6 +92,7 @@ describe(SendTestCampaignDialog, () => {
             <SendTestCampaignDialog
               campaign={CAMPAIGN}
               connectionName="Postmark"
+              finalFocus={{ current: null }}
               onOpenChange={() => {}}
               open
               organization={ORG}

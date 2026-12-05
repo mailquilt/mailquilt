@@ -38,6 +38,7 @@ describe(ExportContactsDialog, () => {
         <ExportContactsDialog
           count={5}
           customFields={[]}
+          finalFocus={{ current: null }}
           list={undefined}
           onOpenChange={() => {}}
           open

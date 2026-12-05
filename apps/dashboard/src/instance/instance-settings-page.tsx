@@ -243,11 +243,13 @@ const SystemMailerSection = ({
 const SuspendFormSchema = Schema.Struct({ reason: SuspensionReason });
 
 const SuspendOrganizationDialog = ({
+  finalFocus,
   onExited,
   onOpenChange,
   open,
   organization,
 }: {
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onExited: () => void;
@@ -290,6 +292,7 @@ const SuspendOrganizationDialog = ({
           : ""
       }
       destructive
+      finalFocus={finalFocus}
       formId={formId}
       initialFocus={reasonRef}
       onExited={onExited}
@@ -344,6 +347,7 @@ const InstanceOrganizationsSection = () => {
   const [retrying, setRetrying] = useState(false);
   const [target, setTarget] = useState<InstanceOrganization | null>(null);
   const suspendDialog = useDialog();
+  const suspendTriggerRef = useRef<HTMLElement | null>(null);
 
   const organizations = orgsQuery.data ?? [];
 
@@ -420,6 +424,11 @@ const InstanceOrganizationsSection = () => {
                   {suspended ? (
                     <Button
                       aria-busy={unsuspending}
+                      aria-label={
+                        unsuspending
+                          ? `Unsuspending ${org.name}`
+                          : `Unsuspend ${org.name}`
+                      }
                       onClick={() => {
                         if (!unsuspend.isPending) {
                           unsuspend.mutate(org.id, {
@@ -438,7 +447,9 @@ const InstanceOrganizationsSection = () => {
                     </Button>
                   ) : (
                     <Button
-                      onClick={() => {
+                      aria-label={`Suspend ${org.name}`}
+                      onClick={(event) => {
+                        suspendTriggerRef.current = event.currentTarget;
                         setTarget(org);
                         suspendDialog.setOpen(true);
                       }}
@@ -465,6 +476,7 @@ const InstanceOrganizationsSection = () => {
     >
       {body}
       <SuspendOrganizationDialog
+        finalFocus={suspendTriggerRef}
         key={suspendDialog.key}
         onExited={() => {
           setTarget(null);

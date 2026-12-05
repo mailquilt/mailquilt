@@ -1,10 +1,10 @@
-import { Button } from "@cloudflare/kumo";
 import { EmailAddress } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Schema } from "effect";
 
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { BusyButton } from "../layout/busy-button.tsx";
 import {
   LINK_NOT_SENT_MESSAGE,
   SEND_LINK_LABEL,
@@ -23,7 +23,13 @@ export const SendLinkForm = ({
 
   const form = useForm({
     defaultValues: { email: "" },
-    onSubmit: ({ value }) => send.mutate(value.email),
+    onSubmit: ({ value }) => {
+      if (send.isPending) {
+        return;
+      }
+
+      send.mutate(value.email);
+    },
     validators: { onSubmit: Schema.toStandardSchemaV1(LinkRequest) },
   });
 
@@ -58,14 +64,15 @@ export const SendLinkForm = ({
           {LINK_NOT_SENT_MESSAGE}
         </p>
       ) : null}
-      <Button
+      <BusyButton
+        busy={send.isPending}
+        busyLabel="Sending…"
         className="w-full justify-center"
-        loading={send.isPending}
         type="submit"
         variant="primary"
       >
         {SEND_LINK_LABEL}
-      </Button>
+      </BusyButton>
     </form>
   );
 };

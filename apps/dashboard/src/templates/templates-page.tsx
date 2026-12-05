@@ -59,13 +59,13 @@ const DeleteTemplateDialog = ({
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
   readonly organization: Organization;
-  readonly template: TemplateSummary;
+  readonly template: TemplateSummary | null;
 }) => {
   const remove = useDeleteTemplate(organization.id);
   const formId = useId();
 
   const handleDelete = () => {
-    if (remove.isPending) {
+    if (template === null || remove.isPending) {
       return;
     }
 
@@ -91,7 +91,9 @@ const DeleteTemplateDialog = ({
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title={`Delete “${template.name}”?`}
+      title={
+        template === null ? "Delete template" : `Delete “${template.name}”?`
+      }
     >
       <form
         id={formId}
@@ -126,9 +128,14 @@ export const TemplatesPage = ({
   const toast = useConfirmationToast();
   const deleteDialog = useDialog();
   const newTemplateRef = useRef<HTMLAnchorElement>(null);
+  const deleteTriggerRef = useRef<HTMLElement | null>(null);
   const [deleting, setDeleting] = useState<TemplateSummary | null>(null);
 
-  const openDelete = (template: TemplateSummary) => {
+  const openDelete = (
+    template: TemplateSummary,
+    trigger: HTMLButtonElement
+  ) => {
+    deleteTriggerRef.current = trigger;
     setDeleting(template);
     deleteDialog.setOpen(true);
   };
@@ -235,6 +242,7 @@ export const TemplatesPage = ({
                 >
                   <div className="inline-flex flex-wrap items-center gap-2">
                     <LinkButton
+                      aria-label={`Use ${template.name} in campaign`}
                       href={`/campaigns/new?templateId=${template.id}`}
                       size="sm"
                       variant="secondary"
@@ -242,6 +250,7 @@ export const TemplatesPage = ({
                       Use in campaign
                     </LinkButton>
                     <LinkButton
+                      aria-label={`Edit ${template.name}`}
                       href={`/templates/${template.id}`}
                       size="sm"
                       variant="ghost"
@@ -249,7 +258,10 @@ export const TemplatesPage = ({
                       Edit
                     </LinkButton>
                     <Button
-                      onClick={() => openDelete(template)}
+                      aria-label={`Delete ${template.name}`}
+                      onClick={(event) =>
+                        openDelete(template, event.currentTarget)
+                      }
                       size="sm"
                       variant="ghost"
                     >
@@ -276,23 +288,25 @@ export const TemplatesPage = ({
         }
       />
       {body}
-      {deleting === null ? null : (
-        <DeleteTemplateDialog
-          finalFocus={newTemplateRef}
-          key={deleteDialog.key}
-          onDeleted={() => {
+      <DeleteTemplateDialog
+        finalFocus={deleteTriggerRef}
+        key={deleteDialog.key}
+        onDeleted={() => {
+          deleteTriggerRef.current = newTemplateRef.current;
+
+          if (deleting !== null) {
             toast.add({ title: `Deleted “${deleting.name}”.` });
-          }}
-          onExited={() => {
-            deleteDialog.handleExited();
-            setDeleting(null);
-          }}
-          onOpenChange={deleteDialog.handleOpenChange}
-          open={deleteDialog.open}
-          organization={organization}
-          template={deleting}
-        />
-      )}
+          }
+        }}
+        onExited={() => {
+          deleteDialog.handleExited();
+          setDeleting(null);
+        }}
+        onOpenChange={deleteDialog.handleOpenChange}
+        open={deleteDialog.open}
+        organization={organization}
+        template={deleting}
+      />
     </PageFrame>
   );
 };

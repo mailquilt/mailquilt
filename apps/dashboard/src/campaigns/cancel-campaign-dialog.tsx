@@ -50,7 +50,7 @@ export const CancelCampaignDialog = ({
   organization,
 }: {
   campaign: Campaign;
-  finalFocus?: React.RefObject<HTMLElement | null>;
+  finalFocus: React.RefObject<HTMLElement | null>;
   onCancelled: (cancelled: Campaign) => void;
   /** `useDialog`'s `handleExited`, so it starts fresh after each close. */
   onExited?: () => void;

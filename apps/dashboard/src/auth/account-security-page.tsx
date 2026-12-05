@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, LayerCard } from "@cloudflare/kumo";
+import { Badge, Banner, Button, LayerCard, Tabs } from "@cloudflare/kumo";
 import { Password, SignInRequired } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1007,6 +1007,11 @@ const SessionsTab = () => {
                 ) : (
                   <Button
                     aria-busy={revoking}
+                    aria-label={
+                      revoking
+                        ? `Revoking ${describeUserAgent(session.userAgent)}`
+                        : `Revoke ${describeUserAgent(session.userAgent)}`
+                    }
                     onClick={() => {
                       if (!revokeOne.isPending) {
                         revokeOne.mutate(session.token);
@@ -1036,6 +1041,9 @@ const TABS: readonly {
   { id: "sessions", label: "Sessions" },
 ];
 
+const isAccountSecurityTab = (value: string): value is AccountSecurityTab =>
+  TABS.some((tab) => tab.id === value);
+
 /**
  * Account security page (`/account`): two-factor authentication setup/management
  * and active sessions list with single and bulk revocation (#32, #33).
@@ -1046,6 +1054,7 @@ export const AccountSecurityPage = ({
   readonly activeTab?: AccountSecurityTab;
 }) => {
   const navigate = useNavigate();
+  const tabsId = useId();
 
   return (
     <PageFrame>
@@ -1054,38 +1063,42 @@ export const AccountSecurityPage = ({
           description="Protect your account with two-factor authentication and manage signed-in devices."
           title="Account security"
         />
-        <div
-          aria-label="Account security sections"
-          className="mt-6 flex gap-6 overflow-x-auto border-b border-kumo-hairline"
-          role="tablist"
-        >
-          {TABS.map((tab) => {
-            const selected = tab.id === activeTab;
+        <div className="mt-6">
+          <Tabs
+            indicatorClassName="motion-reduce:transition-none"
+            onValueChange={(value) => {
+              if (!isAccountSecurityTab(value)) {
+                return;
+              }
 
-            return (
-              <button
-                aria-selected={selected}
-                className={`shrink-0 pb-2.5 text-sm ${
-                  selected
-                    ? "border-b-2 border-(--mq-block-ink) font-semibold text-kumo-strong"
-                    : "text-kumo-subtle hover:text-kumo-strong"
-                }`}
-                key={tab.id}
-                onClick={() => {
-                  navigate({
-                    search: tab.id === "two-factor" ? {} : { tab: tab.id },
-                    to: "/account",
-                  });
-                }}
-                role="tab"
-                type="button"
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+              void navigate({
+                search: value === "two-factor" ? {} : { tab: value },
+                to: "/account",
+              });
+            }}
+            tabs={TABS.map((tab) => ({
+              label: tab.label,
+              render: (props) => (
+                <button
+                  {...props}
+                  aria-controls={`${tabsId}-panel-${tab.id}`}
+                  id={`${tabsId}-tab-${tab.id}`}
+                  type="button"
+                />
+              ),
+              value: tab.id,
+            }))}
+            value={activeTab}
+            variant="underline"
+          />
         </div>
-        {activeTab === "two-factor" ? <TwoFactorTab /> : <SessionsTab />}
+        <div
+          aria-labelledby={`${tabsId}-tab-${activeTab}`}
+          id={`${tabsId}-panel-${activeTab}`}
+          role="tabpanel"
+        >
+          {activeTab === "two-factor" ? <TwoFactorTab /> : <SessionsTab />}
+        </div>
       </div>
     </PageFrame>
   );

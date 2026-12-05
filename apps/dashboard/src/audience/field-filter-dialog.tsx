@@ -185,7 +185,7 @@ export const FieldFilterDialog = ({
   open,
 }: {
   fields: readonly ContactField[];
-  finalFocus?: React.RefObject<HTMLElement | null>;
+  finalFocus: React.RefObject<HTMLElement | null>;
   initialKey?: string;
   initialOp?: ContactFieldFilterOperator;
   initialValue?: string;

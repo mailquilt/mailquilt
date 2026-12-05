@@ -229,4 +229,42 @@ describe("Organization settings", () => {
 
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("wires Kumo Tabs with roving tabIndex and tabpanel linkage", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT]))
+    );
+    renderWithOrganizations(<Page />);
+
+    const generalTab = await screen.findByRole("tab", { name: "General" });
+    const membersTab = screen.getByRole("tab", { name: "Members" });
+    const panel = screen.getByRole("tabpanel");
+
+    expect(generalTab.getAttribute("aria-selected")).toBe("true");
+    expect(generalTab.getAttribute("tabindex")).toBe("0");
+    expect(membersTab.getAttribute("tabindex")).toBe("-1");
+    expect(generalTab.getAttribute("aria-controls")).toBe(panel.id);
+    expect(panel.getAttribute("aria-labelledby")).toBe(generalTab.id);
+  });
+
+  it("moves roving tabIndex across Kumo Tabs with ArrowRight, End, and Home", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT]))
+    );
+    renderWithOrganizations(<Page />);
+
+    const generalTab = await screen.findByRole("tab", { name: "General" });
+    const membersTab = screen.getByRole("tab", { name: "Members" });
+    const securityTab = screen.getByRole("tab", { name: "Security log" });
+
+    generalTab.focus();
+    fireEvent.keyDown(generalTab, { key: "ArrowRight" });
+    expect(membersTab.getAttribute("tabindex")).toBe("0");
+
+    fireEvent.keyDown(membersTab, { key: "End" });
+    expect(securityTab.getAttribute("tabindex")).toBe("0");
+
+    fireEvent.keyDown(securityTab, { key: "Home" });
+    expect(generalTab.getAttribute("tabindex")).toBe("0");
+  });
 });

@@ -54,7 +54,7 @@ export const AddToListDialog = ({
   organization,
 }: {
   contactIds: readonly [ContactId, ...ContactId[]];
-  finalFocus?: React.RefObject<HTMLElement | null>;
+  finalFocus: React.RefObject<HTMLElement | null>;
   lists: readonly List[];
   /** `useDialog`'s `handleExited`, so it starts fresh after each close. */
   onExited?: () => void;

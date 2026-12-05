@@ -587,6 +587,11 @@ const StudioTopBar = ({
   readonly subject: string;
 }) => (
   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-line bg-kumo-base px-4 py-3">
+    <h1 className="sr-only">
+      {savedId === null
+        ? "New template"
+        : `Edit template${name.trim() === "" ? "" : `: ${name.trim()}`}`}
+    </h1>
     <div className="flex flex-wrap items-center gap-2.5">
       <LinkButton href="/templates" size="sm" variant="ghost">
         ← Templates
@@ -718,6 +723,7 @@ const TemplateStudio = ({
   if (!initialDoc.ok) {
     return (
       <PageFrame>
+        <h1 className="sr-only">Template</h1>
         <TableRegion bordered label="Template">
           <EmptyState
             actions={
@@ -902,6 +908,7 @@ export const EditTemplatePage = ({
   if (query.isError) {
     return (
       <PageFrame>
+        <h1 className="sr-only">Template</h1>
         <TableRegion bordered label="Template">
           <LoadFailed
             onRetry={() => query.refetch()}
@@ -916,6 +923,7 @@ export const EditTemplatePage = ({
   if (query.data === null) {
     return (
       <PageFrame>
+        <h1 className="sr-only">Template</h1>
         <TableRegion bordered label="Template">
           <EmptyState
             actions={

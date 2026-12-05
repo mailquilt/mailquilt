@@ -382,6 +382,12 @@ export const CampaignForm = ({
   trackingDomainRequired?: boolean;
 }) => {
   const [tab, setTab] = useState<Tab>("html");
+  const trackOpensId = useId();
+  const trackOpensLabelId = useId();
+  const trackOpensDescId = useId();
+  const trackClicksId = useId();
+  const trackClicksLabelId = useId();
+  const trackClicksDescId = useId();
 
   const hostedBlocked =
     trackingDomainRequired && organization.trackingDomain === null;
@@ -581,19 +587,28 @@ export const CampaignForm = ({
               {(field) => (
                 <div className="flex items-start justify-between gap-6 py-4">
                   <div className="flex flex-col gap-1">
-                    <span className="text-sm font-medium text-kumo-strong">
+                    <label
+                      className="text-sm font-medium text-kumo-strong"
+                      htmlFor={trackOpensId}
+                      id={trackOpensLabelId}
+                    >
                       Track opens
-                    </span>
-                    <span className="text-sm text-kumo-subtle">
+                    </label>
+                    <span
+                      className="text-sm text-kumo-subtle"
+                      id={trackOpensDescId}
+                    >
                       Adds a 1×1 tracking pixel. Open counts are inflated by
                       Apple Mail Privacy Protection pre-fetches.
                     </span>
                   </div>
                   <div className="pt-0.5">
                     <Switch
-                      aria-label="Track opens"
+                      aria-describedby={trackOpensDescId}
+                      aria-labelledby={trackOpensLabelId}
                       checked={field.state.value}
                       disabled={hostedBlocked && !field.state.value}
+                      id={trackOpensId}
                       onCheckedChange={(checked) => field.handleChange(checked)}
                     />
                   </div>
@@ -605,10 +620,17 @@ export const CampaignForm = ({
               {(field) => (
                 <div className="flex items-start justify-between gap-6 py-4">
                   <div className="flex flex-col gap-1">
-                    <span className="text-sm font-medium text-kumo-strong">
+                    <label
+                      className="text-sm font-medium text-kumo-strong"
+                      htmlFor={trackClicksId}
+                      id={trackClicksLabelId}
+                    >
                       Track clicks
-                    </span>
-                    <span className="text-sm text-kumo-subtle">
+                    </label>
+                    <span
+                      className="text-sm text-kumo-subtle"
+                      id={trackClicksDescId}
+                    >
                       Rewrites links through{" "}
                       {organization.trackingDomain === null ? (
                         "your tracking domain"
@@ -623,9 +645,11 @@ export const CampaignForm = ({
                   </div>
                   <div className="pt-0.5">
                     <Switch
-                      aria-label="Track clicks"
+                      aria-describedby={trackClicksDescId}
+                      aria-labelledby={trackClicksLabelId}
                       checked={field.state.value}
                       disabled={hostedBlocked && !field.state.value}
+                      id={trackClicksId}
                       onCheckedChange={(checked) => field.handleChange(checked)}
                     />
                   </div>

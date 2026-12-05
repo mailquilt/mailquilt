@@ -228,16 +228,20 @@ const InviteMemberDialog = ({
 const memberLabel = (member: Member) => member.name ?? member.email;
 
 const RemoveMemberDialog = ({
+  finalFocus,
   isSelf,
   member,
   onExited,
   onOpenChange,
+  onRemoved,
   open,
   organization,
 }: {
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onExited: () => void;
+  readonly onRemoved?: () => void;
   readonly member: Member | null;
   readonly isSelf: boolean;
   readonly organization: Organization;
@@ -267,6 +271,7 @@ const RemoveMemberDialog = ({
       busy={remove.isPending}
       description={description}
       destructive
+      finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}
       onOpenChange={onOpenChange}
@@ -285,6 +290,7 @@ const RemoveMemberDialog = ({
 
           remove.mutate(member.id, {
             onSuccess: () => {
+              onRemoved?.();
               toasts.add({
                 title: isSelf
                   ? `Left ${organization.name}`
@@ -386,6 +392,11 @@ const PendingInvitationsSection = ({
                 <div className="flex items-center gap-2">
                   <Button
                     aria-busy={resending}
+                    aria-label={
+                      resending
+                        ? `Resending invitation to ${invitation.email}`
+                        : `Resend invitation to ${invitation.email}`
+                    }
                     onClick={() => {
                       if (!resendInvitation.isPending) {
                         resendInvitation.mutate(invitation.id, {
@@ -404,6 +415,11 @@ const PendingInvitationsSection = ({
                   </Button>
                   <Button
                     aria-busy={revoking}
+                    aria-label={
+                      revoking
+                        ? `Revoking invitation for ${invitation.email}`
+                        : `Revoke invite for ${invitation.email}`
+                    }
                     onClick={() => {
                       if (!revokeInvitation.isPending) {
                         revokeInvitation.mutate(invitation.id, {
@@ -469,6 +485,7 @@ export const MembersTab = ({
   const inviteDialog = useDialog();
   const removeDialog = useDialog();
   const inviteButtonRef = useRef<HTMLButtonElement>(null);
+  const removeTriggerRef = useRef<HTMLElement | null>(null);
 
   if (membersQuery.isPending && !retryingMembers) {
     return <PageAreaLoading label="Loading members" />;
@@ -557,10 +574,14 @@ export const MembersTab = ({
                       <label className="flex items-center gap-1.5">
                         <span className="sr-only">Role for {displayName}</span>
                         <select
+                          aria-busy={updateRole.isPending}
                           aria-label={`Role for ${displayName}`}
-                          className="h-8 rounded-lg border border-kumo-line bg-kumo-control px-2.5 text-xs font-medium text-kumo-strong"
-                          disabled={updateRole.isPending}
+                          className="h-8 rounded-lg border border-kumo-line bg-kumo-control px-2.5 text-xs font-medium text-kumo-strong max-sm:text-lg pointer-coarse:text-lg"
                           onChange={(event) => {
+                            if (updateRole.isPending) {
+                              return;
+                            }
+
                             const role = Schema.decodeUnknownSync(RoleSchema)(
                               event.target.value
                             );
@@ -591,7 +612,9 @@ export const MembersTab = ({
                     )}
                     {isOwner ? (
                       <Button
-                        onClick={() => {
+                        aria-label={isSelf ? "Leave" : `Remove ${displayName}`}
+                        onClick={(event) => {
+                          removeTriggerRef.current = event.currentTarget;
                           setMemberToRemove(member);
                           removeDialog.setOpen(true);
                         }}
@@ -623,6 +646,7 @@ export const MembersTab = ({
         organization={organization}
       />
       <RemoveMemberDialog
+        finalFocus={removeTriggerRef}
         isSelf={
           memberToRemove !== null &&
           memberToRemove.email.toLowerCase() === account.email.toLowerCase()
@@ -634,6 +658,9 @@ export const MembersTab = ({
           removeDialog.handleExited();
         }}
         onOpenChange={removeDialog.handleOpenChange}
+        onRemoved={() => {
+          removeTriggerRef.current = inviteButtonRef.current;
+        }}
         open={removeDialog.open}
         organization={organization}
       />
@@ -776,14 +803,18 @@ const CreateApiKeyDialog = ({
 
 const RevokeApiKeyDialog = ({
   apiKey,
+  finalFocus,
   onExited,
   onOpenChange,
+  onRevoked,
   open,
   organization,
 }: {
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onExited: () => void;
+  readonly onRevoked?: () => void;
   readonly apiKey: ApiKey | null;
   readonly organization: Organization;
 }) => {
@@ -801,6 +832,7 @@ const RevokeApiKeyDialog = ({
           : ""
       }
       destructive
+      finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}
       onOpenChange={onOpenChange}
@@ -819,6 +851,7 @@ const RevokeApiKeyDialog = ({
 
           revoke.mutate(apiKey.id, {
             onSuccess: () => {
+              onRevoked?.();
               toasts.add({ title: `Revoked API key “${apiKey.name}”` });
               onOpenChange(false);
             },
@@ -857,6 +890,7 @@ export const ApiKeysTab = ({
   const createDialog = useDialog();
   const revokeDialog = useDialog();
   const createButtonRef = useRef<HTMLButtonElement>(null);
+  const revokeTriggerRef = useRef<HTMLElement | null>(null);
 
   if (keysQuery.isPending && !retrying) {
     return <PageAreaLoading label="Loading API keys" />;
@@ -1008,7 +1042,9 @@ export const ApiKeysTab = ({
                 </div>
                 {apiKey.revokedAt === null ? (
                   <Button
-                    onClick={() => {
+                    aria-label={`Revoke ${apiKey.name}`}
+                    onClick={(event) => {
+                      revokeTriggerRef.current = event.currentTarget;
                       setKeyToRevoke(apiKey);
                       revokeDialog.setOpen(true);
                     }}
@@ -1036,12 +1072,16 @@ export const ApiKeysTab = ({
       />
       <RevokeApiKeyDialog
         apiKey={keyToRevoke}
+        finalFocus={revokeTriggerRef}
         key={revokeDialog.key}
         onExited={() => {
           setKeyToRevoke(null);
           revokeDialog.handleExited();
         }}
         onOpenChange={revokeDialog.handleOpenChange}
+        onRevoked={() => {
+          revokeTriggerRef.current = createButtonRef.current;
+        }}
         open={revokeDialog.open}
         organization={organization}
       />

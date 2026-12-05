@@ -130,7 +130,7 @@ export const ExportContactsDialog = ({
 }: {
   count: number;
   customFields: readonly ContactField[];
-  finalFocus?: React.RefObject<HTMLElement | null>;
+  finalFocus: React.RefObject<HTMLElement | null>;
   list: List | undefined;
   onExited?: () => void;
   onOpenChange: (open: boolean) => void;

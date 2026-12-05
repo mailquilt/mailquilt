@@ -1,4 +1,4 @@
-import { Banner, Button } from "@cloudflare/kumo";
+import { Banner } from "@cloudflare/kumo";
 import { OrganizationName } from "@repo/domain";
 import type { Organization } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
@@ -6,6 +6,7 @@ import { Schema } from "effect";
 
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { BusyButton } from "../layout/busy-button.tsx";
 import type { useCreateOrganization } from "./organizations.tsx";
 
 const NewOrganization = Schema.Struct({ name: OrganizationName });
@@ -34,6 +35,10 @@ export const CreateOrganizationForm = ({
   const form = useForm({
     defaultValues: { name: "" },
     onSubmit: ({ value }) => {
+      if (create.isPending) {
+        return;
+      }
+
       const { name } = Schema.decodeSync(NewOrganization)(value);
 
       create.mutate(name, { onSuccess: (created) => onCreated?.(created) });
@@ -73,14 +78,15 @@ export const CreateOrganizationForm = ({
         </form.Field>
         {layout === "step" ? (
           <div className="mt-2 text-base sm:mt-[calc(1lh+var(--spacing)*2)] sm:self-start">
-            <Button
+            <BusyButton
+              busy={create.isPending}
+              busyLabel="Creating…"
               className="w-full justify-center sm:w-auto"
-              loading={create.isPending}
               type="submit"
               variant="primary"
             >
               Create organization
-            </Button>
+            </BusyButton>
           </div>
         ) : null}
       </div>

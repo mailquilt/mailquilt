@@ -12,6 +12,7 @@ import { matchApiError } from "../api-errors.ts";
 import { domainOf } from "../domains/dns-records.ts";
 import { LockSimpleIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
 import {
   SAMPLE_CONTACT_VALUE,
@@ -87,7 +88,7 @@ export const SendTestCampaignDialog = ({
 }: {
   campaign: Campaign;
   connectionName: string;
-  finalFocus?: React.RefObject<HTMLElement | null>;
+  finalFocus: React.RefObject<HTMLElement | null>;
   onExited?: () => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
@@ -204,7 +205,7 @@ export const SendTestCampaignDialog = ({
               <span>Couldn’t load contacts.</span>
               <Button
                 onClick={picker.handleRetry}
-                size="xs"
+                size="sm"
                 type="button"
                 variant="secondary"
               >
@@ -217,7 +218,7 @@ export const SendTestCampaignDialog = ({
             <div className="flex flex-wrap items-center gap-2">
               <Input
                 aria-label="Filter test contacts by email"
-                className="h-8 flex-1 text-xs"
+                className="h-8 flex-1 text-xs max-sm:text-lg pointer-coarse:text-lg"
                 onChange={(event) => picker.setSearch(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
@@ -228,24 +229,26 @@ export const SendTestCampaignDialog = ({
                 type="search"
                 value={picker.search}
               />
-              <Button
-                disabled={!picker.hasPrevious || picker.isFetching}
+              <BusyButton
+                busy={picker.isFetching}
+                disabled={!picker.hasPrevious}
                 onClick={picker.handlePreviousPage}
-                size="xs"
+                size="sm"
                 type="button"
                 variant="secondary"
               >
                 Previous
-              </Button>
-              <Button
-                disabled={!picker.hasNext || picker.isFetching}
+              </BusyButton>
+              <BusyButton
+                busy={picker.isFetching}
+                disabled={!picker.hasNext}
                 onClick={picker.handleNextPage}
-                size="xs"
+                size="sm"
                 type="button"
                 variant="secondary"
               >
                 Next
-              </Button>
+              </BusyButton>
             </div>
           ) : null}
         </div>

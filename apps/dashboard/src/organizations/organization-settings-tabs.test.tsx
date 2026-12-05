@@ -96,7 +96,11 @@ describe("Organization settings tabs (Direction A)", () => {
         role: "member",
       });
 
-    fireEvent.click(screen.getByRole("button", { name: "Revoke invite" }));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Revoke invite for alex@fernhillcoffee.com",
+      })
+    );
     await expect.poll(() => revokedId).toBe("inv_01h455vb4pex5vsknk084sn02q");
   });
 
@@ -133,7 +137,9 @@ describe("Organization settings tabs (Direction A)", () => {
     ).resolves.toHaveLength(1);
     expect(screen.getByLabelText("Role for magic@example.com")).toBeDefined();
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove magic@example.com" })
+    );
     await expect(
       screen.findByText(
         `magic@example.com will lose access to ${BOLT.name} immediately.`
@@ -217,7 +223,9 @@ describe("Organization settings tabs (Direction A)", () => {
       scopes: ["contacts:read"],
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Revoke Shopify sync" })
+    );
     fireEvent.click(
       await screen.findByRole("button", { name: "Revoke API key" })
     );
@@ -349,7 +357,11 @@ describe("Organization settings tabs (Direction A)", () => {
       screen.findByText("invitee@example.com")
     ).resolves.toBeDefined();
 
-    fireEvent.click(screen.getByRole("button", { name: "Resend" }));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Resend invitation to invitee@example.com",
+      })
+    );
 
     const alert = await screen.findByRole("alert");
 
