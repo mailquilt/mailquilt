@@ -164,6 +164,7 @@ const API_ENDPOINT_AUTH = {
     { access: "api-key", scopes: ["contacts:read"] },
   "GET /api/organizations/:organizationId/contacts": {
     access: "api-key",
+    conditionalScopes: ["lists:read"],
     scopes: ["contacts:read"],
   },
   "GET /api/organizations/:organizationId/contacts/:contactId": {
@@ -270,10 +271,12 @@ const API_ENDPOINT_AUTH = {
   },
   "POST /api/organizations/:organizationId/contact-imports/:importId/start": {
     access: "api-key",
+    conditionalScopes: ["lists:write"],
     scopes: ["contacts:write"],
   },
   "POST /api/organizations/:organizationId/contacts": {
     access: "api-key",
+    conditionalScopes: ["lists:write"],
     scopes: ["contacts:write"],
   },
   "POST /api/organizations/:organizationId/images": {

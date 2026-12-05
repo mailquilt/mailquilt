@@ -1,5 +1,5 @@
 import { ApiKeys, asApiKeyOf, asMemberOf, hashApiKeyToken } from "@repo/core";
-import type { ApiKeyScope, OrganizationId, Role } from "@repo/domain";
+import type { ApiKeyScope, ListId, OrganizationId, Role } from "@repo/domain";
 import { InsufficientScope, SignInRequired } from "@repo/domain";
 import { Effect, Option } from "effect";
 import { HttpServerRequest } from "effect/http";
@@ -8,6 +8,29 @@ import { attachRateLimitHeaders } from "./rate-limit-headers.ts";
 import { signedIn } from "./signed-in.ts";
 
 const BEARER_HEADER = /^bearer\s+(?<token>\S+)$/iu;
+
+/**
+ * Extra API-key scopes required whenever a non-List endpoint filters by a List
+ * (`lists:read`) or attaches Contacts to one or more Lists (`lists:write`).
+ */
+export const requireListScopes = (
+  access: "read" | "write",
+  target: {
+    readonly listId?: ListId | undefined;
+    readonly listIds?: readonly ListId[] | undefined;
+  }
+) => {
+  const touchesLists =
+    target.listId !== undefined || (target.listIds?.length ?? 0) > 0;
+
+  if (!touchesLists) {
+    return [] satisfies readonly ApiKeyScope[];
+  }
+
+  return (
+    access === "read" ? ["lists:read"] : ["lists:write"]
+  ) satisfies readonly ApiKeyScope[];
+};
 
 const requireExtraScopes = (
   token: string,

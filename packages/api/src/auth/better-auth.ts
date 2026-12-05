@@ -29,6 +29,7 @@ import {
   SIGN_UP_CLOSED,
   UserIdSchema,
 } from "@repo/domain";
+import type { BetterAuthPlugin } from "better-auth";
 import { betterAuth } from "better-auth";
 import {
   APIError,
@@ -63,7 +64,29 @@ const EMAIL_LINK_PER_ADDRESS = { max: 3, window: Duration.hours(1) };
 
 const EmailBody = Schema.Struct({ email: Schema.String });
 const SignUpPasswordBody = Schema.Struct({ password: Schema.String });
-const ResetPasswordBody = Schema.Struct({ newPassword: Schema.String });
+
+const ResetPasswordBody = Schema.Struct({
+  newPassword: Schema.String,
+  token: Schema.optionalKey(Schema.String),
+});
+
+const ResetPasswordQuery = Schema.Struct({
+  token: Schema.optionalKey(Schema.String),
+});
+
+const extractResetPasswordToken = (ctx: {
+  readonly body?: unknown;
+  readonly query?: unknown;
+}) => {
+  const body = Schema.decodeUnknownOption(ResetPasswordBody)(ctx.body);
+  const query = Schema.decodeUnknownOption(ResetPasswordQuery)(ctx.query);
+
+  const bodyToken = Option.isSome(body) ? body.value.token : undefined;
+  const queryToken = Option.isSome(query) ? query.value.token : undefined;
+  const token = bodyToken || queryToken;
+
+  return token && token.trim().length > 0 ? token : null;
+};
 
 const TurnstileBody = Schema.Struct({
   [TURNSTILE_RESPONSE_FIELD]: Schema.optionalKey(Schema.String),
@@ -500,26 +523,6 @@ export const makeAuth: Effect.Effect<
     const { newSession, returned } = ctx.context;
 
     if (newSession) {
-      const twoFactorUser = Schema.decodeUnknownOption(TwoFactorUser)(
-        newSession.user
-      );
-
-      if (
-        Option.isSome(twoFactorUser) &&
-        twoFactorUser.value.twoFactorEnabled === true
-      ) {
-        const trustDeviceCookie = ctx.context.createAuthCookie("trust_device");
-
-        const trusted = await ctx.getSignedCookie(
-          trustDeviceCookie.name,
-          ctx.context.secret
-        );
-
-        if (trusted === null || trusted === false) {
-          return;
-        }
-      }
-
       await recordSignIn(
         newSession.user.id,
         newSession.user.email,
@@ -547,6 +550,21 @@ export const makeAuth: Effect.Effect<
         );
       }
     }
+  };
+
+  // WARNING: must follow twoFactor(...) in plugins so twoFactor clears newSession before email sign-in auditing runs.
+  const emailSignInAuditPlugin: BetterAuthPlugin = {
+    hooks: {
+      after: [
+        {
+          handler: createAuthMiddleware(async (ctx) => {
+            await handleEmailSignInAfter(ctx, clientIpFromHeaders(ctx.headers));
+          }),
+          matcher: (ctx) => ctx.path === "/sign-in/email",
+        },
+      ],
+    },
+    id: "mailquilt-email-sign-in-audit",
   };
 
   const handleTwoFactorFailure = async (
@@ -584,9 +602,14 @@ export const makeAuth: Effect.Effect<
 
     if (verification !== null) {
       const userId = UserIdSchema.make(verification.value);
+
+      const user = await ctx.context.internalAdapter.findUserById(
+        verification.value
+      );
+
       await runPromise(
         securityEvents.recordForUserOrganizations(userId, {
-          actorEmail: null,
+          actorEmail: user?.email ?? null,
           actorUserId: userId,
           ipAddress,
           kind: "sign_in_failed",
@@ -753,6 +776,32 @@ export const makeAuth: Effect.Effect<
     }
   };
 
+  const checkResetPasswordBefore = async (ctx: AfterAuthContext) => {
+    const reset = Schema.decodeUnknownOption(ResetPasswordBody)(ctx.body);
+
+    if (Option.isNone(reset)) {
+      return;
+    }
+
+    const token = extractResetPasswordToken(ctx);
+
+    if (token === null) {
+      return;
+    }
+
+    const verification =
+      await ctx.context.internalAdapter.findVerificationValue(
+        `reset-password:${token}`
+      );
+
+    if (
+      verification !== null &&
+      verification.expiresAt.getTime() >= Date.now()
+    ) {
+      await checkPasswordNotCompromised(reset.value.newPassword);
+    }
+  };
+
   const assertRecentSignInForTwoFactor = async (ctx: AfterAuthContext) => {
     const session = await getSessionFromCtx(ctx);
 
@@ -840,12 +889,6 @@ export const makeAuth: Effect.Effect<
           return handleVerifyEmailAfter(ctx, ipAddress);
         }
 
-        if (ctx.path === "/sign-in/email") {
-          await handleEmailSignInAfter(ctx, ipAddress);
-
-          return;
-        }
-
         if (ctx.path.startsWith("/callback/")) {
           return handleSocialSignInAfter(ctx, ipAddress, true);
         }
@@ -912,11 +955,7 @@ export const makeAuth: Effect.Effect<
         }
 
         if (ctx.path === "/reset-password") {
-          const reset = Schema.decodeUnknownOption(ResetPasswordBody)(ctx.body);
-
-          if (Option.isSome(reset)) {
-            await checkPasswordNotCompromised(reset.value.newPassword);
-          }
+          await checkResetPasswordBefore(ctx);
 
           return;
         }
@@ -1049,10 +1088,12 @@ export const makeAuth: Effect.Effect<
         schema: { twoFactor: { modelName: "two_factors" } },
         skipVerificationOnEnable: false,
       }),
+      emailSignInAuditPlugin,
     ],
     rateLimit: {
       customRules: {
         "/request-password-reset": PASSWORD_RESET_PER_IP,
+        "/reset-password": PASSWORD_RESET_PER_IP,
         "/sign-in/email": SIGN_IN_PER_IP,
       },
       customStorage: {

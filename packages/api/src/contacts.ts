@@ -10,7 +10,7 @@ import {
 import { Effect } from "effect";
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api";
 
-import { authorizeOrganization } from "./auth/authorize.ts";
+import { authorizeOrganization, requireListScopes } from "./auth/authorize.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
 /** An Organization's Contacts, for its members or scoped API keys (ADR 0007). */
@@ -22,6 +22,7 @@ export const ContactsHandlers = HttpApiBuilder.group(
       .handle("list", ({ params, query }) =>
         listContacts(query).pipe(
           authorizeOrganization(params.organizationId, {
+            extraScopes: requireListScopes("read", query),
             role: "member",
             scope: "contacts:read",
           })
@@ -49,6 +50,7 @@ export const ContactsHandlers = HttpApiBuilder.group(
           payload.fields ?? {}
         ).pipe(
           authorizeOrganization(params.organizationId, {
+            extraScopes: requireListScopes("write", payload),
             role: "member",
             scope: "contacts:write",
           })
