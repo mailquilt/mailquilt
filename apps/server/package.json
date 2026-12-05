@@ -7,7 +7,8 @@
     "build": "tsdown",
     "check-types": "tsc --noEmit",
     "dev": "node --watch src/main.ts",
-    "start": "node dist/main.mjs"
+    "start": "node dist/main.mjs",
+    "test": "vitest run"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -17,9 +18,11 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
     "@repo/typescript-config": "workspace:*",
     "@types/node": "catalog:",
     "tsdown": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

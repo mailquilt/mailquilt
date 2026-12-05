@@ -102,6 +102,64 @@ const isDeferred = (cause: Cause.Cause<unknown>) => {
 
 const isTagged = Schema.is(Schema.Struct({ _tag: Schema.String }));
 
+const PlainErrorObjectSchema = Schema.Struct({
+  code: Schema.optional(Schema.String),
+  message: Schema.optional(Schema.String),
+  name: Schema.optional(Schema.String),
+});
+
+const decodePlainErrorObject = Schema.decodeUnknownOption(
+  PlainErrorObjectSchema
+);
+
+const serializeObjectError = (value: BossErrorEvent) => {
+  let serialized: string | undefined;
+
+  try {
+    serialized = JSON.stringify(value);
+  } catch {
+    serialized = undefined;
+  }
+
+  return serialized !== undefined && serialized !== "{}"
+    ? scrubLogText(serialized)
+    : undefined;
+};
+
+const formatPlainErrorObject = (value: BossErrorEvent) => {
+  const parsed = decodePlainErrorObject(value);
+
+  if (Option.isSome(parsed)) {
+    const name = parsed.value.name?.trim() ?? "";
+    const code = parsed.value.code?.trim() ?? "";
+    const message = parsed.value.message?.trim() ?? "";
+    const label = name.length > 0 ? name : code;
+
+    if (message.length > 0) {
+      return scrubLogText(label.length > 0 ? `${label}: ${message}` : message);
+    }
+
+    const serialized = serializeObjectError(value);
+
+    if (serialized !== undefined) {
+      return serialized;
+    }
+
+    return label.length > 0 ? scrubLogText(label) : "Unknown error";
+  }
+
+  return serializeObjectError(value) ?? "Unknown error";
+};
+
+const isPlainErrorEvent = Schema.is(
+  Schema.Struct({
+    code: Schema.optional(Schema.String),
+    detail: Schema.optional(Schema.String),
+    message: Schema.optional(Schema.String),
+    name: Schema.optional(Schema.String),
+  })
+);
+
 const failureReason = (cause: Cause.Cause<unknown>) => {
   const error = Cause.squash(cause);
 
@@ -119,18 +177,41 @@ const failureReason = (cause: Cause.Cause<unknown>) => {
       : error.name;
   }
 
+  if (isPlainErrorEvent(error)) {
+    return formatPlainErrorObject(error);
+  }
+
   return scrubLogText(String(error));
 };
 
-export const logBossError = (error: Error) =>
+/** Error payload emitted by pg-boss's `"error"` event (an `Error` or plain error object). */
+export type BossErrorEvent =
+  | Error
+  | {
+      readonly code?: string | undefined;
+      readonly detail?: string | undefined;
+      readonly message?: string | undefined;
+      readonly name?: string | undefined;
+    };
+
+export const logBossError = (error: BossErrorEvent) =>
   Effect.logError("The queue hit an error").pipe(
     Effect.annotateLogs({
       reason: failureReason(Cause.fail(error)),
     })
   );
 
+/**
+ * Maximum time pg-boss waits for in-flight jobs during graceful shutdown.
+ * Paired with `QueueWorkersLive` stopping new polls immediately on SIGTERM,
+ * HTTP drain (10s), and System Mailer drain (10s), total shutdown stays inside
+ * `compose.yaml`'s 45s `stop_grace_period`.
+ */
+export const BOSS_STOP_TIMEOUT_MS = 20_000;
+
 export interface QueueBoss {
   readonly insert: PgBoss["insert"];
+  readonly offWork: PgBoss["offWork"];
   readonly schedule: PgBoss["schedule"];
   readonly work: PgBoss["work"];
 }
@@ -141,7 +222,10 @@ export class Boss extends Context.Service<Boss, QueueBoss>()(
 
 export interface BossLifecycle {
   readonly createQueue: PgBoss["createQueue"];
-  readonly on: (event: "error", listener: (error: Error) => void) => void;
+  readonly on: (
+    event: "error",
+    listener: (error: BossErrorEvent) => void
+  ) => void;
   readonly start: () => Promise<void>;
   readonly stop: PgBoss["stop"];
   readonly updateQueue: PgBoss["updateQueue"];
@@ -164,7 +248,10 @@ export const acquireBoss = <T extends BossLifecycle>(create: () => T) =>
 
         return instance;
       }),
-      (instance) => Effect.promise(() => instance.stop({ graceful: true }))
+      (instance) =>
+        Effect.promise(() =>
+          instance.stop({ graceful: true, timeout: BOSS_STOP_TIMEOUT_MS })
+        )
     );
 
     yield* Effect.promise(() =>
@@ -197,6 +284,7 @@ const BossLive = Layer.effect(
       return {
         createQueue: instance.createQueue.bind(instance),
         insert: instance.insert.bind(instance),
+        offWork: instance.offWork.bind(instance),
         on: (event, listener) => {
           instance.on(event, listener);
         },
@@ -456,24 +544,36 @@ export const QueueWorkersLive = Layer.effectDiscard(
 
     yield* createDeliveryEventPartitions;
 
-    yield* Effect.promise(() =>
-      boss.work(MESSAGES_QUEUE, async (jobs) => {
-        await Promise.all(
-          jobs.map((job) =>
-            run(consumeQueueJobs([job]), { signal: job.signal })
-          )
-        );
-      })
+    yield* Effect.acquireRelease(
+      Effect.promise(() =>
+        boss.work(MESSAGES_QUEUE, async (jobs) => {
+          await Promise.all(
+            jobs.map((job) =>
+              run(consumeQueueJobs([job]), { signal: job.signal })
+            )
+          );
+        })
+      ),
+      (id) =>
+        Effect.promise(() =>
+          boss.offWork(MESSAGES_QUEUE, { id, wait: false })
+        ).pipe(Effect.ignore)
     );
 
-    yield* Effect.promise(() =>
-      boss.work(MAINTENANCE_QUEUE, async (jobs) => {
-        await Promise.all(
-          jobs.map((job) =>
-            run(runMaintenanceJob(job.id), { signal: job.signal })
-          )
-        );
-      })
+    yield* Effect.acquireRelease(
+      Effect.promise(() =>
+        boss.work(MAINTENANCE_QUEUE, async (jobs) => {
+          await Promise.all(
+            jobs.map((job) =>
+              run(runMaintenanceJob(job.id), { signal: job.signal })
+            )
+          );
+        })
+      ),
+      (id) =>
+        Effect.promise(() =>
+          boss.offWork(MAINTENANCE_QUEUE, { id, wait: false })
+        ).pipe(Effect.ignore)
     );
 
     yield* Effect.promise(() =>

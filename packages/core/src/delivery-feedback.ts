@@ -30,6 +30,21 @@ export class DeliveryFeedback extends Context.Service<
   DeliveryFeedback,
   {
     /**
+     * Claims an SNS message ID in `sns_messages` (pruning expired rows first)
+     * so replays within its lifetime are ignored. Returns `true` if the ID was
+     * freshly claimed and `false` if it was already recorded.
+     */
+    readonly claimMessage: (
+      message: ReceivedSnsMessage
+    ) => Effect.Effect<boolean, never, CurrentOrganization>;
+    /**
+     * Releases a previously claimed SNS message ID (for example when confirming
+     * a subscription failed transiently so SNS's retry can succeed).
+     */
+    readonly releaseMessage: (
+      messageId: string
+    ) => Effect.Effect<void, never, CurrentOrganization>;
+    /**
      * Records `feedback` once per SNS message: a message already recorded
      * changes nothing. Feedback about an email this Organization sent
      * records its delivery event and, by the Suppression rules, Suppresses

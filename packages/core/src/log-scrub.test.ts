@@ -31,4 +31,34 @@ describe(scrubLogText, () => {
     assert.isTrue(scrubbed.includes("?token=[redacted]&foo=bar"));
     assert.isTrue(scrubbed.includes("[redacted-email]"));
   });
+
+  it("redacts email addresses with apostrophes and HTML5 non-word local-part characters", () => {
+    const raw = [
+      "o'brien@example.com",
+      "!bang@example.com",
+      "#hash@example.com",
+      "$dollar@example.com",
+      "+leading-plus@example.com",
+      "user's+tag_1~test@sub.example.co.uk",
+      "postgres://user:pass@db.internal:5432/mailquilt",
+    ].join(" ");
+
+    const scrubbed = scrubLogText(raw);
+
+    for (const leaked of [
+      "o'brien@example.com",
+      "!bang@example.com",
+      "#hash@example.com",
+      "$dollar@example.com",
+      "+leading-plus@example.com",
+      "user's+tag_1~test@sub.example.co.uk",
+      "user:pass",
+    ]) {
+      assert.isFalse(scrubbed.includes(leaked), `should redact ${leaked}`);
+    }
+
+    assert.isTrue(
+      scrubbed.includes("postgres://[redacted]@db.internal:5432/mailquilt")
+    );
+  });
 });

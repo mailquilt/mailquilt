@@ -10,7 +10,7 @@ const AWS_CREDENTIAL_PATTERN = /\bCredential=[^\s,/"]+/giu;
 const TOKEN_QUERY_PATTERN = /(?<param>[?&]token=)[^&\s"']+/giu;
 
 const EMAIL_ADDRESS_PATTERN =
-  /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]{1,64}@(?:[A-Z0-9-]{1,63}\.)+[A-Z]{2,63}\b/giu;
+  /(?<![A-Z0-9.!#$%&'*+/=?^_`{|}~-])[A-Z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Z0-9-]{1,63}\.)+[A-Z]{2,63}\b/giu;
 
 /**
  * Redacts credentials, bearer tokens, Mailquilt API keys, AWS credential

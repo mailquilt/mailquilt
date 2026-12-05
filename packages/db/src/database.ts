@@ -1,4 +1,4 @@
-import { DatabaseHealth } from "@repo/core";
+import { DatabaseHealth, scrubLogText } from "@repo/core";
 import { DatabaseUnreachable } from "@repo/domain";
 import { sql } from "drizzle-orm";
 import * as PgDrizzle from "drizzle-orm/effect-postgres";
@@ -14,25 +14,6 @@ export const DatabaseLive = Layer.effect(
   Database,
   PgDrizzle.makeWithDefaults()
 );
-
-const URL_CREDENTIALS_PATTERN =
-  /(?<scheme>[a-z][a-z0-9+.-]*:\/\/)(?:[^/\s@]+)@/giu;
-
-const BEARER_TOKEN_PATTERN = /\bBearer\s+\S+/giu;
-
-const API_KEY_PATTERN = /\bmq_[A-Za-z0-9_-]+/gu;
-
-const AWS_CREDENTIAL_PATTERN = /\bCredential=[^\s,/"]+/giu;
-
-const EMAIL_ADDRESS_PATTERN = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/giu;
-
-const scrubLogText = (text: string) =>
-  text
-    .replaceAll(URL_CREDENTIALS_PATTERN, "$<scheme>[redacted]@")
-    .replaceAll(BEARER_TOKEN_PATTERN, "Bearer [redacted]")
-    .replaceAll(API_KEY_PATTERN, "[redacted]")
-    .replaceAll(AWS_CREDENTIAL_PATTERN, "Credential=[redacted]")
-    .replaceAll(EMAIL_ADDRESS_PATTERN, "[redacted-email]");
 
 export const DatabaseHealthLive = Layer.effect(
   DatabaseHealth,

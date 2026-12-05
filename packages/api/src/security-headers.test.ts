@@ -74,6 +74,17 @@ const TestRoutes = Layer.mergeAll(
       return HttpServerResponse.empty({ status: 200 });
     })
   ),
+  HttpRouter.add(
+    "POST",
+    "/unsubscribe",
+    HttpServerResponse.text("Unsubscribed.")
+  ),
+  HttpRouter.add("GET", "/t/o", HttpServerResponse.empty({ status: 200 })),
+  HttpRouter.add(
+    "GET",
+    "/images/org_1/img_1",
+    HttpServerResponse.empty({ status: 304 })
+  ),
   HttpRouter.add("GET", "/api/defect", Effect.die("unexpected boom")),
   SecurityHeadersMiddleware
 ).pipe(Layer.provide(HttpServer.layerServices));
@@ -276,6 +287,76 @@ describe("SecurityHeadersMiddleware through HttpRouter", () => {
     assert.notStrictEqual(separateCsp, "sandbox");
     assert.include(separateCsp, "frame-ancestors 'none'");
   });
+
+  it.effect(
+    "defaults non-dashboard responses (images, tracking, one-click unsubscribe, and 404s) to strict API_CSP instead of DASHBOARD_CSP",
+    () =>
+      withRouter(async (handler) => {
+        const oneClick = await handler(
+          new Request("https://pages.example.com/unsubscribe?token=abc", {
+            method: "POST",
+          })
+        );
+
+        assert.strictEqual(oneClick.status, 200);
+        assert.strictEqual(
+          oneClick.headers.get("content-security-policy"),
+          API_CSP
+        );
+        assert.strictEqual(
+          oneClick.headers.get("referrer-policy"),
+          "no-referrer"
+        );
+        assert.strictEqual(oneClick.headers.get("cache-control"), "no-store");
+        assert.strictEqual(oneClick.headers.get("x-robots-tag"), "noindex");
+
+        const tracking = await handler(
+          new Request("https://pages.example.com/t/o?token=abc")
+        );
+
+        assert.strictEqual(tracking.status, 200);
+        assert.strictEqual(
+          tracking.headers.get("content-security-policy"),
+          API_CSP
+        );
+        assert.strictEqual(
+          tracking.headers.get("referrer-policy"),
+          "no-referrer"
+        );
+
+        const image304 = await handler(
+          new Request("https://pages.example.com/images/org_1/img_1")
+        );
+
+        assert.strictEqual(image304.status, 304);
+        assert.strictEqual(
+          image304.headers.get("content-security-policy"),
+          API_CSP
+        );
+
+        const unknownPublic = await handler(
+          new Request("https://pages.example.com/unsubscribe/extra?token=abc")
+        );
+
+        assert.strictEqual(unknownPublic.status, 404);
+        assert.strictEqual(
+          unknownPublic.headers.get("content-security-policy"),
+          API_CSP
+        );
+        assert.strictEqual(
+          unknownPublic.headers.get("referrer-policy"),
+          "no-referrer"
+        );
+        assert.strictEqual(
+          unknownPublic.headers.get("cache-control"),
+          "no-store"
+        );
+        assert.strictEqual(
+          unknownPublic.headers.get("x-robots-tag"),
+          "noindex"
+        );
+      })
+  );
 
   it("allows only the hashed inline theme script in DASHBOARD_CSP", () => {
     const scriptSrc = DASHBOARD_CSP.split(";")

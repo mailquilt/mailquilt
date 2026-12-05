@@ -1,4 +1,4 @@
-import { receiveSesNotification, SignedTokens } from "@repo/core";
+import { receiveSesNotification, scrubLogText, SignedTokens } from "@repo/core";
 import { ByteSize, Cause, Effect, Result } from "effect";
 import {
   HttpIncomingMessage,
@@ -51,7 +51,7 @@ const receive = Effect.gen(function* receiveSesWebhook() {
 
     yield* Effect.logError(
       "An SES notification couldn't be read",
-      reason.message
+      scrubLogText(reason.message)
     );
 
     return answer(500, "The message couldn't be read. Send it again later.");
@@ -61,15 +61,16 @@ const receive = Effect.gen(function* receiveSesWebhook() {
     Effect.as(answer(200, "OK")),
     Effect.catchTags({
       InvalidSnsMessage: (error) =>
-        Effect.logWarning("Refused an SES notification", error.detail).pipe(
-          Effect.as(answer(403, "This isn't a message SNS signed."))
-        ),
+        Effect.logWarning(
+          "Refused an SES notification",
+          scrubLogText(error.detail)
+        ).pipe(Effect.as(answer(403, "This isn't a message SNS signed."))),
       InvalidToken: () =>
         Effect.succeed(answer(404, "This notifications URL doesn't work.")),
       SnsUnreachable: (error) =>
         Effect.logError(
           "An SES notification couldn't be checked",
-          error.detail
+          scrubLogText(error.detail)
         ).pipe(
           Effect.as(
             answer(502, "SNS couldn't be reached. Send it again later.")
@@ -79,7 +80,7 @@ const receive = Effect.gen(function* receiveSesWebhook() {
     Effect.catchDefect((defect) =>
       Effect.logError(
         "An SES notification failed",
-        Cause.pretty(Cause.die(defect))
+        scrubLogText(Cause.pretty(Cause.die(defect)))
       ).pipe(
         Effect.as(
           answer(500, "The message couldn't be recorded. Send it again later.")

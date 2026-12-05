@@ -381,6 +381,10 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
 
       const publicPagesOrigin = options.publicPagesUrl ?? APP_URL;
 
+      const separateDomain =
+        (URL.parse(publicPagesOrigin)?.hostname.toLowerCase() ?? "") !==
+        (URL.parse(APP_URL)?.hostname.toLowerCase() ?? "");
+
       const databasePorts = yield* Layer.build(
         DatabasePortsLive.pipe(
           Layer.provideMerge(
@@ -392,7 +396,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           Layer.provideMerge(
             Layer.succeed(PublicPagesUrl, {
               origin: publicPagesOrigin,
-              separateDomain: publicPagesOrigin !== APP_URL,
+              separateDomain,
             })
           ),
           Layer.provideMerge(

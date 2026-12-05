@@ -221,6 +221,10 @@ layer(TestApp, { timeout: "2 minutes" })(
             openRes.headers.get("x-content-type-options"),
             "nosniff"
           );
+          assert.strictEqual(
+            openRes.headers.get("content-security-policy"),
+            "default-src 'none'; frame-ancestors 'none'"
+          );
           assert.isNull(openRes.headers.get("set-cookie"));
           assert.deepStrictEqual(
             gifBytes.slice(0, 6),
@@ -242,6 +246,10 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(
             clickRes.headers.get("referrer-policy"),
             "no-referrer"
+          );
+          assert.strictEqual(
+            clickRes.headers.get("content-security-policy"),
+            "default-src 'none'; frame-ancestors 'none'"
           );
           assert.isNull(clickRes.headers.get("set-cookie"));
 

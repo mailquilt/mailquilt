@@ -1,4 +1,6 @@
-import { Config, Context, Effect, Layer } from "effect";
+import { Config, Context, Effect, Layer, Option } from "effect";
+
+import { parseOptionalBooleanFlag } from "./env-flags.ts";
 
 /**
  * Whether this install runs as Mailquilt's multi-tenant hosted service
@@ -22,8 +24,13 @@ export const deploymentModeLayer = (hosted: boolean) =>
 export const DeploymentModeFromEnv = Layer.effect(
   DeploymentMode,
   Effect.gen(function* readDeploymentMode() {
-    const hosted = yield* Config.Boolean("MAILQUILT_HOSTED").pipe(
-      Config.withDefault(false)
+    const rawHosted = yield* Config.option(
+      Config.String("MAILQUILT_HOSTED")
+    ).pipe(Effect.orDie);
+
+    const hosted = yield* parseOptionalBooleanFlag(
+      "MAILQUILT_HOSTED",
+      Option.getOrUndefined(rawHosted)
     );
 
     return { hosted };

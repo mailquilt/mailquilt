@@ -18,7 +18,7 @@ import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
-import { campaigns, members, organizations, users } from "./schema.ts";
+import { campaigns, images, members, organizations, users } from "./schema.ts";
 
 const decodeOrganization = Schema.decodeUnknownEffect(Organization);
 
@@ -503,12 +503,19 @@ export const OrganizationsLive = Layer.effect(
                 .orderBy(asc(members.createdAt), asc(members.id))
                 .pipe(Effect.orDie);
 
+              const deletedImages = yield* db
+                .delete(images)
+                .where(eq(images.organizationId, organizationId))
+                .returning({ storageKey: images.storageKey })
+                .pipe(Effect.orDie);
+
               yield* db
                 .delete(organizations)
                 .where(eq(organizations.id, organizationId))
                 .pipe(Effect.orDie);
 
               return {
+                imageKeys: deletedImages.map((row) => row.storageKey),
                 organizationName: organization.name,
                 ownerEmails: owners.map((row) => row.email),
               };

@@ -1,5 +1,11 @@
 import { MailquiltApi } from "@repo/contract";
-import { deleteImage, listImages, serveImage, uploadImage } from "@repo/core";
+import {
+  deleteImage,
+  getPublicImage,
+  listImages,
+  serveImage,
+  uploadImage,
+} from "@repo/core";
 import { ImageIdSchema, OrganizationIdSchema } from "@repo/domain";
 import { Effect, Option, Schema, Stream } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -77,19 +83,27 @@ const serveUploadedImage = Effect.gen(function* serveUploadedImageHandler() {
   const etag = `"${imageId.value}"`;
   const ifNoneMatch = request.headers["if-none-match"];
 
-  return yield* serveImage(organizationId.value, imageId.value).pipe(
-    Effect.map((image) => {
-      if (matchesIfNoneMatch(ifNoneMatch, etag)) {
-        return HttpServerResponse.empty({
+  if (matchesIfNoneMatch(ifNoneMatch, etag)) {
+    return yield* getPublicImage(organizationId.value, imageId.value).pipe(
+      Effect.as(
+        HttpServerResponse.empty({
           headers: {
             "cache-control": "public, max-age=31536000, immutable",
+            "content-security-policy": "default-src 'none'; sandbox",
             etag,
           },
           status: 304,
-        });
-      }
+        })
+      ),
+      Effect.catchTag("ImageNotFound", () =>
+        Effect.succeed(HttpServerResponse.empty({ status: 404 }))
+      )
+    );
+  }
 
-      return HttpServerResponse.uint8Array(image.body, {
+  return yield* serveImage(organizationId.value, imageId.value).pipe(
+    Effect.map((image) =>
+      HttpServerResponse.uint8Array(image.body, {
         contentType: image.contentType,
         headers: {
           "cache-control": "public, max-age=31536000, immutable",
@@ -99,8 +113,8 @@ const serveUploadedImage = Effect.gen(function* serveUploadedImageHandler() {
           "x-content-type-options": "nosniff",
         },
         status: 200,
-      });
-    }),
+      })
+    ),
     Effect.catchTag("ImageNotFound", () =>
       Effect.succeed(HttpServerResponse.empty({ status: 404 }))
     ),

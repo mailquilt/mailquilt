@@ -221,7 +221,7 @@ layer(TestApp, { timeout: "2 minutes" })(
     );
 
     test.effect(
-      "confirms the SNS subscription a notifications URL is given",
+      "confirms the SNS subscription a notifications URL is given and ignores replayed confirmations",
       () =>
         Effect.gen(function* confirm() {
           const { url } = yield* sesOrganization;
@@ -229,17 +229,24 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           const subscribeUrl = `https://sns.eu-west-1.amazonaws.com/?Action=ConfirmSubscription&Token=${nextSnsMessageId()}`;
 
-          const status = yield* postSigned(url, {
+          const confirmation = {
             Message: "You have chosen to subscribe to the topic.",
             MessageId: nextSnsMessageId(),
             SubscribeURL: subscribeUrl,
             Timestamp: new Date().toISOString(),
             Token: "2336412f37",
-            Type: "SubscriptionConfirmation",
-          });
+            Type: "SubscriptionConfirmation" as const,
+          };
 
-          assert.strictEqual(status, 200);
-          assert.include(signer.fetched, subscribeUrl);
+          const firstStatus = yield* postSigned(url, confirmation);
+          const replayStatus = yield* postSigned(url, confirmation);
+
+          assert.strictEqual(firstStatus, 200);
+          assert.strictEqual(replayStatus, 200);
+          assert.strictEqual(
+            signer.fetched.filter((fetched) => fetched === subscribeUrl).length,
+            1
+          );
         })
     );
 

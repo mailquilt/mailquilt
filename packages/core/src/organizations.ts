@@ -1,5 +1,4 @@
 import type {
-  ImageId,
   InstanceOrganization,
   Organization,
   OrganizationId,
@@ -17,7 +16,6 @@ import { Context, Effect, Option } from "effect";
 import { CurrentMembership } from "./current-membership.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
-import { Images } from "./images.ts";
 import type { InstanceAdmin } from "./instance-admin.ts";
 import { scrubLogText } from "./log-scrub.ts";
 import { checkRecentSignIn } from "./recent-sign-in.ts";
@@ -28,6 +26,11 @@ import { sendSecurityAlertEmail } from "./system-mailer.ts";
 export interface OrganizationOwnerAlertTarget {
   readonly organizationName: string;
   readonly ownerEmails: readonly string[];
+}
+
+/** Information returned atomically when an Organization is deleted. */
+export interface RemovedOrganization extends OrganizationOwnerAlertTarget {
+  readonly imageKeys: readonly string[];
 }
 
 /** Port: Organizations and who belongs to them. */
@@ -116,10 +119,11 @@ export class Organizations extends Context.Service<
     /**
      * Permanently removes the current Organization and all of its tenant data,
      * rechecking that the acting user is still an owner under lock. Returns the
-     * deleted Organization's name and its owners' email addresses for alerting.
+     * deleted Organization's name, its owners' email addresses for alerting,
+     * and every image storage key removed inside the same transaction.
      */
     readonly remove: Effect.Effect<
-      OrganizationOwnerAlertTarget,
+      RemovedOrganization,
       OrganizationNotFound | InsufficientRole,
       CurrentOrganization | CurrentUser
     >;
@@ -221,33 +225,11 @@ export const updateTrackingDomain = (trackingDomain: string | null) =>
     return yield* organizations.updateTrackingDomain(trackingDomain);
   });
 
-const collectOrganizationImageKeys = Effect.gen(
-  function* listAllOrganizationImageKeys() {
-    const images = yield* Images;
-    const keys: string[] = [];
-    let after: ImageId | undefined;
-
-    for (;;) {
-      const page = yield* images.page({ after });
-
-      for (const item of page.items) {
-        keys.push(item.storageKey);
-      }
-
-      if (page.next === null) {
-        return keys;
-      }
-
-      after = page.next;
-    }
-  }
-);
-
 /**
- * Deletes the current Organization and all of its tenant data, then removes
- * its uploaded image objects from `Storage` on a best-effort basis. Owner-only,
- * requires a sign-in within the last 10 minutes, and alerts all owners via the
- * System Mailer.
+ * Deletes the current Organization and all of its tenant data, alerts all
+ * owners via the System Mailer, and then removes its uploaded image objects
+ * from `Storage` on a best-effort basis. Owner-only and requires a sign-in
+ * within the last 10 minutes.
  */
 export const deleteOrganization = Effect.gen(
   function* deleteCurrentOrganization() {
@@ -255,8 +237,19 @@ export const deleteOrganization = Effect.gen(
     const user = yield* CurrentUser;
     const organizations = yield* Organizations;
     const storage = yield* Storage;
-    const imageKeys = yield* collectOrganizationImageKeys;
-    const { organizationName, ownerEmails } = yield* organizations.remove;
+
+    const { imageKeys, organizationName, ownerEmails } =
+      yield* organizations.remove;
+
+    for (const to of ownerEmails) {
+      yield* sendSecurityAlertEmail({
+        action: "Organization deleted",
+        actorEmail: user.email,
+        detail: `The organization "${organizationName}" and all of its data were permanently deleted.`,
+        organizationName,
+        to,
+      });
+    }
 
     for (const key of imageKeys) {
       yield* storage.delete(key).pipe(
@@ -270,16 +263,6 @@ export const deleteOrganization = Effect.gen(
           )
         )
       );
-    }
-
-    for (const to of ownerEmails) {
-      yield* sendSecurityAlertEmail({
-        action: "Organization deleted",
-        actorEmail: user.email,
-        detail: `The organization "${organizationName}" and all of its data were permanently deleted.`,
-        organizationName,
-        to,
-      });
     }
   }
 );

@@ -9,6 +9,7 @@ import { Cause, Effect, Layer } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 
 import { tokenParam } from "../public-pages/responses.ts";
+import { API_CSP } from "../security-headers.ts";
 
 const TRANSPARENT_GIF = new Uint8Array([
   0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00,
@@ -19,21 +20,27 @@ const TRANSPARENT_GIF = new Uint8Array([
 
 const PIXEL_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate, private",
+  "Content-Security-Policy": API_CSP,
   Pragma: "no-cache",
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
+  "X-Robots-Tag": "noindex",
 } as const;
 
 const REDIRECT_HEADERS = {
   "Cache-Control": "no-store",
+  "Content-Security-Policy": API_CSP,
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
+  "X-Robots-Tag": "noindex",
 } as const;
 
 const NOT_FOUND_HEADERS = {
   "Cache-Control": "no-store",
+  "Content-Security-Policy": API_CSP,
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
+  "X-Robots-Tag": "noindex",
 } as const;
 
 const logTrackingFailure = (

@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { SendFailed } from "@repo/domain";
 import {
   Context,
   Deferred,
@@ -7,15 +8,21 @@ import {
   Fiber,
   Layer,
   Logger,
+  Option,
   Ref,
   Scope,
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { Instance } from "./instance.ts";
+import { SendDeferred } from "./send-deferred.ts";
+import { SmtpProvider } from "./smtp-provider.ts";
+import { SystemMailerConfig } from "./system-mailer-config.ts";
 import {
   SYSTEM_MAILER_DRAIN_TIMEOUT,
   SystemMailer,
   SystemMailerAfterResponding,
+  SystemMailerLive,
 } from "./system-mailer.ts";
 import type { SystemEmail } from "./system-mailer.ts";
 
@@ -136,6 +143,167 @@ describe("System Mailer after responding", () => {
         assert.isTrue(yield* Ref.get(interrupted));
         assert.isAtLeast(warnings.length, 1);
         assert.include(warnings[0] ?? "", "Timed out waiting");
+      })
+  );
+});
+
+const CONFIGURED_MAILER = Option.some({
+  credentials: Option.none(),
+  from: { email: "no-reply@mailquilt.test", name: "Mailquilt" },
+  smtp: {
+    host: "smtp.example.com",
+    port: 587,
+    security: "starttls" as const,
+  },
+});
+
+const captureWarnings = () => {
+  const lines: string[] = [];
+
+  const logger = Logger.formatJson.pipe(Logger.map((line) => lines.push(line)));
+
+  return { layer: Logger.layer([logger]), lines };
+};
+
+describe("SystemMailerLive warning logs", () => {
+  it.effect(
+    "logs a scrubbed warning without leaking recipient email or subject when unconfigured, unreadable, failed, deferred, or defecting",
+    () =>
+      Effect.gen(function* verifySystemMailerWarnings() {
+        const secretEmail: SystemEmail = {
+          subject: "Security alert for Acme Secret Org",
+          text: "Sensitive body",
+          to: "victim.o'brien@example.com",
+        };
+
+        const unconfigured = captureWarnings();
+
+        yield* Effect.gen(function* runUnconfigured() {
+          const mailer = yield* SystemMailer;
+          yield* mailer.send(secretEmail);
+        }).pipe(
+          Effect.provide(
+            SystemMailerLive.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(SystemMailerConfig, Option.none()),
+                  Layer.mock(Instance, {
+                    systemMailerWithCredentials: Effect.succeed(Option.none()),
+                  }),
+                  Layer.mock(SmtpProvider, {})
+                )
+              )
+            )
+          ),
+          Effect.provide(unconfigured.layer)
+        );
+
+        assert.strictEqual(unconfigured.lines.length, 1);
+        assert.include(unconfigured.lines[0] ?? "", "not configured");
+        assert.notInclude(unconfigured.lines[0] ?? "", secretEmail.to);
+        assert.notInclude(unconfigured.lines[0] ?? "", secretEmail.subject);
+
+        const unreadable = captureWarnings();
+
+        yield* Effect.gen(function* runUnreadable() {
+          const mailer = yield* SystemMailer;
+          yield* mailer.send(secretEmail);
+        }).pipe(
+          Effect.provide(
+            SystemMailerLive.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(SystemMailerConfig, Option.none()),
+                  Layer.mock(Instance, {
+                    systemMailerWithCredentials: Effect.die(
+                      new Error(
+                        "decrypt failed for postgres://u:s3cr3t@db/mq and admin@example.com Bearer tok_123"
+                      )
+                    ),
+                  }),
+                  Layer.mock(SmtpProvider, {})
+                )
+              )
+            )
+          ),
+          Effect.provide(unreadable.layer)
+        );
+
+        assert.strictEqual(unreadable.lines.length, 1);
+        assert.include(unreadable.lines[0] ?? "", "settings couldn't be read");
+        assert.notInclude(unreadable.lines[0] ?? "", "s3cr3t");
+        assert.notInclude(unreadable.lines[0] ?? "", "admin@example.com");
+        assert.notInclude(unreadable.lines[0] ?? "", "tok_123");
+        assert.notInclude(unreadable.lines[0] ?? "", secretEmail.to);
+
+        const smtpCases = [
+          {
+            effect: Effect.fail(
+              new SendFailed({
+                detail: `550 rejected ${secretEmail.to}`,
+                reason: "rejected",
+              })
+            ),
+            expectedFragment: "rejected",
+          },
+          {
+            effect: Effect.fail(
+              new SendDeferred({
+                everyEmail: false,
+                failed: new SendFailed({
+                  detail: `451 greylisted ${secretEmail.to}`,
+                  reason: "unreachable",
+                }),
+              })
+            ),
+            expectedFragment: "unreachable",
+          },
+          {
+            effect: Effect.die(
+              new Error(
+                "SMTP socket crashed for o'brien@example.com with mq_live_secret and https://u:pw@smtp.local"
+              )
+            ),
+            expectedFragment: "SMTP socket crashed",
+          },
+        ] as const;
+
+        for (const testCase of smtpCases) {
+          const captured = captureWarnings();
+
+          yield* Effect.gen(function* runSmtpFailure() {
+            const mailer = yield* SystemMailer;
+            yield* mailer.send(secretEmail);
+          }).pipe(
+            Effect.provide(
+              SystemMailerLive.pipe(
+                Layer.provide(
+                  Layer.mergeAll(
+                    Layer.succeed(SystemMailerConfig, CONFIGURED_MAILER),
+                    Layer.mock(Instance, {}),
+                    Layer.mock(SmtpProvider, {
+                      send: () => testCase.effect,
+                    })
+                  )
+                )
+              )
+            ),
+            Effect.provide(captured.layer)
+          );
+
+          assert.strictEqual(captured.lines.length, 1);
+          const [line = ""] = captured.lines;
+
+          assert.include(line, "System Mailer couldn't send an account email");
+          assert.include(line, testCase.expectedFragment);
+          assert.notInclude(line, secretEmail.to);
+          assert.notInclude(line, secretEmail.subject);
+          assert.notInclude(line, "o'brien@example.com");
+          assert.notInclude(line, "mq_live_secret");
+          assert.notInclude(line, "u:pw");
+          assert.notInclude(line, "550 rejected");
+          assert.notInclude(line, "451 greylisted");
+        }
       })
   );
 });

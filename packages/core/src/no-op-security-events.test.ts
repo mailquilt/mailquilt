@@ -37,7 +37,15 @@ describe("no-op state changes skip duplicate security events and alert emails", 
     () =>
       Effect.gen(function* testNoOpSuspension() {
         let suspended = false;
-        const recordedKinds: string[] = [];
+
+        const recordedEvents: {
+          readonly actorEmail: string | null;
+          readonly actorUserId: string | null;
+          readonly ipAddress: string | null;
+          readonly kind: string;
+        }[] = [];
+
+        const recordedKinds = () => recordedEvents.map((event) => event.kind);
 
         const makeOrg = () =>
           new InstanceOrganization({
@@ -94,7 +102,12 @@ describe("no-op state changes skip duplicate security events and alert emails", 
             pruneOlderThan: () => Effect.succeed(0),
             record: (input) =>
               Effect.sync(() => {
-                recordedKinds.push(input.kind);
+                recordedEvents.push({
+                  actorEmail: input.actorEmail,
+                  actorUserId: input.actorUserId,
+                  ipAddress: input.ipAddress,
+                  kind: input.kind,
+                });
               }),
             recordForEmailOrganizations: () => Effect.void,
             recordForUserOrganizations: () => Effect.void,
@@ -104,25 +117,33 @@ describe("no-op state changes skip duplicate security events and alert emails", 
 
         yield* Effect.gen(function* run() {
           yield* unsuspendOrganization(ORG_ID);
-          assert.deepStrictEqual(recordedKinds, []);
+          assert.deepStrictEqual(recordedKinds(), []);
 
           yield* suspendOrganization(ORG_ID, "Abuse");
-          assert.deepStrictEqual(recordedKinds, ["organization_suspended"]);
+          assert.deepStrictEqual(recordedKinds(), ["organization_suspended"]);
 
           yield* suspendOrganization(ORG_ID, "Abuse");
-          assert.deepStrictEqual(recordedKinds, ["organization_suspended"]);
+          assert.deepStrictEqual(recordedKinds(), ["organization_suspended"]);
 
           yield* unsuspendOrganization(ORG_ID);
-          assert.deepStrictEqual(recordedKinds, [
+          assert.deepStrictEqual(recordedKinds(), [
             "organization_suspended",
             "organization_unsuspended",
           ]);
 
           yield* unsuspendOrganization(ORG_ID);
-          assert.deepStrictEqual(recordedKinds, [
+          assert.deepStrictEqual(recordedKinds(), [
             "organization_suspended",
             "organization_unsuspended",
           ]);
+
+          assert.strictEqual(recordedEvents.length, 2);
+
+          for (const event of recordedEvents) {
+            assert.isNull(event.actorEmail);
+            assert.isNull(event.actorUserId);
+            assert.isNull(event.ipAddress);
+          }
         }).pipe(Effect.provide(layer));
       })
   );
