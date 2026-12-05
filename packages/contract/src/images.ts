@@ -1,5 +1,11 @@
-import { Image, ImageFilename, ImageIdSchema, ImagePage } from "@repo/domain";
-import { Schema } from "effect";
+import {
+  Image,
+  ImageFilename,
+  ImageIdSchema,
+  ImagePage,
+  MAX_IMAGE_BYTES,
+} from "@repo/domain";
+import { ByteSize, Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
@@ -11,7 +17,7 @@ import {
   SignInRequiredError,
   StorageUnavailableError,
 } from "./errors.ts";
-import { organizationParams } from "./params.ts";
+import { cursorPageQuery, organizationParams } from "./params.ts";
 
 const imageParams = {
   ...organizationParams,
@@ -19,15 +25,7 @@ const imageParams = {
 };
 
 /** Which page of uploaded images to list (ADR 0008). */
-export const ImageQuery = Schema.Struct({
-  after: Schema.optionalKey(ImageIdSchema),
-  before: Schema.optionalKey(ImageIdSchema),
-}).check(
-  Schema.makeFilter(
-    (query) => query.after === undefined || query.before === undefined,
-    { message: "Ask for the page after one cursor or before it, not both." }
-  )
-);
+export const ImageQuery = cursorPageQuery(ImageIdSchema);
 
 /**
  * Uploaded images for an Organization (PNG, JPEG, GIF, and WebP up to 5 MiB).
@@ -67,6 +65,7 @@ export class ImagesApi extends HttpApiGroup.make("images")
           "image/webp",
           "application/octet-stream",
         ],
+        maxBytes: ByteSize.bytes(MAX_IMAGE_BYTES),
       }),
       query: Schema.Struct({
         filename: Schema.optionalKey(ImageFilename),

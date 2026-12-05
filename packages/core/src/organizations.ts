@@ -1,4 +1,5 @@
 import type {
+  ImageId,
   InstanceOrganization,
   Organization,
   OrganizationId,
@@ -16,8 +17,11 @@ import { Context, Effect, Option } from "effect";
 import { CurrentMembership } from "./current-membership.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
+import { Images } from "./images.ts";
 import type { InstanceAdmin } from "./instance-admin.ts";
+import { scrubLogText } from "./log-scrub.ts";
 import { checkRecentSignIn } from "./recent-sign-in.ts";
+import { Storage } from "./storage.ts";
 import { sendSecurityAlertEmail } from "./system-mailer.ts";
 
 /** An Organization's name and its owners' email addresses, for security alerts. */
@@ -213,8 +217,31 @@ export const updateTrackingDomain = (trackingDomain: string | null) =>
     return yield* organizations.updateTrackingDomain(trackingDomain);
   });
 
+const collectOrganizationImageKeys = Effect.gen(
+  function* listAllOrganizationImageKeys() {
+    const images = yield* Images;
+    const keys: string[] = [];
+    let after: ImageId | undefined;
+
+    for (;;) {
+      const page = yield* images.page({ after });
+
+      for (const item of page.items) {
+        keys.push(item.storageKey);
+      }
+
+      if (page.next === null) {
+        return keys;
+      }
+
+      after = page.next;
+    }
+  }
+);
+
 /**
- * Deletes the current Organization and all of its tenant data. Owner-only,
+ * Deletes the current Organization and all of its tenant data, then removes
+ * its uploaded image objects from `Storage` on a best-effort basis. Owner-only,
  * requires a sign-in within the last 10 minutes, and alerts all owners via the
  * System Mailer.
  */
@@ -223,7 +250,23 @@ export const deleteOrganization = Effect.gen(
     yield* checkRecentSignIn;
     const user = yield* CurrentUser;
     const organizations = yield* Organizations;
+    const storage = yield* Storage;
+    const imageKeys = yield* collectOrganizationImageKeys;
     const { organizationName, ownerEmails } = yield* organizations.remove;
+
+    for (const key of imageKeys) {
+      yield* storage.delete(key).pipe(
+        Effect.catchTag("StorageError", (error) =>
+          Effect.logWarning(
+            "Failed to delete organization image from storage",
+            {
+              detail: scrubLogText(error.detail),
+              reason: error.reason,
+            }
+          )
+        )
+      );
+    }
 
     for (const to of ownerEmails) {
       yield* sendSecurityAlertEmail({

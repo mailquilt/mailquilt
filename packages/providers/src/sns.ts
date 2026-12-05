@@ -258,9 +258,6 @@ export const publicKeyOfCertificate = (certificate: Uint8Array) =>
     return certificate.slice(key.start, key.end);
   });
 
-// WARNING: kept for the process or isolate, not the layer, as Workers builds the layer again for every request.
-const certificates = new Map<string, Uint8Array>();
-
 const PEM_BODY =
   /-----BEGIN CERTIFICATE-----(?<body>[\s\S]+?)-----END CERTIFICATE-----/u;
 
@@ -308,15 +305,8 @@ const boundedText = (
           })
         : failure
     ),
-    Effect.map((bytes) => Base64.decodeString(Base64.encode(bytes))),
-    Effect.flatMap((text) =>
-      Result.match(text, {
-        onFailure: () =>
-          Effect.fail(
-            new SnsUnreachable({ detail: "SNS's answer wasn't text." })
-          ),
-        onSuccess: Effect.succeed,
-      })
+    Effect.map((bytes) =>
+      Result.getOrThrow(Base64.decodeString(Base64.encode(bytes)))
     )
   );
 
@@ -373,6 +363,7 @@ export const sesNotificationsLayer = Layer.effect(
     const http = yield* HttpClient.HttpClient;
     const guard = yield* OutboundGuard;
     const signatures = yield* Signature.Signature;
+    const certificates = new Map<string, Uint8Array>();
 
     const get = (url: URL) =>
       Effect.gen(function* getFromSns() {

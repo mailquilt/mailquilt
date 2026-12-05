@@ -1,3 +1,7 @@
+export { catchNonInterruptCause } from "./catch-non-interrupt.ts";
+
+export { scrubLogText } from "./log-scrub.ts";
+
 export {
   ApiKeys,
   asApiKeyOf,
@@ -166,9 +170,7 @@ export type { SuppressionFilter } from "./suppressions.ts";
 export { checkHealth, DatabaseHealth } from "./health.ts";
 
 export {
-  DEFAULT_OTEL_SERVICE_NAME,
   flushObservability,
-  JsonLoggingLive,
   ObservabilityFromEnv,
   parseOtlpEndpoint,
   parseOtlpHeaders,
@@ -202,7 +204,6 @@ export {
   CONFIRMATION_TOKEN_LIFETIME_DAYS,
   confirmationPage,
   Confirmations,
-  confirmationUrl,
   confirmSubscription,
 } from "./confirmations.ts";
 
@@ -430,7 +431,6 @@ export {
   receiveSesNotification,
   SesNotifications,
   sesNotificationsUrl,
-  SNS_MESSAGE_LIFETIME,
 } from "./ses-notifications.ts";
 
 export type { SnsMessage } from "./ses-notifications.ts";
@@ -476,7 +476,6 @@ export { SignupFormNotFound } from "./signup-form-not-found.ts";
 export {
   getSignupForm,
   publicSignupPage,
-  SIGNUP_FORM_RATE_LIMIT,
   SignupForms,
   submitSignupForm,
   updateSignupForm,

@@ -13,6 +13,7 @@ import {
   EventRetentionFromEnv,
   HibpPasswordBreachCheckerLive,
   ObservabilityFromEnv,
+  scrubLogText,
   SystemMailerAfterResponding,
   SystemMailerConfigFromEnv,
   SystemMailerLive,
@@ -30,7 +31,7 @@ import {
   SmtpProviderLive,
   StorageFromEnv,
 } from "@repo/runtime-node";
-import { Config, Effect, Layer } from "effect";
+import { Cause, Config, Context, Effect, Layer, Scope } from "effect";
 import {
   FetchHttpClient,
   HttpRouter,
@@ -51,8 +52,8 @@ const HttpServerLive = Layer.unwrap(
 );
 
 const DashboardLive = Layer.mergeAll(
-  HttpRouter.add("*", "/api/*", HttpServerResponse.empty({ status: 404 })),
-  HttpRouter.add("*", "/images/*", HttpServerResponse.empty({ status: 404 })),
+  HttpRouter.add("GET", "/api/*", HttpServerResponse.empty({ status: 404 })),
+  HttpRouter.add("GET", "/images/*", HttpServerResponse.empty({ status: 404 })),
   HttpStaticServer.layer({
     cacheControl: "no-cache",
     root: DASHBOARD_DIR,
@@ -111,7 +112,9 @@ const ServerLive = HttpRouter.serve(
       HttpRouter.provideRequest(
         Layer.mergeAll(
           Layer.effectContext(
-            Effect.context<Layer.Success<typeof PortsLive>>()
+            Effect.context<Layer.Success<typeof PortsLive>>().pipe(
+              Effect.map(Context.omit(Scope.Scope))
+            )
           ),
           AuthConfigFromEnv
         )
@@ -130,6 +133,13 @@ const AppLive = ServerLive.pipe(
 NodeRuntime.runMain(
   migrateOnBoot.pipe(
     Effect.andThen(Layer.launch(AppLive)),
+    Effect.tapCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.void
+        : Effect.logError("Server boot failed", {
+            cause: scrubLogText(Cause.pretty(cause)),
+          })
+    ),
     Effect.provide(ObservabilityLive)
   )
 );

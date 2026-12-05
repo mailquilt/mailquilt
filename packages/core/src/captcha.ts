@@ -11,6 +11,7 @@ import {
 } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
+import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
 
 /** Name of the hidden honeypot input rendered when Turnstile isn't configured. */
@@ -130,7 +131,7 @@ export const turnstileCaptchaLayer = (config: TurnstileConfig) =>
             return parsed.success;
           }).pipe(
             Effect.timeout(TURNSTILE_TIMEOUT),
-            Effect.catchCause(() =>
+            catchNonInterruptCause(() =>
               Effect.logWarning(
                 "Turnstile verification failed; rejecting signup submission"
               ).pipe(Effect.as(false))

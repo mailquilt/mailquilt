@@ -1,7 +1,9 @@
-import { Context, Duration, Effect, Layer, Result } from "effect";
+import { Context, Duration, Effect, Layer } from "effect";
 import { Digest } from "effect/crypto";
-import { Base64 } from "effect/encoding";
 import { HttpClient, HttpClientRequest } from "effect/http";
+
+import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
+import { encodeUtf8 } from "./utf8.ts";
 
 /**
  * The Have I Been Pwned k-anonymity range endpoint. Only the first 5
@@ -13,10 +15,6 @@ const HIBP_TIMEOUT = Duration.seconds(5);
 const SHA1_PREFIX_LENGTH = 5;
 const LINE_SPLIT = /\r?\n/u;
 
-// WARNING: core's types have neither runtime's globals, so no TextEncoder; Effect's Base64 reads and writes strings as UTF-8.
-const utf8 = (text: string) =>
-  Result.getOrThrow(Base64.decode(Base64.encode(text)));
-
 /**
  * Computes the uppercase SHA-1 k-anonymity prefix (first 5 hex characters)
  * and remaining suffix for a password using Effect's WebCrypto `Digest`.
@@ -27,7 +25,7 @@ export const hibpSha1PrefixAndSuffix = (password: string) =>
 
     const hex = (yield* digest.digestHex(
       Digest.sha1,
-      utf8(password)
+      encodeUtf8(password)
     )).toUpperCase();
 
     return {
@@ -125,7 +123,7 @@ export const HibpPasswordBreachCheckerLive = Layer.effect(
           return parseHibpRangeCount(body, suffix) > 0;
         }).pipe(
           Effect.timeout(HIBP_TIMEOUT),
-          Effect.catchCause(() =>
+          catchNonInterruptCause(() =>
             Effect.logWarning(
               "Password breach check failed; allowing password"
             ).pipe(Effect.as(false))

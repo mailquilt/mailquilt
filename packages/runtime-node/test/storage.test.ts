@@ -180,6 +180,18 @@ describe("S3 storage adapter", () => {
         );
 
         assert.isTrue(Exit.isFailure(partialExit));
+
+        const invalidEndpointExit = yield* Effect.exit(
+          parseOptionalS3Storage({
+            accessKeyId: "ak",
+            bucket: "bkt",
+            endpoint: "ftp://s3.example.test",
+            region: undefined,
+            secretAccessKey: "sk",
+          })
+        );
+
+        assert.isTrue(Exit.isFailure(invalidEndpointExit));
       })
   );
 

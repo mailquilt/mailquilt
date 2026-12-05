@@ -52,6 +52,7 @@ export interface ContactExportFilter {
   readonly fieldOp?: ContactFieldFilterOperator;
   readonly fieldValue?: string;
   readonly list?: ListId;
+  readonly listId?: ListId;
   readonly search?: string;
   readonly status?: SubscriptionStatus;
 }
@@ -136,6 +137,7 @@ export class Contacts extends Context.Service<
 >()("@repo/core/Contacts") {}
 
 const isFilteredExport = (filter: ContactExportFilter) =>
+  filter.listId !== undefined ||
   filter.list !== undefined ||
   filter.search !== undefined ||
   filter.fieldKey !== undefined;
@@ -215,6 +217,13 @@ export const exportContacts = (filter: ContactExportFilter) =>
   Effect.gen(function* exportOrganizationContacts() {
     yield* checkRecentSignIn;
 
+    const resolvedListId = filter.listId ?? filter.list;
+
+    const normalizedFilter: ContactExportFilter =
+      resolvedListId === undefined
+        ? filter
+        : { ...filter, list: resolvedListId, listId: resolvedListId };
+
     const contacts = yield* Contacts;
     const contactFields = yield* ContactFields;
     const lists = yield* Lists;
@@ -233,13 +242,13 @@ export const exportContacts = (filter: ContactExportFilter) =>
     }));
 
     const firstBatch = yield* contacts.exportBatch(
-      filter,
+      normalizedFilter,
       undefined,
       CONTACT_EXPORT_BATCH_SIZE
     );
 
     const recordExportAudit = (exportedCount: number) => {
-      const summary = exportEventSummary(exportedCount, filter);
+      const summary = exportEventSummary(exportedCount, normalizedFilter);
 
       return withSecurityEventTransaction(
         recordSecurityEvent("contacts_exported", summary)
@@ -276,7 +285,11 @@ export const exportContacts = (filter: ContactExportFilter) =>
           ? Stream.empty
           : Stream.paginate(firstBatch.nextCursor, (cursor) =>
               contacts
-                .exportBatch(filter, cursor, CONTACT_EXPORT_BATCH_SIZE)
+                .exportBatch(
+                  normalizedFilter,
+                  cursor,
+                  CONTACT_EXPORT_BATCH_SIZE
+                )
                 .pipe(
                   Effect.provideService(CurrentOrganization, organization),
                   Effect.orDie,

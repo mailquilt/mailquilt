@@ -11,9 +11,6 @@ const MAX_SUCCESS_MESSAGE_LENGTH = 500;
 
 const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
 
-/** Default submit button label on a List's hosted signup page and embeddable form. */
-export const DEFAULT_SIGNUP_BUTTON_LABEL = "Subscribe";
-
 /** Default confirmation text after submitting a single opt-in signup form. */
 export const DEFAULT_SIGNUP_SUCCESS_MESSAGE = "You’re subscribed.";
 

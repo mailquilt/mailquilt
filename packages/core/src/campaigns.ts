@@ -603,27 +603,6 @@ export const sendCampaignTest = (
       email.replyTo = campaign.replyTo;
     }
 
-    const rate = yield* sendingRateOf(opened);
-
-    if (Option.isSome(rate)) {
-      const interval = Duration.millis(MINUTE_MS / rate.value);
-      const now = yield* DateTime.now;
-
-      const slot = yield* connections.takeSendSlot(
-        campaign.providerConnectionId,
-        interval,
-        now
-      );
-
-      const reserved = yield* DateTime.now;
-
-      if (Option.isSome(slot) && DateTime.isGreaterThan(slot.value, reserved)) {
-        yield* Effect.sleep(DateTime.distance(reserved, slot.value));
-      }
-    }
-
-    yield* requireOrganizationNotSuspended;
-
     const sent = yield* sendThrough(opened, email).pipe(
       Effect.catchTag("SendDeferred", ({ failed }) => Effect.fail(failed))
     );

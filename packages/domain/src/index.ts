@@ -1,6 +1,7 @@
 export {
   CAPTCHA_FAILED,
   EmailAddress,
+  MAX_EMAIL_LENGTH,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
   NewPassword,
@@ -525,7 +526,6 @@ export { SignInRequired } from "./sign-in-required.ts";
 
 export {
   CaptchaModeSchema,
-  DEFAULT_SIGNUP_BUTTON_LABEL,
   DEFAULT_SIGNUP_CONFIRMATION_MESSAGE,
   DEFAULT_SIGNUP_SUCCESS_MESSAGE,
   SignupForm,

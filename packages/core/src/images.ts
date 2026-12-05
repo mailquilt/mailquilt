@@ -17,7 +17,7 @@ import {
   sniffImageContentType,
   StorageUnavailable,
 } from "@repo/domain";
-import { Context, Effect, Option, Stream } from "effect";
+import { Context, Duration, Effect, Option, Stream } from "effect";
 import type { DateTime } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -144,6 +144,9 @@ const handleStorageError =
       )
     );
 
+/** Maximum time allowed to read an uploaded image stream before failing. */
+export const IMAGE_UPLOAD_TIMEOUT = Duration.seconds(30);
+
 const collectBoundedBytes = (
   stream: Stream.Stream<Uint8Array, never, never>,
   maxBytes: number
@@ -179,7 +182,17 @@ const collectBoundedBytes = (
     }
 
     return result;
-  });
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: IMAGE_UPLOAD_TIMEOUT,
+      orElse: () =>
+        Effect.fail(
+          new InvalidImageFile({
+            detail: "Image upload timed out before completing.",
+          })
+        ),
+    })
+  );
 
 /**
  * Validates an uploaded image from its magic bytes (accepting only PNG, JPEG,

@@ -17,7 +17,9 @@ import {
   Option,
 } from "effect";
 
+import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
 import { Instance } from "./instance.ts";
+import { scrubLogText } from "./log-scrub.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
 
@@ -36,25 +38,6 @@ export class SystemMailer extends Context.Service<
   SystemMailer,
   { readonly send: (email: SystemEmail) => Effect.Effect<void> }
 >()("@repo/core/SystemMailer") {}
-
-const URL_CREDENTIALS_PATTERN =
-  /(?<scheme>[a-z][a-z0-9+.-]*:\/\/)(?:[^/\s@]+)@/giu;
-
-const BEARER_TOKEN_PATTERN = /\bBearer\s+\S+/giu;
-
-const API_KEY_PATTERN = /\bmq_[A-Za-z0-9_-]+/gu;
-
-const AWS_CREDENTIAL_PATTERN = /\bCredential=[^\s,/"]+/giu;
-
-const EMAIL_ADDRESS_PATTERN = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/giu;
-
-const scrubLogText = (text: string) =>
-  text
-    .replaceAll(URL_CREDENTIALS_PATTERN, "$<scheme>[redacted]@")
-    .replaceAll(BEARER_TOKEN_PATTERN, "Bearer [redacted]")
-    .replaceAll(API_KEY_PATTERN, "[redacted]")
-    .replaceAll(AWS_CREDENTIAL_PATTERN, "Credential=[redacted]")
-    .replaceAll(EMAIL_ADDRESS_PATTERN, "[redacted-email]");
 
 /**
  * The System Mailer: sends through the SMTP server set by environment
@@ -79,7 +62,7 @@ export const SystemMailerLive = Layer.effect(
               ? Effect.succeed(fromEnvironment)
               : instance.systemMailerWithCredentials
           ).pipe(
-            Effect.catchCause((cause) =>
+            catchNonInterruptCause((cause) =>
               Effect.logWarning(
                 "System Mailer settings couldn't be read; an account email was not sent",
                 { cause: scrubLogText(Cause.pretty(cause)) }

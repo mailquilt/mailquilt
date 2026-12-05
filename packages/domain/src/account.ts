@@ -14,6 +14,13 @@ export const MIN_PASSWORD_LENGTH = 8;
 export const MAX_PASSWORD_LENGTH = 128;
 
 /**
+ * The longest email address accepted across accounts, invitations, and
+ * Contacts (RFC 5321 path limit). Capping here prevents Postgres B-tree
+ * index-row 500s on oversized addresses.
+ */
+export const MAX_EMAIL_LENGTH = 254;
+
+/**
  * The error code sign-up answers with when it isn't open: before first-run
  * setup, or while the install is invite-only. The dashboard reads it.
  */
@@ -60,6 +67,9 @@ export const BETTER_AUTH_EMAIL_PATTERN =
  */
 export const EmailAddress = Schema.String.check(
   Schema.isNonEmpty({ message: "Enter your email address." }),
+  Schema.isMaxLength(MAX_EMAIL_LENGTH, {
+    message: `Use at most ${MAX_EMAIL_LENGTH} characters.`,
+  }),
   Schema.makeFilter(
     (email) =>
       BROWSER_EMAIL_INPUT_PATTERN.test(email) &&

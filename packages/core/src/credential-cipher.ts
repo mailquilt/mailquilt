@@ -1,9 +1,10 @@
 import { Context, Effect, Layer, Redacted, Result } from "effect";
 import { Aead, SecureRandom } from "effect/crypto";
-import { Base64, Base64Url } from "effect/encoding";
+import { Base64Url } from "effect/encoding";
 
 import { CredentialsUnreadable } from "./credentials-unreadable.ts";
 import { parseEncryptionKeys } from "./encryption-keys.ts";
+import { decodeUtf8, encodeUtf8 } from "./utf8.ts";
 
 const NONCE_LENGTH = 12;
 
@@ -54,13 +55,6 @@ const aesKeys = (keys: string) =>
     return { byVersion, newest: { key: newestKey, version: newestVersion } };
   }).pipe(Effect.orDie);
 
-// WARNING: core's types have neither runtime's globals, so no TextEncoder; Effect's Base64 reads and writes strings as UTF-8.
-const utf8 = (text: string) =>
-  Result.getOrThrow(Base64.decode(Base64.encode(text)));
-
-const fromUtf8 = (bytes: Uint8Array) =>
-  Base64.decodeString(Base64.encode(bytes));
-
 /**
  * Seals with AES-256-GCM under the highest-numbered key in `keys` (the
  * `ENCRYPTION_KEYS` setting) and opens with whichever key a value names, so
@@ -88,18 +82,12 @@ export const credentialCipherLayer = (keys: Redacted.Redacted<string>) =>
 
             const plaintext = yield* aead
               .decrypt(key, bytes.success.subarray(NONCE_LENGTH), {
-                aad: utf8(context),
+                aad: encodeUtf8(context),
                 nonce: bytes.success.subarray(0, NONCE_LENGTH),
               })
               .pipe(Effect.mapError(() => new CredentialsUnreadable()));
 
-            const text = fromUtf8(plaintext);
-
-            if (Result.isFailure(text)) {
-              return yield* new CredentialsUnreadable();
-            }
-
-            return Redacted.make(text.success);
+            return Redacted.make(decodeUtf8(plaintext));
           }),
 
         seal: (secret, context) =>
@@ -108,8 +96,8 @@ export const credentialCipherLayer = (keys: Redacted.Redacted<string>) =>
 
             const ciphertext = yield* aead.encrypt(
               newest.key,
-              utf8(Redacted.value(secret)),
-              { aad: utf8(context), nonce }
+              encodeUtf8(Redacted.value(secret)),
+              { aad: encodeUtf8(context), nonce }
             );
 
             const value = new Uint8Array(NONCE_LENGTH + ciphertext.length);

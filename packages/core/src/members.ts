@@ -91,11 +91,30 @@ export const updateMemberRole = (memberId: MemberId, role: Role) =>
     const members = yield* Members;
     const organizations = yield* Organizations;
 
-    const { detail, organizationName, ownerEmails, updated } =
+    const { changed, detail, organizationName, ownerEmails, updated } =
       yield* withSecurityEventTransaction(
         Effect.gen(function* updateRoleAndRecord() {
+          const existingMembers = yield* members.list;
+
+          const previousRole = existingMembers.find(
+            (member) => member.id === memberId
+          )?.role;
+
           const before = yield* organizations.ownerEmails;
           const saved = yield* members.updateRole(memberId, role);
+
+          if (previousRole === saved.role) {
+            const emptyRecipients: readonly string[] = [];
+
+            return {
+              changed: false as const,
+              detail: "",
+              organizationName: before.organizationName,
+              ownerEmails: emptyRecipients,
+              updated: saved,
+            };
+          }
+
           const summary = `Changed role of ${saved.email} to ${saved.role}.`;
           yield* recordSecurityEvent("member_role_changed", summary);
 
@@ -105,6 +124,7 @@ export const updateMemberRole = (memberId: MemberId, role: Role) =>
               : before.ownerEmails;
 
           return {
+            changed: true as const,
             detail: summary,
             organizationName: before.organizationName,
             ownerEmails: recipients,
@@ -113,12 +133,14 @@ export const updateMemberRole = (memberId: MemberId, role: Role) =>
         })
       );
 
-    yield* sendOwnerAlerts({
-      action: "Member role changed",
-      detail,
-      organizationName,
-      ownerEmails,
-    });
+    if (changed) {
+      yield* sendOwnerAlerts({
+        action: "Member role changed",
+        detail,
+        organizationName,
+        ownerEmails,
+      });
+    }
 
     return updated;
   });

@@ -36,6 +36,11 @@ describe("prefixed IDs", () => {
     }).pipe(Effect.provide(SecureRandom.layerWebCrypto))
   );
 
+  it("rejects byte arrays whose length is not 16 bytes", () => {
+    assert.throws(() => encodeTypeId("org", new Uint8Array(15)), RangeError);
+    assert.throws(() => encodeTypeId("org", new Uint8Array(17)), RangeError);
+  });
+
   it("accepts only the Organization prefix as an Organization ID", () => {
     assert.isTrue(isOrganizationId("org_01h455vb4pex5vsknk084sn02q"));
     assert.isFalse(isOrganizationId("mem_01h455vb4pex5vsknk084sn02q"));

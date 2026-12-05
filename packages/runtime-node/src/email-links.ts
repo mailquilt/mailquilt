@@ -4,7 +4,10 @@ import {
   PublicUrl,
   signedTokensLayer,
 } from "@repo/core";
-import { Config, Effect, Layer, Option } from "effect";
+import { EmailAddress } from "@repo/domain";
+import { Config, Effect, Layer, Option, Schema } from "effect";
+
+const isValidEmailAddress = Schema.is(EmailAddress);
 
 const parseHttpUrl = (value: string, name: string) => {
   const parsed = URL.parse(value);
@@ -21,15 +24,33 @@ const parseHttpUrl = (value: string, name: string) => {
   return Effect.succeed(parsed);
 };
 
+const parseOptionalAbuseEmail = (raw: Option.Option<string>) => {
+  const trimmed = raw.pipe(
+    Option.map((value) => value.trim()),
+    Option.filter((value) => value.length > 0)
+  );
+
+  if (Option.isSome(trimmed) && !isValidEmailAddress(trimmed.value)) {
+    return Effect.die(new Error("ABUSE_EMAIL must be a valid email address"));
+  }
+
+  return Effect.succeed(trimmed);
+};
+
 /**
  * What links in emails and public pages need: `SignedTokens` keyed from
  * `ENCRYPTION_KEYS` (ADR 0016), `PublicUrl` from `APP_URL`, `PublicPagesUrl`
- * from optional `PUBLIC_PAGES_URL` (falling back to `APP_URL`), and optional
+ * from optional `PUBLIC_PAGES_URL` (falling back to `APP_URL`, or required
+ * with a distinct origin when `MAILQUILT_HOSTED=true`), and optional
  * `AbuseContact` from `ABUSE_EMAIL`.
  */
 export const EmailLinksFromEnv = Layer.unwrap(
   Effect.gen(function* emailLinksFromEnv() {
     const keys = yield* Config.Redacted("ENCRYPTION_KEYS");
+
+    const hosted = yield* Config.Boolean("MAILQUILT_HOSTED").pipe(
+      Config.withDefault(false)
+    );
 
     const appUrl = yield* parseHttpUrl(
       yield* Config.NonEmptyString("APP_URL"),
@@ -44,21 +65,28 @@ export const EmailLinksFromEnv = Layer.unwrap(
       ? yield* parseHttpUrl(rawPublicPagesUrl.value, "PUBLIC_PAGES_URL")
       : appUrl;
 
+    const separateDomain = publicPagesUrl.origin !== appUrl.origin;
+
+    if (hosted && !separateDomain) {
+      return yield* Effect.die(
+        new Error(
+          "MAILQUILT_HOSTED=true requires PUBLIC_PAGES_URL to be set to a distinct origin from APP_URL"
+        )
+      );
+    }
+
     const rawAbuseEmail = yield* Config.option(
       Config.NonEmptyString("ABUSE_EMAIL")
     );
 
-    const abuseEmail = rawAbuseEmail.pipe(
-      Option.map((value) => value.trim()),
-      Option.filter((value) => value.length > 0)
-    );
+    const abuseEmail = yield* parseOptionalAbuseEmail(rawAbuseEmail);
 
     return Layer.mergeAll(
       signedTokensLayer(keys),
       Layer.succeed(PublicUrl, { origin: appUrl.origin }),
       Layer.succeed(PublicPagesUrl, {
         origin: publicPagesUrl.origin,
-        separateDomain: publicPagesUrl.origin !== appUrl.origin,
+        separateDomain,
       }),
       Layer.succeed(AbuseContact, { email: abuseEmail })
     );

@@ -7,6 +7,7 @@ import {
   OtlpTracer,
 } from "effect/observability";
 
+import { parseOptionalBooleanFlag } from "./env-flags.ts";
 import { parseReleaseVersion } from "./update-check.ts";
 
 /** Default OpenTelemetry `service.name` resource attribute when `OTEL_SERVICE_NAME` is unset. */
@@ -119,12 +120,6 @@ const signalUrl = (baseUrl: string, signal: "logs" | "traces") =>
   HttpClientRequest.appendUrl(HttpClientRequest.get(baseUrl), `/v1/${signal}`)
     .url;
 
-const isTrueFlag = (raw: string | undefined) => {
-  const normalized = raw?.trim().toLowerCase();
-
-  return normalized === "true" || normalized === "1";
-};
-
 /**
  * Configures Mailquilt's observability from the environment:
  *
@@ -149,7 +144,12 @@ export const ObservabilityFromEnv = Layer.unwrap(
       Config.String("OTEL_SDK_DISABLED")
     ).pipe(Effect.orDie);
 
-    if (isTrueFlag(Option.getOrUndefined(rawDisabled))) {
+    const disabled = yield* parseOptionalBooleanFlag(
+      "OTEL_SDK_DISABLED",
+      Option.getOrUndefined(rawDisabled)
+    );
+
+    if (disabled) {
       return Layer.mergeAll(
         JsonLoggingLive,
         RedactedUrlParamsLive,

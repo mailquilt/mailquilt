@@ -1,4 +1,9 @@
-import { stopAllEmail, unsubscribe, unsubscribePage } from "@repo/core";
+import {
+  scrubLogText,
+  stopAllEmail,
+  unsubscribe,
+  unsubscribePage,
+} from "@repo/core";
 import type { InvalidToken, SignedTokens, Unsubscribes } from "@repo/core";
 import { Cause, Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerResponse, UrlParams } from "effect/http";
@@ -24,28 +29,6 @@ const pathOf = (token: string) =>
 
 const stopAllPathOf = (token: string) =>
   `/unsubscribe/all?token=${encodeURIComponent(token)}`;
-
-const URL_CREDENTIALS_PATTERN =
-  /(?<scheme>[a-z][a-z0-9+.-]*:\/\/)(?:[^/\s@]+)@/giu;
-
-const BEARER_TOKEN_PATTERN = /\bBearer\s+\S+/giu;
-
-const API_KEY_PATTERN = /\bmq_[A-Za-z0-9_-]+/gu;
-
-const AWS_CREDENTIAL_PATTERN = /\bCredential=[^\s,/"]+/giu;
-
-const TOKEN_QUERY_PATTERN = /(?<param>[?&]token=)[^&\s"']+/giu;
-
-const EMAIL_ADDRESS_PATTERN = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/giu;
-
-const scrubLogText = (text: string) =>
-  text
-    .replaceAll(URL_CREDENTIALS_PATTERN, "$<scheme>[redacted]@")
-    .replaceAll(BEARER_TOKEN_PATTERN, "Bearer [redacted]")
-    .replaceAll(API_KEY_PATTERN, "[redacted]")
-    .replaceAll(AWS_CREDENTIAL_PATTERN, "Credential=[redacted]")
-    .replaceAll(TOKEN_QUERY_PATTERN, "$<param>[redacted]")
-    .replaceAll(EMAIL_ADDRESS_PATTERN, "[redacted-email]");
 
 const logFailure = (cause: Cause.Cause<unknown>) =>
   Effect.logError(

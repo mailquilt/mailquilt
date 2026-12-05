@@ -16,18 +16,10 @@ import {
   SuppressionNotFoundError,
   SuppressionNotRemovableError,
 } from "./errors.ts";
-import { organizationParams } from "./params.ts";
+import { cursorPageQuery, organizationParams } from "./params.ts";
 
 /** Which page of Suppressions to list: `after` and `before` are another page's `next` and `previous` cursors (ADR 0008). */
-export const SuppressionQuery = Schema.Struct({
-  after: Schema.optionalKey(SuppressionIdSchema),
-  before: Schema.optionalKey(SuppressionIdSchema),
-}).check(
-  Schema.makeFilter(
-    (query) => query.after === undefined || query.before === undefined,
-    { message: "Ask for the page after one cursor or before it, not both." }
-  )
-);
+export const SuppressionQuery = cursorPageQuery(SuppressionIdSchema);
 
 /**
  * An Organization's Suppressions. `add` Suppresses addresses by hand, up to

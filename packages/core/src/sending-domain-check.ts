@@ -182,6 +182,19 @@ export const dmarcCheckOf = (
     };
   }
 
+  if (repeatsATag(record)) {
+    return {
+      check: {
+        name,
+        policy: null,
+        problem: "invalid",
+        record,
+        status: "fail",
+      } satisfies typeof DmarcCheck.Type,
+      strictSpf: false,
+    };
+  }
+
   const tags = tagsOf(record);
   const domainPolicy = policyOf(tags.get("p"));
 
@@ -275,7 +288,15 @@ export const returnPathAligned = (
   returnPath: string,
   domain: string,
   strictSpf: boolean
-) => returnPath === domain || (!strictSpf && returnPath.endsWith(`.${domain}`));
+) => {
+  const normalizedReturnPath = returnPath.toLowerCase();
+  const normalizedDomain = domain.toLowerCase();
+
+  return (
+    normalizedReturnPath === normalizedDomain ||
+    (!strictSpf && normalizedReturnPath.endsWith(`.${normalizedDomain}`))
+  );
+};
 
 const returnPathCheckOf = (
   domain: SendingDomainToCheck,
