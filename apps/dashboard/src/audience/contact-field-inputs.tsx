@@ -10,6 +10,7 @@ import { Schema } from "effect";
 import { useId, useImperativeHandle, useRef } from "react";
 
 const BOOLEAN_UNSET = "__unset__";
+const BAD_INPUT_SENTINEL = "__bad_input__";
 
 const isBoolean = Schema.is(Schema.Boolean);
 
@@ -95,6 +96,14 @@ export const parseCustomFieldDrafts = (
       continue;
     }
 
+    if (raw === BAD_INPUT_SENTINEL) {
+      errors[field.key] =
+        field.type === "date"
+          ? "Enter a valid date (YYYY-MM-DD)."
+          : "Enter a valid number.";
+      continue;
+    }
+
     const trimmed = raw.trim();
 
     if (trimmed === "") {
@@ -153,7 +162,7 @@ export const firstInvalidFieldKey = (
 const INPUT_TYPES = {
   boolean: "text",
   date: "date",
-  number: "number",
+  number: "text",
   text: "text",
 } as const;
 
@@ -260,6 +269,11 @@ export const CustomFieldInputs = ({
             );
           }
 
+          const isBadInput =
+            field.type !== "text" && value === BAD_INPUT_SENTINEL;
+
+          const inputValue = isBadInput ? "" : value;
+
           return (
             <div
               className="flex flex-col gap-1"
@@ -277,11 +291,36 @@ export const CustomFieldInputs = ({
                 aria-invalid={error !== undefined || undefined}
                 className="w-full max-sm:text-lg pointer-coarse:text-lg"
                 id={inputId}
-                onChange={(event) => onChange(field.key, event.target.value)}
+                inputMode={field.type === "number" ? "decimal" : undefined}
+                onChange={(event) =>
+                  onChange(
+                    field.key,
+                    field.type !== "text" &&
+                      event.currentTarget.validity.badInput
+                      ? BAD_INPUT_SENTINEL
+                      : event.currentTarget.value
+                  )
+                }
+                onInput={
+                  field.type === "date"
+                    ? (event) => {
+                        const nextBadInput =
+                          event.currentTarget.validity.badInput;
+
+                        if (nextBadInput !== isBadInput) {
+                          onChange(
+                            field.key,
+                            nextBadInput
+                              ? BAD_INPUT_SENTINEL
+                              : event.currentTarget.value
+                          );
+                        }
+                      }
+                    : undefined
+                }
                 placeholder={field.type === "date" ? "YYYY-MM-DD" : undefined}
-                step={field.type === "number" ? "any" : undefined}
                 type={INPUT_TYPES[field.type]}
-                value={value}
+                value={inputValue}
               />
               {error === undefined ? null : (
                 <p

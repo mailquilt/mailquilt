@@ -73,10 +73,17 @@ const ADA = Schema.decodeUnknownSync(Contact)({
     sent: 0,
     unsubscribed: 0,
   },
-  fields: { plan: "pro", seats: 5 },
+  fields: { plan: "pro", renewal: "2026-12-01", seats: 5 },
   id: "cnt_01h455vb4pex5vsknk084sn02q",
   subscriptions: [],
 });
+
+const setBadInput = (input: HTMLElement, badInput: boolean) => {
+  Object.defineProperty(input, "validity", {
+    configurable: true,
+    value: { badInput },
+  });
+};
 
 const ExpandingEditDialog = () => {
   const [fields, setFields] = useState<readonly ContactField[]>([PLAN_FIELD]);
@@ -225,5 +232,139 @@ describe("edit contact dialog", () => {
     expect(seatsInput.getAttribute("aria-invalid")).toBe("true");
     expect(seatsInput.getAttribute("aria-describedby")).toBe(alert.id);
     expect(document.activeElement).toBe(seatsInput);
+  });
+
+  it.each(["12,5", "1e+"])(
+    "rejects malformed number %s without clearing the saved value",
+    async (malformed) => {
+      let putCount = 0;
+
+      server.use(
+        http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+        http.put(
+          "*/api/organizations/:organizationId/contacts/:contactId",
+          () => {
+            putCount += 1;
+
+            return HttpResponse.json({
+              ...ADA,
+              createdAt: "2026-11-01T09:00:00.000Z",
+            });
+          }
+        )
+      );
+
+      renderWithOrganizations(
+        <EditContactDialog
+          contact={ADA}
+          customFields={[PLAN_FIELD, SEATS_FIELD]}
+          onOpenChange={vi.fn<(open: boolean) => void>()}
+          open
+          organization={organization}
+        />
+      );
+
+      const seatsInput = await screen.findByLabelText("Seats");
+
+      expect(seatsInput.getAttribute("type")).toBe("text");
+      expect(seatsInput.getAttribute("inputmode")).toBe("decimal");
+
+      fireEvent.change(seatsInput, { target: { value: malformed } });
+      fireEvent.submit(seatsInput.closest("form") ?? document.body);
+
+      const alert = await screen.findByRole("alert");
+
+      expect(alert.textContent).toBe("Enter a valid number.");
+      expect(seatsInput.getAttribute("aria-invalid")).toBe("true");
+      expect(putCount).toBe(0);
+    }
+  );
+
+  it("rejects badInput on a date field without sending null to clear the saved value", async () => {
+    let putCount = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.put(
+        "*/api/organizations/:organizationId/contacts/:contactId",
+        () => {
+          putCount += 1;
+
+          return HttpResponse.json({
+            ...ADA,
+            createdAt: "2026-11-01T09:00:00.000Z",
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <EditContactDialog
+        contact={ADA}
+        customFields={[PLAN_FIELD, RENEWAL_FIELD]}
+        onOpenChange={vi.fn<(open: boolean) => void>()}
+        open
+        organization={organization}
+      />
+    );
+
+    const renewalInput = await screen.findByLabelText("Renewal");
+
+    setBadInput(renewalInput, true);
+    fireEvent.change(renewalInput, { target: { value: "" } });
+    fireEvent.submit(renewalInput.closest("form") ?? document.body);
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toBe("Enter a valid date (YYYY-MM-DD).");
+    expect(renewalInput.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(renewalInput);
+    expect(putCount).toBe(0);
+  });
+
+  it("recovers from badInput when a date field is later legitimately cleared", async () => {
+    let savedPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.put(
+        "*/api/organizations/:organizationId/contacts/:contactId",
+        async ({ request }) => {
+          savedPayload = await request.json();
+
+          return HttpResponse.json({
+            ...ADA,
+            createdAt: "2026-11-01T09:00:00.000Z",
+            fields: { plan: "pro" },
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <EditContactDialog
+        contact={ADA}
+        customFields={[PLAN_FIELD, SEATS_FIELD, RENEWAL_FIELD]}
+        onOpenChange={vi.fn<(open: boolean) => void>()}
+        open
+        organization={organization}
+      />
+    );
+
+    const seatsInput = await screen.findByLabelText("Seats");
+    const renewalInput = await screen.findByLabelText("Renewal");
+
+    setBadInput(renewalInput, true);
+    fireEvent.change(renewalInput, { target: { value: "" } });
+    setBadInput(renewalInput, false);
+    fireEvent.input(renewalInput, { target: { value: "" } });
+    fireEvent.change(seatsInput, { target: { value: "" } });
+    fireEvent.submit(renewalInput.closest("form") ?? document.body);
+
+    await waitFor(() => {
+      expect(savedPayload).toStrictEqual({
+        fields: { plan: "pro", renewal: null, seats: null },
+      });
+    });
   });
 });
