@@ -151,19 +151,22 @@ const FORBIDDEN = 403;
 
 const SERVER_ERROR = 500;
 
+const normalizeErrorType = (raw: string) =>
+  raw.split(":")[0]?.split("#").at(-1) ?? "";
+
 const errorTypeOf = (
   header: string | undefined,
   body: Option.Option<typeof ErrorBody.Type>
 ) => {
-  const fromHeader = header?.split(":")[0];
+  const fromHeader = header === undefined ? "" : normalizeErrorType(header);
 
-  if (fromHeader !== undefined && fromHeader !== "") {
+  if (fromHeader !== "") {
     return fromHeader;
   }
 
   return Option.match(body, {
     onNone: () => "",
-    onSome: ({ __type = "" }) => __type.split("#").at(-1) ?? "",
+    onSome: ({ __type = "" }) => normalizeErrorType(__type),
   });
 };
 

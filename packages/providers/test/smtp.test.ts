@@ -6,7 +6,15 @@ import { assert, layer } from "@effect/vitest";
 import type { OutgoingEmail, SmtpSettings } from "@repo/core";
 import { OutboundGuard, outboundGuardLayer, SmtpProvider } from "@repo/core";
 import type { SmtpSecurity } from "@repo/domain";
-import { Effect, Fiber, Latch, Layer, Option, Redacted } from "effect";
+import {
+  Duration,
+  Effect,
+  Fiber,
+  Latch,
+  Layer,
+  Option,
+  Redacted,
+} from "effect";
 import { AddressResolver, Dns } from "effect/net";
 import { TestClock } from "effect/testing";
 
@@ -70,14 +78,23 @@ const emailTo = (to: string) =>
 const sendWith = (
   smtp: SmtpSettings,
   email: OutgoingEmail,
-  options: { readonly blockPrivateNetworks?: boolean } = {}
+  options: {
+    readonly blockPrivateNetworks?: boolean;
+    readonly greetingTimeout?: Duration.Duration;
+  } = {}
 ) =>
   Effect.gen(function* sendThroughAdapter() {
     const mailpits = yield* Mailpits;
 
-    const adapter = smtpProviderLayer({
-      trustedCertificates: mailpits.certificate,
-    }).pipe(
+    const providerOptions =
+      options.greetingTimeout === undefined
+        ? { trustedCertificates: mailpits.certificate }
+        : {
+            greetingTimeout: options.greetingTimeout,
+            trustedCertificates: mailpits.certificate,
+          };
+
+    const adapter = smtpProviderLayer(providerOptions).pipe(
       Layer.provide(
         outboundGuardLayer({
           blockPrivateNetworks: options.blockPrivateNetworks ?? false,
@@ -128,16 +145,25 @@ const failure = (
     Effect.map((error) => error.reason)
   );
 
-const deferral = (smtp: SmtpSettings, to: string) =>
-  Effect.gen(function* sendDeferral() {
-    const error = yield* sendWith(smtp, emailTo(to)).pipe(Effect.flip);
+const deferredFor = (
+  smtp: SmtpSettings,
+  email: OutgoingEmail,
+  options: { readonly greetingTimeout?: Duration.Duration } = {}
+) =>
+  Effect.gen(function* sendDeferred() {
+    const error = yield* sendWith(smtp, email, options).pipe(Effect.flip);
 
     if (error._tag === "SendFailed") {
       return assert.fail(`Expected a deferral, got ${error.detail}`);
     }
 
-    return error.failed.reason;
+    return error;
   });
+
+const deferral = (smtp: SmtpSettings, to: string) =>
+  deferredFor(smtp, emailTo(to)).pipe(
+    Effect.map((error) => error.failed.reason)
+  );
 
 const END_OF_DATA = "\r\n.\r\n";
 
@@ -411,6 +437,131 @@ layer(MailpitsLive, { timeout: "2 minutes" })("SMTP Provider", (test) => {
       assert.notInclude(error.detail, "OpenSSH");
       assert.notInclude(error.detail, "internal-host");
     })
+  );
+
+  test.effect(
+    "defers every email and keeps the server's reply when the greeting answers 421",
+    () =>
+      Effect.gen(function* throttledGreeting() {
+        const port = yield* localServer((socket) => {
+          socket.end("421 4.7.0 Too many connections, try again later\r\n");
+        });
+
+        const error = yield* deferredFor(
+          toLocal(port),
+          emailTo("busy-greeting@example.com")
+        );
+
+        assert.strictEqual(error.everyEmail, true);
+        assert.include(
+          error.failed.detail,
+          "421 4.7.0 Too many connections, try again later"
+        );
+        assert.notInclude(
+          error.failed.detail,
+          "didn't answer as an SMTP server"
+        );
+      })
+  );
+
+  test.effect(
+    "defers every email when the server answers 421 to MAIL FROM, RCPT TO, or DATA",
+    () =>
+      Effect.gen(function* throttledEnvelope() {
+        const mailPort = yield* scriptedServer(
+          (command) =>
+            command === "MAIL"
+              ? "421 4.7.0 Closing transmission channel"
+              : everythingOk(command),
+          (socket) => socket.write("250 OK\r\n")
+        );
+
+        const rcptPort = yield* scriptedServer(
+          (command) =>
+            command === "RCPT"
+              ? "421 4.7.0 Too many recipients right now"
+              : everythingOk(command),
+          (socket) => socket.write("250 OK\r\n")
+        );
+
+        const dataPort = yield* scriptedServer(everythingOk, (socket) => {
+          socket.end(
+            "421 4.7.0 Service not available, closing transmission channel\r\n"
+          );
+        });
+
+        const mailError = yield* deferredFor(
+          toLocal(mailPort),
+          emailTo("mail-421@example.com")
+        );
+
+        const rcptError = yield* deferredFor(
+          toLocal(rcptPort),
+          emailTo("rcpt-421@example.com")
+        );
+
+        const dataError = yield* deferredFor(
+          toLocal(dataPort),
+          emailTo("data-421@example.com")
+        );
+
+        assert.strictEqual(mailError.everyEmail, true);
+        assert.include(
+          mailError.failed.detail,
+          "421 4.7.0 Closing transmission channel"
+        );
+
+        assert.strictEqual(rcptError.everyEmail, true);
+        assert.include(
+          rcptError.failed.detail,
+          "421 4.7.0 Too many recipients right now"
+        );
+
+        assert.strictEqual(dataError.everyEmail, true);
+        assert.include(
+          dataError.failed.detail,
+          "421 4.7.0 Service not available, closing transmission channel"
+        );
+      })
+  );
+
+  test.effect(
+    "defers the email when the STARTTLS handshake times out before sending",
+    () =>
+      Effect.gen(function* starttlsUpgradeTimeout() {
+        const port = yield* localServer((socket) => {
+          let upgraded = false;
+
+          socket.write("220 local.test ESMTP\r\n");
+          socket.on("data", (chunk) => {
+            if (upgraded) {
+              return;
+            }
+
+            for (const line of chunk.toString().split("\r\n").filter(Boolean)) {
+              const command = line.split(" ")[0]?.toUpperCase() ?? "";
+
+              if (command === "EHLO") {
+                socket.write("250-local.test\r\n250 STARTTLS\r\n");
+              } else if (command === "STARTTLS") {
+                upgraded = true;
+                socket.write("220 Ready to start TLS\r\n");
+              }
+            }
+          });
+        });
+
+        const error = yield* deferredFor(
+          {
+            credentials: Option.none(),
+            server: { host: LOCAL_HOST, port, security: "starttls" },
+          },
+          emailTo("slow-starttls@example.com"),
+          { greetingTimeout: Duration.millis(100) }
+        );
+
+        assert.strictEqual(error.failed.reason, "unreachable");
+      })
   );
 
   test.effect("counts looking up the host towards the 60 seconds", () =>
