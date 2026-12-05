@@ -22,6 +22,6 @@ export default defineConfig({
     landmines,
     antiSlop,
   ],
-  ignorePatterns: core.ignorePatterns,
+  ignorePatterns: [...(core.ignorePatterns ?? []), ".agents/**", ".claude/**"],
   jsPlugins: [...shadcn.jsPlugins, ...landmines.jsPlugins],
 });
