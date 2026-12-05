@@ -187,4 +187,165 @@ describe("Custom fields page", () => {
       "custom_key"
     );
   });
+
+  it("omits the 0 of 100 usage summary when custom fields fail to load", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json(
+          { _tag: "InternalError", message: "boom" },
+          { status: 500 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<CustomFieldsPage organization={organization} />);
+
+    await expect(
+      screen.findByText("Your custom fields didn’t load")
+    ).resolves.toBeTruthy();
+    expect(screen.queryByText(/0 of 100 used/u)).toBeNull();
+  });
+
+  it("restores focus to the empty-state Add field button when deleting the last custom field", async () => {
+    let fields: (typeof FIRST_NAME)[] = [FIRST_NAME];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json(fields)
+      ),
+      http.delete(
+        "*/api/organizations/:organizationId/contact-fields/:contactFieldId",
+        ({ params }) => {
+          fields = fields.filter((item) => item.id !== params.contactFieldId);
+
+          return new HttpResponse(null, { status: 204 });
+        }
+      )
+    );
+
+    renderWithOrganizations(<CustomFieldsPage organization={organization} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Delete First name" })
+    );
+
+    const deleteDialog = await screen.findByRole("alertdialog");
+
+    fireEvent.submit(deleteDialog.querySelector("form") ?? deleteDialog);
+
+    await expect(
+      screen.findByText("No custom fields yet")
+    ).resolves.toBeTruthy();
+
+    await waitFor(() => {
+      const addEmptyBtn = screen.getByRole("button", { name: "Add field" });
+
+      expect(document.activeElement).toBe(addEmptyBtn);
+    });
+  });
+
+  it("enables and restores focus to Add field when deleting a custom field at the 100-field limit", async () => {
+    let fields: (typeof FIRST_NAME)[] = Array.from(
+      { length: 100 },
+      (_, index) => ({
+        ...FIRST_NAME,
+        id: `fld_01h455vb4pex5vsknk084sn${String(index).padStart(3, "a")}`,
+        key: `field_${index}`,
+        name: `Field ${index}`,
+      })
+    );
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json(fields)
+      ),
+      http.delete(
+        "*/api/organizations/:organizationId/contact-fields/:contactFieldId",
+        ({ params }) => {
+          fields = fields.filter((item) => item.id !== params.contactFieldId);
+
+          return new HttpResponse(null, { status: 204 });
+        }
+      )
+    );
+
+    renderWithOrganizations(<CustomFieldsPage organization={organization} />);
+
+    const headerAddBefore = await screen.findByRole("button", {
+      name: "Add field",
+    });
+
+    expect(
+      headerAddBefore instanceof HTMLButtonElement && headerAddBefore.disabled
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete Field 0" }));
+
+    const limitDialog = await screen.findByRole("alertdialog");
+
+    fireEvent.submit(limitDialog.querySelector("form") ?? limitDialog);
+
+    await waitFor(() => {
+      const headerAddAfter = screen.getByRole("button", { name: "Add field" });
+
+      expect(
+        headerAddAfter instanceof HTMLButtonElement && headerAddAfter.disabled
+      ).toBeFalsy();
+      expect(document.activeElement).toBe(headerAddAfter);
+    });
+  });
+
+  it("focuses the key input on ContactFieldAlreadyExists and maps RateLimited via matchApiError", async () => {
+    let attempt = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.post("*/api/organizations/:organizationId/contact-fields", () => {
+        attempt += 1;
+
+        if (attempt === 1) {
+          return HttpResponse.json(
+            { _tag: "ContactFieldAlreadyExists" },
+            { status: 409 }
+          );
+        }
+
+        return HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 30 },
+          { status: 429 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<CustomFieldsPage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
+
+    const nameInput = await screen.findByLabelText("Field name");
+    const keyInput = screen.getByLabelText("Field key");
+
+    fireEvent.change(nameInput, { target: { value: "Plan" } });
+    fireEvent.submit(nameInput.closest("form") ?? document.body);
+
+    await expect(
+      screen.findByText(
+        `${organization.name} already has a custom field with this key.`
+      )
+    ).resolves.toBeTruthy();
+    expect(document.activeElement).toBe(keyInput);
+
+    fireEvent.change(keyInput, { target: { value: "plan_tier" } });
+    fireEvent.submit(nameInput.closest("form") ?? document.body);
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("Too many requests");
+    expect(alert.textContent).toContain("30 seconds");
+  });
 });

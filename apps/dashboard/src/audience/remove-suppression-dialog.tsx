@@ -2,10 +2,24 @@ import { Banner } from "@cloudflare/kumo";
 import type { Organization, Suppression } from "@repo/domain";
 import { useId } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useRemoveSuppression } from "./audience-api.ts";
 import { wrappableAddress } from "./format.ts";
+
+const removeSuppressionFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t remove the suppression. Check your connection, then try again.",
+    overrides: {
+      InsufficientScope:
+        "You don’t have permission to remove suppressions in this organization.",
+      OrganizationNotFound: "This organization is no longer available.",
+      SuppressionNotRemovable:
+        "This suppression came from a bounce or spam complaint and can’t be removed.",
+    },
+  });
 
 /**
  * Asks before removing a Suppression added by hand, and removes it. Its row
@@ -86,7 +100,7 @@ export const RemoveSuppressionDialog = ({
         {remove.isError ? (
           <Banner
             role="alert"
-            title="Mailquilt couldn’t remove the suppression. Check your connection, then try again."
+            title={removeSuppressionFailureMessage(remove.error)}
             variant="error"
           />
         ) : null}

@@ -2,8 +2,8 @@ import { Banner, Checkbox } from "@cloudflare/kumo";
 import { ContactEmail, ListIdSchema } from "@repo/domain";
 import type { ContactField, List, ListId, Organization } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
-import { Predicate, Schema } from "effect";
-import { useId, useRef, useState } from "react";
+import { Option, Predicate, Schema } from "effect";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { FormField } from "../forms/form-field.tsx";
@@ -26,9 +26,19 @@ import {
 
 const NO_CUSTOM_FIELDS: readonly ContactField[] = [];
 
+const MAX_LISTS_FOR_NEW_CONTACT = 100;
+
+const FieldIssue = Schema.Struct({ message: Schema.String });
+
+const decodeFieldIssue = Schema.decodeUnknownOption(FieldIssue);
+
 const NewContact = Schema.Struct({
   email: ContactEmail,
-  listIds: Schema.Array(ListIdSchema),
+  listIds: Schema.Array(ListIdSchema).check(
+    Schema.isMaxLength(MAX_LISTS_FOR_NEW_CONTACT, {
+      message: `Choose up to ${MAX_LISTS_FOR_NEW_CONTACT} lists when adding a contact.`,
+    })
+  ),
 });
 
 const selectedLists = (lists: readonly List[], ids: readonly string[]) =>
@@ -41,8 +51,20 @@ const addContactFailureMessage = (error: Error) =>
     overrides: {
       InsufficientScope:
         "You don’t have permission to add contacts to this organization.",
-      InvalidContactFieldValue:
-        "One of the custom field values isn’t valid. Check the fields and try again.",
+      InvalidContactFieldValue: (failure) => {
+        if (
+          Predicate.hasProperty(failure, "detail") &&
+          Predicate.isString(failure.detail)
+        ) {
+          const detail = failure.detail.trim();
+
+          if (detail !== "") {
+            return detail;
+          }
+        }
+
+        return "One of the custom field values isn’t valid. Check the fields and try again.";
+      },
       ListNotFound:
         "One of the lists you chose no longer exists. Reload the page, then try again.",
       OrganizationNotFound: "This organization is no longer available.",
@@ -77,6 +99,7 @@ export const AddContactDialog = ({
   preselected: readonly ListId[];
 }) => {
   const create = useCreateContact(organization.id);
+  const { reset: resetCreate } = create;
   const toasts = useConfirmationToast();
   const formId = useId();
   const emailField = useRef<HTMLInputElement>(null);
@@ -90,6 +113,17 @@ export const AddContactDialog = ({
   const [fieldErrors, setFieldErrors] = useState<
     Readonly<Record<string, string>>
   >({});
+
+  const [wasOpen, setWasOpen] = useState(open);
+
+  if (open && !wasOpen) {
+    setWasOpen(true);
+    setFieldDrafts(draftsFromFields(customFields));
+    setFieldErrors({});
+    setSubmissionAttempt(0);
+  } else if (!open && wasOpen) {
+    setWasOpen(false);
+  }
 
   const blank: typeof NewContact.Encoded = { email: "", listIds: preselected };
 
@@ -147,6 +181,7 @@ export const AddContactDialog = ({
                   },
                 },
               }));
+              emailField.current?.focus();
             }
           },
           onSuccess: (contact) => {
@@ -165,6 +200,29 @@ export const AddContactDialog = ({
     },
     validators: { onSubmit: Schema.toStandardSchemaV1(NewContact) },
   });
+
+  const prevOpenRef = useRef(open);
+  const preselectedRef = useRef(preselected);
+
+  useEffect(() => {
+    preselectedRef.current = preselected;
+  }, [preselected]);
+
+  useEffect(() => {
+    const justOpened = open && !prevOpenRef.current;
+    prevOpenRef.current = open;
+
+    if (justOpened) {
+      form.reset({ email: "", listIds: preselectedRef.current });
+      resetCreate();
+    }
+  }, [form, open, resetCreate]);
+
+  const clearCreateError = () => {
+    if (create.isError) {
+      create.reset();
+    }
+  };
 
   const failedOtherwise =
     create.isError && !Predicate.isTagged(create.error, "ContactAlreadyExists");
@@ -195,7 +253,7 @@ export const AddContactDialog = ({
             variant="error"
           />
         ) : null}
-        <form.Field name="email">
+        <form.Field listeners={{ onChange: clearCreateError }} name="email">
           {(field) => (
             <FormField
               autoComplete="off"
@@ -211,12 +269,19 @@ export const AddContactDialog = ({
           )}
         </form.Field>
         {lists.length === 0 ? null : (
-          <form.Field name="listIds">
+          <form.Field listeners={{ onChange: clearCreateError }} name="listIds">
             {(field) => {
               const chosenLists = selectedLists(lists, field.state.value);
 
               const descriptionLists =
                 chosenLists.length > 0 ? chosenLists : lists;
+
+              const listError = Option.getOrUndefined(
+                Option.map(
+                  decodeFieldIssue(field.state.meta.errors.at(0)),
+                  (issue) => issue.message
+                )
+              );
 
               return (
                 <fieldset className="flex flex-col">
@@ -225,32 +290,62 @@ export const AddContactDialog = ({
                   </legend>
                   <p className="mt-0.5 mb-2 text-sm leading-4.5 text-kumo-subtle">
                     {addContactListsDescription(descriptionLists)}
+                    {lists.length > MAX_LISTS_FOR_NEW_CONTACT
+                      ? ` Choose up to ${formatCount(MAX_LISTS_FOR_NEW_CONTACT)} lists.`
+                      : ""}
                   </p>
+                  {listError === undefined ? null : (
+                    <p className="mb-2 text-sm text-kumo-danger" role="alert">
+                      {listError}
+                    </p>
+                  )}
                   <ul className="-mx-1 flex max-h-56 flex-col overflow-y-auto px-1 wrap-anywhere">
-                    {lists.map((list) => (
-                      <li
-                        className="flex min-h-11 shrink-0 items-center gap-3 border-b border-kumo-hairline py-2 first:border-t"
-                        key={list.id}
-                      >
-                        <Checkbox
-                          checked={field.state.value.includes(list.id)}
-                          label={list.name}
-                          onCheckedChange={(checked) =>
-                            field.handleChange(
-                              checked
-                                ? [...field.state.value, list.id]
-                                : field.state.value.filter(
+                    {lists.map((list) => {
+                      const isChecked = field.state.value.includes(list.id);
+
+                      const atLimit =
+                        !isChecked &&
+                        field.state.value.length >= MAX_LISTS_FOR_NEW_CONTACT;
+
+                      return (
+                        <li
+                          className="flex min-h-11 shrink-0 items-center gap-3 border-b border-kumo-hairline py-2 first:border-t"
+                          key={list.id}
+                        >
+                          <Checkbox
+                            checked={isChecked}
+                            disabled={atLimit}
+                            label={list.name}
+                            onCheckedChange={(checked) => {
+                              if (checked) {
+                                if (
+                                  isChecked ||
+                                  field.state.value.length >=
+                                    MAX_LISTS_FOR_NEW_CONTACT
+                                ) {
+                                  return;
+                                }
+
+                                field.handleChange([
+                                  ...field.state.value,
+                                  list.id,
+                                ]);
+                              } else {
+                                field.handleChange(
+                                  field.state.value.filter(
                                     (id) => id !== list.id
                                   )
-                            )
-                          }
-                        />
-                        <span className="ml-auto shrink-0 text-sm text-kumo-subtle tabular-nums">
-                          {formatCount(list.subscriptions.subscribed)}{" "}
-                          subscribed
-                        </span>
-                      </li>
-                    ))}
+                                );
+                              }
+                            }}
+                          />
+                          <span className="ml-auto shrink-0 text-sm text-kumo-subtle tabular-nums">
+                            {formatCount(list.subscriptions.subscribed)}{" "}
+                            subscribed
+                          </span>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </fieldset>
               );
@@ -262,6 +357,7 @@ export const AddContactDialog = ({
           drafts={fieldDrafts}
           errors={fieldErrors}
           onChange={(key, value) => {
+            clearCreateError();
             setFieldDrafts((current) => ({ ...current, [key]: value }));
             setFieldErrors((current) =>
               Object.fromEntries(

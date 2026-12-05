@@ -19,7 +19,7 @@ import {
 import type { RowSelectionState } from "@tanstack/react-table";
 import { Array as Arr } from "effect";
 import type { DateTime } from "effect";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { loadingFirstTime } from "../api.ts";
 import {
@@ -37,6 +37,7 @@ import { SelectionBar, TableRegion, Toolbar } from "../layout/table-region.tsx";
 import { AddContactDialog } from "./add-contact-dialog.tsx";
 import { AddToListDialog } from "./add-to-list-dialog.tsx";
 import { useContactFields, useContactPage, useLists } from "./audience-api.ts";
+import type { ContactPageResult, InvalidFieldFilter } from "./audience-api.ts";
 import type { ContactSearch } from "./contact-search.ts";
 import { DataTable } from "./data-table.tsx";
 import type { StackedArea } from "./data-table.tsx";
@@ -494,16 +495,20 @@ const EmailSearchInput = ({
 
 const NoContacts = ({
   addButton,
+  invalidFieldFilter,
   list,
   onAdd,
+  onClearFieldFilter,
   onClearFilters,
   onShowAll,
   search,
   status,
 }: {
   addButton: React.RefObject<HTMLButtonElement | null>;
+  invalidFieldFilter: InvalidFieldFilter | undefined;
   list: List | undefined;
   onAdd: () => void;
+  onClearFieldFilter: () => void;
   onClearFilters: () => void;
   onShowAll: () => void;
   search: ContactSearch;
@@ -514,6 +519,31 @@ const NoContacts = ({
       Add contact
     </Button>
   );
+
+  if (invalidFieldFilter !== undefined) {
+    const isNotFound = invalidFieldFilter.kind === "not-found";
+
+    return (
+      <EmptyState
+        actions={
+          <Button onClick={onClearFieldFilter} variant="secondary">
+            Clear field filter
+          </Button>
+        }
+        description={
+          isNotFound
+            ? "It may have been deleted or belong to another organization."
+            : (invalidFieldFilter.detail ??
+              "The filter value doesn’t match this custom field’s type.")
+        }
+        title={
+          isNotFound
+            ? "That custom field doesn’t exist"
+            : "That field filter isn’t valid"
+        }
+      />
+    );
+  }
 
   if (search.search !== undefined || search.fieldKey !== undefined) {
     return (
@@ -601,7 +631,7 @@ const ContactsTable = ({
   onEditContact: (contact: Contact, trigger: HTMLButtonElement) => void;
   onSearch: (search: ContactSearch) => void;
   organization: Organization;
-  page: ContactPage;
+  page: Exclude<ContactPageResult, null>;
   query: ReturnType<typeof useContactPage>;
   search: ContactSearch;
   shownList: List | undefined;
@@ -692,7 +722,7 @@ const ContactsTable = ({
         />
       )}
       {search.fieldKey === undefined ? null : (
-        <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-kumo-line bg-kumo-elevated px-3 text-sm text-kumo-strong">
+        <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-kumo-line bg-kumo-elevated pr-1.5 pl-3 text-sm text-kumo-strong">
           <span>
             {formatFieldFilterChip(
               customFields,
@@ -703,7 +733,7 @@ const ContactsTable = ({
           </span>
           <button
             aria-label="Remove field filter"
-            className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
             onClick={() => {
               const {
                 fieldKey: _fk,
@@ -713,7 +743,14 @@ const ContactsTable = ({
               } = withoutCursors(search);
 
               onSearch(rest);
-              filterFieldButton.current?.focus();
+
+              if (filterFieldButton.current === null) {
+                document
+                  .querySelector<HTMLElement>('[aria-label="Search contacts"]')
+                  ?.focus();
+              } else {
+                filterFieldButton.current.focus();
+              }
             }}
             type="button"
           >
@@ -736,6 +773,17 @@ const ContactsTable = ({
 
   const showAll = () =>
     onSearch(search.status === undefined ? {} : { listId: list?.id });
+
+  const clearFieldFilter = () => {
+    const {
+      fieldKey: _fk,
+      fieldOp: _fo,
+      fieldValue: _fv,
+      ...rest
+    } = withoutCursors(search);
+
+    onSearch(rest);
+  };
 
   const clearFilters = () => onSearch({});
 
@@ -795,8 +843,10 @@ const ContactsTable = ({
         {page.total === 0 ? (
           <NoContacts
             addButton={addContactButton}
+            invalidFieldFilter={page.invalidFieldFilter}
             list={shownList}
             onAdd={onAddContact}
+            onClearFieldFilter={clearFieldFilter}
             onClearFilters={clearFilters}
             onShowAll={showAll}
             search={shownSearch}
@@ -914,7 +964,7 @@ const ContactsHeaderActions = ({
   lists: readonly List[];
   onAddContact: () => void;
   onExport: () => void;
-  page: ContactPage;
+  page: Exclude<ContactPageResult, null>;
   shownSearch: ContactSearch;
 }) => (
   <>
@@ -970,15 +1020,19 @@ export const ContactsPage = ({
   const adding = useDialog();
   const exporting = useDialog();
   const editing = useDialog();
+  const { setOpen: setEditingOpen } = editing;
   const [editingContact, setEditingContact] = useState<Contact | undefined>();
 
   const startAdding = () => adding.setOpen(true);
 
-  const startEditing = (contact: Contact, trigger: HTMLButtonElement) => {
-    editTriggerRef.current = trigger;
-    setEditingContact(contact);
-    editing.setOpen(true);
-  };
+  const startEditing = useCallback(
+    (contact: Contact, trigger: HTMLButtonElement) => {
+      editTriggerRef.current = trigger;
+      setEditingContact(contact);
+      setEditingOpen(true);
+    },
+    [setEditingOpen]
+  );
 
   const addContactButton = useRef<HTMLButtonElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
@@ -1110,7 +1164,11 @@ export const ContactsPage = ({
       actions={actions}
       description={`Everyone in ${organization.name}’s audience. Each address appears once.`}
       title="Contacts"
-      titleDetail={countOf(lists.data, page.data, shownList, shownSearch)}
+      titleDetail={
+        ready
+          ? countOf(lists.data, loadedPage, shownList, shownSearch)
+          : undefined
+      }
     >
       {body()}
       <AddContactDialog

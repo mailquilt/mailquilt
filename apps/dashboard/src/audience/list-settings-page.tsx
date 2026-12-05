@@ -12,8 +12,9 @@ import type {
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Schema } from "effect";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
@@ -35,15 +36,58 @@ const DoubleOptInFormSchema = Schema.Struct({
   subject: ConfirmationEmailSubject,
 });
 
+const connectionsFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback: "Provider connections didn’t load.",
+    overrides: {
+      InsufficientScope:
+        "You don’t have permission to view provider connections.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
+
+const updateListFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t save these list settings. Check your connection, then try again.",
+    overrides: {
+      InsufficientScope: "You don’t have permission to update list settings.",
+      ListNotFound:
+        "This list no longer exists. Reload the page, then try again.",
+      OrganizationNotFound: "This organization is no longer available.",
+      ProviderConnectionNotFound:
+        "That provider connection no longer exists. Choose another connection and try again.",
+    },
+  });
+
 const ProviderConnectionField = ({
   connectionsQuery,
+  fallbackFocusRef,
   onChange,
   value,
 }: {
   connectionsQuery: ReturnType<typeof useProviderConnections>;
+  fallbackFocusRef: React.RefObject<HTMLElement | null>;
   onChange: (next: ProviderConnectionId | null) => void;
   value: ProviderConnectionId | null;
 }) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const retriedRef = useRef(false);
+
+  useEffect(() => {
+    if (!retriedRef.current || connectionsQuery.data === undefined) {
+      return;
+    }
+
+    retriedRef.current = false;
+
+    if (connectionsQuery.data.length > 0) {
+      containerRef.current?.querySelector<HTMLElement>("button")?.focus();
+    } else {
+      fallbackFocusRef.current?.focus();
+    }
+  }, [connectionsQuery.data, fallbackFocusRef]);
+
   if (loadingFirstTime(connectionsQuery)) {
     return (
       <div className="flex flex-col gap-1">
@@ -65,13 +109,24 @@ const ProviderConnectionField = ({
         </span>
         <Banner
           role="alert"
-          title="Provider connections didn’t load."
+          title={
+            connectionsQuery.isError
+              ? connectionsFailureMessage(connectionsQuery.error)
+              : "Provider connections didn’t load."
+          }
           variant="error"
         />
         <div>
           <Button
             aria-busy={connectionsQuery.isFetching}
-            onClick={() => connectionsQuery.refetch()}
+            onClick={() => {
+              if (connectionsQuery.isFetching) {
+                return;
+              }
+
+              retriedRef.current = true;
+              connectionsQuery.refetch();
+            }}
             size="sm"
             type="button"
             variant="secondary"
@@ -98,7 +153,7 @@ const ProviderConnectionField = ({
   ];
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1" ref={containerRef}>
       <span className="text-sm font-medium text-kumo-strong">
         Send confirmation through
       </span>
@@ -134,6 +189,7 @@ const DoubleOptInSection = ({
   const update = useUpdateList(organization.id, list.id);
   const toasts = useConfirmationToast();
   const formId = useId();
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
   const doubleOptInId = useId();
   const doubleOptInLabelId = useId();
   const doubleOptInDescId = useId();
@@ -202,6 +258,7 @@ const DoubleOptInSection = ({
         <Button
           aria-busy={update.isPending}
           form={formId}
+          ref={saveButtonRef}
           type="submit"
           variant="primary"
         >
@@ -279,6 +336,7 @@ const DoubleOptInSection = ({
 
         <ProviderConnectionField
           connectionsQuery={connectionsQuery}
+          fallbackFocusRef={saveButtonRef}
           onChange={(next) => {
             setProviderConnectionId(next);
             clearUpdateError();
@@ -289,7 +347,7 @@ const DoubleOptInSection = ({
         {update.isError ? (
           <Banner
             role="alert"
-            title="Mailquilt couldn’t save these list settings. Check your connection, then try again."
+            title={updateListFailureMessage(update.error)}
             variant="error"
           />
         ) : null}
@@ -315,7 +373,7 @@ export const ListSettingsPage = ({
     retryWhenFailed: false,
   });
 
-  if (loadingFirstTime(listQuery)) {
+  if (loadingFirstTime(listQuery) || loadingFirstTime(connectionsQuery)) {
     return <PageAreaLoading label="Loading list settings" />;
   }
 

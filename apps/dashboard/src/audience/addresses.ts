@@ -36,13 +36,20 @@ export const suppressedMessage = (
   const total = added + alreadySuppressed;
 
   if (added === 0) {
+    let title: string;
+
+    if (only !== undefined) {
+      title = `${wrappableAddress(only)} was already suppressed`;
+    } else if (total === 1) {
+      title = "1 address was already suppressed";
+    } else {
+      title = `All ${formatCount(total)} were already suppressed`;
+    }
+
     return {
       description:
         alsoSkipped === undefined ? "Nothing changed." : `${alsoSkipped}.`,
-      title:
-        only === undefined
-          ? `All ${formatCount(total)} were already suppressed`
-          : `${wrappableAddress(only)} was already suppressed`,
+      title,
     };
   }
 

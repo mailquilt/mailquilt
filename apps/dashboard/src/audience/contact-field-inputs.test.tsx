@@ -1,5 +1,5 @@
 import { Contact, ContactField, Organization } from "@repo/domain";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { DateTime, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
@@ -11,10 +11,12 @@ import {
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import {
+  CustomFieldInputs,
   draftsFromFields,
   parseCustomFieldDrafts,
 } from "./contact-field-inputs.tsx";
 import { EditContactDialog } from "./edit-contact-dialog.tsx";
+import { FieldFilterDialog } from "./field-filter-dialog.tsx";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -463,5 +465,117 @@ describe("edit contact dialog", () => {
     await expect(
       screen.findByText("Unknown custom field 'plan'.")
     ).resolves.toBeTruthy();
+  });
+
+  it("forwards aria-describedby and aria-invalid onto boolean LabeledSelect triggers", () => {
+    render(
+      <CustomFieldInputs
+        definitions={[OPTED_IN_FIELD]}
+        drafts={{ beta_tester: "invalid" }}
+        errors={{ beta_tester: "Choose Yes or No." }}
+        onChange={() => {}}
+      />
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "Beta tester" });
+    const alert = screen.getByRole("alert");
+
+    expect(alert.textContent).toBe("Choose Yes or No.");
+    expect(trigger.getAttribute("aria-invalid")).toBe("true");
+    expect(trigger.getAttribute("aria-describedby")).toBe(alert.id);
+  });
+
+  it("maps RateLimited errors in EditContactDialog and clears them on edit", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.put("*/api/organizations/:organizationId/contacts/:contactId", () =>
+        HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 25 },
+          { status: 429 }
+        )
+      )
+    );
+
+    renderWithOrganizations(
+      <EditContactDialog
+        contact={ADA}
+        customFields={[PLAN_FIELD]}
+        finalFocus={{ current: null }}
+        onOpenChange={vi.fn<(open: boolean) => void>()}
+        open
+        organization={organization}
+      />
+    );
+
+    const planInput = await screen.findByLabelText("Plan");
+
+    fireEvent.change(planInput, { target: { value: "enterprise" } });
+    fireEvent.submit(planInput.closest("form") ?? document.body);
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("Too many requests");
+    expect(alert.textContent).toContain("25 seconds");
+
+    fireEvent.change(planInput, { target: { value: "starter" } });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+  });
+
+  it("rejects badInput on number filters in FieldFilterDialog", async () => {
+    const onApply =
+      vi.fn<React.ComponentProps<typeof FieldFilterDialog>["onApply"]>();
+
+    render(
+      <FieldFilterDialog
+        fields={[SEATS_FIELD, OPTED_IN_FIELD]}
+        finalFocus={{ current: null }}
+        initialKey="seats"
+        initialValue="5"
+        onApply={onApply}
+        onOpenChange={() => {}}
+        open
+      />
+    );
+
+    const seatsInput = await screen.findByLabelText("Value");
+
+    setBadInput(seatsInput, true);
+    fireEvent.change(seatsInput, { target: { value: "" } });
+    fireEvent.submit(seatsInput.closest("form") ?? document.body);
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toBe("Enter a valid number.");
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it("normalizes invalid boolean filter values to match the displayed selection", async () => {
+    const onApplyBool =
+      vi.fn<React.ComponentProps<typeof FieldFilterDialog>["onApply"]>();
+
+    render(
+      <FieldFilterDialog
+        fields={[OPTED_IN_FIELD]}
+        finalFocus={{ current: null }}
+        initialKey="beta_tester"
+        initialValue="maybe"
+        onApply={onApplyBool}
+        onOpenChange={() => {}}
+        open
+      />
+    );
+
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.submit(dialog.querySelector("form") ?? dialog);
+
+    expect(onApplyBool).toHaveBeenCalledWith({
+      fieldKey: "beta_tester",
+      fieldOp: undefined,
+      fieldValue: "true",
+    });
   });
 });

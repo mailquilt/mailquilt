@@ -5,6 +5,7 @@ import { useForm } from "@tanstack/react-form";
 import { Schema } from "effect";
 import { useId, useRef } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
@@ -12,6 +13,17 @@ import { useConfirmationToast } from "../layout/toast.tsx";
 import { useCreateList } from "./audience-api.ts";
 
 const NewList = Schema.Struct({ name: ListName });
+
+const createListFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t create the list. Check your connection, then try again.",
+    overrides: {
+      InsufficientScope:
+        "You don’t have permission to create lists in this organization.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
 
 /**
  * Names a new List. It starts empty; Contacts are added from Contacts. Give
@@ -77,7 +89,7 @@ export const NewListDialog = ({
         {create.isError ? (
           <Banner
             role="alert"
-            title="Mailquilt couldn’t create the list. Check your connection, then try again."
+            title={createListFailureMessage(create.error)}
             variant="error"
           />
         ) : null}

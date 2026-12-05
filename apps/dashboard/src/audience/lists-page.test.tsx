@@ -1,4 +1,5 @@
 import { Organization } from "@repo/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
@@ -27,6 +28,24 @@ const NEWS = {
   id: "lst_01h455vb4pex5vsknk084sn02q",
   name: "Weekly news",
   subscriptions: { pending: 386, subscribed: 1204, unsubscribed: 52 },
+};
+
+const RefreshableLists = () => {
+  const queryClient = useQueryClient();
+
+  return (
+    <>
+      <button
+        onClick={() => {
+          void queryClient.invalidateQueries();
+        }}
+        type="button"
+      >
+        Refresh lists
+      </button>
+      <ListsPage organization={organization} />
+    </>
+  );
 };
 
 describe("lists page", () => {
@@ -111,5 +130,72 @@ describe("lists page", () => {
     await expect(
       screen.findByRole("row", { name: /Weekly news/u })
     ).resolves.toBeTruthy();
+  });
+
+  it("keeps an open row DropdownMenu mounted when a refetch changes the biggest list count", async () => {
+    let currentLists = [NEWS];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json(currentLists)
+      )
+    );
+
+    renderWithOrganizations(<RefreshableLists />);
+
+    const moreTrigger = await screen.findByRole("button", {
+      name: "More for Weekly news",
+    });
+
+    fireEvent.click(moreTrigger);
+
+    await expect(
+      screen.findByRole("menuitem", { name: "Double opt-in" })
+    ).resolves.toBeTruthy();
+
+    currentLists = [
+      {
+        ...NEWS,
+        subscriptions: { pending: 386, subscribed: 5000, unsubscribed: 52 },
+      },
+    ];
+    fireEvent.click(
+      screen.getByRole("button", { hidden: true, name: "Refresh lists" })
+    );
+
+    await expect(screen.findAllByText("5,000")).resolves.toBeTruthy();
+    expect(
+      screen.getByRole("menuitem", { name: "Double opt-in" })
+    ).toBeTruthy();
+  });
+
+  it("maps RateLimited errors through matchApiError in NewListDialog", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([])
+      ),
+      http.post("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 12 },
+          { status: 429 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<ListsPage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "New list" }));
+
+    const nameInput = await screen.findByLabelText("List name");
+
+    fireEvent.change(nameInput, { target: { value: "Weekly news" } });
+    fireEvent.submit(nameInput.closest("form") ?? document.body);
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("Too many requests");
+    expect(alert.textContent).toContain("12 seconds");
   });
 });

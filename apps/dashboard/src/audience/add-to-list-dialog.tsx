@@ -1,7 +1,14 @@
 import { Banner, Radio } from "@cloudflare/kumo";
-import type { AddedToList, ContactId, List, Organization } from "@repo/domain";
+import type {
+  AddedToList,
+  ContactId,
+  List,
+  ListId,
+  Organization,
+} from "@repo/domain";
 import { useId, useState } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useAddToList } from "./audience-api.ts";
@@ -13,6 +20,21 @@ const contacts = (count: number) =>
 
 const people = (count: number, one: string, many: string) =>
   `${formatCount(count)} ${count === 1 ? one : many}`;
+
+const addToListFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t add them. Check your connection, then try again.",
+    overrides: {
+      ContactNotFound:
+        "One of the selected contacts no longer exists. Reload the page, then try again.",
+      InsufficientScope:
+        "You don’t have permission to add contacts to lists in this organization.",
+      ListNotFound:
+        "That list no longer exists. Reload the page, then try again.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
 
 /** What adding Contacts to `list` did, in a sentence each. */
 export const addedToListMessage = (result: AddedToList, list: List) => {
@@ -65,9 +87,10 @@ export const AddToListDialog = ({
   const add = useAddToList(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
-  const [chosen, setChosen] = useState(lists[0]?.id);
+  const [chosen, setChosen] = useState<ListId | undefined>(lists[0]?.id);
 
-  const list = lists.find((candidate) => candidate.id === chosen);
+  const list = lists.find((candidate) => candidate.id === chosen) ?? lists[0];
+  const selectedId = list?.id;
 
   return (
     <ActionDialog
@@ -105,19 +128,20 @@ export const AddToListDialog = ({
         {add.isError ? (
           <Banner
             role="alert"
-            title="Mailquilt couldn’t add them. Check your connection, then try again."
+            title={addToListFailureMessage(add.error)}
             variant="error"
           />
         ) : null}
         <Radio.Group
           onValueChange={(value) => {
-            setChosen(value);
+            const matched = lists.find((candidate) => candidate.id === value);
+            setChosen(matched?.id);
 
             if (add.isError) {
               add.reset();
             }
           }}
-          value={chosen}
+          value={selectedId ?? ""}
         >
           <Radio.Legend className="sr-only">List</Radio.Legend>
           <ul className="-mx-1 flex max-h-64 flex-col overflow-y-auto px-1 wrap-anywhere">

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { WRAP_POINT, wrappableAddress } from "./format.ts";
+import { suppressedMessage } from "./addresses.ts";
+import {
+  formatRows,
+  formatSize,
+  WRAP_POINT,
+  wrappableAddress,
+} from "./format.ts";
 
 const shown = (address: string) =>
   wrappableAddress(address).replaceAll(WRAP_POINT, "|");
@@ -15,4 +21,33 @@ describe(wrappableAddress, () => {
       expect(shown(address)).toBe(expected);
     }
   );
+});
+
+describe(formatSize, () => {
+  it.each([
+    [0, "0 B"],
+    [512, "1 KB"],
+    [10 * 1024 * 1024, "10 MB"],
+    [10 * 1024 * 1024 + 1, "10.1 MB"],
+  ])("formats %i bytes as %s", (bytes, expected) => {
+    expect(formatSize(bytes)).toBe(expected);
+  });
+});
+
+describe(formatRows, () => {
+  it("uses singular and plural row counts", () => {
+    expect(formatRows(1)).toBe("1 row");
+    expect(formatRows(2)).toBe("2 rows");
+  });
+});
+
+describe(suppressedMessage, () => {
+  it("uses singular grammar when one already-suppressed address has no named address", () => {
+    expect(suppressedMessage({ added: 0, alreadySuppressed: 1 }).title).toBe(
+      "1 address was already suppressed"
+    );
+    expect(suppressedMessage({ added: 0, alreadySuppressed: 2 }).title).toBe(
+      "All 2 were already suppressed"
+    );
+  });
 });
