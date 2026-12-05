@@ -1,11 +1,16 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Schema } from "effect";
 
-import { EmailAddress, MAX_EMAIL_LENGTH } from "./account.ts";
+import { EmailAddress, MAX_EMAIL_LENGTH, PersonName } from "./account.ts";
 import { InvitationEmail } from "./invitation.ts";
 
 const isEmailAddress = Schema.is(EmailAddress);
 const decodeInvitationEmail = Schema.decodeUnknownOption(InvitationEmail);
+const decodePersonName = Schema.decodeUnknownOption(PersonName);
+
+const decodeNullablePersonName = Schema.decodeUnknownOption(
+  Schema.NullOr(PersonName)
+);
 
 const emailOfLength = (length: number) => {
   const domain = "@example.com";
@@ -26,5 +31,22 @@ describe("account and invitation email length cap", () => {
 
     assert.strictEqual(decodeInvitationEmail(`  ${atLimit}  `)._tag, "Some");
     assert.strictEqual(decodeInvitationEmail(overLimit)._tag, "None");
+  });
+});
+
+describe("person name validation", () => {
+  it("trims surrounding spaces, enforces non-empty and 100-character max, and allows null for magic-link members", () => {
+    const trimmed = decodePersonName("  Ada Lovelace  ");
+    assert.strictEqual(trimmed._tag, "Some");
+
+    if (trimmed._tag === "Some") {
+      assert.strictEqual(trimmed.value, "Ada Lovelace");
+    }
+
+    assert.strictEqual(decodePersonName("")._tag, "None");
+    assert.strictEqual(decodePersonName("   ")._tag, "None");
+    assert.strictEqual(decodePersonName("a".repeat(100))._tag, "Some");
+    assert.strictEqual(decodePersonName("a".repeat(101))._tag, "None");
+    assert.strictEqual(decodeNullablePersonName(null)._tag, "Some");
   });
 });

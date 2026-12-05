@@ -33,6 +33,18 @@ describe("custom field keys", () => {
   ])("rejects invalid field key %j", (invalid) => {
     expect(() => decodeKey(invalid)).toThrow(/./u);
   });
+
+  it.each([
+    "email",
+    "EMAIL",
+    "  Email  ",
+    "created_at",
+    "CREATED_AT",
+    "opted_out_at",
+    "Opted_Out_At",
+  ])("rejects reserved built-in Contact column key %j", (reserved) => {
+    expect(() => decodeKey(reserved)).toThrow(/reserved/iu);
+  });
 });
 
 describe("ISO calendar date validation", () => {

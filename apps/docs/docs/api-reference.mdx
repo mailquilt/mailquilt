@@ -39,11 +39,11 @@ API keys are strictly for **server-to-server** use. Mailquilt does not send `Acc
 
 | Scope | Grants access to |
 | --- | --- |
-| `contacts:read` | List and read Contacts, Contact custom fields, Contact imports, and import skipped rows |
+| `contacts:read` | List and read Contacts, Contact custom fields, Contact imports, and import skipped rows; also required alongside `campaigns:read` for Contact-based Campaign previews (`contactId`) |
 | `contacts:write` | Create and update Contacts, create/update/remove Contact custom fields, upload and start Contact imports |
 | `lists:read` | List and read Lists and List signup forms |
 | `lists:write` | Create and update Lists, add Contacts to Lists, update List signup forms |
-| `campaigns:read` | List and read Campaigns, Campaign reports, recipient counts, and Campaign previews; list and read Templates; list uploaded Images |
+| `campaigns:read` | List and read Campaigns, Campaign reports, recipient counts, and Campaign previews (Contact-based previews using `contactId` also require `contacts:read`); list and read Templates; list uploaded Images |
 | `campaigns:write` | Create, update, send, schedule, cancel Campaign schedules, pause, resume, and cancel Campaigns; create, update, and delete Templates and create a Campaign from a Template; upload and delete Images |
 | `suppressions:read` | List Suppressions |
 | `suppressions:write` | Add manual Suppressions and remove manual Suppressions |
@@ -56,7 +56,7 @@ The following endpoints require a signed-in browser session and reject API keys 
 - **Organizations**: Listing, creating, and reading Organizations, updating postal address or tracking domain, and deleting an Organization.
 - **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, setting the Campaign default, fetching the SES notifications URL, and sending provider test emails.
 - **Sending Domains**: Listing and reading Sending Domains, and adding, checking, or removing Sending Domains.
-- **Members and Invitations**: Listing members, changing member roles, removing members, and listing, creating, revoking, or accepting invitations.
+- **Members and Invitations**: Listing members, changing member roles, removing members, and listing, creating, resending (`invitations.resend`), revoking, or accepting invitations.
 - **API Keys and Security Events**: Listing, creating, and revoking API keys, and viewing Organization security events.
 - **Instance Administration**: Viewing and updating instance settings, sign-up policy, system mailer, update checks, and listing, suspending, or unsuspending Organizations.
 

@@ -90,7 +90,7 @@ export const ContactImportStartInput = Schema.Struct({
 export class ContactImport extends Schema.Class<ContactImport>("ContactImport")(
   {
     id: ContactImportIdSchema,
-    filename: Schema.NullOr(Schema.String),
+    filename: Schema.NullOr(ContactImportFilename),
     status: ContactImportStatusSchema,
     headers: Schema.Array(Schema.String),
     sampleRows: Schema.Array(Schema.Array(Schema.String)),

@@ -1,8 +1,14 @@
-import { Result } from "effect";
+import { Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 import { describe, expect, it } from "vitest";
 
-import { sanitizeImageFilename, sniffImageContentType } from "./image.ts";
+import {
+  Image,
+  ImageFilename,
+  MAX_IMAGE_FILENAME_LENGTH,
+  sanitizeImageFilename,
+  sniffImageContentType,
+} from "./image.ts";
 
 const utf8 = (value: string) =>
   Result.getOrThrow(Base64.decode(Base64.encode(value)));
@@ -74,5 +80,28 @@ describe("image filename sanitization", () => {
     );
     expect(sanitizeImageFilename(null, "image/webp")).toBe("image.webp");
     expect(sanitizeImageFilename("   ", "image/gif")).toBe("image.gif");
+  });
+
+  it("enforces trimmed non-empty bounded ImageFilename on Image responses", () => {
+    const decodeFilename = Schema.decodeUnknownSync(ImageFilename);
+    const decodeImage = Schema.decodeUnknownSync(Image);
+
+    expect(decodeFilename("  hero.png  ")).toBe("hero.png");
+    expect(() => decodeFilename("")).toThrow(/./u);
+    expect(() => decodeFilename("   ")).toThrow(/./u);
+    expect(() =>
+      decodeFilename("a".repeat(MAX_IMAGE_FILENAME_LENGTH + 1))
+    ).toThrow(/./u);
+
+    expect(() =>
+      decodeImage({
+        byteSize: 128,
+        contentType: "image/png",
+        createdAt: "2026-12-05T00:00:00.000Z",
+        filename: "   ",
+        id: "img_01h455vb4pex5vsknk084sn02q",
+        url: "https://mail.example.com/images/org_01h455vb4pex5vsknk084sn02q/img_01h455vb4pex5vsknk084sn02q",
+      })
+    ).toThrow(/./u);
   });
 });

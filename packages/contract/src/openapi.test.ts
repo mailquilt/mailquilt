@@ -1,3 +1,5 @@
+import type { ApiKeyScope } from "@repo/domain";
+import { API_KEY_SCOPES } from "@repo/domain";
 import type { OpenApi } from "effect/http-api";
 import { describe, expect, it } from "vitest";
 
@@ -14,54 +16,57 @@ const HTTP_METHODS = [
   "trace",
 ] as const satisfies readonly OpenApi.OpenAPISpecMethodName[];
 
-const EXPECTED_BEARER_OPERATIONS = [
-  "campaigns.cancel",
-  "campaigns.cancelSchedule",
-  "campaigns.countRecipients",
-  "campaigns.create",
-  "campaigns.get",
-  "campaigns.list",
-  "campaigns.pause",
-  "campaigns.preview",
-  "campaigns.report",
-  "campaigns.resume",
-  "campaigns.schedule",
-  "campaigns.send",
-  "campaigns.update",
-  "contactFields.create",
-  "contactFields.get",
-  "contactFields.list",
-  "contactFields.remove",
-  "contactFields.update",
-  "contactImports.get",
-  "contactImports.list",
-  "contactImports.skippedRows",
-  "contactImports.start",
-  "contactImports.upload",
-  "contacts.create",
-  "contacts.get",
-  "contacts.list",
-  "contacts.update",
-  "images.list",
-  "images.remove",
-  "images.upload",
-  "lists.addContacts",
-  "lists.create",
-  "lists.get",
-  "lists.getSignupForm",
-  "lists.list",
-  "lists.update",
-  "lists.updateSignupForm",
-  "suppressions.add",
-  "suppressions.list",
-  "suppressions.remove",
-  "templates.create",
-  "templates.createCampaign",
-  "templates.get",
-  "templates.list",
-  "templates.remove",
-  "templates.update",
-];
+const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
+  string,
+  readonly ApiKeyScope[]
+> = new Map([
+  ["campaigns.cancel", ["campaigns:write"]],
+  ["campaigns.cancelSchedule", ["campaigns:write"]],
+  ["campaigns.countRecipients", ["campaigns:read"]],
+  ["campaigns.create", ["campaigns:write"]],
+  ["campaigns.get", ["campaigns:read"]],
+  ["campaigns.list", ["campaigns:read"]],
+  ["campaigns.pause", ["campaigns:write"]],
+  ["campaigns.preview", ["campaigns:read", "contacts:read"]],
+  ["campaigns.report", ["campaigns:read"]],
+  ["campaigns.resume", ["campaigns:write"]],
+  ["campaigns.schedule", ["campaigns:write"]],
+  ["campaigns.send", ["campaigns:write"]],
+  ["campaigns.update", ["campaigns:write"]],
+  ["contactFields.create", ["contacts:write"]],
+  ["contactFields.get", ["contacts:read"]],
+  ["contactFields.list", ["contacts:read"]],
+  ["contactFields.remove", ["contacts:write"]],
+  ["contactFields.update", ["contacts:write"]],
+  ["contactImports.get", ["contacts:read"]],
+  ["contactImports.list", ["contacts:read"]],
+  ["contactImports.skippedRows", ["contacts:read"]],
+  ["contactImports.start", ["contacts:write"]],
+  ["contactImports.upload", ["contacts:write"]],
+  ["contacts.create", ["contacts:write"]],
+  ["contacts.get", ["contacts:read"]],
+  ["contacts.list", ["contacts:read"]],
+  ["contacts.update", ["contacts:write"]],
+  ["images.list", ["campaigns:read"]],
+  ["images.remove", ["campaigns:write"]],
+  ["images.upload", ["campaigns:write"]],
+  ["lists.addContacts", ["lists:write"]],
+  ["lists.create", ["lists:write"]],
+  ["lists.get", ["lists:read"]],
+  ["lists.getSignupForm", ["lists:read"]],
+  ["lists.list", ["lists:read"]],
+  ["lists.update", ["lists:write"]],
+  ["lists.updateSignupForm", ["lists:write"]],
+  ["suppressions.add", ["suppressions:write"]],
+  ["suppressions.list", ["suppressions:read"]],
+  ["suppressions.remove", ["suppressions:write"]],
+  ["templates.create", ["campaigns:write"]],
+  ["templates.createCampaign", ["campaigns:write"]],
+  ["templates.get", ["campaigns:read"]],
+  ["templates.list", ["campaigns:read"]],
+  ["templates.remove", ["campaigns:write"]],
+  ["templates.update", ["campaigns:write"]],
+]);
 
 const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "apiKeys.create",
@@ -130,8 +135,13 @@ const collectOperations = (spec: OpenApi.OpenAPISpec) => {
   return operations;
 };
 
+const mentionedScopes = (description: string | undefined) =>
+  API_KEY_SCOPES.filter((scope) =>
+    (description ?? "").includes(`\`${scope}\``)
+  );
+
 describe("OpenAPI security metadata", () => {
-  it("declares bearerAuth on API-key operations and omits it on session-only and public operations", () => {
+  it("declares bearerAuth and exact scopes on API-key operations and omits them on session-only and public operations", () => {
     const spec = mailquiltOpenApiDocument();
     const operations = collectOperations(spec);
 
@@ -141,18 +151,40 @@ describe("OpenAPI security metadata", () => {
     const actualOperationIds = [...operations.keys()].toSorted();
 
     const expectedOperationIds = [
-      ...EXPECTED_BEARER_OPERATIONS,
+      ...EXPECTED_BEARER_OPERATION_SCOPES.keys(),
       ...EXPECTED_SESSION_ONLY_OPERATIONS,
       ...EXPECTED_PUBLIC_OPERATIONS,
     ].toSorted();
 
     expect(actualOperationIds).toStrictEqual(expectedOperationIds);
 
-    for (const operationId of EXPECTED_BEARER_OPERATIONS) {
+    for (const [
+      operationId,
+      expectedScopes,
+    ] of EXPECTED_BEARER_OPERATION_SCOPES) {
+      const operation = operations.get(operationId);
+
       expect(
-        operations.get(operationId)?.security,
+        operation?.security,
         `${operationId} should require bearerAuth`
       ).toStrictEqual([{ bearerAuth: [] }]);
+
+      for (const scope of expectedScopes) {
+        expect(
+          operation?.description,
+          `${operationId} should document the ${scope} scope`
+        ).toContain(`\`${scope}\``);
+      }
+
+      expect(
+        mentionedScopes(operation?.description).toSorted(),
+        `${operationId} should document only its expected scopes`
+      ).toStrictEqual([...expectedScopes].toSorted());
+
+      expect(
+        operation?.description ?? "",
+        `${operationId} accepts API keys and must not be marked Session-only`
+      ).not.toContain("Session-only");
     }
 
     for (const operationId of EXPECTED_SESSION_ONLY_OPERATIONS) {
@@ -166,13 +198,36 @@ describe("OpenAPI security metadata", () => {
         operation?.description,
         `${operationId} should document that it is session-only`
       ).toContain("Session-only");
+      expect(
+        mentionedScopes(operation?.description),
+        `${operationId} is session-only and must not document API key scopes`
+      ).toStrictEqual([]);
     }
 
     for (const operationId of EXPECTED_PUBLIC_OPERATIONS) {
+      const operation = operations.get(operationId);
+
       expect(
-        operations.get(operationId)?.security,
+        operation?.security,
         `${operationId} is public and must omit bearerAuth`
       ).toStrictEqual([]);
+      expect(
+        operation?.description ?? "",
+        `${operationId} is public and must omit Session-only`
+      ).not.toContain("Session-only");
+      expect(
+        mentionedScopes(operation?.description),
+        `${operationId} is public and must not document API key scopes`
+      ).toStrictEqual([]);
     }
+  });
+
+  it("documents the conditional contacts:read scope for Contact-based Campaign previews", () => {
+    const operations = collectOperations(mailquiltOpenApiDocument());
+    const previewDescription = operations.get("campaigns.preview")?.description;
+
+    expect(previewDescription).toContain("`campaigns:read`");
+    expect(previewDescription).toContain("`contacts:read`");
+    expect(previewDescription).toContain("`contactId`");
   });
 });
