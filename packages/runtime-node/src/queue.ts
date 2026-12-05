@@ -40,7 +40,9 @@ import {
   Context,
   DateTime,
   Effect,
+  Exit,
   Layer,
+  Option,
   pipe,
   Redacted,
   Schema,
@@ -71,6 +73,14 @@ const EVERY_DAY_AT_3_UTC = "0 3 * * *";
 
 const MESSAGES_QUEUE_OPTIONS = {
   expireInSeconds: BATCH_EXPIRES_IN_SECONDS,
+  heartbeatSeconds: HEARTBEAT_SECONDS,
+  retryBackoff: true,
+  retryDelay: QUEUE_RETRY_DELAY_SECONDS,
+  retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
+  retryLimit: QUEUE_RETRIES,
+};
+
+export const MAINTENANCE_QUEUE_OPTIONS = {
   heartbeatSeconds: HEARTBEAT_SECONDS,
   retryBackoff: true,
   retryDelay: QUEUE_RETRY_DELAY_SECONDS,
@@ -136,38 +146,87 @@ export const logBossError = (error: Error) =>
     })
   );
 
-class Boss extends Context.Service<Boss, PgBoss>()("@repo/runtime-node/Boss") {}
+export interface QueueBoss {
+  readonly insert: PgBoss["insert"];
+  readonly schedule: PgBoss["schedule"];
+  readonly work: PgBoss["work"];
+}
+
+export class Boss extends Context.Service<Boss, QueueBoss>()(
+  "@repo/runtime-node/Boss"
+) {}
+
+export interface BossLifecycle {
+  readonly createQueue: PgBoss["createQueue"];
+  readonly on: (event: "error", listener: (error: Error) => void) => void;
+  readonly start: () => Promise<void>;
+  readonly stop: PgBoss["stop"];
+  readonly updateQueue: PgBoss["updateQueue"];
+}
+
+export const acquireBoss = <T extends BossLifecycle>(create: () => T) =>
+  Effect.gen(function* setupBoss() {
+    const context = yield* Effect.context<never>();
+    const runFork = Effect.runForkWith(context);
+
+    const boss = yield* Effect.acquireRelease(
+      Effect.promise(async () => {
+        const instance = create();
+
+        instance.on("error", (error) => {
+          runFork(logBossError(error));
+        });
+
+        await instance.start();
+
+        return instance;
+      }),
+      (instance) => Effect.promise(() => instance.stop({ graceful: true }))
+    );
+
+    yield* Effect.promise(() =>
+      boss.createQueue(MESSAGES_QUEUE, MESSAGES_QUEUE_OPTIONS)
+    );
+    yield* Effect.promise(() =>
+      boss.updateQueue(MESSAGES_QUEUE, MESSAGES_QUEUE_OPTIONS)
+    );
+    yield* Effect.promise(() =>
+      boss.createQueue(MAINTENANCE_QUEUE, MAINTENANCE_QUEUE_OPTIONS)
+    );
+    yield* Effect.promise(() =>
+      boss.updateQueue(MAINTENANCE_QUEUE, MAINTENANCE_QUEUE_OPTIONS)
+    );
+
+    return boss;
+  });
 
 const BossLive = Layer.effect(
   Boss,
-  Effect.acquireRelease(
-    Effect.gen(function* startBoss() {
-      const url = yield* Config.Redacted("DATABASE_URL");
-      const context = yield* Effect.context<never>();
-      const runFork = Effect.runForkWith(context);
+  Effect.gen(function* startBoss() {
+    const url = yield* Config.Redacted("DATABASE_URL");
 
-      const boss = new PgBoss({
+    return yield* acquireBoss(() => {
+      const instance = new PgBoss({
         application_name: "mailquilt-queue",
         connectionString: Redacted.value(url),
       });
 
-      boss.on("error", (error) => {
-        runFork(logBossError(error));
-      });
-
-      yield* Effect.promise(() => boss.start());
-      yield* Effect.promise(() =>
-        boss.createQueue(MESSAGES_QUEUE, MESSAGES_QUEUE_OPTIONS)
-      );
-      yield* Effect.promise(() =>
-        boss.updateQueue(MESSAGES_QUEUE, MESSAGES_QUEUE_OPTIONS)
-      );
-      yield* Effect.promise(() => boss.createQueue(MAINTENANCE_QUEUE));
-
-      return boss;
-    }),
-    (boss) => Effect.promise(() => boss.stop({ graceful: true }))
-  )
+      return {
+        createQueue: instance.createQueue.bind(instance),
+        insert: instance.insert.bind(instance),
+        on: (event, listener) => {
+          instance.on(event, listener);
+        },
+        schedule: instance.schedule.bind(instance),
+        start: async () => {
+          await instance.start();
+        },
+        stop: instance.stop.bind(instance),
+        updateQueue: instance.updateQueue.bind(instance),
+        work: instance.work.bind(instance),
+      };
+    });
+  })
 );
 
 interface Job {
@@ -280,6 +339,12 @@ const consumeQueueJob = (job: NodeQueueJob) => {
               reason: failureReason(cause),
             };
 
+            if (Cause.hasInterruptsOnly(cause)) {
+              return Effect.logWarning(
+                "A queue message was interrupted; pg-boss will deliver it again"
+              ).pipe(Effect.annotateLogs(annotations));
+            }
+
             if (isDeferred(cause)) {
               return Effect.logWarning(
                 "A queue message was deferred; pg-boss will deliver it again"
@@ -289,7 +354,20 @@ const consumeQueueJob = (job: NodeQueueJob) => {
             return Effect.logError(
               "A queue message failed; pg-boss will deliver it again"
             ).pipe(Effect.annotateLogs(annotations));
-          })
+          }),
+          Effect.onInterrupt(() =>
+            Effect.logWarning(
+              "A queue message was interrupted; pg-boss will deliver it again"
+            ).pipe(
+              Effect.annotateLogs({
+                attempt,
+                jobId: job.id,
+                messageType: decoded._tag,
+                organizationId: decoded.organizationId,
+                queue: MESSAGES_QUEUE,
+              })
+            )
+          )
         ),
     })
   );
@@ -303,6 +381,73 @@ const consumeQueueJob = (job: NodeQueueJob) => {
  */
 export const consumeQueueJobs = (jobs: readonly NodeQueueJob[]) =>
   Effect.forEach(jobs, consumeQueueJob, { discard: true });
+
+const runMaintenanceTask = <A, E, R>(
+  task: string,
+  jobId: string,
+  effect: Effect.Effect<A, E, R>
+) =>
+  Effect.exit(
+    effect.pipe(
+      Effect.onInterrupt(() =>
+        Effect.logWarning("A maintenance job was interrupted").pipe(
+          Effect.annotateLogs({
+            jobId,
+            queue: MAINTENANCE_QUEUE,
+            task,
+          })
+        )
+      )
+    )
+  ).pipe(
+    Effect.flatMap((exit) => {
+      if (Exit.isSuccess(exit)) {
+        return Effect.succeed(Option.none<Cause.Cause<E>>());
+      }
+
+      if (Cause.hasInterruptsOnly(exit.cause)) {
+        return Effect.failCause(exit.cause);
+      }
+
+      return Effect.logError("A maintenance task failed").pipe(
+        Effect.annotateLogs({
+          jobId,
+          queue: MAINTENANCE_QUEUE,
+          reason: failureReason(exit.cause),
+          task,
+        }),
+        Effect.as(Option.some(exit.cause))
+      );
+    })
+  );
+
+/**
+ * Runs daily maintenance tasks independently so a failure in one does not skip
+ * the other. Each failure is logged with scrubbed details, and the job fails
+ * if either task failed so pg-boss retries it.
+ */
+export const runMaintenanceJob = (jobId: string) =>
+  Effect.gen(function* runMaintenance() {
+    const partitionsFailure = yield* runMaintenanceTask(
+      "maintainDeliveryEventPartitions",
+      jobId,
+      maintainDeliveryEventPartitions
+    );
+
+    const pruneFailure = yield* runMaintenanceTask(
+      "pruneExpiredSecurityEvents",
+      jobId,
+      pruneExpiredSecurityEvents
+    );
+
+    if (Option.isSome(partitionsFailure)) {
+      return yield* Effect.failCause(partitionsFailure.value);
+    }
+
+    if (Option.isSome(pruneFailure)) {
+      return yield* Effect.failCause(pruneFailure.value);
+    }
+  });
 
 /**
  * Starts consuming queued messages, and schedules the daily maintenance job,
@@ -319,33 +464,29 @@ export const QueueWorkersLive = Layer.effectDiscard(
     yield* createDeliveryEventPartitions;
 
     yield* Effect.promise(() =>
-      boss.work(MESSAGES_QUEUE, (jobs) => run(consumeQueueJobs(jobs)))
-    );
-
-    yield* Effect.promise(() =>
-      boss.work(MAINTENANCE_QUEUE, (jobs) =>
-        run(
-          Effect.all([
-            maintainDeliveryEventPartitions,
-            pruneExpiredSecurityEvents,
-          ]).pipe(
-            Effect.asVoid,
-            Effect.tapCause((cause) =>
-              Effect.logError("A maintenance job failed").pipe(
-                Effect.annotateLogs({
-                  jobId: jobs[0]?.id ?? "unknown",
-                  queue: MAINTENANCE_QUEUE,
-                  reason: failureReason(cause),
-                })
-              )
-            )
+      boss.work(MESSAGES_QUEUE, async (jobs) => {
+        await Promise.all(
+          jobs.map((job) =>
+            run(consumeQueueJobs([job]), { signal: job.signal })
           )
-        )
-      )
+        );
+      })
     );
 
     yield* Effect.promise(() =>
-      boss.schedule(MAINTENANCE_QUEUE, EVERY_DAY_AT_3_UTC)
+      boss.work(MAINTENANCE_QUEUE, async (jobs) => {
+        await Promise.all(
+          jobs.map((job) =>
+            run(runMaintenanceJob(job.id), { signal: job.signal })
+          )
+        );
+      })
+    );
+
+    yield* Effect.promise(() =>
+      boss.schedule(MAINTENANCE_QUEUE, EVERY_DAY_AT_3_UTC, null, {
+        missed: "once",
+      })
     );
   })
 );

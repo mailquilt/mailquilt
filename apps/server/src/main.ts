@@ -122,7 +122,8 @@ const ServerLive = HttpRouter.serve(
   )
 ).pipe(Layer.provide(HttpServerLive));
 
-const AppLive = Layer.mergeAll(ServerLive, QueueWorkersLive).pipe(
+const AppLive = ServerLive.pipe(
+  Layer.provide(QueueWorkersLive),
   Layer.provide(PortsLive)
 );
 
