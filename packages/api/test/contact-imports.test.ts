@@ -672,4 +672,54 @@ layer(TestApp, { timeout: "120 seconds" })("Contact CSV imports", (it) => {
         assert.strictEqual(remainingImports?.count, 0);
       })
   );
+
+  it.effect(
+    "rejects non-UTF-8 CSV uploads with 422 and accepts valid multi-byte UTF-8 CSVs",
+    () =>
+      Effect.gen(function* rejectInvalidUtf8AndAcceptValidUtf8() {
+        const { client, params } = yield* organizationFor;
+
+        const latin1Prefix = new TextEncoder().encode(
+          "email,name\njose@example.com,Jos"
+        );
+
+        const latin1Bytes = new Uint8Array([...latin1Prefix, 0xe9, 0x0a]);
+
+        const invalidUtf8Error = yield* client.contactImports
+          .upload({
+            params,
+            payload: Stream.make(latin1Bytes),
+            query: { filename: "latin1.csv" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(invalidUtf8Error._tag, "InvalidCsvFile");
+
+        if (invalidUtf8Error._tag === "InvalidCsvFile") {
+          assert.include(invalidUtf8Error.detail, "valid UTF-8");
+        }
+
+        const utf8Bytes = new TextEncoder().encode(
+          "email,name\njose@example.com,José\n"
+        );
+
+        const splitAt = utf8Bytes.indexOf(0xc3) + 1;
+        assert.isAbove(splitAt, 1);
+
+        const uploaded = yield* client.contactImports.upload({
+          params,
+          payload: Stream.make(
+            utf8Bytes.subarray(0, splitAt),
+            utf8Bytes.subarray(splitAt)
+          ),
+          query: { filename: "utf8.csv" },
+        });
+
+        assert.strictEqual(uploaded.status, "pending_mapping");
+        assert.strictEqual(uploaded.totalRows, 1);
+        assert.deepStrictEqual(uploaded.sampleRows, [
+          ["jose@example.com", "José"],
+        ]);
+      })
+  );
 });
