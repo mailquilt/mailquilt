@@ -126,6 +126,8 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       .handle("preview", ({ params, payload }) =>
         previewCampaign(params.campaignId, payload).pipe(
           authorizeOrganization(params.organizationId, {
+            extraScopes:
+              payload.contactId === undefined ? [] : ["contacts:read"],
             role: "member",
             scope: "campaigns:read",
           })

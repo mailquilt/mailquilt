@@ -192,6 +192,106 @@ layer(TestApp, { timeout: "2 minutes" })(
     );
 
     test.effect(
+      "requires both campaigns:read and contacts:read to preview a Campaign for a Contact, while campaigns:read alone suffices for a sample preview",
+      () =>
+        Effect.gen(function* campaignPreviewScopes() {
+          const { client: owner, params } = yield* ownOrganization;
+
+          const list = yield* owner.lists.create({
+            params,
+            payload: { name: "Newsletter" },
+          });
+
+          const connection = yield* owner.providerConnections.create({
+            params,
+            payload: {
+              from: { email: "news@acme.example", name: "Acme News" },
+              name: "SMTP Relay",
+              smtp: {
+                host: "smtp.example.com",
+                port: 587,
+                security: "starttls",
+              },
+            },
+          });
+
+          const contact = yield* owner.contacts.create({
+            params,
+            payload: {
+              email: "grace@example.com",
+              listIds: [list.id],
+            },
+          });
+
+          const campaign = yield* owner.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              from: { email: "news@acme.example" },
+              html: "<p>Hello {{ email }}</p>",
+              listIds: [list.id],
+              providerConnectionId: connection.id,
+              subject: "Hello {{ email }}",
+            },
+          });
+
+          const campaignsOnlyKey = yield* owner.apiKeys.create({
+            params,
+            payload: {
+              name: "Campaigns read only",
+              scopes: ["campaigns:read"],
+            },
+          });
+
+          const campaignsAndContactsKey = yield* owner.apiKeys.create({
+            params,
+            payload: {
+              name: "Campaigns and contacts read",
+              scopes: ["campaigns:read", "contacts:read"],
+            },
+          });
+
+          const campaignsOnlyClient = yield* clientWithApiKey(
+            campaignsOnlyKey.token
+          );
+
+          const bothScopesClient = yield* clientWithApiKey(
+            campaignsAndContactsKey.token
+          );
+
+          const samplePreview = yield* campaignsOnlyClient.campaigns.preview({
+            params: { ...params, campaignId: campaign.id },
+            payload: { email: "sample@example.com" },
+          });
+
+          assert.isTrue(samplePreview.html.includes("sample@example.com"));
+
+          const deniedContactPreview = yield* Effect.flip(
+            campaignsOnlyClient.campaigns.preview({
+              params: { ...params, campaignId: campaign.id },
+              payload: { contactId: contact.id },
+            })
+          );
+
+          assert.strictEqual(deniedContactPreview._tag, "InsufficientScope");
+
+          if (deniedContactPreview._tag === "InsufficientScope") {
+            assert.strictEqual(deniedContactPreview.required, "contacts:read");
+          }
+
+          const allowedContactPreview =
+            yield* bothScopesClient.campaigns.preview({
+              params: { ...params, campaignId: campaign.id },
+              payload: { contactId: contact.id },
+            });
+
+          assert.isTrue(
+            allowedContactPreview.html.includes("grace@example.com")
+          );
+        })
+    );
+
+    test.effect(
       "requires a recent sign-in within 10 minutes to create an API key",
       () =>
         Effect.gen(function* recentSignInForApiKey() {

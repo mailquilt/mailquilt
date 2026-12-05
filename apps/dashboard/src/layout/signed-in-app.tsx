@@ -89,6 +89,7 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
   const signedOut = !sessionPending && !session && !sessionError;
 
   const bootFetchRef = useRef<BootOrganizationsFetch | null>(null);
+  const previousUserIdRef = useRef<string | null>(null);
 
   const abortBootFetch = useCallback(() => {
     bootFetchRef.current?.controller.abort();
@@ -117,13 +118,33 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
   }, [abortBootFetch]);
 
   useEffect(() => {
+    const currentUserId = account?.id ?? null;
+
     if (signedOut) {
+      previousUserIdRef.current = null;
       abortBootFetch();
       queryClient.clear();
     } else if (!session && sessionError) {
       abortBootFetch();
+    } else if (currentUserId !== null) {
+      if (
+        previousUserIdRef.current !== null &&
+        previousUserIdRef.current !== currentUserId
+      ) {
+        abortBootFetch();
+        queryClient.clear();
+      }
+
+      previousUserIdRef.current = currentUserId;
     }
-  }, [abortBootFetch, queryClient, session, sessionError, signedOut]);
+  }, [
+    abortBootFetch,
+    account?.id,
+    queryClient,
+    session,
+    sessionError,
+    signedOut,
+  ]);
 
   const consumeBootFetch = useCallback((signal: AbortSignal) => {
     const boot = bootFetchRef.current;
