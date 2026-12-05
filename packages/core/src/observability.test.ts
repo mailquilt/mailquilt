@@ -14,11 +14,15 @@ import {
   Headers,
   HttpClient,
   HttpClientError,
+  HttpClientRequest,
   HttpClientResponse,
   HttpIncomingMessage,
+  HttpMiddleware,
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerResponse,
   UrlParams,
 } from "effect/http";
-import type { HttpClientRequest } from "effect/http";
 import { TestConsole } from "effect/testing";
 
 import {
@@ -29,9 +33,20 @@ import {
 } from "./observability.ts";
 
 interface RecordedRequest {
+  readonly body: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly url: string;
 }
+
+const decodeRequestBody = (request: HttpClientRequest.HttpClientRequest) => {
+  if (request.body._tag === "Uint8Array") {
+    return Array.from(request.body.body, (byte) =>
+      String.fromCodePoint(byte)
+    ).join("");
+  }
+
+  return "";
+};
 
 const LogLineSchema = Schema.fromJsonString(
   Schema.Struct({
@@ -85,6 +100,7 @@ const makeRecordingHttpClient = () => {
     (request: HttpClientRequest.HttpClientRequest) =>
       Effect.sync(() => {
         requests.push({
+          body: decodeRequestBody(request),
           headers: { ...request.headers },
           url: request.url,
         });
@@ -266,5 +282,85 @@ describe("observability", () => {
 
       assert.isTrue(Exit.isFailure(exit));
     })
+  );
+
+  it.effect(
+    "redacts URL query parameter values in exported OTLP HTTP server spans",
+    () =>
+      Effect.gen(function* redactedHttpSpans() {
+        const { client, requests } = makeRecordingHttpClient();
+
+        const env = {
+          OTEL_EXPORTER_OTLP_ENDPOINT: "https://otlp.example.test",
+          OTEL_SERVICE_NAME: "mailquilt-test",
+        };
+
+        const serverRequest = HttpServerRequest.fromClientRequest(
+          HttpClientRequest.get(
+            "https://app.example.test/webhooks/ses?token=SECRET_TOKEN&search=alice@example.com&code=OAUTH_CODE&state=OAUTH_STATE"
+          )
+        );
+
+        const response = yield* Effect.gen(function* run() {
+          const router = yield* HttpRouter.HttpRouter;
+
+          const result = yield* HttpMiddleware.tracer(
+            router.asHttpEffect()
+          ).pipe(
+            Effect.provideService(
+              HttpServerRequest.HttpServerRequest,
+              serverRequest
+            )
+          );
+
+          yield* flushObservability;
+
+          return result;
+        }).pipe(
+          Effect.provide(
+            HttpRouter.add(
+              "GET",
+              "/webhooks/ses",
+              Effect.succeed(HttpServerResponse.empty({ status: 204 }))
+            ).pipe(Layer.provideMerge(HttpRouter.layer))
+          ),
+          Effect.provide(
+            ObservabilityFromEnv.pipe(
+              Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
+              Layer.provide(
+                ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
+              )
+            )
+          )
+        );
+
+        assert.strictEqual(response.status, 204);
+
+        const traceRequests = requests.filter(
+          (request) => request.url === "https://otlp.example.test/v1/traces"
+        );
+
+        assert.isAtLeast(traceRequests.length, 1);
+
+        const exportedPayload = traceRequests
+          .map((request) => request.body)
+          .join("\n");
+
+        assert.include(exportedPayload, "/webhooks/ses");
+        assert.include(
+          exportedPayload,
+          "token=REDACTED&search=REDACTED&code=REDACTED&state=REDACTED"
+        );
+
+        for (const secret of [
+          "SECRET_TOKEN",
+          "alice@example.com",
+          "alice%40example.com",
+          "OAUTH_CODE",
+          "OAUTH_STATE",
+        ]) {
+          assert.notInclude(exportedPayload, secret);
+        }
+      })
   );
 });

@@ -1,5 +1,5 @@
 import { Config, Duration, Effect, Layer, Logger, Option } from "effect";
-import { HttpClientRequest } from "effect/http";
+import { HttpClientRequest, UrlParams } from "effect/http";
 import {
   OtlpExporter,
   OtlpLogger,
@@ -13,6 +13,13 @@ import { parseReleaseVersion } from "./update-check.ts";
 export const DEFAULT_OTEL_SERVICE_NAME = "mailquilt";
 
 const FLUSH_TIMEOUT = Duration.seconds(2);
+
+const ALL_URL_PARAM_NAMES = [/.*/u] as const;
+
+const RedactedUrlParamsLive = Layer.succeed(
+  UrlParams.CurrentRedactedNames,
+  ALL_URL_PARAM_NAMES
+);
 
 /**
  * Structured JSON logging on stdout/console, keeping `Logger.tracerLogger` so
@@ -122,6 +129,9 @@ const isTrueFlag = (raw: string | undefined) => {
  * Configures Mailquilt's observability from the environment:
  *
  * - Always installs structured JSON console logging (`Logger.consoleJson`).
+ * - Redacts all URL query parameter values (`UrlParams.CurrentRedactedNames`)
+ *   so signed tokens, OAuth codes/state, and Contact search values never leak
+ *   into OTLP HTTP spans or redacted URL representations.
  * - Exports OpenTelemetry traces (`/v1/traces`) and logs (`/v1/logs`) over
  *   OTLP/HTTP JSON **only** when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and
  *   `OTEL_SDK_DISABLED` is not `"true"`.
@@ -140,7 +150,11 @@ export const ObservabilityFromEnv = Layer.unwrap(
     ).pipe(Effect.orDie);
 
     if (isTrueFlag(Option.getOrUndefined(rawDisabled))) {
-      return Layer.mergeAll(JsonLoggingLive, OtlpExporter.layerFlusher);
+      return Layer.mergeAll(
+        JsonLoggingLive,
+        RedactedUrlParamsLive,
+        OtlpExporter.layerFlusher
+      );
     }
 
     const endpoint = yield* parseOtlpEndpoint(
@@ -148,7 +162,11 @@ export const ObservabilityFromEnv = Layer.unwrap(
     ).pipe(Effect.orDie);
 
     if (Option.isNone(endpoint)) {
-      return Layer.mergeAll(JsonLoggingLive, OtlpExporter.layerFlusher);
+      return Layer.mergeAll(
+        JsonLoggingLive,
+        RedactedUrlParamsLive,
+        OtlpExporter.layerFlusher
+      );
     }
 
     const rawHeaders = yield* Config.option(
@@ -189,7 +207,9 @@ export const ObservabilityFromEnv = Layer.unwrap(
       })
     ).pipe(Layer.provide(OtlpSerialization.layerJson));
 
-    return otlpLayer.pipe(Layer.provideMerge(JsonLoggingLive));
+    return otlpLayer.pipe(
+      Layer.provideMerge(Layer.mergeAll(JsonLoggingLive, RedactedUrlParamsLive))
+    );
   })
 );
 
