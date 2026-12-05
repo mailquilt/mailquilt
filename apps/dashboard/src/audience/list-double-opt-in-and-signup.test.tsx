@@ -256,9 +256,14 @@ describe("List double opt-in and signup form pages", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
-    await expect(
-      screen.findByRole("combobox", { name: "Send confirmation through" })
-    ).resolves.toBeTruthy();
+    const connectionTrigger = await screen.findByRole("combobox", {
+      name: "Send confirmation through",
+    });
+
+    expect(connectionTrigger.textContent).toContain(
+      "Default for new campaigns"
+    );
+    expect(connectionTrigger.textContent).not.toContain("__default__");
 
     const saveButton = screen.getByRole("button", { name: "Save changes" });
 

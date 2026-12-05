@@ -59,6 +59,13 @@ const RENEWAL_FIELD = makeField({
   type: "date",
 });
 
+const OPTED_IN_FIELD = makeField({
+  id: "fld_01h455vb4pex5vsknk084sn02e",
+  key: "beta_tester",
+  name: "Beta tester",
+  type: "boolean",
+});
+
 const ADA = Schema.decodeUnknownSync(Contact)({
   createdAt: CREATED_AT,
   email: "ada@example.com",
@@ -201,7 +208,7 @@ describe("edit contact dialog", () => {
 
     await waitFor(() => {
       expect(savedPayload).toStrictEqual({
-        fields: { plan: "enterprise", seats: 5 },
+        fields: { plan: "enterprise" },
       });
     });
   });
@@ -363,8 +370,91 @@ describe("edit contact dialog", () => {
 
     await waitFor(() => {
       expect(savedPayload).toStrictEqual({
-        fields: { plan: "pro", renewal: null, seats: null },
+        fields: { renewal: null, seats: null },
       });
     });
+  });
+
+  it("submits only dirty custom fields without sending null for untouched unset fields", async () => {
+    let savedPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.put(
+        "*/api/organizations/:organizationId/contacts/:contactId",
+        async ({ request }) => {
+          savedPayload = await request.json();
+
+          return HttpResponse.json({
+            ...ADA,
+            createdAt: "2026-11-01T09:00:00.000Z",
+            fields: { plan: "starter", renewal: "2026-12-01", seats: 5 },
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <EditContactDialog
+        contact={ADA}
+        customFields={[PLAN_FIELD, SEATS_FIELD, RENEWAL_FIELD, OPTED_IN_FIELD]}
+        onOpenChange={vi.fn<(open: boolean) => void>()}
+        open
+        organization={organization}
+      />
+    );
+
+    const betaTrigger = await screen.findByRole("combobox", {
+      name: "Beta tester",
+    });
+
+    expect(betaTrigger.textContent).toContain("Not set");
+    expect(betaTrigger.textContent).not.toContain("__unset__");
+
+    const planInput = screen.getByLabelText("Plan");
+
+    fireEvent.change(planInput, { target: { value: "starter" } });
+    fireEvent.submit(planInput.closest("form") ?? document.body);
+
+    await waitFor(() => {
+      expect(savedPayload).toStrictEqual({
+        fields: { plan: "starter" },
+      });
+    });
+  });
+
+  it("shows InvalidContactFieldValue detail in the error banner", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.put("*/api/organizations/:organizationId/contacts/:contactId", () =>
+        HttpResponse.json(
+          {
+            _tag: "InvalidContactFieldValue",
+            detail: "Unknown custom field 'plan'.",
+            key: "plan",
+          },
+          { status: 422 }
+        )
+      )
+    );
+
+    renderWithOrganizations(
+      <EditContactDialog
+        contact={ADA}
+        customFields={[PLAN_FIELD]}
+        onOpenChange={vi.fn<(open: boolean) => void>()}
+        open
+        organization={organization}
+      />
+    );
+
+    const planInput = await screen.findByLabelText("Plan");
+
+    fireEvent.change(planInput, { target: { value: "enterprise" } });
+    fireEvent.submit(planInput.closest("form") ?? document.body);
+
+    await expect(
+      screen.findByText("Unknown custom field 'plan'.")
+    ).resolves.toBeTruthy();
   });
 });

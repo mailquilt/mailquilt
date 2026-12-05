@@ -311,4 +311,116 @@ describe("Contact CSV import page", () => {
       });
     });
   });
+
+  it("renders human-readable labels in column mapping selects instead of raw sentinel values", async () => {
+    const jobWithUnmapped = {
+      ...UPLOADED_JOB,
+      headers: ["email_address", "plan", "notes"],
+      sampleRows: [["priya@example.com", "pro", "vip"]],
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.post("*/api/organizations/:organizationId/contact-imports", () =>
+        HttpResponse.json(jobWithUnmapped, { status: 201 })
+      )
+    );
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    const csvFile = new File(
+      ["email_address,plan,notes\npriya@example.com,pro,vip\n"],
+      "subscribers.csv",
+      { type: "text/csv" }
+    );
+
+    fireEvent.change(await screen.findByLabelText("CSV file"), {
+      target: { files: [csvFile] },
+    });
+
+    const emailTrigger = await screen.findByRole("combobox", {
+      name: "Map email_address",
+    });
+
+    const planTrigger = screen.getByRole("combobox", { name: "Map plan" });
+    const notesTrigger = screen.getByRole("combobox", { name: "Map notes" });
+
+    expect(emailTrigger.textContent).toContain("Email (required)");
+    expect(emailTrigger.textContent).not.toContain("__email__");
+    expect(planTrigger.textContent).toContain("Plan (text)");
+    expect(notesTrigger.textContent).toContain("Skip column");
+    expect(notesTrigger.textContent).not.toContain("__skip__");
+  });
+
+  it("shows server detail banners for InvalidCsvFile and InvalidContactImportMapping errors", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.post("*/api/organizations/:organizationId/contact-imports", () =>
+        HttpResponse.json(
+          {
+            _tag: "InvalidCsvFile",
+            detail: "CSV has no data rows.",
+          },
+          { status: 422 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    const csvFile = new File(["email\n"], "empty-rows.csv", {
+      type: "text/csv",
+    });
+
+    fireEvent.change(await screen.findByLabelText("CSV file"), {
+      target: { files: [csvFile] },
+    });
+
+    await expect(
+      screen.findByText("CSV has no data rows.")
+    ).resolves.toBeTruthy();
+
+    server.use(
+      http.post("*/api/organizations/:organizationId/contact-imports", () =>
+        HttpResponse.json(UPLOADED_JOB, { status: 201 })
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contact-imports/:importId/start",
+        () =>
+          HttpResponse.json(
+            {
+              _tag: "InvalidContactImportMapping",
+              detail: "Column index 5 is out of range.",
+            },
+            { status: 422 }
+          )
+      )
+    );
+
+    fireEvent.change(screen.getByLabelText("CSV file"), {
+      target: { files: [csvFile] },
+    });
+
+    await expect(screen.findByText("Map CSV columns")).resolves.toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start import (3 rows)" })
+    );
+
+    await expect(
+      screen.findByText("Column index 5 is out of range.")
+    ).resolves.toBeTruthy();
+  });
 });

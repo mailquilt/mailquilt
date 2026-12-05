@@ -1,4 +1,4 @@
-import { Banner, Button, LinkButton, Select, Switch } from "@cloudflare/kumo";
+import { Banner, Button, LinkButton, Switch } from "@cloudflare/kumo";
 import {
   ConfirmationEmailBody,
   ConfirmationEmailButtonLabel,
@@ -25,6 +25,7 @@ import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { useList, useUpdateList } from "./audience-api.ts";
+import { LabeledSelect } from "./labeled-select.tsx";
 
 const DEFAULT_CONNECTION = "__default__";
 
@@ -88,14 +89,23 @@ const ProviderConnectionField = ({
 
   const connections = connectionsQuery.data;
 
+  const connectionItems = [
+    { label: "Default for new campaigns", value: DEFAULT_CONNECTION },
+    ...connections.map((connection) => ({
+      label: connection.name,
+      value: connection.id,
+    })),
+  ];
+
   return (
     <div className="flex flex-col gap-1">
       <span className="text-sm font-medium text-kumo-strong">
         Send confirmation through
       </span>
-      <Select
+      <LabeledSelect
         aria-label="Send confirmation through"
         className="w-full"
+        items={connectionItems}
         onValueChange={(next) => {
           if (next === DEFAULT_CONNECTION) {
             onChange(null);
@@ -107,16 +117,7 @@ const ProviderConnectionField = ({
           onChange(found?.id ?? null);
         }}
         value={value ?? DEFAULT_CONNECTION}
-      >
-        <Select.Option value={DEFAULT_CONNECTION}>
-          Default for new campaigns
-        </Select.Option>
-        {connections.map((connection) => (
-          <Select.Option key={connection.id} value={connection.id}>
-            {connection.name}
-          </Select.Option>
-        ))}
-      </Select>
+      />
     </div>
   );
 };

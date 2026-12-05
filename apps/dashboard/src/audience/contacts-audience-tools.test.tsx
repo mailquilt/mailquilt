@@ -160,7 +160,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
       />
     );
 
-    await expect(screen.findByText("plan = pro")).resolves.toBeTruthy();
+    await expect(screen.findByText("Plan = pro")).resolves.toBeTruthy();
 
     fireEvent.click(
       screen.getByRole("button", { name: "Remove field filter" })
@@ -408,6 +408,150 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     await expect(
       screen.findByRole("button", { name: "+ Filter by field" })
     ).resolves.toBeTruthy();
+  });
+
+  it("renders human-readable labels in FieldFilterDialog selects", async () => {
+    server.use(...baseHandlers());
+
+    renderWithOrganizations(
+      <ContactsPage
+        onSearch={vi.fn<(next: ContactSearch) => void>()}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "+ Filter by field" })
+    );
+
+    const fieldTrigger = await screen.findByRole("combobox", {
+      name: "Custom field",
+    });
+
+    const conditionTrigger = screen.getByRole("combobox", {
+      name: "Condition",
+    });
+
+    expect(fieldTrigger.textContent).toContain("Plan");
+    expect(fieldTrigger.textContent).not.toContain("plan");
+    expect(conditionTrigger.textContent).toContain("Equals");
+    expect(conditionTrigger.textContent).not.toContain("eq");
+  });
+
+  it("resets EditContactDialog state when switching contacts before onExited runs", async () => {
+    const GRACE = {
+      ...ADA,
+      email: "grace@example.com",
+      fields: { plan: "starter" },
+      id: "cnt_01h455vb4pex5vsknk084sn02r",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.get("*/api/organizations/:organizationId/contacts", () =>
+        HttpResponse.json(contactsPage([ADA, GRACE]))
+      )
+    );
+
+    renderWithOrganizations(
+      <ContactsPage
+        onSearch={vi.fn<(next: ContactSearch) => void>()}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit ada@example.com" })
+    );
+
+    const adaPlan = await screen.findByLabelText("Plan");
+
+    fireEvent.change(adaPlan, { target: { value: "unsaved-edit" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit grace@example.com" })
+    );
+
+    const gracePlan = await screen.findByLabelText("Plan");
+
+    expect(gracePlan instanceof HTMLInputElement ? gracePlan.value : "").toBe(
+      "starter"
+    );
+  });
+
+  it("places date and Edit button in distinct stacked areas on phones", async () => {
+    server.use(...baseHandlers());
+
+    renderWithOrganizations(
+      <ContactsPage
+        onSearch={vi.fn<(next: ContactSearch) => void>()}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    const editBtn = await screen.findByRole("button", {
+      name: "Edit ada@example.com",
+    });
+
+    const row = editBtn.closest("tr");
+    const cells = row?.querySelectorAll("td") ?? [];
+
+    const sideCells = [...cells].filter((cell) => cell.dataset.area === "side");
+
+    expect(sideCells).toHaveLength(1);
+    expect(editBtn.closest("td")?.dataset.area).not.toBe("side");
+  });
+
+  it("does not loop when an oversized search query is entered", async () => {
+    server.use(...baseHandlers());
+
+    const onSearch = vi.fn<(next: ContactSearch) => void>();
+
+    const ReRenderingHost = () => {
+      const [, setTicks] = useState(0);
+
+      return (
+        <ContactsPage
+          onSearch={(next) => {
+            onSearch(next);
+            setTicks((count) => count + 1);
+          }}
+          organization={organization}
+          search={{}}
+        />
+      );
+    };
+
+    renderWithOrganizations(<ReRenderingHost />);
+
+    const searchInput = await screen.findByLabelText("Search contacts");
+
+    vi.useFakeTimers();
+
+    try {
+      const oversized = `${"a".repeat(260)}@example.com`;
+
+      fireEvent.change(searchInput, { target: { value: oversized } });
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(onSearch).toHaveBeenCalledOnce();
+
+      const firstArg = onSearch.mock.calls[0]?.[0];
+
+      expect((firstArg?.search ?? "").length).toBeLessThanOrEqual(254);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("confirms export with a toast when the CSV endpoint succeeds", async () => {

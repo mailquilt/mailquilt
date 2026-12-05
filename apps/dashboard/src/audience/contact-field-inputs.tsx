@@ -1,4 +1,4 @@
-import { Input, Select } from "@cloudflare/kumo";
+import { Input } from "@cloudflare/kumo";
 import { validateContactFieldValue } from "@repo/domain";
 import type {
   ContactField,
@@ -9,8 +9,16 @@ import type {
 import { Schema } from "effect";
 import { useId, useImperativeHandle, useRef } from "react";
 
+import { LabeledSelect } from "./labeled-select.tsx";
+
 const BOOLEAN_UNSET = "__unset__";
 const BAD_INPUT_SENTINEL = "__bad_input__";
+
+const BOOLEAN_OPTIONS = [
+  { label: "Not set", value: BOOLEAN_UNSET },
+  { label: "Yes (true)", value: "true" },
+  { label: "No (false)", value: "false" },
+] as const;
 
 const isBoolean = Schema.is(Schema.Boolean);
 
@@ -237,12 +245,13 @@ export const CustomFieldInputs = ({
                 >
                   {field.name}
                 </label>
-                <Select
+                <LabeledSelect
                   aria-describedby={errorId}
                   aria-invalid={error !== undefined || undefined}
                   aria-label={field.name}
                   className="w-full"
                   id={inputId}
+                  items={BOOLEAN_OPTIONS}
                   onValueChange={(next) =>
                     onChange(
                       field.key,
@@ -250,11 +259,7 @@ export const CustomFieldInputs = ({
                     )
                   }
                   value={value === "" ? BOOLEAN_UNSET : value}
-                >
-                  <Select.Option value={BOOLEAN_UNSET}>Not set</Select.Option>
-                  <Select.Option value="true">Yes (true)</Select.Option>
-                  <Select.Option value="false">No (false)</Select.Option>
-                </Select>
+                />
                 {error === undefined ? null : (
                   <p
                     className="text-sm text-kumo-danger"

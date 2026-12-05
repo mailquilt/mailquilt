@@ -1,9 +1,15 @@
-import { Input, Select } from "@cloudflare/kumo";
+import { Input } from "@cloudflare/kumo";
 import { parseContactFieldFilterValue } from "@repo/domain";
 import type { ContactField, ContactFieldFilterOperator } from "@repo/domain";
 import { useId, useRef, useState } from "react";
 
 import { ActionDialog } from "../layout/action-dialog.tsx";
+import { LabeledSelect } from "./labeled-select.tsx";
+
+const BOOLEAN_FILTER_OPTIONS = [
+  { label: "Yes (true)", value: "true" },
+  { label: "No (false)", value: "false" },
+] as const;
 
 const FILTER_INPUT_TYPES = {
   boolean: "text",
@@ -55,7 +61,8 @@ export const formatFieldFilterChip = (
   fieldOp: ContactFieldFilterOperator | undefined,
   fieldValue: string | undefined
 ) => {
-  const label = fields.find((field) => field.key === fieldKey)?.key ?? fieldKey;
+  const field = fields.find((item) => item.key === fieldKey);
+  const label = field?.name ?? field?.key ?? fieldKey;
   const op = fieldOp ?? "eq";
 
   if (op === "exists") {
@@ -101,18 +108,16 @@ const FilterValueField = ({
         Value
       </label>
       {field.type === "boolean" ? (
-        <Select
+        <LabeledSelect
           aria-describedby={errorId}
           aria-invalid={error !== undefined || undefined}
           aria-label="Value"
           className="w-full"
           id={inputId}
+          items={BOOLEAN_FILTER_OPTIONS}
           onValueChange={(next) => onChange(String(next))}
           value={value === "false" ? "false" : "true"}
-        >
-          <Select.Option value="true">Yes (true)</Select.Option>
-          <Select.Option value="false">No (false)</Select.Option>
-        </Select>
+        />
       ) : (
         <Input
           aria-describedby={errorId}
@@ -306,27 +311,29 @@ export const FieldFilterDialog = ({
       >
         <div className="flex flex-col gap-1">
           <span className="text-sm font-medium text-kumo-strong">Field</span>
-          <Select
+          <LabeledSelect
             aria-label="Custom field"
             className="w-full"
+            items={fields.map((field) => ({
+              label: field.name,
+              value: field.key,
+            }))}
             onValueChange={(next) => handleFieldChange(String(next))}
             value={selectedField?.key ?? ""}
-          >
-            {fields.map((field) => (
-              <Select.Option key={field.id} value={field.key}>
-                {field.name}
-              </Select.Option>
-            ))}
-          </Select>
+          />
         </div>
 
         <div className="flex flex-col gap-1">
           <span className="text-sm font-medium text-kumo-strong">
             Condition
           </span>
-          <Select
+          <LabeledSelect
             aria-label="Condition"
             className="w-full"
+            items={allowedOperators.map((op) => ({
+              label: OPERATOR_LABELS[op],
+              value: op,
+            }))}
             onValueChange={(next) => {
               const nextOp = allowedOperators.find((item) => item === next);
 
@@ -336,13 +343,7 @@ export const FieldFilterDialog = ({
               }
             }}
             value={operator}
-          >
-            {allowedOperators.map((op) => (
-              <Select.Option key={op} value={op}>
-                {OPERATOR_LABELS[op]}
-              </Select.Option>
-            ))}
-          </Select>
+          />
         </div>
 
         {operator === "exists" || selectedField === undefined ? null : (
