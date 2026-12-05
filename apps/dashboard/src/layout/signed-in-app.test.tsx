@@ -1,5 +1,5 @@
 import { LinkProvider, Toasty } from "@cloudflare/kumo";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -627,5 +627,235 @@ describe("signed-in app loading", () => {
     expect(
       queryClient.getQueryData(["organizations", ADA_SESSION.user.id])
     ).toBeUndefined();
+  });
+
+  it("discards a boot organizations response when a cross-tab storage event triggers a replacement session check for another account", async () => {
+    let sessionCalls = 0;
+    let orgsCalls = 0;
+    let resolveSecondSession = false;
+
+    server.use(
+      ...emptyOrgEndpoints,
+      http.get("*/api/auth/get-session", async () => {
+        sessionCalls += 1;
+
+        if (sessionCalls === 1) {
+          await vi.waitUntil(() => false, { timeout: 5000 }).catch(() => {});
+
+          return HttpResponse.json(ADA_SESSION);
+        }
+
+        await vi.waitUntil(() => resolveSecondSession, { timeout: 5000 });
+
+        return HttpResponse.json(GRACE_SESSION);
+      }),
+      http.get("*/api/organizations", () => {
+        orgsCalls += 1;
+
+        return HttpResponse.json(orgsCalls === 1 ? [ACME] : [BOLT]);
+      })
+    );
+
+    renderAppAt("/");
+    await vi.waitUntil(() => sessionCalls >= 1 && orgsCalls >= 1, {
+      timeout: 2000,
+    });
+
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "better-auth.message",
+          newValue: JSON.stringify({
+            clientId: "other-tab",
+            data: { trigger: "signout" },
+            event: "session",
+            timestamp: Math.floor(Date.now() / 1000),
+          }),
+        })
+      );
+    });
+
+    await vi.waitUntil(() => sessionCalls >= 2, { timeout: 2000 });
+    resolveSecondSession = true;
+
+    await expect(
+      screen.findByText(`Signed in as Grace in ${BOLT.name}`)
+    ).resolves.toBeDefined();
+    expect(screen.queryByText(ACME.name)).toBeNull();
+    expect(orgsCalls).toBe(2);
+  });
+
+  it("discards a boot organizations response when window focus or reconnect triggers a replacement session check for another account", async () => {
+    let sessionCalls = 0;
+    let orgsCalls = 0;
+    let resolveSecondSession = false;
+
+    server.use(
+      ...emptyOrgEndpoints,
+      http.get("*/api/auth/get-session", async () => {
+        sessionCalls += 1;
+
+        if (sessionCalls === 1) {
+          await vi.waitUntil(() => false, { timeout: 5000 }).catch(() => {});
+
+          return HttpResponse.json(ADA_SESSION);
+        }
+
+        await vi.waitUntil(() => resolveSecondSession, { timeout: 5000 });
+
+        return HttpResponse.json(GRACE_SESSION);
+      }),
+      http.get("*/api/organizations", () => {
+        orgsCalls += 1;
+
+        return HttpResponse.json(orgsCalls === 1 ? [ACME] : [BOLT]);
+      })
+    );
+
+    renderAppAt("/");
+    await vi.waitUntil(() => sessionCalls >= 1 && orgsCalls >= 1, {
+      timeout: 2000,
+    });
+
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    await vi.waitUntil(() => sessionCalls >= 2, { timeout: 2000 });
+    resolveSecondSession = true;
+
+    await expect(
+      screen.findByText(`Signed in as Grace in ${BOLT.name}`)
+    ).resolves.toBeDefined();
+    expect(screen.queryByText(ACME.name)).toBeNull();
+    expect(orgsCalls).toBe(2);
+  });
+
+  it("clears unkeyed caches when SignedInApp unmounts, another tab switches accounts, and SignedInApp remounts with the same QueryClient", async () => {
+    let session: typeof ADA_SESSION | typeof GRACE_SESSION = ADA_SESSION;
+
+    const observedSessionsByUser: {
+      readonly sessions: readonly { readonly id: string }[] | undefined;
+      readonly userId: string;
+    }[] = [];
+
+    server.use(
+      ...emptyOrgEndpoints,
+      http.get("*/api/auth/get-session", () => HttpResponse.json(session)),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json(session === ADA_SESSION ? [ACME] : [BOLT])
+      )
+    );
+
+    const UnkeyedCacheReader = () => {
+      const account = useAccount();
+      const { active } = useOrganizations();
+
+      const sessionsQuery = useQuery<readonly { readonly id: string }[]>({
+        enabled: false,
+        queryFn: () => Promise.resolve([]),
+        queryKey: ["account", "sessions"],
+      });
+
+      observedSessionsByUser.push({
+        sessions: sessionsQuery.data,
+        userId: account.id,
+      });
+
+      return (
+        <p>
+          Signed in as {account.name} in {active?.name ?? "no organization"}
+        </p>
+      );
+    };
+
+    const queryClient = createQueryClient();
+    const root = createRootRoute({ component: Outlet });
+
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+      routeTree: root.addChildren([
+        createRoute({
+          component: () => (
+            <SignedInApp>
+              <UnkeyedCacheReader />
+            </SignedInApp>
+          ),
+          getParentRoute: () => root,
+          path: "/",
+        }),
+        createRoute({
+          component: () => <p>Accept invitation page</p>,
+          getParentRoute: () => root,
+          path: "/invitations/accept",
+        }),
+      ]),
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    );
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    await expect(
+      screen.findByText(`Signed in as Ada in ${ACME.name}`)
+    ).resolves.toBeDefined();
+
+    queryClient.setQueryData(["account", "sessions"], [{ id: "ada-session" }]);
+    queryClient.setQueryData(["instance", "settings"], { signUp: "open" });
+    queryClient.setQueryData(["instance", "organizations"], [ACME]);
+
+    await act(async () => {
+      await router.navigate({ to: "/invitations/accept" });
+    });
+
+    await expect(
+      screen.findByText("Accept invitation page")
+    ).resolves.toBeDefined();
+
+    session = GRACE_SESSION;
+    const sessionAtom = authClient.$store.atoms.session;
+
+    if (!sessionAtom) {
+      throw new Error("Expected Better Auth session atom to exist");
+    }
+
+    act(() => {
+      sessionAtom.set({
+        ...sessionAtom.get(),
+        data: GRACE_SESSION,
+        error: null,
+        isPending: false,
+        isRefetching: false,
+      });
+    });
+
+    await act(async () => {
+      await router.navigate({ to: "/" });
+    });
+
+    await expect(
+      screen.findByText(`Signed in as Grace in ${BOLT.name}`)
+    ).resolves.toBeDefined();
+
+    expect([
+      queryClient.getQueryData(["account", "sessions"]),
+      queryClient.getQueryData(["instance", "settings"]),
+      queryClient.getQueryData(["instance", "organizations"]),
+      queryClient.getQueryData(["organizations", ADA_SESSION.user.id]),
+    ]).toStrictEqual([undefined, undefined, undefined, undefined]);
+
+    const graceObservations = observedSessionsByUser.filter(
+      (entry) => entry.userId === GRACE_SESSION.user.id
+    );
+
+    expect(
+      graceObservations.length > 0 &&
+        graceObservations.every(
+          (observation) => observation.sessions === undefined
+        )
+    ).toBeTruthy();
   });
 });

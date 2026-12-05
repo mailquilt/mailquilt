@@ -59,11 +59,26 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["contactImports.get", requireScope("contacts:read")],
   ["contactImports.list", requireScope("contacts:read")],
   ["contactImports.skippedRows", requireScope("contacts:read")],
-  ["contactImports.start", requireScope("contacts:write")],
+  [
+    "contactImports.start",
+    requireScope("contacts:write", [
+      { scope: "lists:write", when: "`listIds` is non-empty" },
+    ]),
+  ],
   ["contactImports.upload", requireScope("contacts:write")],
-  ["contacts.create", requireScope("contacts:write")],
+  [
+    "contacts.create",
+    requireScope("contacts:write", [
+      { scope: "lists:write", when: "`listIds` is non-empty" },
+    ]),
+  ],
   ["contacts.get", requireScope("contacts:read")],
-  ["contacts.list", requireScope("contacts:read")],
+  [
+    "contacts.list",
+    requireScope("contacts:read", [
+      { scope: "lists:read", when: "`listId` is provided" },
+    ]),
+  ],
   ["contacts.update", requireScope("contacts:write")],
   ["images.list", requireScope("campaigns:read")],
   ["images.remove", requireScope("campaigns:write")],

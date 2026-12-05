@@ -1,10 +1,11 @@
 import type { Organization } from "@repo/domain";
+import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { Navigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { callApi } from "../api.ts";
-import { authClient } from "../auth/auth-client.ts";
+import { authClient, onSessionFetchStart } from "../auth/auth-client.ts";
 import {
   OrganizationsContext,
   useOrganizationsController,
@@ -13,6 +14,43 @@ import { FrameLoading } from "./frame.tsx";
 import { PageLoadFailed } from "./page-states.tsx";
 import { AccountContext } from "./session-gates.tsx";
 
+const BETTER_AUTH_BROADCAST_KEY = "better-auth.message";
+
+interface ClientAccountStore {
+  lastUserId: string | null;
+  readonly listeners: Set<() => void>;
+}
+
+const accountStores = new WeakMap<QueryClient, ClientAccountStore>();
+
+const getAccountStore = (queryClient: QueryClient) => {
+  let store = accountStores.get(queryClient);
+
+  if (!store) {
+    store = { lastUserId: null, listeners: new Set() };
+    accountStores.set(queryClient, store);
+  }
+
+  return store;
+};
+
+const setLastAuthenticatedUser = (
+  queryClient: QueryClient,
+  userId: string | null
+) => {
+  const store = getAccountStore(queryClient);
+
+  if (store.lastUserId === userId) {
+    return;
+  }
+
+  store.lastUserId = userId;
+
+  for (const listener of store.listeners) {
+    listener();
+  }
+};
+
 type SettledOrganizations =
   | { readonly ok: true; readonly value: readonly Organization[] }
   | { readonly ok: false; readonly error: unknown };
@@ -20,6 +58,7 @@ type SettledOrganizations =
 interface BootOrganizationsFetch {
   readonly controller: AbortController;
   readonly settled: Promise<SettledOrganizations>;
+  pairedSessionFetchStarted: boolean;
 }
 
 const settleOrganizationsFetch = async (signal: AbortSignal) => {
@@ -35,11 +74,12 @@ const settleOrganizationsFetch = async (signal: AbortSignal) => {
   }
 };
 
-const startBootOrganizationsFetch = () => {
+const startBootOrganizationsFetch = (pairedSessionFetchStarted: boolean) => {
   const controller = new AbortController();
 
   return {
     controller,
+    pairedSessionFetchStarted,
     settled: settleOrganizationsFetch(controller.signal),
   } satisfies BootOrganizationsFetch;
 };
@@ -86,10 +126,38 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
 
   const queryClient = useQueryClient();
   const account = session?.user ?? null;
+  const currentUserId = account?.id ?? null;
   const signedOut = !sessionPending && !session && !sessionError;
 
   const bootFetchRef = useRef<BootOrganizationsFetch | null>(null);
-  const previousUserIdRef = useRef<string | null>(null);
+
+  const subscribeAccountStore = useCallback(
+    (listener: () => void) => {
+      const store = getAccountStore(queryClient);
+      store.listeners.add(listener);
+
+      return () => {
+        store.listeners.delete(listener);
+      };
+    },
+    [queryClient]
+  );
+
+  const getLastAuthenticatedUser = useCallback(
+    () => getAccountStore(queryClient).lastUserId,
+    [queryClient]
+  );
+
+  const lastAuthenticatedUserId = useSyncExternalStore(
+    subscribeAccountStore,
+    getLastAuthenticatedUser,
+    getLastAuthenticatedUser
+  );
+
+  const switchingAccounts =
+    currentUserId !== null &&
+    lastAuthenticatedUserId !== null &&
+    lastAuthenticatedUserId !== currentUserId;
 
   const abortBootFetch = useCallback(() => {
     bootFetchRef.current?.controller.abort();
@@ -98,48 +166,90 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
 
   useEffect(() => {
     if (sessionPending && bootFetchRef.current === null) {
-      bootFetchRef.current = startBootOrganizationsFetch();
+      const sessionFetchAlreadyInFlight =
+        authClient.$store.atoms.session?.get().isRefetching === true;
+
+      bootFetchRef.current = startBootOrganizationsFetch(
+        sessionFetchAlreadyInFlight
+      );
     }
   }, [sessionPending]);
 
   useEffect(() => abortBootFetch, [abortBootFetch]);
 
-  // WARNING: discard any unconsumed boot fetch if another session request starts mid-load, so a response fetched under an earlier cookie can never populate a different account's cache.
+  // WARNING: discard any unconsumed boot fetch if a replacement session fetch or cross-tab/focus/online refresh starts mid-load, so an earlier cookie's response never populates another account's cache.
   useEffect(() => {
     const signal = authClient.$store.atoms.$sessionSignal;
 
-    if (!signal) {
-      return;
-    }
-
-    return signal.listen(() => {
+    const unsubscribeSignal = signal?.listen(() => {
       abortBootFetch();
     });
+
+    const unsubscribeSessionFetch = onSessionFetchStart(() => {
+      const boot = bootFetchRef.current;
+
+      if (boot === null) {
+        return;
+      }
+
+      if (!boot.pairedSessionFetchStarted) {
+        boot.pairedSessionFetchStarted = true;
+
+        return;
+      }
+
+      abortBootFetch();
+    });
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === BETTER_AUTH_BROADCAST_KEY) {
+        abortBootFetch();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        abortBootFetch();
+      }
+    };
+
+    const handleOnline = () => {
+      abortBootFetch();
+    };
+
+    window.addEventListener("storage", handleStorage);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("online", handleOnline);
+
+    return () => {
+      unsubscribeSignal?.();
+      unsubscribeSessionFetch();
+      window.removeEventListener("storage", handleStorage);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("online", handleOnline);
+    };
   }, [abortBootFetch]);
 
   useEffect(() => {
-    const currentUserId = account?.id ?? null;
-
     if (signedOut) {
-      previousUserIdRef.current = null;
+      setLastAuthenticatedUser(queryClient, null);
       abortBootFetch();
       queryClient.clear();
     } else if (!session && sessionError) {
       abortBootFetch();
     } else if (currentUserId !== null) {
-      if (
-        previousUserIdRef.current !== null &&
-        previousUserIdRef.current !== currentUserId
-      ) {
+      const previousUserId = getAccountStore(queryClient).lastUserId;
+
+      if (previousUserId !== null && previousUserId !== currentUserId) {
         abortBootFetch();
         queryClient.clear();
       }
 
-      previousUserIdRef.current = currentUserId;
+      setLastAuthenticatedUser(queryClient, currentUserId);
     }
   }, [
     abortBootFetch,
-    account?.id,
+    currentUserId,
     queryClient,
     session,
     sessionError,
@@ -160,7 +270,7 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
 
   const { loading: organizationsLoading, state: organizationsState } =
     useOrganizationsController(
-      account?.id ?? null,
+      switchingAccounts ? null : currentUserId,
       consumeBootFetch,
       sessionRefetching
     );
@@ -168,10 +278,10 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
   const retrySession = useCallback(() => {
     abortBootFetch();
     void refetchSession();
-    bootFetchRef.current = startBootOrganizationsFetch();
+    bootFetchRef.current = startBootOrganizationsFetch(false);
   }, [abortBootFetch, refetchSession]);
 
-  if (sessionPending) {
+  if (sessionPending || switchingAccounts) {
     return <FrameLoading />;
   }
 

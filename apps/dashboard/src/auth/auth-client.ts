@@ -21,6 +21,21 @@ export const TURNSTILE_TOKEN_HEADER = "x-turnstile-token";
 export const turnstileFetchOptions = (token: string | null) =>
   token ? { headers: { [TURNSTILE_TOKEN_HEADER]: token } } : undefined;
 
+const sessionFetchListeners = new Set<() => void>();
+
+/**
+ * Subscribes to every `GET /api/auth/get-session` request started by
+ * `authClient`, regardless of what triggered it (`$sessionSignal`, cross-tab
+ * `storage` events, window focus, `online`, or direct `refetch`).
+ */
+export const onSessionFetchStart = (listener: () => void) => {
+  sessionFetchListeners.add(listener);
+
+  return () => {
+    sessionFetchListeners.delete(listener);
+  };
+};
+
 /**
  * Better Auth's client for the endpoints our router allows, on the origin
  * that served the dashboard. The session's user says whether they are the
@@ -28,6 +43,23 @@ export const turnstileFetchOptions = (token: string | null) =>
  */
 export const authClient = createAuthClient({
   basePath: "/api/auth",
+  fetchOptions: {
+    onRequest: (context) => {
+      const pathname =
+        context.url instanceof URL
+          ? context.url.pathname
+          : new URL(context.url, "http://localhost").pathname;
+
+      if (
+        (context.method?.toUpperCase() ?? "GET") === "GET" &&
+        pathname.endsWith("/get-session")
+      ) {
+        for (const listener of sessionFetchListeners) {
+          listener();
+        }
+      }
+    },
+  },
   plugins: [
     inferAdditionalFields({
       user: {
