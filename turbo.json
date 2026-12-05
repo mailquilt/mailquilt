@@ -22,14 +22,27 @@
       "cache": false,
       "persistent": true,
       "passThroughEnv": [
+        "ABUSE_EMAIL",
         "APP_URL",
         "AUTH_SECRET",
         "BLOCK_PRIVATE_NETWORKS",
         "CLIENT_IP_HEADER",
         "DATABASE_URL",
+        "DEV_DNS_RECORDS",
+        "DISABLE_UPDATE_CHECK",
+        "DNS_SERVERS",
         "ENCRYPTION_KEYS",
+        "EVENT_RETENTION_MONTHS",
+        "GITHUB_CLIENT_*",
+        "GOOGLE_CLIENT_*",
+        "MAILQUILT_HOSTED",
+        "MAILQUILT_VERSION",
+        "OTEL_*",
         "PORT",
-        "SYSTEM_MAILER_*"
+        "PUBLIC_PAGES_URL",
+        "S3_*",
+        "SYSTEM_MAILER_*",
+        "TURNSTILE_*"
       ]
     },
     "test": {
