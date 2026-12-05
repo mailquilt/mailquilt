@@ -69,7 +69,6 @@ export {
 export type { EventRetentionWindow } from "./event-retention.ts";
 
 export {
-  asQueuedFor,
   Queue,
   QUEUE_RETRIES,
   QUEUE_RETRY_DELAY_SECONDS,

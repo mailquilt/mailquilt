@@ -578,4 +578,40 @@ describe("signed-in app loading", () => {
       screen.getByRole("list", { name: "Organizations" }).textContent
     ).toBe(BOLT.name);
   });
+
+  it("clears cached queries when the session switches directly to another account without signing out", async () => {
+    let session: typeof ADA_SESSION | typeof GRACE_SESSION = ADA_SESSION;
+
+    server.use(
+      ...emptyOrgEndpoints,
+      http.get("*/api/auth/get-session", () => HttpResponse.json(session)),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json(session === ADA_SESSION ? [ACME] : [BOLT])
+      )
+    );
+
+    const queryClient = createQueryClient();
+
+    renderAppAt("/", queryClient);
+
+    await expect(
+      screen.findByText(`Signed in as Ada in ${ACME.name}`)
+    ).resolves.toBeDefined();
+
+    queryClient.setQueryData(["account", "sessions"], [{ id: "s1" }]);
+    queryClient.setQueryData(["instance", "settings"], { signUp: "open" });
+
+    session = GRACE_SESSION;
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    await expect(
+      screen.findByText(`Signed in as Grace in ${BOLT.name}`)
+    ).resolves.toBeDefined();
+
+    expect(queryClient.getQueryData(["account", "sessions"])).toBeUndefined();
+    expect(queryClient.getQueryData(["instance", "settings"])).toBeUndefined();
+    expect(
+      queryClient.getQueryData(["organizations", ADA_SESSION.user.id])
+    ).toBeUndefined();
+  });
 });

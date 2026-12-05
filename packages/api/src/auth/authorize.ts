@@ -1,7 +1,7 @@
-import { asApiKeyOf, asMemberOf } from "@repo/core";
+import { ApiKeys, asApiKeyOf, asMemberOf, hashApiKeyToken } from "@repo/core";
 import type { ApiKeyScope, OrganizationId, Role } from "@repo/domain";
-import { SignInRequired } from "@repo/domain";
-import { Effect } from "effect";
+import { InsufficientScope, SignInRequired } from "@repo/domain";
+import { Effect, Option } from "effect";
 import { HttpServerRequest } from "effect/http";
 
 import { attachRateLimitHeaders } from "./rate-limit-headers.ts";
@@ -9,11 +9,31 @@ import { signedIn } from "./signed-in.ts";
 
 const BEARER_HEADER = /^bearer\s+(?<token>\S+)$/iu;
 
+const requireExtraScopes = (
+  token: string,
+  extraScopes: readonly ApiKeyScope[]
+) =>
+  Effect.gen(function* verifyExtraScopes() {
+    const apiKeys = yield* ApiKeys;
+    const tokenHash = yield* hashApiKeyToken(token);
+    const found = yield* apiKeys.findActiveByHash(tokenHash);
+
+    if (Option.isNone(found)) {
+      return yield* new SignInRequired();
+    }
+
+    for (const scope of extraScopes) {
+      if (!found.value.scopes.includes(scope)) {
+        return yield* new InsufficientScope({ required: scope });
+      }
+    }
+  });
+
 /**
  * Authorizes an Organization-scoped public API endpoint via either a Bearer
- * API key (`Authorization: Bearer mq_…`) with `scope`, or a signed-in
- * session whose membership meets `role`. API-key requests carrying an
- * `Origin` header are refused (no browser/CORS access), and valid API-key
+ * API key (`Authorization: Bearer mq_…`) with every required `scope`, or a
+ * signed-in session whose membership meets `role`. API-key requests carrying
+ * an `Origin` header are refused (no browser/CORS access), and valid API-key
  * responses always carry `RateLimit-*` headers (plus `Retry-After` on 429).
  */
 export const authorizeOrganization =
@@ -22,6 +42,7 @@ export const authorizeOrganization =
     required: {
       readonly role: MinRole;
       readonly scope: ApiKeyScope;
+      readonly extraScopes?: readonly ApiKeyScope[];
     }
   ) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -55,7 +76,14 @@ export const authorizeOrganization =
         return yield* new SignInRequired();
       }
 
-      return yield* effect.pipe(
+      const extraScopes = required.extraScopes ?? [];
+
+      const scopedEffect =
+        extraScopes.length === 0
+          ? effect
+          : requireExtraScopes(token, extraScopes).pipe(Effect.andThen(effect));
+
+      return yield* scopedEffect.pipe(
         asApiKeyOf(
           organizationId,
           required.scope,
