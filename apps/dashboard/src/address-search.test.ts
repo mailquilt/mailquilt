@@ -98,6 +98,13 @@ describe("the address of a page that keeps its search in it", () => {
       "/sign-in?twoFactorRedirect=true",
       { twoFactorRedirect: true },
     ],
+    ["an invalid invited flag", "/sign-up?invited=nope", "/sign-up", {}],
+    [
+      "a valid invited flag",
+      "/sign-up?invited=1",
+      "/sign-up?invited=1",
+      { invited: 1 },
+    ],
     [
       "an empty invitation token",
       "/invitations/accept?token=",

@@ -181,7 +181,7 @@ export const AcceptInvitationPage = ({
             <span aria-hidden="true" className="text-kumo-subtle">
               ·
             </span>
-            <Link className="font-medium" href="/sign-up">
+            <Link className="font-medium" href="/sign-up?invited=1">
               Create an account
             </Link>
           </div>
