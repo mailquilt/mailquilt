@@ -568,12 +568,14 @@ describe("first-run setup", () => {
     await screen.findByLabelText("Your name");
     fillAndSubmit();
 
-    const retry = await screen.findByRole("button", { name: "Try again" });
-
-    expect(
-      screen.getByText("Mailquilt couldn’t check your session")
-    ).toBeDefined();
+    await expect(
+      screen.findByText("Mailquilt couldn’t check your session")
+    ).resolves.toBeDefined();
     expect(screen.queryByText("Instance settings, welcome")).toBeNull();
+
+    // WARNING: let Better Auth's 10ms post-sign-in $sessionSignal settle before retrying so a late 503 cannot detach the button.
+    await delay(25);
+    const retry = await screen.findByRole("button", { name: "Try again" });
 
     sessionAvailable = true;
     fireEvent.click(retry);
