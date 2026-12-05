@@ -41,7 +41,7 @@ import { Dns } from "effect/net";
 import { SqlClient } from "effect/sql";
 import { PgBoss, TestClock } from "pg-boss";
 
-import { consumeQueueJobs, PgBossLive } from "../src/queue.ts";
+import { consumeQueueJobs, logBossError, PgBossLive } from "../src/queue.ts";
 
 const MESSAGES_QUEUE = "mailquilt";
 
@@ -476,6 +476,33 @@ describe("Node queue consumer", () => {
 
         assert.notInclude(line, "alice@example.com");
         assert.notInclude(line, "sk_live_secret");
+      })
+  );
+
+  vitestIt.effect(
+    "scrubs secrets and email addresses when logging pg-boss errors",
+    () =>
+      Effect.gen(function* scrubbedBossError() {
+        const { layer: loggerLayer, lines } = recordingLogger();
+
+        yield* logBossError(
+          new Error(
+            "connection lost for bob@example.com on postgres://admin:topsecret@db.internal:5432/mailquilt with Bearer tok_999 and mq_live_abc"
+          )
+        ).pipe(Effect.provide(loggerLayer));
+
+        assert.strictEqual(lines.length, 1);
+
+        const [line = ""] = lines;
+        const entry = decodeLogEntry(line);
+
+        assert.strictEqual(entry.level, "ERROR");
+        assert.strictEqual(entry.message, "The queue hit an error");
+        assert.include(entry.annotations.reason ?? "", "connection lost");
+        assert.notInclude(line, "bob@example.com");
+        assert.notInclude(line, "topsecret");
+        assert.notInclude(line, "tok_999");
+        assert.notInclude(line, "mq_live_abc");
       })
   );
 });

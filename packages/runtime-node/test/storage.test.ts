@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Storage } from "@repo/core";
-import { Effect, Exit, Layer, Option, Redacted } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { Images, serveImage, Storage } from "@repo/core";
+import { ImageIdSchema, OrganizationIdSchema } from "@repo/domain";
+import { DateTime, Effect, Exit, Layer, Option, Redacted } from "effect";
+import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import type { HttpClientRequest } from "effect/http";
 
 import { parseOptionalS3Storage, s3StorageLayer } from "../src/storage.ts";
@@ -180,5 +181,86 @@ describe("S3 storage adapter", () => {
 
         assert.isTrue(Exit.isFailure(partialExit));
       })
+  );
+
+  it.effect(
+    "redacts S3 endpoint URLs from StorageError and returns a generic StorageUnavailable detail from serveImage",
+    () => {
+      const transportFailure = Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.fail(
+            new HttpClientError.HttpClientError({
+              reason: new HttpClientError.TransportError({
+                cause: new Error(
+                  "fetch failed (PUT https://s3.example.test/mailquilt-media/organizations/org_1/images/img_1)"
+                ),
+                request,
+              }),
+            })
+          )
+        )
+      );
+
+      const storageLayer = s3StorageLayer(config).pipe(
+        Layer.provide(transportFailure)
+      );
+
+      const organizationId = OrganizationIdSchema.make(
+        "org_01h455vb4pex5vsknk084sn02q"
+      );
+
+      const imageId = ImageIdSchema.make("img_01h455vb4pex5vsknk084sn02q");
+
+      const pngBytes = new Uint8Array([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+      ]);
+
+      return Effect.gen(function* testRedactedStorageError() {
+        const storage = yield* Storage;
+
+        const storageError = yield* Effect.flip(
+          storage.put("organizations/org_1/images/img_1", pngBytes, "image/png")
+        );
+
+        assert.strictEqual(storageError._tag, "StorageError");
+        assert.notInclude(storageError.detail, "s3.example.test");
+        assert.notInclude(storageError.detail, "mailquilt-media");
+
+        const apiError = yield* Effect.flip(
+          serveImage(organizationId, imageId)
+        );
+
+        assert.strictEqual(apiError._tag, "StorageUnavailable");
+
+        if (apiError._tag === "StorageUnavailable") {
+          assert.strictEqual(
+            apiError.detail,
+            "Image storage is temporarily unavailable."
+          );
+          assert.notInclude(apiError.detail, "s3.example.test");
+          assert.notInclude(apiError.detail, "mailquilt-media");
+        }
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            storageLayer,
+            Layer.mock(Images, {
+              get: (id) =>
+                Effect.succeed({
+                  byteSize: pngBytes.byteLength,
+                  contentType: "image/png",
+                  createdAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+                  filename: "banner.png",
+                  id,
+                  organizationId,
+                  storageKey: "organizations/org_1/images/img_1",
+                  uploadedByUserId: null,
+                }),
+            })
+          )
+        )
+      );
+    }
   );
 });

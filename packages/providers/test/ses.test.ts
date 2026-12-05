@@ -417,4 +417,36 @@ layer(SesLive)("SES Provider", (test) => {
         assert.deepStrictEqual(denied, Option.none());
       })
   );
+
+  test.effect(
+    "turns signing errors from invalid-character access keys into auth failures without leaking credentials",
+    () =>
+      Effect.gen(function* signingErrorRedacted() {
+        const ses = yield* SesProvider;
+
+        const invalidKey = "AKIASECRETKEY\r\nX-Injected: 1";
+
+        const outcome = yield* Effect.flip(
+          ses.send(
+            {
+              account: { region: "eu-west-1" },
+              credentials: {
+                accessKeyId: Redacted.make(invalidKey),
+                secretAccessKey: SETTINGS.credentials.secretAccessKey,
+              },
+            },
+            EMAIL
+          )
+        );
+
+        assert.strictEqual(outcome._tag, "SendFailed");
+
+        if (outcome._tag === "SendFailed") {
+          assert.strictEqual(outcome.reason, "auth");
+          assert.notInclude(outcome.detail, "AKIASECRETKEY");
+          assert.notInclude(outcome.detail, "Credential=");
+          assert.notInclude(outcome.detail, "X-Injected");
+        }
+      })
+  );
 });

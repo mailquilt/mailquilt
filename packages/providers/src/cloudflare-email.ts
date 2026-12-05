@@ -142,6 +142,13 @@ const NO_MESSAGE_ID = new SendFailed({
   reason: "failed",
 });
 
+const HEADER_SAFE_TOKEN = /^[\u0020-\u007E]+$/u;
+
+const INVALID_TOKEN = new SendFailed({
+  detail: `${PROVIDER} API token contains invalid characters.`,
+  reason: "auth",
+});
+
 /**
  * Sends through Cloudflare Email's REST API, one recipient to each request,
  * with the connection's API token, through the `HttpClient` each runtime
@@ -158,10 +165,14 @@ export const cloudflareEmailProviderLayer = Layer.effect(
     return {
       send: (settings, email) =>
         Effect.gen(function* send() {
+          const apiToken = Redacted.value(settings.credentials.apiToken);
+
+          if (!HEADER_SAFE_TOKEN.test(apiToken)) {
+            return yield* INVALID_TOKEN;
+          }
+
           const request = HttpClientRequest.post(sendUrl(settings)).pipe(
-            HttpClientRequest.bearerToken(
-              Redacted.value(settings.credentials.apiToken)
-            ),
+            HttpClientRequest.bearerToken(apiToken),
             HttpClientRequest.bodyText(sendRequest(email), "application/json")
           );
 

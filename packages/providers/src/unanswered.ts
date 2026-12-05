@@ -34,6 +34,21 @@ const causesOf = (error: HttpClientError.HttpClientError) => {
   return causes;
 };
 
+const QUOTED_BEARER_PATTERN = /"Bearer\s[\s\S]*?"/giu;
+
+const BEARER_PATTERN = /\bBearer\s+\S+/giu;
+
+const QUOTED_AWS_AUTH_PATTERN = /"AWS4-HMAC-SHA256\s[\s\S]*?"/giu;
+
+const AWS_CREDENTIAL_PATTERN = /\bCredential=[^\s,/"]+/giu;
+
+const sanitizeProviderError = (message: string) =>
+  message
+    .replaceAll(QUOTED_BEARER_PATTERN, '"[redacted]"')
+    .replaceAll(BEARER_PATTERN, "Bearer [redacted]")
+    .replaceAll(QUOTED_AWS_AUTH_PATTERN, '"[redacted]"')
+    .replaceAll(AWS_CREDENTIAL_PATTERN, "Credential=[redacted]");
+
 // WARNING: a request that got no answer may have reached the Provider and been sent, so it's failed, never retried; only one that never connected, such as a failed host lookup, is put off.
 /**
  * What a send request to a Provider's HTTP API that got no answer means,
@@ -46,7 +61,7 @@ export const unanswered = (
   const causes = causesOf(error);
   const deepest = causes.at(-1);
 
-  const detail = `${provider} didn't answer: ${deepest?.message ?? error.message}`;
+  const detail = `${provider} didn't answer: ${sanitizeProviderError(deepest?.message ?? error.message)}`;
 
   if (causes.some(({ code = "" }) => CONNECT_FAILURE_CODES.has(code))) {
     return new SendDeferred({

@@ -38,11 +38,23 @@ const objectUrl = (config: S3StorageConfig, key: string) => {
   return `${base}/${bucket}/${encodedKey}`;
 };
 
+const URL_PATTERN = /\bhttps?:\/\/[^\s)]+/giu;
+
+const AWS_CREDENTIAL_PATTERN = /\bCredential=[^\s,/"]+/giu;
+
+const BEARER_TOKEN_PATTERN = /\bBearer\s+\S+/giu;
+
+const sanitizeStorageCause = (message: string) =>
+  message
+    .replaceAll(URL_PATTERN, "[redacted-url]")
+    .replaceAll(AWS_CREDENTIAL_PATTERN, "Credential=[redacted]")
+    .replaceAll(BEARER_TOKEN_PATTERN, "Bearer [redacted]");
+
 const toStorageError = (operation: string, cause: unknown) =>
   new StorageError({
     detail:
-      cause instanceof Error
-        ? `S3 ${operation} failed: ${cause.message}`
+      cause instanceof Error && cause.message.length > 0
+        ? `S3 ${operation} failed: ${sanitizeStorageCause(cause.message)}`
         : `S3 ${operation} failed.`,
     reason: "unavailable",
   });
