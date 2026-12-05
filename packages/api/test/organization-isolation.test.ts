@@ -831,7 +831,9 @@ layer(TestApp, { timeout: "2 minutes" })(
             assert.strictEqual(foreign._tag, "OrganizationNotFound", endpoint);
             assert.strictEqual(missing._tag, "OrganizationNotFound", endpoint);
           }
-        })
+        }),
+      // oxlint-disable-next-line landmines-testing/no-flake-masking -- exercises every tenant endpoint in MailquiltApi twice against real Postgres.
+      30_000
     );
 
     test.effect("never lists another person's Organizations", () =>
@@ -1310,6 +1312,16 @@ layer(TestApp, { timeout: "2 minutes" })(
             })
             .pipe(Effect.flip);
 
+          const countingExcludingForeignList = yield* outsider.campaigns
+            .countRecipients({
+              params,
+              query: {
+                excludedListIds: [target.listId],
+                listIds: [own.listId],
+              },
+            })
+            .pipe(Effect.flip);
+
           const throughForeignConnection = yield* outsider.campaigns
             .create({
               params,
@@ -1385,6 +1397,7 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(toForeignList._tag, "ListNotFound");
           assert.strictEqual(leavingOutForeignList._tag, "ListNotFound");
           assert.strictEqual(countingForeignList._tag, "ListNotFound");
+          assert.strictEqual(countingExcludingForeignList._tag, "ListNotFound");
           assert.strictEqual(
             throughForeignConnection._tag,
             "ProviderConnectionNotFound"

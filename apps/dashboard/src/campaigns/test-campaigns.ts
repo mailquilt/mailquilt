@@ -102,3 +102,35 @@ export const ready = ({
   http.get(`${ORGANIZATION}/lists`, () => HttpResponse.json(lists)),
   http.get(RECIPIENT_COUNT, () => HttpResponse.json({ recipients })),
 ];
+
+export const campaignPageDefaults = [
+  http.get(`${ORGANIZATION}/contacts`, () =>
+    HttpResponse.json({
+      contacts: [],
+      next: null,
+      previous: null,
+      start: 0,
+      total: 0,
+    })
+  ),
+  http.post(`${ORGANIZATION}/campaigns/:campaignId/preview`, () =>
+    HttpResponse.json({
+      html: "<p>Preview</p>",
+      subject: "Preview",
+      text: "Preview",
+    })
+  ),
+  http.get(`${ORGANIZATION}/campaigns/:campaignId/report`, () =>
+    HttpResponse.json({
+      bounced: 0,
+      clicked: 0,
+      complained: 0,
+      delivered: 0,
+      hardBounced: 0,
+      opened: 0,
+      sent: 0,
+      softBounced: 0,
+      unsubscribed: 0,
+    })
+  ),
+];

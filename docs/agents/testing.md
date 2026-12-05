@@ -39,6 +39,9 @@ Testcontainers needs a running Docker. If the API tests fail with "Could not fin
 - **Consent rules:** who is and isn't sent a Campaign, for every reason someone is left out.
 - **The public contract:** the API, its errors, and anything a self-hoster's data depends on, including migrations.
 - **Accessibility checks,** and the only test of an edge case or a past bug.
+- **Startup env layers and outbound clients:** every `*FromEnv` layer has a startup-validation test, and every fake `HttpClient` test asserts the serialized request body plus timeout (`TestClock`) and malformed-response handling.
+- **Non-vacuous assertions:** assert array length before `.every()`, and assert HTTP status and required security headers on every public-page or webhook helper call.
+- **API key scope matrix:** every endpoint declares its required scope or session-only rule in `packages/api/test/api-keys.test.ts`, reflected against `MailquiltApi` like `organization-isolation.test.ts`.
 
 ## See it fail first
 

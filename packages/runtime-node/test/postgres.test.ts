@@ -57,6 +57,8 @@ layer(PostgresLive, { timeout: "2 minutes" })("Node Postgres ports", (it) => {
 
         assert.strictEqual(error._tag, "SqlError");
         assert.strictEqual(error.reason._tag, "StatementTimeoutError");
-      })
+      }),
+    // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates a fresh database, runs all migrations, and tests statement_timeout against real Postgres.
+    30_000
   );
 });

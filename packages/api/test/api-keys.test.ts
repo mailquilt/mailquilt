@@ -2,6 +2,7 @@ import { assert, layer } from "@effect/vitest";
 import { MailquiltApi } from "@repo/contract";
 import { hashApiKeyToken } from "@repo/core";
 import { SystemMailerOutbox } from "@repo/core/testing";
+import type { ApiKeyScope } from "@repo/domain";
 import {
   API_KEY_RATE_LIMIT,
   API_KEY_TOKEN_PREFIX,
@@ -9,7 +10,7 @@ import {
 } from "@repo/domain";
 import { Effect, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import { HttpApiClient } from "effect/http-api";
+import { HttpApi, HttpApiClient } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 
 import { ownOrganization, signedInClient } from "./accounts.ts";
@@ -69,9 +70,318 @@ const decodeOpenApi = Schema.decodeUnknownSync(
   })
 );
 
+type EndpointAuth =
+  | { readonly access: "public" }
+  | { readonly access: "session-only" }
+  | {
+      readonly access: "api-key";
+      readonly scopes: readonly ApiKeyScope[];
+      readonly conditionalScopes?: readonly ApiKeyScope[];
+    };
+
+const API_ENDPOINT_AUTH = {
+  "DELETE /api/organizations/:organizationId": { access: "session-only" },
+  "DELETE /api/organizations/:organizationId/api-keys/:apiKeyId": {
+    access: "session-only",
+  },
+  "DELETE /api/organizations/:organizationId/campaigns/:campaignId/schedule": {
+    access: "api-key",
+    scopes: ["campaigns:write"],
+  },
+  "DELETE /api/organizations/:organizationId/contact-fields/:contactFieldId": {
+    access: "api-key",
+    scopes: ["contacts:write"],
+  },
+  "DELETE /api/organizations/:organizationId/images/:imageId": {
+    access: "api-key",
+    scopes: ["campaigns:write"],
+  },
+  "DELETE /api/organizations/:organizationId/invitations/:invitationId": {
+    access: "session-only",
+  },
+  "DELETE /api/organizations/:organizationId/members/:memberId": {
+    access: "session-only",
+  },
+  "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId":
+    { access: "session-only" },
+  "DELETE /api/organizations/:organizationId/sending-domains/:sendingDomainId":
+    {
+      access: "session-only",
+    },
+  "DELETE /api/organizations/:organizationId/suppressions/:suppressionId": {
+    access: "api-key",
+    scopes: ["suppressions:write"],
+  },
+  "DELETE /api/organizations/:organizationId/templates/:templateId": {
+    access: "api-key",
+    scopes: ["campaigns:write"],
+  },
+  "GET /api/instance": { access: "public" },
+  "GET /api/instance/organizations": { access: "session-only" },
+  "GET /api/instance/settings": { access: "session-only" },
+  "GET /api/instance/update": { access: "session-only" },
+  "GET /api/invitations/preview": { access: "public" },
+  "GET /api/organizations": { access: "session-only" },
+  "GET /api/organizations/:organizationId": { access: "session-only" },
+  "GET /api/organizations/:organizationId/api-keys": {
+    access: "session-only",
+  },
+  "GET /api/organizations/:organizationId/campaigns": {
+    access: "api-key",
+    scopes: ["campaigns:read"],
+  },
+  "GET /api/organizations/:organizationId/campaigns/:campaignId": {
+    access: "api-key",
+    scopes: ["campaigns:read"],
+  },
+  "GET /api/organizations/:organizationId/campaigns/:campaignId/report": {
+    access: "api-key",
+    scopes: ["campaigns:read"],
+  },
+  "GET /api/organizations/:organizationId/campaigns/recipient-count": {
+    access: "api-key",
+    scopes: ["campaigns:read"],
+  },
+  "GET /api/organizations/:organizationId/contact-fields": {
+    access: "api-key",
+    scopes: ["contacts:read"],
+  },
+  "GET /api/organizations/:organizationId/contact-fields/:contactFieldId": {
+    access: "api-key",
+    scopes: ["contacts:read"],
+  },
+  "GET /api/organizations/:organizationId/contact-imports": {
+    access: "api-key",
+    scopes: ["contacts:read"],
+  },
+  "GET /api/organizations/:organizationId/contact-imports/:importId": {
+    access: "api-key",
+    scopes: ["contacts:read"],
+  },
+  "GET /api/organizations/:organizationId/contact-imports/:importId/skipped-rows":
+    { access: "api-key", scopes: ["contacts:read"] },
+  "GET /api/organizations/:organizationId/contacts": {
+    access: "api-key",
+    scopes: ["contacts:read"],
+  },
+  "GET /api/organizations/:organizationId/contacts/:contactId": {
+    access: "api-key",
+    scopes: ["contacts:read"],
+  },
+  "GET /api/organizations/:organizationId/contacts/export": {
+    access: "session-only",
+  },
+  "GET /api/organizations/:organizationId/images": {
+    access: "api-key",
+    scopes: ["campaigns:read"],
+  },
+  "GET /api/organizations/:organizationId/invitations": {
+    access: "session-only",
+  },
+  "GET /api/organizations/:organizationId/lists": {
+    access: "api-key",
+    scopes: ["lists:read"],
+  },
+  "GET /api/organizations/:organizationId/lists/:listId": {
+    access: "api-key",
+    scopes: ["lists:read"],
+  },
+  "GET /api/organizations/:organizationId/lists/:listId/signup-form": {
+    access: "api-key",
+    scopes: ["lists:read"],
+  },
+  "GET /api/organizations/:organizationId/members": { access: "session-only" },
+  "GET /api/organizations/:organizationId/provider-connections": {
+    access: "session-only",
+  },
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
+    { access: "session-only" },
+  "GET /api/organizations/:organizationId/security-events": {
+    access: "session-only",
+  },
+  "GET /api/organizations/:organizationId/sending-domains": {
+    access: "session-only",
+  },
+  "GET /api/organizations/:organizationId/sending-domains/:sendingDomainId": {
+    access: "session-only",
+  },
+  "GET /api/organizations/:organizationId/suppressions": {
+    access: "api-key",
+    scopes: ["suppressions:read"],
+  },
+  "GET /api/organizations/:organizationId/templates": {
+    access: "api-key",
+    scopes: ["campaigns:read"],
+  },
+  "GET /api/organizations/:organizationId/templates/:templateId": {
+    access: "api-key",
+    scopes: ["campaigns:read"],
+  },
+  "GET /health": { access: "public" },
+  "POST /api/instance/organizations/:organizationId/suspend": {
+    access: "session-only",
+  },
+  "POST /api/instance/organizations/:organizationId/unsuspend": {
+    access: "session-only",
+  },
+  "POST /api/instance/setup": { access: "public" },
+  "POST /api/invitations/accept": { access: "session-only" },
+  "POST /api/organizations": { access: "session-only" },
+  "POST /api/organizations/:organizationId/api-keys": {
+    access: "session-only",
+  },
+  "POST /api/organizations/:organizationId/campaigns": {
+    access: "api-key",
+    scopes: ["campaigns:write"],
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/cancel": {
+    access: "api-key",
+    scopes: ["campaigns:write"],
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/pause": {
+    access: "api-key",
+    scopes: ["campaigns:write"],
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/preview": {
+    access: "api-key",
+    conditionalScopes: ["contacts:read"],
+    scopes: ["campaigns:read"],
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/resume": {
+    access: "api-key",
+    scopes: ["campaigns:write"],
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/send": {
+    access: "api-key",
+    scopes: ["campaigns:write"],
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/test-send": {
+    access: "session-only",
+  },
+  "POST /api/organizations/:organizationId/contact-fields": {
+    access: "api-key",
+    scopes: ["contacts:write"],
+  },
+  "POST /api/organizations/:organizationId/contact-imports": {
+    access: "api-key",
+    scopes: ["contacts:write"],
+  },
+  "POST /api/organizations/:organizationId/contact-imports/:importId/start": {
+    access: "api-key",
+    scopes: ["contacts:write"],
+  },
+  "POST /api/organizations/:organizationId/contacts": {
+    access: "api-key",
+    scopes: ["contacts:write"],
+  },
+  "POST /api/organizations/:organizationId/images": {
+    access: "api-key",
+    scopes: ["campaigns:write"],
+  },
+  "POST /api/organizations/:organizationId/invitations": {
+    access: "session-only",
+  },
+  "POST /api/organizations/:organizationId/invitations/:invitationId/resend": {
+    access: "session-only",
+  },
+  "POST /api/organizations/:organizationId/lists": {
+    access: "api-key",
+    scopes: ["lists:write"],
+  },
+  "POST /api/organizations/:organizationId/lists/:listId/subscriptions": {
+    access: "api-key",
+    scopes: ["lists:write"],
+  },
+  "POST /api/organizations/:organizationId/provider-connections": {
+    access: "session-only",
+  },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/test-emails":
+    { access: "session-only" },
+  "POST /api/organizations/:organizationId/sending-domains": {
+    access: "session-only",
+  },
+  "POST /api/organizations/:organizationId/sending-domains/:sendingDomainId/check":
+    { access: "session-only" },
+  "POST /api/organizations/:organizationId/suppressions": {
+    access: "api-key",
+    scopes: ["suppressions:write"],
+  },
+  "POST /api/organizations/:organizationId/templates": {
+    access: "api-key",
+    scopes: ["campaigns:write"],
+  },
+  "POST /api/organizations/:organizationId/templates/:templateId/campaigns": {
+    access: "api-key",
+    scopes: ["campaigns:write"],
+  },
+  "PUT /api/instance/settings/sign-up": { access: "session-only" },
+  "PUT /api/instance/settings/system-mailer": { access: "session-only" },
+  "PUT /api/organizations/:organizationId/campaigns/:campaignId": {
+    access: "api-key",
+    scopes: ["campaigns:write"],
+  },
+  "PUT /api/organizations/:organizationId/campaigns/:campaignId/schedule": {
+    access: "api-key",
+    scopes: ["campaigns:write"],
+  },
+  "PUT /api/organizations/:organizationId/contact-fields/:contactFieldId": {
+    access: "api-key",
+    scopes: ["contacts:write"],
+  },
+  "PUT /api/organizations/:organizationId/contacts/:contactId": {
+    access: "api-key",
+    scopes: ["contacts:write"],
+  },
+  "PUT /api/organizations/:organizationId/lists/:listId": {
+    access: "api-key",
+    scopes: ["lists:write"],
+  },
+  "PUT /api/organizations/:organizationId/lists/:listId/signup-form": {
+    access: "api-key",
+    scopes: ["lists:write"],
+  },
+  "PUT /api/organizations/:organizationId/members/:memberId/role": {
+    access: "session-only",
+  },
+  "PUT /api/organizations/:organizationId/postal-address": {
+    access: "session-only",
+  },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId":
+    { access: "session-only" },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/campaign-default":
+    { access: "session-only" },
+  "PUT /api/organizations/:organizationId/templates/:templateId": {
+    access: "api-key",
+    scopes: ["campaigns:write"],
+  },
+  "PUT /api/organizations/:organizationId/tracking-domain": {
+    access: "session-only",
+  },
+} as const satisfies Readonly<Record<string, EndpointAuth>>;
+
+const allEndpointsInContract = () => {
+  const endpoints: string[] = [];
+
+  HttpApi.reflect(MailquiltApi, {
+    onEndpoint: ({ endpoint }) => {
+      endpoints.push(`${endpoint.method} ${endpoint.path}`);
+    },
+    onGroup: () => null,
+  });
+
+  return endpoints.toSorted();
+};
+
 layer(TestApp, { timeout: "2 minutes" })(
   "API keys and OpenAPI reference",
   (test) => {
+    test("declares the API key scope or session-only rule for every endpoint in MailquiltApi", () => {
+      assert.deepStrictEqual(
+        Object.keys(API_ENDPOINT_AUTH).toSorted(),
+        allEndpointsInContract()
+      );
+    });
+
     test.effect(
       "creates a hashed mq_ key shown once, alerts owners, records security events, tracks lastUsedAt, enforces scopes and revokes",
       () =>
@@ -388,6 +698,33 @@ layer(TestApp, { timeout: "2 minutes" })(
           );
 
           assert.strictEqual(securityEventsWithKey._tag, "SignInRequired");
+
+          const exportWithKey = yield* Effect.flip(
+            apiKeyClient.contacts.export({
+              params: orgA.params,
+              query: {},
+            })
+          );
+
+          assert.strictEqual(exportWithKey._tag, "SignInRequired");
+
+          const membersWithKey = yield* Effect.flip(
+            apiKeyClient.members.list({ params: orgA.params })
+          );
+
+          assert.strictEqual(membersWithKey._tag, "SignInRequired");
+
+          const providersWithKey = yield* Effect.flip(
+            apiKeyClient.providerConnections.list({ params: orgA.params })
+          );
+
+          assert.strictEqual(providersWithKey._tag, "SignInRequired");
+
+          const domainsWithKey = yield* Effect.flip(
+            apiKeyClient.sendingDomains.list({ params: orgA.params })
+          );
+
+          assert.strictEqual(domainsWithKey._tag, "SignInRequired");
 
           const otherUser = yield* signedInClient;
 

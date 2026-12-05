@@ -31,6 +31,7 @@ import {
 import { DateTime, Effect, Schema, Stream } from "effect";
 import { HttpApi } from "effect/http-api";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 
 import {
   clientWithCookie,
@@ -1063,12 +1064,16 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(wrongPurposeError._tag, "InvitationNotFound");
 
+          yield* TestClock.adjust("1 minute");
+
           const expiredToken = yield* Effect.gen(function* signExpired() {
             const tokens = yield* SignedTokens;
 
             const past = DateTime.subtract(yield* DateTime.now, {
               seconds: 10,
             });
+
+            assert.isAtLeast(DateTime.toEpochMillis(past), 0);
 
             return yield* tokens.sign("invitation", invitation.id, {
               expiresAt: past,
@@ -1473,6 +1478,12 @@ layer(TestApp, { timeout: "2 minutes" })(
             params: { ...params, sendingDomainId: adminDomain.id },
           });
 
+          const adminApiKeys = yield* adminUser.client.apiKeys.list({
+            params,
+          });
+
+          assert.isArray(adminApiKeys);
+
           const orgView = yield* memberUser.client.organizations.get({
             params,
           });
@@ -1498,6 +1509,27 @@ layer(TestApp, { timeout: "2 minutes" })(
           });
 
           assert.isDefined(memberContact.id);
+
+          const memberList = yield* memberUser.client.lists.create({
+            params,
+            payload: { name: "Member Created List" },
+          });
+
+          assert.strictEqual(memberList.name, "Member Created List");
+
+          const memberSuppressed = yield* memberUser.client.suppressions.add({
+            params,
+            payload: { emails: [uniqueEmail()] },
+          });
+
+          assert.strictEqual(memberSuppressed.added, 1);
+
+          const memberTemplates = yield* memberUser.client.templates.list({
+            params,
+            query: {},
+          });
+
+          assert.isAtLeast(memberTemplates.templates.length, 1);
 
           const outsider = yield* signedInClient;
 

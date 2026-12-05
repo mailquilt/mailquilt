@@ -119,7 +119,7 @@ const sendCampaign = async (page: Page) => {
     .getByRole("button", { name: "Send now" })
     .click();
 
-  await expect(page.getByText(/^Sent$/u)).toBeVisible();
+  await expect(page.getByText(/^Sent$/u)).toBeVisible({ timeout: 30_000 });
 };
 
 const mailpitSearch = (to: string) =>

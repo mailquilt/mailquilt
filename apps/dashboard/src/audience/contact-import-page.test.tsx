@@ -278,6 +278,17 @@ describe("Contact CSV import page", () => {
       http.get(
         "*/api/organizations/:organizationId/contact-imports/:importId",
         () => HttpResponse.json(UPLOADED_JOB)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            rows: [],
+            start: 0,
+            total: 0,
+          })
       )
     );
 

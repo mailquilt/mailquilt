@@ -10,12 +10,13 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   lint:
     name: Lint
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,9 +29,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
 
-  check-types:
-    name: Type-check
+  docs:
+    name: Docs build
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,11 +43,28 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check-types
+      - run: pnpm --filter docs build && pnpm --filter docs run doctor
+
+  check-types:
+    name: Type-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: ./node_modules/.bin/turbo run check-types --ui=stream
 
   test:
     name: Test
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +81,7 @@ jobs:
   test-dashboard:
     name: Dashboard tests
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,6 +100,7 @@ jobs:
   smoke:
     name: Smoke test (Docker)
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,7 +124,11 @@ jobs:
       # optional one from the env file reaches the app (#148), the image runs
       # as non-root, and compose.coolify.yaml is valid Compose YAML.
       - run: test "$(docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml exec -T app printenv BLOCK_PRIVATE_NETWORKS)" = false
-      - run: test "$(docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml exec -T app id -u)" != 0
+      - name: Verify container runs as non-root
+        run: |
+          set -euo pipefail
+          uid=$(docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml exec -T app id -u)
+          test -n "$uid" && test "$uid" -ne 0
       - run: docker compose -f compose.coolify.yaml config --quiet
       - run: pnpm --filter e2e smoke
       - if: failure()
@@ -112,6 +137,7 @@ jobs:
   audit:
     name: Audit
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -127,6 +153,7 @@ jobs:
   secrets:
     name: Secret scan
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     env:
       # Updated by hand, like every dependency.
       GITLEAKS_VERSION: 8.30.1

@@ -201,7 +201,8 @@ describe("first-run setup", () => {
         signedIn = true;
 
         return HttpResponse.json({ redirect: false, token: "t", user: ADMIN });
-      })
+      }),
+      http.get("*/api/organizations", () => HttpResponse.json([]))
     );
     renderAt("/");
     await screen.findByLabelText("Your name");

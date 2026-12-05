@@ -345,6 +345,9 @@ describe("List double opt-in and signup form pages", () => {
           { _tag: "ListNotFound", listId: LIST_ID },
           { status: 404 }
         )
+      ),
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json([])
       )
     );
 

@@ -2,7 +2,7 @@ import { CampaignIdSchema, Organization } from "@repo/domain";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
@@ -15,6 +15,7 @@ import { CampaignsPage } from "./campaigns-page.tsx";
 import {
   CAMPAIGN,
   CAMPAIGNS,
+  campaignPageDefaults,
   DRAFT,
   ready,
   SENDING,
@@ -71,6 +72,9 @@ const openCancel = async () => {
 };
 
 describe("pausing, resuming and cancelling a campaign", () => {
+  beforeEach(() => {
+    server.use(...campaignPageDefaults);
+  });
   afterEach(() => {
     vi.useRealTimers();
   });

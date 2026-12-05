@@ -74,6 +74,16 @@ const quietOrganization = [
       total: 0,
     })
   ),
+  http.get(`${ORGANIZATION}/sending-domains`, () => HttpResponse.json([])),
+  http.get(`${ORGANIZATION}/suppressions`, () =>
+    HttpResponse.json({
+      next: null,
+      previous: null,
+      start: 0,
+      suppressions: [],
+      total: 0,
+    })
+  ),
 ];
 
 const contactsPage = (total: number) => ({
@@ -136,7 +146,8 @@ describe("app shell", () => {
         await delay(50);
 
         return HttpResponse.json(contactsPage(12_480));
-      })
+      }),
+      ...quietOrganization
     );
 
     renderShell();
@@ -208,7 +219,8 @@ describe("app shell", () => {
       ),
       http.get(`${ORGANIZATION}/contacts`, () =>
         HttpResponse.json(contactsPage(1))
-      )
+      ),
+      ...quietOrganization
     );
 
     renderShell();

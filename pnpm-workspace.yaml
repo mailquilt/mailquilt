@@ -37,7 +37,6 @@ catalog:
   "@mailquilt/core": 0.4.0
   "@mailquilt/editor": 0.4.0
   "@mailquilt/react": 0.4.0
-  "@mailquilt/renderer": 0.4.0
   "@phosphor-icons/react": 2.1.10
   "@playwright/test": 1.65.1
   "@shadcn/lint": 0.2.5

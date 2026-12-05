@@ -8,122 +8,205 @@ const ADA = "cnt_01h455vb4pex5vsknk084sn02q";
 const CONNECTION = "pcn_01h455vb4pex5vsknk084sn02q";
 const NEWER = "cmp_01h455vb4pex5vsknk084sn02q";
 const OLDER = "cmp_01h455vb4pex5vsknk084sn02p";
+const TEMPLATE = "tpl_01h455vb4pex5vsknk084sn02q";
+const OLDER_TEMPLATE = "tpl_01h455vb4pex5vsknk084sn02p";
+const IMPORT_JOB = "imp_01h455vb4pex5vsknk084sn02q";
+const SUPPRESSION = "sup_01h455vb4pex5vsknk084sn02q";
+const OLDER_SUPPRESSION = "sup_01h455vb4pex5vsknk084sn02p";
+
+const searchRoutePaths = () => {
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree,
+  });
+
+  return new Set(
+    Object.values(router.routesById)
+      .filter((route) => route.options.validateSearch !== undefined)
+      .map((route) => route.fullPath.replace(/\/+$/u, "") || "/")
+  );
+};
+
+const SEARCH_CASES = [
+  ["a List ID that doesn't parse", "/contacts?listId=foo", "/contacts", {}],
+  [
+    "an obsolete list query parameter",
+    `/contacts?list=${NEWS}&status=subscribed`,
+    "/contacts",
+    {},
+  ],
+  ["a status without its List", "/contacts?status=subscribed", "/contacts", {}],
+  [
+    "a valid Contacts search",
+    `/contacts?listId=${NEWS}&status=subscribed&after=${ADA}`,
+    `/contacts?listId=${NEWS}&status=subscribed&after=${ADA}`,
+    { after: ADA, listId: NEWS, status: "subscribed" },
+  ],
+  [
+    "a contact import ID that doesn't parse",
+    "/contacts/import?importId=foo",
+    "/contacts/import",
+    {},
+  ],
+  [
+    "a valid contact import search",
+    `/contacts/import?importId=${IMPORT_JOB}`,
+    `/contacts/import?importId=${IMPORT_JOB}`,
+    { importId: IMPORT_JOB },
+  ],
+  [
+    "a connection ID that doesn't parse",
+    "/providers?connected=foo",
+    "/providers",
+    {},
+  ],
+  [
+    "a valid Providers search",
+    `/providers?connected=${CONNECTION}`,
+    `/providers?connected=${CONNECTION}`,
+    { connected: CONNECTION },
+  ],
+  [
+    "a domain that doesn't parse",
+    "/domains/new?domain=not%20a%20domain",
+    "/domains/new",
+    {},
+  ],
+  [
+    "a valid add-domain search",
+    "/domains/new?domain=acme.example",
+    "/domains/new?domain=acme.example",
+    { domain: "acme.example" },
+  ],
+  [
+    "a campaign cursor that doesn't parse",
+    "/campaigns?after=foo",
+    "/campaigns",
+    {},
+  ],
+  [
+    "both campaign cursors",
+    `/campaigns?after=${OLDER}&before=${NEWER}`,
+    `/campaigns?after=${OLDER}`,
+    { after: OLDER },
+  ],
+  [
+    "a valid Campaigns search",
+    `/campaigns?before=${NEWER}`,
+    `/campaigns?before=${NEWER}`,
+    { before: NEWER },
+  ],
+  [
+    "a new-campaign templateId that doesn't parse",
+    "/campaigns/new?templateId=foo",
+    "/campaigns/new",
+    {},
+  ],
+  [
+    "a valid new-campaign templateId",
+    `/campaigns/new?templateId=${TEMPLATE}`,
+    `/campaigns/new?templateId=${TEMPLATE}`,
+    { templateId: TEMPLATE },
+  ],
+  [
+    "a suppression cursor that doesn't parse",
+    "/suppressions?after=foo",
+    "/suppressions",
+    {},
+  ],
+  [
+    "both suppression cursors",
+    `/suppressions?after=${OLDER_SUPPRESSION}&before=${SUPPRESSION}`,
+    `/suppressions?after=${OLDER_SUPPRESSION}`,
+    { after: OLDER_SUPPRESSION },
+  ],
+  [
+    "a template cursor that doesn't parse",
+    "/templates?after=foo",
+    "/templates",
+    {},
+  ],
+  [
+    "both template cursors",
+    `/templates?after=${OLDER_TEMPLATE}&before=${TEMPLATE}`,
+    `/templates?after=${OLDER_TEMPLATE}`,
+    { after: OLDER_TEMPLATE },
+  ],
+  [
+    "an error that isn't text",
+    "/email-verified?error=1",
+    "/email-verified",
+    {},
+  ],
+  [
+    "a valid email-verified search",
+    "/email-verified?error=TOKEN_EXPIRED",
+    "/email-verified?error=TOKEN_EXPIRED",
+    { error: "TOKEN_EXPIRED" },
+  ],
+  ["an unknown Account tab", "/account?tab=bogus", "/account", {}],
+  [
+    "a valid Account tab",
+    "/account?tab=sessions",
+    "/account?tab=sessions",
+    { tab: "sessions" },
+  ],
+  ["an unknown Settings tab", "/settings?tab=bogus", "/settings", {}],
+  [
+    "a valid Settings tab",
+    "/settings?tab=members",
+    "/settings?tab=members",
+    { tab: "members" },
+  ],
+  [
+    "an invalid twoFactorRedirect flag",
+    "/sign-in?twoFactorRedirect=nope",
+    "/sign-in",
+    {},
+  ],
+  [
+    "a valid twoFactorRedirect flag",
+    "/sign-in?twoFactorRedirect=true",
+    "/sign-in?twoFactorRedirect=true",
+    { twoFactorRedirect: true },
+  ],
+  ["an invalid invited flag", "/sign-up?invited=nope", "/sign-up", {}],
+  [
+    "a valid invited flag",
+    "/sign-up?invited=1",
+    "/sign-up?invited=1",
+    { invited: 1 },
+  ],
+  [
+    "an empty invitation token",
+    "/invitations/accept?token=",
+    "/invitations/accept",
+    {},
+  ],
+  [
+    "a non-text invitation token",
+    "/invitations/accept?token=1",
+    "/invitations/accept",
+    {},
+  ],
+  [
+    "a valid invitation token",
+    "/invitations/accept?token=invite-token-123",
+    "/invitations/accept?token=invite-token-123",
+    { token: "invite-token-123" },
+  ],
+] as const;
 
 describe("the address of a page that keeps its search in it", () => {
-  it.each([
-    ["a List ID that doesn't parse", "/contacts?listId=foo", "/contacts", {}],
-    [
-      "an obsolete list query parameter",
-      `/contacts?list=${NEWS}&status=subscribed`,
-      "/contacts",
-      {},
-    ],
-    [
-      "a status without its List",
-      "/contacts?status=subscribed",
-      "/contacts",
-      {},
-    ],
-    [
-      "a valid Contacts search",
-      `/contacts?listId=${NEWS}&status=subscribed&after=${ADA}`,
-      `/contacts?listId=${NEWS}&status=subscribed&after=${ADA}`,
-      { after: ADA, listId: NEWS, status: "subscribed" },
-    ],
-    [
-      "a connection ID that doesn't parse",
-      "/providers?connected=foo",
-      "/providers",
-      {},
-    ],
-    [
-      "a valid Providers search",
-      `/providers?connected=${CONNECTION}`,
-      `/providers?connected=${CONNECTION}`,
-      { connected: CONNECTION },
-    ],
-    [
-      "a campaign cursor that doesn't parse",
-      "/campaigns?after=foo",
-      "/campaigns",
-      {},
-    ],
-    [
-      "both campaign cursors",
-      `/campaigns?after=${OLDER}&before=${NEWER}`,
-      `/campaigns?after=${OLDER}`,
-      { after: OLDER },
-    ],
-    [
-      "a valid Campaigns search",
-      `/campaigns?before=${NEWER}`,
-      `/campaigns?before=${NEWER}`,
-      { before: NEWER },
-    ],
-    [
-      "an error that isn't text",
-      "/email-verified?error=1",
-      "/email-verified",
-      {},
-    ],
-    [
-      "a valid email-verified search",
-      "/email-verified?error=TOKEN_EXPIRED",
-      "/email-verified?error=TOKEN_EXPIRED",
-      { error: "TOKEN_EXPIRED" },
-    ],
-    ["an unknown Account tab", "/account?tab=bogus", "/account", {}],
-    [
-      "a valid Account tab",
-      "/account?tab=sessions",
-      "/account?tab=sessions",
-      { tab: "sessions" },
-    ],
-    ["an unknown Settings tab", "/settings?tab=bogus", "/settings", {}],
-    [
-      "a valid Settings tab",
-      "/settings?tab=members",
-      "/settings?tab=members",
-      { tab: "members" },
-    ],
-    [
-      "an invalid twoFactorRedirect flag",
-      "/sign-in?twoFactorRedirect=nope",
-      "/sign-in",
-      {},
-    ],
-    [
-      "a valid twoFactorRedirect flag",
-      "/sign-in?twoFactorRedirect=true",
-      "/sign-in?twoFactorRedirect=true",
-      { twoFactorRedirect: true },
-    ],
-    ["an invalid invited flag", "/sign-up?invited=nope", "/sign-up", {}],
-    [
-      "a valid invited flag",
-      "/sign-up?invited=1",
-      "/sign-up?invited=1",
-      { invited: 1 },
-    ],
-    [
-      "an empty invitation token",
-      "/invitations/accept?token=",
-      "/invitations/accept",
-      {},
-    ],
-    [
-      "a non-text invitation token",
-      "/invitations/accept?token=1",
-      "/invitations/accept",
-      {},
-    ],
-    [
-      "a valid invitation token",
-      "/invitations/accept?token=invite-token-123",
-      "/invitations/accept?token=invite-token-123",
-      { token: "invite-token-123" },
-    ],
-  ])(
+  it("covers every route that declares validateSearch (ADR 0012)", () => {
+    const testedPaths = new Set(
+      SEARCH_CASES.map(([, address]) => address.split("?")[0])
+    );
+
+    expect(testedPaths).toStrictEqual(searchRoutePaths());
+  });
+
+  it.each(SEARCH_CASES)(
     "an address with %s gives the page only what its search decodes to",
     async (_, address, shownAddress, search) => {
       const router = createRouter({

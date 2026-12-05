@@ -1077,6 +1077,7 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
           readonly from_name: string | null;
         }>`select id, from_name from provider_connections where id in (${omitted.id}, ${explicitNull.id}, ${blank.id})`;
 
+        assert.lengthOf(stored, 3);
         assert.isTrue(stored.every((row) => row.from_name === null));
 
         const listed = yield* send(
@@ -1084,6 +1085,8 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
           `/api/organizations/${params.organizationId}/provider-connections`,
           { headers: { cookie } }
         );
+
+        assert.strictEqual(listed.status, 200);
 
         const decodeListed = Schema.decodeUnknownSync(
           Schema.Array(

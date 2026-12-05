@@ -50,7 +50,10 @@ const renderPage = () => {
 };
 
 const answerSettings = (settings: typeof InstanceSettings.Encoded) =>
-  server.use(http.get(SETTINGS, () => HttpResponse.json(settings)));
+  server.use(
+    http.get(SETTINGS, () => HttpResponse.json(settings)),
+    http.get("*/api/instance/organizations", () => HttpResponse.json([]))
+  );
 
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -104,7 +107,8 @@ describe("Instance settings", () => {
           signUp: "invite-only",
           systemMailer: SAVED,
         });
-      })
+      }),
+      http.get("*/api/instance/organizations", () => HttpResponse.json([]))
     );
     renderPage();
 
@@ -216,7 +220,8 @@ describe("Instance settings", () => {
           signUp: "invite-only",
           systemMailer: SAVED,
         });
-      })
+      }),
+      http.get("*/api/instance/organizations", () => HttpResponse.json([]))
     );
     renderPage();
 
