@@ -6,7 +6,7 @@ const LIST = "lst_01h455vb4pex5vsknk084sn02q";
 const CONTACT = "cnt_01h455vb4pex5vsknk084sn02q";
 const OTHER_CONTACT = "cnt_01h455vb4pex5vsknk084sn02p";
 
-const read = (search: Readonly<Record<string, string>>) =>
+const read = (search: Readonly<Record<string, string | number | boolean>>) =>
   consistentSearch(decodeContactSearch(search));
 
 describe("the Contacts table's URL", () => {
@@ -52,6 +52,16 @@ describe("the Contacts table's URL", () => {
       "drops a custom field value when no fieldKey is given",
       { fieldOp: "contains", fieldValue: "pro" },
       {},
+    ],
+    [
+      "coerces numeric and boolean query params parsed by the router",
+      { fieldKey: "seats", fieldOp: "gte", fieldValue: 10, search: 42 },
+      { fieldKey: "seats", fieldOp: "gte", fieldValue: "10", search: "42" },
+    ],
+    [
+      "coerces boolean field values parsed by the router",
+      { fieldKey: "vip", fieldOp: "eq", fieldValue: true },
+      { fieldKey: "vip", fieldOp: "eq", fieldValue: "true" },
     ],
   ])("%s", (_, search, expected) => {
     expect(read(search)).toStrictEqual(expected);

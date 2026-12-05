@@ -9,7 +9,7 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { loadingFirstTime } from "../api.ts";
 import { FileArrowUpIcon, LockSimpleIcon, PlusIcon } from "../icons/icons.tsx";
@@ -70,8 +70,6 @@ const CantBeRemoved = () => (
     Can’t be removed
   </span>
 );
-
-const focusOnMount = (element: HTMLElement | null) => element?.focus();
 
 // WARNING: TanStack renders each cell as a component, so new columns remount every row's open dialog; rows carry what the actions need and COLUMNS stays module-level.
 interface SuppressionRow {
@@ -226,10 +224,34 @@ export const SuppressionsPage = ({
   const addButton = useRef<HTMLButtonElement>(null);
   const importButton = useRef<HTMLButtonElement>(null);
 
+  const removedAnnouncementRef = useRef<HTMLParagraphElement>(null);
+
   const [lastRemoved, setLastRemoved] = useState<{
     readonly count: number;
     readonly email: string;
   }>();
+
+  useEffect(() => {
+    const element = removedAnnouncementRef.current;
+
+    if (lastRemoved === undefined || element === null) {
+      return;
+    }
+
+    element.focus();
+
+    const clear = () => {
+      setLastRemoved((current) =>
+        current?.count === lastRemoved.count ? undefined : current
+      );
+    };
+
+    element.addEventListener("blur", clear, { once: true });
+
+    return () => {
+      element.removeEventListener("blur", clear);
+    };
+  }, [lastRemoved]);
 
   const onRemoved = (email: string) =>
     setLastRemoved((last) => ({ count: (last?.count ?? 0) + 1, email }));
@@ -341,7 +363,7 @@ export const SuppressionsPage = ({
         <p
           className="sr-only"
           key={lastRemoved.count}
-          ref={focusOnMount}
+          ref={removedAnnouncementRef}
           tabIndex={-1}
         >
           Removed the suppression of {lastRemoved.email}.

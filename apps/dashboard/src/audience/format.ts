@@ -1,7 +1,33 @@
 import { DateTime } from "effect";
 
+const BYTES_PER_KB = 1024;
+const BYTES_PER_MB = BYTES_PER_KB * BYTES_PER_KB;
+
 /** A whole number as people read it: 1,204. */
 export const formatCount = (value: number) => value.toLocaleString("en");
+
+/**
+ * A file size as people read it: "0 B", "1 KB", "10.1 MB". Megabyte values
+ * round up to the tenth so a file slightly over a limit (such as 10 MiB)
+ * never displays as the limit itself.
+ */
+export const formatSize = (bytes: number) => {
+  if (bytes <= 0) {
+    return "0 B";
+  }
+
+  if (bytes < BYTES_PER_MB) {
+    return `${formatCount(Math.max(1, Math.round(bytes / BYTES_PER_KB)))} KB`;
+  }
+
+  const megabytes = Math.ceil((bytes / BYTES_PER_MB) * 10) / 10;
+
+  return `${megabytes.toLocaleString("en", { maximumFractionDigits: 1 })} MB`;
+};
+
+/** "1 row", "1,204 rows". */
+export const formatRows = (count: number) =>
+  `${formatCount(count)} ${count === 1 ? "row" : "rows"}`;
 
 /** A day as the audience tables show it: "Nov 22", with the year when it isn't this one. */
 export const formatDay = (date: DateTime.Utc) => {

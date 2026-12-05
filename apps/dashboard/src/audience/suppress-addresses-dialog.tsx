@@ -5,6 +5,7 @@ import { useForm, useStore } from "@tanstack/react-form";
 import { Array as Arr } from "effect";
 import { useId, useRef } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
@@ -39,6 +40,17 @@ const problemWith = (text: string) => {
     return `That’s ${formatCount(typed.length)} addresses. Suppress up to ${MAX_SUPPRESSIONS_ADDED_AT_ONCE} at a time, or import them from a CSV.`;
   }
 };
+
+const suppressFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t suppress these addresses. Check your connection, then try again.",
+    overrides: {
+      InsufficientScope:
+        "You don’t have permission to suppress addresses in this organization.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
 
 /**
  * Suppresses one address, or a pasted handful of up to 250, separated by
@@ -121,11 +133,18 @@ export const SuppressAddressesDialog = ({
         {suppress.isError ? (
           <Banner
             role="alert"
-            title="Mailquilt couldn’t suppress these addresses. Check your connection, then try again."
+            title={suppressFailureMessage(suppress.error)}
             variant="error"
           />
         ) : null}
         <form.Field
+          listeners={{
+            onChange: () => {
+              if (suppress.isError) {
+                suppress.reset();
+              }
+            },
+          }}
           name="addresses"
           validators={{
             onSubmit: ({ value }) => {

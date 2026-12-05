@@ -12,9 +12,13 @@ import { SlotArt } from "../layout/empty-state.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { countOfAddresses, suppressedMessage } from "./addresses.ts";
 import { useRefreshSuppressions, useSuppressBatch } from "./audience-api.ts";
-import { addressesIn, readCsv } from "./csv-addresses.ts";
+import {
+  addressesIn,
+  EMAIL_HEADER_EXAMPLES,
+  readCsv,
+} from "./csv-addresses.ts";
 import type { ColumnAddresses, CsvFile } from "./csv-addresses.ts";
-import { formatCount } from "./format.ts";
+import { formatCount, formatRows, formatSize } from "./format.ts";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
@@ -75,21 +79,13 @@ const importFailureMessage = (error: Error) =>
     },
   });
 
-const sizeOf = (bytes: number) =>
-  bytes < 1024 * 1024
-    ? `${formatCount(Math.max(1, Math.round(bytes / 1024)))} KB`
-    : `${(bytes / 1024 / 1024).toLocaleString("en", { maximumFractionDigits: 1 })} MB`;
-
-const rows = (count: number) =>
-  `${formatCount(count)} ${count === 1 ? "row" : "rows"}`;
-
 const refusalOf = (file: File) => {
   if (!CSV_FILE.test(file.name) && file.type !== "text/csv") {
     return `${file.name} isn’t a CSV file. Save it as CSV (comma-separated) from the program it came from, then choose the CSV file.`;
   }
 
   if (file.size > MAX_FILE_BYTES) {
-    return `${file.name} is ${sizeOf(file.size)}. Mailquilt reads CSV files up to 10 MB: split it into smaller files and import each one.`;
+    return `${file.name} is ${formatSize(file.size)}. Mailquilt reads CSV files up to 10 MB: split it into smaller files and import each one.`;
   }
 };
 
@@ -161,7 +157,7 @@ const SkippedRows = ({
     <div>
       <p className="text-sm text-pretty text-kumo-default">
         <span className="font-medium text-kumo-strong">
-          {rows(skipped.length)} skipped
+          {formatRows(skipped.length)} skipped
         </span>
         : {skipped.length === 1 ? "its" : "their"} {column} column isn’t an
         email address.
@@ -185,7 +181,7 @@ const SkippedRows = ({
       </ul>
       {more > 0 ? (
         <p className="mt-1.5 text-sm text-kumo-subtle">
-          And {rows(more)} more.
+          And {formatRows(more)} more.
         </p>
       ) : null}
     </div>
@@ -374,7 +370,7 @@ export const ImportSuppressionsDialog = ({
         alsoSkipped:
           found.skipped.length === 0
             ? undefined
-            : `${rows(found.skipped.length)} ${found.skipped.length === 1 ? "wasn’t an address" : "weren’t addresses"}`,
+            : `${formatRows(found.skipped.length)} ${found.skipped.length === 1 ? "wasn’t an address" : "weren’t addresses"}`,
       })
     );
   };
@@ -510,7 +506,7 @@ export const ImportSuppressionsDialog = ({
               10 MB.
             </p>
             <p className="text-sm text-pretty text-kumo-subtle">
-              Mailquilt uses the column named email, e-mail or address, or else
+              Mailquilt uses the column named {EMAIL_HEADER_EXAMPLES}, or else
               the first column of addresses. You can change it once the file is
               read.
             </p>
@@ -535,7 +531,7 @@ export const ImportSuppressionsDialog = ({
       case "read": {
         const { column } = step;
         const { columns } = step.csv;
-        const detail = `${rows(step.csv.rows)}, ${sizeOf(step.file.size)}`;
+        const detail = `${formatRows(step.csv.rows)}, ${formatSize(step.file.size)}`;
 
         if (column === undefined) {
           return (

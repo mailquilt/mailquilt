@@ -1,8 +1,9 @@
 import { Banner } from "@cloudflare/kumo";
 import type { ContactField, List, Organization } from "@repo/domain";
-import { Option, Schema } from "effect";
-import { useId, useState } from "react";
+import { Option, Predicate, Schema } from "effect";
+import { useEffect, useId, useRef, useState } from "react";
 
+import { matchApiError, recentSignInMessage } from "../api-errors.ts";
 import { notifySignInRequired } from "../auth/auth-client.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -14,6 +15,8 @@ const FILENAME_PATTERN = /filename="?(?<filename>[^";\n]+)"?/iu;
 
 const TaggedErrorBody = Schema.Struct({
   _tag: Schema.String,
+  detail: Schema.optionalKey(Schema.String),
+  retryAfterSeconds: Schema.optionalKey(Schema.Number),
 });
 
 const buildExportUrl = (organizationId: string, search: ContactSearch) => {
@@ -90,14 +93,86 @@ const describeFilters = ({
 };
 
 type ExportError =
-  | { readonly kind: "recent-sign-in" }
+  | { readonly kind: "recent-sign-in"; readonly message: string }
   | { readonly kind: "other"; readonly message: string };
 
-const parseErrorTag = async (response: Response) => {
+const parseTaggedError = async (response: Response) => {
   const body: unknown = await response.json().catch(() => null);
   const parsed = Schema.decodeUnknownOption(TaggedErrorBody)(body);
 
-  return Option.isSome(parsed) ? parsed.value._tag : undefined;
+  if (Option.isNone(parsed)) {
+    return;
+  }
+
+  return Object.assign(new Error(parsed.value._tag), parsed.value);
+};
+
+const exportFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t export these contacts. Check your connection, then try again.",
+    overrides: {
+      ContactFieldNotFound:
+        "That custom field no longer exists. Clear the field filter and try again.",
+      InsufficientScope:
+        "You don’t have permission to export contacts from this organization.",
+      InvalidContactFieldValue: (failure) =>
+        Predicate.hasProperty(failure, "detail") &&
+        Predicate.isString(failure.detail) &&
+        failure.detail.trim() !== ""
+          ? failure.detail.trim()
+          : "That custom field filter isn’t valid. Clear the filter and try again.",
+      ListNotFound:
+        "That list no longer exists. Reload the page, then try again.",
+      OrganizationNotFound: "This organization is no longer available.",
+      RecentSignInRequired: () => recentSignInMessage("Exporting contacts"),
+      SignInRequired:
+        "You’ve been signed out. Sign in again to export contacts.",
+    },
+  });
+
+const exportErrorFromResponse = async (response: Response) => {
+  const parsed = await parseTaggedError(response);
+
+  const apiError =
+    parsed ??
+    (response.status === 401
+      ? Object.assign(new Error("SignInRequired"), {
+          _tag: "SignInRequired",
+        })
+      : new Error(`Export failed with HTTP ${response.status}`));
+
+  if (
+    response.status === 401 ||
+    Predicate.isTagged(apiError, "SignInRequired")
+  ) {
+    notifySignInRequired();
+  }
+
+  const message = exportFailureMessage(apiError);
+
+  return response.status === 403 &&
+    Predicate.isTagged(apiError, "RecentSignInRequired")
+    ? ({ kind: "recent-sign-in", message } satisfies ExportError)
+    : ({ kind: "other", message } satisfies ExportError);
+};
+
+const downloadExport = async (url: string, signal: AbortSignal) => {
+  const response = await fetch(url, { credentials: "include", signal });
+
+  if (!response.ok) {
+    return {
+      error: await exportErrorFromResponse(response),
+      ok: false as const,
+    };
+  }
+
+  const disposition = response.headers.get("content-disposition") ?? "";
+
+  const filename =
+    FILENAME_PATTERN.exec(disposition)?.groups?.filename ?? "contacts.csv";
+
+  return { blob: await response.blob(), filename, ok: true as const };
 };
 
 const triggerDownload = (blob: Blob, filename: string) => {
@@ -143,6 +218,18 @@ export const ExportContactsDialog = ({
   const toasts = useConfirmationToast();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ExportError | undefined>();
+  const mountedRef = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, []);
 
   const filterSummary = describeFilters({ customFields, list, search });
   const countText = `${formatCount(count)} ${count === 1 ? "contact" : "contacts"}`;
@@ -159,54 +246,51 @@ export const ExportContactsDialog = ({
       return;
     }
 
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setBusy(true);
     setError(undefined);
 
+    const isCancelled = () => !mountedRef.current || controller.signal.aborted;
+
+    const releaseController = () => {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
+    };
+
     try {
-      const response = await fetch(buildExportUrl(organization.id, search), {
-        credentials: "include",
-      });
+      const result = await downloadExport(
+        buildExportUrl(organization.id, search),
+        controller.signal
+      );
 
-      if (!response.ok) {
-        const tag = await parseErrorTag(response);
+      releaseController();
 
-        if (response.status === 401 || tag === "SignInRequired") {
-          notifySignInRequired();
-          setError({
-            kind: "other",
-            message:
-              "You’ve been signed out. Sign in again to export contacts.",
-          });
-          setBusy(false);
+      if (isCancelled()) {
+        return;
+      }
 
-          return;
-        }
-
-        setError(
-          response.status === 403 && tag === "RecentSignInRequired"
-            ? { kind: "recent-sign-in" }
-            : {
-                kind: "other",
-                message:
-                  "Mailquilt couldn’t export these contacts. Check your connection, then try again.",
-              }
-        );
+      if (!result.ok) {
+        setError(result.error);
         setBusy(false);
 
         return;
       }
 
-      const disposition = response.headers.get("content-disposition") ?? "";
-
-      const filename =
-        FILENAME_PATTERN.exec(disposition)?.groups?.filename ?? "contacts.csv";
-
-      const blob = await response.blob();
-      triggerDownload(blob, filename);
+      triggerDownload(result.blob, result.filename);
       setBusy(false);
       onOpenChange(false);
       toasts.add({ title: `Exported ${countText}` });
     } catch {
+      releaseController();
+
+      if (isCancelled()) {
+        return;
+      }
+
       setError({
         kind: "other",
         message:
@@ -241,7 +325,7 @@ export const ExportContactsDialog = ({
         />
         {error?.kind === "recent-sign-in" ? (
           <Banner
-            description="For your organization’s security, exporting contacts requires a sign-in within the last 10 minutes. Sign out and sign back in, then try again."
+            description={error.message}
             role="alert"
             title="Recent sign-in required"
             variant="error"

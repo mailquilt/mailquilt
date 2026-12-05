@@ -1,5 +1,5 @@
 import { Organization } from "@repo/domain";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -342,6 +342,10 @@ describe("suppressions page", () => {
     expect(document.activeElement?.textContent).toBe(
       "Removed the suppression of ada@example.com."
     );
+    fireEvent.blur(document.activeElement ?? document.body);
+    expect(
+      screen.queryByText("Removed the suppression of ada@example.com.")
+    ).toBeNull();
     expect(screen.queryByRole("row", { name: /ada@/u })).toBeNull();
   });
 
@@ -475,5 +479,45 @@ describe("suppressions page", () => {
     expect(alert.textContent).toContain("Too many requests");
     expect(alert.textContent).toContain("40 seconds");
     expect(alert.textContent).not.toContain("couldn’t reach its server");
+  });
+
+  it("describes accepted CSV email headers accurately and maps SuppressAddressesDialog errors with reset on edit", async () => {
+    withSuppressions(() => [ADA]);
+    server.use(
+      http.post(SUPPRESSIONS, () =>
+        HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 15 },
+          { status: 429 }
+        )
+      )
+    );
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Import CSV" }));
+
+    await expect(
+      screen.findByText(/named email, e-mail or email address/u)
+    ).resolves.toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Suppress addresses" })
+    );
+
+    const textarea = await screen.findByLabelText("Email addresses");
+
+    fireEvent.change(textarea, { target: { value: "grace@example.com" } });
+    submitDialog("Suppress 1 address");
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("Too many requests");
+    expect(alert.textContent).toContain("15 seconds");
+
+    fireEvent.change(textarea, { target: { value: "alan@example.com" } });
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Too many requests/u)).toBeNull();
+    });
   });
 });

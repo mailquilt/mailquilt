@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { addressesIn, readCsv } from "./csv-addresses.ts";
+import {
+  ADDRESS_HEADER,
+  addressesIn,
+  EMAIL_HEADER_EXAMPLES,
+  readCsv,
+} from "./csv-addresses.ts";
 
 const BYTE_ORDER_MARK = String.fromCodePoint(0xfe_ff);
 
@@ -143,5 +148,36 @@ describe(readCsv, () => {
     const postalOnly = readCsv("Name,Address\nAda,123 Main St");
 
     expect(postalOnly.column).toBeUndefined();
+  });
+
+  it("detects semicolon and tab separators after leading blank lines and with bare CR line endings", () => {
+    for (const separator of [";", "\t"]) {
+      const leadingBlank = inSuggestedColumn(
+        `\n   \r\nemail${separator}name\nada@example.com${separator}Ada`
+      );
+
+      expect(leadingBlank.file.columns).toStrictEqual(["email", "name"]);
+      expect(leadingBlank.addresses).toStrictEqual(["ada@example.com"]);
+
+      const bareCr = inSuggestedColumn(
+        `email${separator}notes\rada@example.com${separator}one, two, three\rgrace@example.com${separator}four, five`
+      );
+
+      expect(bareCr.file.columns).toStrictEqual(["email", "notes"]);
+      expect(bareCr.addresses).toStrictEqual([
+        "ada@example.com",
+        "grace@example.com",
+      ]);
+    }
+  });
+
+  it("keeps the documented email header examples aligned with ADDRESS_HEADER", () => {
+    expect(EMAIL_HEADER_EXAMPLES).toBe("email, e-mail or email address");
+
+    for (const example of ["email", "e-mail", "email address"]) {
+      expect(ADDRESS_HEADER.test(example)).toBeTruthy();
+    }
+
+    expect(ADDRESS_HEADER.test("address")).toBeFalsy();
   });
 });

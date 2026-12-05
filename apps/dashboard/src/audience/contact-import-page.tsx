@@ -5,7 +5,7 @@ import {
   LayerCard,
   LinkButton,
 } from "@cloudflare/kumo";
-import { MAX_CSV_IMPORT_BYTES } from "@repo/domain";
+import { MAX_CSV_IMPORT_BYTES, MAX_CSV_IMPORT_LISTS } from "@repo/domain";
 import type {
   ContactField,
   ContactImport,
@@ -18,6 +18,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { FileArrowUpIcon, FileCsvIcon } from "../icons/icons.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
@@ -27,6 +28,7 @@ import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
+  contactImportSkippedRowsKey,
   useContactFields,
   useContactImport,
   useContactImportSkippedRows,
@@ -34,14 +36,14 @@ import {
   useStartContactImport,
   useUploadContactImport,
 } from "./audience-api.ts";
-import { formatCount } from "./format.ts";
+import { ADDRESS_HEADER } from "./csv-addresses.ts";
+import { formatCount, formatRows, formatSize } from "./format.ts";
 import { LabeledSelect } from "./labeled-select.tsx";
 
 const SKIP_COLUMN = "__skip__";
 const EMAIL_TARGET = "__email__";
 const PROGRESS_SEGMENTS = 20;
 const CSV_EXTENSION = /\.csv$/iu;
-const EMAIL_HEADER_PATTERN = /^e[-_ ]?mail(?:[-_ ]?address)?$/iu;
 
 const detailOrFallback = (error: Error, fallback: string) => {
   if (
@@ -58,13 +60,67 @@ const detailOrFallback = (error: Error, fallback: string) => {
   return fallback;
 };
 
-const formatSize = (bytes: number) =>
-  bytes < 1024 * 1024
-    ? `${formatCount(Math.max(1, Math.round(bytes / 1024)))} KB`
-    : `${(bytes / 1024 / 1024).toLocaleString("en", { maximumFractionDigits: 1 })} MB`;
+const uploadErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t upload that CSV file. Check your connection, then try again.",
+    overrides: {
+      InsufficientScope:
+        "You don’t have permission to import contacts into this organization.",
+      InvalidCsvFile: (failure) =>
+        detailOrFallback(
+          failure,
+          "That CSV file couldn’t be read. Check the format and try again."
+        ),
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
 
-const formatRows = (count: number) =>
-  `${formatCount(count)} ${count === 1 ? "row" : "rows"}`;
+const startImportErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t start the import. Check your connection, then try again.",
+    overrides: {
+      ContactImportNotFound:
+        "This import is no longer available. Upload the CSV file again.",
+      ContactImportNotStartable: "This import has already been started.",
+      InsufficientScope: "You don’t have permission to start contact imports.",
+      InvalidContactImportMapping: (failure) =>
+        detailOrFallback(
+          failure,
+          "That column mapping isn’t valid. Check your selections and try again."
+        ),
+      ListNotFound:
+        "One of the lists you chose no longer exists. Reload the page, then try again.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
+
+const progressErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t refresh this import’s progress. Check your connection, then try again.",
+    overrides: {
+      ContactImportNotFound:
+        "This import is no longer available. It may have expired or belong to another organization.",
+      InsufficientScope:
+        "You don’t have permission to view this contact import.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
+
+const skippedRowsErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t load the skipped rows. Check your connection, then try again.",
+    overrides: {
+      ContactImportNotFound:
+        "This import is no longer available. It may have expired or belong to another organization.",
+      InsufficientScope:
+        "You don’t have permission to view skipped rows for this import.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
 
 const validateFile = (file: File) => {
   if (!CSV_EXTENSION.test(file.name) && file.type !== "text/csv") {
@@ -94,7 +150,7 @@ const initialMappingFor = (
   const entries = headers.map((rawHeader, index) => {
     const normalized = rawHeader.trim().toLowerCase().replaceAll(/\s+/gu, "_");
 
-    if (!emailAssigned && EMAIL_HEADER_PATTERN.test(rawHeader.trim())) {
+    if (!emailAssigned && ADDRESS_HEADER.test(rawHeader.trim())) {
       emailAssigned = true;
 
       return [index, EMAIL_TARGET] as const;
@@ -146,11 +202,16 @@ const StepUpload = ({
 }) => {
   const upload = useUploadContactImport(organization.id);
   const fileInput = useRef<HTMLInputElement>(null);
+  const uploadingRef = useRef(false);
   const [clientError, setClientError] = useState<string | undefined>();
 
   const handleFile = (file: File | undefined) => {
-    if (file === undefined) {
+    if (file === undefined || upload.isPending || uploadingRef.current) {
       return;
+    }
+
+    if (upload.isError) {
+      upload.reset();
     }
 
     const problem = validateFile(file);
@@ -162,29 +223,20 @@ const StepUpload = ({
     }
 
     setClientError(undefined);
+    uploadingRef.current = true;
     upload.mutate(file, {
+      onSettled: () => {
+        uploadingRef.current = false;
+      },
       onSuccess: (job) => {
         onUploaded(job);
       },
     });
   };
 
-  const serverError = () => {
-    if (!upload.isError) {
-      return;
-    }
-
-    if (Predicate.isTagged(upload.error, "InvalidCsvFile")) {
-      return detailOrFallback(
-        upload.error,
-        "That CSV file couldn’t be read. Check the format and try again."
-      );
-    }
-
-    return "Mailquilt couldn’t upload that CSV file. Check your connection, then try again.";
-  };
-
-  const error = clientError ?? serverError();
+  const error =
+    clientError ??
+    (upload.isError ? uploadErrorMessage(upload.error) : undefined);
 
   return (
     <div className="flex flex-col gap-5">
@@ -221,6 +273,7 @@ const StepUpload = ({
               event.target.value = "";
             }}
             ref={fileInput}
+            tabIndex={-1}
             type="file"
           />
 
@@ -228,7 +281,11 @@ const StepUpload = ({
             <Button
               aria-busy={upload.isPending}
               icon={FileArrowUpIcon}
-              onClick={() => fileInput.current?.click()}
+              onClick={() => {
+                if (!upload.isPending && !uploadingRef.current) {
+                  fileInput.current?.click();
+                }
+              }}
               type="button"
               variant="primary"
             >
@@ -320,6 +377,14 @@ const StepMapping = ({
       return;
     }
 
+    if (selectedLists.length > MAX_CSV_IMPORT_LISTS) {
+      setValidationError(
+        `Choose up to ${formatCount(MAX_CSV_IMPORT_LISTS)} lists per import.`
+      );
+
+      return;
+    }
+
     setValidationError(undefined);
     start.mutate(
       {
@@ -335,22 +400,17 @@ const StepMapping = ({
     );
   };
 
-  const serverError = () => {
-    if (!start.isError) {
-      return;
-    }
+  const clearStartError = () => {
+    setValidationError(undefined);
 
-    if (Predicate.isTagged(start.error, "InvalidContactImportMapping")) {
-      return detailOrFallback(
-        start.error,
-        "That column mapping isn’t valid. Check your selections and try again."
-      );
+    if (start.isError) {
+      start.reset();
     }
-
-    return "Mailquilt couldn’t start the import. Check your connection, then try again.";
   };
 
-  const error = validationError ?? serverError();
+  const error =
+    validationError ??
+    (start.isError ? startImportErrorMessage(start.error) : undefined);
 
   const targetItems = {
     [EMAIL_TARGET]: "Email (required)",
@@ -413,7 +473,7 @@ const StepMapping = ({
                   ...current,
                   [index]: String(next),
                 }));
-                setValidationError(undefined);
+                clearStartError();
               }}
               value={columnTargets[index] ?? SKIP_COLUMN}
             >
@@ -453,10 +513,16 @@ const StepMapping = ({
           </legend>
           <p className="text-sm text-kumo-subtle">
             Optional. Already-unsubscribed contacts stay unsubscribed.
+            {lists.length > MAX_CSV_IMPORT_LISTS
+              ? ` Choose up to ${formatCount(MAX_CSV_IMPORT_LISTS)} lists.`
+              : ""}
           </p>
           <ul className="flex flex-col divide-y divide-kumo-hairline rounded-xl border border-kumo-line bg-kumo-base">
             {lists.map((list) => {
               const checked = selectedLists.includes(list.id);
+
+              const atListLimit =
+                !checked && selectedLists.length >= MAX_CSV_IMPORT_LISTS;
 
               return (
                 <li
@@ -465,14 +531,25 @@ const StepMapping = ({
                 >
                   <Checkbox
                     checked={checked}
+                    disabled={atListLimit}
                     label={list.name}
-                    onCheckedChange={(isChecked) =>
-                      setSelectedLists((current) =>
-                        isChecked
-                          ? [...current, list.id]
-                          : current.filter((id) => id !== list.id)
-                      )
-                    }
+                    onCheckedChange={(isChecked) => {
+                      clearStartError();
+                      setSelectedLists((current) => {
+                        if (isChecked) {
+                          if (
+                            current.includes(list.id) ||
+                            current.length >= MAX_CSV_IMPORT_LISTS
+                          ) {
+                            return current;
+                          }
+
+                          return [...current, list.id];
+                        }
+
+                        return current.filter((id) => id !== list.id);
+                      });
+                    }}
                   />
                 </li>
               );
@@ -482,7 +559,16 @@ const StepMapping = ({
       )}
 
       <div className="flex items-center justify-end gap-2 pt-2">
-        <Button onClick={onCancel} type="button" variant="secondary">
+        <Button
+          disabled={start.isPending}
+          onClick={() => {
+            if (!start.isPending) {
+              onCancel();
+            }
+          }}
+          type="button"
+          variant="secondary"
+        >
           Cancel
         </Button>
         <Button aria-busy={start.isPending} type="submit" variant="primary">
@@ -526,29 +612,58 @@ const StepProgress = ({
     readonly before?: number;
   }>({});
 
+  const invalidatedAudience = useRef(false);
   const notifiedComplete = useRef(false);
+
+  const lastSkippedSnapshot = useRef({
+    count: job.skippedCount,
+    status: job.status,
+  });
 
   const isDone = job.status === "completed";
   const isFailed = job.status === "failed";
 
   useEffect(() => {
-    if (isDone && !notifiedComplete.current) {
-      notifiedComplete.current = true;
-      queryClient.invalidateQueries({
+    if ((isDone || isFailed) && !invalidatedAudience.current) {
+      invalidatedAudience.current = true;
+      void queryClient.invalidateQueries({
         queryKey: ["organizations", organization.id, "audience"],
       });
+    }
+
+    if (isDone && !notifiedComplete.current) {
+      notifiedComplete.current = true;
       toasts.add({
         title: `Imported ${formatCount(job.createdCount + job.updatedCount)} contacts`,
       });
     }
   }, [
     isDone,
+    isFailed,
     job.createdCount,
     job.updatedCount,
     organization.id,
     queryClient,
     toasts,
   ]);
+
+  useEffect(() => {
+    const previous = lastSkippedSnapshot.current;
+
+    const changed =
+      previous.count !== job.skippedCount || previous.status !== job.status;
+
+    lastSkippedSnapshot.current = {
+      count: job.skippedCount,
+      status: job.status,
+    };
+
+    if (changed && previous.count > 0 && job.skippedCount > 0) {
+      void queryClient.invalidateQueries({
+        queryKey: contactImportSkippedRowsKey(organization.id, importId),
+      });
+    }
+  }, [importId, job.skippedCount, job.status, organization.id, queryClient]);
 
   const skippedQuery = useContactImportSkippedRows(
     organization.id,
@@ -639,6 +754,52 @@ const StepProgress = ({
           }
           variant="error"
         />
+      ) : null}
+
+      {jobQuery.isError ? (
+        <div className="flex flex-col items-start gap-2">
+          <Banner
+            role="alert"
+            title={progressErrorMessage(jobQuery.error)}
+            variant="error"
+          />
+          <Button
+            aria-busy={jobQuery.isFetching}
+            onClick={() => {
+              if (!jobQuery.isFetching) {
+                jobQuery.refetch();
+              }
+            }}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            {jobQuery.isFetching ? "Retrying…" : "Try again"}
+          </Button>
+        </div>
+      ) : null}
+
+      {job.skippedCount > 0 && skippedQuery.isError ? (
+        <div className="flex flex-col items-start gap-2">
+          <Banner
+            role="alert"
+            title={skippedRowsErrorMessage(skippedQuery.error)}
+            variant="error"
+          />
+          <Button
+            aria-busy={skippedQuery.isFetching}
+            onClick={() => {
+              if (!skippedQuery.isFetching) {
+                skippedQuery.refetch();
+              }
+            }}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            {skippedQuery.isFetching ? "Retrying…" : "Try again"}
+          </Button>
+        </div>
       ) : null}
 
       {job.skippedCount > 0 && skippedQuery.data !== undefined ? (

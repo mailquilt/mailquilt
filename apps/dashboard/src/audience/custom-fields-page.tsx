@@ -15,6 +15,7 @@ import { useForm } from "@tanstack/react-form";
 import { Predicate, Schema } from "effect";
 import { useId, useRef, useState } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
@@ -81,6 +82,42 @@ const suggestKeyFromName = (name: string) => {
     .replaceAll(/_+$/gu, "");
 };
 
+const addFieldFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t add the field. Check your connection, then try again.",
+    overrides: {
+      ContactFieldLimitReached: `You’ve reached the limit of ${MAX_CONTACT_FIELDS} custom fields.`,
+      InsufficientScope:
+        "You don’t have permission to manage custom fields in this organization.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
+
+const editFieldFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t save the field. Check your connection, then try again.",
+    overrides: {
+      ContactFieldNotFound:
+        "This custom field no longer exists. Reload the page, then try again.",
+      InsufficientScope:
+        "You don’t have permission to manage custom fields in this organization.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
+
+const deleteFieldFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t delete the field. Check your connection, then try again.",
+    overrides: {
+      InsufficientScope:
+        "You don’t have permission to manage custom fields in this organization.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
+
 const AddFieldDialog = ({
   finalFocus,
   onExited,
@@ -98,7 +135,14 @@ const AddFieldDialog = ({
   const toasts = useConfirmationToast();
   const formId = useId();
   const nameInput = useRef<HTMLInputElement>(null);
+  const keyInput = useRef<HTMLInputElement>(null);
   const [keyEdited, setKeyEdited] = useState(false);
+
+  const clearCreateError = () => {
+    if (create.isError) {
+      create.reset();
+    }
+  };
 
   const defaultValues: typeof NewFieldSchema.Encoded = {
     key: "",
@@ -109,6 +153,10 @@ const AddFieldDialog = ({
   const form = useForm({
     defaultValues,
     onSubmit: ({ value }) => {
+      if (create.isPending) {
+        return;
+      }
+
       const decoded = Schema.decodeSync(NewFieldSchema)(value);
 
       create.mutate(decoded, {
@@ -123,6 +171,7 @@ const AddFieldDialog = ({
                 },
               },
             }));
+            keyInput.current?.focus();
           }
         },
         onSuccess: (created) => {
@@ -137,23 +186,11 @@ const AddFieldDialog = ({
     validators: { onSubmit: Schema.toStandardSchemaV1(NewFieldSchema) },
   });
 
-  const errorBanner = () => {
-    if (!create.isError) {
-      return;
-    }
-
-    if (Predicate.isTagged(create.error, "ContactFieldAlreadyExists")) {
-      return;
-    }
-
-    if (Predicate.isTagged(create.error, "ContactFieldLimitReached")) {
-      return `You’ve reached the limit of ${MAX_CONTACT_FIELDS} custom fields.`;
-    }
-
-    return "Mailquilt couldn’t add the field. Check your connection, then try again.";
-  };
-
-  const problem = errorBanner();
+  const problem =
+    create.isError &&
+    !Predicate.isTagged(create.error, "ContactFieldAlreadyExists")
+      ? addFieldFailureMessage(create.error)
+      : undefined;
 
   return (
     <ActionDialog
@@ -180,6 +217,8 @@ const AddFieldDialog = ({
         <form.Field
           listeners={{
             onChange: ({ value }) => {
+              clearCreateError();
+
               if (!keyEdited) {
                 form.setFieldValue("key", suggestKeyFromName(value), {
                   dontRunListeners: true,
@@ -203,6 +242,7 @@ const AddFieldDialog = ({
         <form.Field
           listeners={{
             onChange: () => {
+              clearCreateError();
               setKeyEdited(true);
             },
           }}
@@ -216,6 +256,7 @@ const AddFieldDialog = ({
               field={field}
               label="Field key"
               placeholder="first_name"
+              ref={keyInput}
             />
           )}
         </form.Field>
@@ -231,6 +272,7 @@ const AddFieldDialog = ({
                   const chosen = FIELD_TYPES.find((item) => item === next);
 
                   if (chosen !== undefined) {
+                    clearCreateError();
                     field.handleChange(chosen);
                   }
                 }}
@@ -260,6 +302,10 @@ const EditFieldForm = ({
   const form = useForm({
     defaultValues: { name: target.name },
     onSubmit: ({ value }) => {
+      if (update.isPending) {
+        return;
+      }
+
       const { name } = Schema.decodeSync(EditFieldSchema)(value);
       onSubmit(name);
     },
@@ -276,11 +322,20 @@ const EditFieldForm = ({
       {update.isError ? (
         <Banner
           role="alert"
-          title="Mailquilt couldn’t save the field. Check your connection, then try again."
+          title={editFieldFailureMessage(update.error)}
           variant="error"
         />
       ) : null}
-      <form.Field name="name">
+      <form.Field
+        listeners={{
+          onChange: () => {
+            if (update.isError) {
+              update.reset();
+            }
+          },
+        }}
+        name="name"
+      >
         {(field) => (
           <FormField
             autoComplete="off"
@@ -344,6 +399,10 @@ const EditFieldDialog = ({
           key={target.id}
           nameInput={nameInput}
           onSubmit={(name) => {
+            if (update.isPending) {
+              return;
+            }
+
             update.mutate(
               { contactFieldId: target.id, name },
               {
@@ -423,7 +482,7 @@ const DeleteFieldDialog = ({
         {remove.isError ? (
           <Banner
             role="alert"
-            title="Mailquilt couldn’t delete the field. Check your connection, then try again."
+            title={deleteFieldFailureMessage(remove.error)}
             variant="error"
           />
         ) : null}
@@ -451,6 +510,8 @@ export const CustomFieldsPage = ({
   const [deletingField, setDeletingField] = useState<
     ContactField | undefined
   >();
+
+  const [deletedField, setDeletedField] = useState(false);
 
   const addButton = useRef<HTMLButtonElement>(null);
   const editTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -534,6 +595,7 @@ export const CustomFieldsPage = ({
                   icon={TrashIcon}
                   onClick={(event) => {
                     deleteTriggerRef.current = event.currentTarget;
+                    setDeletedField(false);
                     setDeletingField(field);
                     deleting.setOpen(true);
                   }}
@@ -567,9 +629,17 @@ export const CustomFieldsPage = ({
             ) : undefined
           }
           crumbs={[{ href: "/contacts", label: "Contacts" }]}
-          description={`Typed attributes you can import, filter by, and insert into campaigns with merge tags. ${formatCount(count)} of ${formatCount(MAX_CONTACT_FIELDS)} used.`}
+          description={
+            fields === undefined
+              ? "Typed attributes you can import, filter by, and insert into campaigns with merge tags."
+              : `Typed attributes you can import, filter by, and insert into campaigns with merge tags. ${formatCount(fields.length)} of ${formatCount(MAX_CONTACT_FIELDS)} used.`
+          }
           title="Custom fields"
-          titleDetail={count > 0 ? formatCount(count) : undefined}
+          titleDetail={
+            fields !== undefined && fields.length > 0
+              ? formatCount(fields.length)
+              : undefined
+          }
         />
         {body()}
       </div>
@@ -595,13 +665,14 @@ export const CustomFieldsPage = ({
       />
       <DeleteFieldDialog
         field={deletingField}
-        finalFocus={deleteTriggerRef}
+        finalFocus={deletedField ? addButton : deleteTriggerRef}
         key={deleting.key}
         onDeleted={() => {
-          deleteTriggerRef.current = addButton.current;
+          setDeletedField(true);
         }}
         onExited={() => {
           deleting.handleExited();
+          setDeletedField(false);
           setDeletingField(undefined);
         }}
         onOpenChange={deleting.handleOpenChange}

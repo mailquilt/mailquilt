@@ -9,7 +9,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Schema } from "effect";
 import { delay, http, HttpResponse } from "msw";
 import { useState } from "react";
@@ -1010,5 +1016,164 @@ describe("contacts page", () => {
     expect(
       screen.getByText("Sent confirmation emails for Product updates.")
     ).toBeTruthy();
+  });
+
+  it("keeps the Edit button connected when opening Edit contact and restores focus to it on close", async () => {
+    const planField = {
+      createdAt: "2026-11-01T09:00:00.000Z",
+      id: "fld_01h455vb4pex5vsknk084sn02q",
+      key: "plan",
+      name: "Plan",
+      type: "text",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([planField])
+      ),
+      http.get("*/api/organizations/:organizationId/contacts", () =>
+        HttpResponse.json(page([ADA]))
+      )
+    );
+
+    renderPage();
+
+    const editButton = await screen.findByRole("button", {
+      name: "Edit ada@example.com",
+    });
+
+    editButton.focus();
+    fireEvent.click(editButton);
+
+    const dialog = await screen.findByRole("dialog");
+
+    expect(editButton.isConnected).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(editButton);
+    });
+  });
+
+  it("keeps the toolbar and filter chip accessible when a URL custom field filter names a deleted field", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contacts",
+        ({ request }) => {
+          const params = new URL(request.url).searchParams;
+
+          if (params.get("fieldKey") === "removed_field") {
+            return HttpResponse.json(
+              { _tag: "ContactFieldNotFound" },
+              { status: 404 }
+            );
+          }
+
+          return HttpResponse.json(page([ADA]));
+        }
+      )
+    );
+
+    const onSearch = renderPage({
+      fieldKey: "removed_field",
+      fieldValue: "pro",
+    });
+
+    await expect(
+      screen.findByText("That custom field doesn’t exist")
+    ).resolves.toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove field filter" })
+    );
+    expect(onSearch).toHaveBeenCalledWith({});
+  });
+
+  it("keeps the toolbar and clear action accessible when a URL custom field filter value is invalid", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contacts",
+        ({ request }) => {
+          const params = new URL(request.url).searchParams;
+
+          if (params.get("fieldKey") === "seats") {
+            return HttpResponse.json(
+              {
+                _tag: "InvalidContactFieldValue",
+                detail: "Seats must be a number.",
+                key: "seats",
+              },
+              { status: 422 }
+            );
+          }
+
+          return HttpResponse.json(page([ADA]));
+        }
+      )
+    );
+
+    const onSearch = renderPage({
+      fieldKey: "seats",
+      fieldValue: "not-a-number",
+    });
+
+    await expect(
+      screen.findByText("That field filter isn’t valid")
+    ).resolves.toBeTruthy();
+    expect(screen.getByText("Seats must be a number.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear field filter" }));
+    expect(onSearch).toHaveBeenCalledWith({});
+  });
+
+  it("omits the contact count from the page heading while custom fields fail to load", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json(
+          { _tag: "InternalError", message: "boom" },
+          { status: 500 }
+        )
+      ),
+      http.get("*/api/organizations/:organizationId/contacts", () =>
+        HttpResponse.json(page([ADA, ALAN]))
+      )
+    );
+
+    renderPage();
+
+    await expect(
+      screen.findByText("Your contacts didn’t load")
+    ).resolves.toBeTruthy();
+
+    const heading = screen.getByRole("heading", { level: 1 });
+
+    expect(heading.textContent).toBe("Contacts");
   });
 });

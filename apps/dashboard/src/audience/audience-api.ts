@@ -1,11 +1,13 @@
 import type {
   ConfirmationEmailInput,
+  ContactField,
   ContactFieldId,
   ContactFieldsPatch,
   ContactFieldType,
   ContactId,
   ContactImportId,
   ContactImportMapping,
+  ContactPage,
   List,
   ListId,
   OrganizationId,
@@ -21,7 +23,7 @@ import {
 } from "@tanstack/react-query";
 import { Effect, Stream } from "effect";
 
-import { callApi } from "../api.ts";
+import { callApi, isTerminalClientError } from "../api.ts";
 import type { ContactSearch } from "./contact-search.ts";
 import type { SuppressionSearch } from "./suppression-search.ts";
 
@@ -49,11 +51,38 @@ const signupFormKey = (organizationId: OrganizationId, listId: ListId) =>
 const suppressionsKey = (organizationId: OrganizationId) =>
   [...audienceKey(organizationId), "suppressions"] as const;
 
+/** Reason a custom field filter in the Contacts URL could not be applied. */
+export interface InvalidFieldFilter {
+  readonly detail?: string;
+  readonly kind: "invalid-value" | "not-found";
+}
+
+/**
+ * One Contacts page result, `null` when the requested List doesn't exist, or
+ * an empty page annotated with `invalidFieldFilter` when a URL custom-field
+ * filter names a missing field or invalid value.
+ */
+export type ContactPageResult =
+  | (ContactPage & { readonly invalidFieldFilter?: undefined })
+  | (ContactPage & { readonly invalidFieldFilter: InvalidFieldFilter })
+  | null;
+
+const emptyInvalidFieldPage = (invalidFieldFilter: InvalidFieldFilter) =>
+  ({
+    contacts: [],
+    invalidFieldFilter,
+    next: null,
+    previous: null,
+    start: 0,
+    total: 0,
+  }) satisfies ContactPageResult;
+
 /**
  * One page of the Organization's Contacts for `search`. While another page or
  * filter loads, the last page stays in place, so the table never empties and
- * refills. `null` when the Organization has no such List: a definite answer,
- * so it isn't retried as a failure would be.
+ * refills. `null` when the Organization has no such List, and an empty page
+ * annotated with `invalidFieldFilter` when a custom-field filter is invalid:
+ * both are definite answers, so they aren't retried as failures would be.
  */
 export const useContactPage = (
   organizationId: OrganizationId,
@@ -72,7 +101,32 @@ export const useContactPage = (
         (client) =>
           client.contacts
             .list({ params: { organizationId }, query: search })
-            .pipe(Effect.catchTag("ListNotFound", () => Effect.succeed(null))),
+            .pipe(
+              Effect.map(
+                (page) =>
+                  ({
+                    ...page,
+                    invalidFieldFilter: undefined,
+                  }) satisfies ContactPageResult
+              ),
+              Effect.catchTags({
+                ContactFieldNotFound: () =>
+                  Effect.succeed<ContactPageResult>(
+                    emptyInvalidFieldPage({ kind: "not-found" })
+                  ),
+                InvalidContactFieldValue: (error) => {
+                  const detail = error.detail.trim();
+
+                  return Effect.succeed<ContactPageResult>(
+                    emptyInvalidFieldPage({
+                      detail: detail === "" ? undefined : detail,
+                      kind: "invalid-value",
+                    })
+                  );
+                },
+                ListNotFound: () => Effect.succeed<ContactPageResult>(null),
+              })
+            ),
         signal
       ),
     queryKey: [...contactsKey(organizationId), search],
@@ -264,8 +318,16 @@ export const useDeleteContactField = (organizationId: OrganizationId) => {
           .remove({ params: { contactFieldId, organizationId } })
           .pipe(Effect.catchTag("ContactFieldNotFound", () => Effect.void))
       ),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: audienceKey(organizationId) }),
+    onSuccess: (_data, contactFieldId) => {
+      queryClient.setQueryData<readonly ContactField[]>(
+        contactFieldsKey(organizationId),
+        (cached) => cached?.filter((field) => field.id !== contactFieldId)
+      );
+
+      return queryClient.invalidateQueries({
+        queryKey: audienceKey(organizationId),
+      });
+    },
   });
 };
 
@@ -390,6 +452,13 @@ export const useContactImport = (
     },
     queryKey: [...contactImportsKey(organizationId), importId],
     refetchInterval: (query) => {
+      if (
+        query.state.error !== null &&
+        isTerminalClientError(query.state.error)
+      ) {
+        return false;
+      }
+
       const status = query.state.data?.status;
 
       return status === "queued" || status === "processing"
@@ -397,6 +466,12 @@ export const useContactImport = (
         : false;
     },
   });
+
+/** Query key prefix for all skipped-row pages of one Contact CSV import job. */
+export const contactImportSkippedRowsKey = (
+  organizationId: OrganizationId,
+  importId: ContactImportId
+) => [...contactImportsKey(organizationId), importId, "skipped-rows"] as const;
 
 /** One page of skipped rows for a Contact CSV import job. */
 export const useContactImportSkippedRows = (
@@ -418,9 +493,7 @@ export const useContactImportSkippedRows = (
         signal
       ),
     queryKey: [
-      ...contactImportsKey(organizationId),
-      importId,
-      "skipped-rows",
+      ...contactImportSkippedRowsKey(organizationId, importId),
       cursor,
     ],
   });

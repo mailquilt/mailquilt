@@ -8,9 +8,10 @@ import {
 } from "@repo/domain";
 import type { List, ListId, Organization, SignupForm } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
-import { Predicate, Schema } from "effect";
-import { useId, useState } from "react";
+import { Predicate, Schema, SchemaTransformation } from "effect";
+import { useId, useRef, useState } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
@@ -23,18 +24,21 @@ import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useList, useSignupForm, useUpdateSignupForm } from "./audience-api.ts";
 
-const OptionalSlug = Schema.Union([Schema.Literal(""), SignupFormSlug]);
-const OptionalHeading = Schema.Union([Schema.Literal(""), SignupFormHeading]);
+const trimmedOptional = <S extends Schema.Codec<string, string>>(schema: S) =>
+  Schema.String.pipe(
+    Schema.decodeTo(
+      Schema.Union([Schema.Literal(""), schema]),
+      SchemaTransformation.transform({
+        decode: (value) => value.trim(),
+        encode: (value) => value,
+      })
+    )
+  );
 
-const OptionalDescription = Schema.Union([
-  Schema.Literal(""),
-  SignupFormDescription,
-]);
-
-const OptionalSuccessMessage = Schema.Union([
-  Schema.Literal(""),
-  SignupFormSuccessMessage,
-]);
+const OptionalSlug = trimmedOptional(SignupFormSlug);
+const OptionalHeading = trimmedOptional(SignupFormHeading);
+const OptionalDescription = trimmedOptional(SignupFormDescription);
+const OptionalSuccessMessage = trimmedOptional(SignupFormSuccessMessage);
 
 const SignupFormSchema = Schema.Struct({
   buttonLabel: SignupFormButtonLabel,
@@ -43,6 +47,19 @@ const SignupFormSchema = Schema.Struct({
   slug: OptionalSlug,
   successMessage: OptionalSuccessMessage,
 });
+
+const updateSignupFormFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t save the signup form. Check your connection, then try again.",
+    overrides: {
+      InsufficientScope:
+        "You don’t have permission to update this signup form.",
+      ListNotFound:
+        "This list no longer exists. Reload the page, then try again.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
 
 const copyToClipboard = async (
   text: string,
@@ -72,10 +89,17 @@ const SignupFormEditor = ({
   const update = useUpdateSignupForm(organization.id, list.id);
   const toasts = useConfirmationToast();
   const formId = useId();
+  const slugInput = useRef<HTMLInputElement>(null);
   const enableSwitchId = useId();
   const enableSwitchLabelId = useId();
   const enableSwitchDescId = useId();
   const [enabled, setEnabled] = useState(signupForm.enabled);
+
+  const clearUpdateError = () => {
+    if (update.isError) {
+      update.reset();
+    }
+  };
 
   const form = useForm({
     defaultValues: {
@@ -91,9 +115,8 @@ const SignupFormEditor = ({
       }
 
       const decoded = Schema.decodeSync(SignupFormSchema)(value);
-      const trimmedSlug = decoded.slug.trim();
 
-      if (enabled && trimmedSlug === "") {
+      if (enabled && decoded.slug === "") {
         form.setFieldMeta("slug", (meta) => ({
           ...meta,
           errorMap: {
@@ -103,6 +126,7 @@ const SignupFormEditor = ({
             },
           },
         }));
+        slugInput.current?.focus();
 
         return;
       }
@@ -110,15 +134,12 @@ const SignupFormEditor = ({
       update.mutate(
         {
           buttonLabel: decoded.buttonLabel,
-          description:
-            decoded.description.trim() === "" ? null : decoded.description,
+          description: decoded.description === "" ? null : decoded.description,
           enabled,
-          heading: decoded.heading.trim() === "" ? null : decoded.heading,
-          slug: trimmedSlug === "" ? null : trimmedSlug,
+          heading: decoded.heading === "" ? null : decoded.heading,
+          slug: decoded.slug === "" ? null : decoded.slug,
           successMessage:
-            decoded.successMessage.trim() === ""
-              ? null
-              : decoded.successMessage,
+            decoded.successMessage === "" ? null : decoded.successMessage,
         },
         {
           onError: (error) => {
@@ -133,6 +154,7 @@ const SignupFormEditor = ({
                   },
                 },
               }));
+              slugInput.current?.focus();
             } else if (Predicate.isTagged(error, "SignupFormSlugTaken")) {
               form.setFieldMeta("slug", (meta) => ({
                 ...meta,
@@ -144,6 +166,7 @@ const SignupFormEditor = ({
                   },
                 },
               }));
+              slugInput.current?.focus();
             }
           },
           onSuccess: () => {
@@ -169,7 +192,11 @@ const SignupFormEditor = ({
     <div className="flex flex-col divide-y divide-kumo-hairline">
       <div className="pb-10">
         <SettingsSection
-          about={`Anyone with this link can subscribe. ${botProtectionNote}`}
+          about={
+            signupForm.enabled
+              ? `Anyone with this link can subscribe. ${botProtectionNote}`
+              : `Turn on the signup form to accept subscriptions at this link. ${botProtectionNote}`
+          }
           footer={
             <Button
               aria-busy={update.isPending}
@@ -212,13 +239,19 @@ const SignupFormEditor = ({
                   aria-labelledby={enableSwitchLabelId}
                   checked={enabled}
                   id={enableSwitchId}
-                  onCheckedChange={setEnabled}
+                  onCheckedChange={(checked) => {
+                    setEnabled(checked);
+                    clearUpdateError();
+                  }}
                 />
               </div>
             </div>
 
             <div className="flex flex-col gap-2">
-              <form.Field name="slug">
+              <form.Field
+                listeners={{ onChange: clearUpdateError }}
+                name="slug"
+              >
                 {(field) => (
                   <FormField
                     autoComplete="off"
@@ -227,34 +260,46 @@ const SignupFormEditor = ({
                     field={field}
                     label="Page address"
                     placeholder="weekly-newsletter"
+                    ref={slugInput}
                   />
                 )}
               </form.Field>
               {signupForm.hostedUrl === null ? null : (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-kumo-recessed px-3 py-2">
-                  <span className="font-mono text-xs break-all text-kumo-subtle">
-                    {signupForm.hostedUrl}
-                  </span>
-                  <Button
-                    icon={CopyIcon}
-                    onClick={() =>
-                      copyToClipboard(
-                        signupForm.hostedUrl ?? "",
-                        "signup URL",
-                        toasts
-                      )
-                    }
-                    size="sm"
-                    type="button"
-                    variant="secondary"
-                  >
-                    Copy URL
-                  </Button>
-                </div>
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-kumo-recessed px-3 py-2">
+                    <span className="font-mono text-xs break-all text-kumo-subtle">
+                      {signupForm.hostedUrl}
+                    </span>
+                    <Button
+                      icon={CopyIcon}
+                      onClick={() =>
+                        copyToClipboard(
+                          signupForm.hostedUrl ?? "",
+                          "signup URL",
+                          toasts
+                        )
+                      }
+                      size="sm"
+                      type="button"
+                      variant="secondary"
+                    >
+                      Copy URL
+                    </Button>
+                  </div>
+                  {signupForm.enabled ? null : (
+                    <p className="text-sm text-kumo-subtle">
+                      This signup page is currently turned off. Enable and save
+                      the form above before sharing this link.
+                    </p>
+                  )}
+                </>
               )}
             </div>
 
-            <form.Field name="heading">
+            <form.Field
+              listeners={{ onChange: clearUpdateError }}
+              name="heading"
+            >
               {(field) => (
                 <FormField
                   className="w-full"
@@ -265,7 +310,10 @@ const SignupFormEditor = ({
               )}
             </form.Field>
 
-            <form.Field name="description">
+            <form.Field
+              listeners={{ onChange: clearUpdateError }}
+              name="description"
+            >
               {(field) => (
                 <FormField
                   className="w-full"
@@ -277,7 +325,10 @@ const SignupFormEditor = ({
               )}
             </form.Field>
 
-            <form.Field name="buttonLabel">
+            <form.Field
+              listeners={{ onChange: clearUpdateError }}
+              name="buttonLabel"
+            >
               {(field) => (
                 <FormField
                   className="w-full"
@@ -287,7 +338,10 @@ const SignupFormEditor = ({
               )}
             </form.Field>
 
-            <form.Field name="successMessage">
+            <form.Field
+              listeners={{ onChange: clearUpdateError }}
+              name="successMessage"
+            >
               {(field) => (
                 <FormField
                   className="w-full"
@@ -306,7 +360,7 @@ const SignupFormEditor = ({
             {failedOtherwise ? (
               <Banner
                 role="alert"
-                title="Mailquilt couldn’t save the signup form. Check your connection, then try again."
+                title={updateSignupFormFailureMessage(update.error)}
                 variant="error"
               />
             ) : null}
@@ -326,6 +380,12 @@ const SignupFormEditor = ({
             </p>
           ) : (
             <div className="flex flex-col gap-3">
+              {signupForm.enabled ? null : (
+                <p className="text-sm text-kumo-subtle">
+                  This signup form is currently turned off. Enable and save the
+                  form above before embedding it on your site.
+                </p>
+              )}
               <pre className="overflow-x-auto rounded-lg bg-kumo-recessed p-4 font-mono text-xs text-kumo-strong">
                 {signupForm.embedHtml}
               </pre>

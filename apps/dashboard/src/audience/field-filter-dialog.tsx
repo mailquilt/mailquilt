@@ -6,6 +6,8 @@ import { useId, useRef, useState } from "react";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { LabeledSelect } from "./labeled-select.tsx";
 
+const BAD_INPUT_SENTINEL = "__bad_input__";
+
 const BOOLEAN_FILTER_OPTIONS = [
   { label: "Yes (true)", value: "true" },
   { label: "No (false)", value: "false" },
@@ -14,7 +16,7 @@ const BOOLEAN_FILTER_OPTIONS = [
 const FILTER_INPUT_TYPES = {
   boolean: "text",
   date: "date",
-  number: "number",
+  number: "text",
   text: "text",
 } as const;
 
@@ -101,6 +103,8 @@ const FilterValueField = ({
 }) => {
   const inputId = useId();
   const errorId = error === undefined ? undefined : `${inputId}-error`;
+  const isBadInput = field.type !== "text" && value === BAD_INPUT_SENTINEL;
+  const inputValue = isBadInput ? "" : value;
 
   return (
     <div className="flex flex-col gap-1">
@@ -124,12 +128,33 @@ const FilterValueField = ({
           aria-invalid={error !== undefined || undefined}
           className="w-full max-sm:text-lg pointer-coarse:text-lg"
           id={inputId}
-          onChange={(event) => onChange(event.target.value)}
+          inputMode={field.type === "number" ? "decimal" : undefined}
+          onChange={(event) =>
+            onChange(
+              field.type !== "text" && event.currentTarget.validity.badInput
+                ? BAD_INPUT_SENTINEL
+                : event.currentTarget.value
+            )
+          }
+          onInput={
+            field.type === "date" || field.type === "number"
+              ? (event) => {
+                  const nextBadInput = event.currentTarget.validity.badInput;
+
+                  if (nextBadInput !== isBadInput) {
+                    onChange(
+                      nextBadInput
+                        ? BAD_INPUT_SENTINEL
+                        : event.currentTarget.value
+                    );
+                  }
+                }
+              : undefined
+          }
           placeholder={field.type === "date" ? "YYYY-MM-DD" : "Enter a value"}
           ref={inputRef}
-          step={field.type === "number" ? "any" : undefined}
           type={FILTER_INPUT_TYPES[field.type]}
-          value={value}
+          value={inputValue}
         />
       )}
       {error === undefined ? null : (
@@ -144,6 +169,17 @@ const FilterValueField = ({
       )}
     </div>
   );
+};
+
+const initialValueFor = (
+  field: ContactField | undefined,
+  initialValue: string | undefined
+) => {
+  if (field?.type === "boolean") {
+    return initialValue === "false" ? "false" : "true";
+  }
+
+  return initialValue ?? "";
 };
 
 const initialFilterState = (
@@ -164,7 +200,7 @@ const initialFilterState = (
       ? initialOp
       : "eq";
 
-  const value = initialValue ?? (field?.type === "boolean" ? "true" : "");
+  const value = initialValueFor(field, initialValue);
 
   return { key, operator, value };
 };
@@ -265,6 +301,18 @@ export const FieldFilterDialog = ({
     if (operator === "exists") {
       onApply({ fieldKey: selectedField.key, fieldOp: "exists" });
       onOpenChange(false);
+
+      return;
+    }
+
+    if (rawValue === BAD_INPUT_SENTINEL) {
+      setSubmissionAttempt((count) => count + 1);
+      setError(
+        selectedField.type === "date"
+          ? "Enter a valid date (YYYY-MM-DD)."
+          : "Enter a valid number."
+      );
+      valueInputRef.current?.focus();
 
       return;
     }

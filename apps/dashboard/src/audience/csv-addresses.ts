@@ -2,16 +2,40 @@ import { eachOnce, isAddress } from "./addresses.ts";
 
 const SEPARATORS = [",", ";", "\t"] as const;
 
-const ADDRESS_HEADER = /^e[-_ ]?mail(?:[-_ ]?address)?$/iu;
+/** Accepted email column header names matched automatically in CSV files. */
+export const ADDRESS_HEADER = /^e[-_ ]?mail(?:[-_ ]?address)?$/iu;
+
+/** Plain-English examples of accepted email column header names for UI copy. */
+export const EMAIL_HEADER_EXAMPLES = "email, e-mail or email address";
 
 const BYTE_ORDER_MARK = String.fromCodePoint(0xfe_ff);
 
 const QUOTED = /"[^"]*"/gu;
 
+const firstNonBlankLine = (text: string) => {
+  let start = 0;
+
+  while (start < text.length) {
+    let end = start;
+
+    while (end < text.length && text[end] !== "\n" && text[end] !== "\r") {
+      end += 1;
+    }
+
+    const line = text.slice(start, end);
+
+    if (line.trim() !== "") {
+      return line;
+    }
+
+    start = text[end] === "\r" && text[end + 1] === "\n" ? end + 2 : end + 1;
+  }
+
+  return "";
+};
+
 const separatorOf = (text: string) => {
-  const firstLine = text
-    .slice(0, text.search(/\r?\n|$/u))
-    .replaceAll(QUOTED, "");
+  const firstLine = firstNonBlankLine(text).replaceAll(QUOTED, "");
 
   let best: (typeof SEPARATORS)[number] = ",";
 

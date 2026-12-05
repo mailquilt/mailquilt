@@ -28,9 +28,14 @@ import { formatCount, formatDay } from "./format.ts";
 import { NewListDialog } from "./new-list-dialog.tsx";
 import { STATUS_LABELS, StatusBlock } from "./subscription-status.tsx";
 
+interface ListRow {
+  readonly biggest: number;
+  readonly list: List;
+}
+
 const features = tableFeatures({});
 
-const helper = createColumnHelper<typeof features, List>();
+const helper = createColumnHelper<typeof features, ListRow>();
 
 const NUMBER = "text-right tabular-nums";
 
@@ -61,131 +66,132 @@ const MakeUp = ({ biggest, list }: { biggest: number; list: List }) => (
   </span>
 );
 
-const listColumns = (biggest: number) =>
-  helper.columns([
-    helper.accessor("name", {
-      cell: ({ row }) => (
+// WARNING: TanStack renders each cell as a component, so new columns remount every row's DropdownMenu; rows carry `biggest` and COLUMNS stays module-level.
+const COLUMNS = helper.columns([
+  helper.accessor((row) => row.list.name, {
+    cell: ({ row }) => (
+      <>
+        <Link
+          className="font-semibold text-kumo-strong after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-kumo-focus"
+          search={{ listId: row.original.list.id }}
+          to="/contacts"
+        >
+          {row.original.list.name}
+        </Link>
+        <span className="mt-2.5 block max-sm:hidden xl:hidden">
+          <MakeUp biggest={row.original.biggest} list={row.original.list} />
+        </span>
+      </>
+    ),
+    header: "Name",
+    id: "name",
+  }),
+  helper.display({
+    cell: ({ row }) => (
+      <MakeUp biggest={row.original.biggest} list={row.original.list} />
+    ),
+    header: () => <span className="sr-only">Make-up</span>,
+    id: "makeUp",
+  }),
+  helper.accessor((row) => row.list.subscriptions.subscribed, {
+    cell: ({ getValue }) => (
+      <span className="font-medium text-kumo-strong">
+        {formatCount(getValue())}
+      </span>
+    ),
+    header: "Subscribed",
+    id: "subscribed",
+  }),
+  helper.accessor((row) => row.list.subscriptions.pending, {
+    cell: ({ getValue }) => (
+      <span className="text-kumo-subtle">{formatCount(getValue())}</span>
+    ),
+    header: "Pending",
+    id: "pending",
+  }),
+  helper.accessor((row) => row.list.subscriptions.unsubscribed, {
+    cell: ({ getValue }) => (
+      <span className="text-kumo-subtle">{formatCount(getValue())}</span>
+    ),
+    header: "Unsubscribed",
+    id: "unsubscribed",
+  }),
+  helper.accessor((row) => row.list.createdAt, {
+    cell: ({ getValue }) => (
+      <span className="text-sm text-kumo-subtle">{formatDay(getValue())}</span>
+    ),
+    header: "Created",
+    id: "created",
+  }),
+  helper.display({
+    cell: ({ row }) => {
+      const { pending, subscribed, unsubscribed } =
+        row.original.list.subscriptions;
+
+      return (
         <>
-          <Link
-            className="font-semibold text-kumo-strong after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-kumo-focus"
-            search={{ listId: row.original.id }}
-            to="/contacts"
-          >
-            {row.original.name}
-          </Link>
-          <span className="mt-2.5 block max-sm:hidden xl:hidden">
-            <MakeUp biggest={biggest} list={row.original} />
+          {totalOf(row.original.list) === 0 ? null : (
+            <span className="mb-2 block">
+              <MakeUp biggest={row.original.biggest} list={row.original.list} />
+            </span>
+          )}
+          <span className="text-sm text-kumo-subtle tabular-nums">
+            <span className="font-medium text-kumo-strong">
+              {formatCount(subscribed)}
+            </span>{" "}
+            subscribed, {formatCount(pending)} pending,{" "}
+            {formatCount(unsubscribed)} unsubscribed
           </span>
         </>
-      ),
-      header: "Name",
-    }),
-    helper.display({
-      cell: ({ row }) => <MakeUp biggest={biggest} list={row.original} />,
-      header: () => <span className="sr-only">Make-up</span>,
-      id: "makeUp",
-    }),
-    helper.accessor((list) => list.subscriptions.subscribed, {
-      cell: ({ getValue }) => (
-        <span className="font-medium text-kumo-strong">
-          {formatCount(getValue())}
-        </span>
-      ),
-      header: "Subscribed",
-      id: "subscribed",
-    }),
-    helper.accessor((list) => list.subscriptions.pending, {
-      cell: ({ getValue }) => (
-        <span className="text-kumo-subtle">{formatCount(getValue())}</span>
-      ),
-      header: "Pending",
-      id: "pending",
-    }),
-    helper.accessor((list) => list.subscriptions.unsubscribed, {
-      cell: ({ getValue }) => (
-        <span className="text-kumo-subtle">{formatCount(getValue())}</span>
-      ),
-      header: "Unsubscribed",
-      id: "unsubscribed",
-    }),
-    helper.accessor("createdAt", {
-      cell: ({ getValue }) => (
-        <span className="text-sm text-kumo-subtle">
-          {formatDay(getValue())}
-        </span>
-      ),
-      header: "Created",
-      id: "created",
-    }),
-    helper.display({
-      cell: ({ row }) => {
-        const { pending, subscribed, unsubscribed } =
-          row.original.subscriptions;
-
-        return (
-          <>
-            {totalOf(row.original) === 0 ? null : (
-              <span className="mb-2 block">
-                <MakeUp biggest={biggest} list={row.original} />
-              </span>
-            )}
-            <span className="text-sm text-kumo-subtle tabular-nums">
-              <span className="font-medium text-kumo-strong">
-                {formatCount(subscribed)}
-              </span>{" "}
-              subscribed, {formatCount(pending)} pending,{" "}
-              {formatCount(unsubscribed)} unsubscribed
-            </span>
-          </>
-        );
-      },
-      header: () => <span className="sr-only">Summary</span>,
-      id: "summary",
-    }),
-    helper.display({
-      cell: ({ row }) => (
-        <span className="pointer-events-none relative z-10 flex items-center justify-end gap-1">
-          <DropdownMenu>
-            <DropdownMenu.Trigger
-              className="pointer-events-auto flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
-              render={
-                <button
-                  aria-label={`More for ${row.original.name}`}
-                  type="button"
-                />
-              }
-            >
-              <DotsThreeIcon
-                aria-hidden="true"
-                className="size-5"
-                weight="bold"
+      );
+    },
+    header: () => <span className="sr-only">Summary</span>,
+    id: "summary",
+  }),
+  helper.display({
+    cell: ({ row }) => (
+      <span className="pointer-events-none relative z-10 flex items-center justify-end gap-1">
+        <DropdownMenu>
+          <DropdownMenu.Trigger
+            className="pointer-events-auto flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+            render={
+              <button
+                aria-label={`More for ${row.original.list.name}`}
+                type="button"
               />
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
-              <DropdownMenu.Item
-                href={`/lists/${row.original.id}`}
-                icon={EnvelopeSimpleIcon}
-              >
-                Double opt-in
-              </DropdownMenu.Item>
-              <DropdownMenu.Item
-                href={`/lists/${row.original.id}/signup-form`}
-                icon={ArrowSquareOutIcon}
-              >
-                Signup form
-              </DropdownMenu.Item>
-            </DropdownMenu.Content>
-          </DropdownMenu>
-          <CaretRightIcon
-            aria-hidden="true"
-            className="size-4 text-kumo-subtle"
-          />
-        </span>
-      ),
-      header: () => <span className="sr-only">Actions</span>,
-      id: "open",
-    }),
-  ]);
+            }
+          >
+            <DotsThreeIcon
+              aria-hidden="true"
+              className="size-5"
+              weight="bold"
+            />
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
+            <DropdownMenu.Item
+              href={`/lists/${row.original.list.id}`}
+              icon={EnvelopeSimpleIcon}
+            >
+              Double opt-in
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              href={`/lists/${row.original.list.id}/signup-form`}
+              icon={ArrowSquareOutIcon}
+            >
+              Signup form
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu>
+        <CaretRightIcon
+          aria-hidden="true"
+          className="size-4 text-kumo-subtle"
+        />
+      </span>
+    ),
+    header: () => <span className="sr-only">Actions</span>,
+    id: "open",
+  }),
+]);
 
 const COLUMN_CLASSES = {
   created: "whitespace-nowrap max-xl:hidden",
@@ -210,14 +216,17 @@ const AREAS = {
 } satisfies Record<string, StackedArea>;
 
 const ListsTable = ({ lists }: { lists: readonly List[] }) => {
-  const biggest = Math.max(...lists.map(totalOf));
-  const columns = useMemo(() => listColumns(biggest), [biggest]);
+  const rows = useMemo<readonly ListRow[]>(() => {
+    const biggest = Math.max(0, ...lists.map(totalOf));
+
+    return lists.map((list) => ({ biggest, list }));
+  }, [lists]);
 
   const table = useTable({
-    columns,
-    data: lists,
+    columns: COLUMNS,
+    data: rows,
     features,
-    getRowId: (list) => list.id,
+    getRowId: (row) => row.list.id,
   });
 
   return (

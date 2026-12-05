@@ -1,7 +1,7 @@
 import { ListIdSchema, Organization } from "@repo/domain";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { Schema } from "effect";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -358,5 +358,180 @@ describe("List double opt-in and signup form pages", () => {
     await expect(
       screen.findByRole("heading", { level: 1, name: "List settings" })
     ).resolves.toBeTruthy();
+  });
+
+  it("waits for provider connections before showing ListSettingsPage and focuses the select after retrying", async () => {
+    let attempts = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json(NEWS)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/provider-connections",
+        async () => {
+          attempts += 1;
+
+          if (attempts === 1) {
+            await delay(40);
+
+            return HttpResponse.json(
+              { _tag: "InternalError", message: "boom" },
+              { status: 500 }
+            );
+          }
+
+          return HttpResponse.json([
+            {
+              createdAt: "2026-11-22T09:00:00.000Z",
+              defaultForCampaigns: false,
+              emailsPerMinute: null,
+              from: { email: "news@acme.example", name: "Acme News" },
+              id: "pcn_01h455vb4pex5vsknk084sn02q",
+              name: "Postmark",
+              provider: "smtp",
+              signsIn: true,
+              smtp: {
+                host: "smtp.postmarkapp.com",
+                port: 587,
+                security: "starttls",
+              },
+            },
+          ]);
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <ListSettingsPage listId={LIST_ID} organization={organization} />
+    );
+
+    expect(screen.queryByLabelText("Confirmation subject")).toBeNull();
+
+    const retryButton = await screen.findByRole("button", {
+      name: "Try again",
+    });
+
+    retryButton.focus();
+    fireEvent.click(retryButton);
+
+    const connectionTrigger = await screen.findByRole("combobox", {
+      name: "Send confirmation through",
+    });
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(connectionTrigger);
+    });
+  });
+
+  it("trims whitespace-only optional fields, clarifies disabled signup URLs, focuses slug errors, and clears RateLimited errors on edit", async () => {
+    let savedPayload: unknown;
+    let putCount = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json(NEWS)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/lists/:listId/signup-form",
+        () =>
+          HttpResponse.json({
+            ...SIGNUP_FORM,
+            enabled: false,
+          })
+      ),
+      http.put(
+        "*/api/organizations/:organizationId/lists/:listId/signup-form",
+        async ({ request }) => {
+          putCount += 1;
+
+          if (putCount === 1) {
+            return HttpResponse.json(
+              { _tag: "SignupFormSlugTaken" },
+              { status: 409 }
+            );
+          }
+
+          if (putCount === 2) {
+            return HttpResponse.json(
+              { _tag: "RateLimited", retryAfterSeconds: 18 },
+              { status: 429 }
+            );
+          }
+
+          savedPayload = await request.json();
+
+          return HttpResponse.json({
+            ...SIGNUP_FORM,
+            description: null,
+            enabled: false,
+            heading: null,
+            slug: null,
+            successMessage: null,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <SignupFormPage listId={LIST_ID} organization={organization} />
+    );
+
+    await expect(
+      screen.findByText(/This signup page is currently turned off/u)
+    ).resolves.toBeTruthy();
+    expect(
+      screen.getByText(/This signup form is currently turned off/u)
+    ).toBeTruthy();
+
+    const slugInput = screen.getByLabelText("Page address");
+
+    fireEvent.submit(slugInput.closest("form") ?? document.body);
+
+    await expect(
+      screen.findByText("That page address is already in use. Choose another.")
+    ).resolves.toBeTruthy();
+    expect(document.activeElement).toBe(slugInput);
+
+    fireEvent.change(slugInput, { target: { value: "   " } });
+    fireEvent.change(screen.getByLabelText("Heading"), {
+      target: { value: "   " },
+    });
+    fireEvent.change(screen.getByLabelText("Description"), {
+      target: { value: "   " },
+    });
+    fireEvent.change(screen.getByLabelText("Confirmation message"), {
+      target: { value: "   " },
+    });
+    fireEvent.submit(slugInput.closest("form") ?? document.body);
+
+    const rateLimitAlert = await screen.findByRole("alert");
+
+    expect(rateLimitAlert.textContent).toMatch(
+      /Too many requests.*18 seconds/u
+    );
+
+    fireEvent.change(screen.getByLabelText("Heading"), {
+      target: { value: "  " },
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Too many requests/u)).toBeNull();
+    });
+
+    fireEvent.submit(slugInput.closest("form") ?? document.body);
+
+    await waitFor(() => {
+      expect(savedPayload).toStrictEqual({
+        buttonLabel: "Subscribe",
+        description: null,
+        enabled: false,
+        heading: null,
+        slug: null,
+        successMessage: null,
+      });
+    });
   });
 });

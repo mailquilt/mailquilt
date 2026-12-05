@@ -434,4 +434,288 @@ describe("Contact CSV import page", () => {
       screen.findByText("Column index 5 is out of range.")
     ).resolves.toBeTruthy();
   });
+
+  it("sets tabIndex=-1 on the hidden file input and ignores uploads while one is pending", async () => {
+    let uploadCalls = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contact-imports",
+        async () => {
+          uploadCalls += 1;
+          await delay(80);
+
+          return HttpResponse.json(UPLOADED_JOB, { status: 201 });
+        }
+      )
+    );
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    const input = await screen.findByLabelText("CSV file");
+
+    expect(input.getAttribute("tabindex")).toBe("-1");
+
+    const csvFile = new File(["email\nada@example.com\n"], "one.csv", {
+      type: "text/csv",
+    });
+
+    fireEvent.change(input, { target: { files: [csvFile] } });
+    fireEvent.change(input, { target: { files: [csvFile] } });
+
+    await expect(screen.findByText("Map CSV columns")).resolves.toBeTruthy();
+    expect(uploadCalls).toBe(1);
+  });
+
+  it("enforces the 20-list limit in StepMapping, guards Cancel while starting, and maps RateLimited errors", async () => {
+    const manyLists = Array.from({ length: 21 }, (_, index) => ({
+      ...NEWS,
+      id: `lst_01h455vb4pex5vsknk084sn${String(index).padStart(3, "a")}`,
+      name: `List ${index + 1}`,
+    }));
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json(manyLists)
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.post("*/api/organizations/:organizationId/contact-imports", () =>
+        HttpResponse.json(UPLOADED_JOB, { status: 201 })
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contact-imports/:importId/start",
+        async () => {
+          await delay(50);
+
+          return HttpResponse.json(
+            { _tag: "RateLimited", retryAfterSeconds: 20 },
+            { status: 429 }
+          );
+        }
+      )
+    );
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    const csvFile = new File(
+      ["email_address,plan\npriya@example.com,pro\n"],
+      "subscribers.csv",
+      { type: "text/csv" }
+    );
+
+    fireEvent.change(await screen.findByLabelText("CSV file"), {
+      target: { files: [csvFile] },
+    });
+
+    await expect(screen.findByText("Map CSV columns")).resolves.toBeTruthy();
+
+    for (let index = 1; index <= 20; index += 1) {
+      fireEvent.click(screen.getByRole("checkbox", { name: `List ${index}` }));
+    }
+
+    const twentyFirst = screen.getByRole("checkbox", { name: "List 21" });
+
+    fireEvent.click(twentyFirst);
+    expect(twentyFirst.getAttribute("aria-checked")).not.toBe("true");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start import (3 rows)" })
+    );
+
+    const cancelButton = screen.getByRole("button", { name: "Cancel" });
+
+    await waitFor(() => {
+      expect(
+        cancelButton instanceof HTMLButtonElement && cancelButton.disabled
+      ).toBeTruthy();
+    });
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("Too many requests");
+    expect(alert.textContent).toContain("20 seconds");
+  });
+
+  it("shows progress and skipped-row errors with retry, and stops polling on terminal 4xx errors", async () => {
+    let pollCount = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.post("*/api/organizations/:organizationId/contact-imports", () =>
+        HttpResponse.json(UPLOADED_JOB, { status: 201 })
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contact-imports/:importId/start",
+        () =>
+          HttpResponse.json({
+            ...COMPLETED_JOB,
+            completedAt: null,
+            processedRows: 1,
+            skippedCount: 1,
+            status: "processing",
+          })
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () => {
+          pollCount += 1;
+
+          return HttpResponse.json(
+            { _tag: "ContactImportNotFound" },
+            { status: 404 }
+          );
+        }
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
+        () =>
+          HttpResponse.json(
+            { _tag: "RateLimited", retryAfterSeconds: 10 },
+            { status: 429 }
+          )
+      )
+    );
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    const csvFile = new File(
+      ["email_address,plan\npriya@example.com,pro\n"],
+      "subscribers.csv",
+      { type: "text/csv" }
+    );
+
+    fireEvent.change(await screen.findByLabelText("CSV file"), {
+      target: { files: [csvFile] },
+    });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Start import (3 rows)" })
+    );
+
+    await expect(
+      screen.findByText(/This import is no longer available/u)
+    ).resolves.toBeTruthy();
+    await expect(
+      screen.findByText(/Too many requests.*10 seconds/u)
+    ).resolves.toBeTruthy();
+    expect(pollCount).toBe(1);
+  });
+
+  it("refreshes skipped rows when skippedCount grows and invalidates audience queries on partial failure", async () => {
+    let getJobCalls = 0;
+    let skippedCalls = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.post("*/api/organizations/:organizationId/contact-imports", () =>
+        HttpResponse.json(UPLOADED_JOB, { status: 201 })
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contact-imports/:importId/start",
+        () =>
+          HttpResponse.json({
+            ...COMPLETED_JOB,
+            completedAt: null,
+            createdCount: 1,
+            processedRows: 2,
+            skippedCount: 1,
+            status: "processing",
+          })
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () => {
+          getJobCalls += 1;
+
+          return HttpResponse.json({
+            ...COMPLETED_JOB,
+            completedAt: "2026-11-22T09:00:12.000Z",
+            createdCount: 1,
+            errorMessage: "Database connection interrupted.",
+            processedRows: 3,
+            skippedCount: 2,
+            status: "failed",
+          });
+        }
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
+        () => {
+          skippedCalls += 1;
+
+          return HttpResponse.json({
+            next: null,
+            previous: null,
+            rows:
+              skippedCalls === 1
+                ? [
+                    {
+                      email: "bad-1",
+                      reason: "Invalid email address",
+                      rowNumber: 2,
+                    },
+                  ]
+                : [
+                    {
+                      email: "bad-1",
+                      reason: "Invalid email address",
+                      rowNumber: 2,
+                    },
+                    {
+                      email: "bad-2",
+                      reason: "Invalid email address",
+                      rowNumber: 3,
+                    },
+                  ],
+            start: 0,
+            total: skippedCalls === 1 ? 1 : 2,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    const csvFile = new File(
+      ["email_address,plan\npriya@example.com,pro\n"],
+      "subscribers.csv",
+      { type: "text/csv" }
+    );
+
+    fireEvent.change(await screen.findByLabelText("CSV file"), {
+      target: { files: [csvFile] },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Start import (3 rows)" })
+    );
+
+    await expect(
+      screen.findByText("Database connection interrupted.")
+    ).resolves.toBeTruthy();
+    await expect(screen.findByText("Row 3: bad-2")).resolves.toBeTruthy();
+    expect(getJobCalls).toBeGreaterThanOrEqual(1);
+    expect(skippedCalls).toBeGreaterThanOrEqual(2);
+  });
 });

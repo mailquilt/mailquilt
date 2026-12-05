@@ -1,9 +1,9 @@
 import { Toasty } from "@cloudflare/kumo";
 import { Organization, OrganizationIdSchema } from "@repo/domain";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { Schema } from "effect";
-import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { Deferred, Effect, Schema } from "effect";
+import { delay, http, HttpResponse } from "msw";
+import { describe, expect, it, vi } from "vitest";
 
 import { authClient } from "../auth/auth-client.ts";
 import { server } from "../test-setup.ts";
@@ -55,5 +55,86 @@ describe(ExportContactsDialog, () => {
     await expect.poll(() => notified).toBeTruthy();
 
     unsubscribe?.();
+  });
+
+  it("shows a rate-limit message from matchApiError when CSV export is rate limited", async () => {
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/contacts/export`, () =>
+        HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 45 },
+          { status: 429 }
+        )
+      )
+    );
+
+    render(
+      <Toasty>
+        <ExportContactsDialog
+          count={5}
+          customFields={[]}
+          finalFocus={{ current: null }}
+          list={undefined}
+          onOpenChange={() => {}}
+          open
+          organization={ORG}
+          search={{}}
+        />
+      </Toasty>
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Download CSV" })
+    );
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("Too many requests");
+    expect(alert.textContent).toContain("45 seconds");
+  });
+
+  it("aborts an in-flight CSV export when the dialog unmounts", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const started = Deferred.makeUnsafe<boolean>();
+
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/contacts/export`, async () => {
+        Deferred.doneUnsafe(started, Effect.succeed(true));
+        await delay(5000);
+
+        return new HttpResponse("email\nada@example.com\n", {
+          headers: { "content-type": "text/csv" },
+        });
+      })
+    );
+
+    const rendered = render(
+      <Toasty>
+        <ExportContactsDialog
+          count={5}
+          customFields={[]}
+          finalFocus={{ current: null }}
+          list={undefined}
+          onOpenChange={() => {}}
+          open
+          organization={ORG}
+          search={{}}
+        />
+      </Toasty>
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Download CSV" })
+    );
+
+    await Effect.runPromise(Deferred.await(started));
+
+    const [, init] = fetchSpy.mock.calls[0] ?? [];
+
+    expect(init?.signal?.aborted).toBeFalsy();
+
+    rendered.unmount();
+
+    expect(init?.signal?.aborted).toBeTruthy();
+    fetchSpy.mockRestore();
   });
 });

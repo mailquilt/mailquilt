@@ -1,15 +1,23 @@
 import { Select } from "@cloudflare/kumo";
-import type { ComponentProps } from "react";
+import { Predicate } from "effect";
+import type { AriaAttributes, ComponentProps } from "react";
 
 type KumoSelectProps = ComponentProps<typeof Select>;
 
-type LabeledSelectWithItems = Omit<KumoSelectProps, "items"> & {
-  readonly items: NonNullable<KumoSelectProps["items"]>;
-};
+type TriggerAriaProps = Pick<
+  AriaAttributes,
+  "aria-describedby" | "aria-invalid"
+>;
 
-type LabeledSelectWithRenderValue = Omit<KumoSelectProps, "renderValue"> & {
-  readonly renderValue: NonNullable<KumoSelectProps["renderValue"]>;
-};
+type LabeledSelectWithItems = Omit<KumoSelectProps, "items"> &
+  TriggerAriaProps & {
+    readonly items: NonNullable<KumoSelectProps["items"]>;
+  };
+
+type LabeledSelectWithRenderValue = Omit<KumoSelectProps, "renderValue"> &
+  TriggerAriaProps & {
+    readonly renderValue: NonNullable<KumoSelectProps["renderValue"]>;
+  };
 
 /**
  * Props for `LabeledSelect`: requires either `items` or `renderValue` so
@@ -19,7 +27,57 @@ export type LabeledSelectProps =
   | LabeledSelectWithItems
   | LabeledSelectWithRenderValue;
 
-const LabeledSelectRoot = (props: LabeledSelectProps) => <Select {...props} />;
+const mergeDescribedBy = (
+  existing: string | undefined,
+  added: string | undefined
+) => {
+  if (existing === undefined || existing.trim() === "") {
+    return added;
+  }
+
+  if (added === undefined || added.trim() === "") {
+    return existing;
+  }
+
+  return `${existing} ${added}`;
+};
+
+const LabeledSelectRoot = ({
+  "aria-describedby": ariaDescribedBy,
+  "aria-invalid": ariaInvalid,
+  render,
+  ...rest
+}: LabeledSelectProps) => {
+  const hasTriggerAria =
+    ariaDescribedBy !== undefined || ariaInvalid !== undefined;
+
+  const mergedRender: KumoSelectProps["render"] = hasTriggerAria
+    ? (triggerProps, state) => {
+        const describedBy = mergeDescribedBy(
+          triggerProps["aria-describedby"],
+          ariaDescribedBy
+        );
+
+        const nextProps = { ...triggerProps };
+
+        if (describedBy !== undefined) {
+          nextProps["aria-describedby"] = describedBy;
+        }
+
+        if (ariaInvalid !== undefined) {
+          nextProps["aria-invalid"] = ariaInvalid;
+        }
+
+        if (Predicate.isFunction(render)) {
+          return render(nextProps, state);
+        }
+
+        return <button {...nextProps} type="button" />;
+      }
+    : render;
+
+  return <Select {...rest} render={mergedRender} />;
+};
 
 /**
  * Wraps Kumo's `Select` with a compile-time requirement for `items` or

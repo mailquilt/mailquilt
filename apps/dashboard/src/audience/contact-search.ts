@@ -7,21 +7,38 @@ import {
   ListIdSchema,
   SubscriptionStatusSchema,
 } from "@repo/domain";
-import { Schema } from "effect";
+import { Schema, SchemaTransformation } from "effect";
 import type { Types } from "effect";
 
 import { droppedIfInvalid, oneCursor } from "../search-in-url.ts";
 
+const coercedString = <S extends Schema.Codec<string, string>>(schema: S) =>
+  Schema.Union([Schema.String, Schema.Finite, Schema.Boolean]).pipe(
+    Schema.decodeTo(
+      schema,
+      SchemaTransformation.transform({
+        decode: (value) => `${value}`,
+        encode: (value) => value,
+      })
+    )
+  );
+
 const ContactSearchInUrl = Schema.Struct({
   after: Schema.optionalKey(droppedIfInvalid(ContactIdSchema)),
   before: Schema.optionalKey(droppedIfInvalid(ContactIdSchema)),
-  fieldKey: Schema.optionalKey(droppedIfInvalid(ContactFieldKey)),
+  fieldKey: Schema.optionalKey(
+    droppedIfInvalid(coercedString(ContactFieldKey))
+  ),
   fieldOp: Schema.optionalKey(
     droppedIfInvalid(ContactFieldFilterOperatorSchema)
   ),
-  fieldValue: Schema.optionalKey(droppedIfInvalid(ContactFieldFilterValue)),
+  fieldValue: Schema.optionalKey(
+    droppedIfInvalid(coercedString(ContactFieldFilterValue))
+  ),
   listId: Schema.optionalKey(droppedIfInvalid(ListIdSchema)),
-  search: Schema.optionalKey(droppedIfInvalid(ContactEmailSearch)),
+  search: Schema.optionalKey(
+    droppedIfInvalid(coercedString(ContactEmailSearch))
+  ),
   status: Schema.optionalKey(droppedIfInvalid(SubscriptionStatusSchema)),
 });
 

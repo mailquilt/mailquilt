@@ -8,6 +8,7 @@ import type {
 import { Predicate } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useUpdateContact } from "./audience-api.ts";
@@ -19,6 +20,33 @@ import {
 } from "./contact-field-inputs.tsx";
 import type { CustomFieldInputsHandle } from "./contact-field-inputs.tsx";
 import { wrappableAddress } from "./format.ts";
+
+const editContactFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t save the contact. Check your connection, then try again.",
+    overrides: {
+      ContactNotFound:
+        "This contact no longer exists. Reload the page, then try again.",
+      InsufficientScope:
+        "You don’t have permission to update contacts in this organization.",
+      InvalidContactFieldValue: (failure) => {
+        if (
+          Predicate.hasProperty(failure, "detail") &&
+          Predicate.isString(failure.detail)
+        ) {
+          const detail = failure.detail.trim();
+
+          if (detail !== "") {
+            return detail;
+          }
+        }
+
+        return "One of the custom field values isn’t valid. Check your entries and try again.";
+      },
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
 
 /**
  * Edits a Contact's custom field values using the Organization's defined
@@ -143,30 +171,9 @@ export const EditContactDialog = ({
     );
   };
 
-  const errorMessage = () => {
-    if (!update.isError) {
-      return;
-    }
-
-    if (Predicate.isTagged(update.error, "InvalidContactFieldValue")) {
-      if (
-        Predicate.hasProperty(update.error, "detail") &&
-        Predicate.isString(update.error.detail)
-      ) {
-        const detail = update.error.detail.trim();
-
-        if (detail !== "") {
-          return detail;
-        }
-      }
-
-      return "One of the custom field values isn’t valid. Check your entries and try again.";
-    }
-
-    return "Mailquilt couldn’t save the contact. Check your connection, then try again.";
-  };
-
-  const problem = errorMessage();
+  const problem = update.isError
+    ? editContactFailureMessage(update.error)
+    : undefined;
 
   return (
     <ActionDialog
@@ -204,6 +211,10 @@ export const EditContactDialog = ({
             drafts={drafts}
             errors={errors}
             onChange={(key, value) => {
+              if (update.isError) {
+                update.reset();
+              }
+
               setEdits((current) => ({ ...current, [key]: value }));
               setErrors((current) =>
                 Object.fromEntries(
