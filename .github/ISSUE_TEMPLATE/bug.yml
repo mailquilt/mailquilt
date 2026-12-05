@@ -27,7 +27,6 @@ body:
       options:
         - Hosted
         - Docker (Coolify or another host)
-        - Cloudflare
     validations:
       required: true
   - type: input

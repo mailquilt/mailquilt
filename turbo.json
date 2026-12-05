@@ -44,6 +44,13 @@
     },
     "test": {
       "dependsOn": ["transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/compose.yaml",
+        "$TURBO_ROOT$/compose.coolify.yaml",
+        "$TURBO_ROOT$/apps/server/src/**",
+        "$TURBO_ROOT$/packages/api/src/**"
+      ],
       "passThroughEnv": ["DOCKER_*", "TESTCONTAINERS_*"]
     },
     "transit": {

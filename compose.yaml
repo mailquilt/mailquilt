@@ -60,12 +60,17 @@
 #   TURNSTILE_SITE_KEY, TURNSTILE_SECRET_KEY:
 #                           optional Cloudflare Turnstile CAPTCHA keys (set both
 #                           or neither; required when MAILQUILT_HOSTED=true)
-#   PUBLIC_PAGES_URL        optional separate http(s) origin for public pages and
-#                           uploaded images (falls back to APP_URL)
+#   PUBLIC_PAGES_URL        separate http(s) origin for public pages and
+#                           uploaded images. Required and must be a distinct
+#                           origin from APP_URL when MAILQUILT_HOSTED=true (the
+#                           server fails on startup otherwise); optional when
+#                           self-hosted (falls back to APP_URL).
 #   ABUSE_EMAIL             optional contact email shown on the public /abuse page
 #   MAILQUILT_HOSTED        true enables multi-tenant hosted mode (requires
-#                           Turnstile, defaults new Lists to double opt-in, and
-#                           always blocks private networks; off by default)
+#                           Turnstile and PUBLIC_PAGES_URL set to a distinct
+#                           origin from APP_URL, defaults new Lists to double
+#                           opt-in, and always blocks private networks; off by
+#                           default)
 
 services:
   app:
