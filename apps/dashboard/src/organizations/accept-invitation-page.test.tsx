@@ -7,6 +7,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useLocation,
 } from "@tanstack/react-router";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
@@ -17,6 +18,12 @@ import { RouterLink } from "../layout/router-link.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { AcceptInvitationPage } from "./accept-invitation-page.tsx";
+
+const SignUpStandIn = () => {
+  const { href } = useLocation();
+
+  return <div>Sign up landed: {href}</div>;
+};
 
 const renderInvite = (token: string | undefined) => {
   const root = createRootRoute({ component: Outlet });
@@ -33,6 +40,11 @@ const renderInvite = (token: string | undefined) => {
         component: () => <div>Home landed</div>,
         getParentRoute: () => root,
         path: "/",
+      }),
+      createRoute({
+        component: SignUpStandIn,
+        getParentRoute: () => root,
+        path: "/sign-up",
       }),
     ]),
   });
@@ -109,5 +121,33 @@ describe("Accept invitation page", () => {
 
     await expect.poll(() => acceptedToken).toBe("signed-invite-token");
     await expect(screen.findByText("Home landed")).resolves.toBeDefined();
+  });
+
+  it("links a signed-out invitee to /sign-up?invited=1 without putting the token in the URL", async () => {
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
+      http.get("*/api/invitations/preview", () =>
+        HttpResponse.json({
+          expiresAt: "2026-12-11T10:00:00.000Z",
+          organizationName: "Fernhill Coffee",
+          role: "member",
+        })
+      )
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderInvite("signed-invite-token");
+
+    const createAccountLink = await screen.findByRole("link", {
+      name: "Create an account",
+    });
+
+    expect(createAccountLink.getAttribute("href")).toBe("/sign-up?invited=1");
+
+    fireEvent.click(createAccountLink);
+
+    await expect(
+      screen.findByText("Sign up landed: /sign-up?invited=1")
+    ).resolves.toBeDefined();
   });
 });
