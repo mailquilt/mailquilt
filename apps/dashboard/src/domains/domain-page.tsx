@@ -21,6 +21,7 @@ import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { hasOrgRole } from "../organizations/roles.ts";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import type { DnsRecordRow, RecordGroup } from "./dns-records.ts";
 import {
@@ -278,6 +279,21 @@ const checkProblem = (
     };
   }
 
+  if (Predicate.isTagged(error, "InsufficientRole")) {
+    return {
+      description: `Only an organization owner or admin can check DNS records.${since}`,
+      title: "You don’t have permission to check this domain",
+    };
+  }
+
+  if (Predicate.isTagged(error, "SendingDomainNotFound")) {
+    return {
+      description:
+        "Someone may have removed it. Reload Domains to see your list.",
+      title: "This domain no longer exists",
+    };
+  }
+
   if (Predicate.isTagged(error, "SignInRequired")) {
     return {
       description: "Sign in again, then check it.",
@@ -325,11 +341,16 @@ const DomainView = ({
   const ses = sesConnectionFor(domain, connections);
   const status = statusOf(domain);
   const ready = status === "ready";
+  const canManage = hasOrgRole(organization.role, "admin");
   const { isPending: checking, mutate: checkNow } = check;
   const unchecked = domain.check === null;
 
   // WARNING: a domain is checked once it's added, so its page never sits on "Not checked yet"; and again every minute while it isn't ready and the page is in view, so records added at the DNS host show up without a click.
   useEffect(() => {
+    if (!canManage) {
+      return;
+    }
+
     if (unchecked) {
       checkNow();
     }
@@ -345,24 +366,30 @@ const DomainView = ({
     }, CHECK_AGAIN_MS);
 
     return () => clearInterval(timer);
-  }, [checkNow, ready, unchecked]);
+  }, [canManage, checkNow, ready, unchecked]);
 
   // WARNING: an unchecked domain is drawn as being checked from the first paint, as its check starts just after, and only a check that fails says it isn't checked; drawing "Not checked yet" first would flash.
-  const firstCheckRunning = unchecked && (checking || check.error === null);
+  const firstCheckRunning =
+    canManage && unchecked && (checking || check.error === null);
 
-  let checkedLine = firstCheckRunning
-    ? "Mailquilt is looking up each record now."
-    : "Check now to look its records up.";
+  let checkedLine =
+    "Not checked yet. Ask an organization admin or owner to check its records.";
+
+  if (canManage) {
+    checkedLine = firstCheckRunning
+      ? "Mailquilt is looking up each record now."
+      : "Check now to look its records up.";
+  }
 
   if (domain.check !== null) {
     const when = `Checked ${checkedWhen(domain.check.checkedAt, now)}.`;
 
     if (checking) {
       checkedLine = `${when} Checking again now…`;
+    } else if (ready || !canManage) {
+      checkedLine = when;
     } else {
-      checkedLine = ready
-        ? when
-        : `${when} Checks again every minute while this page is open.`;
+      checkedLine = `${when} Checks again every minute while this page is open.`;
     }
   }
 
@@ -376,33 +403,35 @@ const DomainView = ({
       <div className="mq-capped">
         <PageHeader
           actions={
-            <>
-              <Button
-                aria-disabled={checking || undefined}
-                onClick={() => {
-                  if (!checking) {
-                    checkNow(undefined, {
-                      onSuccess: (checked) =>
-                        toasts.add({
-                          description: statusWords(
-                            statusOf(checked),
-                            warningsIn(recordsOf(checked, connections))
-                          ),
-                          title: `Checked ${checked.domain}`,
-                        }),
-                    });
-                  }
-                }}
-                variant="secondary"
-              >
-                {checking ? "Checking…" : "Check now"}
-              </Button>
-              <DomainMenu
-                domain={domain}
-                onRemove={() => removing.setOpen(true)}
-                triggerRef={menuButton}
-              />
-            </>
+            canManage ? (
+              <>
+                <Button
+                  aria-disabled={checking || undefined}
+                  onClick={() => {
+                    if (!checking) {
+                      checkNow(undefined, {
+                        onSuccess: (checked) =>
+                          toasts.add({
+                            description: statusWords(
+                              statusOf(checked),
+                              warningsIn(recordsOf(checked, connections))
+                            ),
+                            title: `Checked ${checked.domain}`,
+                          }),
+                      });
+                    }
+                  }}
+                  variant="secondary"
+                >
+                  {checking ? "Checking…" : "Check now"}
+                </Button>
+                <DomainMenu
+                  domain={domain}
+                  onRemove={() => removing.setOpen(true)}
+                  triggerRef={menuButton}
+                />
+              </>
+            ) : undefined
           }
           crumbs={CRUMBS}
           description={
@@ -442,21 +471,23 @@ const DomainView = ({
           only the part before it, such as _dmarc.
         </p>
       </div>
-      <RemoveDomainDialog
-        domain={domain}
-        finalFocus={menuButton}
-        key={removing.key}
-        onExited={removing.handleExited}
-        onOpenChange={removing.handleOpenChange}
-        onRemoved={() =>
-          // WARNING: the page, and the ⋯ button focus would go back to, leave with the domain, so focus moves to Domains' page area.
-          navigate({ to: "/domains" }).then(() =>
-            document.querySelector<HTMLElement>("#main")?.focus()
-          )
-        }
-        open={removing.open}
-        organization={organization}
-      />
+      {canManage ? (
+        <RemoveDomainDialog
+          domain={domain}
+          finalFocus={menuButton}
+          key={removing.key}
+          onExited={removing.handleExited}
+          onOpenChange={removing.handleOpenChange}
+          onRemoved={() =>
+            // WARNING: the page, and the ⋯ button focus would go back to, leave with the domain, so focus moves to Domains' page area.
+            navigate({ to: "/domains" }).then(() =>
+              document.querySelector<HTMLElement>("#main")?.focus()
+            )
+          }
+          open={removing.open}
+          organization={organization}
+        />
+      ) : null}
     </PageFrame>
   );
 };

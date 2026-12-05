@@ -15,7 +15,7 @@ import type {
   TestEmailSent,
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 import { useId, useRef, useState } from "react";
 
 import { QuiltSlot } from "../brand/quilt-block.tsx";
@@ -196,6 +196,22 @@ const failureOf = (connection: ProviderConnection, error: Error) => {
       canEdit: false,
       fix: "Someone deleted it. Reload the page to see your connections.",
       title: "This connection no longer exists",
+    } satisfies Failure;
+  }
+
+  if (Predicate.isTagged(error, "InsufficientRole")) {
+    return {
+      canEdit: false,
+      fix: "Ask an organization admin or owner to send test emails through this provider.",
+      title: "Only an organization owner or admin can send test emails",
+    } satisfies Failure;
+  }
+
+  if (Predicate.isTagged(error, "SignInRequired")) {
+    return {
+      canEdit: false,
+      fix: "Sign in again, then try again.",
+      title: "You’ve been signed out",
     } satisfies Failure;
   }
 

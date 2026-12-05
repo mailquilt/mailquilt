@@ -4,6 +4,7 @@ import type {
   ProviderConnectionId,
   SesConnection,
 } from "@repo/domain";
+import { Predicate } from "effect";
 import { useLayoutEffect, useRef } from "react";
 
 import { loadingFirstTime } from "../api.ts";
@@ -14,6 +15,7 @@ import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
+import { hasOrgRole } from "../organizations/roles.ts";
 import {
   useProviderConnections,
   useSesNotificationsUrl,
@@ -57,16 +59,51 @@ const ConsoleLink = ({
   </a>
 );
 
+const addressFailureOf = (error: Error | null) => {
+  if (error !== null && Predicate.isTagged(error, "InsufficientRole")) {
+    return {
+      canRetry: false,
+      message:
+        "Only an organization owner or admin can view this notifications address.",
+    };
+  }
+
+  if (
+    error !== null &&
+    Predicate.isTagged(error, "ProviderConnectionNotFound")
+  ) {
+    return {
+      canRetry: false,
+      message: "This connection no longer exists. Someone may have deleted it.",
+    };
+  }
+
+  if (error !== null && Predicate.isTagged(error, "SignInRequired")) {
+    return {
+      canRetry: false,
+      message: "You’ve been signed out. Sign in again, then try again.",
+    };
+  }
+
+  return {
+    canRetry: true,
+    message: "The address didn’t load. Check your connection, then try again.",
+  };
+};
+
 const AddressFailed = ({
+  error,
   onRetry,
   retrying,
   slot,
 }: {
+  error: Error | null;
   onRetry: () => void;
   retrying: boolean;
   slot: React.RefObject<HTMLDivElement | null>;
 }) => {
   const row = useRef<HTMLDivElement>(null);
+  const failure = addressFailureOf(error);
 
   // WARNING: this runs while Try again is still in the page; once the address replaces it, the browser has already dropped its focus to the body.
   useLayoutEffect(() => {
@@ -93,20 +130,22 @@ const AddressFailed = ({
             className="size-4 shrink-0 text-kumo-danger"
           />
         </span>
-        The address didn’t load. Check your connection, then try again.
+        {failure.message}
       </span>
-      <Button
-        aria-disabled={retrying || undefined}
-        onClick={() => {
-          if (!retrying) {
-            onRetry();
-          }
-        }}
-        size="sm"
-        variant="secondary"
-      >
-        {retrying ? "Trying again…" : "Try again"}
-      </Button>
+      {failure.canRetry ? (
+        <Button
+          aria-disabled={retrying || undefined}
+          onClick={() => {
+            if (!retrying) {
+              onRetry();
+            }
+          }}
+          size="sm"
+          variant="secondary"
+        >
+          {retrying ? "Trying again…" : "Try again"}
+        </Button>
+      ) : null}
     </div>
   );
 };
@@ -126,6 +165,7 @@ const NotificationsAddress = ({
     >
       {address.data === undefined ? (
         <AddressFailed
+          error={address.error}
           onRetry={() => address.refetch()}
           retrying={address.isFetching}
           slot={slot}
@@ -291,23 +331,27 @@ export const BouncesPage = ({
     (candidate) => candidate.id === providerConnectionId
   );
 
+  const canManage = hasOrgRole(organization.role, "admin");
   const isSes = connection?.provider === "ses";
 
   const address = useSesNotificationsUrl(
     organization.id,
     providerConnectionId,
     {
-      enabled: isSes,
+      enabled: isSes && canManage,
     }
   );
 
-  if (loadingFirstTime(connections) || (isSes && loadingFirstTime(address))) {
+  if (
+    loadingFirstTime(connections) ||
+    (isSes && canManage && loadingFirstTime(address))
+  ) {
     return <PageAreaLoading label="Loading the connection" />;
   }
 
   const crumbs = [
     { href: "/providers", label: "Providers" },
-    ...(connection === undefined
+    ...(connection === undefined || !canManage
       ? []
       : [
           {
@@ -317,7 +361,7 @@ export const BouncesPage = ({
         ]),
   ];
 
-  const ready = connections.data !== undefined && isSes;
+  const ready = connections.data !== undefined && isSes && canManage;
 
   const body = () => {
     if (connections.data === undefined) {
@@ -355,6 +399,15 @@ export const BouncesPage = ({
         <NotHere
           description={`${connection.name} is an SMTP server. SMTP servers don’t report bounces to Mailquilt yet; this page sets up bounce and complaint notifications for Amazon SES through Amazon SNS.`}
           title="This page is for Amazon SES connections"
+        />
+      );
+    }
+
+    if (!canManage) {
+      return (
+        <NotHere
+          description="Only an organization owner or admin can view the notifications address and set up Amazon SES bounce and complaint notifications."
+          title="Admin access required"
         />
       );
     }

@@ -15,9 +15,12 @@ import { flushSync } from "react-dom";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { PlusIcon, TrashIcon } from "../icons/icons.tsx";
+import { EmptyState } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
+import { TableRegion } from "../layout/table-region.tsx";
+import { hasOrgRole } from "../organizations/roles.ts";
 import { ICON_BUTTON } from "./domain-status.tsx";
 import { useAddSendingDomain } from "./domains-api.ts";
 
@@ -65,6 +68,10 @@ const failureOf = (failure: Error | null, domain: string) => {
 
   if (failure instanceof SendingDomainAlreadyExists) {
     return `${domain} is already added. Open it from Domains to see its records.`;
+  }
+
+  if (Predicate.isTagged(failure, "InsufficientRole")) {
+    return "Only an organization owner or admin can add a domain.";
   }
 
   return Predicate.isTagged(failure, "SignInRequired")
@@ -133,6 +140,31 @@ export const AddDomainPage = ({
       );
     },
   });
+
+  if (!hasOrgRole(organization.role, "admin")) {
+    return (
+      <PageFrame>
+        <div className="mq-capped">
+          <PageHeader
+            crumbs={[{ href: "/domains", label: "Domains" }]}
+            description="Only an organization owner or admin can add a sending domain."
+            title="Add a domain"
+          />
+          <TableRegion label="Add a domain">
+            <EmptyState
+              actions={
+                <LinkButton href="/domains" variant="primary">
+                  Go to Domains
+                </LinkButton>
+              }
+              description="Ask an organization admin or owner to add a sending domain for this organization."
+              title="Admin access required"
+            />
+          </TableRegion>
+        </div>
+      </PageFrame>
+    );
+  }
 
   return (
     <PageFrame>

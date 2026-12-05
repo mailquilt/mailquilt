@@ -91,18 +91,14 @@ describe("the steps for an SES connection's bounces and complaints", () => {
   });
 
   it("says when the address didn't load, and shows it once Try again gets it", async () => {
-    let answers = 0;
+    let shouldFail = true;
 
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([SES])),
-      http.get(ADDRESS_URL, () => {
-        answers += 1;
-
-        return answers === 1
-          ? HttpResponse.error()
-          : HttpResponse.json({ url: ADDRESS });
-      })
+      http.get(ADDRESS_URL, () =>
+        shouldFail ? HttpResponse.error() : HttpResponse.json({ url: ADDRESS })
+      )
     );
     renderBounces(SES.id);
 
@@ -110,6 +106,7 @@ describe("the steps for an SES connection's bounces and complaints", () => {
 
     expect(failed.textContent).toContain("The address didn’t load.");
 
+    shouldFail = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     fireEvent.click(
       await screen.findByRole("button", { name: "Show the address" })
@@ -172,5 +169,67 @@ describe("the steps for an SES connection's bounces and complaints", () => {
       "SMTP servers don’t report bounces to Mailquilt yet"
     );
     expect(screen.queryByRole("link", { name: "Edit Postmark" })).toBeNull();
+  });
+
+  it("does not request the notifications address and shows no error banner for a member", async () => {
+    let asked = 0;
+
+    const memberOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      role: "member",
+    });
+
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, role: "member" }])
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([SES])),
+      http.get(ADDRESS_URL, () => {
+        asked += 1;
+
+        return HttpResponse.json(
+          { _tag: "InsufficientRole", required: "admin" },
+          { status: 403 }
+        );
+      })
+    );
+
+    renderWithOrganizations(
+      <BouncesPage
+        organization={memberOrg}
+        providerConnectionId={ProviderConnectionIdSchema.make(SES.id)}
+      />
+    );
+
+    await screen.findByRole("heading", { name: "Admin access required" });
+
+    expect(asked).toBe(0);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not retry InsufficientRole and shows a permission error when the notifications address is refused", async () => {
+    let asked = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([SES])),
+      http.get(ADDRESS_URL, () => {
+        asked += 1;
+
+        return HttpResponse.json(
+          { _tag: "InsufficientRole", required: "admin" },
+          { status: 403 }
+        );
+      })
+    );
+    renderBounces(SES.id);
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain(
+      "Only an organization owner or admin can view this notifications address."
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(asked).toBe(1);
   });
 });

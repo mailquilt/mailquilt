@@ -558,4 +558,108 @@ describe("Sending Domains in the dashboard", () => {
       screen.findByText("This domain isn’t here")
     ).resolves.toBeDefined();
   });
+
+  it("does not auto-check or show admin controls on an unready Sending Domain for a member", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let checks = 0;
+
+    const memberOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      role: "member",
+    });
+
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, role: "member" }])
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([SES])),
+      http.get(DOMAINS, () => HttpResponse.json([UNCHECKED])),
+      http.post(CHECK, () => {
+        checks += 1;
+
+        return HttpResponse.json(
+          { _tag: "InsufficientRole", required: "admin" },
+          { status: 403 }
+        );
+      })
+    );
+
+    renderWithOrganizations(
+      <DomainPage
+        organization={memberOrg}
+        sendingDomainId={SendingDomainIdSchema.make(UNCHECKED.id)}
+      />
+    );
+
+    await screen.findByRole("heading", { name: UNCHECKED.domain });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(65_000);
+    });
+
+    expect(checks).toBe(0);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: `More for ${UNCHECKED.domain}` })
+    ).toBeNull();
+    expect(document.body.textContent).toContain(
+      "Ask an organization admin or owner to check its records."
+    );
+  });
+
+  it("shows a permission message instead of a connection error when a domain check returns InsufficientRole", async () => {
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      http.post(CHECK, () =>
+        HttpResponse.json(
+          { _tag: "InsufficientRole", required: "admin" },
+          { status: 403 }
+        )
+      )
+    );
+    renderDomain();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Check now" }));
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain(
+      "You don’t have permission to check this domain"
+    );
+    expect(alert.textContent).not.toContain("couldn’t reach its server");
+  });
+
+  it("hides add and remove domain controls from a member on Domains and AddDomainPage", async () => {
+    const memberOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      role: "member",
+    });
+
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, role: "member" }])
+      ),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN]))
+    );
+
+    renderWithOrganizations(<DomainsPage organization={memberOrg} />);
+
+    await expect(
+      screen.findByRole("link", { name: "acme.example" })
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("link", { name: "Add a domain" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "More for acme.example" })
+    ).toBeNull();
+
+    renderWithOrganizations(<AddDomainPage organization={memberOrg} />);
+
+    await expect(
+      screen.findByRole("heading", { name: "Admin access required" })
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Add domain" })).toBeNull();
+  });
 });

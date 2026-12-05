@@ -508,4 +508,56 @@ describe("connecting and editing an SMTP server", () => {
 
     expect(alert.textContent).toContain("This connection no longer exists");
   });
+
+  it("blocks a member from ConnectPage and EditPage without showing the form", async () => {
+    const memberOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      role: "member",
+    });
+
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, role: "member" }])
+      )
+    );
+
+    renderWithOrganizations(<ConnectPage organization={memberOrg} />);
+
+    await expect(
+      screen.findByRole("heading", { name: "Admin access required" })
+    ).resolves.toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
+
+    renderWithOrganizations(
+      <EditPage
+        organization={memberOrg}
+        providerConnectionId={ProviderConnectionIdSchema.make(POSTMARK.id)}
+      />
+    );
+
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+  });
+
+  it("shows a permission message when saving a connection returns InsufficientRole", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.put(CONNECTION, () =>
+        HttpResponse.json(
+          { _tag: "InsufficientRole", required: "admin" },
+          { status: 403 }
+        )
+      )
+    );
+    renderEdit();
+
+    await screen.findByDisplayValue("Postmark");
+    submit();
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain(
+      "Only an organization owner or admin can manage provider connections."
+    );
+  });
 });

@@ -1,8 +1,10 @@
 import { LinkButton } from "@cloudflare/kumo";
-import type { List, ProviderConnection } from "@repo/domain";
+import type { List, ProviderConnection, Role } from "@repo/domain";
 
 import { PlusIcon } from "../icons/icons.tsx";
 import { EmptyState } from "../layout/empty-state.tsx";
+import { useOrganizations } from "../organizations/organizations.tsx";
+import { hasOrgRole } from "../organizations/roles.ts";
 
 const ConnectButton = () => (
   <LinkButton href="/providers/new" icon={PlusIcon} variant="primary">
@@ -18,10 +20,18 @@ const ConnectButton = () => (
 export const CampaignSetupNeeded = ({
   connections,
   lists,
+  role,
 }: {
   connections: readonly ProviderConnection[];
   lists: readonly List[];
+  role?: Role;
 }) => {
+  const { active } = useOrganizations();
+  const effectiveRole = role ?? active?.role;
+
+  const canManage =
+    effectiveRole !== undefined && hasOrgRole(effectiveRole, "admin");
+
   const noConnection = connections.length === 0;
   const noList = lists.length === 0;
 
@@ -29,14 +39,24 @@ export const CampaignSetupNeeded = ({
     return (
       <EmptyState
         actions={
-          <>
-            <ConnectButton />
-            <LinkButton href="/lists" variant="secondary">
+          canManage ? (
+            <>
+              <ConnectButton />
+              <LinkButton href="/lists" variant="secondary">
+                Go to Lists
+              </LinkButton>
+            </>
+          ) : (
+            <LinkButton href="/lists" variant="primary">
               Go to Lists
             </LinkButton>
-          </>
+          )
         }
-        description="Connect a provider and make a list, then come back to write it."
+        description={
+          canManage
+            ? "Connect a provider and make a list, then come back to write it."
+            : "Ask an organization admin or owner to connect a provider, and make a list, then come back to write it."
+        }
         title="Two things before your first campaign"
       />
     );
@@ -45,9 +65,15 @@ export const CampaignSetupNeeded = ({
   if (noConnection) {
     return (
       <EmptyState
-        actions={<ConnectButton />}
-        description="Campaigns go out through your own provider. Connect an SMTP server, then come back to write your first campaign."
-        title="Connect a provider first"
+        actions={canManage ? <ConnectButton /> : undefined}
+        description={
+          canManage
+            ? "Campaigns go out through your own provider. Connect an SMTP server, then come back to write your first campaign."
+            : "Campaigns go out through your organization’s provider. Ask an organization admin or owner to connect one, then come back to write your first campaign."
+        }
+        title={
+          canManage ? "Connect a provider first" : "A provider is needed first"
+        }
       />
     );
   }

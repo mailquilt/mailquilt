@@ -634,4 +634,52 @@ describe("providers page", () => {
     ).resolves.toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("hides provider management controls for a member", async () => {
+    const memberOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      role: "member",
+    });
+
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, role: "member" }])
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK, SES]))
+    );
+    renderPage({ organization: memberOrg });
+
+    await expect(screen.findByText("Postmark")).resolves.toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: "Connect a provider" })
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Send test for Postmark" })
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "More for Postmark" })
+    ).toBeNull();
+  });
+
+  it("shows a permission message when sending a test email returns InsufficientRole", async () => {
+    withConnections([POSTMARK]);
+    server.use(
+      http.post(TEST_EMAILS, () =>
+        HttpResponse.json(
+          { _tag: "InsufficientRole", required: "admin" },
+          { status: 403 }
+        )
+      )
+    );
+    renderPage();
+
+    await sendTestEmail();
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain(
+      "Only an organization owner or admin can send test emails"
+    );
+    expect(alert.textContent).not.toContain("couldn’t reach the server");
+  });
 });

@@ -29,6 +29,7 @@ import {
   useUpdatePostalAddress,
   useUpdateTrackingDomain,
 } from "./organizations.tsx";
+import { hasOrgRole } from "./roles.ts";
 import type { SecurityEventsFilter } from "./security-events-api.ts";
 
 export type OrganizationSettingsTab =
@@ -77,11 +78,17 @@ const FooterAsTyped = ({
   </figure>
 );
 
+const postalAddressErrorMessage = (error: Error) =>
+  Predicate.isTagged(error, "InsufficientRole")
+    ? "Only an organization owner or admin can change the postal address."
+    : "Mailquilt couldn’t save the postal address. Check your connection, then try again.";
+
 const PostalAddressSection = ({
   organization,
 }: {
   organization: Organization;
 }) => {
+  const canManage = hasOrgRole(organization.role, "admin");
   const update = useUpdatePostalAddress(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
@@ -103,6 +110,34 @@ const PostalAddressSection = ({
   });
 
   const typed = useStore(form.store, (state) => state.values.postalAddress);
+
+  if (!canManage) {
+    return (
+      <SettingsSection
+        about="Anti-spam laws ask every marketing email to say where you can be reached by post, so each campaign ends with it."
+        title="Postal address"
+      >
+        <div className="flex flex-col gap-5">
+          {organization.postalAddress === null ? (
+            <p className="text-sm text-kumo-subtle">
+              No postal address set yet.
+            </p>
+          ) : (
+            <p className="text-sm whitespace-pre-line text-kumo-strong">
+              {organization.postalAddress}
+            </p>
+          )}
+          <FooterAsTyped
+            name={organization.name}
+            postalAddress={organization.postalAddress ?? ""}
+          />
+          <p className="text-sm text-kumo-subtle">
+            Only an organization owner or admin can change the postal address.
+          </p>
+        </div>
+      </SettingsSection>
+    );
+  }
 
   return (
     <SettingsSection
@@ -148,7 +183,7 @@ const PostalAddressSection = ({
         {update.isError ? (
           <Banner
             role="alert"
-            title="Mailquilt couldn’t save the postal address. Check your connection, then try again."
+            title={postalAddressErrorMessage(update.error)}
             variant="error"
           />
         ) : null}
@@ -190,6 +225,7 @@ const TrackingDomainSection = ({
 }: {
   organization: Organization;
 }) => {
+  const canManage = hasOrgRole(organization.role, "admin");
   const update = useUpdateTrackingDomain(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
@@ -229,6 +265,33 @@ const TrackingDomainSection = ({
       },
     });
   };
+
+  if (!canManage) {
+    return (
+      <SettingsSection
+        about="Tracked links and open pixels use this domain instead of the app’s own address. Required on hosted installs to enable tracking."
+        title="Tracking domain"
+      >
+        <div className="flex flex-col gap-4">
+          {organization.trackingDomain === null ? (
+            <p className="text-sm text-kumo-subtle">
+              No tracking domain configured.
+            </p>
+          ) : (
+            <p className="font-mono text-sm text-kumo-strong">
+              {organization.trackingDomain}
+            </p>
+          )}
+          <TrackedLinkPreview
+            trackingDomain={organization.trackingDomain ?? ""}
+          />
+          <p className="text-sm text-kumo-subtle">
+            Only an organization owner or admin can change the tracking domain.
+          </p>
+        </div>
+      </SettingsSection>
+    );
+  }
 
   return (
     <SettingsSection
