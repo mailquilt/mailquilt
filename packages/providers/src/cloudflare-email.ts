@@ -151,9 +151,8 @@ const INVALID_TOKEN = new SendFailed({
 
 /**
  * Sends through Cloudflare Email's REST API, one recipient to each request,
- * with the connection's API token, through the `HttpClient` each runtime
- * provides, so the same adapter runs on Node and Workers. Requests go only
- * to Cloudflare's own API. An email Cloudflare answers that it bounced for
+ * with the connection's API token, through Effect's `HttpClient`. Requests go
+ * only to Cloudflare's own API. An email Cloudflare answers that it bounced for
  * good, or didn't send because the address is on its suppression list, is
  * refused; Cloudflare sends Mailquilt no bounces or complaints after that.
  */

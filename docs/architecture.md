@@ -82,7 +82,7 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
 - `/health` for Docker and Coolify health checks (`Dockerfile`, `compose.yaml`, `compose.coolify.yaml`).
 - Structured JSON logs by default (`Logger.consoleJson`, keeping `Logger.tracerLogger`). Logs never include email addresses, message content or secrets.
 - OpenTelemetry traces (`/v1/traces`) and logs (`/v1/logs`) through Effect's OTLP/HTTP JSON exporter, exported only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (and `OTEL_SDK_DISABLED` is not `true`).
-- No usage telemetry. The only call home is the update check (`GET /api/instance/update`, instance admin only), which fetches GitHub's latest release with no version or instance metadata, caches results in memory for 24 hours (1 hour on failure), and is turned off completely by `DISABLE_UPDATE_CHECK=true`. The dashboard update-notice banner follows after mockup review.
+- No usage telemetry. The only call home is the update check (`GET /api/instance/update`, instance admin only), which fetches GitHub's latest release with no version or instance metadata, caches results in memory for 24 hours (1 hour on failure), and is turned off completely by `DISABLE_UPDATE_CHECK=true`. The dashboard displays an update-notice banner (`UpdateAvailableBanner`) to instance admins when a newer release is available.
 
 ## Testing
 
@@ -92,7 +92,7 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
 | `db` | Vitest + Testcontainers (real Postgres): queries, migrations, partitions, cross-Organization isolation |
 | `providers` | Vitest with a fake `HttpClient` Layer and recorded responses; Mailpit as the SMTP server |
 | End to end | Playwright: first-run setup → add a Provider Connection, a List and Contacts → send a Campaign → email arrives in Mailpit, against the Docker image |
-| Security | CI suites for isolation, rate limits, SSRF blocking, and Better Auth endpoints outside the allow list; token tampering comes with the first signed token (#12) |
+| Security | CI suites for isolation, signed-token tampering and cross-purpose refusal across all 7 purposes, rate limits, 10-minute re-confirmation, SSRF blocking, Better Auth allow list, and suspension enforcement |
 
 ## Versions
 

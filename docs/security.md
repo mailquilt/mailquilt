@@ -67,15 +67,17 @@ A control marked **planned** isn't built yet and names the issue that builds it.
 
 ### Rate limiting
 
-One `RateLimiter` port is used everywhere, including by Better Auth through its custom storage. Better Auth's default in-memory store is never used, and limits are on in every environment.
+One `RateLimiter` port is used everywhere, including by Better Auth through its custom storage. Better Auth's default in-memory store is never used, and limits are on in every environment. All built limits below are hardcoded defaults in code (no environment variable or instance setting tunes them).
 
-| Key | Applies to | Default (tunable) | Status |
+| Key | Applies to | Limit (hardcoded) | Status |
 | --- | --- | --- | --- |
-| IP | Sign-in | 5 per minute | Built |
-| Account | Sign-in | 20 per hour | Built |
+| IP | Email/password sign-in (`/sign-in/email`) | 5 per minute | Built |
+| IP | Magic-link and OAuth sign-in (`/sign-in/magic-link`, `/sign-in/social`) | 3 per 10 seconds | Built |
+| Account | Email/password sign-in (`/sign-in/email`) | 20 per hour | Built |
+| IP | Password-reset request and token redemption (`/request-password-reset`, `/reset-password`) | 5 per minute | Built |
 | IP | Two-factor endpoints | 3 per 10 seconds | Built |
-| User | Test emails through a Provider Connection | 10 per 10 minutes | Built |
-| Email address | Password reset, magic link, verification email | 3 per hour | Built |
+| User | Test emails through a Provider Connection or Campaign | 10 per 10 minutes | Built |
+| Email address | Password reset request, magic link, verification email | 3 per hour | Built |
 | IP | Public signup form | 10 per minute | Built |
 | API key | Public API | 600 per minute | Built |
 | User | Dashboard API | 300 per minute | Built |

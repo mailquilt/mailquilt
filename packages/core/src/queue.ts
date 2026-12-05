@@ -28,9 +28,9 @@ export const QUEUE_RETRIES = 5;
 
 /**
  * How long the queue waits before the first retry. Each later retry waits
- * twice as long, so the retries span about 15 minutes of outage. pg-boss, on
- * Node, adds jitter: each wait falls between this schedule and twice it,
- * capped at the last retry's wait.
+ * twice as long, so the retries span about 15 minutes of outage. pg-boss
+ * adds jitter: each wait falls between this schedule and twice it, capped at
+ * the last retry's wait.
  */
 export const QUEUE_RETRY_DELAY_SECONDS = 30;
 
@@ -42,8 +42,8 @@ export const queueRetryDelaySeconds = (attempt: number) =>
  * Port: hands messages to the runtime's queue, which delivers each at least
  * once to `handleQueueMessage`, possibly in another process. The messages
  * join the database transaction `enqueue` runs in, so they're delivered only
- * if it commits: on Node through pg-boss, on Workers through an outbox table
- * (ADR 0014). A queue that can't take them is a defect.
+ * if it commits, through pg-boss on Postgres (ADR 0014, ADR 0022). A queue
+ * that can't take them is a defect.
  */
 export class Queue extends Context.Service<
   Queue,

@@ -74,7 +74,7 @@ Write code that is **accessible, performant, type-safe, and maintainable**. Focu
 
 ### Type Safety & Explicitness
 
-- Use explicit types for function parameters and return values when they enhance clarity
+- Use explicit types for function parameters, and let TypeScript infer return types on function bodies (only annotate type predicates or `never`, as enforced by `landmines-types/no-explicit-return-types`)
 - Prefer `unknown` over `any` when the type is genuinely unknown
 - Use const assertions (`as const`) for immutable values and literal types
 - Leverage TypeScript's type narrowing instead of type assertions
@@ -180,7 +180,7 @@ Oxlint + Oxfmt will catch most mechanical issues automatically. Focus your atten
 3. **Architecture decisions** - Component structure, data flow, and API design
 4. **Edge cases** - Handle boundary conditions and error states
 5. **User experience** - Accessibility, performance, and usability considerations
-6. **Documentation** - Add comments for complex logic, but prefer self-documenting code
+6. **Documentation** - Prefer self-documenting code and JSDoc on exported declarations; inline comments are restricted by `landmines-style/no-comments` to `// WARNING:` (subtle invariants) and `// SAFETY:` (justifying type assertions)
 
 ---
 

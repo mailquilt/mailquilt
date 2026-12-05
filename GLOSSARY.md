@@ -26,7 +26,7 @@ Mailquilt is an open-source email platform for newsletters, automations and tran
 
 **Segment**: A saved rule over Contacts (fields, Tags, Subscriptions, activity) whose members are worked out at the moment it is used. _Avoid_: Filter, view, smart list
 
-**Suppression**: An Organization-wide block on an email address (from a hard bounce, a complaint or a manual action) that overrides every Subscription. _Avoid_: Blocklist, blacklist, unsubscribe
+**Suppression**: An Organization-wide block on an email address (from a hard bounce, repeated soft bounces, a complaint or a manual action) that overrides every Subscription. _Avoid_: Blocklist, blacklist, unsubscribe
 
 ### Content and sending
 

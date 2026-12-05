@@ -19,6 +19,7 @@ A broad review of the whole codebase runs only at the checkpoints in `ROADMAP.md
 - Check the change against `docs/agents/decisions.md` and `docs/adr/`. A change that goes against one of them says so and updates it.
 - When renaming an action label or shipping a new capability, grep the repo for the old label or claim (including READMEs and routes) so sibling pages and docs stay true.
 - When adding or removing an environment variable, confirm it is listed in `compose.yaml`, `compose.coolify.yaml`, and `turbo.json` `server#dev.passThroughEnv`.
+- Check response domain schemas against their input schemas and Postgres `CHECK` constraints so stored columns and API responses reuse input rules without optional keys (L-40).
 - For a change to the dashboard, also run the checklist in `docs/agents/design.md`.
 - A change to the public API contract, a stored format, or a migration that isn't expand-then-contract is a breaking change, and the pull request says "Breaking".
 - Wait for every check to pass before merging. Nobody merges around a failed or unfinished check, admins included.

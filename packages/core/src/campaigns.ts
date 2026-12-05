@@ -1201,23 +1201,34 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
   }).pipe(asQueuedFor(message));
 
 /**
- * Does the work one queue message asks for. For a Campaign batch: sends to
- * the recipients in it that are still queued, one email each, through the
- * Campaign's Provider Connection, and records what happened to each, until
- * the Campaign is paused or cancelled. A
- * Provider refusing one recipient doesn't stop the others; once its server
- * can't be reached or refuses the connection, the rest of the batch is
- * recorded with that failure without trying them. Each recipient is claimed
- * before their email and recorded right after it, so however often a batch
- * is delivered, no one is sent it twice (ADR 0014); a delivery that finds
- * someone claimed by another that may still be sending fails with
- * `BatchStillSending`, to be delivered again. An email the Provider puts off
- * goes back in the queue, and the delivery fails with `BatchDeferred`, to
- * be delivered again, except on the queue's last delivery of the batch
- * (`attempt`, counting from 1, is more than `QUEUE_RETRIES`), where it's
- * recorded failed. For a scheduled Campaign that's due:
- * starts sending it if it's still scheduled for that time, as sending it
- * now would; if it can't, it becomes a draft again, saying why.
+ * Does the work one queue message asks for (`ProcessContactImport`,
+ * `SendCampaignBatch`, `SendConfirmationEmail`, or `StartScheduledCampaign`):
+ *
+ * - `ProcessContactImport`: processes staged Contact CSV import rows in
+ *   batches, updating progress atomically per batch and re-enqueueing when
+ *   more rows remain.
+ * - `SendCampaignBatch`: sends to the recipients in the batch that are still
+ *   queued, one email each, through the Campaign's Provider Connection, and
+ *   records what happened to each, until the Campaign is paused or cancelled.
+ *   A Provider refusing one recipient doesn't stop the others; once its server
+ *   can't be reached or refuses the connection, the rest of the batch is
+ *   recorded with that failure without trying them. Each recipient is claimed
+ *   before their email and recorded right after it, so however often a batch
+ *   is delivered, no one is sent it twice (ADR 0014); a delivery that finds
+ *   someone claimed by another that may still be sending fails with
+ *   `BatchStillSending`, to be delivered again. An email the Provider puts off
+ *   goes back in the queue, and the delivery fails with `BatchDeferred`, to
+ *   be delivered again, except on the queue's last delivery of the batch
+ *   (`attempt`, counting from 1, is more than `QUEUE_RETRIES`), where it's
+ *   recorded failed.
+ * - `SendConfirmationEmail`: sends one double opt-in confirmation email
+ *   through the List's or Organization's Provider Connection (never the System
+ *   Mailer), skipping Subscriptions that are no longer pending, opted-out
+ *   Contacts, and Suppressed addresses, and retrying deferred sends up to
+ *   `QUEUE_RETRIES`.
+ * - `StartScheduledCampaign`: starts sending a due scheduled Campaign if it's
+ *   still scheduled for that time, as sending it now would; if it can't, it
+ *   becomes a draft again, saying why.
  */
 export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
   Effect.gen(function* handleMessage() {

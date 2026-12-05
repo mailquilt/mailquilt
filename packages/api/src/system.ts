@@ -3,8 +3,8 @@ import { checkHealth } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
 /**
- * Ports are request requirements, so each runtime decides how long they live:
- * once per process on Node, once per request on Workers.
+ * Ports are request requirements provided via `HttpRouter.provideRequest`
+ * (ADR 0003).
  */
 export const SystemHandlers = HttpApiBuilder.group(
   MailquiltApi,

@@ -10,8 +10,8 @@ export interface StoredObject {
 }
 
 /**
- * Port: object storage for uploaded media. Backed by Cloudflare R2 on Workers
- * and an S3-compatible store on Node.
+ * Port: object storage for uploaded media, backed by any S3-compatible store
+ * (AWS S3, Cloudflare R2, MinIO) via `S3_*` settings (ADR 0022).
  */
 export class Storage extends Context.Service<
   Storage,
