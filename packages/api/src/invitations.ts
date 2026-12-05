@@ -5,6 +5,7 @@ import {
   inviteMember,
   listInvitations,
   previewInvitation,
+  resendInvitation,
   revokeInvitation,
 } from "@repo/core";
 import { Effect } from "effect";
@@ -27,6 +28,12 @@ export const InvitationsHandlers = HttpApiBuilder.group(
       )
       .handle("create", ({ params, payload }) =>
         inviteMember(payload.email, payload.role).pipe(
+          asMemberOf(params.organizationId, "owner"),
+          signedIn
+        )
+      )
+      .handle("resend", ({ params }) =>
+        resendInvitation(params.invitationId).pipe(
           asMemberOf(params.organizationId, "owner"),
           signedIn
         )

@@ -7,10 +7,23 @@ import {
   DOMAINS_NEED_AN_ORGANIZATION,
 } from "../../../domains/domain-search.ts";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
+import { useOrganizationScopedSearch } from "../../../organizations/use-organization-scoped-search.ts";
+
+const EMPTY_SEARCH: ReturnType<typeof decodeAddDomainSearch> = {};
+
+const clearSearch = () => EMPTY_SEARCH;
 
 const AddDomain = () => {
   const { active } = useOrganizations();
-  const { domain } = Route.useSearch();
+  const navigate = Route.useNavigate();
+
+  // WARNING: a prefilled domain came from one Organization's draft; switching clears it synchronously.
+  const { domain } = useOrganizationScopedSearch({
+    navigate,
+    organizationId: active?.id,
+    sanitize: clearSearch,
+    search: Route.useSearch(),
+  });
 
   if (!active) {
     return (

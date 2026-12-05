@@ -256,6 +256,7 @@ export {
   inviteMember,
   listInvitations,
   previewInvitation,
+  resendInvitation,
   revokeInvitation,
 } from "./invitations.ts";
 

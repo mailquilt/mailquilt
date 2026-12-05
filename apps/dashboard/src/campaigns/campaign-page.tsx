@@ -1438,6 +1438,10 @@ const CampaignView = ({
         key={scheduling.key}
         onExited={scheduling.handleExited}
         onOpenChange={scheduling.handleOpenChange}
+        onOutdated={() => {
+          returnFocus.current = statusLine.current;
+          scheduling.setOpen(false);
+        }}
         onRefused={(reason) => {
           refuse(reason);
           returnFocus.current = problemRegion.current;

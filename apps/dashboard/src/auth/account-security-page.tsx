@@ -1,5 +1,5 @@
 import { Badge, Banner, Button, LayerCard } from "@cloudflare/kumo";
-import { Password } from "@repo/domain";
+import { Password, SignInRequired } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -25,6 +25,8 @@ import { useConfirmationToast } from "../layout/toast.tsx";
 import {
   authClient,
   authErrorMessage,
+  isAuthSessionExpired,
+  notifySignInRequired,
   UNREACHABLE_MESSAGE,
 } from "./auth-client.ts";
 import { PasswordField } from "./password-field.tsx";
@@ -283,6 +285,12 @@ const EnableTwoFactorSection = ({
   const start = useMutation({
     mutationFn: (password: string) => authClient.twoFactor.enable({ password }),
     onSuccess: (result) => {
+      if (result.error && isAuthSessionExpired(result.error)) {
+        notifySignInRequired();
+
+        return;
+      }
+
       if (
         !result.error &&
         result.data &&
@@ -310,6 +318,12 @@ const EnableTwoFactorSection = ({
       return result;
     },
     onSuccess: (result) => {
+      if (result.error && isAuthSessionExpired(result.error)) {
+        notifySignInRequired();
+
+        return;
+      }
+
       if (!result.error && setup) {
         toasts.add({ title: "Enabled two-factor authentication" });
         onEnabled(setup.backupCodes);
@@ -520,6 +534,12 @@ const RegenerateCodesDialog = ({
     mutationFn: (password: string) =>
       authClient.twoFactor.generateBackupCodes({ password }),
     onSuccess: (result) => {
+      if (result.error && isAuthSessionExpired(result.error)) {
+        notifySignInRequired();
+
+        return;
+      }
+
       if (!result.error && result.data) {
         onGenerated(result.data.backupCodes);
         onOpenChange(false);
@@ -616,6 +636,12 @@ const DisableTwoFactorDialog = ({
       return result;
     },
     onSuccess: (result) => {
+      if (result.error && isAuthSessionExpired(result.error)) {
+        notifySignInRequired();
+
+        return;
+      }
+
       if (!result.error) {
         onDisabled();
         onOpenChange(false);
@@ -808,6 +834,12 @@ const SessionsTab = () => {
       const result = await authClient.listSessions();
 
       if (result.error) {
+        if (isAuthSessionExpired(result.error)) {
+          notifySignInRequired();
+
+          throw new SignInRequired();
+        }
+
         throw new Error(result.error.message ?? "Could not load sessions");
       }
 
@@ -822,6 +854,12 @@ const SessionsTab = () => {
       const result = await authClient.revokeSession({ token });
 
       if (result.error) {
+        if (isAuthSessionExpired(result.error)) {
+          notifySignInRequired();
+
+          throw new SignInRequired();
+        }
+
         throw new Error(result.error.message ?? "Could not revoke session");
       }
     },
@@ -837,6 +875,12 @@ const SessionsTab = () => {
       const result = await authClient.revokeOtherSessions();
 
       if (result.error) {
+        if (isAuthSessionExpired(result.error)) {
+          notifySignInRequired();
+
+          throw new SignInRequired();
+        }
+
         throw new Error(
           result.error.message ?? "Could not revoke other sessions"
         );

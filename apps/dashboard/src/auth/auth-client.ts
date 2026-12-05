@@ -35,6 +35,28 @@ export const authClient = createAuthClient({
   ],
 });
 
+/**
+ * Tells Better Auth's session atom to re-check the session, so `SignedInOnly`
+ * sends the person to `/sign-in` once the server confirms the session ended.
+ */
+export const notifySignInRequired = () => {
+  authClient.$store.notify("$sessionSignal");
+};
+
+/**
+ * Whether a Better Auth error response means the viewer's session has ended,
+ * excluding credential/code verification errors that also use HTTP 401.
+ */
+export const isAuthSessionExpired = (error: AuthError) =>
+  error.code === "UNAUTHORIZED" ||
+  (error.status === 401 &&
+    error.code !== "INVALID_EMAIL_OR_PASSWORD" &&
+    error.code !== "INVALID_PASSWORD" &&
+    error.code !== "INVALID_CODE" &&
+    error.code !== "INVALID_TOTP_CODE" &&
+    error.code !== "INVALID_BACKUP_CODE" &&
+    error.code !== "INVALID_TWO_FACTOR_COOKIE");
+
 /** Where the verification link lands after Better Auth checks it. */
 export const EMAIL_VERIFIED_PATH = "/email-verified";
 
@@ -92,8 +114,16 @@ export const authErrorMessage = (error: AuthError) => {
     return "That verification code didn’t match. Check it and try again.";
   }
 
+  if (error.code === "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE") {
+    return "Too many incorrect codes. Sign in again to request a new one.";
+  }
+
   if (error.code === "INVALID_PASSWORD") {
     return "Your password is incorrect.";
+  }
+
+  if (isAuthSessionExpired(error)) {
+    return "You’ve been signed out. Sign in again to continue.";
   }
 
   return "Something went wrong. Try again.";

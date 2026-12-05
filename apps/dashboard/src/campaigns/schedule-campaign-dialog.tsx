@@ -8,7 +8,7 @@ import {
 } from "@cloudflare/kumo";
 import type { Campaign, Organization } from "@repo/domain";
 import { Array as Arr, DateTime, Option, Order, Predicate } from "effect";
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
@@ -501,6 +501,7 @@ export const ScheduleCampaignDialog = ({
   finalFocus,
   onExited,
   onOpenChange,
+  onOutdated,
   onRefused,
   onScheduled,
   open,
@@ -513,6 +514,8 @@ export const ScheduleCampaignDialog = ({
   finalFocus: React.RefObject<HTMLElement | null>;
   onExited: () => void;
   onOpenChange: (open: boolean) => void;
+  /** Called when polling shows the Campaign is no longer a draft or scheduled while the dialog is open. */
+  onOutdated?: () => void;
   onRefused: (refusal: SendRefusal) => void;
   onScheduled: (scheduled: Campaign) => void;
   open: boolean;
@@ -546,6 +549,22 @@ export const ScheduleCampaignDialog = ({
   const timeInput = useRef<HTMLInputElement>(null);
   const formId = useId();
   const scheduling = useScheduleCampaign(organization.id, campaign.id);
+
+  const schedulable =
+    campaign.status === "draft" || campaign.status === "scheduled";
+
+  const { isPending, isSuccess } = scheduling;
+
+  // WARNING: the page polls a scheduled Campaign near its send time; once it starts sending or moves on elsewhere, this dialog would offer to schedule what can't be, so close it.
+  useEffect(() => {
+    if (open && !schedulable && !isPending && !isSuccess) {
+      if (onOutdated === undefined) {
+        onOpenChange(false);
+      } else {
+        onOutdated();
+      }
+    }
+  }, [isPending, isSuccess, onOpenChange, onOutdated, open, schedulable]);
 
   const exactTime = typedTime(time);
   const moment = momentNamed(day, exactTime, zone);

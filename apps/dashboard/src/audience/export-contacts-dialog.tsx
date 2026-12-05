@@ -3,6 +3,7 @@ import type { ContactField, List, Organization } from "@repo/domain";
 import { Option, Schema } from "effect";
 import { useId, useState } from "react";
 
+import { notifySignInRequired } from "../auth/auth-client.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import type { ContactSearch } from "./contact-search.ts";
@@ -168,6 +169,18 @@ export const ExportContactsDialog = ({
 
       if (!response.ok) {
         const tag = await parseErrorTag(response);
+
+        if (response.status === 401 || tag === "SignInRequired") {
+          notifySignInRequired();
+          setError({
+            kind: "other",
+            message:
+              "You’ve been signed out. Sign in again to export contacts.",
+          });
+          setBusy(false);
+
+          return;
+        }
 
         setError(
           response.status === 403 && tag === "RecentSignInRequired"

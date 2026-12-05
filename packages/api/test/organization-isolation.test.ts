@@ -249,6 +249,10 @@ const TENANT_ENDPOINTS = {
       params: { organizationId },
       payload: { email: "intruder@example.com", role: "member" },
     }),
+  "POST /api/organizations/:organizationId/invitations/:invitationId/resend": (
+    client: Client,
+    { invitationId, organizationId }: Target
+  ) => client.invitations.resend({ params: { invitationId, organizationId } }),
   "DELETE /api/organizations/:organizationId/invitations/:invitationId": (
     client: Client,
     { invitationId, organizationId }: Target

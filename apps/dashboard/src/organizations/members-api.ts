@@ -12,19 +12,6 @@ import { callApi, retryUnlessSignedOut } from "../api.ts";
 import { useAccount } from "../layout/session-gates.tsx";
 import { organizationsQueryKey } from "./organizations.tsx";
 
-export class ResendInvitationCreateError extends Error {
-  readonly _tag = "ResendInvitationCreateError";
-  readonly cause: unknown;
-
-  constructor(cause: unknown) {
-    super(
-      "The previous invitation was revoked, but a replacement could not be sent."
-    );
-    this.name = "ResendInvitationCreateError";
-    this.cause = cause;
-  }
-}
-
 const isSignedInMember = (
   members: readonly Member[] | undefined,
   memberId: MemberId,
@@ -172,36 +159,21 @@ export const useRevokeInvitation = (organizationId: OrganizationId) => {
 };
 
 /**
- * Resends a pending invitation by revoking it and issuing a fresh link to
- * the same email and role.
+ * Atomically replaces a pending invitation with a fresh link to the same
+ * email and role. If recent sign-in is required or the request fails, the
+ * existing pending invitation remains intact.
  */
 export const useResendInvitation = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (input: {
-      readonly email: string;
-      readonly invitationId: InvitationId;
-      readonly role: Role;
-    }) => {
-      await callApi((client) =>
-        client.invitations.revoke({
-          params: { invitationId: input.invitationId, organizationId },
+    mutationFn: (invitationId: InvitationId) =>
+      callApi((client) =>
+        client.invitations.resend({
+          params: { invitationId, organizationId },
         })
-      );
-
-      try {
-        return await callApi((client) =>
-          client.invitations.create({
-            params: { organizationId },
-            payload: { email: input.email, role: input.role },
-          })
-        );
-      } catch (error) {
-        throw new ResendInvitationCreateError(error);
-      }
-    },
-    onSettled: () => {
+      ),
+    onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: invitationsKey(organizationId),
       });

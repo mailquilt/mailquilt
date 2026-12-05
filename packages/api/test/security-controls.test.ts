@@ -246,6 +246,11 @@ layer(TestApp, { timeout: "2 minutes" })(
             payload: smtpPayload("Primary SMTP"),
           });
 
+          const pendingInvite = yield* owner.client.invitations.create({
+            params: { organizationId: organization.id },
+            payload: { email: uniqueEmail(), role: "member" },
+          });
+
           const twoFactor = yield* enableTwoFactorFor(owner.cookie);
 
           yield* ageSessionsForEmail(owner.email, 11);
@@ -301,6 +306,26 @@ layer(TestApp, { timeout: "2 minutes" })(
             .pipe(Effect.flip);
 
           assert.strictEqual(inviteErr._tag, "RecentSignInRequired");
+
+          const resendErr = yield* twoFactor.client.invitations
+            .resend({
+              params: {
+                invitationId: pendingInvite.id,
+                organizationId: organization.id,
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(resendErr._tag, "RecentSignInRequired");
+
+          const stillPending = yield* twoFactor.client.invitations.list({
+            params: { organizationId: organization.id },
+          });
+
+          assert.strictEqual(
+            stillPending.some((item) => item.id === pendingInvite.id),
+            true
+          );
 
           const roleErr = yield* twoFactor.client.members
             .updateRole({

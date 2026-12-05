@@ -268,6 +268,11 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "owner",
   },
+  "POST /api/organizations/:organizationId/invitations/:invitationId/resend": {
+    call: (client, { invitationId, organizationId }) =>
+      client.invitations.resend({ params: { invitationId, organizationId } }),
+    role: "owner",
+  },
   "DELETE /api/organizations/:organizationId/invitations/:invitationId": {
     call: (client, { invitationId, organizationId }) =>
       client.invitations.revoke({ params: { invitationId, organizationId } }),
@@ -960,6 +965,60 @@ layer(TestApp, { timeout: "2 minutes" })(
           });
 
           assert.strictEqual(second.role, "admin");
+        })
+    );
+
+    test.effect(
+      "resends a pending invitation atomically by replacing its token and leaving the recipient's role intact",
+      () =>
+        Effect.gen(function* resendAtomically() {
+          const owner = yield* signedInClient;
+
+          const organization = yield* owner.organizations.create({
+            payload: { name: "Acme" },
+          });
+
+          const params = { organizationId: organization.id };
+          const email = uniqueEmail();
+          const invitee = yield* signUpVerified(email);
+
+          const original = yield* owner.invitations.create({
+            params,
+            payload: { email, role: "admin" },
+          });
+
+          const { token: originalToken } = yield* invitationTokenFor(email);
+
+          const resent = yield* owner.invitations.resend({
+            params: { ...params, invitationId: original.id },
+          });
+
+          assert.notStrictEqual(resent.id, original.id);
+          assert.strictEqual(resent.email, email);
+          assert.strictEqual(resent.role, "admin");
+
+          const pending = yield* owner.invitations.list({ params });
+          assert.deepStrictEqual(
+            pending.map((item) => item.id),
+            [resent.id]
+          );
+
+          const publicClient = yield* ApiClient;
+
+          const oldPreviewErr = yield* publicClient.invitations
+            .preview({ query: { token: originalToken } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(oldPreviewErr._tag, "InvitationNotFound");
+
+          const { token: freshToken } = yield* invitationTokenFor(email);
+
+          const joined = yield* invitee.invitations.accept({
+            payload: { token: freshToken },
+          });
+
+          assert.strictEqual(joined.id, organization.id);
+          assert.strictEqual(joined.role, "admin");
         })
     );
 

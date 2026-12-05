@@ -1,25 +1,27 @@
 import type { ContactImportId } from "@repo/domain";
 import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
 
 import { ContactImportPage } from "../../../audience/contact-import-page.tsx";
 import { decodeContactImportSearch } from "../../../audience/contact-import-search.ts";
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
+import { useOrganizationScopedSearch } from "../../../organizations/use-organization-scoped-search.ts";
+
+const EMPTY_SEARCH: ReturnType<typeof decodeContactImportSearch> = {};
+
+const clearSearch = () => EMPTY_SEARCH;
 
 const ContactImport = () => {
   const { active } = useOrganizations();
-  const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  const shownFor = useRef(active?.id);
 
-  // WARNING: an import belongs to one Organization; switching keeps the page but must drop its ID.
-  useEffect(() => {
-    if (shownFor.current !== active?.id) {
-      shownFor.current = active?.id;
-      navigate({ replace: true, search: {} });
-    }
-  }, [active?.id, navigate]);
+  // WARNING: an import belongs to one Organization; switching keeps the page, clears the URL, and holds back the old importId until the URL catches up.
+  const search = useOrganizationScopedSearch({
+    navigate,
+    organizationId: active?.id,
+    sanitize: clearSearch,
+    search: Route.useSearch(),
+  });
 
   if (!active) {
     return <NeedsOrganization title="Import contacts" />;

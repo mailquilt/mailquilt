@@ -8,7 +8,7 @@ import { createRouter as createTanStackRouter } from "@tanstack/react-router";
 import { Predicate } from "effect";
 
 import { retryUnlessSignedOut } from "./api.ts";
-import { authClient } from "./auth/auth-client.ts";
+import { notifySignInRequired } from "./auth/auth-client.ts";
 import { Crash } from "./layout/crash.tsx";
 import { routeTree } from "./routeTree.gen";
 
@@ -17,7 +17,7 @@ const sessionEnded = (error: Error) =>
 
 const checkSessionIfEnded = (error: Error) => {
   if (sessionEnded(error)) {
-    authClient.$store.notify("$sessionSignal");
+    notifySignInRequired();
   }
 };
 

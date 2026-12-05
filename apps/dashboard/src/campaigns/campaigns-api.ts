@@ -38,9 +38,11 @@ const campaignKey = (organizationId: OrganizationId, campaignId: CampaignId) =>
  */
 export const useCampaignPage = (
   organizationId: OrganizationId,
-  search: CampaignSearch
+  search: CampaignSearch,
+  enabled = true
 ) =>
   useQuery({
+    enabled,
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
       callApi(

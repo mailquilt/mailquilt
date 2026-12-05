@@ -79,6 +79,7 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "invitations.accept",
   "invitations.create",
   "invitations.list",
+  "invitations.resend",
   "invitations.revoke",
   "members.list",
   "members.remove",

@@ -152,8 +152,8 @@ export const SendCampaignDialog = ({
       busy={send.isPending}
       description={
         count === undefined
-          ? `It goes now, through ${connectionName}, to everyone subscribed to its lists, except anyone who is or was on a list it leaves out, stopped all marketing email or has a suppressed address. Once it starts, it can’t be stopped.`
-          : `It goes now, through ${connectionName}, to the ${contacts(count)} who would get it. Once it starts, it can’t be stopped.`
+          ? `It goes now, through ${connectionName}, to everyone subscribed to its lists, except anyone who is or was on a list it leaves out, stopped all marketing email or has a suppressed address. You can pause or cancel it while it’s sending, though emails already delivered can’t be unsent.`
+          : `It goes now, through ${connectionName}, to the ${contacts(count)} who would get it. You can pause or cancel it while it’s sending, though emails already delivered can’t be unsent.`
       }
       finalFocus={finalFocus}
       formId={formId}

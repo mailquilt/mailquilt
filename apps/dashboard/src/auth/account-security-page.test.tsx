@@ -187,4 +187,35 @@ describe("Account security page", () => {
     ).resolves.toBeDefined();
     expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
   });
+
+  it("notifies the session signal when an auth request returns 401 UNAUTHORIZED", async () => {
+    let notified = false;
+
+    const unsubscribe = authClient.$store.atoms.$sessionSignal?.listen(() => {
+      notified = true;
+    });
+
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
+      http.post("*/api/auth/two-factor/enable", () =>
+        HttpResponse.json(
+          { code: "UNAUTHORIZED", message: "Unauthorized" },
+          { status: 401 }
+        )
+      )
+    );
+
+    renderPage({ twoFactorEnabled: false });
+
+    fireEvent.change(await screen.findByLabelText("Current password"), {
+      target: { value: "correct horse battery staple" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Set up authenticator app" })
+    );
+
+    await expect.poll(() => notified).toBeTruthy();
+
+    unsubscribe?.();
+  });
 });

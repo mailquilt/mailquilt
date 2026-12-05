@@ -33,7 +33,16 @@ const loadTurnstileScript = () => {
   );
 
   if (existing) {
-    return existing;
+    const failed = existing.dataset.state === "error";
+
+    const loadedWithoutApi =
+      existing.dataset.state === "loaded" && !window.turnstile;
+
+    if (!failed && !loadedWithoutApi) {
+      return existing;
+    }
+
+    existing.remove();
   }
 
   const script = document.createElement("script");
@@ -41,6 +50,26 @@ const loadTurnstileScript = () => {
   script.src = TURNSTILE_SCRIPT_SRC;
   script.async = true;
   script.defer = true;
+  script.dataset.state = "loading";
+
+  // WARNING: permanent once-listeners ensure a script that fails after unmount still removes itself instead of stranding future mounts on a dead tag.
+  script.addEventListener(
+    "load",
+    () => {
+      script.dataset.state = "loaded";
+    },
+    { once: true }
+  );
+
+  script.addEventListener(
+    "error",
+    () => {
+      script.dataset.state = "error";
+      script.remove();
+    },
+    { once: true }
+  );
+
   document.head.append(script);
 
   return script;

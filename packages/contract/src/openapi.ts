@@ -78,6 +78,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "invitations.accept",
   "invitations.create",
   "invitations.list",
+  "invitations.resend",
   "invitations.revoke",
   "members.list",
   "members.remove",

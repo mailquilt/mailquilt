@@ -120,7 +120,7 @@ describe("campaigns page", () => {
     ).toBe("/lists");
     expect(
       screen
-        .getByRole("link", { name: "Connect SMTP server" })
+        .getByRole("link", { name: "Connect provider" })
         .getAttribute("href")
     ).toBe("/providers/new");
     expect(screen.queryByRole("link", { name: "New campaign" })).toBeNull();

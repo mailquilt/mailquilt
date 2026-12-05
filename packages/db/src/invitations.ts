@@ -373,6 +373,113 @@ export const InvitationsLive = Layer.effect(
           }).pipe(Effect.orDie);
         }),
 
+      resend: ({ expiresAt, invitationId, invitedBy }) =>
+        Effect.gen(function* resendOrganizationInvitation() {
+          const organizationId = yield* currentOrganizationId;
+          const now = DateTime.toDateUtc(yield* DateTime.now);
+          const expiresAtDate = DateTime.toDateUtc(expiresAt);
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* resendInsideTransaction() {
+                const [org] = yield* db
+                  .select({ name: organizations.name })
+                  .from(organizations)
+                  .where(eq(organizations.id, organizationId))
+                  .for("update")
+                  .pipe(Effect.orDie);
+
+                if (org === undefined) {
+                  return yield* Effect.die(
+                    new Error("Current organization not found")
+                  );
+                }
+
+                const [existing] = yield* db
+                  .select({
+                    email: invitations.email,
+                    id: invitations.id,
+                    role: invitations.role,
+                  })
+                  .from(invitations)
+                  .where(
+                    and(
+                      eq(invitations.organizationId, organizationId),
+                      eq(invitations.id, invitationId),
+                      isNull(invitations.acceptedAt),
+                      isNull(invitations.revokedAt),
+                      gt(invitations.expiresAt, now)
+                    )
+                  )
+                  .for("update")
+                  .pipe(Effect.orDie);
+
+                if (existing === undefined) {
+                  return yield* new InvitationNotFound();
+                }
+
+                const normalizedEmail = existing.email.toLowerCase();
+
+                const [existingMember] = yield* db
+                  .select({ id: members.id })
+                  .from(members)
+                  .innerJoin(users, eq(users.id, members.userId))
+                  .where(
+                    and(
+                      eq(members.organizationId, organizationId),
+                      eq(sql`lower(${users.email})`, normalizedEmail)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                if (existingMember !== undefined) {
+                  return yield* new MemberAlreadyExists();
+                }
+
+                yield* db
+                  .update(invitations)
+                  .set({ revokedAt: now })
+                  .where(eq(invitations.id, existing.id))
+                  .pipe(Effect.orDie);
+
+                const id = yield* withRandom(newInvitationId);
+
+                const [created] = yield* db
+                  .insert(invitations)
+                  .values({
+                    createdAt: now,
+                    email: existing.email,
+                    expiresAt: expiresAtDate,
+                    id,
+                    invitedByUserId: invitedBy,
+                    organizationId,
+                    role: existing.role,
+                  })
+                  .returning({
+                    createdAt: invitations.createdAt,
+                    email: invitations.email,
+                    expiresAt: invitations.expiresAt,
+                    id: invitations.id,
+                    role: invitations.role,
+                  })
+                  .pipe(Effect.orDie);
+
+                if (created === undefined) {
+                  return yield* Effect.die(
+                    new Error("Resent invitation was not returned")
+                  );
+                }
+
+                const invitation = yield* decodeInvitation(
+                  toInvitation(created)
+                ).pipe(Effect.orDie);
+
+                return { invitation, organizationName: org.name };
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
       revoke: (invitationId) =>
         Effect.gen(function* revokeOrganizationInvitation() {
           const organizationId = yield* currentOrganizationId;
