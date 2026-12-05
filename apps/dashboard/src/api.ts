@@ -1,4 +1,5 @@
 import { MailquiltApi } from "@repo/contract";
+import type { QueryClient, Updater } from "@tanstack/react-query";
 import { Effect, Predicate } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
@@ -160,3 +161,16 @@ export const loadingFirstTime = (query: {
   readonly isPending: boolean;
   readonly errorUpdatedAt: number;
 }) => query.isPending && query.errorUpdatedAt === 0;
+
+/**
+ * Cancels in-flight refetches for `queryKey` before updating its cached value,
+ * so an earlier response cannot overwrite a mutation's fresher result.
+ */
+export const updateQueryData = async <T>(
+  queryClient: QueryClient,
+  queryKey: readonly unknown[],
+  updater: Updater<T | undefined, T | undefined>
+) => {
+  await queryClient.cancelQueries({ queryKey });
+  queryClient.setQueryData<T>(queryKey, updater);
+};

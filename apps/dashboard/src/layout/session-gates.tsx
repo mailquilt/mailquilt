@@ -1,11 +1,11 @@
-import { Button } from "@cloudflare/kumo";
 import { Navigate } from "@tanstack/react-router";
 import { createContext, useContext } from "react";
 
 import { authClient } from "../auth/auth-client.ts";
 import { QuiltSlot } from "../brand/quilt-block.tsx";
 import { AuthHeading } from "./auth-layout.tsx";
-import { PageLoading } from "./page-states.tsx";
+import { BusyButton } from "./busy-button.tsx";
+import { PatchLoader } from "./empty-state.tsx";
 
 export interface Account {
   readonly id: string;
@@ -41,21 +41,32 @@ export const SignedOutOnly = ({ children }: { children: React.ReactNode }) => {
     data: session,
     error: sessionError,
     isPending,
+    isRefetching,
     refetch,
   } = authClient.useSession();
 
   if (isPending) {
-    return <PageLoading />;
+    return (
+      <div className="flex justify-center py-12">
+        <output aria-label="Loading">
+          <PatchLoader />
+        </output>
+      </div>
+    );
   }
 
   if (!session && sessionError) {
     return (
       <>
         <QuiltSlot className="mb-7 size-12" />
-        <AuthHeading description="Check your connection, then try again.">
-          Mailquilt couldn’t check your session
-        </AuthHeading>
-        <Button
+        <div role="alert">
+          <AuthHeading description="Check your connection, then try again.">
+            Mailquilt couldn’t check your session
+          </AuthHeading>
+        </div>
+        <BusyButton
+          busy={isRefetching}
+          busyLabel="Trying again…"
           className="w-full justify-center"
           onClick={() => {
             void refetch();
@@ -64,7 +75,7 @@ export const SignedOutOnly = ({ children }: { children: React.ReactNode }) => {
           variant="primary"
         >
           Try again
-        </Button>
+        </BusyButton>
       </>
     );
   }

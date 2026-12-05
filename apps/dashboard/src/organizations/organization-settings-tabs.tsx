@@ -21,14 +21,19 @@ import type {
   SecurityEventId,
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
-import { DateTime, Predicate, Schema } from "effect";
+import { DateTime, Schema } from "effect";
 import { useId, useRef, useState } from "react";
 
-import { matchApiError, recentSignInMessage } from "../api-errors.ts";
+import {
+  isApiErrorTag,
+  matchApiError,
+  recentSignInMessage,
+} from "../api-errors.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { CopyIcon, WarningCircleIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import type { PageCursor } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
@@ -49,6 +54,7 @@ import {
   useRevokeInvitation,
   useUpdateMemberRole,
 } from "./members-api.ts";
+import { hasOrgRole } from "./roles.ts";
 import { ROLE_LABELS } from "./roles.tsx";
 import { useSecurityEvents } from "./security-events-api.ts";
 import type { SecurityEventsFilter } from "./security-events-api.ts";
@@ -89,6 +95,17 @@ const apiKeyErrorMessage = (error: Error) =>
       InsufficientRole:
         "Only an organization owner or admin can create API keys.",
       RecentSignInRequired: recentSignInMessage("Creating an API key"),
+    },
+  });
+
+const revokeApiKeyErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t revoke this API key. Check your connection, then try again.",
+    overrides: {
+      ApiKeyNotFound: "That API key no longer exists or was already revoked.",
+      InsufficientRole:
+        "Only an organization owner or admin can revoke API keys.",
     },
   });
 
@@ -204,7 +221,7 @@ const InviteMemberDialog = ({
                 value="member"
               />
               <Radio.Item
-                description="Can also manage API keys, postal address, and tracking domain."
+                description="Can also manage provider connections, sending domains, API keys, postal address, and tracking domain."
                 label="Admin"
                 value="admin"
               />
@@ -334,9 +351,11 @@ const PendingInvitationsSection = ({
   const revokeInvitation = useRevokeInvitation(organization.id);
   const resendInvitation = useResendInvitation(organization.id);
   const [retryingInvites, setRetryingInvites] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   const invitations = invitationsQuery.data ?? [];
   const mutationError = revokeInvitation.error ?? resendInvitation.error;
+  const mutatingAny = resendInvitation.isPending || revokeInvitation.isPending;
 
   const content = (() => {
     if (invitationsQuery.isPending && !retryingInvites) {
@@ -390,25 +409,28 @@ const PendingInvitationsSection = ({
                 className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
                 key={invitation.id}
               >
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-sm font-medium text-kumo-strong">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-sm font-medium break-words text-kumo-strong">
                     {invitation.email}
                   </span>
-                  <span className="text-xs text-kumo-subtle">
+                  <span className="text-xs break-words text-kumo-subtle">
                     Invited as {ROLE_LABELS[invitation.role]} · expires{" "}
                     {formatDate(invitation.expiresAt)}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button
-                    aria-busy={resending}
+                  <BusyButton
+                    aria-disabled={(mutatingAny && !resending) || undefined}
                     aria-label={
                       resending
                         ? `Resending invitation to ${invitation.email}`
                         : `Resend invitation to ${invitation.email}`
                     }
+                    busy={resending}
+                    busyLabel="Resending…"
                     onClick={() => {
-                      if (!resendInvitation.isPending) {
+                      if (!mutatingAny) {
+                        revokeInvitation.reset();
                         resendInvitation.mutate(invitation.id, {
                           onSuccess: () =>
                             toasts.add({
@@ -421,22 +443,27 @@ const PendingInvitationsSection = ({
                     type="button"
                     variant="secondary"
                   >
-                    {resending ? "Resending…" : "Resend"}
-                  </Button>
-                  <Button
-                    aria-busy={revoking}
+                    Resend
+                  </BusyButton>
+                  <BusyButton
+                    aria-disabled={(mutatingAny && !revoking) || undefined}
                     aria-label={
                       revoking
                         ? `Revoking invitation for ${invitation.email}`
                         : `Revoke invite for ${invitation.email}`
                     }
+                    busy={revoking}
+                    busyLabel="Revoking…"
                     onClick={() => {
-                      if (!revokeInvitation.isPending) {
+                      if (!mutatingAny) {
+                        resendInvitation.reset();
                         revokeInvitation.mutate(invitation.id, {
-                          onSuccess: () =>
+                          onSuccess: () => {
+                            headingRef.current?.focus();
                             toasts.add({
                               title: `Revoked invitation to ${invitation.email}`,
-                            }),
+                            });
+                          },
                         });
                       }
                     }}
@@ -444,8 +471,8 @@ const PendingInvitationsSection = ({
                     type="button"
                     variant="secondary"
                   >
-                    {revoking ? "Revoking…" : "Revoke invite"}
-                  </Button>
+                    Revoke invite
+                  </BusyButton>
                 </div>
               </div>
             );
@@ -457,7 +484,11 @@ const PendingInvitationsSection = ({
 
   return (
     <div className="flex flex-col gap-3">
-      <h2 className="text-sm font-semibold text-kumo-strong">
+      <h2
+        className="text-sm font-semibold text-kumo-strong"
+        ref={headingRef}
+        tabIndex={-1}
+      >
         Pending invitations ({invitations.length})
       </h2>
       {mutationError ? (
@@ -496,6 +527,7 @@ export const MembersTab = ({
   const removeDialog = useDialog();
   const inviteButtonRef = useRef<HTMLButtonElement>(null);
   const removeTriggerRef = useRef<HTMLElement | null>(null);
+  const membersHeadingRef = useRef<HTMLHeadingElement>(null);
 
   if (membersQuery.isPending && !retryingMembers) {
     return <TabLoading label="Loading members" />;
@@ -528,7 +560,11 @@ export const MembersTab = ({
     <div className="mt-8 flex flex-col gap-8">
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-kumo-strong">
+          <h2
+            className="text-sm font-semibold text-kumo-strong"
+            ref={membersHeadingRef}
+            tabIndex={-1}
+          >
             Active members ({members.length})
           </h2>
           {isOwner ? (
@@ -567,8 +603,8 @@ export const MembersTab = ({
                   className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
                   key={member.id}
                 >
-                  <div className="flex flex-col gap-0.5">
-                    <span className="text-sm font-medium text-kumo-strong">
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="text-sm font-medium break-words text-kumo-strong">
                       {displayName}{" "}
                       {isSelf ? (
                         <span className="text-xs font-normal text-kumo-subtle">
@@ -577,7 +613,7 @@ export const MembersTab = ({
                       ) : null}
                     </span>
                     {member.name === null ? null : (
-                      <span className="text-xs text-kumo-subtle">
+                      <span className="text-xs break-words text-kumo-subtle">
                         {member.email}
                       </span>
                     )}
@@ -603,10 +639,15 @@ export const MembersTab = ({
                               updateRole.mutate(
                                 { memberId: member.id, role },
                                 {
-                                  onSuccess: () =>
+                                  onSuccess: () => {
+                                    if (isSelf && role !== "owner") {
+                                      membersHeadingRef.current?.focus();
+                                    }
+
                                     toasts.add({
                                       title: `Changed ${displayName} to ${ROLE_LABELS[role]}`,
-                                    }),
+                                    });
+                                  },
                                 }
                               );
                             }
@@ -875,7 +916,7 @@ const RevokeApiKeyDialog = ({
           <Banner
             icon={<WarningCircleIcon />}
             role="alert"
-            title="Mailquilt couldn’t revoke this API key. Check your connection, then try again."
+            title={revokeApiKeyErrorMessage(revoke.error)}
             variant="error"
           />
         ) : null}
@@ -890,8 +931,9 @@ export const ApiKeysTab = ({
 }: {
   readonly organization: Organization;
 }) => {
+  const canManage = hasOrgRole(organization.role, "admin");
   const toasts = useConfirmationToast();
-  const keysQuery = useApiKeys(organization.id);
+  const keysQuery = useApiKeys(organization.id, canManage);
   const [retrying, setRetrying] = useState(false);
 
   const [revealed, setRevealed] = useState<{
@@ -905,11 +947,8 @@ export const ApiKeysTab = ({
   const createButtonRef = useRef<HTMLButtonElement>(null);
   const revokeTriggerRef = useRef<HTMLElement | null>(null);
 
-  if (keysQuery.isPending && !retrying) {
-    return <TabLoading label="Loading API keys" />;
-  }
-
-  const notAllowed = Predicate.isTagged(keysQuery.error, "InsufficientRole");
+  const notAllowed =
+    !canManage || isApiErrorTag(keysQuery.error, "InsufficientRole");
 
   if (notAllowed) {
     return (
@@ -922,6 +961,10 @@ export const ApiKeysTab = ({
         </TableRegion>
       </div>
     );
+  }
+
+  if (keysQuery.isPending && !retrying) {
+    return <TabLoading label="Loading API keys" />;
   }
 
   if (keysQuery.data === undefined && (keysQuery.isError || retrying)) {
@@ -1026,9 +1069,9 @@ export const ApiKeysTab = ({
                 className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
                 key={apiKey.id}
               >
-                <div className="flex flex-col gap-1">
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <div className="flex flex-wrap items-baseline gap-2">
-                    <span className="text-sm font-medium text-kumo-strong">
+                    <span className="text-sm font-medium break-words text-kumo-strong">
                       {apiKey.name}
                     </span>
                     <span className="font-mono text-xs text-kumo-subtle">
@@ -1112,14 +1155,12 @@ export const SecurityLogTab = ({
   readonly filter: SecurityEventsFilter;
   readonly onPage: (cursor: PageCursor<SecurityEventId>) => void;
 }) => {
-  const eventsQuery = useSecurityEvents(organization.id, filter);
+  const isOwner = hasOrgRole(organization.role, "owner");
+  const eventsQuery = useSecurityEvents(organization.id, filter, isOwner);
   const [retrying, setRetrying] = useState(false);
 
-  if (eventsQuery.isPending && !retrying) {
-    return <TabLoading label="Loading security log" />;
-  }
-
-  const notOwner = Predicate.isTagged(eventsQuery.error, "InsufficientRole");
+  const notOwner =
+    !isOwner || isApiErrorTag(eventsQuery.error, "InsufficientRole");
 
   if (notOwner) {
     return (
@@ -1132,6 +1173,10 @@ export const SecurityLogTab = ({
         </TableRegion>
       </div>
     );
+  }
+
+  if (eventsQuery.isPending && !retrying) {
+    return <TabLoading label="Loading security log" />;
   }
 
   if (eventsQuery.data === undefined && (eventsQuery.isError || retrying)) {
@@ -1198,11 +1243,11 @@ export const SecurityLogTab = ({
               className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-3 text-sm"
               key={event.id}
             >
-              <div className="flex flex-col gap-0.5">
-                <span className="font-medium text-kumo-strong">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="font-medium break-words text-kumo-strong">
                   {event.summary}
                 </span>
-                <span className="text-xs text-kumo-subtle">
+                <span className="text-xs break-words text-kumo-subtle">
                   {[event.actorEmail ?? "System", event.ipAddress]
                     .filter(Boolean)
                     .join(" · ")}

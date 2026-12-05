@@ -1,3 +1,4 @@
+import { TURNSTILE_TOKEN_HEADER } from "@repo/contract";
 import {
   CAPTCHA_FAILED,
   MIN_PASSWORD_LENGTH,
@@ -14,8 +15,7 @@ import {
 import { createAuthClient } from "better-auth/react";
 import { Schema } from "effect";
 
-/** Header carrying a Cloudflare Turnstile token for hosted JSON auth requests. */
-export const TURNSTILE_TOKEN_HEADER = "x-turnstile-token";
+export { TURNSTILE_TOKEN_HEADER } from "@repo/contract";
 
 /** Fetch options attaching the Turnstile token header when a token is present. */
 export const turnstileFetchOptions = (token: string | null) =>

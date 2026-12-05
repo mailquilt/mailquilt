@@ -1,4 +1,4 @@
-import { Banner, Button } from "@cloudflare/kumo";
+import { Banner, Button, LinkButton } from "@cloudflare/kumo";
 import { useRef, useState } from "react";
 
 import { ArrowSquareOutIcon, XIcon } from "../icons/icons.tsx";
@@ -59,19 +59,31 @@ export const UpdateAvailableBanner = () => {
       className="mx-auto w-full max-w-[96rem] px-(--gutter) pt-4"
       ref={bannerRef}
     >
-      <Banner
-        action={
-          <div className="flex flex-wrap items-center gap-2">
+      <Banner variant="default">
+        <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <p className="leading-snug font-medium">Update available</p>
+            <p className="text-sm leading-snug break-words text-kumo-subtle">
+              Mailquilt {latest} is available{currentPart}. Pull the new release
+              or set{" "}
+              <code className="font-mono break-all">
+                DISABLE_UPDATE_CHECK=true
+              </code>{" "}
+              to hide update checks.
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             {data.releaseUrl ? (
-              <a
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-kumo-line bg-kumo-control px-2.5 text-xs font-medium text-kumo-strong hover:bg-kumo-tint"
+              <LinkButton
                 href={data.releaseUrl}
                 rel="noopener noreferrer"
+                size="sm"
                 target="_blank"
+                variant="secondary"
               >
                 Release notes
                 <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
-              </a>
+              </LinkButton>
             ) : null}
             <Button
               aria-label={`Dismiss update notice for ${latest}`}
@@ -100,11 +112,8 @@ export const UpdateAvailableBanner = () => {
               Dismiss
             </Button>
           </div>
-        }
-        description={`Mailquilt ${latest} is available${currentPart}. Pull the new release or set DISABLE_UPDATE_CHECK=true to hide update checks.`}
-        title="Update available"
-        variant="default"
-      />
+        </div>
+      </Banner>
     </div>
   );
 };

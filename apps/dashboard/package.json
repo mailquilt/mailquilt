@@ -2,9 +2,6 @@
   "name": "dashboard",
   "private": true,
   "type": "module",
-  "imports": {
-    "#/*": "./src/*"
-  },
   "scripts": {
     "dev": "vite dev",
     "generate-routes": "vite build",

@@ -4,6 +4,7 @@ import type { Organization } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Schema } from "effect";
 
+import { matchApiError } from "../api-errors.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -56,7 +57,10 @@ export const CreateOrganizationForm = ({
       {create.isError ? (
         <Banner
           role="alert"
-          title="Mailquilt couldn’t create the organization. Check your connection, then try again."
+          title={matchApiError(create.error, {
+            fallback:
+              "Mailquilt couldn’t create the organization. Check your connection, then try again.",
+          })}
           variant="error"
         />
       ) : null}

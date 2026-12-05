@@ -1,5 +1,7 @@
-import { Button, Empty } from "@cloudflare/kumo";
+import { Empty } from "@cloudflare/kumo";
 import { useLayoutEffect, useRef } from "react";
+
+import { BusyButton } from "./busy-button.tsx";
 
 const EmptyArt = () => (
   <svg
@@ -135,21 +137,22 @@ export const LoadFailed = ({
   }, []);
 
   return (
-    <div className="mq-state" ref={state} role="alert">
+    <div className="mq-state" ref={state}>
+      <p className="sr-only" role="alert">
+        {title}. {description}
+      </p>
       <Empty
         contents={
           <div className="mq-state-actions">
-            <Button
-              aria-disabled={retrying || undefined}
-              onClick={() => {
-                if (!retrying) {
-                  onRetry();
-                }
-              }}
+            <BusyButton
+              busy={retrying}
+              busyLabel="Trying again…"
+              onClick={onRetry}
+              type="button"
               variant="secondary"
             >
-              {retrying ? "Trying again…" : "Try again"}
-            </Button>
+              Try again
+            </BusyButton>
           </div>
         }
         description={description}

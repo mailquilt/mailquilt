@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { DropdownMenu } from "@cloudflare/kumo";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { DetachedWindowAPI } from "happy-dom";
@@ -84,5 +87,23 @@ describe("theme picker", () => {
     );
     reloadPage();
     expect(document.documentElement.dataset.mode).toBe("dark");
+  });
+
+  it("matches THEME_SCRIPT in packages/api/src/public-pages/shell.ts", () => {
+    const publicShell = readFileSync(
+      path.resolve(
+        import.meta.dirname,
+        "../../../../packages/api/src/public-pages/shell.ts"
+      ),
+      "utf-8"
+    );
+
+    const scriptMatch = /export const THEME_SCRIPT = `(?<script>[^`]+)`;/u.exec(
+      publicShell
+    );
+
+    expect(scriptMatch?.groups?.script).toBe(
+      themeScript.replace(';addEventListener("storage",apply)', "")
+    );
   });
 });

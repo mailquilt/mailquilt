@@ -39,7 +39,10 @@ export const SetupGate = ({ children }: { children: React.ReactNode }) => {
     return (
       <PageLoadFailed
         description="Check your connection, then try again."
-        onRetry={() => refetch()}
+        onRetry={() => {
+          void refetch();
+        }}
+        retrying={statusQuery.isFetching}
         title="Mailquilt couldn’t be reached"
       />
     );

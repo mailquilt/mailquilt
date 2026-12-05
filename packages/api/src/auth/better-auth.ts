@@ -1,3 +1,4 @@
+import { TURNSTILE_TOKEN_HEADER } from "@repo/contract";
 import type {
   Instance,
   Invitations,
@@ -69,9 +70,6 @@ const TurnstileBody = Schema.Struct({
   [TURNSTILE_RESPONSE_FIELD]: Schema.optionalKey(Schema.String),
   turnstileToken: Schema.optionalKey(Schema.String),
 });
-
-/** Header carrying a Cloudflare Turnstile token for JSON auth requests. */
-export const TURNSTILE_TOKEN_HEADER = "x-turnstile-token";
 
 const TwoFactorUser = Schema.Struct({
   twoFactorEnabled: Schema.optional(Schema.NullOr(Schema.Boolean)),

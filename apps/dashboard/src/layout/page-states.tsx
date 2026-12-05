@@ -1,7 +1,8 @@
-import { Button } from "@cloudflare/kumo";
+import { useLayoutEffect, useRef } from "react";
 
 import { QuiltSlot } from "../brand/quilt-block.tsx";
 import { AuthHeading, AuthLayout } from "./auth-layout.tsx";
+import { BusyButton } from "./busy-button.tsx";
 import { PatchLoader } from "./empty-state.tsx";
 
 /**
@@ -35,21 +36,49 @@ export const PageAreaLoading = ({ label }: { label: string }) => (
 export const PageLoadFailed = ({
   description,
   onRetry,
+  retrying = false,
   title,
 }: {
   description: string;
   onRetry: () => void;
+  retrying?: boolean;
   title: string;
-}) => (
-  <AuthLayout>
-    <QuiltSlot className="mb-7 size-12" />
-    <AuthHeading description={description}>{title}</AuthHeading>
-    <Button
-      className="w-full justify-center"
-      onClick={onRetry}
-      variant="primary"
-    >
-      Try again
-    </Button>
-  </AuthLayout>
-);
+}) => {
+  const stateRef = useRef<HTMLDivElement>(null);
+
+  // WARNING: runs before React detaches the focused Try again button so focus lands on the replacement page's landmark rather than dropping to document.body.
+  useLayoutEffect(() => {
+    const node = stateRef.current;
+
+    return () => {
+      if (node?.contains(document.activeElement)) {
+        const target =
+          document.querySelector<HTMLElement>("#main") ??
+          document.querySelector<HTMLElement>("main");
+
+        target?.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+
+  return (
+    <AuthLayout>
+      <div ref={stateRef}>
+        <QuiltSlot className="mb-7 size-12" />
+        <div role="alert">
+          <AuthHeading description={description}>{title}</AuthHeading>
+        </div>
+        <BusyButton
+          busy={retrying}
+          busyLabel="Trying again…"
+          className="w-full justify-center"
+          onClick={onRetry}
+          type="button"
+          variant="primary"
+        >
+          Try again
+        </BusyButton>
+      </div>
+    </AuthLayout>
+  );
+};

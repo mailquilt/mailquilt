@@ -7,13 +7,15 @@ import {
 } from "@repo/domain";
 import type { Organization, SecurityEventId } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
-import { Predicate, Schema } from "effect";
+import { Schema } from "effect";
 import { useId, useRef, useState } from "react";
 
+import { matchApiError, recentSignInMessage } from "../api-errors.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import type { PageCursor } from "../layout/cursor-pager.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -84,9 +86,14 @@ const FooterAsTyped = ({
 );
 
 const postalAddressErrorMessage = (error: Error) =>
-  Predicate.isTagged(error, "InsufficientRole")
-    ? "Only an organization owner or admin can change the postal address."
-    : "Mailquilt couldn’t save the postal address. Check your connection, then try again.";
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t save the postal address. Check your connection, then try again.",
+    overrides: {
+      InsufficientRole:
+        "Only an organization owner or admin can change the postal address.",
+    },
+  });
 
 const PostalAddressSection = ({
   organization,
@@ -148,14 +155,15 @@ const PostalAddressSection = ({
     <SettingsSection
       about="Anti-spam laws ask every marketing email to say where you can be reached by post, so each campaign ends with it."
       footer={
-        <Button
-          aria-busy={update.isPending}
+        <BusyButton
+          busy={update.isPending}
+          busyLabel="Saving…"
           form={formId}
           type="submit"
           variant="primary"
         >
-          {update.isPending ? "Saving…" : "Save changes"}
-        </Button>
+          Save changes
+        </BusyButton>
       }
       title="Postal address"
     >
@@ -220,10 +228,17 @@ const TrackedLinkPreview = ({ trackingDomain }: { trackingDomain: string }) => {
   );
 };
 
-const trackingDomainErrorMessage = (error: Error) =>
-  Predicate.isTagged(error, "InsufficientRole")
-    ? "Only an organization owner or admin can change the tracking domain."
-    : "Mailquilt couldn’t save the tracking domain. Check your connection, then try again.";
+const trackingDomainErrorMessage = (error: Error, action: "clear" | "save") =>
+  matchApiError(error, {
+    fallback:
+      action === "clear"
+        ? "Mailquilt couldn’t clear the tracking domain. Check your connection, then try again."
+        : "Mailquilt couldn’t save the tracking domain. Check your connection, then try again.",
+    overrides: {
+      InsufficientRole:
+        "Only an organization owner or admin can change the tracking domain.",
+    },
+  });
 
 const TrackingDomainSection = ({
   organization,
@@ -235,6 +250,7 @@ const TrackingDomainSection = ({
   const toasts = useConfirmationToast();
   const formId = useId();
   const [action, setAction] = useState<"clear" | "save">("save");
+  const trackingInputRef = useRef<HTMLInputElement>(null);
 
   const form = useForm({
     defaultValues: { trackingDomain: organization.trackingDomain ?? "" },
@@ -266,6 +282,7 @@ const TrackingDomainSection = ({
     update.mutate(null, {
       onSuccess: () => {
         form.setFieldValue("trackingDomain", "");
+        trackingInputRef.current?.focus();
         toasts.add({ title: "Cleared the tracking domain" });
       },
     });
@@ -304,23 +321,25 @@ const TrackingDomainSection = ({
       footer={
         <div className="flex items-center gap-2">
           {organization.trackingDomain === null ? null : (
-            <Button
-              aria-busy={clearing}
+            <BusyButton
+              busy={clearing}
+              busyLabel="Clearing…"
               onClick={clearDomain}
               type="button"
               variant="secondary"
             >
-              {clearing ? "Clearing…" : "Clear domain"}
-            </Button>
+              Clear domain
+            </BusyButton>
           )}
-          <Button
-            aria-busy={saving}
+          <BusyButton
+            busy={saving}
+            busyLabel="Saving…"
             form={formId}
             type="submit"
             variant="primary"
           >
-            {saving ? "Saving…" : "Save changes"}
-          </Button>
+            Save changes
+          </BusyButton>
         </div>
       }
       title="Tracking domain"
@@ -350,6 +369,7 @@ const TrackingDomainSection = ({
               field={field}
               label="Tracking domain"
               placeholder="track.yourdomain.com"
+              ref={trackingInputRef}
               size="base"
               spellCheck={false}
             />
@@ -359,7 +379,7 @@ const TrackingDomainSection = ({
         {update.isError ? (
           <Banner
             role="alert"
-            title={trackingDomainErrorMessage(update.error)}
+            title={trackingDomainErrorMessage(update.error, action)}
             variant="error"
           />
         ) : null}
@@ -368,17 +388,16 @@ const TrackingDomainSection = ({
   );
 };
 
-const deleteOrgErrorMessage = (error: Error) => {
-  if (Predicate.isTagged(error, "RecentSignInRequired")) {
-    return `Deleting an organization requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes. Sign out and sign back in, then try again.`;
-  }
-
-  if (Predicate.isTagged(error, "InsufficientRole")) {
-    return "Only an organization owner can delete this organization.";
-  }
-
-  return "Mailquilt couldn’t delete the organization. Check your connection, then try again.";
-};
+const deleteOrgErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t delete the organization. Check your connection, then try again.",
+    overrides: {
+      InsufficientRole:
+        "Only an organization owner can delete this organization.",
+      RecentSignInRequired: recentSignInMessage("Deleting an organization"),
+    },
+  });
 
 const confirmOrganizationNameSchema = (name: string) =>
   Schema.Struct({
@@ -591,7 +610,11 @@ export const OrganizationSettingsPage = ({
               render: (props) => (
                 <button
                   {...props}
-                  aria-controls={`${tabsId}-panel-${tab.id}`}
+                  aria-controls={
+                    tab.id === currentTab
+                      ? `${tabsId}-panel-${tab.id}`
+                      : undefined
+                  }
                   id={`${tabsId}-tab-${tab.id}`}
                   type="button"
                 />

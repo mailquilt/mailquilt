@@ -14,6 +14,7 @@ import {
   WarningCircleIcon,
 } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -31,6 +32,37 @@ import {
 } from "./auth-client.ts";
 import { PasswordField } from "./password-field.tsx";
 import { encodeQrMatrix } from "./qr-code.ts";
+
+class SessionActionError extends Error {
+  readonly authError: {
+    readonly code?: string | undefined;
+    readonly status?: number | undefined;
+  };
+
+  constructor(
+    message: string,
+    authError: {
+      readonly code?: string | undefined;
+      readonly status?: number | undefined;
+    }
+  ) {
+    super(message);
+    this.name = "SessionActionError";
+    this.authError = authError;
+  }
+}
+
+const sessionRevokeErrorMessage = (error: Error | null) => {
+  if (error instanceof SessionActionError) {
+    const mapped = authErrorMessage(error.authError);
+
+    if (mapped !== "Something went wrong. Try again.") {
+      return mapped;
+    }
+  }
+
+  return "Mailquilt couldn’t revoke that session. Check your connection, then try again.";
+};
 
 export type AccountSecurityTab = "sessions" | "two-factor";
 
@@ -869,7 +901,10 @@ const SessionsTab = () => {
           throw new SignInRequired();
         }
 
-        throw new Error(result.error.message ?? "Could not revoke session");
+        throw new SessionActionError(
+          result.error.message ?? "Could not revoke session",
+          result.error
+        );
       }
     },
     onSuccess: () => {
@@ -890,8 +925,9 @@ const SessionsTab = () => {
           throw new SignInRequired();
         }
 
-        throw new Error(
-          result.error.message ?? "Could not revoke other sessions"
+        throw new SessionActionError(
+          result.error.message ?? "Could not revoke other sessions",
+          result.error
         );
       }
     },
@@ -988,25 +1024,28 @@ const SessionsTab = () => {
           Devices currently signed in to {account.email}.
         </p>
         {hasOtherSessions ? (
-          <Button
-            aria-busy={revokeOthers.isPending}
+          <BusyButton
             aria-disabled={
               (revokingAny && !revokeOthers.isPending) || undefined
             }
+            busy={revokeOthers.isPending}
+            busyLabel="Revoking…"
             onClick={handleRevokeOthers}
             size="sm"
             type="button"
             variant="secondary"
           >
-            {revokeOthers.isPending ? "Revoking…" : "Revoke other sessions"}
-          </Button>
+            Revoke other sessions
+          </BusyButton>
         ) : null}
       </div>
       {revokeOne.isError || revokeOthers.isError ? (
         <Banner
           icon={<WarningCircleIcon />}
           role="alert"
-          title="Mailquilt couldn’t revoke that session. Check your connection, then try again."
+          title={sessionRevokeErrorMessage(
+            revokeOne.error ?? revokeOthers.error
+          )}
           variant="error"
         />
       ) : null}
@@ -1023,16 +1062,16 @@ const SessionsTab = () => {
                 className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
                 key={session.id}
               >
-                <div className="flex flex-col gap-0.5">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-medium text-kumo-strong">
+                    <span className="text-sm font-medium break-words text-kumo-strong">
                       {describeUserAgent(session.userAgent)}
                     </span>
                     {isCurrent ? (
                       <Badge variant="outline">This device</Badge>
                     ) : null}
                   </div>
-                  <span className="text-xs text-kumo-subtle">
+                  <span className="text-xs break-words text-kumo-subtle">
                     {[
                       session.ipAddress ?? "Unknown IP",
                       `Signed in ${formatTimestamp(session.createdAt)}`,
@@ -1047,21 +1086,22 @@ const SessionsTab = () => {
                     Current session
                   </span>
                 ) : (
-                  <Button
-                    aria-busy={revoking}
+                  <BusyButton
                     aria-disabled={(revokingAny && !revoking) || undefined}
                     aria-label={
                       revoking
                         ? `Revoking ${describeUserAgent(session.userAgent)}`
                         : `Revoke ${describeUserAgent(session.userAgent)}`
                     }
+                    busy={revoking}
+                    busyLabel="Revoking…"
                     onClick={() => handleRevokeOne(session.token)}
                     size="sm"
                     type="button"
                     variant="secondary"
                   >
-                    {revoking ? "Revoking…" : "Revoke"}
-                  </Button>
+                    Revoke
+                  </BusyButton>
                 )}
               </div>
             );
@@ -1120,7 +1160,11 @@ export const AccountSecurityPage = ({
               render: (props) => (
                 <button
                   {...props}
-                  aria-controls={`${tabsId}-panel-${tab.id}`}
+                  aria-controls={
+                    tab.id === activeTab
+                      ? `${tabsId}-panel-${tab.id}`
+                      : undefined
+                  }
                   id={`${tabsId}-tab-${tab.id}`}
                   type="button"
                 />

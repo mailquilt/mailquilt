@@ -231,4 +231,77 @@ describe(ActionDialog, () => {
 
     await expect.poll(() => document.activeElement).toBe(trigger);
   });
+
+  it("restores focus to #main on phone when finalFocus trigger has unmounted", async () => {
+    setViewport(false);
+
+    const triggerRef: React.RefObject<HTMLButtonElement | null> = {
+      current: null,
+    };
+
+    const view = render(
+      <>
+        <main id="main" tabIndex={-1}>
+          <button ref={triggerRef} type="button">
+            Open sheet
+          </button>
+        </main>
+        <TestDialog finalFocus={triggerRef} open />
+      </>
+    );
+
+    const trigger = triggerRef.current;
+
+    expect(trigger).not.toBeNull();
+
+    const detachedRef: React.RefObject<HTMLElement | null> = {
+      current: trigger,
+    };
+
+    view.rerender(
+      <>
+        <main id="main" tabIndex={-1} />
+        <TestDialog finalFocus={detachedRef} open={false} />
+      </>
+    );
+
+    expect(detachedRef.current?.isConnected).toBeFalsy();
+    await expect.poll(() => document.activeElement?.id).toBe("main");
+  });
+
+  it("restores focus to a connected finalFocus trigger when closed on phone", async () => {
+    setViewport(false);
+
+    const triggerRef: React.RefObject<HTMLButtonElement | null> = {
+      current: null,
+    };
+
+    const view = render(
+      <>
+        <main id="main" tabIndex={-1}>
+          <button ref={triggerRef} type="button">
+            Open sheet
+          </button>
+        </main>
+        <TestDialog finalFocus={triggerRef} open />
+      </>
+    );
+
+    const trigger = triggerRef.current;
+
+    expect(trigger).not.toBeNull();
+
+    view.rerender(
+      <>
+        <main id="main" tabIndex={-1}>
+          <button ref={triggerRef} type="button">
+            Open sheet
+          </button>
+        </main>
+        <TestDialog finalFocus={triggerRef} open={false} />
+      </>
+    );
+
+    await expect.poll(() => document.activeElement).toBe(trigger);
+  });
 });

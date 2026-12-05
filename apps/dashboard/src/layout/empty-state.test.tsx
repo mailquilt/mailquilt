@@ -34,9 +34,26 @@ describe(LoadFailed, () => {
     fireEvent.click(button);
 
     expect(button).toHaveProperty("disabled", false);
-    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.getAttribute("aria-busy")).toBe("true");
     expect(document.activeElement).toBe(button);
     expect(retry).not.toHaveBeenCalled();
+  });
+
+  it("announces the failure without wrapping the interactive retry button in role=alert", () => {
+    render(
+      <LoadFailed
+        onRetry={() => null}
+        retrying={false}
+        title="Your contacts didn’t load"
+      />
+    );
+
+    const button = screen.getByRole("button", { name: "Try again" });
+
+    expect(button.closest('[role="alert"]')).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Your contacts didn’t load"
+    );
   });
 
   it("hands focus to the page once what it stood in for loads", () => {

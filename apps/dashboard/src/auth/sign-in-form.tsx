@@ -79,8 +79,18 @@ const VerifyFirst = ({ email }: { email: string }) => {
   }
 
   return (
-    <Banner
-      action={
+    <Banner icon={<WarningIcon />} variant="alert">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5" role="alert">
+          <p className="leading-snug font-medium">
+            Verify your email address first
+          </p>
+          <p className="text-sm leading-snug">
+            {send.isError
+              ? LINK_NOT_SENT_MESSAGE
+              : "Open the link we emailed you to finish signing up."}
+          </p>
+        </div>
         <BusyButton
           busy={send.isPending}
           busyLabel="Sending…"
@@ -91,17 +101,8 @@ const VerifyFirst = ({ email }: { email: string }) => {
         >
           {SEND_LINK_LABEL}
         </BusyButton>
-      }
-      description={
-        send.isError
-          ? LINK_NOT_SENT_MESSAGE
-          : "Open the link we emailed you to finish signing up."
-      }
-      icon={<WarningIcon />}
-      role="alert"
-      title="Verify your email address first"
-      variant="alert"
-    />
+      </div>
+    </Banner>
   );
 };
 

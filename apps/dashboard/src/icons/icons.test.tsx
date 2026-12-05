@@ -11,7 +11,11 @@ const PHOSPHOR_IMPORT =
   /import\s*\{(?<names>[^}]*)\}\s*from\s*"@phosphor-icons\/react"/gu;
 
 const kumoIconNames = () => {
-  const kumo = path.join(process.cwd(), "node_modules/@cloudflare/kumo/dist");
+  const kumo = path.resolve(
+    import.meta.dirname,
+    "../../node_modules/@cloudflare/kumo/dist"
+  );
+
   const names = new Set<string>();
   const files = readdirSync(kumo, { recursive: true, encoding: "utf-8" });
 
@@ -51,5 +55,37 @@ describe("Dashboard icons", () => {
       .querySelector("svg");
 
     expect(tick?.getAttribute("viewBox")).toBe("0 0 24 24");
+  });
+
+  it("renders alt as an SVG <title> and preserves children inside the SVG", () => {
+    const { container } = render(
+      <icons.CheckIcon alt="Verified">
+        <desc>Checkmark graphic</desc>
+      </icons.CheckIcon>
+    );
+
+    const svg = container.querySelector("svg");
+
+    expect(svg?.getAttribute("aria-hidden")).toBeNull();
+    expect(svg?.getAttribute("role")).toBe("img");
+    expect(svg?.querySelector("title")?.textContent).toBe("Verified");
+    expect(svg?.querySelector("desc")?.textContent).toBe("Checkmark graphic");
+  });
+
+  it("respects explicit aria-label and aria-hidden={false} without overwriting them", () => {
+    const { container } = render(
+      <>
+        <icons.InfoIcon aria-label="More info" />
+        <icons.WarningIcon aria-hidden={false} />
+      </>
+    );
+
+    const [withAriaLabel, withAriaHiddenFalse] =
+      container.querySelectorAll("svg");
+
+    expect(withAriaLabel?.getAttribute("aria-hidden")).toBeNull();
+    expect(withAriaLabel?.getAttribute("aria-label")).toBe("More info");
+    expect(withAriaLabel?.getAttribute("role")).toBe("img");
+    expect(withAriaHiddenFalse?.getAttribute("aria-hidden")).toBe("false");
   });
 });

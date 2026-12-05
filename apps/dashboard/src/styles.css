@@ -76,7 +76,7 @@
   --mq-accent-text: #d4380f;
   --mq-logo-ink: #111113;
   --mq-logo-grey: #71717a;
-  --mq-logo-slot: #a1a1aa;
+  --mq-logo-slot: #8b8b95;
   /* The dashed slot's line: a piece not there yet. */
   --mq-slot-dash: 1.5px;
   /* An import's progress segments: the seam between them and their corners. */
@@ -175,7 +175,8 @@
   --tw-ring-color: var(--mq-patch-grey);
 }
 
-[data-theme="mailquilt"] :is([role="checkbox"], [role="radio"]):focus-visible {
+[data-theme="mailquilt"]
+  :is([role="checkbox"], [role="radio"], [role="switch"]):focus-visible {
   outline: 2px solid var(--color-kumo-focus);
   outline-offset: 2px;
 }
@@ -203,8 +204,8 @@
   --color-kumo-line: var(--mq-patch-grey);
 }
 
-[data-theme="mailquilt"] [role="switch"]:not([data-checked]) {
-  --color-kumo-interact: var(--mq-patch-grey);
+[data-theme="mailquilt"] [role="switch"]:not([data-checked], :focus-visible) {
+  --tw-ring-color: var(--mq-patch-grey);
 }
 
 [data-theme="mailquilt"]
@@ -249,7 +250,11 @@
     :is(
       [data-kumo-component="Button"],
       [data-kumo-component="LinkButton"]
-    )[style*="--color-kumo-brand"]:not(:disabled):hover {
+    )[style*="--color-kumo-brand"]:not(
+      :disabled,
+      [aria-disabled="true"],
+      [aria-busy="true"]
+    ):hover {
     --kumo-button-emphasis-bg: var(--color-kumo-brand-hover) !important;
     --kumo-button-emphasis-gradient-start: var(
       --color-kumo-brand-hover
@@ -281,7 +286,11 @@
     :is(
       [data-kumo-component="Button"],
       [data-kumo-component="LinkButton"]
-    )[style*="--color-kumo-danger"]:not(:disabled):hover {
+    )[style*="--color-kumo-danger"]:not(
+      :disabled,
+      [aria-disabled="true"],
+      [aria-busy="true"]
+    ):hover {
     --kumo-button-emphasis-bg: var(--mq-danger-button-hover) !important;
     --kumo-button-emphasis-gradient-start: var(
       --mq-danger-button-hover
@@ -430,6 +439,8 @@ html[data-theme="mailquilt"]:has(.mq-frame-wrapper) {
 .mq-frame-wrapper {
   --sidebar-bg: var(--mq-frame);
   background: var(--mq-frame) !important;
+  /* WARNING: Kumo's Sidebar.Provider adds Tailwind isolate, trapping the mobile bar (30) and full-screen nav (40/50) below the portaled toast region (25). */
+  isolation: auto;
 }
 
 /* The rail is as tall as the window, so the account sits at its foot while the page scrolls. */
@@ -826,7 +837,9 @@ aside.mq-frame {
 
 [data-theme="mailquilt"]
   :is([data-kumo-component="Button"], [data-kumo-component="LinkButton"]):not(
-    :disabled
+    :disabled,
+    [aria-disabled="true"],
+    [aria-busy="true"]
   ):active {
   transform: scale(0.97);
 }

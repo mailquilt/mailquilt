@@ -1,23 +1,20 @@
 import type { ApiKeyId, ApiKeyScope, OrganizationId } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Predicate } from "effect";
 
-import { callApi, retryUnlessSignedOut } from "../api.ts";
+import { callApi } from "../api.ts";
 
 export const apiKeysKey = (organizationId: OrganizationId) =>
   ["organizations", organizationId, "api-keys"] as const;
 
-export const useApiKeys = (organizationId: OrganizationId) =>
+export const useApiKeys = (organizationId: OrganizationId, enabled = true) =>
   useQuery({
+    enabled,
     queryFn: ({ signal }) =>
       callApi(
         (client) => client.apiKeys.list({ params: { organizationId } }),
         signal
       ),
     queryKey: apiKeysKey(organizationId),
-    retry: (failures, error) =>
-      !Predicate.isTagged(error, "InsufficientRole") &&
-      retryUnlessSignedOut(failures, error),
   });
 
 export const useCreateApiKey = (organizationId: OrganizationId) => {

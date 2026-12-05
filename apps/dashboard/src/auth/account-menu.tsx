@@ -9,7 +9,38 @@ import {
 } from "../icons/icons.tsx";
 import type { Account } from "../layout/session-gates.tsx";
 import { ThemePicker } from "../theme/theme-picker.tsx";
-import { authClient } from "./auth-client.ts";
+import { authClient, authErrorMessage } from "./auth-client.ts";
+
+class SignOutError extends Error {
+  readonly authError: {
+    readonly code?: string | undefined;
+    readonly status?: number | undefined;
+  };
+
+  constructor(
+    message: string,
+    authError: {
+      readonly code?: string | undefined;
+      readonly status?: number | undefined;
+    }
+  ) {
+    super(message);
+    this.name = "SignOutError";
+    this.authError = authError;
+  }
+}
+
+const signOutErrorMessage = (error: Error) => {
+  if (error instanceof SignOutError) {
+    const mapped = authErrorMessage(error.authError);
+
+    if (mapped !== "Something went wrong. Try again.") {
+      return mapped;
+    }
+  }
+
+  return "Couldn’t sign out. Check your connection, then try again.";
+};
 
 const COLLAPSED_FOOT_PADDING = 8;
 
@@ -66,7 +97,7 @@ export const AccountMenu = ({ account }: { account: Account }) => {
       const { error } = await authClient.signOut();
 
       if (error) {
-        throw new Error(error.message ?? "Sign-out failed");
+        throw new SignOutError(error.message ?? "Sign-out failed", error);
       }
     },
   });
@@ -132,7 +163,7 @@ export const AccountMenu = ({ account }: { account: Account }) => {
             className="px-2 pt-1 pb-1.5 text-base text-kumo-danger"
             role="alert"
           >
-            Couldn’t sign out. Check your connection, then try again.
+            {signOutErrorMessage(signOut.error)}
           </p>
         ) : null}
       </DropdownMenu.Content>

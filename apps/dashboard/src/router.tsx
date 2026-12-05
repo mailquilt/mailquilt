@@ -5,15 +5,14 @@ import {
   QueryClientProvider,
 } from "@tanstack/react-query";
 import { createRouter as createTanStackRouter } from "@tanstack/react-router";
-import { Predicate } from "effect";
 
+import { isApiErrorTag } from "./api-errors.ts";
 import { retryUnlessSignedOut } from "./api.ts";
 import { notifySignInRequired } from "./auth/auth-client.ts";
 import { Crash } from "./layout/crash.tsx";
 import { routeTree } from "./routeTree.gen";
 
-const sessionEnded = (error: Error) =>
-  Predicate.isTagged(error, "SignInRequired");
+const sessionEnded = (error: Error) => isApiErrorTag(error, "SignInRequired");
 
 const checkSessionIfEnded = (error: Error) => {
   if (sessionEnded(error)) {

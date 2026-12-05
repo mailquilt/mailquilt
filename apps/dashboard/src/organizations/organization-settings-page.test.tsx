@@ -194,15 +194,55 @@ describe("Organization settings", () => {
     );
     renderWithOrganizations(<Page />);
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Clear domain" })
-    );
+    const clearButton = await screen.findByRole("button", {
+      name: "Clear domain",
+    });
+
+    clearButton.focus();
+    fireEvent.click(clearButton);
 
     await expect(
       screen.findByText("Cleared the tracking domain")
     ).resolves.toBeDefined();
     expect(saved).toStrictEqual([{ trackingDomain: null }]);
     expect(screen.queryByRole("button", { name: "Clear domain" })).toBeNull();
+    expect(document.activeElement).toBe(await trackingField());
+  });
+
+  it("explains when clearing the tracking domain fails and maps RateLimited via matchApiError", async () => {
+    const configured = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([configured])),
+      http.put(TRACKING_DOMAIN, () => HttpResponse.error()),
+      http.put(POSTAL_ADDRESS, () =>
+        HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 45 },
+          { status: 429 }
+        )
+      )
+    );
+    renderWithOrganizations(<Page />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear domain" })
+    );
+
+    await expect(
+      screen.findByText(
+        "Mailquilt couldn’t clear the tracking domain. Check your connection, then try again."
+      )
+    ).resolves.toBeDefined();
+
+    await typeAddress("1 Main Street");
+    save();
+
+    await expect(
+      screen.findByText("Too many requests. Wait 45 seconds and try again.")
+    ).resolves.toBeDefined();
   });
 
   it("explains when the tracking domain cannot be saved and clears the alert once edited", async () => {
@@ -245,6 +285,25 @@ describe("Organization settings", () => {
     expect(membersTab.getAttribute("tabindex")).toBe("-1");
     expect(generalTab.getAttribute("aria-controls")).toBe(panel.id);
     expect(panel.getAttribute("aria-labelledby")).toBe(generalTab.id);
+  });
+
+  it("omits dangling aria-controls on inactive tabs", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT]))
+    );
+    renderWithOrganizations(<Page />);
+
+    const generalTab = await screen.findByRole("tab", { name: "General" });
+    const membersTab = screen.getByRole("tab", { name: "Members" });
+    const apiKeysTab = screen.getByRole("tab", { name: "API keys" });
+    const securityTab = screen.getByRole("tab", { name: "Security log" });
+
+    expect(generalTab.getAttribute("aria-controls")).toBe(
+      screen.getByRole("tabpanel").id
+    );
+    expect(membersTab.getAttribute("aria-controls")).toBeNull();
+    expect(apiKeysTab.getAttribute("aria-controls")).toBeNull();
+    expect(securityTab.getAttribute("aria-controls")).toBeNull();
   });
 
   it("moves roving tabIndex across Kumo Tabs with ArrowRight, End, and Home", async () => {

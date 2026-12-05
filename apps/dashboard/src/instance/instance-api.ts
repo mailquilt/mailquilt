@@ -11,9 +11,9 @@ import type {
   SmtpServer,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Predicate, Redacted } from "effect";
+import { Redacted } from "effect";
 
-import { callApi, retryUnlessSignedOut } from "../api.ts";
+import { callApi, updateQueryData } from "../api.ts";
 import {
   authClient,
   refreshSession,
@@ -102,12 +102,10 @@ export const useSetUpInstance = () =>
 export const useMarkSetUp = () => {
   const queryClient = useQueryClient();
 
-  return async () => {
-    await queryClient.cancelQueries({ queryKey: STATUS_KEY });
-    queryClient.setQueryData<InstanceStatus>(STATUS_KEY, (cached) =>
+  return () =>
+    updateQueryData<InstanceStatus>(queryClient, STATUS_KEY, (cached) =>
       cached === undefined ? cached : { ...cached, setUp: true }
     );
-  };
 };
 
 /** The install's settings. Only the instance admin gets them. */
@@ -116,19 +114,18 @@ export const useInstanceSettings = () =>
     queryFn: ({ signal }) =>
       callApi((client) => client.instance.settings(), signal),
     queryKey: SETTINGS_KEY,
-    retry: (failures, error) =>
-      !Predicate.isTagged(error, "InstanceAdminRequired") &&
-      retryUnlessSignedOut(failures, error),
   });
 
 const useSaveSettings = () => {
   const queryClient = useQueryClient();
 
-  return (settings: InstanceSettings) => {
-    queryClient.setQueryData(SETTINGS_KEY, settings);
-    queryClient.setQueryData<InstanceStatus>(STATUS_KEY, (cached) =>
-      cached === undefined ? cached : { ...cached, signUp: settings.signUp }
-    );
+  return async (settings: InstanceSettings) => {
+    await Promise.all([
+      updateQueryData(queryClient, SETTINGS_KEY, () => settings),
+      updateQueryData<InstanceStatus>(queryClient, STATUS_KEY, (cached) =>
+        cached === undefined ? cached : { ...cached, signUp: settings.signUp }
+      ),
+    ]);
   };
 };
 
@@ -182,16 +179,14 @@ export const useInstanceOrganizations = () =>
     queryFn: ({ signal }) =>
       callApi((client) => client.instance.listOrganizations(), signal),
     queryKey: INSTANCE_ORGS_KEY,
-    retry: (failures, error) =>
-      !Predicate.isTagged(error, "InstanceAdminRequired") &&
-      retryUnlessSignedOut(failures, error),
   });
 
 const useKeepInstanceOrganization = () => {
   const queryClient = useQueryClient();
 
-  return (updated: InstanceOrganization) => {
-    queryClient.setQueryData<readonly InstanceOrganization[]>(
+  return async (updated: InstanceOrganization) => {
+    await updateQueryData<readonly InstanceOrganization[]>(
+      queryClient,
       INSTANCE_ORGS_KEY,
       (organizations = []) =>
         organizations.map((org) => (org.id === updated.id ? updated : org))
