@@ -5,6 +5,7 @@ import { useForm } from "@tanstack/react-form";
 import { Predicate, Schema } from "effect";
 import { useId, useRef, useState } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
@@ -32,6 +33,21 @@ const NewContact = Schema.Struct({
 
 const selectedLists = (lists: readonly List[], ids: readonly string[]) =>
   lists.filter((list) => ids.includes(list.id));
+
+const addContactFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t add the contact. Check your connection, then try again.",
+    overrides: {
+      InsufficientScope:
+        "You don’t have permission to add contacts to this organization.",
+      InvalidContactFieldValue:
+        "One of the custom field values isn’t valid. Check the fields and try again.",
+      ListNotFound:
+        "One of the lists you chose no longer exists. Reload the page, then try again.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
 
 /**
  * Adds one Contact, optionally subscribed to Lists, which start as
@@ -171,7 +187,7 @@ export const AddContactDialog = ({
         {failedOtherwise ? (
           <Banner
             role="alert"
-            title="Mailquilt couldn’t add the contact. Check your connection, then try again."
+            title={addContactFailureMessage(create.error)}
             variant="error"
           />
         ) : null}

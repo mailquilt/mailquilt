@@ -275,4 +275,58 @@ describe("pausing, resuming and cancelling a campaign", () => {
 
     expect(row.textContent).toContain("40 of 100");
   });
+
+  it("explains OrganizationSuspended when resuming a paused campaign is refused", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(PAUSED)),
+      http.post(RESUME, () =>
+        HttpResponse.json({ _tag: "OrganizationSuspended" }, { status: 403 })
+      )
+    );
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+
+    await expect(
+      notifications().findByText(/suspended/u)
+    ).resolves.toBeDefined();
+  });
+
+  it("explains TrackingDomainRequired when resuming a paused campaign requires a tracking domain", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(PAUSED)),
+      http.post(RESUME, () =>
+        HttpResponse.json({ _tag: "TrackingDomainRequired" }, { status: 409 })
+      )
+    );
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+
+    await expect(
+      notifications().findByText(/tracking domain/u)
+    ).resolves.toBeDefined();
+  });
+
+  it("shows a rate-limit message when resuming a paused campaign is rate limited", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(PAUSED)),
+      http.post(RESUME, () =>
+        HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 20 },
+          { status: 429 }
+        )
+      )
+    );
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+
+    await expect(
+      notifications().findByText(/Too many requests.*20 seconds/u)
+    ).resolves.toBeDefined();
+  });
 });

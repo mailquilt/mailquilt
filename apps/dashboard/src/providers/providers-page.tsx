@@ -10,9 +10,9 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { Predicate } from "effect";
 import { useEffect, useRef, useState } from "react";
 
+import { matchApiError, recentSignInMessage } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { DataTable } from "../audience/data-table.tsx";
 import type { StackedArea } from "../audience/data-table.tsx";
@@ -112,19 +112,20 @@ const sendsThrough = (connection: ProviderConnection) => {
     : `${connection.smtp.host}:${connection.smtp.port}`;
 };
 
-const makeDefaultProblem = (error: Error) => {
-  if (Predicate.isTagged(error, "InsufficientRole")) {
-    return "Only an organization owner or admin can change the default provider.";
-  }
-
-  if (Predicate.isTagged(error, "SignInRequired")) {
-    return "You’ve been signed out. Sign in again, then try again.";
-  }
-
-  return Predicate.isTagged(error, "ProviderConnectionNotFound")
-    ? "It no longer exists. Someone may have deleted it."
-    : "Mailquilt couldn’t reach its server. Check your connection, then try again.";
-};
+const makeDefaultProblem = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t reach its server. Check your connection, then try again.",
+    overrides: {
+      InsufficientRole:
+        "Only an organization owner or admin can change the default provider.",
+      ProviderConnectionNotFound:
+        "It no longer exists. Someone may have deleted it.",
+      RecentSignInRequired: recentSignInMessage(
+        "Changing the default provider"
+      ),
+    },
+  });
 
 const features = tableFeatures({});
 

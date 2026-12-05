@@ -5,6 +5,7 @@ import { useBlocker } from "@tanstack/react-router";
 import { Array as Arr } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { FileArrowUpIcon, FileCsvIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { SlotArt } from "../layout/empty-state.tsx";
@@ -42,12 +43,37 @@ type Step =
       readonly found: ColumnAddresses;
     }
   | {
-      readonly kind: "importing" | "failed" | "done";
+      readonly kind: "importing" | "done";
       readonly file: ChosenFile;
       readonly found: ColumnAddresses;
       readonly sent: number;
       readonly totals: Totals;
+    }
+  | {
+      readonly kind: "failed";
+      readonly file: ChosenFile;
+      readonly found: ColumnAddresses;
+      readonly sent: number;
+      readonly totals: Totals;
+      readonly failure: string;
     };
+
+const importFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback: "The import stopped: Mailquilt couldn’t reach its server.",
+    overrides: {
+      InsufficientRole:
+        "The import stopped: only an organization owner or admin can import suppressions.",
+      InsufficientScope:
+        "The import stopped: you don’t have permission to import suppressions.",
+      OrganizationNotFound:
+        "The import stopped: this organization is no longer available.",
+      RateLimited: (failure) =>
+        `The import stopped: ${rateLimitedMessage(failure)}`,
+      SignInRequired:
+        "The import stopped: you’ve been signed out. Sign in again, then continue.",
+    },
+  });
 
 const sizeOf = (bytes: number) =>
   bytes < 1024 * 1024
@@ -376,19 +402,26 @@ export const ImportSuppressionsDialog = ({
 
     setStep({ file, found, kind: "importing", sent, totals });
 
-    const result = await sendBatch.mutateAsync(batch).catch(() => null);
+    try {
+      const result = await sendBatch.mutateAsync(batch);
 
-    if (result === null) {
-      setStep({ file, found, kind: "failed", sent, totals });
+      return send(file, found, sent + batch.length, {
+        added: totals.added + result.added,
+        alreadySuppressed: totals.alreadySuppressed + result.alreadySuppressed,
+      });
+    } catch (error) {
+      const failure = error instanceof Error ? error : new Error(String(error));
+
+      setStep({
+        failure: importFailureMessage(failure),
+        file,
+        found,
+        kind: "failed",
+        sent,
+        totals,
+      });
       refresh();
-
-      return;
     }
-
-    return send(file, found, sent + batch.length, {
-      added: totals.added + result.added,
-      alreadySuppressed: totals.alreadySuppressed + result.alreadySuppressed,
-    });
   };
 
   const act = () => {
@@ -575,11 +608,7 @@ export const ImportSuppressionsDialog = ({
         return (
           <>
             {step.kind === "failed" ? (
-              <Banner
-                role="alert"
-                title="The import stopped: Mailquilt couldn’t reach its server."
-                variant="error"
-              />
+              <Banner role="alert" title={step.failure} variant="error" />
             ) : null}
             <FileRow detail={countOfAddresses(total)} name={step.file.name} />
             <ImportProgress

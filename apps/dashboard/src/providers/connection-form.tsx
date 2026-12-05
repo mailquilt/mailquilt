@@ -29,6 +29,7 @@ import { useForm } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
 import { Predicate, Redacted, Schema } from "effect";
 
+import { matchApiError, recentSignInMessage } from "../api-errors.ts";
 import { PasswordField } from "../auth/password-field.tsx";
 import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
@@ -181,9 +182,17 @@ export const serverFailureMessage = (
 };
 
 const otherConnectionFailure = (failure: Error) =>
-  Predicate.isTagged(failure, "ProviderConnectionNotFound")
-    ? "This connection no longer exists. Someone may have deleted it."
-    : "Mailquilt couldn’t save the connection. Check your connection, then try again.";
+  matchApiError(failure, {
+    fallback:
+      "Mailquilt couldn’t save the connection. Check your connection, then try again.",
+    overrides: {
+      InsufficientRole:
+        "Only an organization owner or admin can manage provider connections.",
+      ProviderConnectionNotFound:
+        "This connection no longer exists. Someone may have deleted it.",
+      RecentSignInRequired: recentSignInMessage("Saving a provider connection"),
+    },
+  });
 
 /** What to say when saving a Provider Connection through `provider` failed. */
 export const connectionFailureMessage = (

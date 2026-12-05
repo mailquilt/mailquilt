@@ -560,4 +560,47 @@ describe("connecting and editing an SMTP server", () => {
       "Only an organization owner or admin can manage provider connections."
     );
   });
+
+  it("shows 10-minute recent sign-in guidance when creating a connection returns RecentSignInRequired", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(CONNECTIONS, () =>
+        HttpResponse.json({ _tag: "RecentSignInRequired" }, { status: 403 })
+      )
+    );
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await screen.findByLabelText("Name");
+    type("Name", "Postmark");
+    type("From email", "news@acme.example");
+    type("Host", "smtp.postmarkapp.com");
+    type("Username", "token");
+    type("Password", "secret");
+    submit();
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("last 10 minutes");
+    expect(alert.textContent).not.toContain("Check your connection");
+  });
+
+  it("shows 10-minute recent sign-in guidance when updating a connection returns RecentSignInRequired", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.put(CONNECTION, () =>
+        HttpResponse.json({ _tag: "RecentSignInRequired" }, { status: 403 })
+      )
+    );
+    renderEdit();
+
+    await screen.findByDisplayValue("Postmark");
+    submit();
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("last 10 minutes");
+    expect(alert.textContent).not.toContain("Check your connection");
+  });
 });

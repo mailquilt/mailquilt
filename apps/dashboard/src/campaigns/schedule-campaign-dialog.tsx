@@ -10,6 +10,7 @@ import type { Campaign, Organization } from "@repo/domain";
 import { Array as Arr, DateTime, Option, Order, Predicate } from "effect";
 import { useId, useMemo, useRef, useState } from "react";
 
+import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
 import { CalendarIcon, InfoIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
@@ -107,14 +108,15 @@ const problemOf = (failure: Error, moving: boolean) => {
     ? "Its time hasn’t changed."
     : "It hasn’t been scheduled.";
 
-  if (Predicate.isTagged(failure, "SignInRequired")) {
-    return `You’ve been signed out. Sign in again, then schedule it. ${outcome}`;
-  }
-
-  return (
-    dnsProblemOf(failure, outcome) ??
-    "Mailquilt couldn’t reach its server. Check your connection, then try again. It won’t be scheduled twice."
-  );
+  return matchApiError(failure, {
+    fallback: (error) =>
+      dnsProblemOf(error, outcome) ??
+      "Mailquilt couldn’t reach its server. Check your connection, then try again. It won’t be scheduled twice.",
+    overrides: {
+      RateLimited: (error) => `${rateLimitedMessage(error)} ${outcome}`,
+      SignInRequired: `You’ve been signed out. Sign in again, then schedule it. ${outcome}`,
+    },
+  });
 };
 
 const DashedSlot = () => <CampaignBlock status="draft" />;
