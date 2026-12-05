@@ -22,8 +22,7 @@ export const MAILPIT_USERNAME = "mailquilt";
 
 export const MAILPIT_PASSWORD = "correct-password";
 
-/** Recipients the STARTTLS server accepts; any other is refused. */
-export const ALLOWED_RECIPIENT_DOMAIN = "example.com";
+const ALLOWED_RECIPIENT_DOMAIN = "example.com";
 
 const MessageSummary = Schema.Struct({
   ID: Schema.String,

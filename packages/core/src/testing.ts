@@ -3,6 +3,13 @@ import { Context, Effect, Layer, Ref } from "effect";
 import { SystemMailer } from "./system-mailer.ts";
 import type { SystemEmail } from "./system-mailer.ts";
 
+/**
+ * Required by TypeScript declaration portability for `SystemMailerOutbox`.
+ *
+ * @public
+ */
+export type { SystemEmail } from "./system-mailer.ts";
+
 /** Every email the fake System Mailer was asked to send, oldest first. */
 export class SystemMailerOutbox extends Context.Service<
   SystemMailerOutbox,
@@ -22,22 +29,16 @@ export const SystemMailerOutboxLive = Layer.effectContext(
 
 export { RecordingSmtpProviderLive, SmtpOutbox } from "./smtp-outbox.ts";
 
-export type { RecordedSend } from "./smtp-outbox.ts";
-
 export {
   CloudflareEmailOutbox,
   RecordingCloudflareEmailProviderLive,
 } from "./cloudflare-email-outbox.ts";
-
-export type { RecordedCloudflareSend } from "./cloudflare-email-outbox.ts";
 
 export {
   RECORDING_SES_MAX_SEND_RATE,
   RecordingSesProviderLive,
   SesOutbox,
 } from "./ses-outbox.ts";
-
-export type { RecordedSesSend } from "./ses-outbox.ts";
 
 export { InProcessQueueLive, QueueInbox } from "./in-process-queue.ts";
 

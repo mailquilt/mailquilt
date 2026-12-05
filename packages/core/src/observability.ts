@@ -1,7 +1,6 @@
-import { Config, Duration, Effect, Layer, Logger, Option } from "effect";
+import { Config, Effect, Layer, Logger, Option } from "effect";
 import { HttpClientRequest, UrlParams } from "effect/http";
 import {
-  OtlpExporter,
   OtlpLogger,
   OtlpSerialization,
   OtlpTracer,
@@ -10,10 +9,7 @@ import {
 import { parseOptionalBooleanFlag } from "./env-flags.ts";
 import { parseReleaseVersion } from "./update-check.ts";
 
-/** Default OpenTelemetry `service.name` resource attribute when `OTEL_SERVICE_NAME` is unset. */
-export const DEFAULT_OTEL_SERVICE_NAME = "mailquilt";
-
-const FLUSH_TIMEOUT = Duration.seconds(2);
+const DEFAULT_OTEL_SERVICE_NAME = "mailquilt";
 
 const ALL_URL_PARAM_NAMES = [/.*/u] as const;
 
@@ -130,9 +126,6 @@ const signalUrl = (baseUrl: string, signal: "logs" | "traces") =>
  * - Exports OpenTelemetry traces (`/v1/traces`) and logs (`/v1/logs`) over
  *   OTLP/HTTP JSON **only** when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and
  *   `OTEL_SDK_DISABLED` is not `"true"`.
- * - Provides `OtlpExporter.Flusher` in both modes (a no-op when OTLP is off),
- *   so serverless runtimes such as Cloudflare Workers can flush buffered spans
- *   and logs in `ctx.waitUntil`.
  */
 export const ObservabilityFromEnv = Layer.unwrap(
   Effect.gen(function* observabilityFromEnv() {
@@ -150,11 +143,7 @@ export const ObservabilityFromEnv = Layer.unwrap(
     );
 
     if (disabled) {
-      return Layer.mergeAll(
-        JsonLoggingLive,
-        RedactedUrlParamsLive,
-        OtlpExporter.layerFlusher
-      );
+      return Layer.mergeAll(JsonLoggingLive, RedactedUrlParamsLive);
     }
 
     const endpoint = yield* parseOtlpEndpoint(
@@ -162,11 +151,7 @@ export const ObservabilityFromEnv = Layer.unwrap(
     ).pipe(Effect.orDie);
 
     if (Option.isNone(endpoint)) {
-      return Layer.mergeAll(
-        JsonLoggingLive,
-        RedactedUrlParamsLive,
-        OtlpExporter.layerFlusher
-      );
+      return Layer.mergeAll(JsonLoggingLive, RedactedUrlParamsLive);
     }
 
     const rawHeaders = yield* Config.option(
@@ -212,13 +197,3 @@ export const ObservabilityFromEnv = Layer.unwrap(
     );
   })
 );
-
-/**
- * Flushes any buffered OTLP spans and logs, bounded by a short timeout so it
- * never delays a serverless shutdown indefinitely. No-op when OTLP is off.
- */
-export const flushObservability = Effect.gen(function* flushOtlp() {
-  const flusher = yield* OtlpExporter.Flusher;
-
-  yield* flusher.flush.pipe(Effect.timeoutOption(FLUSH_TIMEOUT));
-});

@@ -15,8 +15,6 @@ import {
 import { createAuthClient } from "better-auth/react";
 import { Schema } from "effect";
 
-export { TURNSTILE_TOKEN_HEADER } from "@repo/contract";
-
 /** Fetch options attaching the Turnstile token header when a token is present. */
 export const turnstileFetchOptions = (token: string | null) =>
   token ? { headers: { [TURNSTILE_TOKEN_HEADER]: token } } : undefined;
@@ -80,7 +78,7 @@ export const notifySignInRequired = () => {
   authClient.$store.notify("$sessionSignal");
 };
 
-export interface SessionRefreshResult {
+interface SessionRefreshResult {
   readonly ok: boolean;
   readonly hasSession: boolean;
   readonly error: unknown;
@@ -168,11 +166,7 @@ export const UNREACHABLE_MESSAGE =
 export const PASSWORD_COMPROMISED_MESSAGE =
   "This password has appeared in a data breach. Choose a different password.";
 
-/**
- * Allow-listed OAuth and magic-link callback error codes decoded from
- * `/sign-in?error=…` and mapped to plain user-facing messages.
- */
-export const SIGN_IN_CALLBACK_ERROR_MESSAGES = {
+const SIGN_IN_CALLBACK_ERROR_MESSAGES = {
   [SIGN_UP_CLOSED]:
     "Sign-up is invite-only on this Mailquilt. Ask the person who runs it to invite you.",
   EMAIL_NOT_VERIFIED:

@@ -31,8 +31,7 @@ import { DomainStatusLabel } from "./domain-status.tsx";
 import { useSendingDomains } from "./domains-api.ts";
 import { DomainMenu, RemoveDomainDialog } from "./remove-domain-dialog.tsx";
 
-/** What Domains says about itself, also where a page asks for an Organization first. */
-export const DOMAINS_ABOUT =
+const DOMAINS_ABOUT =
   "Campaigns are sent only from addresses at a domain here whose DKIM and DMARC records pass. Mailquilt checks again just before each send.";
 
 const ON_OR_AT = /^(?:at|on) /u;

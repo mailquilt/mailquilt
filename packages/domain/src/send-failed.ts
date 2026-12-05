@@ -1,19 +1,6 @@
 import { Schema } from "effect";
 
-/**
- * Why an email couldn't be handed to the Provider:
- *
- * - `blocked`: the host resolves to an address this deployment doesn't
- *   connect to, such as a private network on the hosted service.
- * - `host-not-found`: the host has no address.
- * - `unreachable`: no connection, or the server stopped answering.
- * - `tls`: the connection couldn't be encrypted as configured.
- * - `auth`: the server refused the credentials.
- * - `rejected`: the server refused the sender, a recipient or the message.
- * - `unavailable`: this deployment can't send through this Provider yet.
- * - `failed`: anything else.
- */
-export const SendFailureReasonSchema = Schema.Literals([
+const SendFailureReasonSchema = Schema.Literals([
   "blocked",
   "host-not-found",
   "unreachable",

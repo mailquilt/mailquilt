@@ -27,9 +27,6 @@ const NewCampaignSearchInUrl = Schema.Struct({
   templateId: Schema.optionalKey(droppedIfInvalid(TemplateIdSchema)),
 });
 
-/** Optional `templateId` query parameter on `/campaigns/new`. */
-export type NewCampaignSearch = typeof NewCampaignSearchInUrl.Type;
-
 /** Decodes the optional `templateId` query parameter for `/campaigns/new`. */
 export const readNewCampaignSearch = Schema.decodeUnknownSync(
   NewCampaignSearchInUrl

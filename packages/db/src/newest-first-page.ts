@@ -12,8 +12,7 @@ export interface PageCursor {
   readonly before?: string | undefined;
 }
 
-/** One page of rows, newest first, and where it sits among every matching row. */
-export interface NewestFirstPage<Row> {
+interface NewestFirstPage<Row> {
   readonly items: readonly Row[];
   readonly next: string | null;
   readonly previous: string | null;

@@ -1,7 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ByteSize, Effect, Layer } from "effect";
 import {
-  Headers,
   HttpIncomingMessage,
   HttpRouter,
   HttpServer,
@@ -10,7 +9,6 @@ import {
   HttpServerResponse,
 } from "effect/http";
 
-import { archiveHtmlPage } from "./public-pages/responses.ts";
 import {
   API_CSP,
   DASHBOARD_CSP,
@@ -259,34 +257,6 @@ describe("SecurityHeadersMiddleware through HttpRouter", () => {
         );
       })
   );
-
-  it("sends Content-Security-Policy: sandbox on archive pages when on a single-domain self-host", () => {
-    const singleDomain = archiveHtmlPage("<html><body>Archive</body></html>", {
-      separateDomain: false,
-    });
-
-    assert.strictEqual(
-      Headers.get(singleDomain.headers, "content-security-policy").pipe((opt) =>
-        opt._tag === "Some" ? opt.value : null
-      ),
-      "sandbox"
-    );
-
-    const separateDomain = archiveHtmlPage(
-      "<html><body>Archive</body></html>",
-      {
-        separateDomain: true,
-      }
-    );
-
-    const separateCsp = Headers.get(
-      separateDomain.headers,
-      "content-security-policy"
-    ).pipe((opt) => (opt._tag === "Some" ? opt.value : ""));
-
-    assert.notStrictEqual(separateCsp, "sandbox");
-    assert.include(separateCsp, "frame-ancestors 'none'");
-  });
 
   it.effect(
     "defaults non-dashboard responses (images, tracking, one-click unsubscribe, and 404s) to strict API_CSP instead of DASHBOARD_CSP",

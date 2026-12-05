@@ -11,7 +11,7 @@ import { THEME_SCRIPT_HASH } from "./shell.ts";
 const MAX_FORM_BODY_SIZE = ByteSize.kibibytes(4);
 
 // WARNING: the token is in the address, so no page may send a Referer, be cached or be indexed; nothing on it loads from elsewhere.
-export const PAGE_HEADERS = {
+const PAGE_HEADERS = {
   "Cache-Control": "no-store",
   "Content-Security-Policy": `default-src 'none'; script-src '${THEME_SCRIPT_HASH}'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
   "Referrer-Policy": "no-referrer",
@@ -27,8 +27,6 @@ const LEGAL_PAGE_HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
 };
-
-const SANDBOX_CSP = "sandbox";
 
 const TURNSTILE_CSP = `default-src 'none'; script-src '${THEME_SCRIPT_HASH}' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; frame-src https://challenges.cloudflare.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
 
@@ -46,29 +44,6 @@ export const legalHtmlPage = (html: string, status = 200) =>
     contentType: "text/html; charset=utf-8",
     headers: LEGAL_PAGE_HEADERS,
     status,
-  });
-
-/**
- * An archive-style / untrusted-content public page. On a single-domain
- * self-host (`separateDomain: false`), sends `Content-Security-Policy: sandbox`
- * so untrusted content cannot access the dashboard's origin or cookies.
- */
-export const archiveHtmlPage = (
-  html: string,
-  options: {
-    readonly separateDomain: boolean;
-    readonly status?: number;
-  }
-) =>
-  HttpServerResponse.text(html, {
-    contentType: "text/html; charset=utf-8",
-    headers: {
-      ...PAGE_HEADERS,
-      "Content-Security-Policy": options.separateDomain
-        ? PAGE_HEADERS["Content-Security-Policy"]
-        : SANDBOX_CSP,
-    },
-    status: options.status ?? 200,
   });
 
 /** A public signup page's HTML, allowing Cloudflare Turnstile only when active. */

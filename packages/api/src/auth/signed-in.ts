@@ -26,12 +26,7 @@ const isCrossOriginWrite = (
   request.headers.origin !== undefined &&
   request.headers.origin !== appOrigin;
 
-/**
- * Better Auth implementation of the `@repo/core` `Sessions` port for the
- * current HTTP request. Rejects requests carrying an `Authorization` header
- * (API keys cannot ride on session endpoints) and cross-origin writes.
- */
-export const BetterAuthSessionsLive = Layer.effect(
+const BetterAuthSessionsLive = Layer.effect(
   Sessions,
   Effect.gen(function* betterAuthSessions() {
     const request = yield* HttpServerRequest.HttpServerRequest;

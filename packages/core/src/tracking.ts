@@ -319,14 +319,6 @@ export const recordVerifiedOpen = (target: OpenTrackingTarget) =>
       .pipe(inOrganizationOf(target));
   });
 
-/** Verifies an open token and records the `opened` event. */
-export const recordOpen = (token: string) =>
-  Effect.gen(function* handleOpenToken() {
-    const target = yield* verifyOpenToken(token);
-
-    yield* recordVerifiedOpen(target);
-  });
-
 /** Records a verified click target in its Organization. */
 export const recordVerifiedClick = (target: ClickTrackingTarget) =>
   Effect.gen(function* recordClickTarget() {

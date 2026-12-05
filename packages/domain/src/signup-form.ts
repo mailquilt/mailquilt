@@ -68,10 +68,7 @@ export const SignupFormSuccessMessage = Schema.Trim.check(
   })
 );
 
-/** Which bot-protection mode is active on the install's signup forms. */
-export const CaptchaModeSchema = Schema.Literals(["turnstile", "honeypot"]);
-
-export type CaptchaMode = typeof CaptchaModeSchema.Type;
+const CaptchaModeSchema = Schema.Literals(["turnstile", "honeypot"]);
 
 /**
  * A List's hosted signup page and embeddable form settings, with the public

@@ -1,12 +1,32 @@
 import { describe, expect, it } from "vitest";
 
-import { createCsvStreamParser, parseCsvText } from "./csv-parser.ts";
+import { createCsvStreamParser } from "./csv-parser.ts";
 import {
   MAX_CONTACT_FIELD_TEXT_LENGTH,
   MAX_CSV_IMPORT_CELL_LENGTH,
   MAX_CSV_IMPORT_COLUMNS,
   parseCsvFieldValue,
 } from "./index.ts";
+
+const parseCsvText = (text: string) => {
+  const parser = createCsvStreamParser();
+  const pushed = parser.push(text);
+
+  if (!pushed.ok) {
+    return pushed;
+  }
+
+  const finished = parser.finish();
+
+  if (!finished.ok) {
+    return finished;
+  }
+
+  return {
+    ok: true as const,
+    rows: [...pushed.rows, ...finished.rows],
+  };
+};
 
 describe("CSV stream parser", () => {
   it("parses RFC 4180 CSV with BOM, CRLF, quoted commas, escaped quotes, and embedded newlines", () => {

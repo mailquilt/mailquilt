@@ -36,8 +36,7 @@ const addToListFailureMessage = (error: Error) =>
     },
   });
 
-/** What adding Contacts to `list` did, in a sentence each. */
-export const addedToListMessage = (result: AddedToList, list: List) => {
+const addedToListMessage = (result: AddedToList, list: List) => {
   const details = [
     doubleOptInAddedSentence(result.added, list),
     result.alreadySubscribed > 0

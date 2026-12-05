@@ -162,7 +162,7 @@ export const Block = ({
   );
 };
 
-export const PageField = () =>
+const PageField = () =>
   h("input", {
     name: PAGE_FIELD.name,
     type: "hidden",

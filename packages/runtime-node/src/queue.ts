@@ -446,9 +446,9 @@ const consumeQueueJob = (job: NodeQueueJob) => {
 
 /**
  * Does the work each job from pg-boss asks for. A message that doesn't decode
- * never will, so it's logged and resolved (dropped) without retrying, matching
- * Cloudflare Workers. A job whose work fails is logged with structured context
- * and fails so pg-boss retries it.
+ * never will, so it's logged and resolved (dropped) without retrying. A job
+ * whose work fails is logged with structured context and fails so pg-boss
+ * retries it.
  */
 export const consumeQueueJobs = (jobs: readonly NodeQueueJob[]) =>
   Effect.forEach(jobs, consumeQueueJob, { discard: true });

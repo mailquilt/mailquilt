@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { callApi } from "../api.ts";
 
-export const apiKeysKey = (organizationId: OrganizationId) =>
+const apiKeysKey = (organizationId: OrganizationId) =>
   ["organizations", organizationId, "api-keys"] as const;
 
 export const useApiKeys = (organizationId: OrganizationId, enabled = true) =>

@@ -1,4 +1,8 @@
-import { receiveSesNotification, scrubLogText, SignedTokens } from "@repo/core";
+import {
+  receiveSesNotification,
+  scrubLogText,
+  verifySesNotificationsToken,
+} from "@repo/core";
 import { ByteSize, Cause, Effect, Result } from "effect";
 import {
   HttpIncomingMessage,
@@ -22,11 +26,9 @@ const receive = Effect.gen(function* receiveSesWebhook() {
     return answer(404, "This notifications URL doesn't work.");
   }
 
-  const tokens = yield* SignedTokens;
-
-  const verified = yield* tokens
-    .verify("ses-notifications", token)
-    .pipe(Effect.result);
+  const verified = yield* verifySesNotificationsToken(token).pipe(
+    Effect.result
+  );
 
   if (Result.isFailure(verified)) {
     return answer(404, "This notifications URL doesn't work.");
@@ -57,7 +59,7 @@ const receive = Effect.gen(function* receiveSesWebhook() {
     return answer(500, "The message couldn't be read. Send it again later.");
   }
 
-  return yield* receiveSesNotification(token, body.success).pipe(
+  return yield* receiveSesNotification(verified.success, body.success).pipe(
     Effect.as(answer(200, "OK")),
     Effect.catchTags({
       InvalidSnsMessage: (error) =>

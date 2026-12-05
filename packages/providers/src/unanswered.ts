@@ -1,4 +1,4 @@
-import { SendDeferred } from "@repo/core";
+import { scrubLogText, SendDeferred } from "@repo/core";
 import { SendFailed } from "@repo/domain";
 import { Option, Schema } from "effect";
 import type { HttpClientError } from "effect/http";
@@ -75,18 +75,14 @@ const causesOf = (error: HttpClientError.HttpClientError) => {
 
 const QUOTED_BEARER_PATTERN = /"Bearer\s[\s\S]*?"/giu;
 
-const BEARER_PATTERN = /\bBearer\s+\S+/giu;
-
 const QUOTED_AWS_AUTH_PATTERN = /"AWS4-HMAC-SHA256\s[\s\S]*?"/giu;
 
-const AWS_CREDENTIAL_PATTERN = /\bCredential=[^\s,/"]+/giu;
-
 const sanitizeProviderError = (message: string) =>
-  message
-    .replaceAll(QUOTED_BEARER_PATTERN, '"[redacted]"')
-    .replaceAll(BEARER_PATTERN, "Bearer [redacted]")
-    .replaceAll(QUOTED_AWS_AUTH_PATTERN, '"[redacted]"')
-    .replaceAll(AWS_CREDENTIAL_PATTERN, "Credential=[redacted]");
+  scrubLogText(
+    message
+      .replaceAll(QUOTED_BEARER_PATTERN, '"[redacted]"')
+      .replaceAll(QUOTED_AWS_AUTH_PATTERN, '"[redacted]"')
+  );
 
 // WARNING: a request that got no answer may have reached the Provider and been sent, so it's failed, never retried; only one that never connected, such as a failed host lookup, is put off.
 /**

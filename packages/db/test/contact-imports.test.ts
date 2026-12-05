@@ -27,11 +27,7 @@ import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
-import {
-  ContactImportsLive,
-  parseCsvUploadStream,
-  streamCsvUpload,
-} from "../src/contact-imports.ts";
+import { ContactImportsLive, streamCsvUpload } from "../src/contact-imports.ts";
 import { DatabaseLive } from "../src/database.ts";
 import { migrateDatabase } from "../src/migrate.ts";
 import { OrganizationsLive } from "../src/organizations.ts";
@@ -107,7 +103,26 @@ const setupContactImportsDatabase = Effect.gen(function* setupDb() {
 const runAsOrgOwner = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(asMemberOf(ORG_ID, "owner"), asSignedIn());
 
-describe(parseCsvUploadStream, () => {
+const collectCsvUploadStream = (
+  stream: Stream.Stream<Uint8Array, never, never>
+) =>
+  Effect.gen(function* collectParsedCsvUpload() {
+    const stagedRows: {
+      readonly rowNumber: number;
+      readonly values: readonly string[];
+    }[] = [];
+
+    const { headers, sampleRows } = yield* streamCsvUpload(stream, {
+      onBatch: (batch) =>
+        Effect.sync(() => {
+          stagedRows.push(...batch);
+        }),
+    });
+
+    return { headers, sampleRows, stagedRows };
+  });
+
+describe(streamCsvUpload, () => {
   it.effect(
     "rejects non-UTF-8 CSV bytes with InvalidCsvFile instead of replacing invalid bytes",
     () =>
@@ -118,7 +133,7 @@ describe(parseCsvUploadStream, () => {
 
         const latin1 = new Uint8Array([...prefix, 0xe9, 0x0a]);
 
-        const error = yield* parseCsvUploadStream(Stream.make(latin1)).pipe(
+        const error = yield* collectCsvUploadStream(Stream.make(latin1)).pipe(
           Effect.flip
         );
 
@@ -137,9 +152,9 @@ describe(parseCsvUploadStream, () => {
 
         const truncated = new Uint8Array([...prefix, 0xc3]);
 
-        const error = yield* parseCsvUploadStream(Stream.make(truncated)).pipe(
-          Effect.flip
-        );
+        const error = yield* collectCsvUploadStream(
+          Stream.make(truncated)
+        ).pipe(Effect.flip);
 
         assert.strictEqual(error._tag, "InvalidCsvFile");
         assert.include(error.detail, "valid UTF-8");
@@ -163,7 +178,7 @@ describe(parseCsvUploadStream, () => {
         const chunk2 = fullBytes.subarray(eAccentIndex + 1, emojiIndex + 2);
         const chunk3 = fullBytes.subarray(emojiIndex + 2);
 
-        const parsed = yield* parseCsvUploadStream(
+        const parsed = yield* collectCsvUploadStream(
           Stream.make(chunk1, chunk2, chunk3)
         );
 

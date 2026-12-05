@@ -40,11 +40,9 @@ import { cursorPageQuery, organizationParams } from "./params.ts";
 
 const campaignParams = { ...organizationParams, campaignId: CampaignIdSchema };
 
-/** Which page of Campaigns to list: the `next` or `previous` cursor of another page (ADR 0008). */
-export const CampaignQuery = cursorPageQuery(CampaignIdSchema);
+const CampaignQuery = cursorPageQuery(CampaignIdSchema);
 
-/** How many Contacts a Campaign to those Lists would be sent to now. */
-export const RecipientCount = Schema.Struct({ recipients: Count });
+const RecipientCount = Schema.Struct({ recipients: Count });
 
 /**
  * An Organization's Campaigns. A Campaign is a draft until `send`, which

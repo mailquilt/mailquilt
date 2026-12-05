@@ -24,10 +24,10 @@ const isSignedInMember = (
   );
 };
 
-export const membersKey = (organizationId: OrganizationId) =>
+const membersKey = (organizationId: OrganizationId) =>
   ["organizations", organizationId, "members"] as const;
 
-export const invitationsKey = (organizationId: OrganizationId) =>
+const invitationsKey = (organizationId: OrganizationId) =>
   ["organizations", organizationId, "invitations"] as const;
 
 export const useMembers = (organizationId: OrganizationId) =>

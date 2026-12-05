@@ -16,10 +16,4 @@ export { SmtpProviderLive } from "./smtp.ts";
 
 export { SesNotificationsLive } from "./sns.ts";
 
-export {
-  parseOptionalS3Storage,
-  s3StorageLayer,
-  StorageFromEnv,
-} from "./storage.ts";
-
-export type { S3StorageConfig } from "./storage.ts";
+export { StorageFromEnv } from "./storage.ts";

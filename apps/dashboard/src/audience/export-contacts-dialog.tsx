@@ -3,7 +3,11 @@ import type { ContactField, List, Organization } from "@repo/domain";
 import { Option, Predicate, Schema } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { matchApiError, recentSignInMessage } from "../api-errors.ts";
+import {
+  isApiErrorTag,
+  matchApiError,
+  recentSignInMessage,
+} from "../api-errors.ts";
 import { notifySignInRequired } from "../auth/auth-client.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -142,17 +146,14 @@ const exportErrorFromResponse = async (response: Response) => {
         })
       : new Error(`Export failed with HTTP ${response.status}`));
 
-  if (
-    response.status === 401 ||
-    Predicate.isTagged(apiError, "SignInRequired")
-  ) {
+  if (response.status === 401 || isApiErrorTag(apiError, "SignInRequired")) {
     notifySignInRequired();
   }
 
   const message = exportFailureMessage(apiError);
 
   return response.status === 403 &&
-    Predicate.isTagged(apiError, "RecentSignInRequired")
+    isApiErrorTag(apiError, "RecentSignInRequired")
     ? ({ kind: "recent-sign-in", message } satisfies ExportError)
     : ({ kind: "other", message } satisfies ExportError);
 };

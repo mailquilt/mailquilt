@@ -1,7 +1,6 @@
 import type { CampaignStatus } from "@repo/domain";
 
-/** What each Campaign status is called, wherever it appears. */
-export const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
+const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
   draft: "Draft",
   scheduled: "Scheduled",
   sending: "Sending",

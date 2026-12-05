@@ -48,8 +48,7 @@ const isHttpsRequest = (url: string, forwardedProto: string | undefined) => {
 
 const LEADING_SLASHES = /^\/+/u;
 
-/** Prefixes of public pages that may carry signed tokens or untrusted paths. */
-export const TOKEN_PUBLIC_PREFIXES = [
+const TOKEN_PUBLIC_PREFIXES = [
   "/unsubscribe",
   "/preferences",
   "/confirm",
@@ -59,8 +58,7 @@ export const TOKEN_PUBLIC_PREFIXES = [
   "/abuse",
 ] as const;
 
-/** All non-dashboard prefixes that must never inherit `DASHBOARD_CSP` or SPA fallback. */
-export const NON_DASHBOARD_PREFIXES = [
+const NON_DASHBOARD_PREFIXES = [
   "/api",
   "/health",
   "/images",

@@ -8,10 +8,10 @@ import {
 } from "@repo/domain";
 import type { List, ListId, Organization, SignupForm } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
-import { Predicate, Schema, SchemaTransformation } from "effect";
+import { Schema, SchemaTransformation } from "effect";
 import { useId, useRef, useState } from "react";
 
-import { matchApiError } from "../api-errors.ts";
+import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
@@ -143,7 +143,7 @@ const SignupFormEditor = ({
         },
         {
           onError: (error) => {
-            if (Predicate.isTagged(error, "SignupFormSlugRequired")) {
+            if (isApiErrorTag(error, "SignupFormSlugRequired")) {
               form.setFieldMeta("slug", (meta) => ({
                 ...meta,
                 errorMap: {
@@ -155,7 +155,7 @@ const SignupFormEditor = ({
                 },
               }));
               slugInput.current?.focus();
-            } else if (Predicate.isTagged(error, "SignupFormSlugTaken")) {
+            } else if (isApiErrorTag(error, "SignupFormSlugTaken")) {
               form.setFieldMeta("slug", (meta) => ({
                 ...meta,
                 errorMap: {
@@ -180,8 +180,8 @@ const SignupFormEditor = ({
 
   const failedOtherwise =
     update.isError &&
-    !Predicate.isTagged(update.error, "SignupFormSlugRequired") &&
-    !Predicate.isTagged(update.error, "SignupFormSlugTaken");
+    !isApiErrorTag(update.error, "SignupFormSlugRequired") &&
+    !isApiErrorTag(update.error, "SignupFormSlugTaken");
 
   const botProtectionNote =
     signupForm.captchaMode === "turnstile"

@@ -28,8 +28,7 @@ export const MAX_CSV_IMPORT_SAMPLE_ROWS = 5;
 /** Maximum number of Lists a single CSV import can subscribe Contacts to. */
 export const MAX_CSV_IMPORT_LISTS = 20;
 
-/** Maximum length of the optional display filename attached to a CSV import. */
-export const MAX_CSV_IMPORT_FILENAME_LENGTH = 255;
+const MAX_CSV_IMPORT_FILENAME_LENGTH = 255;
 
 /** Maximum character length of a single CSV cell during streaming ingestion. */
 export const MAX_CSV_IMPORT_CELL_LENGTH = 4096;
@@ -57,10 +56,7 @@ export const ContactImportStatusSchema = Schema.Literals([
   "failed",
 ]);
 
-export type ContactImportStatus = typeof ContactImportStatusSchema.Type;
-
-/** Zero-based index into a CSV import's `headers` array. */
-export const ContactImportColumnIndex = Schema.Int.check(
+const ContactImportColumnIndex = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(0),
   Schema.isLessThan(MAX_CSV_IMPORT_COLUMNS)
 );

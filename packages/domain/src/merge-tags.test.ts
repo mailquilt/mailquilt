@@ -1,10 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import {
-  renderMergeTagsHtml,
-  renderMergeTagsSubject,
-  renderMergeTagsText,
-} from "./merge-tags.ts";
+import { renderMergeTagsHtml, renderMergeTagsSubject } from "./merge-tags.ts";
 
 describe("merge-tag rendering", () => {
   it("substitutes email, custom fields, field.<key>, and typed values", () => {
@@ -19,7 +15,7 @@ describe("merge-tag rendering", () => {
     };
 
     assert.strictEqual(
-      renderMergeTagsText(
+      renderMergeTagsSubject(
         "Hi {{ first_name }} ({{ EMAIL }}), org field={{ field.first_name }}, seats={{ seats | default: 'none' }}, active={{ active | default: 'yes' }}, joined={{ joined_on }}",
         context
       ),
@@ -38,7 +34,7 @@ describe("merge-tag rendering", () => {
     };
 
     assert.strictEqual(
-      renderMergeTagsText(
+      renderMergeTagsSubject(
         "{{ missing | default: \"there\" }} / {{ empty | 'friend' }} / {{ blank | default: reader }} / {{ missing_null | fallback }} / {{ also_missing }}",
         context
       ),
@@ -48,7 +44,7 @@ describe("merge-tag rendering", () => {
 
   it("supports escaped quotes and closing braces inside quoted fallbacks", () => {
     assert.strictEqual(
-      renderMergeTagsText(
+      renderMergeTagsSubject(
         '{{ first_name | default: "O\\"Brien }} \\\\ Co" }}',
         {}
       ),
@@ -71,17 +67,6 @@ describe("merge-tag rendering", () => {
       rendered,
       "<p>Hi &lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;&amp;&#39;</p><p>&lt;img src=x onerror=alert(1)&gt;</p>"
     );
-  });
-
-  it("does not HTML-escape values in plain-text mode", () => {
-    const rendered = renderMergeTagsText(
-      "Hi {{ first_name }} from {{ company | default: 'A & B <Co>' }}",
-      {
-        fields: { first_name: `O'Brien & "Co"` },
-      }
-    );
-
-    assert.strictEqual(rendered, `Hi O'Brien & "Co" from A & B <Co>`);
   });
 
   it("renders raw values in Subject mode while stripping CR and LF to prevent header injection", () => {
@@ -180,7 +165,7 @@ describe("merge-tag rendering", () => {
 
   it("renders merge tags wrapped in extra literal braces", () => {
     assert.strictEqual(
-      renderMergeTagsText("{{{ first_name }}} and {{{{ first_name }}}}", {
+      renderMergeTagsSubject("{{{ first_name }}} and {{{{ first_name }}}}", {
         fields: { first_name: "Ada" },
       }),
       "{Ada} and {{Ada}}"
@@ -198,7 +183,7 @@ describe("merge-tag rendering", () => {
       prototype: "own-prototype",
     });
 
-    const rendered = renderMergeTagsText(
+    const rendered = renderMergeTagsSubject(
       "[{{ inherited_name | safe }}][{{ constructor | safe }}][{{ prototype | safe }}][{{ toString | safe }}][{{ valueOf | safe }}]",
       { fields }
     );
@@ -214,7 +199,7 @@ describe("merge-tag rendering", () => {
       "Keep {{ unclosed and {{ }} and {{ 1 + 1 }} and {{ alert(1) }} and {{ a.b.c }} and {{ name | 'unclosed }} and {{ first_name }}";
 
     assert.strictEqual(
-      renderMergeTagsText(template, { fields: { first_name: "Ada" } }),
+      renderMergeTagsSubject(template, { fields: { first_name: "Ada" } }),
       "Keep {{ unclosed and {{ }} and {{ 1 + 1 }} and {{ alert(1) }} and {{ a.b.c }} and {{ name | 'unclosed }} and Ada"
     );
   });

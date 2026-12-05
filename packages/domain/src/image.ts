@@ -11,8 +11,7 @@ export const MAX_IMAGE_FILENAME_LENGTH = 255;
 
 const MAX_SANITIZED_BASENAME_LENGTH = 100;
 
-/** Allowed image MIME types (SVG is explicitly excluded for XSS safety). */
-export const IMAGE_CONTENT_TYPES = [
+const IMAGE_CONTENT_TYPES = [
   "image/png",
   "image/jpeg",
   "image/gif",

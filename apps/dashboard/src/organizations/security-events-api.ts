@@ -13,7 +13,7 @@ export interface SecurityEventsFilter {
   readonly kind?: SecurityEventKind;
 }
 
-export const securityEventsKey = (
+const securityEventsKey = (
   organizationId: OrganizationId,
   filter: SecurityEventsFilter
 ) => ["organizations", organizationId, "security-events", filter] as const;

@@ -374,15 +374,6 @@ export const renderMergeTagsHtml = (
   );
 
 /**
- * Renders non-executable merge tags in a plain-text email body without HTML
- * escaping.
- */
-export const renderMergeTagsText = (
-  template: string,
-  context: MergeTagContext
-) => renderMergeTags(template, context, (value) => value);
-
-/**
  * Renders non-executable merge tags in an email subject line without HTML
  * escaping, stripping all CR/LF characters to prevent SMTP header injection.
  */

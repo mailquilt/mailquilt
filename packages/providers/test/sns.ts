@@ -11,8 +11,7 @@ import { sesNotificationsLayer } from "../src/sns.ts";
 export const SNS_CERT_URL =
   "https://sns.eu-west-1.amazonaws.com/SimpleNotificationService-0123456789abcdef0123456789abcdef.pem";
 
-/** The topic test messages come from. */
-export const TOPIC_ARN = "arn:aws:sns:eu-west-1:123456789012:ses-feedback";
+const TOPIC_ARN = "arn:aws:sns:eu-west-1:123456789012:ses-feedback";
 
 /** A message as SNS posts it, before the fields only SNS adds. */
 export interface UnsignedSnsMessage {

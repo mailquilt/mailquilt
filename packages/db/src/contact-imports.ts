@@ -455,22 +455,6 @@ export const streamCsvUpload = <E1 = never, R1 = never, E2 = never, R2 = never>(
     return { headers, sampleRows, totalRows };
   });
 
-export const parseCsvUploadStream = (
-  stream: Stream.Stream<Uint8Array, never, never>
-) =>
-  Effect.gen(function* collectParsedCsvUpload() {
-    const stagedRows: StagedCsvRow[] = [];
-
-    const { headers, sampleRows } = yield* streamCsvUpload(stream, {
-      onBatch: (batch) =>
-        Effect.sync(() => {
-          stagedRows.push(...batch);
-        }),
-    });
-
-    return { headers, sampleRows, stagedRows };
-  });
-
 /**
  * Contact CSV import jobs, staged rows, and set-based batch ingestion in
  * Postgres. Every query is scoped to the request's or queued job's

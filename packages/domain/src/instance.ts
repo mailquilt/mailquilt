@@ -16,5 +16,3 @@ export const SystemMailerSourceSchema = Schema.Literals([
   "settings",
   "environment",
 ]);
-
-export type SystemMailerSource = typeof SystemMailerSourceSchema.Type;

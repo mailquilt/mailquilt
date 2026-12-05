@@ -79,8 +79,7 @@ export class ApiKeys extends Context.Service<
   }
 >()("@repo/core/ApiKeys") {}
 
-/** Generates a new `mq_…` secret token with 256 bits of cryptographic entropy. */
-export const generateApiKeyToken = Effect.gen(function* generateToken() {
+const generateApiKeyToken = Effect.gen(function* generateToken() {
   const random = yield* SecureRandom.SecureRandom;
   const bytes = yield* random.randomBytes(API_KEY_SECRET_BYTES);
 
@@ -167,14 +166,14 @@ export const revokeApiKey = (id: ApiKeyId) =>
 /**
  * Authenticates a `mq_…` Bearer token, enforces its per-key rate limit (600
  * requests per minute), verifies it belongs to `organizationId` and grants
- * `requiredScope`, updates `lastUsedAt`, and runs `effect` scoped to that
- * Organization. Never provides `CurrentUser`, so session-only sensitive
- * actions cannot compile under an API key.
+ * every scope in `requiredScopes`, updates `lastUsedAt`, and runs `effect`
+ * scoped to that Organization. Never provides `CurrentUser`, so session-only
+ * sensitive actions cannot compile under an API key.
  */
 export const asApiKeyOf =
   <R2 = never>(
     organizationId: OrganizationId,
-    requiredScope: ApiKeyScope,
+    requiredScopes: readonly [ApiKeyScope, ...ApiKeyScope[]],
     rawToken: string,
     onRateLimit?: (info: ApiKeyRateLimitInfo) => Effect.Effect<void, never, R2>
   ) =>
@@ -210,8 +209,10 @@ export const asApiKeyOf =
         return yield* new OrganizationNotFound();
       }
 
-      if (!key.scopes.includes(requiredScope)) {
-        return yield* new InsufficientScope({ required: requiredScope });
+      for (const scope of requiredScopes) {
+        if (!key.scopes.includes(scope)) {
+          return yield* new InsufficientScope({ required: scope });
+        }
       }
 
       return yield* effect.pipe(

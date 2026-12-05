@@ -31,8 +31,7 @@ export interface DnsRecordRow {
 /** What a Sending Domain's status is, as the dashboard shows it. */
 export type DomainStatus = "ready" | "warning" | "blocked" | "unchecked";
 
-/** The DMARC record Mailquilt suggests: one that asks inboxes to quarantine what fails. */
-export const SUGGESTED_DMARC = "v=DMARC1; p=quarantine";
+const SUGGESTED_DMARC = "v=DMARC1; p=quarantine";
 
 const DKIM_FOUND = {
   invalid: "The record here isn’t a DKIM key.",

@@ -25,12 +25,3 @@ export const checkRecentSignIn = Effect.gen(function* verifyRecentSignIn() {
     return yield* new RecentSignInRequired();
   }
 });
-
-/**
- * Pipeable guard for sensitive actions (Provider Connections, API keys,
- * Contact exports, member invitations and role changes, deleting an
- * Organization). Requires a fresh sign-in within the last 10 minutes before
- * running `effect`.
- */
-export const requireRecentSignIn = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.andThen(checkRecentSignIn, effect);

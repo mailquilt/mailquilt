@@ -1,5 +1,4 @@
 import type {
-  CampaignFromTemplateDraft,
   OrganizationId,
   Template,
   TemplateDraft,
@@ -140,34 +139,6 @@ export const useDeleteTemplate = (organizationId: OrganizationId) => {
         queryKey: templateKey(organizationId, templateId),
       });
       queryClient.invalidateQueries({ queryKey: pagesKey(organizationId) });
-    },
-  });
-};
-
-/** Creates a draft Campaign by copying a Template's content. */
-export const useCreateCampaignFromTemplate = (
-  organizationId: OrganizationId
-) => {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: ({
-      payload,
-      templateId,
-    }: {
-      readonly templateId: TemplateId;
-      readonly payload: typeof CampaignFromTemplateDraft.Type;
-    }) =>
-      callApi((client) =>
-        client.templates.createCampaign({
-          params: { organizationId, templateId },
-          payload,
-        })
-      ),
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ["organizations", organizationId, "campaigns"],
-      });
     },
   });
 };

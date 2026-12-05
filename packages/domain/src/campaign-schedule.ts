@@ -4,19 +4,14 @@ const LOCAL_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/u;
 
 const MAX_TIME_ZONE_LENGTH = 64;
 
-/** A time zone's IANA name, such as `Europe/London`, that the runtime knows. */
-export const TimeZoneName = Schema.String.check(
+const TimeZoneName = Schema.String.check(
   Schema.isMaxLength(MAX_TIME_ZONE_LENGTH),
   Schema.makeFilter((name) => Option.isSome(DateTime.zoneMakeNamed(name)), {
     message: "Choose a time zone, such as Europe/London.",
   })
 );
 
-/**
- * A date and a time of day on a wall clock, with no time zone, such as
- * `2026-12-01T09:00`, to the minute.
- */
-export const LocalDateTime = Schema.String.check(
+const LocalDateTime = Schema.String.check(
   Schema.isPattern(LOCAL_DATE_TIME, {
     message: "Give a date and time such as 2026-12-01T09:00.",
   }),
@@ -48,16 +43,7 @@ export const scheduledInstant = (request: typeof ScheduleRequest.Type) =>
     timeZone: request.timeZone,
   }).pipe(Option.map(DateTime.toUtc));
 
-/**
- * Why a scheduled Campaign didn't start when it was due, and went back to
- * being a draft: its Provider Connection was deleted, no one would get it,
- * its From address's domain was no longer a Sending Domain, its Sending
- * Domain failed DKIM or DMARC when checked then, its Organization was
- * suspended, or on a hosted install its Organization cleared its tracking
- * domain while tracking was enabled. Its Organization's postal address can't
- * be missing, since scheduling needs one and it can't be removed.
- */
-export const MissedScheduleReasonSchema = Schema.Literals([
+const MissedScheduleReasonSchema = Schema.Literals([
   "no-provider-connection",
   "no-subscribed-contacts",
   "no-sending-domain",
