@@ -108,7 +108,7 @@ export const MembersLive = Layer.effect(
                   .select({ id: organizations.id })
                   .from(organizations)
                   .where(eq(organizations.id, organizationId))
-                  .for("update")
+                  .for("no key update")
                   .pipe(Effect.orDie);
 
                 yield* requireActingOwner(organizationId, actorId);
@@ -161,7 +161,7 @@ export const MembersLive = Layer.effect(
                   .select({ id: organizations.id })
                   .from(organizations)
                   .where(eq(organizations.id, organizationId))
-                  .for("update")
+                  .for("no key update")
                   .pipe(Effect.orDie);
 
                 yield* requireActingOwner(organizationId, actorId);

@@ -73,7 +73,7 @@ export const InvitationsLive = Layer.effect(
                   .select({ id: organizations.id })
                   .from(organizations)
                   .where(eq(organizations.id, target.organizationId))
-                  .for("update")
+                  .for("no key update")
                   .pipe(Effect.orDie);
 
                 const [row] = yield* db
@@ -88,7 +88,7 @@ export const InvitationsLive = Layer.effect(
                   })
                   .from(invitations)
                   .where(eq(invitations.id, invitationId))
-                  .for("update")
+                  .for("no key update")
                   .pipe(Effect.orDie);
 
                 if (
@@ -192,7 +192,7 @@ export const InvitationsLive = Layer.effect(
                   .select({ name: organizations.name })
                   .from(organizations)
                   .where(eq(organizations.id, organizationId))
-                  .for("update")
+                  .for("no key update")
                   .pipe(Effect.orDie);
 
                 if (org === undefined) {
@@ -386,7 +386,7 @@ export const InvitationsLive = Layer.effect(
                   .select({ name: organizations.name })
                   .from(organizations)
                   .where(eq(organizations.id, organizationId))
-                  .for("update")
+                  .for("no key update")
                   .pipe(Effect.orDie);
 
                 if (org === undefined) {
@@ -411,7 +411,7 @@ export const InvitationsLive = Layer.effect(
                       gt(invitations.expiresAt, now)
                     )
                   )
-                  .for("update")
+                  .for("no key update")
                   .pipe(Effect.orDie);
 
                 if (existing === undefined) {

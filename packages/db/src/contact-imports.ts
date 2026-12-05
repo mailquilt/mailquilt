@@ -46,6 +46,7 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { toContactFieldValueRow } from "./contact-field-values.ts";
 import { Database } from "./database.ts";
 import { newestFirstPage } from "./newest-first-page.ts";
 import { requireLists } from "./require-lists.ts";
@@ -485,7 +486,7 @@ export const ContactImportsLive = Layer.effect(
             )
           )
           .orderBy(asc(contacts.id))
-          .for("share")
+          .for("key share")
           .pipe(Effect.orDie);
 
         const contactByLowerEmail = new Map<
@@ -498,9 +499,19 @@ export const ContactImportsLive = Layer.effect(
           ])
         );
 
-        const toInsert = [...mergedByLowerEmail.values()].filter(
-          (entry) => !contactByLowerEmail.has(entry.lowerEmail)
-        );
+        const toInsert = [...mergedByLowerEmail.values()]
+          .filter((entry) => !contactByLowerEmail.has(entry.lowerEmail))
+          .toSorted((a, b) => {
+            if (a.lowerEmail < b.lowerEmail) {
+              return -1;
+            }
+
+            if (a.lowerEmail > b.lowerEmail) {
+              return 1;
+            }
+
+            return 0;
+          });
 
         if (toInsert.length === 0) {
           return { batchCreated: 0, contactByLowerEmail };
@@ -557,7 +568,7 @@ export const ContactImportsLive = Layer.effect(
                 )
               )
               .orderBy(asc(contacts.id))
-              .for("share")
+              .for("key share")
               .pipe(Effect.orDie);
 
             for (const row of raced) {
@@ -606,17 +617,28 @@ export const ContactImportsLive = Layer.effect(
               continue;
             }
 
-            fieldValuesToUpsert.push({
-              contactId: resolved.id,
-              fieldId: definition.id,
-              organizationId: organization,
-              valueBoolean: typed.type === "boolean" ? typed.value : null,
-              valueDate: typed.type === "date" ? typed.value : null,
-              valueNumber: typed.type === "number" ? typed.value : null,
-              valueText: typed.type === "text" ? typed.value : null,
-            });
+            fieldValuesToUpsert.push(
+              toContactFieldValueRow(
+                organization,
+                resolved.id,
+                definition.id,
+                typed
+              )
+            );
           }
         }
+
+        fieldValuesToUpsert.sort((a, b) => {
+          if (a.contactId !== b.contactId) {
+            return a.contactId < b.contactId ? -1 : 1;
+          }
+
+          if (a.fieldId !== b.fieldId) {
+            return a.fieldId < b.fieldId ? -1 : 1;
+          }
+
+          return 0;
+        });
 
         for (const chunk of sliceIntoChunks(
           fieldValuesToUpsert,
@@ -697,6 +719,18 @@ export const ContactImportsLive = Layer.effect(
             });
           }
         }
+
+        subscriptionPairs.sort((a, b) => {
+          if (a.listId !== b.listId) {
+            return a.listId < b.listId ? -1 : 1;
+          }
+
+          if (a.contactId !== b.contactId) {
+            return a.contactId < b.contactId ? -1 : 1;
+          }
+
+          return 0;
+        });
 
         const pendingToEnqueue: PendingSubscription[] = [];
 
@@ -976,7 +1010,7 @@ export const ContactImportsLive = Layer.effect(
                     eq(contactImports.id, id)
                   )
                 )
-                .for("update")
+                .for("no key update")
                 .pipe(Effect.orDie);
 
               if (
@@ -1058,6 +1092,8 @@ export const ContactImportsLive = Layer.effect(
                           inArray(contactFields.key, mappedKeys)
                         )
                       )
+                      .orderBy(asc(contactFields.id))
+                      .for("key share")
                       .pipe(Effect.orDie);
 
               const fieldDefinitionsByKey = new Map<string, FieldDefinition>(
@@ -1086,6 +1122,8 @@ export const ContactImportsLive = Layer.effect(
                           inArray(lists.id, [...listIds])
                         )
                       )
+                      .orderBy(asc(lists.id))
+                      .for("key share")
                       .pipe(Effect.orDie);
 
               const { mergedByLowerEmail, skipped, validRowCount } =
@@ -1302,7 +1340,7 @@ export const ContactImportsLive = Layer.effect(
                     eq(contactImports.id, id)
                   )
                 )
-                .for("update")
+                .for("no key update")
                 .pipe(Effect.orDie);
 
               if (importRow === undefined) {
@@ -1343,6 +1381,8 @@ export const ContactImportsLive = Layer.effect(
                       inArray(contactFields.key, mappedKeys)
                     )
                   )
+                  .orderBy(asc(contactFields.id))
+                  .for("key share")
                   .pipe(Effect.orDie);
 
                 const foundKeys = new Set(foundFields.map((row) => row.key));
@@ -1359,7 +1399,9 @@ export const ContactImportsLive = Layer.effect(
               const uniqueListIds: readonly ListId[] = [...new Set(listIds)];
 
               if (uniqueListIds.length > 0) {
-                yield* requireLists(db, organization, uniqueListIds);
+                yield* requireLists(db, organization, uniqueListIds, {
+                  lock: true,
+                });
               }
 
               const [updated] = yield* db

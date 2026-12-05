@@ -40,7 +40,7 @@ export const TrackingEventsLive = Layer.effect(
               where organization_id = ${organization}
                 and campaign_id = ${campaignId}
                 and contact_id = ${contactId}
-              for update
+              for no key update
             `);
 
             const [recipient] = rows;

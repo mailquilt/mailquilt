@@ -1,0 +1,754 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "07a15f48-b429-44aa-b6a0-ea1146d362ea",
+  "prevIds": ["fb8a1505-3e8b-4f62-a3f5-a2188b08098d"],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "accounts",
+        "accounts_provider_id_account_id_key"
+      ],
+      "writes": [
+        "s|idx|public.accounts_provider_id_account_id_key",
+        "n|idx|public.accounts_provider_id_account_id_key",
+        "e|idx|public.accounts_provider_id_account_id_key",
+        "n|rel|public.accounts_provider_id_account_id_key"
+      ],
+      "reads": [
+        "n|tbl|public.accounts",
+        "n|sch|public",
+        "n|col|public.accounts.provider_id",
+        "n|col|public.accounts.account_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "api_keys",
+        "api_keys_created_by_user_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.api_keys_created_by_user_id_idx",
+        "n|idx|public.api_keys_created_by_user_id_idx",
+        "e|idx|public.api_keys_created_by_user_id_idx",
+        "n|rel|public.api_keys_created_by_user_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.api_keys",
+        "n|sch|public",
+        "n|col|public.api_keys.created_by_user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "campaign_lists",
+        "campaign_lists_organization_id_list_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.campaign_lists_organization_id_list_id_idx",
+        "n|idx|public.campaign_lists_organization_id_list_id_idx",
+        "e|idx|public.campaign_lists_organization_id_list_id_idx",
+        "n|rel|public.campaign_lists_organization_id_list_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_lists",
+        "n|sch|public",
+        "n|col|public.campaign_lists.organization_id",
+        "n|col|public.campaign_lists.list_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "campaigns",
+        "campaigns_provider_connection_idx"
+      ],
+      "writes": [
+        "s|idx|public.campaigns_provider_connection_idx",
+        "n|idx|public.campaigns_provider_connection_idx",
+        "e|idx|public.campaigns_provider_connection_idx",
+        "n|rel|public.campaigns_provider_connection_idx"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.organization_id",
+        "n|col|public.campaigns.provider_connection_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_field_values",
+        "contact_field_values_organization_id_field_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_field_values_organization_id_field_id_idx",
+        "n|idx|public.contact_field_values_organization_id_field_id_idx",
+        "e|idx|public.contact_field_values_organization_id_field_id_idx",
+        "n|rel|public.contact_field_values_organization_id_field_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_field_values",
+        "n|sch|public",
+        "n|col|public.contact_field_values.organization_id",
+        "n|col|public.contact_field_values.field_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "delivery_events",
+        "delivery_events_organization_id_campaign_id_contact_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.delivery_events_organization_id_campaign_id_contact_id_idx",
+        "n|idx|public.delivery_events_organization_id_campaign_id_contact_id_idx",
+        "e|idx|public.delivery_events_organization_id_campaign_id_contact_id_idx",
+        "n|rel|public.delivery_events_organization_id_campaign_id_contact_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.delivery_events",
+        "n|sch|public",
+        "n|col|public.delivery_events.organization_id",
+        "n|col|public.delivery_events.campaign_id",
+        "n|col|public.delivery_events.contact_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "images",
+        "images_uploaded_by_user_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.images_uploaded_by_user_id_idx",
+        "n|idx|public.images_uploaded_by_user_id_idx",
+        "e|idx|public.images_uploaded_by_user_id_idx",
+        "n|rel|public.images_uploaded_by_user_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.images",
+        "n|sch|public",
+        "n|col|public.images.uploaded_by_user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "invitations",
+        "invitations_invited_by_user_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.invitations_invited_by_user_id_idx",
+        "n|idx|public.invitations_invited_by_user_id_idx",
+        "e|idx|public.invitations_invited_by_user_id_idx",
+        "n|rel|public.invitations_invited_by_user_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.invitations",
+        "n|sch|public",
+        "n|col|public.invitations.invited_by_user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "lists",
+        "lists_confirmation_provider_connection_idx"
+      ],
+      "writes": [
+        "s|idx|public.lists_confirmation_provider_connection_idx",
+        "n|idx|public.lists_confirmation_provider_connection_idx",
+        "e|idx|public.lists_confirmation_provider_connection_idx",
+        "n|rel|public.lists_confirmation_provider_connection_idx"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.organization_id",
+        "n|col|public.lists.confirmation_provider_connection_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "security_events",
+        "security_events_actor_user_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.security_events_actor_user_id_idx",
+        "n|idx|public.security_events_actor_user_id_idx",
+        "e|idx|public.security_events_actor_user_id_idx",
+        "n|rel|public.security_events_actor_user_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.security_events",
+        "n|sch|public",
+        "n|col|public.security_events.actor_user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "sns_messages",
+        "sns_messages_organization_id_expires_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.sns_messages_organization_id_expires_at_idx",
+        "n|idx|public.sns_messages_organization_id_expires_at_idx",
+        "e|idx|public.sns_messages_organization_id_expires_at_idx",
+        "n|rel|public.sns_messages_organization_id_expires_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.sns_messages",
+        "n|sch|public",
+        "n|col|public.sns_messages.organization_id",
+        "n|col|public.sns_messages.expires_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "users", "users_email_lower_idx"],
+      "writes": [
+        "s|idx|public.users_email_lower_idx",
+        "n|idx|public.users_email_lower_idx",
+        "e|idx|public.users_email_lower_idx",
+        "n|rel|public.users_email_lower_idx"
+      ],
+      "reads": ["n|tbl|public.users", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "verifications",
+        "verifications_expires_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.verifications_expires_at_idx",
+        "n|idx|public.verifications_expires_at_idx",
+        "e|idx|public.verifications_expires_at_idx",
+        "n|rel|public.verifications_expires_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.verifications",
+        "n|sch|public",
+        "n|col|public.verifications.expires_at"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaign_recipients"],
+      "writes": [
+        "s|ck|public.campaign_recipients.campaign_recipients_failure_pair_check",
+        "n|ck|public.campaign_recipients.campaign_recipients_failure_pair_check",
+        "e|ck|public.campaign_recipients.campaign_recipients_failure_pair_check",
+        "n|con|public.campaign_recipients.campaign_recipients_failure_pair_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_recipients",
+        "n|sch|public",
+        "n|col|public.campaign_recipients.failure_reason",
+        "n|col|public.campaign_recipients.failure_detail"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "contact_imports"],
+      "writes": [
+        "s|ck|public.contact_imports.contact_imports_completed_at_check",
+        "n|ck|public.contact_imports.contact_imports_completed_at_check",
+        "e|ck|public.contact_imports.contact_imports_completed_at_check",
+        "n|con|public.contact_imports.contact_imports_completed_at_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_imports",
+        "n|sch|public",
+        "n|col|public.contact_imports.status",
+        "n|col|public.contact_imports.completed_at"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "contact_imports"],
+      "writes": [
+        "s|ck|public.contact_imports.contact_imports_error_message_check",
+        "n|ck|public.contact_imports.contact_imports_error_message_check",
+        "e|ck|public.contact_imports.contact_imports_error_message_check",
+        "n|con|public.contact_imports.contact_imports_error_message_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_imports",
+        "n|sch|public",
+        "n|col|public.contact_imports.status",
+        "n|col|public.contact_imports.error_message"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_suspension_pair_check",
+        "n|ck|public.organizations.organizations_suspension_pair_check",
+        "e|ck|public.organizations.organizations_suspension_pair_check",
+        "n|con|public.organizations.organizations_suspension_pair_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.suspended_at",
+        "n|col|public.organizations.suspended_reason"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "two_factors"],
+      "writes": [
+        "s|ck|public.two_factors.two_factors_failed_verification_count_check",
+        "n|ck|public.two_factors.two_factors_failed_verification_count_check",
+        "e|ck|public.two_factors.two_factors_failed_verification_count_check",
+        "n|con|public.two_factors.two_factors_failed_verification_count_check"
+      ],
+      "reads": [
+        "n|tbl|public.two_factors",
+        "n|sch|public",
+        "n|col|public.two_factors.failed_verification_count"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "accounts",
+        "name": "accounts_provider_id_account_id_key",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "provider_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "account_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "api_keys",
+        "name": "api_keys_created_by_user_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "created_by_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_lists",
+        "name": "campaign_lists_organization_id_list_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "list_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_provider_connection_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "provider_connection_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "contact_field_values_organization_id_field_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "field_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "delivery_events",
+        "name": "delivery_events_organization_id_campaign_id_contact_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "campaign_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "images",
+        "name": "images_uploaded_by_user_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "uploaded_by_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "invitations",
+        "name": "invitations_invited_by_user_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "invited_by_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_confirmation_provider_connection_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "confirmation_provider_connection_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "security_events",
+        "name": "security_events_actor_user_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "actor_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sns_messages",
+        "name": "sns_messages_organization_id_expires_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "users",
+        "name": "users_email_lower_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "lower(\"email\")",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "verifications",
+        "name": "verifications_expires_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "campaign_recipients_failure_pair_check",
+        "value": "(\"failure_reason\" is null) = (\"failure_detail\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_imports",
+        "name": "contact_imports_completed_at_check",
+        "value": "(\"status\" in ('completed', 'failed')) = (\"completed_at\" is not null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_imports",
+        "name": "contact_imports_error_message_check",
+        "value": "(\"status\" = 'failed') = (\"error_message\" is not null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_suspension_pair_check",
+        "value": "(\"suspended_at\" is null) = (\"suspended_reason\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "two_factors",
+        "name": "two_factors_failed_verification_count_check",
+        "value": "\"failed_verification_count\" >= 0",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

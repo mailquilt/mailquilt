@@ -1,9 +1,10 @@
 import { currentOrganizationId, Unsubscribes } from "@repo/core";
 import type { CampaignId, ContactId, OrganizationId } from "@repo/domain";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 
 import { Database } from "./database.ts";
+import { contacts } from "./schema.ts";
 
 interface UnsubscriptionRow {
   readonly organization_name: string;
@@ -45,7 +46,7 @@ export const UnsubscribesLive = Layer.effect(
           where organization_id = ${organization}
             and campaign_id = ${campaignId}
             and contact_id = ${contactId}
-          for update
+          for no key update
         `);
 
         const [recipient] = rows;
@@ -158,6 +159,18 @@ export const UnsubscribesLive = Layer.effect(
           .transaction(() =>
             Effect.gen(function* unsubscribe() {
               const organization = yield* currentOrganizationId;
+
+              // WARNING: lock the Contact row before touching Subscriptions to match `PreferencesLive.subscribe` and prevent 40P01 deadlocks.
+              yield* db
+                .select({ id: contacts.id })
+                .from(contacts)
+                .where(
+                  and(
+                    eq(contacts.organizationId, organization),
+                    eq(contacts.id, contactId)
+                  )
+                )
+                .for("no key update");
 
               yield* db.execute(sql`
                 update subscriptions set status = 'unsubscribed', updated_at = now()

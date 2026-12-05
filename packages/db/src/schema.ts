@@ -29,19 +29,23 @@ const updatedAt = () =>
  * plural models (`modelName` in its options) and snake_case columns (through
  * Kysely's `CamelCasePlugin`). Better Auth generates the IDs.
  */
-export const users = pgTable("users", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  email: text("email").notNull().unique(),
-  emailVerified: boolean("email_verified").notNull().default(false),
-  image: text("image"),
-  /** Can see and change the install's settings. Better Auth shows it in the session and never lets sign-up set it. */
-  instanceAdmin: boolean("instance_admin").notNull().default(false),
-  /** Whether sign-in requires a second factor (authenticator app or backup code). Better Auth sets it after TOTP enrolment is verified. */
-  twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-});
+export const users = pgTable(
+  "users",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    email: text("email").notNull().unique(),
+    emailVerified: boolean("email_verified").notNull().default(false),
+    image: text("image"),
+    /** Can see and change the install's settings. Better Auth shows it in the session and never lets sign-up set it. */
+    instanceAdmin: boolean("instance_admin").notNull().default(false),
+    /** Whether sign-in requires a second factor (authenticator app or backup code). Better Auth sets it after TOTP enrolment is verified. */
+    twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [index("users_email_lower_idx").on(sql`lower(${table.email})`)]
+);
 
 export const sessions = pgTable(
   "sessions",
@@ -83,7 +87,13 @@ export const accounts = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (table) => [index("accounts_user_id_idx").on(table.userId)]
+  (table) => [
+    index("accounts_user_id_idx").on(table.userId),
+    uniqueIndex("accounts_provider_id_account_id_key").on(
+      table.providerId,
+      table.accountId
+    ),
+  ]
 );
 
 export const verifications = pgTable(
@@ -96,7 +106,10 @@ export const verifications = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (table) => [index("verifications_identifier_idx").on(table.identifier)]
+  (table) => [
+    index("verifications_identifier_idx").on(table.identifier),
+    index("verifications_expires_at_idx").on(table.expiresAt),
+  ]
 );
 
 /**
@@ -105,20 +118,29 @@ export const verifications = pgTable(
  * been verified with a code from the authenticator app, and the account's
  * consecutive failed verification count and temporary lockout window.
  */
-export const twoFactors = pgTable("two_factors", {
-  id: text("id").primaryKey(),
-  secret: text("secret").notNull(),
-  backupCodes: text("backup_codes").notNull(),
-  userId: text("user_id")
-    .notNull()
-    .unique()
-    .references(() => users.id, { onDelete: "cascade" }),
-  verified: boolean("verified").notNull().default(false),
-  failedVerificationCount: integer("failed_verification_count")
-    .notNull()
-    .default(0),
-  lockedUntil: timestamp("locked_until", { withTimezone: true }),
-});
+export const twoFactors = pgTable(
+  "two_factors",
+  {
+    id: text("id").primaryKey(),
+    secret: text("secret").notNull(),
+    backupCodes: text("backup_codes").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .unique()
+      .references(() => users.id, { onDelete: "cascade" }),
+    verified: boolean("verified").notNull().default(false),
+    failedVerificationCount: integer("failed_verification_count")
+      .notNull()
+      .default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+  },
+  (table) => [
+    check(
+      "two_factors_failed_verification_count_check",
+      sql`${table.failedVerificationCount} >= 0`
+    ),
+  ]
+);
 
 /** One fixed-window counter per rate-limit key, for the `RateLimiter` port. */
 export const rateLimits = pgTable(
@@ -173,20 +195,29 @@ export const instance = pgTable(
 );
 
 /** The tenant. Every Organization's data is scoped by its ID (`org_…`). */
-export const organizations = pgTable("organizations", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  /** Where it can be reached by post; every Campaign ends with it. `null` until a member adds it. */
-  postalAddress: text("postal_address"),
-  /** Custom hostname for open and click tracking links, or `null` when unset. */
-  trackingDomain: text("tracking_domain"),
-  /** When an instance admin suspended sending for this Organization, or `null` when active. */
-  suspendedAt: timestamp("suspended_at", { withTimezone: true }),
-  /** Why an instance admin suspended this Organization, or `null` when active. */
-  suspendedReason: text("suspended_reason"),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-});
+export const organizations = pgTable(
+  "organizations",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    /** Where it can be reached by post; every Campaign ends with it. `null` until a member adds it. */
+    postalAddress: text("postal_address"),
+    /** Custom hostname for open and click tracking links, or `null` when unset. */
+    trackingDomain: text("tracking_domain"),
+    /** When an instance admin suspended sending for this Organization, or `null` when active. */
+    suspendedAt: timestamp("suspended_at", { withTimezone: true }),
+    /** Why an instance admin suspended this Organization, or `null` when active. */
+    suspendedReason: text("suspended_reason"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    check(
+      "organizations_suspension_pair_check",
+      sql`(${table.suspendedAt} is null) = (${table.suspendedReason} is null)`
+    ),
+  ]
+);
 
 /** A user's place in an Organization (`mem_…`), with their role. */
 export const members = pgTable(
@@ -239,6 +270,7 @@ export const invitations = pgTable(
   },
   (table) => [
     index("invitations_organization_id_idx").on(table.organizationId),
+    index("invitations_invited_by_user_id_idx").on(table.invitedByUserId),
     index("invitations_email_lower_idx").on(sql`lower(${table.email})`),
     uniqueIndex("invitations_pending_org_email_key")
       .on(table.organizationId, sql`lower(${table.email})`)
@@ -351,6 +383,10 @@ export const contactFieldValues = pgTable(
       table.organizationId,
       table.contactId
     ),
+    index("contact_field_values_organization_id_field_id_idx").on(
+      table.organizationId,
+      table.fieldId
+    ),
     index("contact_field_values_text_idx")
       .on(
         table.organizationId,
@@ -442,6 +478,10 @@ export const lists = pgTable(
   },
   (table) => [
     unique("lists_organization_id_id_key").on(table.organizationId, table.id),
+    index("lists_confirmation_provider_connection_idx").on(
+      table.organizationId,
+      table.confirmationProviderConnectionId
+    ),
     uniqueIndex("lists_signup_form_slug_key")
       .on(sql`lower(${table.signupFormSlug})`)
       .where(sql`${table.signupFormSlug} is not null`),
@@ -714,6 +754,10 @@ export const campaigns = pgTable(
       table.organizationId,
       table.id
     ),
+    index("campaigns_provider_connection_idx").on(
+      table.organizationId,
+      table.providerConnectionId
+    ),
     // WARNING: the migration narrows this to `on delete set null (provider_connection_id)`, which Drizzle can't declare; a regenerated migration would null `organization_id` too.
     foreignKey({
       columns: [table.organizationId, table.providerConnectionId],
@@ -754,6 +798,10 @@ export const campaignLists = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.campaignId, table.listId] }),
+    index("campaign_lists_organization_id_list_id_idx").on(
+      table.organizationId,
+      table.listId
+    ),
     foreignKey({
       columns: [table.organizationId, table.campaignId],
       foreignColumns: [campaigns.organizationId, campaigns.id],
@@ -814,6 +862,10 @@ export const campaignRecipients = pgTable(
     check(
       "campaign_recipients_status_check",
       sql`${table.status} in ('queued', 'sending', 'sent', 'failed')`
+    ),
+    check(
+      "campaign_recipients_failure_pair_check",
+      sql`(${table.failureReason} is null) = (${table.failureDetail} is null)`
     ),
   ]
 );
@@ -913,6 +965,11 @@ export const deliveryEvents = pgTable(
   (table) => [
     primaryKey({ columns: [table.occurredAt, table.id] }),
     index("delivery_events_campaign_id_idx").on(table.campaignId),
+    index("delivery_events_organization_id_campaign_id_contact_id_idx").on(
+      table.organizationId,
+      table.campaignId,
+      table.contactId
+    ),
     foreignKey({
       columns: [table.organizationId, table.campaignId],
       foreignColumns: [campaigns.organizationId, campaigns.id],
@@ -948,6 +1005,10 @@ export const snsMessages = pgTable(
       columns: [table.organizationId, table.messageId],
       name: "sns_messages_pkey",
     }),
+    index("sns_messages_organization_id_expires_at_idx").on(
+      table.organizationId,
+      table.expiresAt
+    ),
   ]
 );
 
@@ -995,6 +1056,14 @@ export const contactImports = pgTable(
     check(
       "contact_imports_counts_check",
       sql`${table.totalRows} >= 0 and ${table.processedRows} >= 0 and ${table.processedRows} <= ${table.totalRows} and ${table.createdCount} >= 0 and ${table.updatedCount} >= 0 and ${table.skippedCount} >= 0`
+    ),
+    check(
+      "contact_imports_completed_at_check",
+      sql`(${table.status} in ('completed', 'failed')) = (${table.completedAt} is not null)`
+    ),
+    check(
+      "contact_imports_error_message_check",
+      sql`(${table.status} = 'failed') = (${table.errorMessage} is not null)`
     ),
   ]
 );
@@ -1084,6 +1153,7 @@ export const securityEvents = pgTable(
       table.id
     ),
     index("security_events_occurred_at_idx").on(table.occurredAt),
+    index("security_events_actor_user_id_idx").on(table.actorUserId),
     check(
       "security_events_kind_check",
       sql`${table.kind} in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'api_key_created', 'api_key_revoked', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_unsuspended')`
@@ -1118,6 +1188,7 @@ export const apiKeys = pgTable(
   },
   (table) => [
     index("api_keys_organization_id_idx").on(table.organizationId),
+    index("api_keys_created_by_user_id_idx").on(table.createdByUserId),
     check(
       "api_keys_scopes_non_empty_check",
       sql`cardinality(${table.scopes}) > 0`
@@ -1153,6 +1224,7 @@ export const images = pgTable(
   },
   (table) => [
     index("images_organization_id_id_idx").on(table.organizationId, table.id),
+    index("images_uploaded_by_user_id_idx").on(table.uploadedByUserId),
     check(
       "images_content_type_check",
       sql`${table.contentType} in ('image/png', 'image/jpeg', 'image/gif', 'image/webp')`

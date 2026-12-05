@@ -228,47 +228,51 @@ export const OrganizationsLive = Layer.effect(
         ),
 
       suspend: (organizationId, reason) =>
-        Effect.gen(function* suspendOrganizationRow() {
-          const [row] = yield* db
-            .update(organizations)
-            .set({
-              suspendedAt: sql`now()`,
-              suspendedReason: reason,
-              updatedAt: sql`now()`,
+        db
+          .transaction(() =>
+            Effect.gen(function* suspendOrganizationRow() {
+              const [row] = yield* db
+                .update(organizations)
+                .set({
+                  suspendedAt: sql`now()`,
+                  suspendedReason: reason,
+                  updatedAt: sql`now()`,
+                })
+                .where(eq(organizations.id, organizationId))
+                .returning({
+                  createdAt: organizations.createdAt,
+                  id: organizations.id,
+                  name: organizations.name,
+                  postalAddress: organizations.postalAddress,
+                  suspendedAt: organizations.suspendedAt,
+                  suspendedReason: organizations.suspendedReason,
+                  trackingDomain: organizations.trackingDomain,
+                })
+                .pipe(Effect.orDie);
+
+              if (row === undefined) {
+                return yield* new OrganizationNotFound();
+              }
+
+              yield* db
+                .update(campaigns)
+                .set({ status: "paused", updatedAt: sql`now()` })
+                .where(
+                  and(
+                    eq(campaigns.organizationId, organizationId),
+                    eq(campaigns.status, "sending")
+                  )
+                )
+                .pipe(Effect.orDie);
+
+              return yield* decodeInstanceOrganization({
+                ...row,
+                createdAt: DateTime.fromDateUnsafe(row.createdAt),
+                suspendedAt: toNullableUtc(row.suspendedAt),
+              }).pipe(Effect.orDie);
             })
-            .where(eq(organizations.id, organizationId))
-            .returning({
-              createdAt: organizations.createdAt,
-              id: organizations.id,
-              name: organizations.name,
-              postalAddress: organizations.postalAddress,
-              suspendedAt: organizations.suspendedAt,
-              suspendedReason: organizations.suspendedReason,
-              trackingDomain: organizations.trackingDomain,
-            })
-            .pipe(Effect.orDie);
-
-          if (row === undefined) {
-            return yield* new OrganizationNotFound();
-          }
-
-          yield* db
-            .update(campaigns)
-            .set({ status: "paused", updatedAt: sql`now()` })
-            .where(
-              and(
-                eq(campaigns.organizationId, organizationId),
-                eq(campaigns.status, "sending")
-              )
-            )
-            .pipe(Effect.orDie);
-
-          return yield* decodeInstanceOrganization({
-            ...row,
-            createdAt: DateTime.fromDateUnsafe(row.createdAt),
-            suspendedAt: toNullableUtc(row.suspendedAt),
-          }).pipe(Effect.orDie);
-        }),
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       unsuspend: (organizationId) =>
         Effect.gen(function* unsuspendOrganizationRow() {

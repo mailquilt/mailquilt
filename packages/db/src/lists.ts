@@ -17,7 +17,7 @@ import {
   newSubscriptionId,
   ProviderConnectionNotFound,
 } from "@repo/domain";
-import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -111,6 +111,7 @@ const requireProviderConnection = (
             eq(providerConnections.id, id)
           )
         )
+        .for("key share")
         .pipe(
           Effect.orDie,
           Effect.flatMap(([row]) =>
@@ -160,7 +161,7 @@ export const ListsLive = Layer.effect(
           .transaction(() =>
             Effect.gen(function* addContacts() {
               const organization = yield* currentOrganizationId;
-              const unique = [...new Set(contactIds)];
+              const unique = [...new Set(contactIds)].toSorted();
 
               const [list] = yield* db
                 .select({ doubleOptIn: lists.doubleOptIn, id: lists.id })
@@ -171,14 +172,15 @@ export const ListsLive = Layer.effect(
                     eq(lists.id, listId)
                   )
                 )
+                .for("key share")
                 .pipe(Effect.orDie);
 
               if (list === undefined) {
                 return yield* new ListNotFound();
               }
 
-              const [found] = yield* db
-                .select({ found: count() })
+              const found = yield* db
+                .select({ id: contacts.id })
                 .from(contacts)
                 .where(
                   and(
@@ -186,9 +188,11 @@ export const ListsLive = Layer.effect(
                     inArray(contacts.id, unique)
                   )
                 )
+                .orderBy(asc(contacts.id))
+                .for("key share")
                 .pipe(Effect.orDie);
 
-              if (found?.found !== unique.length) {
+              if (found.length !== unique.length) {
                 return yield* new ContactNotFound();
               }
 
@@ -267,62 +271,66 @@ export const ListsLive = Layer.effect(
       }).pipe(Effect.orDie),
 
       create: (input) =>
-        Effect.gen(function* createList() {
-          const organization = yield* currentOrganizationId;
-          const confirmation = input.confirmationEmail;
+        db
+          .transaction(() =>
+            Effect.gen(function* createList() {
+              const organization = yield* currentOrganizationId;
+              const confirmation = input.confirmationEmail;
 
-          yield* requireProviderConnection(
-            db,
-            organization,
-            confirmation?.providerConnectionId
-          );
+              yield* requireProviderConnection(
+                db,
+                organization,
+                confirmation?.providerConnectionId
+              );
 
-          const id = yield* withRandom(newListId);
-          const doubleOptIn = input.doubleOptIn ?? false;
+              const id = yield* withRandom(newListId);
+              const doubleOptIn = input.doubleOptIn ?? false;
 
-          const confirmationSubject =
-            confirmation?.subject ?? DEFAULT_CONFIRMATION_SUBJECT;
+              const confirmationSubject =
+                confirmation?.subject ?? DEFAULT_CONFIRMATION_SUBJECT;
 
-          const confirmationBody =
-            confirmation?.body ?? DEFAULT_CONFIRMATION_BODY;
+              const confirmationBody =
+                confirmation?.body ?? DEFAULT_CONFIRMATION_BODY;
 
-          const confirmationButtonLabel =
-            confirmation?.buttonLabel ?? DEFAULT_CONFIRMATION_BUTTON_LABEL;
+              const confirmationButtonLabel =
+                confirmation?.buttonLabel ?? DEFAULT_CONFIRMATION_BUTTON_LABEL;
 
-          const confirmationProviderConnectionId =
-            confirmation?.providerConnectionId ?? null;
+              const confirmationProviderConnectionId =
+                confirmation?.providerConnectionId ?? null;
 
-          const [created] = yield* db
-            .insert(lists)
-            .values({
-              confirmationBody,
-              confirmationButtonLabel,
-              confirmationProviderConnectionId,
-              confirmationSubject,
-              doubleOptIn,
-              id,
-              name: input.name,
-              organizationId: organization,
+              const [created] = yield* db
+                .insert(lists)
+                .values({
+                  confirmationBody,
+                  confirmationButtonLabel,
+                  confirmationProviderConnectionId,
+                  confirmationSubject,
+                  doubleOptIn,
+                  id,
+                  name: input.name,
+                  organizationId: organization,
+                })
+                .returning({ createdAt: lists.createdAt })
+                .pipe(Effect.orDie);
+
+              return yield* decodeList(
+                toList({
+                  confirmationBody,
+                  confirmationButtonLabel,
+                  confirmationProviderConnectionId,
+                  confirmationSubject,
+                  createdAt: created?.createdAt ?? new Date(Number.NaN),
+                  doubleOptIn,
+                  id,
+                  name: input.name,
+                  pending: 0,
+                  subscribed: 0,
+                  unsubscribed: 0,
+                })
+              ).pipe(Effect.orDie);
             })
-            .returning({ createdAt: lists.createdAt })
-            .pipe(Effect.orDie);
-
-          return yield* decodeList(
-            toList({
-              confirmationBody,
-              confirmationButtonLabel,
-              confirmationProviderConnectionId,
-              confirmationSubject,
-              createdAt: created?.createdAt ?? new Date(Number.NaN),
-              doubleOptIn,
-              id,
-              name: input.name,
-              pending: 0,
-              subscribed: 0,
-              unsubscribed: 0,
-            })
-          ).pipe(Effect.orDie);
-        }),
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       get: (id) =>
         Effect.gen(function* getList() {
@@ -337,60 +345,64 @@ export const ListsLive = Layer.effect(
         }),
 
       update: (id, changes) =>
-        Effect.gen(function* updateList() {
-          const organization = yield* currentOrganizationId;
-          const confirmation = changes.confirmationEmail;
+        db
+          .transaction(() =>
+            Effect.gen(function* updateList() {
+              const organization = yield* currentOrganizationId;
+              const confirmation = changes.confirmationEmail;
 
-          yield* requireProviderConnection(
-            db,
-            organization,
-            confirmation?.providerConnectionId
-          );
+              yield* requireProviderConnection(
+                db,
+                organization,
+                confirmation?.providerConnectionId
+              );
 
-          const values: ListUpdateValues = {
-            doubleOptIn: changes.doubleOptIn,
-            name: changes.name,
-            updatedAt: sql`now()`,
-          };
+              const values: ListUpdateValues = {
+                doubleOptIn: changes.doubleOptIn,
+                name: changes.name,
+                updatedAt: sql`now()`,
+              };
 
-          if (confirmation?.subject !== undefined) {
-            values.confirmationSubject = confirmation.subject;
-          }
+              if (confirmation?.subject !== undefined) {
+                values.confirmationSubject = confirmation.subject;
+              }
 
-          if (confirmation?.body !== undefined) {
-            values.confirmationBody = confirmation.body;
-          }
+              if (confirmation?.body !== undefined) {
+                values.confirmationBody = confirmation.body;
+              }
 
-          if (confirmation?.buttonLabel !== undefined) {
-            values.confirmationButtonLabel = confirmation.buttonLabel;
-          }
+              if (confirmation?.buttonLabel !== undefined) {
+                values.confirmationButtonLabel = confirmation.buttonLabel;
+              }
 
-          if (confirmation?.providerConnectionId !== undefined) {
-            values.confirmationProviderConnectionId =
-              confirmation.providerConnectionId;
-          }
+              if (confirmation?.providerConnectionId !== undefined) {
+                values.confirmationProviderConnectionId =
+                  confirmation.providerConnectionId;
+              }
 
-          const [updated] = yield* db
-            .update(lists)
-            .set(values)
-            .where(
-              and(eq(lists.organizationId, organization), eq(lists.id, id))
-            )
-            .returning({ id: lists.id })
-            .pipe(Effect.orDie);
+              const [updated] = yield* db
+                .update(lists)
+                .set(values)
+                .where(
+                  and(eq(lists.organizationId, organization), eq(lists.id, id))
+                )
+                .returning({ id: lists.id })
+                .pipe(Effect.orDie);
 
-          if (updated === undefined) {
-            return yield* new ListNotFound();
-          }
+              if (updated === undefined) {
+                return yield* new ListNotFound();
+              }
 
-          const [row] = yield* listsWithCounts(organization, id);
+              const [row] = yield* listsWithCounts(organization, id);
 
-          if (row === undefined) {
-            return yield* new ListNotFound();
-          }
+              if (row === undefined) {
+                return yield* new ListNotFound();
+              }
 
-          return yield* decodeList(toList(row)).pipe(Effect.orDie);
-        }),
+              return yield* decodeList(toList(row)).pipe(Effect.orDie);
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
     };
   })
 );

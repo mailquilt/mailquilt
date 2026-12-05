@@ -3,10 +3,11 @@ import {
   ProviderConnectionIdSchema,
   SubscriptionStatusSchema,
 } from "@repo/domain";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
 
 import { Database } from "./database.ts";
+import { contacts } from "./schema.ts";
 
 const decodeStatus = Schema.decodeUnknownEffect(SubscriptionStatusSchema);
 
@@ -39,43 +40,62 @@ export const ConfirmationsLive = Layer.effect(
     const db = yield* Database;
 
     return {
-      // WARNING: one statement, so confirming a pending Subscription, recording consent, and (when an Opt-out was in place) lifting it while unsubscribing other Lists happen together or not at all; a subscribed or unsubscribed Subscription is never touched.
+      // WARNING: lock the Contact row before touching Subscriptions to match `PreferencesLive.subscribe` and prevent 40P01 deadlocks; confirming a pending Subscription, recording consent, and lifting an Opt-out happen together in one transaction.
       confirm: (listId, contactId) =>
-        Effect.gen(function* confirmSubscription() {
-          const organization = yield* currentOrganizationId;
+        db
+          .transaction(() =>
+            Effect.gen(function* confirmSubscription() {
+              const organization = yield* currentOrganizationId;
 
-          yield* db.execute(sql`
-            with confirmed as (
-              update subscriptions
-              set status = 'subscribed',
-                  consent_source = 'double-opt-in',
-                  consented_at = now(),
-                  updated_at = now()
-              where organization_id = ${organization}
-                and list_id = ${listId}
-                and contact_id = ${contactId}
-                and status = 'pending'
-              returning 1
-            ),
-            lifted as (
-              update contacts set opted_out_at = null, updated_at = now()
-              where organization_id = ${organization}
-                and id = ${contactId}
-                and opted_out_at is not null
-                and exists (select 1 from confirmed)
-              returning 1
-            ),
-            others as (
-              update subscriptions set status = 'unsubscribed', updated_at = now()
-              where organization_id = ${organization}
-                and contact_id = ${contactId}
-                and list_id <> ${listId}
-                and status <> 'unsubscribed'
-                and exists (select 1 from lifted)
-            )
-            select 1
-          `);
-        }).pipe(Effect.orDie),
+              const [contact] = yield* db
+                .select({ id: contacts.id })
+                .from(contacts)
+                .where(
+                  and(
+                    eq(contacts.organizationId, organization),
+                    eq(contacts.id, contactId)
+                  )
+                )
+                .for("no key update");
+
+              if (contact === undefined) {
+                return;
+              }
+
+              yield* db.execute(sql`
+                with confirmed as (
+                  update subscriptions
+                  set status = 'subscribed',
+                      consent_source = 'double-opt-in',
+                      consented_at = now(),
+                      updated_at = now()
+                  where organization_id = ${organization}
+                    and list_id = ${listId}
+                    and contact_id = ${contactId}
+                    and status = 'pending'
+                  returning 1
+                ),
+                lifted as (
+                  update contacts set opted_out_at = null, updated_at = now()
+                  where organization_id = ${organization}
+                    and id = ${contactId}
+                    and opted_out_at is not null
+                    and exists (select 1 from confirmed)
+                  returning 1
+                ),
+                others as (
+                  update subscriptions set status = 'unsubscribed', updated_at = now()
+                  where organization_id = ${organization}
+                    and contact_id = ${contactId}
+                    and list_id <> ${listId}
+                    and status <> 'unsubscribed'
+                    and exists (select 1 from lifted)
+                )
+                select 1
+              `);
+            })
+          )
+          .pipe(Effect.orDie),
 
       confirmationOf: (listId, contactId) =>
         Effect.gen(function* findConfirmation() {
