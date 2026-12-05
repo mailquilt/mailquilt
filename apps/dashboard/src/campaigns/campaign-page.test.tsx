@@ -1,7 +1,7 @@
 import { CampaignIdSchema, Organization } from "@repo/domain";
 import { focusManager } from "@tanstack/react-query";
 import { act, fireEvent, screen, within } from "@testing-library/react";
-import { Deferred, Effect, Schema } from "effect";
+import { DateTime, Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -605,5 +605,86 @@ describe("one campaign's page", () => {
     await expect.poll(statusLine).toContain("Sent to 3 contacts");
     expect(statusLine()).not.toContain("couldn’t be sent");
     expect(screen.getByText(ROAST.name)).toBeDefined();
+  });
+
+  it("explains that a suspended Organization cannot send and hides Send, Schedule, and Send test", async () => {
+    const suspendedOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      suspendedAt: DateTime.makeUnsafe("2026-11-26T09:00:00.000Z"),
+    });
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+    renderPage(suspendedOrg);
+
+    await expect(
+      screen.findByText("Sending for this organization is suspended")
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send test" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Edit" })).toBeDefined();
+  });
+
+  it("surfaces OrganizationSuspended when sending is refused because the Organization was suspended", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.post(SEND, () =>
+        HttpResponse.json({ _tag: "OrganizationSuspended" }, { status: 403 })
+      )
+    );
+    renderPage();
+
+    await confirmSend();
+
+    await expect(
+      screen.findByText("Sending for this organization is suspended")
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+  });
+
+  it("surfaces TrackingDomainRequired when sending requires a tracking domain", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.post(SEND, () =>
+        HttpResponse.json({ _tag: "TrackingDomainRequired" }, { status: 409 })
+      )
+    );
+    renderPage();
+
+    await confirmSend();
+
+    await expect(
+      screen.findByText("Add a tracking domain before sending")
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "Add tracking domain" })
+    ).toBeDefined();
+  });
+
+  it("shows a rate-limit message instead of a connection error when sending is rate limited", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.post(SEND, () =>
+        HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 45 },
+          { status: 429 }
+        )
+      )
+    );
+    renderPage();
+
+    const dialog = await confirmSend();
+
+    const alert = await within(dialog).findByRole("alert");
+
+    expect(alert.textContent).toContain("Too many requests");
+    expect(alert.textContent).toContain("45 seconds");
+    expect(alert.textContent).not.toContain("Check your connection");
   });
 });

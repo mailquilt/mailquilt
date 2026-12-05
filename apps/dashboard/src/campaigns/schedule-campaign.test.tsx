@@ -653,4 +653,70 @@ describe("scheduling a campaign", () => {
     expect(screen.getByRole("button", { name: "Schedule" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Send now" })).toBeDefined();
   });
+
+  it("surfaces OrganizationSuspended when scheduling is refused for a suspended Organization", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.put(SCHEDULE, () =>
+        HttpResponse.json({ _tag: "OrganizationSuspended" }, { status: 403 })
+      )
+    );
+    renderPage();
+
+    const dialog = await openSchedule();
+    await pickDay(dialog, /November 30/u);
+    typeTime(dialog, "9:00");
+    submit(dialog);
+
+    await expect(
+      screen.findByText("Sending for this organization is suspended")
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
+  });
+
+  it("surfaces TrackingDomainRequired when scheduling requires a tracking domain", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.put(SCHEDULE, () =>
+        HttpResponse.json({ _tag: "TrackingDomainRequired" }, { status: 409 })
+      )
+    );
+    renderPage();
+
+    const dialog = await openSchedule();
+    await pickDay(dialog, /November 30/u);
+    typeTime(dialog, "9:00");
+    submit(dialog);
+
+    await expect(
+      screen.findByText("Add a tracking domain before sending")
+    ).resolves.toBeDefined();
+  });
+
+  it("shows a rate-limit message instead of a connection error when scheduling is rate limited", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.put(SCHEDULE, () =>
+        HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 30 },
+          { status: 429 }
+        )
+      )
+    );
+    renderPage();
+
+    const dialog = await openSchedule();
+    await pickDay(dialog, /November 30/u);
+    typeTime(dialog, "9:00");
+    submit(dialog);
+
+    const alert = await within(dialog).findByRole("alert");
+
+    expect(alert.textContent).toContain("Too many requests");
+    expect(alert.textContent).toContain("30 seconds");
+    expect(alert.textContent).not.toContain("Check your connection");
+  });
 });

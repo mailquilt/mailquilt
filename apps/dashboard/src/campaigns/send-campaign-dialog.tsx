@@ -4,6 +4,7 @@ import type { Campaign, List, Organization } from "@repo/domain";
 import { Predicate } from "effect";
 import { useId } from "react";
 
+import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { ListLines } from "./campaign-lists.tsx";
@@ -17,7 +18,9 @@ export type SendRefusal =
   | "domain"
   | "domain-held"
   | "gone"
-  | "nobody";
+  | "nobody"
+  | "suspended"
+  | "tracking-domain";
 
 /** The refusal a failure to send or schedule is, if it is one. */
 export const refusalOf = (failure: Error) => {
@@ -48,6 +51,14 @@ export const refusalOf = (failure: Error) => {
   if (Predicate.isTagged(failure, "CampaignNotFound")) {
     return "gone" satisfies SendRefusal;
   }
+
+  if (Predicate.isTagged(failure, "OrganizationSuspended")) {
+    return "suspended" satisfies SendRefusal;
+  }
+
+  if (Predicate.isTagged(failure, "TrackingDomainRequired")) {
+    return "tracking-domain" satisfies SendRefusal;
+  }
 };
 
 /**
@@ -59,16 +70,18 @@ export const dnsProblemOf = (failure: Error, outcome: string) =>
     ? `Mailquilt couldn’t check its sending domain, because looking up ${failure.name} failed: ${failure.detail} Try again in a moment. ${outcome}`
     : undefined;
 
-const problemOf = (failure: Error) => {
-  if (Predicate.isTagged(failure, "SignInRequired")) {
-    return "You’ve been signed out. Sign in again, then send it. It hasn’t been sent.";
-  }
-
-  return (
-    dnsProblemOf(failure, "It hasn’t been sent.") ??
-    "Mailquilt couldn’t reach its server. Check your connection, then try again. It won’t be sent twice."
-  );
-};
+const problemOf = (failure: Error) =>
+  matchApiError(failure, {
+    fallback: (error) =>
+      dnsProblemOf(error, "It hasn’t been sent.") ??
+      "Mailquilt couldn’t reach its server. Check your connection, then try again. It won’t be sent twice.",
+    overrides: {
+      RateLimited: (error) =>
+        `${rateLimitedMessage(error)} It hasn’t been sent.`,
+      SignInRequired:
+        "You’ve been signed out. Sign in again, then send it. It hasn’t been sent.",
+    },
+  });
 
 const contacts = (count: number) =>
   `${formatCount(count)} ${count === 1 ? "contact" : "contacts"}`;

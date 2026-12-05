@@ -1,0 +1,130 @@
+import { RECENT_SIGN_IN_WINDOW_MINUTES } from "@repo/domain";
+import { Predicate } from "effect";
+
+const SECONDS_PER_MINUTE = 60;
+
+/** Tagged API errors with shared plain-English copy across the dashboard. */
+export const COMMON_API_ERROR_TAGS = [
+  "RecentSignInRequired",
+  "OrganizationSuspended",
+  "TrackingDomainRequired",
+  "InsufficientRole",
+  "RateLimited",
+  "SignInRequired",
+] as const;
+
+export type CommonApiErrorTag = (typeof COMMON_API_ERROR_TAGS)[number];
+
+export type ApiErrorHandler<T = string> = T | ((error: Error) => T);
+
+export type ApiErrorOverrides = Readonly<
+  Partial<Record<CommonApiErrorTag, ApiErrorHandler>> &
+    Record<string, ApiErrorHandler | undefined>
+>;
+
+/**
+ * Plain-English 10-minute recent sign-in guidance. Pass `action` (such as
+ * `"Deleting a provider connection"`) to name what requires re-confirmation.
+ */
+export const recentSignInMessage = (action?: string) =>
+  action === undefined
+    ? `This action requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes. Sign out and sign back in, then try again.`
+    : `${action} requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes. Sign out and sign back in, then try again.`;
+
+/**
+ * Plain-English rate limit message, naming how long to wait when the error
+ * carries a positive `retryAfterSeconds`.
+ */
+export const rateLimitedMessage = (error: Error) => {
+  if (
+    Predicate.hasProperty(error, "retryAfterSeconds") &&
+    Predicate.isNumber(error.retryAfterSeconds) &&
+    Number.isFinite(error.retryAfterSeconds) &&
+    error.retryAfterSeconds > 0
+  ) {
+    const seconds = Math.ceil(error.retryAfterSeconds);
+
+    if (seconds < SECONDS_PER_MINUTE) {
+      return `Too many requests. Wait ${seconds} ${seconds === 1 ? "second" : "seconds"} and try again.`;
+    }
+
+    const minutes = Math.ceil(seconds / SECONDS_PER_MINUTE);
+
+    return `Too many requests. Wait ${minutes} ${minutes === 1 ? "minute" : "minutes"} and try again.`;
+  }
+
+  return "Too many requests. Wait a moment and try again.";
+};
+
+const DEFAULT_API_ERROR_MESSAGES: Record<
+  CommonApiErrorTag,
+  ApiErrorHandler<string>
+> = {
+  InsufficientRole:
+    "Only an organization owner or admin can perform this action.",
+  OrganizationSuspended:
+    "Sending for this organization is suspended. Contact your instance administrator before sending.",
+  RateLimited: (error) => rateLimitedMessage(error),
+  RecentSignInRequired: () => recentSignInMessage(),
+  SignInRequired: "You’ve been signed out. Sign in again, then try again.",
+  TrackingDomainRequired:
+    "Configure a tracking domain in Organization settings or turn off open and click tracking, then try again.",
+};
+
+const resolveHandler = (handler: ApiErrorHandler, error: Error) =>
+  Predicate.isFunction(handler) ? handler(error) : handler;
+
+/**
+ * Returns a plain-English message if `error` is one of the common tagged API
+ * errors, or `undefined` otherwise.
+ */
+export const commonApiErrorMessage = (
+  error: Error,
+  overrides?: Partial<Record<CommonApiErrorTag, ApiErrorHandler>>
+) => {
+  for (const tag of COMMON_API_ERROR_TAGS) {
+    if (Predicate.isTagged(error, tag)) {
+      const handler = overrides?.[tag] ?? DEFAULT_API_ERROR_MESSAGES[tag];
+
+      return resolveHandler(handler, error);
+    }
+  }
+};
+
+/**
+ * Maps an API or network error to a user-facing message. Checks caller
+ * `overrides` by `_tag` first, then falls back to shared copy for common
+ * tagged errors (`RecentSignInRequired`, `OrganizationSuspended`,
+ * `TrackingDomainRequired`, `InsufficientRole`, `RateLimited`,
+ * `SignInRequired`), and finally `fallback` for unexpected or network errors.
+ */
+export const matchApiError = (
+  error: Error,
+  options: {
+    readonly fallback: ApiErrorHandler;
+    readonly overrides?: ApiErrorOverrides;
+  }
+) => {
+  const { fallback, overrides } = options;
+
+  if (
+    overrides !== undefined &&
+    Predicate.hasProperty(error, "_tag") &&
+    Predicate.isString(error._tag) &&
+    Object.hasOwn(overrides, error._tag)
+  ) {
+    const handler = overrides[error._tag];
+
+    if (handler !== undefined) {
+      return resolveHandler(handler, error);
+    }
+  }
+
+  const common = commonApiErrorMessage(error);
+
+  if (common !== undefined) {
+    return common;
+  }
+
+  return resolveHandler(fallback, error);
+};

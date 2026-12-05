@@ -682,4 +682,54 @@ describe("providers page", () => {
     );
     expect(alert.textContent).not.toContain("couldn’t reach the server");
   });
+
+  it("shows 10-minute recent sign-in guidance when making a connection default returns RecentSignInRequired", async () => {
+    withConnections([POSTMARK, SES]);
+    server.use(
+      http.put(`${CONNECTIONS}/:providerConnectionId/campaign-default`, () =>
+        HttpResponse.json({ _tag: "RecentSignInRequired" }, { status: 403 })
+      )
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More for Postmark" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "Make default for new Campaigns",
+      })
+    );
+
+    const notifications = within(
+      screen.getByRole("region", { name: "Notifications" })
+    );
+
+    await expect(
+      notifications.findByText(/last 10 minutes/u)
+    ).resolves.toBeTruthy();
+  });
+
+  it("shows 10-minute recent sign-in guidance when deleting a connection returns RecentSignInRequired", async () => {
+    withConnections([POSTMARK]);
+    server.use(
+      http.delete(`${CONNECTIONS}/:providerConnectionId`, () =>
+        HttpResponse.json({ _tag: "RecentSignInRequired" }, { status: 403 })
+      )
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More for Postmark" })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Delete connection" })
+    );
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("last 10 minutes");
+    expect(alert.textContent).not.toContain("couldn’t confirm");
+  });
 });

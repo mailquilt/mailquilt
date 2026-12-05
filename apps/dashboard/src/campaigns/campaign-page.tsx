@@ -11,9 +11,10 @@ import type {
 } from "@repo/domain";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { DateTime, Predicate } from "effect";
+import { DateTime } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { useLists } from "../audience/audience-api.ts";
 import { formatCount } from "../audience/format.ts";
@@ -74,7 +75,11 @@ import {
   viewerClock,
   viewerZone,
 } from "./schedule-time.ts";
-import { refusalOf, SendCampaignDialog } from "./send-campaign-dialog.tsx";
+import {
+  dnsProblemOf,
+  refusalOf,
+  SendCampaignDialog,
+} from "./send-campaign-dialog.tsx";
 import type { SendRefusal } from "./send-campaign-dialog.tsx";
 import { SendTestCampaignDialog } from "./send-test-campaign-dialog.tsx";
 
@@ -277,6 +282,8 @@ type Problem =
   | "address"
   | "domain"
   | "domain-held"
+  | "suspended"
+  | "tracking-domain"
   | "already";
 
 const sendingDomainOf = (
@@ -443,8 +450,19 @@ const problemOf = (
     return "already" satisfies Problem;
   }
 
+  if (
+    (isUnsent(campaign) || campaign.status === "paused") &&
+    (organization.suspendedAt !== null || refusal === "suspended")
+  ) {
+    return "suspended" satisfies Problem;
+  }
+
   if (!isUnsent(campaign)) {
     return;
+  }
+
+  if (refusal === "tracking-domain") {
+    return "tracking-domain" satisfies Problem;
   }
 
   if (connection === undefined || refusal === "connection") {
@@ -619,6 +637,16 @@ const ProblemBanner = ({
       description: nobodyWhy(campaign, lists),
       title: "No one to send to yet",
     },
+    suspended: {
+      description:
+        "This organization has been suspended by an instance administrator and can’t send or schedule campaigns until it’s unsuspended. Contact your instance administrator.",
+      title: "Sending for this organization is suspended",
+    },
+    "tracking-domain": {
+      description:
+        "Hosted installs require your organization’s own tracking domain before open or click tracking can be used. Configure a tracking domain in Organization settings, or edit the draft to turn off tracking.",
+      title: "Add a tracking domain before sending",
+    },
   }[problem];
 
   return (
@@ -634,10 +662,10 @@ const MISSED_AS_PROBLEM = {
   "no-provider-connection": "connection",
   "no-sending-domain": "domain",
   "no-subscribed-contacts": "nobody",
-  "organization-suspended": null,
+  "organization-suspended": "suspended",
   "sending-domain-not-ready": "domain-held",
-  "tracking-domain-required": null,
-} as const satisfies Record<MissedScheduleReason, Problem | null>;
+  "tracking-domain-required": "tracking-domain",
+} as const satisfies Record<MissedScheduleReason, Problem>;
 
 const MISSED_WHY = {
   "no-provider-connection":
@@ -734,6 +762,16 @@ const ScheduledProblemBanner = ({
     nobody: {
       description: `If no one is subscribed to ${listsInWords(namesOf(campaign.listIds, lists))} by then, it isn’t sent and goes back to being a draft. Add contacts, or cancel the schedule and edit it to choose other lists.`,
       title: "No one would get it now",
+    },
+    suspended: {
+      description:
+        "Sending for this organization is suspended. Contact your instance administrator before then, or it goes back to being a draft at its time.",
+      title: `It won’t be sent at ${missedWhen(schedule)}`,
+    },
+    "tracking-domain": {
+      description:
+        "Configure a tracking domain in Organization settings or cancel the schedule and turn off tracking, or it goes back to being a draft at its time.",
+      title: `It won’t be sent at ${missedWhen(schedule)}`,
     },
   }[problem];
 
@@ -862,6 +900,10 @@ const fixElsewhere = (
   if (problem === "domain-held" && domain !== undefined) {
     return { href: `/domains/${domain.id}`, label: "See its DNS records" };
   }
+
+  if (problem === "tracking-domain") {
+    return { href: "/settings", label: "Add tracking domain" };
+  }
 };
 
 const BlockedActions = ({
@@ -898,7 +940,11 @@ const stillHolds = (refused: Refused, loaded: Loaded) => {
     return true;
   }
 
-  if (refused.reason === "address") {
+  if (
+    refused.reason === "address" ||
+    refused.reason === "suspended" ||
+    refused.reason === "tracking-domain"
+  ) {
     return refused.organization === loaded.organization;
   }
 
@@ -1043,9 +1089,14 @@ const CampaignView = ({
         }
 
         cancelProblem.show({
-          description: Predicate.isTagged(error, "SignInRequired")
-            ? "You’ve been signed out. Sign in again, then cancel it."
-            : "Mailquilt couldn’t reach its server. Check your connection, then try again.",
+          description: matchApiError(error, {
+            fallback:
+              "Mailquilt couldn’t reach its server. Check your connection, then try again.",
+            overrides: {
+              SignInRequired:
+                "You’ve been signed out. Sign in again, then cancel it.",
+            },
+          }),
           title: "It’s still scheduled",
         });
       },
@@ -1105,9 +1156,16 @@ const CampaignView = ({
     }
 
     moveProblem.show({
-      description: Predicate.isTagged(error, "SignInRequired")
-        ? `You’ve been signed out. Sign in again, then ${tried === "paused" ? "pause" : "resume"} it.`
-        : "Mailquilt couldn’t reach its server. Check your connection, then try again.",
+      description: matchApiError(error, {
+        fallback: (failure) =>
+          dnsProblemOf(failure, "It’s still paused.") ??
+          "Mailquilt couldn’t reach its server. Check your connection, then try again.",
+        overrides: {
+          SendingDomainNotReady: `${domainOf(campaign.from.email)} hasn’t passed its DKIM and DMARC checks yet.`,
+          SendingDomainRequired: `Add ${domainOf(campaign.from.email)} as a sending domain before resuming this campaign.`,
+          SignInRequired: `You’ve been signed out. Sign in again, then ${tried === "paused" ? "pause" : "resume"} it.`,
+        },
+      }),
       title:
         campaign.status === "paused"
           ? "It’s still paused"
@@ -1179,7 +1237,12 @@ const CampaignView = ({
     actions = (
       <>
         {cancelCampaign}
-        <Button icon={PlayIcon} onClick={resume} variant="primary">
+        <Button
+          disabled={organization.suspendedAt !== null}
+          icon={PlayIcon}
+          onClick={resume}
+          variant="primary"
+        >
           {resuming.isPending ? "Resuming…" : "Resume"}
         </Button>
       </>

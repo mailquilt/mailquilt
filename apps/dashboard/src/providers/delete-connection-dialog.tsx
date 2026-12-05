@@ -1,23 +1,25 @@
 import { Banner } from "@cloudflare/kumo";
 import type { Organization, ProviderConnection } from "@repo/domain";
-import { Predicate } from "effect";
 import { useId } from "react";
 
+import { matchApiError, recentSignInMessage } from "../api-errors.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useDeleteConnection } from "./providers-api.ts";
 
-const deleteFailureTitle = (error: Error, name: string) => {
-  if (Predicate.isTagged(error, "InsufficientRole")) {
-    return "Only an organization owner or admin can delete a provider connection.";
-  }
-
-  if (Predicate.isTagged(error, "SignInRequired")) {
-    return "You’ve been signed out. Sign in again, then try again.";
-  }
-
-  return `Mailquilt couldn’t confirm that ${name} was deleted. Try again.`;
-};
+const deleteFailureTitle = (error: Error, name: string) =>
+  matchApiError(error, {
+    fallback: `Mailquilt couldn’t confirm that ${name} was deleted. Try again.`,
+    overrides: {
+      InsufficientRole:
+        "Only an organization owner or admin can delete a provider connection.",
+      ProviderConnectionNotFound:
+        "This connection no longer exists. Someone may have deleted it.",
+      RecentSignInRequired: recentSignInMessage(
+        "Deleting a provider connection"
+      ),
+    },
+  });
 
 const deletedDescription = (
   organization: string,

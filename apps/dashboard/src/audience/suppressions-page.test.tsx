@@ -453,4 +453,27 @@ describe("suppressions page", () => {
       screen.getByRole("row", { hidden: true, name: /ada@/u })
     ).toBeTruthy();
   });
+
+  it("shows a rate-limit message instead of a connection error when CSV import is rate limited", async () => {
+    withSuppressions(() => []);
+    server.use(
+      http.post(SUPPRESSIONS, () =>
+        HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 40 },
+          { status: 429 }
+        )
+      )
+    );
+    renderPage();
+
+    await chooseFile(csvFile(["email", "ada@example.com"]));
+    await screen.findByRole("button", { name: "Suppress 1 address" });
+    submitDialog("Suppress 1 address");
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("Too many requests");
+    expect(alert.textContent).toContain("40 seconds");
+    expect(alert.textContent).not.toContain("couldn’t reach its server");
+  });
 });

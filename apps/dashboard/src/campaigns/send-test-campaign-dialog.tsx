@@ -6,9 +6,9 @@ import {
   TEST_EMAIL_LIMIT,
 } from "@repo/domain";
 import type { Campaign, Organization, TestEmailSent } from "@repo/domain";
-import { Predicate } from "effect";
 import { useId, useState } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { domainOf } from "../domains/dns-records.ts";
 import { LockSimpleIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
@@ -22,54 +22,50 @@ import { dnsProblemOf } from "./send-campaign-dialog.tsx";
 
 const SECONDS_PER_MINUTE = 60;
 
-const failureMessageOf = (error: Error, campaign: Campaign) => {
-  if (error instanceof RateLimited) {
-    const minutes = Math.max(
-      1,
-      Math.ceil(error.retryAfterSeconds / SECONDS_PER_MINUTE)
-    );
+const failureMessageOf = (error: Error, campaign: Campaign) =>
+  matchApiError(error, {
+    fallback: (failure) => {
+      const dns = dnsProblemOf(failure, "No test email was sent.");
 
-    return `You’ve sent ${TEST_EMAIL_LIMIT.max} test emails in the last ${TEST_EMAIL_LIMIT.minutes} minutes. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
-  }
+      if (dns !== undefined) {
+        return dns;
+      }
 
-  if (Predicate.isTagged(error, "OrganizationSuspended")) {
-    return "Sending for this organization is suspended. Contact your instance administrator before sending test emails.";
-  }
+      if (failure instanceof SendFailed) {
+        return failure.detail.trim() === ""
+          ? "The provider refused the test email."
+          : `The provider couldn’t send the test email: ${failure.detail}`;
+      }
 
-  if (Predicate.isTagged(error, "SendingDomainRequired")) {
-    return `Add ${domainOf(campaign.from.email)} as a sending domain before sending a test email.`;
-  }
+      return "Mailquilt couldn’t reach its server. Check your connection, then try again.";
+    },
+    overrides: {
+      CampaignNotFound:
+        "This campaign no longer exists. Someone may have deleted it.",
+      ContactNotFound:
+        "The chosen contact no longer exists. Choose another or use sample values.",
+      OrganizationSuspended:
+        "Sending for this organization is suspended. Contact your instance administrator before sending test emails.",
+      ProviderConnectionNotFound:
+        "The provider connection for this campaign was deleted. Edit the draft to choose another.",
+      RateLimited: (failure) => {
+        if (failure instanceof RateLimited) {
+          const minutes = Math.max(
+            1,
+            Math.ceil(failure.retryAfterSeconds / SECONDS_PER_MINUTE)
+          );
 
-  if (Predicate.isTagged(error, "SendingDomainNotReady")) {
-    return `${domainOf(campaign.from.email)} hasn’t passed its DKIM and DMARC checks yet.`;
-  }
+          return `You’ve sent ${TEST_EMAIL_LIMIT.max} test emails in the last ${TEST_EMAIL_LIMIT.minutes} minutes. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
+        }
 
-  const dns = dnsProblemOf(error, "No test email was sent.");
-
-  if (dns !== undefined) {
-    return dns;
-  }
-
-  if (Predicate.isTagged(error, "ProviderConnectionNotFound")) {
-    return "The provider connection for this campaign was deleted. Edit the draft to choose another.";
-  }
-
-  if (Predicate.isTagged(error, "ContactNotFound")) {
-    return "The chosen contact no longer exists. Choose another or use sample values.";
-  }
-
-  if (error instanceof SendFailed) {
-    return error.detail.trim() === ""
-      ? "The provider refused the test email."
-      : `The provider couldn’t send the test email: ${error.detail}`;
-  }
-
-  if (Predicate.isTagged(error, "SignInRequired")) {
-    return "You’ve been signed out. Sign in again, then send a test email.";
-  }
-
-  return "Mailquilt couldn’t reach its server. Check your connection, then try again.";
-};
+        return "Too many requests. Wait a moment and try again.";
+      },
+      SendingDomainNotReady: `${domainOf(campaign.from.email)} hasn’t passed its DKIM and DMARC checks yet.`,
+      SendingDomainRequired: `Add ${domainOf(campaign.from.email)} as a sending domain before sending a test email.`,
+      SignInRequired:
+        "You’ve been signed out. Sign in again, then send a test email.",
+    },
+  });
 
 type Outcome =
   | { readonly kind: "failed"; readonly message: string }
