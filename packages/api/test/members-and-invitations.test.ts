@@ -22,6 +22,7 @@ import type {
 import {
   InvitationIdSchema,
   invitationEmailSubject,
+  MAGIC_LINK_EMAIL_SUBJECT,
   OrganizationIdSchema,
   RoleSchema,
   SIGN_UP_CLOSED,
@@ -50,6 +51,7 @@ import {
   makeTestApp,
   TEST_ENCRYPTION_KEYS,
   TestApp,
+  TRUSTED_IP_HEADER,
 } from "./harness.ts";
 
 type Client = Effect.Success<typeof signedInClient>;
@@ -1119,6 +1121,82 @@ layer(TestApp, { timeout: "2 minutes" })(
             .pipe(Effect.flip);
 
           assert.strictEqual(afterRemoval._tag, "OrganizationNotFound");
+        })
+    );
+
+    test.effect(
+      "lists members and updates roles when a magic-link member has an empty name",
+      () =>
+        Effect.gen(function* magicLinkMemberWithEmptyName() {
+          const owner = yield* signedInClient;
+
+          const organization = yield* owner.organizations.create({
+            payload: { name: "Magic Org" },
+          });
+
+          const params = { organizationId: organization.id };
+          const magicEmail = uniqueEmail();
+
+          const requested = yield* send(
+            "POST",
+            "/api/auth/sign-in/magic-link",
+            {
+              body: { callbackURL: `${APP_URL}/`, email: magicEmail },
+              headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+            }
+          );
+
+          assert.strictEqual(requested.status, 200);
+
+          const outbox = yield* SystemMailerOutbox;
+
+          const magicEmailSent = (yield* outbox.sent).find(
+            (item) =>
+              item.to === magicEmail &&
+              item.subject === MAGIC_LINK_EMAIL_SUBJECT
+          );
+
+          const magicLink = magicEmailSent?.text.match(URL_IN_TEXT)?.[0];
+
+          if (magicLink === undefined) {
+            return yield* Effect.die(new Error("No magic link email was sent"));
+          }
+
+          const verified = yield* send("GET", magicLink.slice(APP_URL.length), {
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          });
+
+          assert.strictEqual(verified.status, 302);
+
+          const magicClient = yield* clientWithCookie(sessionCookie(verified));
+
+          yield* owner.invitations.create({
+            params,
+            payload: { email: magicEmail, role: "member" },
+          });
+
+          const { token } = yield* invitationTokenFor(magicEmail);
+
+          yield* magicClient.invitations.accept({ payload: { token } });
+
+          const members = yield* owner.members.list({ params });
+
+          const magicMember = members.find(
+            (item) => item.email.toLowerCase() === magicEmail.toLowerCase()
+          );
+
+          assert.isDefined(magicMember);
+          assert.strictEqual(magicMember.name, null);
+          assert.strictEqual(magicMember.role, "member");
+
+          const updated = yield* owner.members.updateRole({
+            params: { ...params, memberId: magicMember.id },
+            payload: { role: "admin" },
+          });
+
+          assert.strictEqual(updated.id, magicMember.id);
+          assert.strictEqual(updated.name, null);
+          assert.strictEqual(updated.role, "admin");
         })
     );
 

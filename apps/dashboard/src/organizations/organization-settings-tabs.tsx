@@ -246,6 +246,8 @@ const InviteMemberDialog = ({
   );
 };
 
+const memberLabel = (member: Member) => member.name ?? member.email;
+
 const RemoveMemberDialog = ({
   isSelf,
   member,
@@ -274,7 +276,10 @@ const RemoveMemberDialog = ({
       return `You will lose access to ${organization.name} immediately.`;
     }
 
-    return `${member.name} (${member.email}) will lose access to ${organization.name} immediately.`;
+    const subject =
+      member.name === null ? member.email : `${member.name} (${member.email})`;
+
+    return `${subject} will lose access to ${organization.name} immediately.`;
   })();
 
   return (
@@ -304,7 +309,7 @@ const RemoveMemberDialog = ({
               toasts.add({
                 title: isSelf
                   ? `Left ${organization.name}`
-                  : `Removed ${member.name}`,
+                  : `Removed ${memberLabel(member)}`,
               });
               onOpenChange(false);
             },
@@ -550,6 +555,8 @@ export const MembersTab = ({
         <LayerCard className="overflow-hidden">
           <div className="divide-y divide-kumo-hairline">
             {members.map((member) => {
+              const displayName = memberLabel(member);
+
               const isSelf =
                 member.email.toLowerCase() === account.email.toLowerCase();
 
@@ -560,23 +567,25 @@ export const MembersTab = ({
                 >
                   <div className="flex flex-col gap-0.5">
                     <span className="text-sm font-medium text-kumo-strong">
-                      {member.name}{" "}
+                      {displayName}{" "}
                       {isSelf ? (
                         <span className="text-xs font-normal text-kumo-subtle">
                           (you)
                         </span>
                       ) : null}
                     </span>
-                    <span className="text-xs text-kumo-subtle">
-                      {member.email}
-                    </span>
+                    {member.name === null ? null : (
+                      <span className="text-xs text-kumo-subtle">
+                        {member.email}
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     {isOwner ? (
                       <label className="flex items-center gap-1.5">
-                        <span className="sr-only">Role for {member.name}</span>
+                        <span className="sr-only">Role for {displayName}</span>
                         <select
-                          aria-label={`Role for ${member.name}`}
+                          aria-label={`Role for ${displayName}`}
                           className="h-8 rounded-lg border border-kumo-line bg-kumo-control px-2.5 text-xs font-medium text-kumo-strong"
                           disabled={updateRole.isPending}
                           onChange={(event) => {
@@ -590,7 +599,7 @@ export const MembersTab = ({
                                 {
                                   onSuccess: () =>
                                     toasts.add({
-                                      title: `Changed ${member.name} to ${ROLE_LABELS[role]}`,
+                                      title: `Changed ${displayName} to ${ROLE_LABELS[role]}`,
                                     }),
                                 }
                               );
