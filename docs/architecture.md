@@ -26,11 +26,11 @@ This is the design P1 builds toward. Where a part isn't built yet, it says **pla
 | --- | --- | --- |
 | `domain` | Schemas, branded and prefixed IDs, domain errors. No input or output | — |
 | `contract` | Effect `HttpApi` groups; the single public contract and the source of the OpenAPI spec and the dashboard's typed client | `domain` |
-| `core` | Use cases, written only against ports (Effect services) | `domain`, and `html-to-text` for a Campaign's plain-text part |
+| `core` | Use cases, written only against ports (Effect services) | `domain`, `@mailquilt/core` for visual Template validation, and `html-to-text` for a Campaign's plain-text part |
 | `api` | `HttpApi` handlers: each endpoint calls a `core` use case. Better Auth behind our allow list ([ADR 0005](adr/0005-better-auth-runs-per-request-on-the-sql-client.md)). One `ApiLive` Layer that every entry app serves | `domain`, `contract`, `core` |
 | `db` | Drizzle Postgres schema, migrations, repository implementations | `domain`, ports in `core` |
 | `providers` | One adapter per Provider, implementing its Provider port from `core`: SMTP through Nodemailer, SES through `aws4fetch` and `fetch`, Cloudflare Email (beta) through its REST API and `fetch`. Use cases reach them through `sendThrough` ([ADR 0015](adr/0015-use-cases-send-through-a-provider-connection-with-one-function.md)). SES's bounces and complaints are read from SNS, with SNS's signature checked ([ADR 0019](adr/0019-a-provider-webhook-url-carries-a-signed-token-naming-its-connection.md)) | `domain`, ports in `core` |
-| `runtime-node` | Layers for each port on Node | ports in `core`, `db`, `providers` |
+| `runtime-node` | Layers for each port on Node | `domain`, ports in `core`, `db`, `providers` |
 
 Apps only assemble Layers. `apps/server` builds one Postgres pool per process and provides every port as a request requirement of `ApiLive` via `HttpRouter.provideRequest` ([ADR 0003](adr/0003-ports-are-provided-per-request.md), [ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md)). Better Auth is built per request on the same `SqlClient` ([ADR 0005](adr/0005-better-auth-runs-per-request-on-the-sql-client.md)).
 
@@ -44,6 +44,7 @@ Apps only assemble Layers. `apps/server` builds one Postgres pool per process an
 - **Campaign totals and Contact engagement summaries** (last sent, opened and clicked; counts) are stored in separate tables (`campaign_totals`, `contact_engagement`) and outlive raw events.
 - **Bulk writes are set-based**, never one query per Contact.
 - **Migrations are expand-then-contract:** add in one release, remove in a later one.
+- **Paired nullable columns and FK indexes:** every paired nullable column set ships with a `CHECK ((a IS NULL) = (b IS NULL))` constraint, and every `ON DELETE CASCADE` or `ON DELETE SET NULL` foreign key ships with a non-partial leading index in the same migration.
 
 ## Sending pipeline (outline)
 

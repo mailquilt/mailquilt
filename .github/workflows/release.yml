@@ -12,6 +12,7 @@ jobs:
   release:
     name: Build, sign, and publish release
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     permissions:
       contents: write
       packages: write
@@ -159,8 +160,10 @@ jobs:
           )
 
           notes_file=$(mktemp)
-          trap 'rm -f "$notes_file"' EXIT
+          merged_notes_file=$(mktemp)
+          trap 'rm -f "$notes_file" "$merged_notes_file"' EXIT
           cat > "$notes_file" <<EOF
+          <!-- mailquilt-release-artifacts:start -->
           ### Container image
 
           \`\`\`
@@ -178,11 +181,37 @@ jobs:
             --certificate-oidc-issuer='https://token.actions.githubusercontent.com' \\
             ${IMAGE}@${INDEX_DIGEST}
           \`\`\`
+          <!-- mailquilt-release-artifacts:end -->
           EOF
 
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
-            gh release edit "$RELEASE_TAG" --notes-file "$notes_file"
+            existing_notes=$(gh release view "$RELEASE_TAG" --json body --jq '.body')
+            EXISTING_NOTES="$existing_notes" NOTES_FILE="$notes_file" MERGED_NOTES_FILE="$merged_notes_file" python3 - <<'PY'
+          import os, re
+
+          existing = os.environ.get("EXISTING_NOTES", "").strip()
+          with open(os.environ["NOTES_FILE"], "r", encoding="utf-8") as f:
+            block = f.read().strip()
+
+          start = "<!-- mailquilt-release-artifacts:start -->"
+          end = "<!-- mailquilt-release-artifacts:end -->"
+          pattern = re.compile(re.escape(start) + r".*?" + re.escape(end), re.DOTALL)
+
+          if pattern.search(existing):
+            merged = pattern.sub(lambda _: block, existing, count=1)
+          elif "### Container image" in existing:
+            prefix = existing.split("### Container image", 1)[0].rstrip()
+            merged = f"{prefix}\n\n{block}" if prefix else block
+          elif existing:
+            merged = f"{existing}\n\n{block}"
+          else:
+            merged = block
+
+          with open(os.environ["MERGED_NOTES_FILE"], "w", encoding="utf-8") as f:
+            f.write(merged + "\n")
+          PY
+            gh release edit "$RELEASE_TAG" --notes-file "$merged_notes_file"
           else
             prerelease_flag=()
             if [[ "$RELEASE_TAG" == *-* ]]; then

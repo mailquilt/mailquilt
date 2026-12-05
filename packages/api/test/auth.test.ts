@@ -1290,6 +1290,7 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
           where identifier like 'magic-link:%'
         `;
 
+        assert.isAbove(storedRows.length, 0);
         assert.isTrue(
           storedRows.every((row) => !row.identifier.includes(rawToken))
         );

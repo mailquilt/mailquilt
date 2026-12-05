@@ -157,7 +157,10 @@ describe("setup steps", () => {
         organizations = [ACME];
 
         return HttpResponse.json(ACME, { status: 201 });
-      })
+      }),
+      NO_DOMAINS,
+      NO_CONTACTS,
+      NO_CAMPAIGNS
     );
 
     renderWithOrganizations(<SignedInHome />);

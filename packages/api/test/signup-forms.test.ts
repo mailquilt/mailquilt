@@ -344,6 +344,8 @@ layer(TestApp, { timeout: 60_000 })(
             "/subscribe/double-opt-in-digest?submitted=1"
           );
 
+          assert.strictEqual(submittedPage.status, 200);
+
           const submittedHtml = yield* Effect.promise(() =>
             submittedPage.text()
           );

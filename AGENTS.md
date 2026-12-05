@@ -60,9 +60,9 @@ This project uses **Ultracite**, a zero-config preset that enforces strict code 
 
 ## Quick Reference
 
-- **Format code**: `pnpm exec ultracite fix`
-- **Check for issues**: `pnpm exec ultracite check`
-- **Diagnose setup**: `pnpm exec ultracite doctor`
+- **Format code**: `./node_modules/.bin/ultracite fix`
+- **Check for issues**: `./node_modules/.bin/ultracite check`
+- **Diagnose setup**: `./node_modules/.bin/ultracite doctor`
 
 Oxlint + Oxfmt (the underlying engine) provides robust linting and formatting. Most issues are automatically fixable.
 
@@ -184,4 +184,4 @@ Oxlint + Oxfmt will catch most mechanical issues automatically. Focus your atten
 
 ---
 
-Most formatting and common issues are automatically fixed by Oxlint + Oxfmt. Run `pnpm exec ultracite fix` before committing to ensure compliance.
+Most formatting and common issues are automatically fixed by Oxlint + Oxfmt. Run `./node_modules/.bin/ultracite fix` before committing to ensure compliance.

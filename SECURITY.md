@@ -8,7 +8,7 @@ Please include:
 
 - what an attacker can do, and what they need first (an account, a role, a network position)
 - the steps to reproduce it, or a proof of concept
-- the version or commit you tested, and whether it was on Cloudflare or Docker
+- the version or commit you tested, and how it is deployed (for example, Docker Compose or Coolify)
 
 Only the maintainers can see the report. We reply in the report's thread, work on the fix in a private fork, and publish a GitHub security advisory with the release that fixes it. We credit you in the advisory unless you'd rather we didn't.
 

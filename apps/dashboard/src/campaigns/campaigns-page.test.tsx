@@ -149,8 +149,7 @@ describe("campaigns page", () => {
   });
 
   it("says when a scheduled campaign goes, on your clock, and when a draft missed its time", async () => {
-    const zone = process.env.TZ;
-    process.env.TZ = "Europe/London";
+    vi.stubEnv("TZ", "Europe/London");
     vi.useFakeTimers({
       now: new Date("2026-11-27T10:20:00.000Z"),
       shouldAdvanceTime: true,
@@ -191,7 +190,7 @@ describe("campaigns page", () => {
       expect(within(missed).getByText("Missed Nov 30")).toBeDefined();
     } finally {
       vi.useRealTimers();
-      process.env.TZ = zone;
+      vi.unstubAllEnvs();
     }
   });
 

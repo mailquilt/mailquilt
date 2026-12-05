@@ -10,14 +10,14 @@ Mailquilt isn't released yet. P1, the first release, is being built; [ROADMAP.md
 
 What works today:
 
-- First-run setup, which creates the instance admin. Sign-up is invite-only by default.
-- Sign-up and sign-in with email and password, with email verification.
-- Organizations, each with its own Contacts, Lists, Provider Connections and Campaigns.
-- Adding Contacts and Lists.
-- SMTP Provider Connections, with a test email.
-- Sending a Campaign to several Lists, leaving out others, in the background.
+- First-run setup, which creates the instance admin. Sign-up is invite-only by default, with email verification, magic links, optional Google/GitHub OAuth, password reset, Have I Been Pwned checks, and optional TOTP two-factor sign-in.
+- Organizations with role-based access (`owner`, `admin`, `member`), signed invitations, security event logs, and scoped Bearer API keys (`mq_…`) with a generated OpenAPI 3.1 spec.
+- Contacts with typed custom fields, filtering, CSV import and export, Lists with double opt-in and public signup forms, and Suppressions (manual, CSV, and bounce/complaint).
+- Sending Domains with live DKIM and DMARC verification, plus SMTP, Amazon SES (with SNS bounce/complaint webhooks), and Cloudflare Email (beta) Provider Connections.
+- Visual, MJML, and raw HTML Templates with S3-compatible image uploads.
+- Campaigns sent immediately or scheduled in a chosen time zone, with pause/resume/cancel, unsubscribe and preference-center public pages, open/click tracking, and delivery reports.
 
-Unsubscribe links, Suppressions, scheduling, templates, imports and the other P1 features are still to come, so don't send to real audiences yet.
+P1 is still in pre-release testing and hardening, so treat it as beta until the first tagged release.
 
 ## Run it with Docker
 

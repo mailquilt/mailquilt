@@ -21,7 +21,13 @@ import {
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { CampaignPage } from "./campaign-page.tsx";
-import { CAMPAIGN, DRAFT, ready, RECIPIENT_COUNT } from "./test-campaigns.ts";
+import {
+  CAMPAIGN,
+  campaignPageDefaults,
+  DRAFT,
+  ready,
+  RECIPIENT_COUNT,
+} from "./test-campaigns.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -71,14 +77,13 @@ const submit = (dialog: HTMLElement) =>
   fireEvent.submit(dialog.querySelector("form") ?? document.body);
 
 describe("scheduling a campaign", () => {
-  const zone = process.env.TZ;
-
   beforeAll(() => {
     // WARNING: the viewer's time zone is the browser's, so the tests set one; what they show "for you" depends on it.
-    process.env.TZ = "Europe/London";
+    vi.stubEnv("TZ", "Europe/London");
   });
 
   beforeEach(() => {
+    server.use(...campaignPageDefaults);
     vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
   });
 
@@ -87,7 +92,7 @@ describe("scheduling a campaign", () => {
   });
 
   afterAll(() => {
-    process.env.TZ = zone;
+    vi.unstubAllEnvs();
   });
 
   it("schedules a draft for a day and time in the time zone chosen, and says when that is for you", async () => {

@@ -4,7 +4,7 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import { DateTime, Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ACME_DOMAIN_HELD } from "../domains/test-domains.ts";
 import {
@@ -17,6 +17,7 @@ import { SENDING_POLL_MS } from "./campaigns-api.ts";
 import {
   CAMPAIGN,
   CAMPAIGNS,
+  campaignPageDefaults,
   DRAFT,
   OFFERS,
   ready,
@@ -85,6 +86,9 @@ const AddressAddedLater = () => {
 };
 
 describe("one campaign's page", () => {
+  beforeEach(() => {
+    server.use(...campaignPageDefaults);
+  });
   afterEach(() => {
     vi.useRealTimers();
   });

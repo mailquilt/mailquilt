@@ -354,11 +354,13 @@ const sendTimesOf = (
 const assertNoEarlierThanSlots = (
   times: readonly number[],
   intervalMs: number
-) =>
+) => {
+  assert.isAbove(times.length, 0);
   assert.isTrue(
     times.every((time, slot) => time >= slot * intervalMs),
     `Sent at ${JSON.stringify(times)} ms, slots ${intervalMs} ms apart`
   );
+};
 
 const SES_ACCOUNT = {
   credentials: {

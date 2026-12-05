@@ -32,7 +32,7 @@ reviews:
     - label: "area: auth"
       instructions: Changes to sign-in, sessions, API keys or Better Auth.
     - label: "area: ops"
-      instructions: Changes to CI, Docker, compose files, deployment, the Cloudflare or Node runtimes, or release tooling.
+      instructions: Changes to CI, Docker, compose files, deployment, the Node runtime, or release tooling.
     - label: "area: docs"
       instructions: Changes only to documentation, ADRs or agent docs.
     - label: security
@@ -54,7 +54,7 @@ reviews:
     - path: "packages/{api,core,domain,db}/**/*.ts"
       instructions: >-
         Every query and endpoint must be scoped to one Organization (ADR 0007, ADR 0014). Flag any path where one Organization could read or change another's data, and any new endpoint without a case in packages/api/test/organization-isolation.test.ts. Long collections are paged by id (ADR 0008). Ids follow the TypeID format (ADR 0006).
-    - path: "packages/{providers,runtime-cloudflare,runtime-node}/**/*.ts"
+    - path: "packages/{providers,runtime-node}/**/*.ts"
       instructions: >-
         Outbound connections must go to the address the SSRF guard checked (ADR 0010, docs/security.md). Secrets are sealed under versioned keys bound to their row (ADR 0009) and must never be logged. Ports are provided per request (ADR 0003).
     - path: "apps/dashboard/**"

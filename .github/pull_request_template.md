@@ -11,7 +11,7 @@ Closes #
 ## Checklist
 
 - [ ] The change was agreed in the issue above, or it's a small fix
-- [ ] `pnpm lint`, `pnpm check-types` and `pnpm test` pass
+- [ ] `pnpm check`, `pnpm check-types` and `pnpm test` pass
 - [ ] Each new test was seen failing without the change
 - [ ] A new endpoint has a case in the cross-Organization isolation suite, and one that takes another resource's ID also has a case sending a valid ID of a resource another Organization owns, such as its List, from inside your own
 - [ ] What the docs and API descriptions say was checked against the code, not written from memory

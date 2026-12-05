@@ -34,6 +34,36 @@ const DEFAULT_HANDLERS = [
   http.get("*/api/organizations/:organizationId/provider-connections", () =>
     HttpResponse.json([])
   ),
+  http.get("*/api/organizations/:organizationId/campaigns", () =>
+    HttpResponse.json({
+      campaigns: [],
+      next: null,
+      previous: null,
+      start: 0,
+      total: 0,
+    })
+  ),
+  http.get("*/api/organizations/:organizationId/sending-domains", () =>
+    HttpResponse.json([])
+  ),
+  http.get("*/api/organizations/:organizationId/suppressions", () =>
+    HttpResponse.json({
+      next: null,
+      previous: null,
+      start: 0,
+      suppressions: [],
+      total: 0,
+    })
+  ),
+  http.get("*/api/organizations/:organizationId/templates", () =>
+    HttpResponse.json({
+      next: null,
+      previous: null,
+      start: 0,
+      templates: [],
+      total: 0,
+    })
+  ),
 ];
 
 const SESSION = {

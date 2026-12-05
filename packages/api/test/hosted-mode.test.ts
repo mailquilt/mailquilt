@@ -482,6 +482,23 @@ layer(
 
         assert.strictEqual(contactsWhileSuspended.total, 0);
 
+        const memberSuspendError = yield* client.instance
+          .suspendOrganization({
+            params: { organizationId: org.id },
+            payload: { reason: "Unauthorized attempt" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(memberSuspendError._tag, "InstanceAdminRequired");
+
+        const memberUnsuspendError = yield* client.instance
+          .unsuspendOrganization({
+            params: { organizationId: org.id },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(memberUnsuspendError._tag, "InstanceAdminRequired");
+
         const unsuspended = yield* admin.instance.unsuspendOrganization({
           params: { organizationId: org.id },
         });
