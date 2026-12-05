@@ -5,7 +5,7 @@ import {
   authClient,
   authErrorMessage,
   EMAIL_VERIFIED_PATH,
-  TURNSTILE_TOKEN_HEADER,
+  turnstileFetchOptions,
   UNREACHABLE_MESSAGE,
 } from "./auth-client.ts";
 import { NewAccountForm } from "./new-account-form.tsx";
@@ -45,9 +45,7 @@ export const SignUpForm = ({
       authClient.signUp.email({
         ...input.account,
         callbackURL: EMAIL_VERIFIED_PATH,
-        fetchOptions: input.token
-          ? { headers: { [TURNSTILE_TOKEN_HEADER]: input.token } }
-          : undefined,
+        fetchOptions: turnstileFetchOptions(input.token),
       }),
     onSuccess: (result, variables) => {
       if (result.error) {

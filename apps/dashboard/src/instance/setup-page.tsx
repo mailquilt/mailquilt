@@ -1,9 +1,14 @@
 import { Banner, Button } from "@cloudflare/kumo";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { Predicate } from "effect";
+import { useCallback, useState } from "react";
 
-import { UNREACHABLE_MESSAGE } from "../auth/auth-client.ts";
+import {
+  PASSWORD_COMPROMISED_MESSAGE,
+  UNREACHABLE_MESSAGE,
+} from "../auth/auth-client.ts";
 import { NewAccountForm } from "../auth/new-account-form.tsx";
+import { TurnstileWidget } from "../auth/turnstile-widget.tsx";
 import { WarningIcon } from "../icons/icons.tsx";
 import { AuthHeading } from "../layout/auth-layout.tsx";
 import { useMarkSetUp, useSetUpInstance } from "./instance-api.ts";
@@ -23,12 +28,33 @@ export const SetupPage = () => {
   const navigate = useNavigate();
   const status = useInstanceStatusOfGate();
 
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileError, setTurnstileError] = useState<string | null>(null);
+  const [resetSignal, setResetSignal] = useState(0);
+
+  const handleToken = useCallback((token: string | null) => {
+    setTurnstileToken(token);
+
+    if (token !== null) {
+      setTurnstileError(null);
+    }
+  }, []);
+
   // WARNING: only before a try; afterwards this page leads the way itself, and a redirect here would cut in front of it.
   if (status.setUp && setUp.isIdle) {
     return <Navigate replace to="/sign-in" />;
   }
 
   const taken = Predicate.isTagged(setUp.error, "SetupClosed");
+  const compromised = Predicate.isTagged(setUp.error, "PasswordCompromised");
+
+  let problem: string | null = null;
+
+  if (compromised) {
+    problem = PASSWORD_COMPROMISED_MESSAGE;
+  } else if (setUp.isError) {
+    problem = UNREACHABLE_MESSAGE;
+  }
 
   const goToSignIn = async ({ justSetUp }: { justSetUp: boolean }) => {
     await markSetUp();
@@ -60,24 +86,48 @@ export const SetupPage = () => {
       ) : (
         <>
           <NewAccountForm
+            afterFields={
+              <TurnstileWidget
+                error={turnstileError}
+                onToken={handleToken}
+                resetSignal={resetSignal}
+                siteKey={status.turnstileSiteKey}
+              />
+            }
             busy={setUp.isPending}
             busyLabel="Creating admin account…"
-            onSubmit={(account) =>
-              setUp.mutate(account, {
-                onSuccess: async (outcome) => {
-                  if (outcome === "set up") {
-                    return goToSignIn({ justSetUp: true });
-                  }
+            onSubmit={(account) => {
+              if (status.turnstileSiteKey && !turnstileToken) {
+                setTurnstileError(
+                  "Complete the verification challenge and try again."
+                );
 
-                  await markSetUp();
-                  await navigate({
-                    state: { justSetUp: true },
-                    to: "/instance",
-                  });
-                },
-              })
-            }
-            problem={setUp.isError ? UNREACHABLE_MESSAGE : null}
+                return;
+              }
+
+              setUp.mutate(
+                { ...account, turnstileToken },
+                {
+                  onError: () => {
+                    if (status.turnstileSiteKey) {
+                      setResetSignal((count) => count + 1);
+                    }
+                  },
+                  onSuccess: async (outcome) => {
+                    if (outcome === "set up") {
+                      return goToSignIn({ justSetUp: true });
+                    }
+
+                    await markSetUp();
+                    await navigate({
+                      state: { justSetUp: true },
+                      to: "/instance",
+                    });
+                  },
+                }
+              );
+            }}
+            problem={problem}
             submitLabel="Create admin account"
           />
           <p className="mt-5 text-base text-pretty text-kumo-subtle">

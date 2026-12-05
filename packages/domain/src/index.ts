@@ -13,6 +13,8 @@ export {
   SIGN_UP_CLOSED,
 } from "./account.ts";
 
+export { PasswordCompromised } from "./password-compromised.ts";
+
 export { AddedToList, MAX_CONTACTS_ADDED_AT_ONCE } from "./added-to-list.ts";
 
 export {

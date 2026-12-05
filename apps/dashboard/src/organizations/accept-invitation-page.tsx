@@ -7,6 +7,7 @@ import { authClient } from "../auth/auth-client.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { AuthHeading, AuthLayout } from "../layout/auth-layout.tsx";
 import { PatchLoader } from "../layout/empty-state.tsx";
+import { PageLoadFailed } from "../layout/page-states.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useAcceptInvitation, useInvitationPreview } from "./members-api.ts";
 import { ROLE_LABELS } from "./roles.tsx";
@@ -105,7 +106,11 @@ export const AcceptInvitationPage = ({
         ) : (
           <Button
             onClick={() => {
-              preview.refetch();
+              void preview.refetch();
+
+              if (session.error) {
+                void session.refetch();
+              }
             }}
             type="button"
             variant="primary"
@@ -114,6 +119,18 @@ export const AcceptInvitationPage = ({
           </Button>
         )}
       </AuthLayout>
+    );
+  }
+
+  if (!session.data && session.error) {
+    return (
+      <PageLoadFailed
+        description="Check your connection, then try again."
+        onRetry={() => {
+          void session.refetch();
+        }}
+        title="Mailquilt couldn’t check your session"
+      />
     );
   }
 

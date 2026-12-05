@@ -70,6 +70,7 @@ const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "NotFound",
   "OrganizationNotFound",
   "OrganizationSuspended",
+  "PasswordCompromised",
   "PostalAddressRequired",
   "ProviderConnectionNotFound",
   "RateLimited",

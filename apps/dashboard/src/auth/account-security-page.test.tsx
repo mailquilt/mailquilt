@@ -220,4 +220,293 @@ describe("Account security page", () => {
 
     unsubscribe?.();
   });
+
+  it("shows clear guidance when a passwordless account tries to set up two-factor authentication", async () => {
+    server.use(
+      http.post("*/api/auth/two-factor/enable", () =>
+        HttpResponse.json(
+          { code: "PASSWORD_NOT_SET", message: "No password set" },
+          { status: 400 }
+        )
+      )
+    );
+
+    renderPage({ twoFactorEnabled: false });
+
+    fireEvent.change(await screen.findByLabelText("Current password"), {
+      target: { value: "any-password" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Set up authenticator app" })
+    );
+
+    await expect(
+      screen.findByText(
+        "This account doesn’t have a password because it was created with a social provider or magic link. Two-factor authentication currently requires a password-based account."
+      )
+    ).resolves.toBeDefined();
+  });
+
+  it("guards Cancel while verifying TOTP and clears the code when cancelling", async () => {
+    let releaseVerify: ((value: undefined) => void) | undefined;
+
+    // oxlint-disable-next-line promise/avoid-new -- the test holds verification open to check the pending Cancel guard.
+    const verifyPending = new Promise<undefined>((resolve) => {
+      releaseVerify = resolve;
+    });
+
+    server.use(
+      http.post("*/api/auth/two-factor/enable", () =>
+        HttpResponse.json({
+          backupCodes: ["a84k-9m2p"],
+          totpURI:
+            "otpauth://totp/Mailquilt:priya@fernhillcoffee.com?secret=JBSWY3DPEHPK3PXP&issuer=Mailquilt",
+        })
+      ),
+      http.post("*/api/auth/two-factor/verify-totp", async () => {
+        await verifyPending;
+
+        return HttpResponse.json(
+          { code: "INVALID_CODE", message: "Invalid code" },
+          { status: 400 }
+        );
+      })
+    );
+
+    renderPage({ twoFactorEnabled: false });
+
+    fireEvent.change(await screen.findByLabelText("Current password"), {
+      target: { value: "correct horse battery staple" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Set up authenticator app" })
+    );
+
+    const codeInput = await screen.findByLabelText("Verification code");
+    fireEvent.change(codeInput, { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify and enable" }));
+
+    const cancelButton = screen.getByRole("button", { name: "Cancel" });
+    await expect
+      .poll(() => cancelButton.getAttribute("aria-disabled"))
+      .toBe("true");
+    fireEvent.click(cancelButton);
+    expect(screen.getByLabelText("Verification code")).toBeDefined();
+
+    releaseVerify?.(undefined);
+
+    await expect(
+      screen.findByText(
+        "That verification code didn’t match. Check it and try again."
+      )
+    ).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await expect(
+      screen.findByRole("button", { name: "Set up authenticator app" })
+    ).resolves.toBeDefined();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Set up authenticator app" })
+    );
+
+    const freshCodeInput = await screen.findByLabelText("Verification code");
+
+    expect(freshCodeInput).toHaveProperty("value", "");
+  });
+
+  it("shows RECENT_SIGN_IN_REQUIRED and disables two-factor authentication through DisableTwoFactorDialog", async () => {
+    let attempt = 0;
+
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
+      http.post("*/api/auth/two-factor/disable", () => {
+        attempt += 1;
+
+        if (attempt === 1) {
+          return HttpResponse.json(
+            {
+              code: "RECENT_SIGN_IN_REQUIRED",
+              message: "Recent sign-in required",
+            },
+            { status: 403 }
+          );
+        }
+
+        return HttpResponse.json({ status: true });
+      })
+    );
+
+    renderPage({ twoFactorEnabled: true });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Disable two-factor" })
+    );
+
+    const passwordInput = await screen.findByLabelText("Current password");
+    fireEvent.change(passwordInput, {
+      target: { value: "correct horse battery staple" },
+    });
+
+    const submitButtons = screen.getAllByRole("button", {
+      name: "Disable two-factor",
+    });
+
+    const dialogConfirm = submitButtons.at(-1);
+
+    if (!dialogConfirm) {
+      throw new Error("Expected dialog confirm button");
+    }
+
+    fireEvent.click(dialogConfirm);
+
+    await expect(
+      screen.findByText(
+        "This action requires a sign-in within the last 10 minutes. Sign out and sign back in, then try again."
+      )
+    ).resolves.toBeDefined();
+
+    fireEvent.click(dialogConfirm);
+
+    await expect(
+      screen.findByRole("button", { name: "Set up authenticator app" })
+    ).resolves.toBeDefined();
+  });
+
+  it("regenerates backup codes and displays errors in RegenerateCodesDialog", async () => {
+    let attempt = 0;
+
+    server.use(
+      http.post("*/api/auth/two-factor/generate-backup-codes", () => {
+        attempt += 1;
+
+        if (attempt === 1) {
+          return HttpResponse.json(
+            { code: "INVALID_PASSWORD", message: "Invalid password" },
+            { status: 400 }
+          );
+        }
+
+        return HttpResponse.json({
+          backupCodes: ["new1-2345", "new6-7890"],
+        });
+      })
+    );
+
+    renderPage({ twoFactorEnabled: true });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Regenerate backup codes" })
+    );
+
+    fireEvent.change(await screen.findByLabelText("Current password"), {
+      target: { value: "wrong-password" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Generate new codes" }));
+
+    await expect(
+      screen.findByText("Your password is incorrect.")
+    ).resolves.toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("Current password"), {
+      target: { value: "correct horse battery staple" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Generate new codes" }));
+
+    await expect(screen.findByText("new1-2345")).resolves.toBeDefined();
+    expect(screen.getByText("new6-7890")).toBeDefined();
+  });
+
+  it("shows session revocation errors, clears stale sibling errors on success, and guards concurrent revocations", async () => {
+    let revokeOthersCalls = 0;
+    let releaseRevokeOthers: ((value: undefined) => void) | undefined;
+
+    // oxlint-disable-next-line promise/avoid-new -- the test holds revoke-other-sessions open to verify concurrent revocation guards.
+    const revokeOthersPending = new Promise<undefined>((resolve) => {
+      releaseRevokeOthers = resolve;
+    });
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { id: "ses_1", token: "tok_current" },
+          user: {
+            email: "priya@fernhillcoffee.com",
+            id: "usr_1",
+            instanceAdmin: false,
+            name: "Priya Shah",
+          },
+        })
+      ),
+      http.get("*/api/auth/list-sessions", () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-04T10:00:00.000Z",
+            id: "ses_1",
+            ipAddress: "203.0.113.10",
+            token: "tok_current",
+            updatedAt: "2026-12-04T10:05:00.000Z",
+            userAgent:
+              "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/18.0 Safari/605.1.15",
+          },
+          {
+            createdAt: "2026-12-02T09:00:00.000Z",
+            id: "ses_2",
+            ipAddress: "198.51.100.4",
+            token: "tok_other",
+            updatedAt: "2026-12-02T09:00:00.000Z",
+            userAgent:
+              "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1",
+          },
+        ])
+      ),
+      http.post("*/api/auth/revoke-session", () =>
+        HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      ),
+      http.post("*/api/auth/revoke-other-sessions", async () => {
+        revokeOthersCalls += 1;
+        await revokeOthersPending;
+
+        return HttpResponse.json({ status: true });
+      })
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderPage({ activeTab: "sessions" });
+
+    const singleRevoke = await screen.findByRole("button", {
+      name: "Revoke iOS · Mobile Safari",
+    });
+
+    fireEvent.click(singleRevoke);
+
+    await expect(
+      screen.findByText(
+        "Mailquilt couldn’t revoke that session. Check your connection, then try again."
+      )
+    ).resolves.toBeDefined();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Revoke other sessions" })
+    );
+
+    await expect.poll(() => revokeOthersCalls).toBe(1);
+    expect(
+      screen.queryByText(
+        "Mailquilt couldn’t revoke that session. Check your connection, then try again."
+      )
+    ).toBeNull();
+    expect(singleRevoke.getAttribute("aria-disabled")).toBe("true");
+
+    releaseRevokeOthers?.(undefined);
+
+    await expect
+      .poll(() => singleRevoke.getAttribute("aria-disabled"))
+      .toBeNull();
+    expect(
+      screen.queryByText(
+        "Mailquilt couldn’t revoke that session. Check your connection, then try again."
+      )
+    ).toBeNull();
+  });
 });

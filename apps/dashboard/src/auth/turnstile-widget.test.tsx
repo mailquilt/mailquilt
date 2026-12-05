@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { authErrorMessage } from "./auth-client.ts";
@@ -6,40 +6,201 @@ import { TurnstileWidget } from "./turnstile-widget.tsx";
 
 const SCRIPT_ID = "mailquilt-turnstile-script";
 
+const findTurnstileScript = () =>
+  document.querySelector<HTMLScriptElement>(`#${SCRIPT_ID}`);
+
+const insertInFlightTurnstileScript = () => {
+  const script = document.createElement("script");
+  script.id = SCRIPT_ID;
+  script.dataset.state = "loading";
+  document.head.append(script);
+
+  return script;
+};
+
 describe("authErrorMessage and TurnstileWidget", () => {
   afterEach(() => {
-    document.querySelector(`#${SCRIPT_ID}`)?.remove();
+    findTurnstileScript()?.remove();
     delete window.turnstile;
+    vi.restoreAllMocks();
   });
 
-  it("maps Better Auth TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE to a clear message", () => {
-    expect(
-      authErrorMessage({ code: "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE" })
-    ).toBe("Too many incorrect codes. Sign in again to request a new one.");
+  it("maps Better Auth error codes to clear messages", () => {
+    expect({
+      invalidCode: authErrorMessage({ code: "INVALID_CODE" }),
+      passwordNotSet: authErrorMessage({ code: "PASSWORD_NOT_SET" }),
+      tooManyAttempts: authErrorMessage({
+        code: "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE",
+      }),
+    }).toStrictEqual({
+      invalidCode:
+        "That verification code didn’t match. Check it and try again.",
+      passwordNotSet:
+        "This account doesn’t have a password because it was created with a social provider or magic link. Two-factor authentication currently requires a password-based account.",
+      tooManyAttempts:
+        "Too many incorrect codes. Sign in again to request a new one.",
+    });
   });
 
-  it("replaces a failed Turnstile script tag and does not leave a dead script element behind after error", () => {
+  it("renders nothing and appends no script when siteKey is absent", () => {
+    const appendSpy = vi.spyOn(document.head, "append");
+
+    const { container } = render(
+      <TurnstileWidget onToken={() => {}} resetSignal={0} siteKey={null} />
+    );
+
+    expect(container.innerHTML).toBe("");
+    expect(appendSpy).not.toHaveBeenCalled();
+  });
+
+  it("replaces a failed script, shows retry UI on error, and moves focus to the verification group on retry", async () => {
     const staleScript = document.createElement("script");
     staleScript.id = SCRIPT_ID;
     staleScript.dataset.state = "error";
     document.head.append(staleScript);
 
     const appendSpy = vi.spyOn(document.head, "append");
+    const tokens: (string | null)[] = [];
 
-    const mounted = render(
+    render(
       <TurnstileWidget
-        onToken={vi.fn<(token: string | null) => void>()}
+        onToken={(token) => tokens.push(token)}
         resetSignal={0}
         siteKey="0x4AAAAAA_test_site_key"
       />
     );
 
-    expect(staleScript.isConnected).toBeFalsy();
-    expect(appendSpy).toHaveBeenCalledOnce();
+    await expect(
+      screen.findByText("Human verification failed to load.")
+    ).resolves.toBeDefined();
 
-    mounted.unmount();
+    expect({
+      appendedCount: appendSpy.mock.calls.length,
+      lastToken: tokens.at(-1),
+      remainingScript: findTurnstileScript(),
+      staleConnected: staleScript.isConnected,
+    }).toStrictEqual({
+      appendedCount: 1,
+      lastToken: null,
+      remainingScript: null,
+      staleConnected: false,
+    });
 
-    expect(document.querySelector(`#${SCRIPT_ID}`)).toBeNull();
-    appendSpy.mockRestore();
+    const retryButton = screen.getByRole("button", { name: "Try again" });
+    retryButton.focus();
+
+    window.turnstile = {
+      remove: () => {},
+      render: () => "widget-retry",
+      reset: () => {},
+    };
+
+    fireEvent.click(retryButton);
+
+    const group = await screen.findByRole("group", {
+      name: "Human verification",
+    });
+
+    expect(document.activeElement).toBe(group);
+  });
+
+  it("shows load failure when the script load event fires without initializing window.turnstile", () => {
+    const script = insertInFlightTurnstileScript();
+    const tokens: (string | null)[] = [];
+
+    render(
+      <TurnstileWidget
+        onToken={(token) => tokens.push(token)}
+        resetSignal={0}
+        siteKey="0x4AAAAAA_test_site_key"
+      />
+    );
+
+    act(() => {
+      script.dispatchEvent(new Event("load"));
+    });
+
+    expect(
+      screen.getByText("Human verification failed to load.")
+    ).toBeDefined();
+    expect({
+      lastToken: tokens.at(-1),
+      remainingScript: findTurnstileScript(),
+    }).toStrictEqual({
+      lastToken: null,
+      remainingScript: null,
+    });
+  });
+
+  it("mounts on script load, handles callbacks, resets on resetSignal, and removes widget on unmount", () => {
+    const script = insertInFlightTurnstileScript();
+    const tokens: (string | null)[] = [];
+    const resetIds: string[] = [];
+    const removedIds: string[] = [];
+    let renderedSiteKey: string | undefined;
+
+    let capturedCallbacks:
+      | {
+          readonly callback: (token: string) => void;
+          readonly "expired-callback": () => void;
+          readonly "error-callback": () => void;
+        }
+      | undefined;
+
+    const { rerender, unmount } = render(
+      <TurnstileWidget
+        onToken={(token) => tokens.push(token)}
+        resetSignal={0}
+        siteKey="0x4AAAAAA_test_site_key"
+      />
+    );
+
+    window.turnstile = {
+      remove: (widgetId) => {
+        removedIds.push(widgetId);
+      },
+      render: (_container, options) => {
+        renderedSiteKey = options.sitekey;
+        capturedCallbacks = options;
+
+        return "widget-42";
+      },
+      reset: (widgetId) => {
+        resetIds.push(widgetId);
+      },
+    };
+
+    act(() => {
+      script.dispatchEvent(new Event("load"));
+    });
+
+    act(() => {
+      capturedCallbacks?.callback("tok-1");
+      capturedCallbacks?.["expired-callback"]();
+      capturedCallbacks?.callback("tok-2");
+      capturedCallbacks?.["error-callback"]();
+    });
+
+    rerender(
+      <TurnstileWidget
+        onToken={(token) => tokens.push(token)}
+        resetSignal={1}
+        siteKey="0x4AAAAAA_test_site_key"
+      />
+    );
+
+    unmount();
+
+    expect({
+      removedIds,
+      renderedSiteKey,
+      resetIds,
+      tokens,
+    }).toStrictEqual({
+      removedIds: ["widget-42"],
+      renderedSiteKey: "0x4AAAAAA_test_site_key",
+      resetIds: ["widget-42"],
+      tokens: ["tok-1", null, "tok-2", null, null],
+    });
   });
 });

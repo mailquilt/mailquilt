@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -263,7 +263,7 @@ describe("sign-in form", () => {
       ),
       http.post("*/api/auth/two-factor/verify-totp", () =>
         HttpResponse.json(
-          { code: "INVALID_TOTP_CODE", message: "Invalid code" },
+          { code: "INVALID_CODE", message: "Invalid code" },
           { status: 400 }
         )
       ),
@@ -301,5 +301,234 @@ describe("sign-in form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
 
     await expect.poll(() => backupSubmitted).toBe("a84k-9m2p");
+  });
+
+  it("requires Turnstile on hosted social sign-in, sends errorCallbackURL and x-turnstile-token, and resets on error", async () => {
+    let capturedHeader: string | null = null;
+    let capturedBody: unknown;
+    let requestCount = 0;
+    let resetCalls = 0;
+    let widgetCallback: ((token: string) => void) | undefined;
+
+    window.turnstile = {
+      remove: () => {},
+      render: (_container, options) => {
+        widgetCallback = options.callback;
+
+        return "social-widget-1";
+      },
+      reset: () => {
+        resetCalls += 1;
+      },
+    };
+
+    server.use(
+      http.post("*/api/auth/sign-in/social", async ({ request }) => {
+        requestCount += 1;
+        capturedHeader = request.headers.get("x-turnstile-token");
+        capturedBody = await request.json();
+
+        return HttpResponse.json(
+          { code: "CAPTCHA_FAILED", message: "Captcha failed" },
+          { status: 403 }
+        );
+      })
+    );
+
+    try {
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <SignInForm
+            socialProviders={{ github: true, google: true }}
+            turnstileSiteKey="0x4HOSTEDSITEKEY"
+          />
+        </QueryClientProvider>
+      );
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" })
+      );
+
+      await expect(
+        screen.findByText("Complete the verification challenge and try again.")
+      ).resolves.toBeDefined();
+      expect(requestCount).toBe(0);
+
+      act(() => {
+        widgetCallback?.("social-turnstile-token");
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" })
+      );
+
+      await expect.poll(() => requestCount).toBe(1);
+      expect(capturedHeader).toBe("social-turnstile-token");
+      expect(capturedBody).toMatchObject({
+        callbackURL: "/",
+        errorCallbackURL: "/sign-in",
+        provider: "google",
+      });
+      await expect.poll(() => resetCalls).toBe(1);
+    } finally {
+      delete window.turnstile;
+    }
+  });
+
+  it("requires Turnstile on hosted magic-link sign-in, sends errorCallbackURL and x-turnstile-token, and resets on error", async () => {
+    let capturedHeader: string | null = null;
+    let capturedBody: unknown;
+    let requestCount = 0;
+    let resetCalls = 0;
+    let widgetCallback: ((token: string) => void) | undefined;
+
+    window.turnstile = {
+      remove: () => {},
+      render: (_container, options) => {
+        widgetCallback = options.callback;
+
+        return "magic-widget-1";
+      },
+      reset: () => {
+        resetCalls += 1;
+      },
+    };
+
+    server.use(
+      http.post("*/api/auth/sign-in/magic-link", async ({ request }) => {
+        requestCount += 1;
+        capturedHeader = request.headers.get("x-turnstile-token");
+        capturedBody = await request.json();
+
+        return HttpResponse.json(
+          { code: "CAPTCHA_FAILED", message: "Captcha failed" },
+          { status: 403 }
+        );
+      })
+    );
+
+    try {
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <SignInForm magicLinkEnabled turnstileSiteKey="0x4HOSTEDSITEKEY" />
+        </QueryClientProvider>
+      );
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Email me a sign-in link instead" })
+      );
+      fireEvent.change(screen.getByLabelText("Email"), {
+        target: { value: "priya@fernhillcoffee.com" },
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Send sign-in link" })
+      );
+
+      await expect(
+        screen.findByText("Complete the verification challenge and try again.")
+      ).resolves.toBeDefined();
+      expect(requestCount).toBe(0);
+
+      act(() => {
+        widgetCallback?.("magic-turnstile-token");
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Send sign-in link" })
+      );
+
+      await expect.poll(() => requestCount).toBe(1);
+      expect(capturedHeader).toBe("magic-turnstile-token");
+      expect(capturedBody).toMatchObject({
+        callbackURL: "/",
+        email: "priya@fernhillcoffee.com",
+        errorCallbackURL: "/sign-in",
+      });
+      await expect.poll(() => resetCalls).toBe(1);
+    } finally {
+      delete window.turnstile;
+    }
+  });
+
+  it("displays an allow-listed callback error banner and clears it when signing in again", async () => {
+    answerSignIn(401, {
+      code: "INVALID_EMAIL_OR_PASSWORD",
+      message: "Invalid",
+    });
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SignInForm initialError="INVALID_TOKEN" />
+      </QueryClientProvider>
+    );
+
+    expect(
+      screen.getByText(
+        "That sign-in link is invalid or has already been used. Request a new link to sign in."
+      )
+    ).toBeDefined();
+
+    submit();
+
+    await expect(
+      screen.findByText("The email or password is incorrect.")
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByText(
+        "That sign-in link is invalid or has already been used. Request a new link to sign in."
+      )
+    ).toBeNull();
+  });
+
+  it("surfaces a session refresh error after two-factor verification and guards switch/back buttons while pending", async () => {
+    let releaseVerify: ((value: undefined) => void) | undefined;
+
+    // oxlint-disable-next-line promise/avoid-new -- the test holds the verify response open to assert pending button guards.
+    const verifyPending = new Promise<undefined>((resolve) => {
+      releaseVerify = resolve;
+    });
+
+    server.use(
+      http.post("*/api/auth/two-factor/verify-totp", async () => {
+        await verifyPending;
+
+        return HttpResponse.json({ token: "session-token" });
+      }),
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      )
+    );
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SignInForm initialTwoFactor />
+      </QueryClientProvider>
+    );
+
+    fireEvent.change(screen.getByLabelText("Verification code"), {
+      target: { value: "482910" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+
+    const backButton = await screen.findByRole("button", {
+      name: "Back to sign in",
+    });
+
+    const backupButton = screen.getByRole("button", {
+      name: "Use a backup code instead",
+    });
+
+    await expect
+      .poll(() => backButton.getAttribute("aria-disabled"))
+      .toBe("true");
+    fireEvent.click(backupButton);
+    fireEvent.click(backButton);
+    expect(screen.getByLabelText("Verification code")).toBeDefined();
+
+    releaseVerify?.(undefined);
+
+    await expect(
+      screen.findByText(
+        "Mailquilt couldn’t be reached. Check your connection, then try again."
+      )
+    ).resolves.toBeDefined();
   });
 });

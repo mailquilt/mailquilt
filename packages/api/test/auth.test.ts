@@ -1319,11 +1319,61 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         });
 
         assert.strictEqual(replayed.status, 302);
-        assert.include(
+
+        const replayedLocation = new URL(
           replayed.headers.get("location") ?? "",
-          "error=INVALID_TOKEN"
+          APP_URL
+        );
+
+        assert.strictEqual(replayedLocation.origin, new URL(APP_URL).origin);
+        assert.strictEqual(replayedLocation.pathname, "/sign-in");
+        assert.strictEqual(
+          replayedLocation.searchParams.get("error"),
+          "INVALID_TOKEN"
         );
         assert.strictEqual(activeCookies(replayed), "");
+      })
+  );
+
+  test.effect(
+    "returns PASSWORD_NOT_SET when a passwordless magic-link account attempts to enable two-factor authentication",
+    () =>
+      Effect.gen(function* passwordlessTwoFactorEnable() {
+        const email = uniqueEmail();
+
+        const requested = yield* send("POST", "/api/auth/sign-in/magic-link", {
+          body: { callbackURL: `${APP_URL}/`, email },
+          headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(requested.status, 200);
+
+        const link = yield* linkInEmailsFor(email, MAGIC_LINK_EMAIL_SUBJECT);
+
+        assert.isDefined(link);
+
+        const verified = yield* send("GET", link.slice(APP_URL.length), {
+          headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(verified.status, 302);
+
+        const cookie = activeCookies(verified);
+
+        assert.strictEqual((yield* sessionFor(cookie))?.user.email, email);
+
+        const refused = yield* send("POST", "/api/auth/two-factor/enable", {
+          body: { password: "not-a-real-password" },
+          headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(refused.status, 400);
+        assert.strictEqual(
+          Option.getOrNull(
+            decodeErrorCode(yield* Effect.promise(() => refused.json()))
+          )?.code,
+          "PASSWORD_NOT_SET"
+        );
       })
   );
 
@@ -2143,7 +2193,32 @@ layer(
         const appleCallback = yield* send("GET", "/api/auth/callback/apple");
 
         assert.strictEqual(googleCallback.status, 302);
+
+        const googleErrorUrl = new URL(
+          googleCallback.headers.get("location") ?? "",
+          APP_URL
+        );
+
+        assert.strictEqual(googleErrorUrl.origin, new URL(APP_URL).origin);
+        assert.strictEqual(googleErrorUrl.pathname, "/sign-in");
+        assert.strictEqual(
+          googleErrorUrl.searchParams.get("error"),
+          "state_not_found"
+        );
+
         assert.strictEqual(githubCallback.status, 302);
+
+        const githubErrorUrl = new URL(
+          githubCallback.headers.get("location") ?? "",
+          APP_URL
+        );
+
+        assert.strictEqual(githubErrorUrl.origin, new URL(APP_URL).origin);
+        assert.strictEqual(githubErrorUrl.pathname, "/sign-in");
+        assert.strictEqual(
+          githubErrorUrl.searchParams.get("error"),
+          "state_not_found"
+        );
         assert.strictEqual(appleCallback.status, 404);
       })
   );
@@ -2323,8 +2398,16 @@ layer(
         );
 
         assert.strictEqual(callback.status, 302);
-        assert.include(
+
+        const callbackLocation = new URL(
           callback.headers.get("location") ?? "",
+          APP_URL
+        );
+
+        assert.strictEqual(callbackLocation.origin, new URL(APP_URL).origin);
+        assert.strictEqual(callbackLocation.pathname, "/sign-in");
+        assert.strictEqual(
+          callbackLocation.searchParams.get("error"),
           "EMAIL_NOT_VERIFIED"
         );
         assert.isNull(yield* sessionFor(activeCookies(callback)));

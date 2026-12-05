@@ -14,7 +14,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Predicate, Redacted } from "effect";
 
 import { callApi, retryUnlessSignedOut } from "../api.ts";
-import { authClient } from "../auth/auth-client.ts";
+import {
+  authClient,
+  refreshSession,
+  turnstileFetchOptions,
+} from "../auth/auth-client.ts";
 
 const STATUS_KEY = ["instance"] as const;
 
@@ -38,12 +42,14 @@ export interface InstanceAdminAccount {
   readonly name: typeof PersonName.Type;
   readonly email: typeof EmailAddress.Type;
   readonly password: string;
+  readonly turnstileToken?: string | null | undefined;
 }
 
 const signInAfterSetUp = async (account: InstanceAdminAccount) => {
   try {
     const { error } = await authClient.signIn.email({
       email: account.email,
+      fetchOptions: turnstileFetchOptions(account.turnstileToken ?? null),
       password: account.password,
     });
 
@@ -52,7 +58,11 @@ const signInAfterSetUp = async (account: InstanceAdminAccount) => {
     }
 
     // WARNING: a session store read as signed-out before setup keeps that answer until it refetches, and signed-in pages would send the new admin back to sign in.
-    await authClient.$store.atoms.session?.get().refetch();
+    const refreshed = await refreshSession();
+
+    if (!refreshed.ok || !refreshed.hasSession) {
+      return "set up" as const;
+    }
 
     return "signed in" as const;
   } catch {
@@ -71,7 +81,11 @@ export const useSetUpInstance = () =>
     mutationFn: async (account: InstanceAdminAccount) => {
       await callApi((client) =>
         client.instance.setUp({
-          payload: { ...account, password: Redacted.make(account.password) },
+          payload: {
+            email: account.email,
+            name: account.name,
+            password: Redacted.make(account.password),
+          },
         })
       );
 

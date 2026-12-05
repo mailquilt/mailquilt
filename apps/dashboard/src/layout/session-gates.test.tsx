@@ -320,4 +320,30 @@ describe("session gates", () => {
 
     await expect(screen.findByText("Home for Ada")).resolves.toBeDefined();
   });
+
+  it("shows a retry error state on signed-out pages when the session check fails", async () => {
+    let available = false;
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        available
+          ? HttpResponse.json(SESSION)
+          : HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      )
+    );
+
+    renderAt("/sign-in");
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+
+    expect(
+      screen.getByText("Mailquilt couldn’t check your session")
+    ).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+
+    available = true;
+    fireEvent.click(retry);
+
+    await expect(screen.findByText("Home for Ada")).resolves.toBeDefined();
+  });
 });

@@ -10,7 +10,7 @@ import {
   useLocation,
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { authClient } from "../auth/auth-client.ts";
@@ -442,6 +442,182 @@ describe("first-run setup", () => {
 
     await expect(
       screen.findByRole("heading", { name: "Sign in" })
+    ).resolves.toBeDefined();
+  });
+
+  it("shows a clear message when first-run setup rejects a compromised password", async () => {
+    answerStatus({ setUp: false, signUp: "invite-only" });
+    server.use(
+      http.post("*/api/instance/setup", () =>
+        HttpResponse.json({ _tag: "PasswordCompromised" }, { status: 400 })
+      )
+    );
+    renderAt("/setup");
+    await screen.findByLabelText("Your name");
+    fillAndSubmit();
+
+    await expect(
+      screen.findByText(
+        "This password has appeared in a data breach. Choose a different password."
+      )
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByText(
+        "Mailquilt couldn’t be reached. Check your connection, then try again."
+      )
+    ).toBeNull();
+  });
+
+  it("requires Turnstile on hosted first-run setup and forwards x-turnstile-token to post-setup sign-in", async () => {
+    let setupCalls = 0;
+    let capturedSignInToken: string | null = null;
+    let signedIn = false;
+    let widgetCallback: ((token: string) => void) | undefined;
+
+    window.turnstile = {
+      remove: () => {},
+      render: (_container, options) => {
+        widgetCallback = options.callback;
+
+        return "setup-widget-1";
+      },
+      reset: () => {},
+    };
+
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          hosted: true,
+          magicLinkEnabled: false,
+          setUp: false,
+          signUp: "open",
+          socialProviders: { github: false, google: false },
+          turnstileSiteKey: "0x4HOSTEDSETUPKEY",
+        })
+      ),
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json(signedIn ? { session: SESSION, user: ADMIN } : null)
+      ),
+      http.post("*/api/instance/setup", () => {
+        setupCalls += 1;
+
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post("*/api/auth/sign-in/email", ({ request }) => {
+        capturedSignInToken = request.headers.get("x-turnstile-token");
+        signedIn = true;
+
+        return HttpResponse.json({ redirect: false, token: "t", user: ADMIN });
+      }),
+      http.get("*/api/organizations", () => HttpResponse.json([]))
+    );
+
+    try {
+      renderAt("/setup");
+      await screen.findByLabelText("Your name");
+      fillAndSubmit();
+
+      await expect(
+        screen.findByText("Complete the verification challenge and try again.")
+      ).resolves.toBeDefined();
+      expect(setupCalls).toBe(0);
+
+      widgetCallback?.("hosted-setup-turnstile-token");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Create admin account" })
+      );
+
+      await expect(
+        screen.findByText("Instance settings, welcome")
+      ).resolves.toBeDefined();
+      expect(setupCalls).toBe(1);
+      expect(capturedSignInToken).toBe("hosted-setup-turnstile-token");
+    } finally {
+      delete window.turnstile;
+    }
+  });
+
+  it("sends the new admin to sign in when post-setup session refresh returns no session or fails", async () => {
+    let signedIn = false;
+    let sessionAvailable = false;
+
+    answerStatus({ setUp: false, signUp: "invite-only" });
+    server.use(
+      http.get("*/api/auth/get-session", () => {
+        if (!signedIn) {
+          return HttpResponse.json(null);
+        }
+
+        if (!sessionAvailable) {
+          return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
+        }
+
+        return HttpResponse.json(null);
+      }),
+      http.post(
+        "*/api/instance/setup",
+        () => new HttpResponse(null, { status: 204 })
+      ),
+      http.post("*/api/auth/sign-in/email", () => {
+        signedIn = true;
+
+        return HttpResponse.json({ redirect: false, token: "t", user: ADMIN });
+      })
+    );
+    renderAt("/setup");
+    await screen.findByLabelText("Your name");
+    fillAndSubmit();
+
+    await expect(
+      screen.findByText("Mailquilt couldn’t check your session")
+    ).resolves.toBeDefined();
+    expect(screen.queryByText("Instance settings, welcome")).toBeNull();
+
+    // WARNING: let Better Auth's 10ms post-sign-in $sessionSignal settle before retrying so a late 503 cannot detach the button.
+    await delay(25);
+    const retry = await screen.findByRole("button", { name: "Try again" });
+
+    sessionAvailable = true;
+    fireEvent.click(retry);
+
+    await expect(
+      screen.findByText(
+        "Your admin account is ready. Sign in with it to continue."
+      )
+    ).resolves.toBeDefined();
+  });
+
+  it("opens Instance settings when get-session has network latency and Better Auth's signal races refreshSession", async () => {
+    let signedIn = false;
+
+    answerStatus({ setUp: false, signUp: "invite-only" });
+    server.use(
+      http.get("*/api/auth/get-session", async () => {
+        if (signedIn) {
+          await delay(25);
+
+          return HttpResponse.json({ session: SESSION, user: ADMIN });
+        }
+
+        return HttpResponse.json(null);
+      }),
+      http.post(
+        "*/api/instance/setup",
+        () => new HttpResponse(null, { status: 204 })
+      ),
+      http.post("*/api/auth/sign-in/email", () => {
+        signedIn = true;
+
+        return HttpResponse.json({ redirect: false, token: "t", user: ADMIN });
+      }),
+      http.get("*/api/organizations", () => HttpResponse.json([]))
+    );
+    renderAt("/");
+    await screen.findByLabelText("Your name");
+    fillAndSubmit();
+
+    await expect(
+      screen.findByText("Instance settings, welcome")
     ).resolves.toBeDefined();
   });
 });

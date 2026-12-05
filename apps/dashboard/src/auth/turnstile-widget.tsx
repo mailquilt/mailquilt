@@ -27,7 +27,7 @@ declare global {
   }
 }
 
-const loadTurnstileScript = () => {
+const getOrCreateTurnstileScript = () => {
   const existing = document.querySelector<HTMLScriptElement>(
     `#${TURNSTILE_SCRIPT_ID}`
   );
@@ -39,7 +39,7 @@ const loadTurnstileScript = () => {
       existing.dataset.state === "loaded" && !window.turnstile;
 
     if (!failed && !loadedWithoutApi) {
-      return existing;
+      return { isNew: false, script: existing };
     }
 
     existing.remove();
@@ -70,9 +70,7 @@ const loadTurnstileScript = () => {
     { once: true }
   );
 
-  document.head.append(script);
-
-  return script;
+  return { isNew: true, script };
 };
 
 /**
@@ -91,14 +89,23 @@ export const TurnstileWidget = ({
   readonly onToken: (token: string | null) => void;
   readonly error?: string | null;
 }) => {
+  const fieldsetRef = useRef<HTMLFieldSetElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
   const onTokenRef = useRef(onToken);
+  const focusContainerOnRetryRef = useRef(false);
   const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     onTokenRef.current = onToken;
   }, [onToken]);
+
+  useEffect(() => {
+    if (!loadFailed && focusContainerOnRetryRef.current) {
+      focusContainerOnRetryRef.current = false;
+      fieldsetRef.current?.focus();
+    }
+  }, [loadFailed]);
 
   useEffect(() => {
     if (!siteKey || loadFailed) {
@@ -128,7 +135,23 @@ export const TurnstileWidget = ({
     if (window.turnstile) {
       mountWidget();
     } else {
-      const script = loadTurnstileScript();
+      const { isNew, script } = getOrCreateTurnstileScript();
+
+      const handleLoad = () => {
+        if (cancelled) {
+          return;
+        }
+
+        if (!window.turnstile) {
+          script.remove();
+          onTokenRef.current(null);
+          setLoadFailed(true);
+
+          return;
+        }
+
+        mountWidget();
+      };
 
       const handleError = () => {
         script.remove();
@@ -141,12 +164,16 @@ export const TurnstileWidget = ({
         setLoadFailed(true);
       };
 
-      script.addEventListener("load", mountWidget);
+      script.addEventListener("load", handleLoad);
       script.addEventListener("error", handleError);
+
+      if (isNew) {
+        document.head.append(script);
+      }
 
       return () => {
         cancelled = true;
-        script.removeEventListener("load", mountWidget);
+        script.removeEventListener("load", handleLoad);
         script.removeEventListener("error", handleError);
 
         if (widgetIdRef.current !== null && window.turnstile) {
@@ -191,7 +218,10 @@ export const TurnstileWidget = ({
         >
           <span>Human verification failed to load.</span>
           <Button
-            onClick={() => setLoadFailed(false)}
+            onClick={() => {
+              focusContainerOnRetryRef.current = true;
+              setLoadFailed(false);
+            }}
             size="sm"
             type="button"
             variant="secondary"
@@ -200,11 +230,14 @@ export const TurnstileWidget = ({
           </Button>
         </div>
       ) : (
-        <div
+        <fieldset
           aria-label="Human verification"
-          className="min-h-16"
-          ref={containerRef}
-        />
+          className="min-h-16 border-0 p-0 outline-none"
+          ref={fieldsetRef}
+          tabIndex={-1}
+        >
+          <div ref={containerRef} />
+        </fieldset>
       )}
       {error && !loadFailed ? (
         <p className="text-sm text-kumo-danger" role="alert">
