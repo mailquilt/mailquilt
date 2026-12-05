@@ -61,7 +61,10 @@ const UNKNOWN_ERROR: typeof NodemailerError.Type = {};
 const BEFORE_GREETING_TIMEOUTS = new Set([
   "CONNECT_TIMEOUT",
   "GREETING_TIMEOUT",
+  "UPGRADE_TIMEOUT",
 ]);
+
+const SERVICE_NOT_AVAILABLE = 421;
 
 const TRY_LATER_REPLY = { max: 499, min: 400 };
 
@@ -79,14 +82,24 @@ const showsNotTaken = ({
   (code === "ETIMEDOUT" && BEFORE_GREETING_TIMEOUTS.has(timeoutType));
 
 const toSendFailed = (error: typeof NodemailerError.Type) => {
-  const { code = "", command, message, originalCode = "" } = error;
+  const {
+    code = "",
+    command,
+    message,
+    originalCode = "",
+    responseCode,
+  } = error;
 
   const reason = CERTIFICATE_OR_HANDSHAKE_CODE.test(originalCode)
     ? "tls"
     : (REASON_BY_CODE.get(code) ?? "failed");
 
   // WARNING: a greeting that isn't SMTP is another service's banner, such as SSH on a private network; never repeat it to the member.
-  if (code === "EPROTOCOL" && command === "CONN") {
+  if (
+    code === "EPROTOCOL" &&
+    command === "CONN" &&
+    responseCode !== SERVICE_NOT_AVAILABLE
+  ) {
     return new SendFailed({
       detail: "The server didn't answer as an SMTP server.",
       reason,
@@ -104,7 +117,13 @@ const toSendFailure = (parsed: Option.Option<typeof NodemailerError.Type>) => {
 
   const failed = toSendFailed(error);
 
-  return showsNotTaken(error) ? new SendDeferred({ failed }) : failed;
+  if (!showsNotTaken(error)) {
+    return failed;
+  }
+
+  return error.responseCode === SERVICE_NOT_AVAILABLE
+    ? new SendDeferred({ everyEmail: true, failed })
+    : new SendDeferred({ failed });
 };
 
 const refused = (error: OutboundBlocked | HostNotFound | HostLookupFailed) => {
@@ -132,6 +151,8 @@ const refused = (error: OutboundBlocked | HostNotFound | HostLookupFailed) => {
 
 /** Options for servers this deployment trusts beyond the public certificate authorities. */
 export interface SmtpProviderOptions {
+  /** How long to wait for the SMTP greeting and STARTTLS handshake before giving up. */
+  readonly greetingTimeout?: Duration.Duration;
   /** PEM certificates to trust in addition to Node's own, such as a test server's. */
   readonly trustedCertificates?: string;
 }
@@ -165,7 +186,9 @@ const transportFor = (
       Option.getOrUndefined
     ),
     connectionTimeout: Duration.toMillis(CONNECTION_TIMEOUT),
-    greetingTimeout: Duration.toMillis(GREETING_TIMEOUT),
+    greetingTimeout: Duration.toMillis(
+      options.greetingTimeout ?? GREETING_TIMEOUT
+    ),
     host: NetAddress.formatIp(address.address),
     ignoreTLS: server.security === "none",
     logger: false,

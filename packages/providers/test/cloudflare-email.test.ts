@@ -6,9 +6,19 @@ import type {
   SendDeferred,
 } from "@repo/core";
 import type { SendFailed } from "@repo/domain";
-import { Context, Effect, Layer, Option, Redacted, Ref, Schema } from "effect";
+import {
+  Context,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Redacted,
+  Ref,
+  Schema,
+} from "effect";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import type { HttpClientRequest } from "effect/http";
+import { TestClock } from "effect/testing";
 
 import { cloudflareEmailProviderLayer } from "../src/cloudflare-email.ts";
 import { providerContract } from "./contract.ts";
@@ -83,17 +93,18 @@ interface RecordedRequest {
   readonly body: unknown;
 }
 
+type PlannedResponse =
+  | RecordedResponse
+  | "unanswered"
+  | "unreachable"
+  | "invalid-header"
+  | "never";
+
 class CloudflareEndpoint extends Context.Service<
   CloudflareEndpoint,
   {
     readonly requests: Effect.Effect<readonly RecordedRequest[]>;
-    readonly answerNextWith: (
-      response:
-        | RecordedResponse
-        | "unanswered"
-        | "unreachable"
-        | "invalid-header"
-    ) => Effect.Effect<void>;
+    readonly answerNextWith: (response: PlannedResponse) => Effect.Effect<void>;
   }
 >()("test/CloudflareEndpoint") {}
 
@@ -110,11 +121,7 @@ const CloudflareEndpointLive = Layer.effectContext(
   Effect.gen(function* cloudflareEndpoint() {
     const requests = yield* Ref.make<readonly RecordedRequest[]>([]);
 
-    const next = yield* Ref.make(
-      Option.none<
-        RecordedResponse | "unanswered" | "unreachable" | "invalid-header"
-      >()
-    );
+    const next = yield* Ref.make(Option.none<PlannedResponse>());
 
     const http = HttpClient.make((request) =>
       Effect.gen(function* answer() {
@@ -127,6 +134,10 @@ const CloudflareEndpointLive = Layer.effectContext(
           yield* Ref.getAndSet(next, Option.none()),
           () => SENT
         );
+
+        if (response === "never") {
+          return yield* Effect.never;
+        }
 
         if (
           response === "unanswered" ||
@@ -440,6 +451,46 @@ layer(CloudflareLive)("Cloudflare Email Provider", (test) => {
           assert.notInclude(headerErrorOutcome.detail, "secret-cf-token");
           assert.notInclude(headerErrorOutcome.detail, "X-Injected");
         }
+      })
+  );
+
+  test.effect(
+    "fails without retrying when Cloudflare doesn't answer within 30 seconds",
+    () =>
+      Effect.gen(function* cloudflareTimeout() {
+        const endpoint = yield* CloudflareEndpoint;
+
+        yield* endpoint.answerNextWith("never");
+
+        const sending = yield* Effect.flip(send()).pipe(Effect.forkChild);
+
+        yield* TestClock.adjust("31 seconds");
+
+        const outcome = yield* Fiber.join(sending);
+
+        assert.deepInclude(outcome, {
+          _tag: "SendFailed",
+          detail: "Cloudflare didn't answer within 30s.",
+          reason: "failed",
+        });
+      })
+  );
+
+  test.effect(
+    "fails without retrying when Cloudflare answers 200 with malformed JSON",
+    () =>
+      Effect.gen(function* malformedJson() {
+        const endpoint = yield* CloudflareEndpoint;
+
+        const outcome = yield* endpoint
+          .answerNextWith({ body: "not-json{", status: 200 })
+          .pipe(Effect.andThen(Effect.flip(send())));
+
+        assert.deepInclude(outcome, {
+          _tag: "SendFailed",
+          detail: "Cloudflare accepted the email but didn't say its ID.",
+          reason: "failed",
+        });
       })
   );
 });

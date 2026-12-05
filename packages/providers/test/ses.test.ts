@@ -1,9 +1,19 @@
 import { assert, layer } from "@effect/vitest";
 import { SesProvider } from "@repo/core";
 import type { OutgoingEmail, SesSettings } from "@repo/core";
-import { Context, Effect, Layer, Option, Redacted, Ref, Schema } from "effect";
+import {
+  Context,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Redacted,
+  Ref,
+  Schema,
+} from "effect";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import type { HttpClientRequest } from "effect/http";
+import { TestClock } from "effect/testing";
 
 import { sesProviderLayer } from "../src/ses.ts";
 import { providerContract } from "./contract.ts";
@@ -40,6 +50,21 @@ const HOST_NOT_FOUND = new TypeError("fetch failed", {
   ),
 });
 
+const DUAL_STACK_UNREACHABLE = new TypeError("fetch failed", {
+  cause: new AggregateError(
+    [
+      Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:443"), {
+        code: "ECONNREFUSED",
+      }),
+      Object.assign(new Error("connect ENETUNREACH ::1:443"), {
+        code: "ENETUNREACH",
+      }),
+    ],
+    // oxlint-disable-next-line unicorn/error-message -- Node's Happy Eyeballs AggregateError has an empty message.
+    ""
+  ),
+});
+
 const SENT: RecordedResponse = {
   body: JSON.stringify({ MessageId: MESSAGE_ID }),
   status: 200,
@@ -72,13 +97,18 @@ interface RecordedRequest {
   readonly body: unknown;
 }
 
+type PlannedResponse =
+  | RecordedResponse
+  | "unanswered"
+  | "unreachable"
+  | "aggregate-unreachable"
+  | "never";
+
 class SesEndpoint extends Context.Service<
   SesEndpoint,
   {
     readonly requests: Effect.Effect<readonly RecordedRequest[]>;
-    readonly answerNextWith: (
-      response: RecordedResponse | "unanswered" | "unreachable"
-    ) => Effect.Effect<void>;
+    readonly answerNextWith: (response: PlannedResponse) => Effect.Effect<void>;
   }
 >()("test/SesEndpoint") {}
 
@@ -95,9 +125,7 @@ const SesEndpointLive = Layer.effectContext(
   Effect.gen(function* sesEndpoint() {
     const requests = yield* Ref.make<readonly RecordedRequest[]>([]);
 
-    const next = yield* Ref.make(
-      Option.none<RecordedResponse | "unanswered" | "unreachable">()
-    );
+    const next = yield* Ref.make(Option.none<PlannedResponse>());
 
     const http = HttpClient.make((request) =>
       Effect.gen(function* answer() {
@@ -114,10 +142,24 @@ const SesEndpointLive = Layer.effectContext(
 
         const response = Option.getOrElse(planned, () => usual);
 
-        if (response === "unanswered" || response === "unreachable") {
+        if (response === "never") {
+          return yield* Effect.never;
+        }
+
+        if (
+          response === "unanswered" ||
+          response === "unreachable" ||
+          response === "aggregate-unreachable"
+        ) {
+          const causes = {
+            "aggregate-unreachable": DUAL_STACK_UNREACHABLE,
+            unanswered: HUNG_UP,
+            unreachable: HOST_NOT_FOUND,
+          } as const;
+
           return yield* new HttpClientError.HttpClientError({
             reason: new HttpClientError.TransportError({
-              cause: response === "unanswered" ? HUNG_UP : HOST_NOT_FOUND,
+              cause: causes[response],
               request,
             }),
           });
@@ -447,6 +489,98 @@ layer(SesLive)("SES Provider", (test) => {
           assert.notInclude(outcome.detail, "Credential=");
           assert.notInclude(outcome.detail, "X-Injected");
         }
+      })
+  );
+
+  test.effect(
+    "defers every email when a Smithy-namespaced x-amzn-errortype names a throttling error",
+    () =>
+      Effect.gen(function* namespacedErrorType() {
+        const endpoint = yield* SesEndpoint;
+
+        const outcome = yield* endpoint
+          .answerNextWith(
+            refused(
+              400,
+              "com.amazonaws.sesv2#TooManyRequestsException",
+              "Maximum sending rate exceeded."
+            )
+          )
+          .pipe(Effect.andThen(Effect.flip(send())));
+
+        assert.strictEqual(outcome._tag, "SendDeferred");
+
+        if (outcome._tag === "SendDeferred") {
+          assert.strictEqual(outcome.everyEmail, true);
+          assert.strictEqual(outcome.failed.reason, "failed");
+          assert.strictEqual(
+            outcome.failed.detail,
+            "TooManyRequestsException: Maximum sending rate exceeded."
+          );
+        }
+      })
+  );
+
+  test.effect(
+    "defers every email with a readable cause when dual-stack connect fails with an AggregateError",
+    () =>
+      Effect.gen(function* dualStackAggregateError() {
+        const endpoint = yield* SesEndpoint;
+
+        const outcome = yield* endpoint
+          .answerNextWith("aggregate-unreachable")
+          .pipe(Effect.andThen(Effect.flip(send())));
+
+        assert.strictEqual(outcome._tag, "SendDeferred");
+
+        if (outcome._tag === "SendDeferred") {
+          assert.strictEqual(outcome.everyEmail, true);
+          assert.strictEqual(outcome.failed.reason, "unreachable");
+          assert.match(
+            outcome.failed.detail,
+            /^SES didn't answer: connect (?:ECONNREFUSED|ENETUNREACH) /u
+          );
+        }
+      })
+  );
+
+  test.effect(
+    "fails without retrying when SES doesn't answer within 30 seconds",
+    () =>
+      Effect.gen(function* sesTimeout() {
+        const endpoint = yield* SesEndpoint;
+
+        yield* endpoint.answerNextWith("never");
+
+        const sending = yield* Effect.flip(send()).pipe(Effect.forkChild);
+
+        yield* TestClock.adjust("31 seconds");
+
+        const outcome = yield* Fiber.join(sending);
+
+        assert.deepInclude(outcome, {
+          _tag: "SendFailed",
+          detail: "SES didn't answer within 30s.",
+          reason: "failed",
+        });
+      })
+  );
+
+  test.effect(
+    "fails without retrying when SES answers 200 with malformed JSON",
+    () =>
+      Effect.gen(function* malformedJson() {
+        const endpoint = yield* SesEndpoint;
+
+        const outcome = yield* endpoint
+          .answerNextWith({ body: "not-json{", status: 200 })
+          .pipe(Effect.andThen(Effect.flip(send())));
+
+        assert.deepInclude(outcome, {
+          _tag: "SendFailed",
+          detail: "SES accepted the email but didn't say its ID.",
+          reason: "failed",
+        });
       })
   );
 });
