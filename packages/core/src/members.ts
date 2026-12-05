@@ -10,13 +10,14 @@ import type {
 import { Context, Effect } from "effect";
 
 import type { CurrentOrganization } from "./current-organization.ts";
-import type { CurrentUser } from "./current-user.ts";
+import { CurrentUser } from "./current-user.ts";
+import { Organizations } from "./organizations.ts";
 import { checkRecentSignIn } from "./recent-sign-in.ts";
 import {
-  notifyOrganizationOwners,
   recordSecurityEvent,
   withSecurityEventTransaction,
 } from "./security-events.ts";
+import { sendSecurityAlertEmail } from "./system-mailer.ts";
 
 /** Port: an Organization's members and their roles. */
 export class Members extends Context.Service<
@@ -57,25 +58,66 @@ export const listMembers = Effect.gen(function* listOrganizationMembers() {
   return yield* members.list;
 });
 
+const sendOwnerAlerts = (input: {
+  readonly action: string;
+  readonly detail: string;
+  readonly organizationName: string;
+  readonly ownerEmails: readonly string[];
+}) =>
+  Effect.gen(function* sendMemberOwnerAlerts() {
+    const user = yield* CurrentUser;
+    const recipients = new Set<string>();
+
+    for (const email of input.ownerEmails) {
+      const normalized = email.trim().toLowerCase();
+
+      if (!recipients.has(normalized)) {
+        recipients.add(normalized);
+        yield* sendSecurityAlertEmail({
+          action: input.action,
+          actorEmail: user.email,
+          detail: input.detail,
+          organizationName: input.organizationName,
+          to: email,
+        });
+      }
+    }
+  });
+
 /** Changes a member's role in the current Organization. */
 export const updateMemberRole = (memberId: MemberId, role: Role) =>
   Effect.gen(function* changeMemberRole() {
     yield* checkRecentSignIn;
     const members = yield* Members;
+    const organizations = yield* Organizations;
 
-    const { detail, updated } = yield* withSecurityEventTransaction(
-      Effect.gen(function* updateRoleAndRecord() {
-        const saved = yield* members.updateRole(memberId, role);
-        const summary = `Changed role of ${saved.email} to ${saved.role}.`;
-        yield* recordSecurityEvent("member_role_changed", summary);
+    const { detail, organizationName, ownerEmails, updated } =
+      yield* withSecurityEventTransaction(
+        Effect.gen(function* updateRoleAndRecord() {
+          const before = yield* organizations.ownerEmails;
+          const saved = yield* members.updateRole(memberId, role);
+          const summary = `Changed role of ${saved.email} to ${saved.role}.`;
+          yield* recordSecurityEvent("member_role_changed", summary);
 
-        return { detail: summary, updated: saved };
-      })
-    );
+          const recipients =
+            saved.role === "owner"
+              ? [...before.ownerEmails, saved.email]
+              : before.ownerEmails;
 
-    yield* notifyOrganizationOwners({
+          return {
+            detail: summary,
+            organizationName: before.organizationName,
+            ownerEmails: recipients,
+            updated: saved,
+          };
+        })
+      );
+
+    yield* sendOwnerAlerts({
       action: "Member role changed",
       detail,
+      organizationName,
+      ownerEmails,
     });
 
     return updated;
@@ -86,17 +128,24 @@ export const removeMember = (memberId: MemberId) =>
   Effect.gen(function* removeOrganizationMember() {
     yield* checkRecentSignIn;
     const members = yield* Members;
+    const organizations = yield* Organizations;
     const detail = `Removed member ${memberId}.`;
 
-    yield* withSecurityEventTransaction(
-      Effect.gen(function* removeAndRecord() {
-        yield* members.remove(memberId);
-        yield* recordSecurityEvent("member_removed", detail);
-      })
-    );
+    const { organizationName, ownerEmails } =
+      yield* withSecurityEventTransaction(
+        Effect.gen(function* removeAndRecord() {
+          const before = yield* organizations.ownerEmails;
+          yield* members.remove(memberId);
+          yield* recordSecurityEvent("member_removed", detail);
 
-    yield* notifyOrganizationOwners({
+          return before;
+        })
+      );
+
+    yield* sendOwnerAlerts({
       action: "Member removed",
       detail,
+      organizationName,
+      ownerEmails,
     });
   });

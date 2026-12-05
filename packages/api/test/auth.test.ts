@@ -13,6 +13,7 @@ import {
   MailAddress,
   PASSWORD_COMPROMISED,
   PASSWORD_RESET_EMAIL_SUBJECT,
+  VERIFICATION_EMAIL_SUBJECT,
 } from "@repo/domain";
 import { Effect, Fiber, Layer, Option, pipe, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -1575,12 +1576,15 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
 
         const newPassword = "a brand new strong passphrase";
 
+        assert.isNotNull(yield* sessionFor(verified.cookie));
+
         const reset = yield* send("POST", "/api/auth/reset-password", {
           body: { newPassword, token: resetToken },
           headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
         });
 
         assert.strictEqual(reset.status, 200);
+        assert.isNull(yield* sessionFor(verified.cookie));
 
         const oldRejected = yield* signIn(verified.email, PASSWORD, uniqueIp());
 
@@ -1775,6 +1779,120 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
 
         assert.strictEqual(appleCallback.status, 404);
         assert.strictEqual(postGoogleCallback.status, 404);
+      })
+  );
+
+  test.effect(
+    "requires the second factor before /verify-email auto-sign-in grants a session, and records sign_in for non-2FA users",
+    () =>
+      Effect.gen(function* verifyEmailTwoFactorAndAudit() {
+        const sql = yield* SqlClient.SqlClient;
+        const { email, totpURI } = yield* enrolledTwoFactorAccount;
+
+        yield* sql`
+          update users set email_verified = false
+          where lower(email) = lower(${email})
+        `;
+
+        const resent = yield* send(
+          "POST",
+          "/api/auth/send-verification-email",
+          {
+            body: { callbackURL: `${APP_URL}/`, email },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(resent.status, 200);
+
+        const verifyLink = yield* linkInEmailsFor(
+          email,
+          VERIFICATION_EMAIL_SUBJECT
+        );
+
+        assert.isDefined(verifyLink);
+
+        const verified = yield* send("GET", verifyLink.slice(APP_URL.length), {
+          headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(verified.status, 302);
+        assert.strictEqual(
+          verified.headers.get("location"),
+          `${APP_URL}/sign-in?twoFactorRedirect=true`
+        );
+
+        const challengeCookies = activeCookies(verified);
+
+        assert.include(challengeCookies, "two_factor=");
+        assert.isNull(yield* sessionFor(challengeCookies));
+
+        const completed = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-totp",
+          {
+            body: { code: totpFromUri(totpURI) },
+            headers: {
+              cookie: challengeCookies,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(completed.status, 200);
+        assert.strictEqual(
+          (yield* sessionFor(activeCookies(completed)))?.user.email,
+          email
+        );
+
+        const nonTwoFactor = yield* signedInAccount;
+        const client = yield* clientWithCookie(nonTwoFactor.cookie);
+
+        const org = yield* client.organizations.create({
+          payload: { name: "Verify Email Audit Org" },
+        });
+
+        yield* sql`
+          update users set email_verified = false
+          where lower(email) = lower(${nonTwoFactor.email})
+        `;
+
+        const resentNonTwoFactor = yield* send(
+          "POST",
+          "/api/auth/send-verification-email",
+          {
+            body: { callbackURL: `${APP_URL}/`, email: nonTwoFactor.email },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(resentNonTwoFactor.status, 200);
+
+        const nonTwoFactorLink = yield* linkInEmailsFor(
+          nonTwoFactor.email,
+          VERIFICATION_EMAIL_SUBJECT
+        );
+
+        assert.isDefined(nonTwoFactorLink);
+
+        const verifiedNonTwoFactor = yield* send(
+          "GET",
+          nonTwoFactorLink.slice(APP_URL.length),
+          { headers: { [TRUSTED_IP_HEADER]: uniqueIp() } }
+        );
+
+        assert.strictEqual(verifiedNonTwoFactor.status, 302);
+
+        const signInEvents = yield* client.securityEvents.list({
+          params: { organizationId: org.id },
+          query: { kind: "sign_in" },
+        });
+
+        assert.isTrue(
+          signInEvents.events.some(
+            (event) => event.summary === "Signed in via email verification."
+          )
+        );
       })
   );
 });
@@ -2127,6 +2245,95 @@ layer(
           (yield* sessionFor(activeCookies(completed)))?.user.email,
           email
         );
+      })
+  );
+
+  test.effect(
+    "refuses unverified OAuth emails without creating a user or session",
+    () =>
+      Effect.gen(function* oauthRejectsUnverifiedEmail() {
+        const sql = yield* SqlClient.SqlClient;
+        const unverifiedEmail = uniqueEmail();
+
+        const started = yield* send("POST", "/api/auth/sign-in/social", {
+          body: {
+            callbackURL: `${APP_URL}/`,
+            disableRedirect: true,
+            provider: "github",
+          },
+          headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(started.status, 200);
+
+        const startedBody = yield* Effect.promise(() => started.json()).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(SocialSignInResponse))
+        );
+
+        const state = new URL(startedBody.url).searchParams.get("state") ?? "";
+
+        assert.notStrictEqual(state, "");
+
+        const stateCookies = activeCookies(started);
+
+        const callbackHeaders =
+          stateCookies === ""
+            ? { [TRUSTED_IP_HEADER]: uniqueIp() }
+            : { cookie: stateCookies, [TRUSTED_IP_HEADER]: uniqueIp() };
+
+        const githubOAuthServer = setupServer(
+          http.post("https://github.com/login/oauth/access_token", () =>
+            HttpResponse.json({
+              access_token: "gho_unverified_token",
+              scope: "read:user,user:email",
+              token_type: "bearer",
+            })
+          ),
+          http.get("https://api.github.com/user", () =>
+            HttpResponse.json({
+              avatar_url: null,
+              email: unverifiedEmail,
+              id: 123_456_789,
+              login: "unverified-user",
+              name: "Unverified",
+            })
+          ),
+          http.get("https://api.github.com/user/emails", () =>
+            HttpResponse.json([
+              { email: unverifiedEmail, primary: true, verified: false },
+            ])
+          )
+        );
+
+        const callback = yield* Effect.acquireUseRelease(
+          Effect.sync(() => {
+            githubOAuthServer.listen({ onUnhandledFrame: "error" });
+          }),
+          () =>
+            send(
+              "GET",
+              `/api/auth/callback/github?code=test-unverified-code&state=${encodeURIComponent(state)}`,
+              { headers: callbackHeaders }
+            ),
+          () =>
+            Effect.sync(() => {
+              githubOAuthServer.close();
+            })
+        );
+
+        assert.strictEqual(callback.status, 302);
+        assert.include(
+          callback.headers.get("location") ?? "",
+          "EMAIL_NOT_VERIFIED"
+        );
+        assert.isNull(yield* sessionFor(activeCookies(callback)));
+
+        const [created] = yield* sql<{ readonly count: number }>`
+          select count(*)::int as count from users
+          where lower(email) = lower(${unverifiedEmail})
+        `;
+
+        assert.strictEqual(created?.count ?? 0, 0);
       })
   );
 });

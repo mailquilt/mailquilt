@@ -1,7 +1,16 @@
 import { assert, layer } from "@effect/vitest";
+import {
+  HibpPasswordBreachCheckerLive,
+  hibpSha1PrefixAndSuffix,
+} from "@repo/core";
 import { SmtpOutbox } from "@repo/core/testing";
-import { MAX_PASSWORD_LENGTH, SIGN_UP_CLOSED } from "@repo/domain";
-import { Effect, Option, Redacted, Schema } from "effect";
+import {
+  MAX_PASSWORD_LENGTH,
+  PASSWORD_COMPROMISED,
+  SIGN_UP_CLOSED,
+} from "@repo/domain";
+import { Effect, Layer, Option, Redacted, Schema } from "effect";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -82,9 +91,41 @@ const sentTo = (to: string) =>
     return (yield* outbox.sent).filter((sent) => sent.email.to === to);
   });
 
-layer(makeTestApp({ install: "fresh", systemMailer: "smtp" }), {
-  timeout: "2 minutes",
-})("a fresh install", (test) => {
+const LEAKED_PASSWORD = "leaked-setup-password-12345";
+
+const mockedHibpChecker = Layer.unwrap(
+  Effect.gen(function* buildMockHibp() {
+    const { prefix, suffix } = yield* hibpSha1PrefixAndSuffix(LEAKED_PASSWORD);
+
+    const fakeClient = Layer.succeed(
+      HttpClient.HttpClient,
+      HttpClient.make((request) =>
+        Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response(
+              request.url.endsWith(`/${prefix}`) ? `${suffix}:999\r\n` : "",
+              { status: 200 }
+            )
+          )
+        )
+      )
+    );
+
+    return HibpPasswordBreachCheckerLive.pipe(Layer.provide(fakeClient));
+  })
+);
+
+layer(
+  makeTestApp({
+    install: "fresh",
+    passwordBreachChecker: mockedHibpChecker,
+    systemMailer: "smtp",
+  }),
+  {
+    timeout: "2 minutes",
+  }
+)("a fresh install", (test) => {
   test.effect(
     "refuses sign-up until first-run setup makes the instance admin",
     () =>
@@ -142,6 +183,24 @@ layer(makeTestApp({ install: "fresh", systemMailer: "smtp" }), {
       });
 
       assert.strictEqual(refused.status, 400);
+      assert.isFalse((yield* client.instance.status()).setUp);
+    })
+  );
+
+  test.effect("refuses a compromised password during first-run setup", () =>
+    Effect.gen(function* compromisedSetupPassword() {
+      const client = yield* ApiClient;
+
+      const refused = yield* send("POST", "/api/instance/setup", {
+        body: {
+          email: uniqueEmail(),
+          name: "Ada",
+          password: LEAKED_PASSWORD,
+        },
+      });
+
+      assert.strictEqual(refused.status, 400);
+      assert.strictEqual(yield* errorCode(refused), PASSWORD_COMPROMISED);
       assert.isFalse((yield* client.instance.status()).setUp);
     })
   );
