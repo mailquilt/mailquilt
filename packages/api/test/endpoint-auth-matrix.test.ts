@@ -1,0 +1,1116 @@
+import { assert, layer } from "@effect/vitest";
+import { MailquiltApi } from "@repo/contract";
+import { API_KEY_SCOPES } from "@repo/domain";
+import type {
+  ApiKeyId,
+  ApiKeyScope,
+  CampaignId,
+  ContactFieldId,
+  ContactId,
+  ContactImportId,
+  ImageId,
+  InvitationId,
+  ListId,
+  MemberId,
+  OrganizationId,
+  ProviderConnectionId,
+  SendingDomainId,
+  SuppressionId,
+  TemplateId,
+} from "@repo/domain";
+import { Effect, Redacted, Stream } from "effect";
+import { HttpApi } from "effect/http-api";
+
+import { clientWithApiKey, signedInClient, uniqueEmail } from "./accounts.ts";
+import { ApiClient, TestApp } from "./harness.ts";
+
+type Client = Effect.Success<typeof signedInClient>;
+
+const toNonEmptyScopes = (scopes: readonly ApiKeyScope[]) => {
+  const [first, ...rest] = scopes;
+
+  if (first === undefined) {
+    throw new Error("Expected at least one API key scope");
+  }
+
+  return [first, ...rest] satisfies readonly [ApiKeyScope, ...ApiKeyScope[]];
+};
+
+interface MatrixTarget {
+  readonly apiKeyId: ApiKeyId;
+  readonly campaignId: CampaignId;
+  readonly contactFieldId: ContactFieldId;
+  readonly contactId: ContactId;
+  readonly contactImportId: ContactImportId;
+  readonly imageId: ImageId;
+  readonly invitationId: InvitationId;
+  readonly listId: ListId;
+  readonly memberId: MemberId;
+  readonly organizationId: OrganizationId;
+  readonly providerConnectionId: ProviderConnectionId;
+  readonly sendingDomainId: SendingDomainId;
+  readonly suppressionId: SuppressionId;
+  readonly templateId: TemplateId;
+}
+
+type MatrixCall = (
+  client: Client,
+  target: MatrixTarget
+) => Effect.Effect<unknown, { readonly _tag: string }>;
+
+type EndpointAuthCase =
+  | {
+      readonly access: "public";
+      readonly call: MatrixCall;
+    }
+  | {
+      readonly access: "session-only";
+      readonly call: MatrixCall;
+    }
+  | {
+      readonly access: "api-key";
+      readonly call: MatrixCall;
+      readonly scopes: readonly ApiKeyScope[];
+      readonly conditionalCases?: readonly {
+        readonly call: MatrixCall;
+        readonly required: ApiKeyScope;
+      }[];
+      readonly destructive?: boolean;
+    };
+
+const SAMPLE_PNG = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+]);
+
+const SAMPLE_SMTP = {
+  from: { email: "news@acme.example" },
+  name: "Matrix Relay",
+  smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+} as const;
+
+const SAMPLE_CAMPAIGN = {
+  from: { email: "news@acme.example" },
+  html: "<p>Matrix</p>",
+  subject: "Matrix",
+} as const;
+
+const AUTH_OR_TRANSPORT_ERRORS = new Set([
+  "SignInRequired",
+  "InsufficientScope",
+  "InsufficientRole",
+  "OrganizationNotFound",
+  "HttpClientError",
+]);
+
+let fieldCounter = 0;
+
+const nextFieldKey = () => {
+  fieldCounter += 1;
+
+  return `matrix_field_${fieldCounter}`;
+};
+
+const ENDPOINT_AUTH_MATRIX = {
+  "DELETE /api/organizations/:organizationId": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.organizations.delete({ params: { organizationId } }),
+  },
+  "DELETE /api/organizations/:organizationId/api-keys/:apiKeyId": {
+    access: "session-only",
+    call: (client, { apiKeyId, organizationId }) =>
+      client.apiKeys.revoke({ params: { apiKeyId, organizationId } }),
+  },
+  "DELETE /api/organizations/:organizationId/campaigns/:campaignId/schedule": {
+    access: "api-key",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.cancelSchedule({
+        params: { campaignId, organizationId },
+      }),
+    destructive: true,
+    scopes: ["campaigns:write"],
+  },
+  "DELETE /api/organizations/:organizationId/contact-fields/:contactFieldId": {
+    access: "api-key",
+    call: (client, { contactFieldId, organizationId }) =>
+      client.contactFields.remove({
+        params: { contactFieldId, organizationId },
+      }),
+    destructive: true,
+    scopes: ["contacts:write"],
+  },
+  "DELETE /api/organizations/:organizationId/images/:imageId": {
+    access: "api-key",
+    call: (client, { imageId, organizationId }) =>
+      client.images.remove({ params: { imageId, organizationId } }),
+    destructive: true,
+    scopes: ["campaigns:write"],
+  },
+  "DELETE /api/organizations/:organizationId/invitations/:invitationId": {
+    access: "session-only",
+    call: (client, { invitationId, organizationId }) =>
+      client.invitations.revoke({ params: { invitationId, organizationId } }),
+  },
+  "DELETE /api/organizations/:organizationId/members/:memberId": {
+    access: "session-only",
+    call: (client, { memberId, organizationId }) =>
+      client.members.remove({ params: { memberId, organizationId } }),
+  },
+  "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.delete({
+          params: { organizationId, providerConnectionId },
+        }),
+    },
+  "DELETE /api/organizations/:organizationId/sending-domains/:sendingDomainId":
+    {
+      access: "session-only",
+      call: (client, { organizationId, sendingDomainId }) =>
+        client.sendingDomains.remove({
+          params: { organizationId, sendingDomainId },
+        }),
+    },
+  "DELETE /api/organizations/:organizationId/suppressions/:suppressionId": {
+    access: "api-key",
+    call: (client, { organizationId, suppressionId }) =>
+      client.suppressions.remove({ params: { organizationId, suppressionId } }),
+    destructive: true,
+    scopes: ["suppressions:write"],
+  },
+  "DELETE /api/organizations/:organizationId/templates/:templateId": {
+    access: "api-key",
+    call: (client, { organizationId, templateId }) =>
+      client.templates.remove({ params: { organizationId, templateId } }),
+    destructive: true,
+    scopes: ["campaigns:write"],
+  },
+  "GET /api/instance": {
+    access: "public",
+    call: (client) => client.instance.status(),
+  },
+  "GET /api/instance/organizations": {
+    access: "session-only",
+    call: (client) => client.instance.listOrganizations(),
+  },
+  "GET /api/instance/settings": {
+    access: "session-only",
+    call: (client) => client.instance.settings(),
+  },
+  "GET /api/instance/update": {
+    access: "session-only",
+    call: (client) => client.instance.update(),
+  },
+  "GET /api/invitations/preview": {
+    access: "public",
+    call: (client) =>
+      client.invitations.preview({ query: { token: "invalid-token" } }),
+  },
+  "GET /api/organizations": {
+    access: "session-only",
+    call: (client) => client.organizations.list(),
+  },
+  "GET /api/organizations/:organizationId": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.organizations.get({ params: { organizationId } }),
+  },
+  "GET /api/organizations/:organizationId/api-keys": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.apiKeys.list({ params: { organizationId } }),
+  },
+  "GET /api/organizations/:organizationId/campaigns": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.campaigns.list({ params: { organizationId }, query: {} }),
+    scopes: ["campaigns:read"],
+  },
+  "GET /api/organizations/:organizationId/campaigns/:campaignId": {
+    access: "api-key",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.get({ params: { campaignId, organizationId } }),
+    scopes: ["campaigns:read"],
+  },
+  "GET /api/organizations/:organizationId/campaigns/:campaignId/report": {
+    access: "api-key",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.report({ params: { campaignId, organizationId } }),
+    scopes: ["campaigns:read"],
+  },
+  "GET /api/organizations/:organizationId/campaigns/recipient-count": {
+    access: "api-key",
+    call: (client, { listId, organizationId }) =>
+      client.campaigns.countRecipients({
+        params: { organizationId },
+        query: { excludedListIds: [], listIds: [listId] },
+      }),
+    scopes: ["campaigns:read"],
+  },
+  "GET /api/organizations/:organizationId/contact-fields": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.contactFields.list({ params: { organizationId } }),
+    scopes: ["contacts:read"],
+  },
+  "GET /api/organizations/:organizationId/contact-fields/:contactFieldId": {
+    access: "api-key",
+    call: (client, { contactFieldId, organizationId }) =>
+      client.contactFields.get({ params: { contactFieldId, organizationId } }),
+    scopes: ["contacts:read"],
+  },
+  "GET /api/organizations/:organizationId/contact-imports": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.contactImports.list({ params: { organizationId }, query: {} }),
+    scopes: ["contacts:read"],
+  },
+  "GET /api/organizations/:organizationId/contact-imports/:importId": {
+    access: "api-key",
+    call: (client, { contactImportId, organizationId }) =>
+      client.contactImports.get({
+        params: { importId: contactImportId, organizationId },
+      }),
+    scopes: ["contacts:read"],
+  },
+  "GET /api/organizations/:organizationId/contact-imports/:importId/skipped-rows":
+    {
+      access: "api-key",
+      call: (client, { contactImportId, organizationId }) =>
+        client.contactImports.skippedRows({
+          params: { importId: contactImportId, organizationId },
+          query: {},
+        }),
+      scopes: ["contacts:read"],
+    },
+  "GET /api/organizations/:organizationId/contacts": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.contacts.list({ params: { organizationId }, query: {} }),
+    conditionalCases: [
+      {
+        call: (client, { listId, organizationId }) =>
+          client.contacts.list({
+            params: { organizationId },
+            query: { listId },
+          }),
+        required: "lists:read",
+      },
+    ],
+    scopes: ["contacts:read"],
+  },
+  "GET /api/organizations/:organizationId/contacts/:contactId": {
+    access: "api-key",
+    call: (client, { contactId, organizationId }) =>
+      client.contacts.get({ params: { contactId, organizationId } }),
+    scopes: ["contacts:read"],
+  },
+  "GET /api/organizations/:organizationId/contacts/export": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.contacts.export({ params: { organizationId }, query: {} }),
+  },
+  "GET /api/organizations/:organizationId/images": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.images.list({ params: { organizationId }, query: {} }),
+    scopes: ["campaigns:read"],
+  },
+  "GET /api/organizations/:organizationId/invitations": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.invitations.list({ params: { organizationId } }),
+  },
+  "GET /api/organizations/:organizationId/lists": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.lists.list({ params: { organizationId } }),
+    scopes: ["lists:read"],
+  },
+  "GET /api/organizations/:organizationId/lists/:listId": {
+    access: "api-key",
+    call: (client, { listId, organizationId }) =>
+      client.lists.get({ params: { listId, organizationId } }),
+    scopes: ["lists:read"],
+  },
+  "GET /api/organizations/:organizationId/lists/:listId/signup-form": {
+    access: "api-key",
+    call: (client, { listId, organizationId }) =>
+      client.lists.getSignupForm({ params: { listId, organizationId } }),
+    scopes: ["lists:read"],
+  },
+  "GET /api/organizations/:organizationId/members": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.members.list({ params: { organizationId } }),
+  },
+  "GET /api/organizations/:organizationId/provider-connections": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.providerConnections.list({ params: { organizationId } }),
+  },
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.sesNotificationsUrl({
+          params: { organizationId, providerConnectionId },
+        }),
+    },
+  "GET /api/organizations/:organizationId/security-events": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.securityEvents.list({ params: { organizationId }, query: {} }),
+  },
+  "GET /api/organizations/:organizationId/sending-domains": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.sendingDomains.list({ params: { organizationId } }),
+  },
+  "GET /api/organizations/:organizationId/sending-domains/:sendingDomainId": {
+    access: "session-only",
+    call: (client, { organizationId, sendingDomainId }) =>
+      client.sendingDomains.get({
+        params: { organizationId, sendingDomainId },
+      }),
+  },
+  "GET /api/organizations/:organizationId/suppressions": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.suppressions.list({ params: { organizationId }, query: {} }),
+    scopes: ["suppressions:read"],
+  },
+  "GET /api/organizations/:organizationId/templates": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.templates.list({ params: { organizationId }, query: {} }),
+    scopes: ["campaigns:read"],
+  },
+  "GET /api/organizations/:organizationId/templates/:templateId": {
+    access: "api-key",
+    call: (client, { organizationId, templateId }) =>
+      client.templates.get({ params: { organizationId, templateId } }),
+    scopes: ["campaigns:read"],
+  },
+  "GET /health": {
+    access: "public",
+    call: (client) => client.health(),
+  },
+  "POST /api/instance/organizations/:organizationId/suspend": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.instance.suspendOrganization({
+        params: { organizationId },
+        payload: { reason: "Matrix check" },
+      }),
+  },
+  "POST /api/instance/organizations/:organizationId/unsuspend": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.instance.unsuspendOrganization({ params: { organizationId } }),
+  },
+  "POST /api/instance/setup": {
+    access: "public",
+    call: (client) =>
+      client.instance.setUp({
+        payload: {
+          email: uniqueEmail(),
+          name: "Matrix",
+          password: Redacted.make("already set up password"),
+        },
+      }),
+  },
+  "POST /api/invitations/accept": {
+    access: "session-only",
+    call: (client) =>
+      client.invitations.accept({ payload: { token: "invalid-token" } }),
+  },
+  "POST /api/organizations": {
+    access: "session-only",
+    call: (client) => client.organizations.create({ payload: { name: "New" } }),
+  },
+  "POST /api/organizations/:organizationId/api-keys": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.apiKeys.create({
+        params: { organizationId },
+        payload: { name: "Nested", scopes: ["contacts:read"] },
+      }),
+  },
+  "POST /api/organizations/:organizationId/campaigns": {
+    access: "api-key",
+    call: (client, { listId, organizationId, providerConnectionId }) =>
+      client.campaigns.create({
+        params: { organizationId },
+        payload: {
+          ...SAMPLE_CAMPAIGN,
+          excludedListIds: [],
+          listIds: [listId],
+          providerConnectionId,
+        },
+      }),
+    scopes: ["campaigns:write"],
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/cancel": {
+    access: "api-key",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.cancel({ params: { campaignId, organizationId } }),
+    destructive: true,
+    scopes: ["campaigns:write"],
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/pause": {
+    access: "api-key",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.pause({ params: { campaignId, organizationId } }),
+    scopes: ["campaigns:write"],
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/preview": {
+    access: "api-key",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.preview({
+        params: { campaignId, organizationId },
+        payload: {},
+      }),
+    conditionalCases: [
+      {
+        call: (client, { campaignId, contactId, organizationId }) =>
+          client.campaigns.preview({
+            params: { campaignId, organizationId },
+            payload: { contactId },
+          }),
+        required: "contacts:read",
+      },
+    ],
+    scopes: ["campaigns:read"],
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/resume": {
+    access: "api-key",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.resume({ params: { campaignId, organizationId } }),
+    scopes: ["campaigns:write"],
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/send": {
+    access: "api-key",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.send({ params: { campaignId, organizationId } }),
+    destructive: true,
+    scopes: ["campaigns:write"],
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/test-send": {
+    access: "session-only",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.testSend({
+        params: { campaignId, organizationId },
+        payload: {},
+      }),
+  },
+  "POST /api/organizations/:organizationId/contact-fields": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.contactFields.create({
+        params: { organizationId },
+        payload: { key: nextFieldKey(), name: "Matrix Field", type: "text" },
+      }),
+    scopes: ["contacts:write"],
+  },
+  "POST /api/organizations/:organizationId/contact-imports": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.contactImports.upload({
+        params: { organizationId },
+        payload: Stream.make(
+          new TextEncoder().encode(`email\n${uniqueEmail()}\n`)
+        ),
+        query: { filename: "matrix.csv" },
+      }),
+    scopes: ["contacts:write"],
+  },
+  "POST /api/organizations/:organizationId/contact-imports/:importId/start": {
+    access: "api-key",
+    call: (client, { contactImportId, organizationId }) =>
+      client.contactImports.start({
+        params: { importId: contactImportId, organizationId },
+        payload: {
+          listIds: [],
+          mapping: { emailColumn: 0, fields: {} },
+        },
+      }),
+    conditionalCases: [
+      {
+        call: (client, { contactImportId, listId, organizationId }) =>
+          client.contactImports.start({
+            params: { importId: contactImportId, organizationId },
+            payload: {
+              listIds: [listId],
+              mapping: { emailColumn: 0, fields: {} },
+            },
+          }),
+        required: "lists:write",
+      },
+    ],
+    destructive: true,
+    scopes: ["contacts:write"],
+  },
+  "POST /api/organizations/:organizationId/contacts": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.contacts.create({
+        params: { organizationId },
+        payload: { email: uniqueEmail() },
+      }),
+    conditionalCases: [
+      {
+        call: (client, { listId, organizationId }) =>
+          client.contacts.create({
+            params: { organizationId },
+            payload: { email: uniqueEmail(), listIds: [listId] },
+          }),
+        required: "lists:write",
+      },
+    ],
+    scopes: ["contacts:write"],
+  },
+  "POST /api/organizations/:organizationId/images": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.images.upload({
+        params: { organizationId },
+        payload: Stream.make(SAMPLE_PNG),
+        query: { filename: "matrix.png" },
+      }),
+    scopes: ["campaigns:write"],
+  },
+  "POST /api/organizations/:organizationId/invitations": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.invitations.create({
+        params: { organizationId },
+        payload: { email: uniqueEmail(), role: "member" },
+      }),
+  },
+  "POST /api/organizations/:organizationId/invitations/:invitationId/resend": {
+    access: "session-only",
+    call: (client, { invitationId, organizationId }) =>
+      client.invitations.resend({ params: { invitationId, organizationId } }),
+  },
+  "POST /api/organizations/:organizationId/lists": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.lists.create({
+        params: { organizationId },
+        payload: { name: "Matrix List" },
+      }),
+    scopes: ["lists:write"],
+  },
+  "POST /api/organizations/:organizationId/lists/:listId/subscriptions": {
+    access: "api-key",
+    call: (client, { contactId, listId, organizationId }) =>
+      client.lists.addContacts({
+        params: { listId, organizationId },
+        payload: { contactIds: [contactId] },
+      }),
+    scopes: ["lists:write"],
+  },
+  "POST /api/organizations/:organizationId/provider-connections": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.providerConnections.create({
+        params: { organizationId },
+        payload: SAMPLE_SMTP,
+      }),
+  },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/test-emails":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.sendTestEmail({
+          params: { organizationId, providerConnectionId },
+          payload: { to: "check@example.com" },
+        }),
+    },
+  "POST /api/organizations/:organizationId/sending-domains": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.sendingDomains.create({
+        params: { organizationId },
+        payload: { dkimSelectors: ["s1"], domain: "matrix.example" },
+      }),
+  },
+  "POST /api/organizations/:organizationId/sending-domains/:sendingDomainId/check":
+    {
+      access: "session-only",
+      call: (client, { organizationId, sendingDomainId }) =>
+        client.sendingDomains.check({
+          params: { organizationId, sendingDomainId },
+        }),
+    },
+  "POST /api/organizations/:organizationId/suppressions": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.suppressions.add({
+        params: { organizationId },
+        payload: { emails: [uniqueEmail()] },
+      }),
+    scopes: ["suppressions:write"],
+  },
+  "POST /api/organizations/:organizationId/templates": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.templates.create({
+        params: { organizationId },
+        payload: {
+          format: "html",
+          html: "<p>Template</p>",
+          name: "Matrix Template",
+        },
+      }),
+    scopes: ["campaigns:write"],
+  },
+  "POST /api/organizations/:organizationId/templates/:templateId/campaigns": {
+    access: "api-key",
+    call: (
+      client,
+      { listId, organizationId, providerConnectionId, templateId }
+    ) =>
+      client.templates.createCampaign({
+        params: { organizationId, templateId },
+        payload: {
+          excludedListIds: [],
+          from: { email: "news@acme.example" },
+          listIds: [listId],
+          providerConnectionId,
+          subject: "From template",
+        },
+      }),
+    scopes: ["campaigns:write"],
+  },
+  "PUT /api/instance/settings/sign-up": {
+    access: "session-only",
+    call: (client) =>
+      client.instance.updateSignUp({ payload: { signUp: "open" } }),
+  },
+  "PUT /api/instance/settings/system-mailer": {
+    access: "session-only",
+    call: (client) =>
+      client.instance.updateSystemMailer({
+        payload: {
+          from: { email: "accounts@example.com", name: "Acme" },
+          smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+        },
+      }),
+  },
+  "PUT /api/organizations/:organizationId/campaigns/:campaignId": {
+    access: "api-key",
+    call: (
+      client,
+      { campaignId, listId, organizationId, providerConnectionId }
+    ) =>
+      client.campaigns.update({
+        params: { campaignId, organizationId },
+        payload: {
+          ...SAMPLE_CAMPAIGN,
+          excludedListIds: [],
+          listIds: [listId],
+          providerConnectionId,
+        },
+      }),
+    scopes: ["campaigns:write"],
+  },
+  "PUT /api/organizations/:organizationId/campaigns/:campaignId/schedule": {
+    access: "api-key",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.schedule({
+        params: { campaignId, organizationId },
+        payload: { localDateTime: "2099-12-01T09:00", timeZone: "UTC" },
+      }),
+    scopes: ["campaigns:write"],
+  },
+  "PUT /api/organizations/:organizationId/contact-fields/:contactFieldId": {
+    access: "api-key",
+    call: (client, { contactFieldId, organizationId }) =>
+      client.contactFields.update({
+        params: { contactFieldId, organizationId },
+        payload: { name: "Updated Matrix Field" },
+      }),
+    scopes: ["contacts:write"],
+  },
+  "PUT /api/organizations/:organizationId/contacts/:contactId": {
+    access: "api-key",
+    call: (client, { contactId, organizationId }) =>
+      client.contacts.update({
+        params: { contactId, organizationId },
+        payload: { fields: {} },
+      }),
+    scopes: ["contacts:write"],
+  },
+  "PUT /api/organizations/:organizationId/lists/:listId": {
+    access: "api-key",
+    call: (client, { listId, organizationId }) =>
+      client.lists.update({
+        params: { listId, organizationId },
+        payload: { doubleOptIn: false, name: "Updated List" },
+      }),
+    scopes: ["lists:write"],
+  },
+  "PUT /api/organizations/:organizationId/lists/:listId/signup-form": {
+    access: "api-key",
+    call: (client, { listId, organizationId }) =>
+      client.lists.updateSignupForm({
+        params: { listId, organizationId },
+        payload: { enabled: false, slug: null },
+      }),
+    scopes: ["lists:write"],
+  },
+  "PUT /api/organizations/:organizationId/members/:memberId/role": {
+    access: "session-only",
+    call: (client, { memberId, organizationId }) =>
+      client.members.updateRole({
+        params: { memberId, organizationId },
+        payload: { role: "admin" },
+      }),
+  },
+  "PUT /api/organizations/:organizationId/postal-address": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.organizations.updatePostalAddress({
+        params: { organizationId },
+        payload: { postalAddress: "14 Mill Lane, Bristol" },
+      }),
+  },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.update({
+          params: { organizationId, providerConnectionId },
+          payload: SAMPLE_SMTP,
+        }),
+    },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/campaign-default":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.makeCampaignDefault({
+          params: { organizationId, providerConnectionId },
+        }),
+    },
+  "PUT /api/organizations/:organizationId/templates/:templateId": {
+    access: "api-key",
+    call: (client, { organizationId, templateId }) =>
+      client.templates.update({
+        params: { organizationId, templateId },
+        payload: {
+          format: "html",
+          html: "<p>Updated Template</p>",
+          name: "Updated Matrix Template",
+        },
+      }),
+    scopes: ["campaigns:write"],
+  },
+  "PUT /api/organizations/:organizationId/tracking-domain": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.organizations.updateTrackingDomain({
+        params: { organizationId },
+        payload: { trackingDomain: "track.acme.example" },
+      }),
+  },
+} as const satisfies Readonly<Record<string, EndpointAuthCase>>;
+
+const allEndpointsInContract = () => {
+  const endpoints: string[] = [];
+
+  HttpApi.reflect(MailquiltApi, {
+    onEndpoint: ({ endpoint }) => {
+      endpoints.push(`${endpoint.method} ${endpoint.path}`);
+    },
+    onGroup: () => null,
+  });
+
+  return endpoints.toSorted();
+};
+
+const assertAllowedOutcome = (
+  endpointKey: string,
+  result: Effect.Effect<unknown, { readonly _tag: string }>
+) =>
+  Effect.gen(function* checkAllowed() {
+    const outcome = yield* Effect.result(result);
+
+    if (outcome._tag === "Failure") {
+      assert.isFalse(
+        AUTH_OR_TRANSPORT_ERRORS.has(outcome.failure._tag),
+        `${endpointKey} should pass API-key auth, but failed with ${outcome.failure._tag}`
+      );
+    }
+  });
+
+layer(TestApp, { timeout: "2 minutes" })(
+  "Endpoint API-key and session-only authorization matrix",
+  (test) => {
+    test.effect(
+      "executes every endpoint in MailquiltApi for both allow and deny API-key authorization rules",
+      () =>
+        Effect.gen(function* executeFullAuthMatrix() {
+          assert.deepStrictEqual(
+            Object.keys(ENDPOINT_AUTH_MATRIX).toSorted(),
+            allEndpointsInContract(),
+            "Every endpoint in MailquiltApi must be declared in ENDPOINT_AUTH_MATRIX"
+          );
+
+          const owner = yield* signedInClient;
+          const anonymous = yield* ApiClient;
+
+          const organization = yield* owner.organizations.create({
+            payload: { name: "Matrix Org" },
+          });
+
+          const organizationId = organization.id;
+          const params = { organizationId };
+
+          const list = yield* owner.lists.create({
+            params,
+            payload: { name: "Matrix News" },
+          });
+
+          const contactField = yield* owner.contactFields.create({
+            params,
+            payload: { key: "company", name: "Company", type: "text" },
+          });
+
+          const contactImport = yield* owner.contactImports.upload({
+            params,
+            payload: Stream.make(
+              new TextEncoder().encode(`email\n${uniqueEmail()}\n`)
+            ),
+            query: { filename: "matrix-setup.csv" },
+          });
+
+          const contact = yield* owner.contacts.create({
+            params,
+            payload: { email: uniqueEmail(), listIds: [list.id] },
+          });
+
+          const connection = yield* owner.providerConnections.create({
+            params,
+            payload: SAMPLE_SMTP,
+          });
+
+          const campaign = yield* owner.campaigns.create({
+            params,
+            payload: {
+              ...SAMPLE_CAMPAIGN,
+              excludedListIds: [],
+              listIds: [list.id],
+              providerConnectionId: connection.id,
+            },
+          });
+
+          const sendingDomain = yield* owner.sendingDomains.create({
+            params,
+            payload: { dkimSelectors: ["s1"], domain: "acme.example" },
+          });
+
+          yield* owner.suppressions.add({
+            params,
+            payload: { emails: [uniqueEmail()] },
+          });
+
+          const [suppression] = (yield* owner.suppressions.list({
+            params,
+            query: {},
+          })).suppressions;
+
+          const invitation = yield* owner.invitations.create({
+            params,
+            payload: { email: uniqueEmail(), role: "member" },
+          });
+
+          const [ownerMember] = yield* owner.members.list({ params });
+
+          const image = yield* owner.images.upload({
+            params,
+            payload: Stream.make(SAMPLE_PNG),
+            query: { filename: "setup.png" },
+          });
+
+          const template = yield* owner.templates.create({
+            params,
+            payload: {
+              format: "html",
+              html: "<p>Setup</p>",
+              name: "Setup Template",
+            },
+          });
+
+          const allScopesKey = yield* owner.apiKeys.create({
+            params,
+            payload: { name: "All Scopes", scopes: [...API_KEY_SCOPES] },
+          });
+
+          const allScopesClient = yield* clientWithApiKey(allScopesKey.token);
+
+          const clientMissingScope = new Map<ApiKeyScope, Client>();
+          const clientWithOnlyScopes = new Map<string, Client>();
+
+          for (const withheld of API_KEY_SCOPES) {
+            const created = yield* owner.apiKeys.create({
+              params,
+              payload: {
+                name: `Missing ${withheld}`,
+                scopes: toNonEmptyScopes(
+                  API_KEY_SCOPES.filter((scope) => scope !== withheld)
+                ),
+              },
+            });
+
+            clientMissingScope.set(
+              withheld,
+              yield* clientWithApiKey(created.token)
+            );
+          }
+
+          const clientForScopes = (scopes: readonly ApiKeyScope[]) =>
+            Effect.gen(function* getOrCreateScopedClient() {
+              const key = [...scopes].toSorted().join(",");
+              const cached = clientWithOnlyScopes.get(key);
+
+              if (cached !== undefined) {
+                return cached;
+              }
+
+              const created = yield* owner.apiKeys.create({
+                params,
+                payload: {
+                  name: `Only ${key}`,
+                  scopes: toNonEmptyScopes(scopes),
+                },
+              });
+
+              const scopedClient = yield* clientWithApiKey(created.token);
+              clientWithOnlyScopes.set(key, scopedClient);
+
+              return scopedClient;
+            });
+
+          const target: MatrixTarget = {
+            apiKeyId: allScopesKey.apiKey.id,
+            campaignId: campaign.id,
+            contactFieldId: contactField.id,
+            contactId: contact.id,
+            contactImportId: contactImport.id,
+            imageId: image.id,
+            invitationId: invitation.id,
+            listId: list.id,
+            memberId: ownerMember?.id ?? assert.fail(),
+            organizationId,
+            providerConnectionId: connection.id,
+            sendingDomainId: sendingDomain.id,
+            suppressionId: suppression?.id ?? assert.fail(),
+            templateId: template.id,
+          };
+
+          const entries =
+            Object.entries<EndpointAuthCase>(ENDPOINT_AUTH_MATRIX);
+
+          const apiKeyEntries: [
+            string,
+            Extract<EndpointAuthCase, { readonly access: "api-key" }>,
+          ][] = [];
+
+          for (const [endpointKey, entry] of entries) {
+            if (entry.access === "public") {
+              yield* assertAllowedOutcome(
+                endpointKey,
+                entry.call(anonymous, target)
+              );
+              continue;
+            }
+
+            if (entry.access === "session-only") {
+              const error = yield* Effect.flip(
+                entry.call(allScopesClient, target)
+              );
+
+              assert.strictEqual(
+                error._tag,
+                "SignInRequired",
+                `session-only endpoint ${endpointKey} must reject API keys with SignInRequired`
+              );
+              continue;
+            }
+
+            apiKeyEntries.push([endpointKey, entry]);
+          }
+
+          for (const [endpointKey, entry] of apiKeyEntries) {
+            for (const requiredScope of entry.scopes) {
+              const deniedClient =
+                clientMissingScope.get(requiredScope) ?? assert.fail();
+
+              const error = yield* Effect.flip(
+                entry.call(deniedClient, target)
+              );
+
+              assert.strictEqual(
+                error._tag,
+                "InsufficientScope",
+                `${endpointKey} must reject API keys missing ${requiredScope}`
+              );
+              assert.strictEqual(
+                "required" in error ? error.required : undefined,
+                requiredScope,
+                `${endpointKey} must report required scope ${requiredScope}`
+              );
+            }
+
+            for (const conditional of entry.conditionalCases ?? []) {
+              const deniedClient =
+                clientMissingScope.get(conditional.required) ?? assert.fail();
+
+              const error = yield* Effect.flip(
+                conditional.call(deniedClient, target)
+              );
+
+              assert.strictEqual(
+                error._tag,
+                "InsufficientScope",
+                `${endpointKey} conditional call must reject API keys missing ${conditional.required}`
+              );
+              assert.strictEqual(
+                "required" in error ? error.required : undefined,
+                conditional.required
+              );
+            }
+          }
+
+          const orderedApiKeyEntries = [
+            ...apiKeyEntries.filter(([, entry]) => !entry.destructive),
+            ...apiKeyEntries.filter(([, entry]) => entry.destructive === true),
+          ];
+
+          for (const [endpointKey, entry] of orderedApiKeyEntries) {
+            const scopedClient = yield* clientForScopes(entry.scopes);
+
+            yield* assertAllowedOutcome(
+              endpointKey,
+              entry.call(scopedClient, target)
+            );
+
+            for (const conditional of entry.conditionalCases ?? []) {
+              const conditionalClient = yield* clientForScopes([
+                ...entry.scopes,
+                conditional.required,
+              ]);
+
+              yield* assertAllowedOutcome(
+                `${endpointKey} (+${conditional.required})`,
+                conditional.call(conditionalClient, target)
+              );
+            }
+          }
+        })
+    );
+  }
+);

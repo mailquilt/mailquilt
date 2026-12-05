@@ -22,7 +22,7 @@ const loadEnv = (env: Record<string, string>) =>
     Effect.provide(
       EmailLinksFromEnv.pipe(Layer.provide(DeploymentModeFromEnv))
     ),
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env)))
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))
   );
 
 describe("EmailLinksFromEnv validation", () => {
@@ -119,6 +119,21 @@ describe("EmailLinksFromEnv validation", () => {
       );
 
       assert.isTrue(Exit.isFailure(invalid));
+
+      const blankOptional = yield* loadEnv({
+        ABUSE_EMAIL: "",
+        APP_URL: "https://app.mailquilt.test",
+        ENCRYPTION_KEYS: VALID_KEYS,
+        MAILQUILT_HOSTED: "",
+        PUBLIC_PAGES_URL: "",
+      });
+
+      assert.isTrue(Option.isNone(blankOptional.abuseContact.email));
+      assert.strictEqual(
+        blankOptional.publicPagesUrl.origin,
+        "https://app.mailquilt.test"
+      );
+      assert.isFalse(blankOptional.publicPagesUrl.separateDomain);
 
       const valid = yield* loadEnv({
         ABUSE_EMAIL: "abuse@mailquilt.test",

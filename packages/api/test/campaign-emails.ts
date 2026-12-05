@@ -1,3 +1,4 @@
+import { assert } from "@effect/vitest";
 import { SmtpOutbox } from "@repo/core/testing";
 import type { ListId } from "@repo/domain";
 import { Effect, pipe } from "effect";
@@ -8,6 +9,8 @@ import { addReadySendingDomain } from "./ready-sending-domain.ts";
 
 /** A signed-in person's typed client and their Organization's path params. */
 export type Owner = Effect.Success<typeof ownOrganization>;
+
+const ANGLE_BRACKET_URL = /^<(?<url>[^>\s]+)>$/u;
 
 let campaigns = 0;
 
@@ -49,9 +52,9 @@ export const startCampaign = (
     const campaign = yield* client.campaigns.create({
       params,
       payload: {
+        excludedListIds: [],
         from: { email: "news@acme.example", name: "Acme News" },
         html: "<html><body><p>Hello!</p></body></html>",
-        excludedListIds: [],
         listIds: [listId, ...alsoListIds],
         providerConnectionId: connection.id,
         replyTo: "replies@acme.example",
@@ -103,12 +106,47 @@ export const sendCampaign = (
 
 export const unsubscribePath = (email: {
   readonly headers?: Record<string, string>;
-}) =>
-  (email.headers?.["List-Unsubscribe"] ?? "").slice(`<${APP_URL}`.length, -1);
+}) => {
+  const header = email.headers?.["List-Unsubscribe"];
+
+  assert.isDefined(header, "Expected List-Unsubscribe header");
+
+  const matchedUrl = ANGLE_BRACKET_URL.exec(header)?.groups?.url;
+
+  assert.isDefined(
+    matchedUrl,
+    `Expected RFC 8058 <url> delimiters in List-Unsubscribe header, got: ${header}`
+  );
+
+  const parsed = new URL(matchedUrl);
+
+  assert.strictEqual(parsed.origin, APP_URL);
+  assert.strictEqual(parsed.pathname, "/unsubscribe");
+
+  return `${parsed.pathname}${parsed.search}`;
+};
+
+/** Asserts every required public-page security header (`docs/security.md`, `docs/agents/testing.md`). */
+export const assertPublicPageHeaders = (headers: Headers) => {
+  assert.strictEqual(headers.get("cache-control"), "no-store");
+  assert.strictEqual(headers.get("referrer-policy"), "no-referrer");
+  assert.strictEqual(headers.get("x-robots-tag"), "noindex");
+  assert.strictEqual(headers.get("x-content-type-options"), "nosniff");
+  assert.strictEqual(headers.get("x-frame-options"), "DENY");
+
+  const csp = headers.get("content-security-policy") ?? "";
+
+  assert.include(csp, "default-src 'none'");
+  assert.include(csp, "frame-ancestors 'none'");
+  assert.deepStrictEqual(headers.getSetCookie(), []);
+};
 
 export const responseOf = (response: Response) =>
   Effect.gen(function* readResponse() {
+    assertPublicPageHeaders(response.headers);
+
     return {
+      headers: Object.fromEntries(response.headers.entries()),
       html: (yield* Effect.promise(() => response.text())).replaceAll(
         "<wbr/>",
         ""

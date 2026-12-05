@@ -95,6 +95,18 @@ layer(TestApp, { timeout: "2 minutes" })("Suppressions", (test) => {
           where organization_id = ${params.organizationId}
             and email <> 'asked@example.com'`;
 
+        const readded = yield* client.suppressions.add({
+          params,
+          payload: {
+            emails: ["bounced@example.com", "complained@example.com"],
+          },
+        });
+
+        assert.deepStrictEqual(
+          { ...readded },
+          { added: 0, alreadySuppressed: 2 }
+        );
+
         const before = yield* client.suppressions.list({ params, query: {} });
 
         const refused = [];

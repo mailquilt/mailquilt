@@ -3,23 +3,19 @@ import {
   ConfigProvider,
   Duration,
   Effect,
-  Inspectable,
+  Exit,
+  Fiber,
   Layer,
   Option,
-  Stream,
 } from "effect";
-import {
-  Cookies,
-  Headers,
-  HttpClient,
-  HttpClientError,
-  HttpClientResponse,
-  HttpIncomingMessage,
-  UrlParams,
-} from "effect/http";
 import type { HttpClientRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 
+import {
+  fakeHttpClient,
+  fakeHttpResponse,
+  fakeJsonResponse,
+} from "./test-http.ts";
 import {
   isNewerVersion,
   makeUpdateCheckerLayer,
@@ -31,58 +27,19 @@ import {
   UpdateCheckerFromEnv,
 } from "./update-check.ts";
 
-interface FakeReleaseBody {
-  readonly html_url: string;
-  readonly tag_name: string;
-}
+const checkUpdateWith = (http: ReturnType<typeof fakeHttpClient>) =>
+  Effect.gen(function* run() {
+    const checker = yield* UpdateChecker;
 
-const fakeResponse = (
-  request: HttpClientRequest.HttpClientRequest,
-  status: number,
-  body?: FakeReleaseBody,
-  stream: Stream.Stream<
-    Uint8Array,
-    HttpClientError.HttpClientError
-  > = Stream.empty
-) => {
-  const unsupported = Effect.fail(
-    new HttpClientError.HttpClientError({
-      reason: new HttpClientError.DecodeError({
-        cause: new Error("Unsupported in test response"),
-        request,
-        // SAFETY: DecodeError's response field is never read when unsupported is not triggered.
-        response: undefined as never,
-      }),
-    })
+    return yield* checker.check;
+  }).pipe(
+    Effect.provide(
+      makeUpdateCheckerLayer({
+        currentVersion: "0.1.0",
+        disabled: false,
+      }).pipe(Layer.provide(http))
+    )
   );
-
-  const response: HttpClientResponse.HttpClientResponse = {
-    [HttpClientResponse.TypeId]: HttpClientResponse.TypeId,
-    [HttpIncomingMessage.TypeId]: HttpIncomingMessage.TypeId,
-    [Inspectable.NodeInspectSymbol]: request[Inspectable.NodeInspectSymbol],
-    arrayBuffer: Effect.succeed(new ArrayBuffer(0)),
-    cookies: Cookies.empty,
-    formData: unsupported,
-    headers: Headers.empty,
-    json: Effect.succeed(
-      body === undefined
-        ? null
-        : { html_url: body.html_url, tag_name: body.tag_name }
-    ),
-    pipe: request.pipe,
-    remoteAddress: Option.none(),
-    request,
-    status,
-    stream,
-    text: Effect.succeed(body === undefined ? "" : JSON.stringify(body)),
-    toJSON: request.toJSON,
-    upgrade: unsupported,
-    url: request.url,
-    urlParamsBody: Effect.succeed(UrlParams.empty),
-  };
-
-  return response;
-};
 
 describe("update check", () => {
   it("parses release versions and compares them", () => {
@@ -109,11 +66,11 @@ describe("update check", () => {
       Effect.gen(function* newerRelease() {
         const seenRequests: HttpClientRequest.HttpClientRequest[] = [];
 
-        const fakeHttp = HttpClient.make((request) =>
+        const fakeHttp = fakeHttpClient((request) =>
           Effect.sync(() => {
             seenRequests.push(request);
 
-            return fakeResponse(request, 200, {
+            return fakeJsonResponse(request, 200, {
               html_url:
                 "https://github.com/mailquilt/mailquilt/releases/tag/v0.2.0",
               tag_name: "v0.2.0",
@@ -124,7 +81,7 @@ describe("update check", () => {
         const checkerLayer = makeUpdateCheckerLayer({
           currentVersion: "v0.1.0",
           disabled: false,
-        }).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, fakeHttp)));
+        }).pipe(Layer.provide(fakeHttp));
 
         const result = yield* Effect.gen(function* run() {
           const checker = yield* UpdateChecker;
@@ -149,62 +106,76 @@ describe("update check", () => {
 
         assert.strictEqual(seenRequests.length, 2);
         assert.strictEqual(seenRequests[0]?.url, UPDATE_CHECK_URL);
+        assert.strictEqual(
+          seenRequests[0]?.headers.accept,
+          "application/vnd.github+json"
+        );
         assert.strictEqual(seenRequests[0]?.headers["user-agent"], "Mailquilt");
         assert.notInclude(JSON.stringify(seenRequests[0]?.headers), "0.1.0");
       })
   );
 
-  it.effect("makes no outbound request when DISABLE_UPDATE_CHECK=true", () =>
-    Effect.gen(function* disabledViaEnv() {
-      let calls = 0;
+  it.effect(
+    "UpdateCheckerFromEnv honors DISABLE_UPDATE_CHECK=true and dies on invalid flag values",
+    () =>
+      Effect.gen(function* disabledViaEnv() {
+        let calls = 0;
 
-      const fakeHttp = HttpClient.make((request) =>
-        Effect.sync(() => {
-          calls += 1;
+        const fakeHttp = fakeHttpClient((request) =>
+          Effect.sync(() => {
+            calls += 1;
 
-          return fakeResponse(request, 500);
-        })
-      );
+            return fakeHttpResponse(request, 500);
+          })
+        );
 
-      const result = yield* Effect.gen(function* run() {
-        const checker = yield* UpdateChecker;
+        const runWithEnv = (env: Record<string, string>) =>
+          Effect.gen(function* run() {
+            const checker = yield* UpdateChecker;
 
-        return yield* checker.check;
-      }).pipe(
-        Effect.provide(
-          UpdateCheckerFromEnv.pipe(
-            Layer.provide(Layer.succeed(HttpClient.HttpClient, fakeHttp)),
-            Layer.provide(
-              ConfigProvider.layer(
-                ConfigProvider.fromEnv({
-                  env: {
-                    DISABLE_UPDATE_CHECK: "true",
-                    MAILQUILT_VERSION: "0.1.0",
-                  },
-                })
+            return yield* checker.check;
+          }).pipe(
+            Effect.provide(
+              UpdateCheckerFromEnv.pipe(
+                Layer.provide(fakeHttp),
+                Layer.provide(
+                  ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
+                )
               )
             )
-          )
-        )
-      );
+          );
 
-      assert.strictEqual(calls, 0);
-      assert.strictEqual(result.currentVersion, "0.1.0");
-      assert.isNull(result.latestVersion);
-      assert.isNull(result.releaseUrl);
-      assert.isFalse(result.updateAvailable);
-    })
+        const result = yield* runWithEnv({
+          DISABLE_UPDATE_CHECK: "true",
+          MAILQUILT_VERSION: "0.1.0",
+        });
+
+        assert.strictEqual(calls, 0);
+        assert.strictEqual(result.currentVersion, "0.1.0");
+        assert.isNull(result.latestVersion);
+        assert.isNull(result.releaseUrl);
+        assert.isFalse(result.updateAvailable);
+
+        const invalidExit = yield* Effect.exit(
+          runWithEnv({
+            DISABLE_UPDATE_CHECK: "yes",
+            MAILQUILT_VERSION: "0.1.0",
+          })
+        );
+
+        assert.isTrue(Exit.isFailure(invalidExit));
+      })
   );
 
   it.effect("makes no outbound request on an unversioned build", () =>
     Effect.gen(function* unversionedBuild() {
       let calls = 0;
 
-      const fakeHttp = HttpClient.make((request) =>
+      const fakeHttp = fakeHttpClient((request) =>
         Effect.sync(() => {
           calls += 1;
 
-          return fakeResponse(request, 500);
+          return fakeHttpResponse(request, 500);
         })
       );
 
@@ -217,7 +188,7 @@ describe("update check", () => {
           makeUpdateCheckerLayer({
             currentVersion: "dev",
             disabled: false,
-          }).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, fakeHttp)))
+          }).pipe(Layer.provide(fakeHttp))
         )
       );
 
@@ -234,29 +205,22 @@ describe("update check", () => {
         let calls = 0;
         let drainedCount = 0;
 
-        const fakeHttp = HttpClient.make((request) =>
+        const fakeHttp = fakeHttpClient((request) =>
           Effect.sync(() => {
             calls += 1;
 
-            return fakeResponse(
-              request,
-              403,
-              undefined,
-              Stream.make(new Uint8Array([1, 2, 3])).pipe(
-                Stream.ensuring(
-                  Effect.sync(() => {
-                    drainedCount += 1;
-                  })
-                )
-              )
-            );
+            return fakeHttpResponse(request, 403, "rate limited", {
+              onStreamDrained: () => {
+                drainedCount += 1;
+              },
+            });
           })
         );
 
         const checkerLayer = makeUpdateCheckerLayer({
           currentVersion: "0.1.0",
           disabled: false,
-        }).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, fakeHttp)));
+        }).pipe(Layer.provide(fakeHttp));
 
         const result = yield* Effect.gen(function* run() {
           const checker = yield* UpdateChecker;
@@ -279,12 +243,98 @@ describe("update check", () => {
   );
 
   it.effect(
+    "times out a hung GitHub request after 5 seconds and caches the 1-hour error backoff",
+    () =>
+      Effect.gen(function* timeoutAndBackoff() {
+        let calls = 0;
+
+        const fakeHttp = fakeHttpClient(() =>
+          Effect.suspend(() => {
+            calls += 1;
+
+            return Effect.never;
+          })
+        );
+
+        const checkerLayer = makeUpdateCheckerLayer({
+          currentVersion: "0.1.0",
+          disabled: false,
+        }).pipe(Layer.provide(fakeHttp));
+
+        const result = yield* Effect.gen(function* run() {
+          const checker = yield* UpdateChecker;
+          const firstFiber = yield* checker.check.pipe(Effect.forkChild);
+
+          yield* TestClock.adjust("6 seconds");
+          const first = yield* Fiber.join(firstFiber);
+
+          yield* TestClock.adjust(Duration.minutes(30));
+          const second = yield* checker.check;
+
+          yield* TestClock.adjust(UPDATE_CHECK_ERROR_TTL);
+          const thirdFiber = yield* checker.check.pipe(Effect.forkChild);
+          yield* TestClock.adjust("6 seconds");
+          const third = yield* Fiber.join(thirdFiber);
+
+          return { first, second, third };
+        }).pipe(Effect.provide(checkerLayer));
+
+        assert.isFalse(result.first.updateAvailable);
+        assert.isNull(result.first.latestVersion);
+        assert.isFalse(result.second.updateAvailable);
+        assert.isFalse(result.third.updateAvailable);
+        assert.strictEqual(calls, 2);
+      })
+  );
+
+  it.effect(
+    "returns no update when GitHub returns malformed JSON, unexpected schema, or a non-semver tag",
+    () =>
+      Effect.gen(function* malformedResponses() {
+        const badJson = yield* checkUpdateWith(
+          fakeHttpClient((request) =>
+            Effect.succeed(
+              fakeHttpResponse(request, 200, "not-json{", {
+                headers: { "content-type": "application/json" },
+              })
+            )
+          )
+        );
+
+        const badSchema = yield* checkUpdateWith(
+          fakeHttpClient((request) =>
+            Effect.succeed(fakeJsonResponse(request, 200, { unexpected: true }))
+          )
+        );
+
+        const nonSemver = yield* checkUpdateWith(
+          fakeHttpClient((request) =>
+            Effect.succeed(
+              fakeJsonResponse(request, 200, {
+                html_url:
+                  "https://github.com/mailquilt/mailquilt/releases/tag/nightly",
+                tag_name: "nightly",
+              })
+            )
+          )
+        );
+
+        for (const result of [badJson, badSchema, nonSemver]) {
+          assert.strictEqual(result.currentVersion, "0.1.0");
+          assert.isNull(result.latestVersion);
+          assert.isNull(result.releaseUrl);
+          assert.isFalse(result.updateAvailable);
+        }
+      })
+  );
+
+  it.effect(
     "ignores release URLs outside the Mailquilt GitHub repository",
     () =>
       Effect.gen(function* untrustedUrl() {
-        const fakeHttp = HttpClient.make((request) =>
+        const fakeHttp = fakeHttpClient((request) =>
           Effect.sync(() =>
-            fakeResponse(request, 200, {
+            fakeJsonResponse(request, 200, {
               html_url: "https://evil.example/phish",
               tag_name: "v0.3.0",
             })
@@ -300,9 +350,7 @@ describe("update check", () => {
             makeUpdateCheckerLayer({
               currentVersion: "0.1.0",
               disabled: false,
-            }).pipe(
-              Layer.provide(Layer.succeed(HttpClient.HttpClient, fakeHttp))
-            )
+            }).pipe(Layer.provide(fakeHttp))
           )
         );
 

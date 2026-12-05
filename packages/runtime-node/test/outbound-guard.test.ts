@@ -26,7 +26,7 @@ const checkPrivateIp = (
         )
       )
     ),
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env)))
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))
   );
 
 describe("OutboundGuardFromEnv validation", () => {
@@ -42,6 +42,20 @@ describe("OutboundGuardFromEnv validation", () => {
         });
 
         assert.isTrue(Exit.isFailure(blockedByFlag));
+
+        const selfHostedBlank = yield* checkPrivateIp({
+          BLOCK_PRIVATE_NETWORKS: "",
+          MAILQUILT_HOSTED: "",
+        });
+
+        assert.isTrue(Exit.isSuccess(selfHostedBlank));
+
+        const blockedByHostedEnv = yield* checkPrivateIp({
+          BLOCK_PRIVATE_NETWORKS: "false",
+          MAILQUILT_HOSTED: "true",
+        });
+
+        assert.isTrue(Exit.isFailure(blockedByHostedEnv));
 
         const blockedByHostedContext = yield* checkPrivateIp(
           { BLOCK_PRIVATE_NETWORKS: "false" },

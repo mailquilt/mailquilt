@@ -23,10 +23,8 @@ import {
   InvitationIdSchema,
   invitationEmailSubject,
   MAGIC_LINK_EMAIL_SUBJECT,
-  OrganizationIdSchema,
   RoleSchema,
   SIGN_UP_CLOSED,
-  VERIFICATION_EMAIL_SUBJECT,
 } from "@repo/domain";
 import { DateTime, Effect, Schema, Stream } from "effect";
 import { HttpApi } from "effect/http-api";
@@ -35,15 +33,17 @@ import { TestClock } from "effect/testing";
 
 import {
   clientWithCookie,
-  PASSWORD,
+  invitationDetailsFor as invitationTokenFor,
   send,
   sessionCookie,
   signedInClient,
   signedInPerson,
   signIn,
   signUp,
+  signUpVerified,
   uniqueEmail,
   uniqueIp,
+  URL_IN_TEXT,
 } from "./accounts.ts";
 import {
   APP_URL,
@@ -56,63 +56,6 @@ import {
 } from "./harness.ts";
 
 type Client = Effect.Success<typeof signedInClient>;
-
-const URL_IN_TEXT = /https?:\/\/\S+/u;
-
-const INVITATION_LINK = /https?:\/\/\S+\/invitations\/accept\?token=\S+/u;
-
-const signUpVerified = (email: string) =>
-  Effect.gen(function* createVerifiedAccount() {
-    const response = yield* signUp(email);
-    assert.strictEqual(response.status, 200);
-
-    const outbox = yield* SystemMailerOutbox;
-
-    const verification = (yield* outbox.sent).find(
-      (item) => item.to === email && item.subject === VERIFICATION_EMAIL_SUBJECT
-    );
-
-    const link = verification?.text.match(URL_IN_TEXT)?.[0];
-
-    if (link === undefined) {
-      return yield* Effect.die(new Error("No verification email was sent"));
-    }
-
-    yield* send("GET", link.slice(APP_URL.length));
-
-    const cookie = sessionCookie(yield* signIn(email, PASSWORD, uniqueIp()));
-
-    return yield* clientWithCookie(cookie);
-  });
-
-const invitationTokenFor = (email: string) =>
-  Effect.gen(function* readInvitationToken() {
-    const outbox = yield* SystemMailerOutbox;
-
-    const sent = (yield* outbox.sent).filter(
-      (item) => item.to === email && INVITATION_LINK.test(item.text)
-    );
-
-    const latest = sent.at(-1);
-
-    if (latest === undefined) {
-      return yield* Effect.die(new Error(`No invitation sent to ${email}`));
-    }
-
-    const match = latest.text.match(INVITATION_LINK)?.[0];
-
-    if (match === undefined) {
-      return yield* Effect.die(new Error("Invitation email had no link"));
-    }
-
-    const token = new URL(match).searchParams.get("token");
-
-    if (token === null) {
-      return yield* Effect.die(new Error("Invitation link had no token"));
-    }
-
-    return { email: latest, token };
-  });
 
 const inviteAndAccept = (
   owner: Client,
@@ -188,6 +131,12 @@ const samplePng = new Uint8Array([
 ]);
 
 // WARNING: every endpoint under /organizations/:organizationId must declare its required role here; the coverage test fails if any endpoint is missing.
+const isDestructiveRoleEndpoint = (name: string) =>
+  name.startsWith("DELETE ") ||
+  name.endsWith("/cancel") ||
+  name.endsWith("/send") ||
+  name.endsWith("/start");
+
 const TENANT_ENDPOINT_ROLES = {
   "GET /api/organizations/:organizationId/api-keys": {
     call: (client, { organizationId }) =>
@@ -1438,111 +1387,98 @@ layer(TestApp, { timeout: "2 minutes" })(
             }
           }
 
-          const updatedOrg =
-            yield* adminUser.client.organizations.updatePostalAddress({
-              params,
-              payload: { postalAddress: "14 Mill Lane, Bristol" },
+          const roleBlockedTags = new Set([
+            "InsufficientRole",
+            "OrganizationNotFound",
+            "SignInRequired",
+            "HttpClientError",
+          ]);
+
+          const assertRoleAllowed = (
+            roleLabel: string,
+            name: string,
+            call: EndpointCall,
+            client: Client,
+            roleTarget: RoleTarget
+          ) =>
+            Effect.gen(function* verifyAllowed() {
+              const outcome = yield* Effect.result(call(client, roleTarget));
+
+              if (outcome._tag === "Failure") {
+                assert.isFalse(
+                  roleBlockedTags.has(outcome.failure._tag),
+                  `${roleLabel} should be allowed ${name}, but failed with ${outcome.failure._tag}`
+                );
+              }
             });
 
-          assert.strictEqual(updatedOrg.postalAddress, "14 Mill Lane, Bristol");
+          const entries = Object.entries(TENANT_ENDPOINT_ROLES);
 
-          const adminConn = yield* adminUser.client.providerConnections.create({
-            params,
-            payload: {
-              ...sampleSmtp,
-              name: "Admin Relay",
-            },
-          });
-
-          const updatedAdminConn =
-            yield* adminUser.client.providerConnections.update({
-              params: { ...params, providerConnectionId: adminConn.id },
-              payload: {
-                ...sampleSmtp,
-                name: "Admin Relay Updated",
-              },
-            });
-
-          assert.strictEqual(updatedAdminConn.name, "Admin Relay Updated");
-
-          yield* adminUser.client.providerConnections.delete({
-            params: { ...params, providerConnectionId: adminConn.id },
-          });
-
-          const adminDomain = yield* adminUser.client.sendingDomains.create({
-            params,
-            payload: { dkimSelectors: ["s2"], domain: "admin.example" },
-          });
-
-          yield* adminUser.client.sendingDomains.remove({
-            params: { ...params, sendingDomainId: adminDomain.id },
-          });
-
-          const adminApiKeys = yield* adminUser.client.apiKeys.list({
-            params,
-          });
-
-          assert.isArray(adminApiKeys);
-
-          const orgView = yield* memberUser.client.organizations.get({
-            params,
-          });
-
-          assert.strictEqual(orgView.role, "member");
-          assert.strictEqual(
-            (yield* memberUser.client.members.list({ params })).length,
-            3
-          );
-          assert.isAtLeast(
-            (yield* memberUser.client.providerConnections.list({ params }))
-              .length,
-            1
-          );
-          assert.isAtLeast(
-            (yield* memberUser.client.sendingDomains.list({ params })).length,
-            1
+          const memberEntries = entries.filter(
+            ([, { role }]) => role === "member"
           );
 
-          const memberContact = yield* memberUser.client.contacts.create({
-            params,
-            payload: { email: uniqueEmail(), listIds: [list.id] },
-          });
+          const orderedMemberEntries = [
+            ...memberEntries.filter(
+              ([name]) => !isDestructiveRoleEndpoint(name)
+            ),
+            ...memberEntries.filter(([name]) =>
+              isDestructiveRoleEndpoint(name)
+            ),
+          ];
 
-          assert.isDefined(memberContact.id);
+          for (const [name, { call }] of orderedMemberEntries) {
+            yield* assertRoleAllowed(
+              "member",
+              name,
+              call,
+              memberUser.client,
+              target
+            );
+          }
 
-          const memberList = yield* memberUser.client.lists.create({
-            params,
-            payload: { name: "Member Created List" },
-          });
+          const adminEntries = entries.filter(
+            ([, { role }]) => role === "admin"
+          );
 
-          assert.strictEqual(memberList.name, "Member Created List");
+          const orderedAdminEntries = [
+            ...adminEntries.filter(
+              ([name]) => !isDestructiveRoleEndpoint(name)
+            ),
+            ...adminEntries.filter(([name]) => isDestructiveRoleEndpoint(name)),
+          ];
 
-          const memberSuppressed = yield* memberUser.client.suppressions.add({
-            params,
-            payload: { emails: [uniqueEmail()] },
-          });
+          for (const [name, { call }] of orderedAdminEntries) {
+            yield* assertRoleAllowed(
+              "admin",
+              name,
+              call,
+              adminUser.client,
+              target
+            );
+          }
 
-          assert.strictEqual(memberSuppressed.added, 1);
+          const ownerEntries = entries.filter(
+            ([, { role }]) => role === "owner"
+          );
 
-          const memberTemplates = yield* memberUser.client.templates.list({
-            params,
-            query: {},
-          });
+          const deleteOrgKey = "DELETE /api/organizations/:organizationId";
 
-          assert.isAtLeast(memberTemplates.templates.length, 1);
+          const orderedOwnerEntries = [
+            ...ownerEntries.filter(
+              ([name]) =>
+                name !== deleteOrgKey && !isDestructiveRoleEndpoint(name)
+            ),
+            ...ownerEntries.filter(
+              ([name]) =>
+                name !== deleteOrgKey && isDestructiveRoleEndpoint(name)
+            ),
+            ...ownerEntries.filter(([name]) => name === deleteOrgKey),
+          ];
 
-          const outsider = yield* signedInClient;
-
-          const nonMemberError = yield* outsider.members
-            .remove({
-              params: {
-                memberId: memberUser.member.id,
-                organizationId: OrganizationIdSchema.make(organizationId),
-              },
-            })
-            .pipe(Effect.flip);
-
-          assert.strictEqual(nonMemberError._tag, "OrganizationNotFound");
+          for (const [name, { call }] of orderedOwnerEntries) {
+            yield* assertRoleAllowed("owner", name, call, owner, target);
+          }
         })
     );
   }

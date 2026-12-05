@@ -5,6 +5,20 @@ import { TestClock } from "effect/testing";
 
 import { InvalidToken } from "./invalid-token.ts";
 import { SignedTokens, signedTokensLayer } from "./signed-tokens.ts";
+import type { TokenPurpose } from "./signed-tokens.ts";
+
+const ALL_PURPOSE_MAP = {
+  confirmation: true,
+  invitation: true,
+  preferences: true,
+  "ses-notifications": true,
+  "track-click": true,
+  "track-open": true,
+  unsubscribe: true,
+} as const satisfies Record<TokenPurpose, true>;
+
+// SAFETY: ALL_PURPOSE_MAP satisfies Record<TokenPurpose, true>, so its keys are all TokenPurpose values.
+const ALL_PURPOSES = Object.keys(ALL_PURPOSE_MAP) as readonly TokenPurpose[];
 
 const KEY_1 = `1:${Base64.encode(new Uint8Array(32).fill(1))}`;
 
@@ -66,13 +80,38 @@ describe("signed tokens", () => {
     }).pipe(Effect.provide(tokensWith(`${KEY_1},${KEY_2}`)))
   );
 
-  it.effect("refuses a token made for another purpose", () =>
-    Effect.gen(function* wrongPurpose() {
-      const tokens = yield* SignedTokens;
-      const token = yield* tokens.sign("preferences", PAYLOAD);
+  it.effect(
+    "refuses every cross-purpose pair across all TokenPurpose values",
+    () =>
+      Effect.gen(function* wrongPurposeMatrix() {
+        const tokens = yield* SignedTokens;
 
-      assert.deepStrictEqual(yield* verify(token), REFUSED);
-    }).pipe(Effect.provide(tokensWith(KEY_1)))
+        assert.strictEqual(ALL_PURPOSES.length, 7);
+
+        for (const signPurpose of ALL_PURPOSES) {
+          const token = yield* tokens.sign(signPurpose, PAYLOAD);
+
+          for (const verifyPurpose of ALL_PURPOSES) {
+            const result = yield* tokens
+              .verify(verifyPurpose, token)
+              .pipe(Effect.exit);
+
+            if (signPurpose === verifyPurpose) {
+              assert.deepStrictEqual(
+                result,
+                Exit.succeed(PAYLOAD),
+                `${signPurpose} -> ${verifyPurpose}`
+              );
+            } else {
+              assert.deepStrictEqual(
+                result,
+                REFUSED,
+                `${signPurpose} -> ${verifyPurpose}`
+              );
+            }
+          }
+        }
+      }).pipe(Effect.provide(tokensWith(KEY_1)))
   );
 
   it.effect("refuses a token signed by another install's keys", () =>

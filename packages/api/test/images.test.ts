@@ -7,7 +7,11 @@ import {
 } from "@repo/domain";
 import { Effect, Option, Stream } from "effect";
 
-import { ownOrganization } from "./accounts.ts";
+import {
+  clientWithCookie,
+  ownOrganization,
+  signedInPerson,
+} from "./accounts.ts";
 import { APP_URL, AppFetch, TestApp } from "./harness.ts";
 
 const PNG_BYTES = new Uint8Array([
@@ -132,7 +136,15 @@ layer(TestApp, { timeout: "120 seconds" })("image uploads", (it) => {
     "rejects SVG, HTML, JavaScript, empty, and oversized uploads even when disguised as images",
     () =>
       Effect.gen(function* testImageValidation() {
-        const { client, params } = yield* ownOrganization;
+        const cookie = yield* signedInPerson;
+        const client = yield* clientWithCookie(cookie);
+        const fetch = yield* AppFetch;
+
+        const org = yield* client.organizations.create({
+          payload: { name: "Validation Org" },
+        });
+
+        const params = { organizationId: org.id };
 
         const svgError = yield* Effect.flip(
           client.images.upload({
@@ -173,34 +185,51 @@ layer(TestApp, { timeout: "120 seconds" })("image uploads", (it) => {
         const oversized = new Uint8Array(MAX_IMAGE_BYTES + 1);
         oversized.set(PNG_BYTES, 0);
 
-        const oversizedError = yield* Effect.flip(
-          client.images.upload({
-            params,
-            payload: Stream.make(oversized),
-            query: { filename: "huge.png" },
-          })
+        const oversizedRes = yield* Effect.promise(() =>
+          fetch(
+            `${APP_URL}/api/organizations/${params.organizationId}/images?filename=huge.png`,
+            {
+              body: oversized,
+              headers: {
+                "content-type": "application/octet-stream",
+                cookie,
+                origin: APP_URL,
+              },
+              method: "POST",
+            }
+          )
         );
 
-        assert.isTrue(
-          oversizedError._tag === "InvalidImageFile" ||
-            oversizedError._tag === "HttpClientError"
-        );
+        assert.strictEqual(oversizedRes.status, 413);
 
         const half = new Uint8Array(Math.ceil(MAX_IMAGE_BYTES / 2) + 1);
         half.set(PNG_BYTES, 0);
 
-        const chunkedOversizedError = yield* Effect.flip(
-          client.images.upload({
-            params,
-            payload: Stream.make(half, new Uint8Array(half.byteLength)),
-            query: { filename: "chunked-huge.png" },
-          })
+        const chunkedBody = new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            controller.enqueue(half);
+            controller.enqueue(new Uint8Array(half.byteLength));
+            controller.close();
+          },
+        });
+
+        const chunkedOversizedRes = yield* Effect.promise(() =>
+          fetch(
+            `${APP_URL}/api/organizations/${params.organizationId}/images?filename=chunked-huge.png`,
+            {
+              body: chunkedBody,
+              duplex: "half",
+              headers: {
+                "content-type": "application/octet-stream",
+                cookie,
+                origin: APP_URL,
+              },
+              method: "POST",
+            }
+          )
         );
 
-        assert.isTrue(
-          chunkedOversizedError._tag === "InvalidImageFile" ||
-            chunkedOversizedError._tag === "HttpClientError"
-        );
+        assert.strictEqual(chunkedOversizedRes.status, 413);
 
         const listed = yield* client.images.list({ params, query: {} });
         assert.strictEqual(listed.total, 0);

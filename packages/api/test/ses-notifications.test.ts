@@ -1,79 +1,28 @@
 import { assert, layer } from "@effect/vitest";
+import { SignedTokens, signedTokensLayer } from "@repo/core";
 import { SesOutbox } from "@repo/core/testing";
 import type { SuppressionReason } from "@repo/domain";
 import { sesBounce, sesComplaint } from "@repo/providers/testing";
-import type { UnsignedSnsMessage } from "@repo/providers/testing";
-import { Effect, pipe, Redacted } from "effect";
+import { Effect, pipe } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
-import { ownOrganization } from "./accounts.ts";
 import type { Owner } from "./campaign-emails.ts";
-import { newList } from "./campaign-emails.ts";
 import {
   APP_URL,
-  AppFetch,
   QueueWorker,
   SnsSigner,
+  TEST_ENCRYPTION_KEYS,
   TestApp,
 } from "./harness.ts";
-import { addReadySendingDomain } from "./ready-sending-domain.ts";
-
-const SES_ACCOUNT = {
-  credentials: {
-    accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
-    secretAccessKey: Redacted.make("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"),
-  },
-  // WARNING: each email through SES waits for its send slot (ADR 0018), on the live clock here, so the fastest rate keeps the tests quick.
-  emailsPerMinute: 60_000,
-  from: { email: "hello@acme.example" },
-  name: "Amazon SES",
-  provider: "ses",
-  ses: { region: "eu-west-1" },
-} as const;
-
-let snsMessages = 0;
-
-const nextSnsMessageId = () => {
-  snsMessages += 1;
-
-  return `00000000-0000-4000-8000-${String(snsMessages).padStart(12, "0")}`;
-};
-
-const notification = (message: string, timestamp = new Date()) =>
-  ({
-    Message: message,
-    MessageId: nextSnsMessageId(),
-    Timestamp: timestamp.toISOString(),
-    Type: "Notification",
-  }) satisfies UnsignedSnsMessage;
-
-const sesOrganization = Effect.gen(function* sesOrganization() {
-  const owner = yield* ownOrganization;
-  const { client, params } = owner;
-
-  const connection = yield* client.providerConnections.create({
-    params,
-    payload: SES_ACCOUNT,
-  });
-
-  const list = yield* newList(owner, "Newsletter");
-
-  yield* client.organizations.updatePostalAddress({
-    params,
-    payload: { postalAddress: "14 Mill Lane\nBristol BS1 4XE" },
-  });
-
-  yield* addReadySendingDomain(owner);
-
-  const { url } = yield* client.providerConnections.sesNotificationsUrl({
-    params: { ...params, providerConnectionId: connection.id },
-  });
-
-  return { ...owner, connectionId: connection.id, listId: list.id, url };
-});
-
-type SesOrganization = Effect.Success<typeof sesOrganization>;
+import {
+  nextSnsMessageId,
+  notification,
+  postSesWebhookBody as postBody,
+  postSignedSns as postSigned,
+  sesSetup as sesOrganization,
+} from "./sns-helpers.ts";
+import type { SesOrganization } from "./sns-helpers.ts";
 
 const sendThroughSes = (owner: SesOrganization, emails: readonly string[]) =>
   Effect.gen(function* sendCampaign() {
@@ -121,31 +70,6 @@ const sendThroughSes = (owner: SesOrganization, emails: readonly string[]) =>
       campaignId: campaign.id,
       messageIdOf: (email: string) => messageIds.get(email) ?? "not sent",
     };
-  });
-
-const postSigned = (url: string, message: UnsignedSnsMessage) =>
-  Effect.gen(function* post() {
-    const signer = yield* SnsSigner;
-
-    return yield* postBody(url, JSON.stringify(signer.sign(message)));
-  });
-
-const postBody = (url: string, body: string) =>
-  Effect.gen(function* post() {
-    const fetch = yield* AppFetch;
-
-    const response = yield* Effect.promise(() =>
-      fetch(url, {
-        body,
-        headers: {
-          "content-type": "text/plain; charset=UTF-8",
-          "x-amz-sns-message-type": "Notification",
-        },
-        method: "POST",
-      })
-    );
-
-    return response.status;
   });
 
 const DAY_MS = 86_400_000;
@@ -320,19 +244,31 @@ layer(TestApp, { timeout: "2 minutes" })(
           const third = yield* sendThroughSes(owner, ["full@example.com"]);
           const fourth = yield* sendThroughSes(owner, ["full@example.com"]);
 
-          yield* softBounce(first.messageIdOf("full@example.com"));
+          assert.strictEqual(
+            yield* softBounce(first.messageIdOf("full@example.com")),
+            200
+          );
           yield* partitionFor(EIGHT_DAYS_AGO);
           yield* sql`
         update delivery_events set occurred_at = ${EIGHT_DAYS_AGO}
         where campaign_id = ${first.campaignId} and kind = 'soft-bounced'
       `;
 
-          yield* softBounce(second.messageIdOf("full@example.com"));
-          yield* softBounce(third.messageIdOf("full@example.com"));
+          assert.strictEqual(
+            yield* softBounce(second.messageIdOf("full@example.com")),
+            200
+          );
+          assert.strictEqual(
+            yield* softBounce(third.messageIdOf("full@example.com")),
+            200
+          );
 
           const afterTwoInAWeek = yield* suppressionsOf(owner);
 
-          yield* softBounce(fourth.messageIdOf("full@example.com"));
+          assert.strictEqual(
+            yield* softBounce(fourth.messageIdOf("full@example.com")),
+            200
+          );
 
           assert.deepStrictEqual(afterTwoInAWeek, []);
           assert.deepStrictEqual(yield* suppressionsOf(owner), [
@@ -375,7 +311,7 @@ layer(TestApp, { timeout: "2 minutes" })(
           const sent = yield* sendThroughSes(owner, emails);
 
           // WARNING: both copies of each bounce are posted at once, so a check that can't see the other's uncommitted event would record it twice.
-          yield* Effect.all(
+          const statuses = yield* Effect.all(
             emails.flatMap((email) => {
               const bounce = sesBounce(sent.messageIdOf(email), "Transient");
 
@@ -386,6 +322,9 @@ layer(TestApp, { timeout: "2 minutes" })(
             }),
             { concurrency: "unbounded" }
           );
+
+          assert.strictEqual(statuses.length, emails.length * 2);
+          assert.isTrue(statuses.every((status) => status === 200));
 
           const events = yield* sql`
           select 1 from delivery_events where campaign_id = ${sent.campaignId} and kind = 'soft-bounced'
@@ -483,15 +422,30 @@ layer(TestApp, { timeout: "2 minutes" })(
               sesBounce(sent.messageIdOf("gone@example.com"), "Permanent")
             );
 
+          const wrongPurposeToken = yield* Effect.gen(
+            function* signWrongPurpose() {
+              const tokens = yield* SignedTokens;
+
+              return yield* tokens.sign(
+                "unsubscribe",
+                `${owner.params.organizationId}.${owner.connectionId}`
+              );
+            }
+          ).pipe(Effect.provide(signedTokensLayer(TEST_ENCRYPTION_KEYS)));
+
           const statuses = [
             yield* postSigned(
               `${APP_URL}/api/webhooks/ses?token=${changed}`,
               message()
             ),
             yield* postSigned(`${APP_URL}/api/webhooks/ses`, message()),
+            yield* postSigned(
+              `${APP_URL}/api/webhooks/ses?token=${encodeURIComponent(wrongPurposeToken)}`,
+              message()
+            ),
           ];
 
-          assert.deepStrictEqual(statuses, [404, 404]);
+          assert.deepStrictEqual(statuses, [404, 404, 404]);
           assert.deepStrictEqual(yield* suppressionsOf(owner), []);
         })
     );

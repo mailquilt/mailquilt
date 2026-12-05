@@ -34,7 +34,13 @@ import {
 import { TestClock } from "effect/testing";
 
 import { ownOrganization } from "./accounts.ts";
-import { open, post, sendCampaign, statusOn } from "./campaign-emails.ts";
+import {
+  assertPublicPageHeaders,
+  open,
+  post,
+  sendCampaign,
+  statusOn,
+} from "./campaign-emails.ts";
 import type { Owner } from "./campaign-emails.ts";
 import {
   APP_URL,
@@ -336,22 +342,7 @@ layer(TestApp, { timeout: "2 minutes" })("Double opt-in Lists", (test) => {
         );
 
         assert.strictEqual(openedResponse.status, 200);
-        assert.strictEqual(
-          openedResponse.headers.get("cache-control"),
-          "no-store"
-        );
-        assert.strictEqual(
-          openedResponse.headers.get("referrer-policy"),
-          "no-referrer"
-        );
-        assert.strictEqual(
-          openedResponse.headers.get("x-robots-tag"),
-          "noindex"
-        );
-        assert.include(
-          openedResponse.headers.get("content-security-policy") ?? "",
-          "default-src 'none'"
-        );
+        assertPublicPageHeaders(openedResponse.headers);
 
         const openedHtml = (yield* Effect.promise(() =>
           openedResponse.text()
@@ -650,24 +641,33 @@ layer(TestApp, { timeout: "2 minutes" })("Double opt-in Lists", (test) => {
           );
         }).pipe(Effect.provide(signedTokensLayer(TEST_ENCRYPTION_KEYS)));
 
-        yield* post(
+        const unsubViaPrefs = yield* post(
           `/preferences/unsubscribe?token=${encodeURIComponent(prefsToken)}`,
           `list=${encodeURIComponent(list.id)}`
         );
 
-        assert.strictEqual(
-          yield* statusOn(owner, list.id, "grace@example.com"),
-          "unsubscribed"
-        );
-
-        yield* post(gracePath, "from=page");
+        assert.strictEqual(unsubViaPrefs.status, 303);
 
         assert.strictEqual(
           yield* statusOn(owner, list.id, "grace@example.com"),
           "unsubscribed"
         );
+
+        const confirmAfterUnsub = yield* post(gracePath, "from=page");
+
+        assert.strictEqual(confirmAfterUnsub.status, 303);
+        assert.strictEqual(confirmAfterUnsub.location, gracePath);
+
+        assert.strictEqual(
+          yield* statusOn(owner, list.id, "grace@example.com"),
+          "unsubscribed"
+        );
+
+        const graceAfterConfirm = yield* open(gracePath);
+
+        assert.strictEqual(graceAfterConfirm.status, 200);
         assert.include(
-          (yield* open(gracePath)).html,
+          graceAfterConfirm.html,
           "You unsubscribed from Weekly news"
         );
       })
@@ -736,10 +736,12 @@ layer(TestApp, { timeout: "2 minutes" })("Double opt-in Lists", (test) => {
           );
         }).pipe(Effect.provide(signedTokensLayer(TEST_ENCRYPTION_KEYS)));
 
-        yield* post(
+        const optedOutAll = yield* post(
           `/preferences/all?token=${encodeURIComponent(prefsToken)}`,
           ""
         );
+
+        assert.strictEqual(optedOutAll.status, 303);
 
         yield* client.lists.addContacts({
           params: { ...params, listId: list.id },
@@ -837,12 +839,17 @@ layer(TestApp, { timeout: "2 minutes" })("Double opt-in Lists", (test) => {
           );
         }).pipe(Effect.provide(signedTokensLayer(TEST_ENCRYPTION_KEYS)));
 
-        yield* post(
+        const optedOutAll = yield* post(
           `/preferences/all?token=${encodeURIComponent(prefsToken)}`,
           ""
         );
 
-        yield* post(confirmPath, "from=page");
+        assert.strictEqual(optedOutAll.status, 303);
+
+        const confirmedPending = yield* post(confirmPath, "from=page");
+
+        assert.strictEqual(confirmedPending.status, 303);
+        assert.strictEqual(confirmedPending.location, confirmPath);
 
         assert.strictEqual(
           yield* statusOn(owner, doubleOptInList.id, "hedy@example.com"),

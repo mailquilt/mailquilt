@@ -17,10 +17,18 @@ import { APP_URL, TestApp } from "./harness.ts";
 
 const PREFERENCES_LINK = /href="(?<url>[^"]+\/preferences\?token=[^"]+)"/u;
 
-const preferencesPath = (email: { readonly html?: string }) =>
-  (email.html?.match(PREFERENCES_LINK)?.groups?.url ?? "").slice(
-    APP_URL.length
-  );
+const preferencesPath = (email: { readonly html?: string }) => {
+  const matchedUrl = email.html?.match(PREFERENCES_LINK)?.groups?.url;
+
+  assert.isDefined(matchedUrl, "Expected preferences link in email HTML");
+
+  const parsed = new URL(matchedUrl);
+
+  assert.strictEqual(parsed.origin, APP_URL);
+  assert.strictEqual(parsed.pathname, "/preferences");
+
+  return `${parsed.pathname}${parsed.search}`;
+};
 
 const PREFERENCES_PATH = /href="(?<path>\/preferences\?token=[^"]+)"/u;
 
@@ -29,6 +37,17 @@ const change = (path: string, action: string, listId: string) =>
     path.replace("/preferences?", `/preferences/${action}?`),
     `list=${encodeURIComponent(listId)}`
   );
+
+const assertPreferencesRedirect = (
+  location: string | null,
+  basePath: string
+) => {
+  assert.isNotNull(location);
+  assert.isTrue(
+    location.startsWith(basePath),
+    `Expected redirect location ${location} to start with ${basePath}`
+  );
+};
 
 const adaOnTwoLists = Effect.gen(function* adaOnTwoLists() {
   const owner: Owner = yield* ownOrganization;
@@ -88,6 +107,7 @@ layer(TestApp, { timeout: "2 minutes" })("Preferences", (test) => {
         const left = yield* change(path, "unsubscribe", offers.id);
 
         assert.strictEqual(left.status, 303);
+        assertPreferencesRedirect(left.location, path);
         assert.deepStrictEqual(
           [
             yield* statusOn(owner, weekly.id, "ada@example.com"),
@@ -95,21 +115,28 @@ layer(TestApp, { timeout: "2 minutes" })("Preferences", (test) => {
           ],
           ["subscribed", "unsubscribed"]
         );
+
+        const afterLeave = yield* open(left.location ?? assert.fail());
+
+        assert.strictEqual(afterLeave.status, 200);
         assert.include(
-          (yield* open(left.location ?? "")).html,
+          afterLeave.html,
           "<title>You’re unsubscribed from Offers. Choose what you get</title>"
         );
 
         const back = yield* change(path, "subscribe", offers.id);
 
+        assert.strictEqual(back.status, 303);
+        assertPreferencesRedirect(back.location, path);
         assert.strictEqual(
           yield* statusOn(owner, offers.id, "ada@example.com"),
           "subscribed"
         );
-        assert.include(
-          (yield* open(back.location ?? "")).html,
-          "You’re subscribed to Offers."
-        );
+
+        const afterBack = yield* open(back.location ?? assert.fail());
+
+        assert.strictEqual(afterBack.status, 200);
+        assert.include(afterBack.html, "You’re subscribed to Offers.");
       })
   );
 
@@ -126,10 +153,12 @@ layer(TestApp, { timeout: "2 minutes" })("Preferences", (test) => {
         );
 
         assert.strictEqual(stopped.status, 303);
-        assert.include(
-          (yield* open(path)).html,
-          "You’ve stopped all marketing email"
-        );
+        assertPreferencesRedirect(stopped.location, path);
+
+        const stoppedPage = yield* open(path);
+
+        assert.strictEqual(stoppedPage.status, 200);
+        assert.include(stoppedPage.html, "You’ve stopped all marketing email");
         assert.deepStrictEqual(
           (yield* sendCampaign(owner, weekly.id, ["grace@example.com"])).map(
             (sent) => sent.to
@@ -137,8 +166,10 @@ layer(TestApp, { timeout: "2 minutes" })("Preferences", (test) => {
           ["grace@example.com"]
         );
 
-        yield* change(path, "subscribe", weekly.id);
+        const resubscribed = yield* change(path, "subscribe", weekly.id);
 
+        assert.strictEqual(resubscribed.status, 303);
+        assertPreferencesRedirect(resubscribed.location, path);
         assert.deepStrictEqual(
           [
             yield* statusOn(owner, weekly.id, "ada@example.com"),
@@ -193,6 +224,7 @@ layer(TestApp, { timeout: "2 minutes" })("Preferences", (test) => {
         );
 
         assert.strictEqual(stopped.status, 303);
+        assertPreferencesRedirect(stopped.location, path);
 
         const sql = yield* SqlClient.SqlClient;
         const lockAcquired = yield* Deferred.make<undefined>();
@@ -255,7 +287,9 @@ layer(TestApp, { timeout: "2 minutes" })("Preferences", (test) => {
         }).pipe(Effect.ensuring(Deferred.succeed(releaseLock, undefined)));
 
         assert.strictEqual(first.status, 303);
+        assertPreferencesRedirect(first.location, path);
         assert.strictEqual(second.status, 303);
+        assertPreferencesRedirect(second.location, path);
 
         assert.deepStrictEqual(
           [
@@ -274,10 +308,11 @@ layer(TestApp, { timeout: "2 minutes" })("Preferences", (test) => {
         `;
 
         assert.isFalse(contact?.opted_out ?? true);
-        assert.notInclude(
-          (yield* open(path)).html,
-          "You’ve stopped all marketing email"
-        );
+
+        const reopened = yield* open(path);
+
+        assert.strictEqual(reopened.status, 200);
+        assert.notInclude(reopened.html, "You’ve stopped all marketing email");
       })
   );
 
@@ -289,36 +324,95 @@ layer(TestApp, { timeout: "2 minutes" })("Preferences", (test) => {
         const elsewhere = yield* newList(yield* ownOrganization, "Elsewhere");
         const path = preferencesPath(ada);
 
-        yield* post(path.replace("/preferences?", "/preferences/all?"), "");
-        yield* change(path, "subscribe", internal.id);
-        yield* change(path, "subscribe", elsewhere.id);
+        const stopped = yield* post(
+          path.replace("/preferences?", "/preferences/all?"),
+          ""
+        );
 
-        const page = (yield* open(path)).html;
+        assert.strictEqual(stopped.status, 303);
+        assertPreferencesRedirect(stopped.location, path);
 
+        const tryInternal = yield* change(path, "subscribe", internal.id);
+        const tryElsewhere = yield* change(path, "subscribe", elsewhere.id);
+
+        assert.strictEqual(tryInternal.status, 303);
+        assertPreferencesRedirect(tryInternal.location, path);
+        assert.strictEqual(tryElsewhere.status, 303);
+        assertPreferencesRedirect(tryElsewhere.location, path);
+
+        const opened = yield* open(path);
+
+        assert.strictEqual(opened.status, 200);
         assert.isUndefined(
           yield* statusOn(owner, internal.id, "ada@example.com")
         );
-        assert.notInclude(page, "Internal");
-        assert.include(page, "You’ve stopped all marketing email");
+        assert.notInclude(opened.html, "Internal");
+        assert.include(opened.html, "You’ve stopped all marketing email");
       })
   );
 
-  test.effect("refuses a link that was changed, and changes nothing", () =>
-    Effect.gen(function* changedLink() {
-      const { ada, offers, owner } = yield* adaOnTwoLists;
-      const changed = `${preferencesPath(ada)}x`;
+  test.effect(
+    "refuses tampered and wrong-purpose links across GET and all POST endpoints without changing state",
+    () =>
+      Effect.gen(function* changedLink() {
+        const { ada, offers, owner } = yield* adaOnTwoLists;
+        const changed = `${preferencesPath(ada)}x`;
 
-      const opened = yield* open(changed);
-      const posted = yield* change(changed, "unsubscribe", offers.id);
+        const changedAll = changed.replace(
+          "/preferences?",
+          "/preferences/all?"
+        );
 
-      assert.strictEqual(opened.status, 404);
-      assert.include(opened.html, "This preferences link doesn’t work");
-      assert.strictEqual(posted.status, 404);
-      assert.strictEqual(
-        yield* statusOn(owner, offers.id, "ada@example.com"),
-        "subscribed"
-      );
-    })
+        const wrongPurposeToken = new URL(
+          `${APP_URL}${unsubscribePath(ada)}`
+        ).searchParams.get("token");
+
+        assert.isNotNull(wrongPurposeToken);
+
+        const wrongPurposePath = `/preferences?token=${encodeURIComponent(wrongPurposeToken)}`;
+        const wrongPurposeAll = `/preferences/all?token=${encodeURIComponent(wrongPurposeToken)}`;
+
+        const opened = yield* open(changed);
+
+        const postedUnsubscribe = yield* change(
+          changed,
+          "unsubscribe",
+          offers.id
+        );
+
+        const postedSubscribe = yield* change(changed, "subscribe", offers.id);
+        const postedAll = yield* post(changedAll, "");
+
+        const wrongGet = yield* open(wrongPurposePath);
+
+        const wrongUnsub = yield* change(
+          wrongPurposePath,
+          "unsubscribe",
+          offers.id
+        );
+
+        const wrongSub = yield* change(
+          wrongPurposePath,
+          "subscribe",
+          offers.id
+        );
+
+        const wrongAll = yield* post(wrongPurposeAll, "");
+
+        assert.strictEqual(opened.status, 404);
+        assert.include(opened.html, "This preferences link doesn’t work");
+        assert.strictEqual(postedUnsubscribe.status, 404);
+        assert.strictEqual(postedSubscribe.status, 404);
+        assert.strictEqual(postedAll.status, 404);
+        assert.strictEqual(wrongGet.status, 404);
+        assert.strictEqual(wrongUnsub.status, 404);
+        assert.strictEqual(wrongSub.status, 404);
+        assert.strictEqual(wrongAll.status, 404);
+        assert.strictEqual(
+          yield* statusOn(owner, offers.id, "ada@example.com"),
+          "subscribed"
+        );
+      })
   );
 
   test.effect(
@@ -328,16 +422,26 @@ layer(TestApp, { timeout: "2 minutes" })("Preferences", (test) => {
         const { ada } = yield* adaOnTwoLists;
         const unsubscribe = unsubscribePath(ada);
 
-        yield* post(unsubscribe, "from=page");
+        const unsubscribed = yield* post(unsubscribe, "from=page");
+
+        assert.strictEqual(unsubscribed.status, 303);
+        assert.strictEqual(unsubscribed.location, unsubscribe);
 
         const page = yield* open(unsubscribe);
+
+        assert.strictEqual(page.status, 200);
+
         const link = page.html.match(PREFERENCES_PATH);
 
-        assert.include(
-          (yield* open((link?.groups?.path ?? "").replaceAll("&amp;", "&")))
-            .html,
-          "Choose what you get"
+        const targetPath = (link?.groups?.path ?? assert.fail()).replaceAll(
+          "&amp;",
+          "&"
         );
+
+        const preferencesPage = yield* open(targetPath);
+
+        assert.strictEqual(preferencesPage.status, 200);
+        assert.include(preferencesPage.html, "Choose what you get");
       })
   );
 });

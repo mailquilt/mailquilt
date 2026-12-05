@@ -1,15 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Inspectable, Layer, Option, Stream } from "effect";
-import {
-  Cookies,
-  Headers,
-  HttpClient,
-  HttpClientError,
-  HttpClientResponse,
-  HttpIncomingMessage,
-  UrlParams,
-} from "effect/http";
-import type { HttpClientRequest } from "effect/http";
+import { Effect, Fiber, Layer } from "effect";
+import { HttpClientError } from "effect/http";
+import { TestClock } from "effect/testing";
 
 import {
   HIBP_RANGE_URL_PREFIX,
@@ -18,59 +10,16 @@ import {
   parseHibpRangeCount,
   PasswordBreachChecker,
 } from "./password-breach-check.ts";
+import { fakeHttpClient, fakeHttpResponse } from "./test-http.ts";
 
-const fakeResponse = (
-  request: HttpClientRequest.HttpClientRequest,
-  status: number,
-  body: string,
-  stream: Stream.Stream<
-    Uint8Array,
-    HttpClientError.HttpClientError
-  > = Stream.empty
-) => {
-  const unsupported = Effect.fail(
-    new HttpClientError.HttpClientError({
-      reason: new HttpClientError.DecodeError({
-        cause: new Error("Unsupported in test response"),
-        request,
-        // SAFETY: DecodeError's response field is never read when unsupported is not triggered.
-        response: undefined as never,
-      }),
-    })
+const runBreachCheck = (client: ReturnType<typeof fakeHttpClient>) =>
+  Effect.gen(function* run() {
+    const checker = yield* PasswordBreachChecker;
+
+    return yield* checker.isCompromised("password");
+  }).pipe(
+    Effect.provide(HibpPasswordBreachCheckerLive.pipe(Layer.provide(client)))
   );
-
-  const response: HttpClientResponse.HttpClientResponse = {
-    [HttpClientResponse.TypeId]: HttpClientResponse.TypeId,
-    [HttpIncomingMessage.TypeId]: HttpIncomingMessage.TypeId,
-    [Inspectable.NodeInspectSymbol]: request[Inspectable.NodeInspectSymbol],
-    arrayBuffer: Effect.succeed(new ArrayBuffer(0)),
-    cookies: Cookies.empty,
-    formData: unsupported,
-    headers: Headers.empty,
-    json: unsupported,
-    pipe: request.pipe,
-    remoteAddress: Option.none(),
-    request,
-    status,
-    stream,
-    text: Effect.succeed(body),
-    toJSON: request.toJSON,
-    upgrade: unsupported,
-    url: request.url,
-    urlParamsBody: Effect.succeed(UrlParams.empty),
-  };
-
-  return response;
-};
-
-const fakeHttpClient = (
-  handler: (
-    request: HttpClientRequest.HttpClientRequest
-  ) => Effect.Effect<
-    HttpClientResponse.HttpClientResponse,
-    HttpClientError.HttpClientError
-  >
-) => Layer.succeed(HttpClient.HttpClient, HttpClient.make(handler));
 
 describe("HIBP password breach checker", () => {
   it("parses breach counts from HIBP range responses", () => {
@@ -101,18 +50,22 @@ describe("HIBP password breach checker", () => {
   });
 
   it.effect(
-    "queries HIBP with only the 5-character SHA-1 prefix and Add-Padding header",
+    "queries HIBP with only the 5-character SHA-1 prefix, Add-Padding, and User-Agent headers",
     () =>
       Effect.gen(function* checkCompromised() {
         const { prefix, suffix } = yield* hibpSha1PrefixAndSuffix("password");
         const requestedUrls: string[] = [];
         const addPaddingHeaders: (string | undefined)[] = [];
+        const userAgentHeaders: (string | undefined)[] = [];
 
         const client = fakeHttpClient((request) => {
           requestedUrls.push(request.url);
           addPaddingHeaders.push(request.headers["add-padding"]);
+          userAgentHeaders.push(request.headers["user-agent"]);
 
-          return Effect.succeed(fakeResponse(request, 200, `${suffix}:42\r\n`));
+          return Effect.succeed(
+            fakeHttpResponse(request, 200, `${suffix}:42\r\n`)
+          );
         });
 
         const compromised = yield* Effect.gen(function* run() {
@@ -130,6 +83,7 @@ describe("HIBP password breach checker", () => {
           `${HIBP_RANGE_URL_PREFIX}${prefix}`,
         ]);
         assert.deepStrictEqual(addPaddingHeaders, ["true"]);
+        assert.deepStrictEqual(userAgentHeaders, ["Mailquilt"]);
       })
   );
 
@@ -140,7 +94,7 @@ describe("HIBP password breach checker", () => {
       );
 
       const client = fakeHttpClient((request) =>
-        Effect.succeed(fakeResponse(request, 200, `${suffix}:0\r\n`))
+        Effect.succeed(fakeHttpResponse(request, 200, `${suffix}:0\r\n`))
       );
 
       const compromised = yield* Effect.gen(function* run() {
@@ -160,64 +114,57 @@ describe("HIBP password breach checker", () => {
   );
 
   it.effect(
-    "fails open when HIBP returns an error status or transport failure",
+    "fails open on error status, transport failure, timeout, or malformed range response",
     () =>
       Effect.gen(function* checkFailOpen() {
+        const { suffix } = yield* hibpSha1PrefixAndSuffix("password");
         let errorBodyDrained = false;
 
-        const serverErrorClient = fakeHttpClient((request) =>
-          Effect.succeed(
-            fakeResponse(
-              request,
-              503,
-              "error",
-              Stream.make(new Uint8Array([1, 2, 3])).pipe(
-                Stream.ensuring(
-                  Effect.sync(() => {
-                    errorBodyDrained = true;
-                  })
-                )
-              )
+        const onHttpError = yield* runBreachCheck(
+          fakeHttpClient((request) =>
+            Effect.succeed(
+              fakeHttpResponse(request, 503, "error", {
+                onStreamDrained: () => {
+                  errorBodyDrained = true;
+                },
+              })
             )
           )
         );
 
-        const transportErrorClient = fakeHttpClient((request) =>
-          Effect.fail(
-            new HttpClientError.HttpClientError({
-              reason: new HttpClientError.TransportError({
-                cause: new Error("ECONNREFUSED"),
-                request,
-              }),
-            })
-          )
-        );
-
-        const onHttpError = yield* Effect.gen(function* run() {
-          const checker = yield* PasswordBreachChecker;
-
-          return yield* checker.isCompromised("password");
-        }).pipe(
-          Effect.provide(
-            HibpPasswordBreachCheckerLive.pipe(Layer.provide(serverErrorClient))
-          )
-        );
-
-        const onTransportError = yield* Effect.gen(function* run() {
-          const checker = yield* PasswordBreachChecker;
-
-          return yield* checker.isCompromised("password");
-        }).pipe(
-          Effect.provide(
-            HibpPasswordBreachCheckerLive.pipe(
-              Layer.provide(transportErrorClient)
+        const onTransportError = yield* runBreachCheck(
+          fakeHttpClient((request) =>
+            Effect.fail(
+              new HttpClientError.HttpClientError({
+                reason: new HttpClientError.TransportError({
+                  cause: new Error("ECONNREFUSED"),
+                  request,
+                }),
+              })
             )
           )
         );
+
+        const onMalformedRange = yield* runBreachCheck(
+          fakeHttpClient((request) =>
+            Effect.succeed(
+              fakeHttpResponse(request, 200, `${suffix}:not-a-number\r\n`)
+            )
+          )
+        );
+
+        const hanging = yield* runBreachCheck(
+          fakeHttpClient(() => Effect.never)
+        ).pipe(Effect.forkChild);
+
+        yield* TestClock.adjust("6 seconds");
+        const onTimeout = yield* Fiber.join(hanging);
 
         assert.isFalse(onHttpError);
         assert.isTrue(errorBodyDrained);
         assert.isFalse(onTransportError);
+        assert.isFalse(onMalformedRange);
+        assert.isFalse(onTimeout);
       })
   );
 });

@@ -3,68 +3,19 @@ import { EventRetention, maintainDeliveryEventPartitions } from "@repo/core";
 import { SesOutbox } from "@repo/core/testing";
 import { CampaignIdSchema } from "@repo/domain";
 import { sesBounce, sesComplaint } from "@repo/providers/testing";
-import type { UnsignedSnsMessage } from "@repo/providers/testing";
-import { DateTime, Effect, Layer, pipe, Redacted } from "effect";
+import { DateTime, Effect, Layer, pipe } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
-import { ownOrganization } from "./accounts.ts";
-import { newList, post, unsubscribePath } from "./campaign-emails.ts";
-import { AppFetch, QueueWorker, SnsSigner, TestApp } from "./harness.ts";
-import { addReadySendingDomain } from "./ready-sending-domain.ts";
+import { post, unsubscribePath } from "./campaign-emails.ts";
+import { QueueWorker, TestApp } from "./harness.ts";
+import { notification, postSignedSns, sesSetup } from "./sns-helpers.ts";
 
 const NO_SUCH_CAMPAIGN = CampaignIdSchema.make(
   "cmp_00000000000000000000000000"
 );
 
-const SES_ACCOUNT = {
-  credentials: {
-    accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
-    secretAccessKey: Redacted.make("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"),
-  },
-  emailsPerMinute: 60_000,
-  from: { email: "hello@acme.example" },
-  name: "Amazon SES",
-  provider: "ses",
-  ses: { region: "eu-west-1" },
-} as const;
-
 const ONE_CLICK = "List-Unsubscribe=One-Click";
-
-let messages = 0;
-
-const nextSnsMessageId = () => {
-  messages += 1;
-
-  return `00000000-0000-4000-9000-${String(messages).padStart(12, "0")}`;
-};
-
-const notification = (message: string) =>
-  ({
-    Message: message,
-    MessageId: nextSnsMessageId(),
-    Timestamp: new Date().toISOString(),
-    Type: "Notification",
-  }) satisfies UnsignedSnsMessage;
-
-const postSignedSns = (url: string, message: UnsignedSnsMessage) =>
-  Effect.gen(function* postSns() {
-    const signer = yield* SnsSigner;
-    const fetch = yield* AppFetch;
-
-    const response = yield* Effect.promise(() =>
-      fetch(url, {
-        body: JSON.stringify(signer.sign(message)),
-        headers: {
-          "content-type": "text/plain; charset=UTF-8",
-          "x-amz-sns-message-type": "Notification",
-        },
-        method: "POST",
-      })
-    );
-
-    return response.status;
-  });
 
 const moveCampaignEventsToPastMonth = (campaignId: string, monthsAgo: number) =>
   Effect.gen(function* moveEvents() {
@@ -91,30 +42,6 @@ const moveCampaignEventsToPastMonth = (campaignId: string, monthsAgo: number) =>
       where campaign_id = ${campaignId}
     `;
   });
-
-const sesSetup = Effect.gen(function* setUpSes() {
-  const owner = yield* ownOrganization;
-  const { client, params } = owner;
-
-  const connection = yield* client.providerConnections.create({
-    params,
-    payload: SES_ACCOUNT,
-  });
-
-  const list = yield* newList(owner, "Newsletter");
-
-  yield* client.organizations.updatePostalAddress({
-    params,
-    payload: { postalAddress: "14 Mill Lane\nBristol BS1 4XE" },
-  });
-  yield* addReadySendingDomain(owner);
-
-  const { url } = yield* client.providerConnections.sesNotificationsUrl({
-    params: { ...params, providerConnectionId: connection.id },
-  });
-
-  return { ...owner, connectionId: connection.id, listId: list.id, url };
-});
 
 layer(TestApp, { timeout: "2 minutes" })(
   "Campaign report and event retention",
@@ -226,39 +153,46 @@ layer(TestApp, { timeout: "2 minutes" })(
             sentRecords.find((record) => record.email.to === address)?.email ??
             {};
 
-          yield* postSignedSns(
-            owner.url,
-            notification(
-              sesBounce(messageIdOf("hard@example.com"), "Permanent")
-            )
-          );
-          yield* postSignedSns(
-            owner.url,
-            notification(
-              sesBounce(messageIdOf("hard@example.com"), "Permanent")
-            )
-          );
-          yield* postSignedSns(
-            owner.url,
-            notification(
-              sesBounce(messageIdOf("soft@example.com"), "Transient")
-            )
-          );
-          yield* postSignedSns(
-            owner.url,
-            notification(
-              sesBounce(messageIdOf("both@example.com"), "Transient")
-            )
-          );
-          yield* postSignedSns(
-            owner.url,
-            notification(
-              sesBounce(messageIdOf("both@example.com"), "Permanent")
-            )
-          );
-          yield* postSignedSns(
-            owner.url,
-            notification(sesComplaint(messageIdOf("complained@example.com")))
+          const initialFeedbackStatuses = [
+            yield* postSignedSns(
+              owner.url,
+              notification(
+                sesBounce(messageIdOf("hard@example.com"), "Permanent")
+              )
+            ),
+            yield* postSignedSns(
+              owner.url,
+              notification(
+                sesBounce(messageIdOf("hard@example.com"), "Permanent")
+              )
+            ),
+            yield* postSignedSns(
+              owner.url,
+              notification(
+                sesBounce(messageIdOf("soft@example.com"), "Transient")
+              )
+            ),
+            yield* postSignedSns(
+              owner.url,
+              notification(
+                sesBounce(messageIdOf("both@example.com"), "Transient")
+              )
+            ),
+            yield* postSignedSns(
+              owner.url,
+              notification(
+                sesBounce(messageIdOf("both@example.com"), "Permanent")
+              )
+            ),
+            yield* postSignedSns(
+              owner.url,
+              notification(sesComplaint(messageIdOf("complained@example.com")))
+            ),
+          ];
+
+          assert.strictEqual(initialFeedbackStatuses.length, 6);
+          assert.isTrue(
+            initialFeedbackStatuses.every((status) => status === 200)
           );
 
           const unsubPath = unsubscribePath(emailOf("unsub@example.com"));
@@ -268,9 +202,9 @@ layer(TestApp, { timeout: "2 minutes" })(
             "/unsubscribe/all?"
           );
 
-          yield* post(unsubPath, ONE_CLICK);
-          yield* post(unsubPath, ONE_CLICK);
-          yield* post(optOutPath, ONE_CLICK);
+          assert.strictEqual((yield* post(unsubPath, ONE_CLICK)).status, 200);
+          assert.strictEqual((yield* post(unsubPath, ONE_CLICK)).status, 200);
+          assert.strictEqual((yield* post(optOutPath, ONE_CLICK)).status, 200);
 
           const expectedReport = {
             bounced: 3,
@@ -427,12 +361,15 @@ layer(TestApp, { timeout: "2 minutes" })(
             expectedEngagement
           );
 
-          yield* post(unsubPath, ONE_CLICK);
-          yield* postSignedSns(
-            owner.url,
-            notification(
-              sesBounce(messageIdOf("hard@example.com"), "Permanent")
-            )
+          assert.strictEqual((yield* post(unsubPath, ONE_CLICK)).status, 200);
+          assert.strictEqual(
+            yield* postSignedSns(
+              owner.url,
+              notification(
+                sesBounce(messageIdOf("hard@example.com"), "Permanent")
+              )
+            ),
+            200
           );
 
           const afterRepeatFeedback = yield* client.campaigns.report({
@@ -441,10 +378,12 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.deepStrictEqual({ ...afterRepeatFeedback }, expectedReport);
 
-          yield* post(
+          const lateUnsub = yield* post(
             unsubscribePath(emailOf("delivered@example.com")),
             ONE_CLICK
           );
+
+          assert.strictEqual(lateUnsub.status, 200);
 
           const afterLateUnsub = yield* client.campaigns.report({
             params: { ...params, campaignId: campaign.id },
@@ -517,15 +456,21 @@ layer(TestApp, { timeout: "2 minutes" })(
             (each) => each.email.to === "lin@example.com"
           );
 
-          yield* postSignedSns(
-            owner.url,
-            notification(
-              sesBounce(adaRecord?.messageId ?? "missing", "Permanent")
-            )
+          assert.strictEqual(
+            yield* postSignedSns(
+              owner.url,
+              notification(
+                sesBounce(adaRecord?.messageId ?? "missing", "Permanent")
+              )
+            ),
+            200
           );
-          yield* postSignedSns(
-            owner.url,
-            notification(sesComplaint(linRecord?.messageId ?? "missing"))
+          assert.strictEqual(
+            yield* postSignedSns(
+              owner.url,
+              notification(sesComplaint(linRecord?.messageId ?? "missing"))
+            ),
+            200
           );
 
           const graceRecord = second.sent.find(
@@ -536,7 +481,10 @@ layer(TestApp, { timeout: "2 minutes" })(
             graceRecord?.email ?? {}
           ).replace("/unsubscribe?", "/unsubscribe/all?");
 
-          yield* post(graceOptOutPath, ONE_CLICK);
+          assert.strictEqual(
+            (yield* post(graceOptOutPath, ONE_CLICK)).status,
+            200
+          );
 
           const report = yield* client.campaigns.report({
             params: { ...params, campaignId: second.campaign.id },

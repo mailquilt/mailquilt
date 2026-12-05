@@ -7,6 +7,7 @@ import {
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { API_CSP } from "../src/security-headers.ts";
 import { ownOrganization } from "./accounts.ts";
 import { newList, sentWith } from "./campaign-emails.ts";
 import {
@@ -221,9 +222,15 @@ layer(TestApp, { timeout: "2 minutes" })(
             openRes.headers.get("x-content-type-options"),
             "nosniff"
           );
+          assert.strictEqual(openRes.headers.get("x-frame-options"), "DENY");
+          assert.strictEqual(
+            openRes.headers.get("referrer-policy"),
+            "no-referrer"
+          );
+          assert.strictEqual(openRes.headers.get("x-robots-tag"), "noindex");
           assert.strictEqual(
             openRes.headers.get("content-security-policy"),
-            "default-src 'none'; frame-ancestors 'none'"
+            API_CSP
           );
           assert.isNull(openRes.headers.get("set-cookie"));
           assert.deepStrictEqual(
@@ -248,8 +255,14 @@ layer(TestApp, { timeout: "2 minutes" })(
             "no-referrer"
           );
           assert.strictEqual(
+            clickRes.headers.get("x-content-type-options"),
+            "nosniff"
+          );
+          assert.strictEqual(clickRes.headers.get("x-frame-options"), "DENY");
+          assert.strictEqual(clickRes.headers.get("x-robots-tag"), "noindex");
+          assert.strictEqual(
             clickRes.headers.get("content-security-policy"),
-            "default-src 'none'; frame-ancestors 'none'"
+            API_CSP
           );
           assert.isNull(clickRes.headers.get("set-cookie"));
 

@@ -38,7 +38,7 @@ const loadHosted = (env: Record<string, string>) =>
     return (yield* DeploymentMode).hosted;
   }).pipe(
     Effect.provide(DeploymentModeFromEnv),
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env)))
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))
   );
 
 describe("DeploymentModeFromEnv validation", () => {
@@ -46,6 +46,7 @@ describe("DeploymentModeFromEnv validation", () => {
     Effect.gen(function* testDeploymentMode() {
       assert.isFalse(yield* loadHosted({}));
       assert.isFalse(yield* loadHosted({ MAILQUILT_HOSTED: "" }));
+      assert.isFalse(yield* loadHosted({ MAILQUILT_HOSTED: "   " }));
       assert.isFalse(yield* loadHosted({ MAILQUILT_HOSTED: "false" }));
       assert.isFalse(yield* loadHosted({ MAILQUILT_HOSTED: "0" }));
       assert.isTrue(yield* loadHosted({ MAILQUILT_HOSTED: "true" }));
