@@ -24,4 +24,50 @@ export default defineConfig({
   ],
   ignorePatterns: [...(core.ignorePatterns ?? []), ".agents/**", ".claude/**"],
   jsPlugins: [...shadcn.jsPlugins, ...landmines.jsPlugins],
+  overrides: [
+    {
+      files: ["packages/api/test/**/*.test.ts"],
+      rules: {
+        "no-restricted-globals": [
+          "error",
+          {
+            message:
+              "Do not use wall-clock setTimeout in API tests; synchronize forked fibers with Effect Deferred/Queue and TestClock instead.",
+            name: "setTimeout",
+          },
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              {
+                importNames: ["setTimeout"],
+                message:
+                  "Do not use wall-clock setTimeout in API tests; synchronize forked fibers with Effect Deferred/Queue and TestClock instead.",
+                name: "node:timers",
+              },
+              {
+                importNames: ["setTimeout"],
+                message:
+                  "Do not use wall-clock setTimeout in API tests; synchronize forked fibers with Effect Deferred/Queue and TestClock instead.",
+                name: "node:timers/promises",
+              },
+              {
+                importNames: ["setTimeout"],
+                message:
+                  "Do not use wall-clock setTimeout in API tests; synchronize forked fibers with Effect Deferred/Queue and TestClock instead.",
+                name: "timers",
+              },
+              {
+                importNames: ["setTimeout"],
+                message:
+                  "Do not use wall-clock setTimeout in API tests; synchronize forked fibers with Effect Deferred/Queue and TestClock instead.",
+                name: "timers/promises",
+              },
+            ],
+          },
+        ],
+      },
+    },
+  ],
 });
