@@ -54,10 +54,36 @@ export interface SessionRefreshResult {
   readonly error: unknown;
 }
 
+const waitForSessionSettle = (
+  sessionAtom: NonNullable<typeof authClient.$store.atoms.session>
+) =>
+  // oxlint-disable-next-line promise/avoid-new -- awaits Better Auth's nanostores session atom callback when a concurrent signal supersedes refetch().
+  new Promise<void>((resolve) => {
+    if (!sessionAtom.get().isRefetching) {
+      resolve();
+
+      return;
+    }
+
+    const unsubscribe = sessionAtom.listen((value) => {
+      if (!value.isRefetching) {
+        unsubscribe();
+        resolve();
+      }
+    });
+
+    if (!sessionAtom.get().isRefetching) {
+      unsubscribe();
+      resolve();
+    }
+  });
+
 /**
  * Refetches Better Auth's session atom and reports whether the check succeeded
  * and returned an active session. Better Auth's `refetch()` resolves even on
- * HTTP or network errors, writing the failure to the atom instead of rejecting.
+ * HTTP or network errors, writing the failure to the atom instead of rejecting,
+ * and resolves early when a concurrent `$sessionSignal` fetch supersedes and
+ * aborts the in-flight request — so we wait until the atom stops refetching.
  */
 export const refreshSession = async () => {
   const sessionAtom = authClient.$store.atoms.session;
@@ -71,6 +97,7 @@ export const refreshSession = async () => {
   }
 
   await sessionAtom.get().refetch();
+  await waitForSessionSettle(sessionAtom);
   const { data, error } = sessionAtom.get();
 
   return {

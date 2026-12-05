@@ -10,7 +10,7 @@ import {
   useLocation,
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { authClient } from "../auth/auth-client.ts";
@@ -582,6 +582,40 @@ describe("first-run setup", () => {
       screen.findByText(
         "Your admin account is ready. Sign in with it to continue."
       )
+    ).resolves.toBeDefined();
+  });
+
+  it("opens Instance settings when get-session has network latency and Better Auth's signal races refreshSession", async () => {
+    let signedIn = false;
+
+    answerStatus({ setUp: false, signUp: "invite-only" });
+    server.use(
+      http.get("*/api/auth/get-session", async () => {
+        if (signedIn) {
+          await delay(25);
+
+          return HttpResponse.json({ session: SESSION, user: ADMIN });
+        }
+
+        return HttpResponse.json(null);
+      }),
+      http.post(
+        "*/api/instance/setup",
+        () => new HttpResponse(null, { status: 204 })
+      ),
+      http.post("*/api/auth/sign-in/email", () => {
+        signedIn = true;
+
+        return HttpResponse.json({ redirect: false, token: "t", user: ADMIN });
+      }),
+      http.get("*/api/organizations", () => HttpResponse.json([]))
+    );
+    renderAt("/");
+    await screen.findByLabelText("Your name");
+    fillAndSubmit();
+
+    await expect(
+      screen.findByText("Instance settings, welcome")
     ).resolves.toBeDefined();
   });
 });
