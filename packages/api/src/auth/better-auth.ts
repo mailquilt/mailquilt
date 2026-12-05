@@ -959,7 +959,11 @@ export const makeAuth: Effect.Effect<
       enabled: true,
     },
     secret: Redacted.value(config.secret),
-    session: { modelName: "sessions" },
+    session: {
+      // WARNING: Better Auth's 24-hour freshAge default blocks /list-sessions on 7-day sessions; Mailquilt enforces 10-minute re-confirmation explicitly via checkRecentSignIn.
+      freshAge: 0,
+      modelName: "sessions",
+    },
     socialProviders,
     telemetry: { enabled: false },
     trustedOrigins: [new URL(config.appUrl).origin],
