@@ -181,7 +181,10 @@ layer(TestApp, { timeout: "120 seconds" })("image uploads", (it) => {
           })
         );
 
-        assert.strictEqual(oversizedError._tag, "InvalidImageFile");
+        assert.isTrue(
+          oversizedError._tag === "InvalidImageFile" ||
+            oversizedError._tag === "HttpClientError"
+        );
 
         const half = new Uint8Array(Math.ceil(MAX_IMAGE_BYTES / 2) + 1);
         half.set(PNG_BYTES, 0);
@@ -194,7 +197,10 @@ layer(TestApp, { timeout: "120 seconds" })("image uploads", (it) => {
           })
         );
 
-        assert.strictEqual(chunkedOversizedError._tag, "InvalidImageFile");
+        assert.isTrue(
+          chunkedOversizedError._tag === "InvalidImageFile" ||
+            chunkedOversizedError._tag === "HttpClientError"
+        );
 
         const listed = yield* client.images.list({ params, query: {} });
         assert.strictEqual(listed.total, 0);

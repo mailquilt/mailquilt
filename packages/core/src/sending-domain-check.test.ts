@@ -150,12 +150,38 @@ describe("what a DMARC record says for a domain", () => {
       null,
     ],
     ["an unknown policy", ["v=DMARC1; p=block"], true, "fail", "invalid", null],
+    [
+      "a duplicate policy tag",
+      ["v=DMARC1; p=reject; p=none"],
+      true,
+      "fail",
+      "invalid",
+      null,
+    ],
+    [
+      "a duplicate policy tag differing only in case",
+      ["v=DMARC1; p=reject; P=none"],
+      true,
+      "fail",
+      "invalid",
+      null,
+    ],
   ] as const)("%s", (_, records, ownDomain, status, problem, policy) => {
     const { check } = dmarcCheckOf("_dmarc.acme.example", records, ownDomain);
 
     assert.deepStrictEqual(
       { policy: check.policy, problem: check.problem, status: check.status },
       { policy, problem, status }
+    );
+  });
+
+  it("compares return-path alignment case-insensitively", () => {
+    assert.isTrue(
+      returnPathAligned("BOUNCE.ACME.EXAMPLE", "acme.example", false)
+    );
+    assert.isTrue(returnPathAligned("ACME.EXAMPLE", "acme.example", true));
+    assert.isFalse(
+      returnPathAligned("BOUNCE.ACME.EXAMPLE", "acme.example", true)
     );
   });
 

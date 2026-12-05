@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import {
   BETTER_AUTH_EMAIL_PATTERN,
   BROWSER_EMAIL_INPUT_PATTERN,
+  MAX_EMAIL_LENGTH,
 } from "./account.ts";
 import { InvitationIdSchema } from "./ids.ts";
 import { RoleSchema } from "./organization.ts";
@@ -17,6 +18,9 @@ export const INVITATION_LIFETIME_DAYS = 7;
  */
 export const InvitationEmail = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter an email address." }),
+  Schema.isMaxLength(MAX_EMAIL_LENGTH, {
+    message: `Use at most ${MAX_EMAIL_LENGTH} characters.`,
+  }),
   Schema.makeFilter(
     (email) =>
       BROWSER_EMAIL_INPUT_PATTERN.test(email) &&

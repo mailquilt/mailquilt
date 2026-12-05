@@ -13,6 +13,8 @@ import {
 } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
+import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
+import { parseOptionalBooleanFlag } from "./env-flags.ts";
 import type { InstanceAdmin } from "./instance-admin.ts";
 
 /**
@@ -84,12 +86,6 @@ export const isNewerVersion = (current: string, candidate: string) => {
   }
 
   return nPatch > cPatch;
-};
-
-const isDisabledFlag = (raw: string | undefined) => {
-  const normalized = raw?.trim().toLowerCase();
-
-  return normalized === "true" || normalized === "1";
 };
 
 const noUpdate = (currentVersion: string | null) =>
@@ -217,7 +213,7 @@ export const makeUpdateCheckerLayer = (options: {
               const outcome = yield* fetchLatest.pipe(
                 Effect.timeout(UPDATE_CHECK_TIMEOUT),
                 Effect.map((result) => ({ ok: true as const, result })),
-                Effect.catchCause(() =>
+                catchNonInterruptCause(() =>
                   Effect.logWarning("Update check failed").pipe(
                     Effect.as({
                       ok: false as const,
@@ -261,9 +257,14 @@ export const UpdateCheckerFromEnv = Layer.unwrap(
       Config.String("MAILQUILT_VERSION")
     ).pipe(Effect.orDie);
 
+    const disabled = yield* parseOptionalBooleanFlag(
+      "DISABLE_UPDATE_CHECK",
+      Option.getOrUndefined(rawDisabled)
+    );
+
     return makeUpdateCheckerLayer({
       currentVersion: Option.getOrUndefined(rawVersion),
-      disabled: isDisabledFlag(Option.getOrUndefined(rawDisabled)),
+      disabled,
     });
   })
 );

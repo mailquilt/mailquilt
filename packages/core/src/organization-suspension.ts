@@ -28,19 +28,25 @@ export const suspendOrganization = (
 
     return yield* securityEvents.withTransaction(
       Effect.gen(function* suspendAndRecord() {
+        const wasSuspended = yield* organizations.isSuspended.pipe(
+          Effect.provideService(CurrentOrganization, { id: organizationId })
+        );
+
         const suspended = yield* organizations.suspend(organizationId, reason);
 
-        yield* securityEvents
-          .record({
-            actorEmail: admin.email,
-            actorUserId: admin.id,
-            ipAddress: Option.getOrNull(admin.ipAddress),
-            kind: "organization_suspended",
-            summary: `Organization suspended by instance admin: ${reason}`,
-          })
-          .pipe(
-            Effect.provideService(CurrentOrganization, { id: organizationId })
-          );
+        if (!wasSuspended) {
+          yield* securityEvents
+            .record({
+              actorEmail: admin.email,
+              actorUserId: admin.id,
+              ipAddress: Option.getOrNull(admin.ipAddress),
+              kind: "organization_suspended",
+              summary: `Organization suspended by instance admin: ${reason}`,
+            })
+            .pipe(
+              Effect.provideService(CurrentOrganization, { id: organizationId })
+            );
+        }
 
         return suspended;
       })
@@ -59,19 +65,25 @@ export const unsuspendOrganization = (organizationId: OrganizationId) =>
 
     return yield* securityEvents.withTransaction(
       Effect.gen(function* unsuspendAndRecord() {
+        const wasSuspended = yield* organizations.isSuspended.pipe(
+          Effect.provideService(CurrentOrganization, { id: organizationId })
+        );
+
         const unsuspended = yield* organizations.unsuspend(organizationId);
 
-        yield* securityEvents
-          .record({
-            actorEmail: admin.email,
-            actorUserId: admin.id,
-            ipAddress: Option.getOrNull(admin.ipAddress),
-            kind: "organization_unsuspended",
-            summary: "Organization suspension lifted by instance admin.",
-          })
-          .pipe(
-            Effect.provideService(CurrentOrganization, { id: organizationId })
-          );
+        if (wasSuspended) {
+          yield* securityEvents
+            .record({
+              actorEmail: admin.email,
+              actorUserId: admin.id,
+              ipAddress: Option.getOrNull(admin.ipAddress),
+              kind: "organization_unsuspended",
+              summary: "Organization suspension lifted by instance admin.",
+            })
+            .pipe(
+              Effect.provideService(CurrentOrganization, { id: organizationId })
+            );
+        }
 
         return unsuspended;
       })

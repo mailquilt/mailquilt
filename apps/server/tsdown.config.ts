@@ -26,5 +26,6 @@ export default defineConfig({
   outDir: "dist",
   platform: "node",
   shims: true,
+  sourcemap: true,
   target: "node24",
 });

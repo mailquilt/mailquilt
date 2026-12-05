@@ -1,0 +1,27 @@
+const URL_CREDENTIALS_PATTERN =
+  /(?<![a-z0-9+.-])(?<scheme>[a-z][a-z0-9+.-]{0,31}:\/\/)[^/\s@]+@/giu;
+
+const BEARER_TOKEN_PATTERN = /\bBearer\s+\S+/giu;
+
+const API_KEY_PATTERN = /\bmq_[A-Za-z0-9_-]+/gu;
+
+const AWS_CREDENTIAL_PATTERN = /\bCredential=[^\s,/"]+/giu;
+
+const TOKEN_QUERY_PATTERN = /(?<param>[?&]token=)[^&\s"']+/giu;
+
+const EMAIL_ADDRESS_PATTERN =
+  /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]{1,64}@(?:[A-Z0-9-]{1,63}\.)+[A-Z]{2,63}\b/giu;
+
+/**
+ * Redacts credentials, bearer tokens, Mailquilt API keys, AWS credential
+ * scopes, signed token query parameters, and email addresses from text before
+ * writing it to logs.
+ */
+export const scrubLogText = (text: string) =>
+  text
+    .replaceAll(URL_CREDENTIALS_PATTERN, "$<scheme>[redacted]@")
+    .replaceAll(BEARER_TOKEN_PATTERN, "Bearer [redacted]")
+    .replaceAll(API_KEY_PATTERN, "[redacted]")
+    .replaceAll(AWS_CREDENTIAL_PATTERN, "Credential=[redacted]")
+    .replaceAll(TOKEN_QUERY_PATTERN, "$<param>[redacted]")
+    .replaceAll(EMAIL_ADDRESS_PATTERN, "[redacted-email]");

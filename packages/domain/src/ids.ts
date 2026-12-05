@@ -5,6 +5,8 @@ const BASE32 = "0123456789abcdefghjkmnpqrstvwxyz";
 
 const ENCODED_LENGTH = 26;
 
+const UUID_BYTE_LENGTH = 16;
+
 const BASE = 32n;
 
 /**
@@ -17,6 +19,12 @@ export const encodeTypeId = <const Prefix extends string>(
   prefix: Prefix,
   uuid: Uint8Array
 ) => {
+  if (uuid.byteLength !== UUID_BYTE_LENGTH) {
+    throw new RangeError(
+      `Expected a ${UUID_BYTE_LENGTH}-byte UUID, got ${uuid.byteLength} bytes.`
+    );
+  }
+
   let value = 0n;
 
   for (const byte of uuid) {

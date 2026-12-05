@@ -6,7 +6,6 @@ import {
   TemplateIdSchema,
   TemplatePage,
 } from "@repo/domain";
-import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
@@ -20,20 +19,12 @@ import {
   TemplateNotFoundError,
   TrackingDomainRequiredError,
 } from "./errors.ts";
-import { organizationParams } from "./params.ts";
+import { cursorPageQuery, organizationParams } from "./params.ts";
 
 const templateParams = { ...organizationParams, templateId: TemplateIdSchema };
 
 /** Which page of Templates to list: the `next` or `previous` cursor of another page (ADR 0008). */
-export const TemplateQuery = Schema.Struct({
-  after: Schema.optionalKey(TemplateIdSchema),
-  before: Schema.optionalKey(TemplateIdSchema),
-}).check(
-  Schema.makeFilter(
-    (query) => query.after === undefined || query.before === undefined,
-    { message: "Ask for the page after one cursor or before it, not both." }
-  )
-);
+export const TemplateQuery = cursorPageQuery(TemplateIdSchema);
 
 /**
  * An Organization's reusable email Templates (`tpl_…`). Each Template is

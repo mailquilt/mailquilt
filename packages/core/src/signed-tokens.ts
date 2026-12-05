@@ -1,9 +1,10 @@
 import { Context, DateTime, Effect, Layer, Redacted, Result } from "effect";
 import { Kdf, Mac, SecureRandom } from "effect/crypto";
-import { Base64, Base64Url } from "effect/encoding";
+import { Base64Url } from "effect/encoding";
 
 import { parseEncryptionKeys } from "./encryption-keys.ts";
 import { InvalidToken } from "./invalid-token.ts";
+import { decodeUtf8, encodeUtf8 } from "./utf8.ts";
 
 const VERSION = /^[1-9]\d{0,8}$/u;
 
@@ -47,13 +48,6 @@ export class SignedTokens extends Context.Service<
   }
 >()("@repo/core/SignedTokens") {}
 
-// WARNING: core's types have neither runtime's globals, so no TextEncoder; Effect's Base64 reads and writes strings as UTF-8.
-const utf8 = (text: string) =>
-  Result.getOrThrow(Base64.decode(Base64.encode(text)));
-
-const fromUtf8 = (bytes: Uint8Array) =>
-  Base64.decodeString(Base64.encode(bytes));
-
 /**
  * Signs with keys derived from `keys` (the `ENCRYPTION_KEYS` setting) by
  * HKDF-SHA-256, one per key version and purpose. It signs with the highest
@@ -89,7 +83,7 @@ export const signedTokensLayer = (keys: Redacted.Redacted<string>) =>
           }
 
           const bytes = yield* kdf.derive(Kdf.hkdfSha256, secret, {
-            info: utf8(`mailquilt token ${purpose}`),
+            info: encodeUtf8(`mailquilt token ${purpose}`),
             length: KEY_BYTES,
             salt: NO_SALT,
           });
@@ -115,7 +109,7 @@ export const signedTokensLayer = (keys: Redacted.Redacted<string>) =>
                 : String(DateTime.toEpochMillis(options.expiresAt));
 
             const signed = `${newestVersion}.${Base64Url.encode(`${expires}:${payload}`)}`;
-            const tag = yield* mac.sign(key, utf8(signed));
+            const tag = yield* mac.sign(key, encodeUtf8(signed));
 
             return `${signed}.${Base64Url.encode(tag)}`;
           }).pipe(Effect.orDie),
@@ -142,7 +136,7 @@ export const signedTokensLayer = (keys: Redacted.Redacted<string>) =>
             }
 
             const valid = yield* mac
-              .verify(key, tagBytes.success, utf8(`${version}.${body}`))
+              .verify(key, tagBytes.success, encodeUtf8(`${version}.${body}`))
               .pipe(Effect.orDie);
 
             const decoded = Base64Url.decode(body);
@@ -151,13 +145,10 @@ export const signedTokensLayer = (keys: Redacted.Redacted<string>) =>
               return yield* new InvalidToken();
             }
 
-            const text = fromUtf8(decoded.success);
+            const text = decodeUtf8(decoded.success);
+            const expires = EXPIRY.exec(text);
 
-            const expires = Result.isSuccess(text)
-              ? EXPIRY.exec(text.success)
-              : null;
-
-            if (Result.isFailure(text) || expires === null) {
+            if (expires === null) {
               return yield* new InvalidToken();
             }
 
@@ -171,7 +162,7 @@ export const signedTokensLayer = (keys: Redacted.Redacted<string>) =>
               return yield* new InvalidToken();
             }
 
-            return text.success.slice(expires[0].length);
+            return text.slice(expires[0].length);
           }),
       };
     })

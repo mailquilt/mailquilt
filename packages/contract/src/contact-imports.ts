@@ -22,7 +22,7 @@ import {
   RateLimitedError,
   SignInRequiredError,
 } from "./errors.ts";
-import { organizationParams } from "./params.ts";
+import { cursorPageQuery, organizationParams } from "./params.ts";
 
 const importParams = {
   ...organizationParams,
@@ -34,26 +34,11 @@ const RowNumberFromString = Schema.FiniteFromString.pipe(
 );
 
 /** Which page of Contact CSV imports to list (ADR 0008). */
-export const ContactImportQuery = Schema.Struct({
-  after: Schema.optionalKey(ContactImportIdSchema),
-  before: Schema.optionalKey(ContactImportIdSchema),
-}).check(
-  Schema.makeFilter(
-    (query) => query.after === undefined || query.before === undefined,
-    { message: "Ask for the page after one cursor or before it, not both." }
-  )
-);
+export const ContactImportQuery = cursorPageQuery(ContactImportIdSchema);
 
 /** Which page of skipped rows to list, ordered by CSV data row number ascending. */
-export const ContactImportSkippedRowQuery = Schema.Struct({
-  after: Schema.optionalKey(RowNumberFromString),
-  before: Schema.optionalKey(RowNumberFromString),
-}).check(
-  Schema.makeFilter(
-    (query) => query.after === undefined || query.before === undefined,
-    { message: "Ask for the page after one cursor or before it, not both." }
-  )
-);
+export const ContactImportSkippedRowQuery =
+  cursorPageQuery(RowNumberFromString);
 
 /**
  * Contact CSV imports for an Organization. Members upload a CSV stream (capped

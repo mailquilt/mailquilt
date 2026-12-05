@@ -14,6 +14,7 @@ import type {
 import { Cause, Context, DateTime, Effect } from "effect";
 import type { Stream } from "effect";
 
+import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
 import type { PendingSubscription } from "./contacts.ts";
 import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
@@ -266,7 +267,7 @@ export const processContactImport = (
         return contactImports
           .markFailed(message.importId, CONTACT_IMPORT_FAILED_MESSAGE)
           .pipe(
-            Effect.catchCause(() => Effect.void),
+            catchNonInterruptCause(() => Effect.void),
             Effect.andThen(Effect.failCause(cause))
           );
       })

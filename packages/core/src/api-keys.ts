@@ -16,9 +16,9 @@ import {
   RateLimited,
   SignInRequired,
 } from "@repo/domain";
-import { Context, DateTime, Duration, Effect, Option, Result } from "effect";
+import { Context, DateTime, Duration, Effect, Option } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
-import { Base64, Base64Url, Hex } from "effect/encoding";
+import { Base64Url, Hex } from "effect/encoding";
 
 import { CurrentMembership } from "./current-membership.ts";
 import { CurrentOrganization } from "./current-organization.ts";
@@ -30,6 +30,7 @@ import {
   recordSecurityEvent,
   withSecurityEventTransaction,
 } from "./security-events.ts";
+import { encodeUtf8 } from "./utf8.ts";
 
 const API_KEY_SECRET_BYTES = 32;
 
@@ -37,10 +38,6 @@ const API_KEY_RATE_LIMIT_RULE = {
   max: API_KEY_RATE_LIMIT.max,
   window: Duration.minutes(API_KEY_RATE_LIMIT.minutes),
 };
-
-// WARNING: core's types have neither runtime's globals, so no TextEncoder; Effect's Base64 encodes strings as UTF-8.
-const utf8 = (text: string) =>
-  Result.getOrThrow(Base64.decode(Base64.encode(text)));
 
 /** Active API key lookup result used to authenticate a Bearer token. */
 export interface ActiveApiKey {
@@ -99,7 +96,7 @@ export const generateApiKeyToken = Effect.gen(function* generateToken() {
 export const hashApiKeyToken = (token: string) =>
   Effect.gen(function* hashToken() {
     const digest = yield* Digest.Digest;
-    const hash = yield* digest.digest(Digest.sha256, utf8(token));
+    const hash = yield* digest.digest(Digest.sha256, encodeUtf8(token));
 
     return Hex.encode(hash);
   }).pipe(Effect.provide(Digest.layerWebCrypto), Effect.orDie);

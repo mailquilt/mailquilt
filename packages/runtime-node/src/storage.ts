@@ -246,6 +246,18 @@ export const parseOptionalS3Storage = (env: {
     );
   }
 
+  const parsedEndpoint = URL.parse(required[0][1]);
+
+  if (
+    parsedEndpoint === null ||
+    (parsedEndpoint.protocol !== "https:" &&
+      parsedEndpoint.protocol !== "http:")
+  ) {
+    return Effect.die(
+      new Error("S3_ENDPOINT must be an absolute http or https URL.")
+    );
+  }
+
   return Effect.succeed(
     Option.some({
       accessKeyId: Redacted.make(required[2][1]),

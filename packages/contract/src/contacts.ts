@@ -26,11 +26,46 @@ import {
   RecentSignInRequiredError,
   SignInRequiredError,
 } from "./errors.ts";
-import { organizationParams } from "./params.ts";
+import { organizationParams, singleCursorFilter } from "./params.ts";
 
 const MAX_LISTS_FOR_NEW_CONTACT = 100;
 
 const contactParams = { ...organizationParams, contactId: ContactIdSchema };
+
+const contactFilterFields = {
+  fieldKey: Schema.optionalKey(ContactFieldKey),
+  fieldOp: Schema.optionalKey(ContactFieldFilterOperatorSchema),
+  fieldValue: Schema.optionalKey(ContactFieldFilterValue),
+  search: Schema.optionalKey(ContactSearch),
+  status: Schema.optionalKey(SubscriptionStatusSchema),
+};
+
+interface CustomFieldFilterQuery {
+  readonly fieldKey?: string | undefined;
+  readonly fieldOp?: string | undefined;
+  readonly fieldValue?: string | undefined;
+}
+
+const requireFieldKeyFilter = Schema.makeFilter(
+  (query: CustomFieldFilterQuery) =>
+    (query.fieldValue === undefined && query.fieldOp === undefined) ||
+    query.fieldKey !== undefined,
+  { message: "Choose a custom field key to filter by field." }
+);
+
+const requireFieldValueFilter = Schema.makeFilter(
+  (query: CustomFieldFilterQuery) =>
+    query.fieldKey === undefined ||
+    query.fieldOp === "exists" ||
+    query.fieldValue !== undefined,
+  { message: "Provide a value to filter this custom field." }
+);
+
+const forbidExistsValueFilter = Schema.makeFilter(
+  (query: CustomFieldFilterQuery) =>
+    query.fieldOp !== "exists" || query.fieldValue === undefined,
+  { message: "The exists filter does not take a value." }
+);
 
 /**
  * Which Contacts to list. `after` and `before` are the `next` and `previous`
@@ -43,73 +78,47 @@ const contactParams = { ...organizationParams, contactId: ContactIdSchema };
 export const ContactQuery = Schema.Struct({
   after: Schema.optionalKey(ContactIdSchema),
   before: Schema.optionalKey(ContactIdSchema),
-  fieldKey: Schema.optionalKey(ContactFieldKey),
-  fieldOp: Schema.optionalKey(ContactFieldFilterOperatorSchema),
-  fieldValue: Schema.optionalKey(ContactFieldFilterValue),
+  ...contactFilterFields,
   listId: Schema.optionalKey(ListIdSchema),
-  search: Schema.optionalKey(ContactSearch),
-  status: Schema.optionalKey(SubscriptionStatusSchema),
 }).check(
   Schema.makeFilter(
     (query) => query.status === undefined || query.listId !== undefined,
     { message: "Choose a list to filter by status." }
   ),
-  Schema.makeFilter(
-    (query) => query.after === undefined || query.before === undefined,
-    { message: "Ask for the page after one cursor or before it, not both." }
-  ),
-  Schema.makeFilter(
-    (query) =>
-      (query.fieldValue === undefined && query.fieldOp === undefined) ||
-      query.fieldKey !== undefined,
-    { message: "Choose a custom field key to filter by field." }
-  ),
-  Schema.makeFilter(
-    (query) =>
-      query.fieldKey === undefined ||
-      query.fieldOp === "exists" ||
-      query.fieldValue !== undefined,
-    { message: "Provide a value to filter this custom field." }
-  ),
-  Schema.makeFilter(
-    (query) => query.fieldOp !== "exists" || query.fieldValue === undefined,
-    { message: "The exists filter does not take a value." }
-  )
+  singleCursorFilter,
+  requireFieldKeyFilter,
+  requireFieldValueFilter,
+  forbidExistsValueFilter
 );
 
 /**
  * Which Contacts to export as CSV. Supports the same List, Subscription
  * status, email search, and custom field filters as listing Contacts.
+ * Accepts `listId` as the canonical parameter and `list` as a
+ * backwards-compatible alias.
  */
 export const ContactExportQuery = Schema.Struct({
-  fieldKey: Schema.optionalKey(ContactFieldKey),
-  fieldOp: Schema.optionalKey(ContactFieldFilterOperatorSchema),
-  fieldValue: Schema.optionalKey(ContactFieldFilterValue),
+  ...contactFilterFields,
   list: Schema.optionalKey(ListIdSchema),
-  search: Schema.optionalKey(ContactSearch),
-  status: Schema.optionalKey(SubscriptionStatusSchema),
+  listId: Schema.optionalKey(ListIdSchema),
 }).check(
   Schema.makeFilter(
-    (query) => query.status === undefined || query.list !== undefined,
+    (query) =>
+      query.status === undefined ||
+      query.listId !== undefined ||
+      query.list !== undefined,
     { message: "Choose a list to filter by status." }
   ),
   Schema.makeFilter(
     (query) =>
-      (query.fieldValue === undefined && query.fieldOp === undefined) ||
-      query.fieldKey !== undefined,
-    { message: "Choose a custom field key to filter by field." }
+      query.listId === undefined ||
+      query.list === undefined ||
+      query.listId === query.list,
+    { message: "Use either listId or list, or give them the same value." }
   ),
-  Schema.makeFilter(
-    (query) =>
-      query.fieldKey === undefined ||
-      query.fieldOp === "exists" ||
-      query.fieldValue !== undefined,
-    { message: "Provide a value to filter this custom field." }
-  ),
-  Schema.makeFilter(
-    (query) => query.fieldOp !== "exists" || query.fieldValue === undefined,
-    { message: "The exists filter does not take a value." }
-  )
+  requireFieldKeyFilter,
+  requireFieldValueFilter,
+  forbidExistsValueFilter
 );
 
 /** An Organization's Contacts. */

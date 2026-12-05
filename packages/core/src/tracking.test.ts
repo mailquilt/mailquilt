@@ -18,6 +18,7 @@ import {
   rewriteLinksForTracking,
   signClickToken,
   signOpenToken,
+  trackingOriginFor,
   verifyClickToken,
   verifyOpenToken,
 } from "./tracking.ts";
@@ -89,6 +90,27 @@ describe("trackable URL validation", () => {
   ])("rejects %s", (_label, candidate) => {
     assert.isNull(parseTrackableUrl(candidate));
   });
+});
+
+describe(trackingOriginFor, () => {
+  it.effect(
+    "prefers trackingDomain when set and falls back to PublicPagesUrl (PUBLIC_PAGES_URL)",
+    () =>
+      Effect.gen(function* testTrackingOrigin() {
+        const custom = yield* trackingOriginFor("track.acme.example");
+        assert.strictEqual(custom, "https://track.acme.example");
+
+        const fallback = yield* trackingOriginFor(null);
+        assert.strictEqual(fallback, "https://pages.mail.example.com");
+      }).pipe(
+        Effect.provide(
+          Layer.succeed(PublicPagesUrl, {
+            origin: "https://pages.mail.example.com",
+            separateDomain: true,
+          })
+        )
+      )
+  );
 });
 
 describe("signed open and click tokens", () => {

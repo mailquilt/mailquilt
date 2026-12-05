@@ -209,14 +209,14 @@ const decodeOpenPayload = Schema.decodeUnknownEffect(OpenPayload);
 
 const decodeClickPayload = Schema.decodeUnknownEffect(ClickPayload);
 
-/** Resolves the origin used for tracking links: `https://<trackingDomain>` if set, else `PublicUrl`. */
+/** Resolves the origin used for tracking links: `https://<trackingDomain>` if set, else `PublicPagesUrl`. */
 export const trackingOriginFor = (trackingDomain: string | null) =>
   Effect.gen(function* resolveTrackingOrigin() {
     if (trackingDomain !== null) {
       return `https://${trackingDomain}`;
     }
 
-    const { origin } = yield* PublicUrl;
+    const { origin } = yield* PublicPagesUrl;
 
     return origin;
   });

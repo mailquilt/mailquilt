@@ -2,7 +2,7 @@ import { MailquiltApi } from "@repo/contract";
 import { deleteImage, listImages, serveImage, uploadImage } from "@repo/core";
 import { ImageIdSchema, OrganizationIdSchema } from "@repo/domain";
 import { Effect, Option, Schema, Stream } from "effect";
-import { HttpRouter, HttpServerResponse } from "effect/http";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { authorizeOrganization } from "./auth/authorize.ts";
@@ -42,8 +42,31 @@ export const ImagesHandlers = HttpApiBuilder.group(
       )
 );
 
+const matchesIfNoneMatch = (header: string | undefined, etag: string) => {
+  if (header === undefined) {
+    return false;
+  }
+
+  const trimmed = header.trim();
+
+  if (trimmed === "*") {
+    return true;
+  }
+
+  for (const part of trimmed.split(",")) {
+    const candidate = part.trim().replace(/^W\//u, "");
+
+    if (candidate === etag) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
 const serveUploadedImage = Effect.gen(function* serveUploadedImageHandler() {
   const params = yield* HttpRouter.params;
+  const request = yield* HttpServerRequest.HttpServerRequest;
   const organizationId = decodeOrganizationId(params.organizationId);
   const imageId = decodeImageId(params.imageId);
 
@@ -51,19 +74,33 @@ const serveUploadedImage = Effect.gen(function* serveUploadedImageHandler() {
     return HttpServerResponse.empty({ status: 404 });
   }
 
+  const etag = `"${imageId.value}"`;
+  const ifNoneMatch = request.headers["if-none-match"];
+
   return yield* serveImage(organizationId.value, imageId.value).pipe(
-    Effect.map((image) =>
-      HttpServerResponse.uint8Array(image.body, {
+    Effect.map((image) => {
+      if (matchesIfNoneMatch(ifNoneMatch, etag)) {
+        return HttpServerResponse.empty({
+          headers: {
+            "cache-control": "public, max-age=31536000, immutable",
+            etag,
+          },
+          status: 304,
+        });
+      }
+
+      return HttpServerResponse.uint8Array(image.body, {
         contentType: image.contentType,
         headers: {
           "cache-control": "public, max-age=31536000, immutable",
           "content-disposition": `inline; filename="${image.filename}"`,
           "content-security-policy": "default-src 'none'; sandbox",
+          etag,
           "x-content-type-options": "nosniff",
         },
         status: 200,
-      })
-    ),
+      });
+    }),
     Effect.catchTag("ImageNotFound", () =>
       Effect.succeed(HttpServerResponse.empty({ status: 404 }))
     ),
