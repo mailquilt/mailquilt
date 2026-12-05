@@ -28,7 +28,7 @@ const toMember = (row: MemberRow) => ({
   createdAt: DateTime.fromDateUnsafe(row.createdAt),
   email: row.email,
   id: row.id,
-  name: row.name,
+  name: row.name.trim() === "" ? null : row.name,
   role: row.role,
 });
 

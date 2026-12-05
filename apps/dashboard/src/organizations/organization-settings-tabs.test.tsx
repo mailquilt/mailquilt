@@ -100,6 +100,47 @@ describe("Organization settings tabs (Direction A)", () => {
     await expect.poll(() => revokedId).toBe("inv_01h455vb4pex5vsknk084sn02q");
   });
 
+  it("falls back to email when a member has no name", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-01T10:00:00.000Z",
+            email: "ada@example.com",
+            id: "mem_01h455vb4pex5vsknk084sn02q",
+            name: "Ada Lovelace",
+            role: "owner",
+          },
+          {
+            createdAt: "2026-12-02T10:00:00.000Z",
+            email: "magic@example.com",
+            id: "mem_01h455vb4pex5vsknk084sn02r",
+            name: null,
+            role: "member",
+          },
+        ])
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="members" />);
+
+    await expect(
+      screen.findAllByText("magic@example.com")
+    ).resolves.toHaveLength(1);
+    expect(screen.getByLabelText("Role for magic@example.com")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await expect(
+      screen.findByText(
+        `magic@example.com will lose access to ${BOLT.name} immediately.`
+      )
+    ).resolves.toBeDefined();
+  });
+
   it("creates an API key, displays its secret once, and revokes keys", async () => {
     let createdPayload: unknown;
     let revokedKeyId: string | undefined;
