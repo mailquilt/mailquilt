@@ -13,6 +13,7 @@ import {
 } from "@repo/domain";
 import { Effect, Exit, Stream } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 
 import {
   clientWithCookie,
@@ -757,7 +758,8 @@ layer(TestApp, { timeout: "120 seconds" })("Contact CSV imports", (it) => {
         `;
 
         const pruned = yield* pruneAbandonedContactImports.pipe(
-          Effect.provideService(ContactImports, contactImports)
+          Effect.provideService(ContactImports, contactImports),
+          TestClock.withLive
         );
 
         assert.strictEqual(pruned, 1);
