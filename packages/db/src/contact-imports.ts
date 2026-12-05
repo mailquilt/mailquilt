@@ -68,6 +68,9 @@ const SUBSCRIPTION_INSERT_CHUNK_SIZE = 2000;
 
 const MAX_SKIPPED_EMAIL_LENGTH = 254;
 
+const INVALID_UTF8_DETAIL =
+  "The file isn't valid UTF-8. Save it as UTF-8 CSV and try again.";
+
 const decodeContactImport = Schema.decodeUnknownEffect(ContactImport);
 
 const decodeContactImportPage = Schema.decodeUnknownEffect(ContactImportPage);
@@ -278,6 +281,122 @@ const validateBatchRows = (
 
   return { mergedByLowerEmail, skipped, validRowCount };
 };
+
+export const parseCsvUploadStream = (
+  stream: Stream.Stream<Uint8Array, never, never>
+) =>
+  Effect.gen(function* parseUploadStream() {
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    const parser = createCsvStreamParser();
+
+    const decodeUtf8 = (chunk?: Uint8Array) =>
+      Effect.suspend(() => {
+        try {
+          const text =
+            chunk === undefined
+              ? decoder.decode()
+              : decoder.decode(chunk, { stream: true });
+
+          return Effect.succeed(text);
+        } catch (error) {
+          if (error instanceof TypeError) {
+            return Effect.fail(
+              new InvalidCsvFile({ detail: INVALID_UTF8_DETAIL })
+            );
+          }
+
+          return Effect.die(error);
+        }
+      });
+
+    let headers: readonly string[] | null = null;
+    const sampleRows: (readonly string[])[] = [];
+
+    const stagedRows: {
+      readonly rowNumber: number;
+      readonly values: readonly string[];
+    }[] = [];
+
+    const acceptRows = (rows: readonly (readonly string[])[]) =>
+      Effect.gen(function* handleParsedRows() {
+        for (const row of rows) {
+          if (headers === null) {
+            const trimmedHeaders = row.map((cell) => cell.trim());
+
+            if (trimmedHeaders.every((header) => header.length === 0)) {
+              return yield* new InvalidCsvFile({
+                detail: "CSV header row cannot be empty.",
+              });
+            }
+
+            headers = trimmedHeaders;
+            continue;
+          }
+
+          const rowNumber = stagedRows.length + 1;
+
+          if (rowNumber > MAX_CSV_IMPORT_ROWS) {
+            return yield* new InvalidCsvFile({
+              detail: `CSV has more than the maximum of ${MAX_CSV_IMPORT_ROWS} rows.`,
+            });
+          }
+
+          if (sampleRows.length < MAX_CSV_IMPORT_SAMPLE_ROWS) {
+            sampleRows.push(row);
+          }
+
+          stagedRows.push({
+            rowNumber,
+            values: row,
+          });
+        }
+      });
+
+    yield* Stream.runForEach(stream, (chunk) =>
+      Effect.gen(function* processChunk() {
+        const text = yield* decodeUtf8(chunk);
+        const parsed = parser.push(text);
+
+        if (!parsed.ok) {
+          return yield* new InvalidCsvFile({
+            detail: parsed.detail,
+          });
+        }
+
+        yield* acceptRows(parsed.rows);
+      })
+    );
+
+    const trailingText = yield* decodeUtf8();
+
+    if (trailingText.length > 0) {
+      const parsedTrailing = parser.push(trailingText);
+
+      if (!parsedTrailing.ok) {
+        return yield* new InvalidCsvFile({
+          detail: parsedTrailing.detail,
+        });
+      }
+
+      yield* acceptRows(parsedTrailing.rows);
+    }
+
+    const finished = parser.finish();
+
+    if (!finished.ok) {
+      return yield* new InvalidCsvFile({ detail: finished.detail });
+    }
+
+    yield* acceptRows(finished.rows);
+
+    if (headers === null) {
+      return yield* new InvalidCsvFile({
+        detail: "CSV file is empty.",
+      });
+    }
+
+    return { headers, sampleRows, stagedRows };
+  });
 
 /**
  * Contact CSV import jobs, staged rows, and set-based batch ingestion in
@@ -578,98 +697,9 @@ export const ContactImportsLive = Layer.effect(
         Effect.gen(function* stageCsvImport() {
           const organization = yield* currentOrganizationId;
 
-          const parsedUpload = yield* Effect.gen(function* parseUploadStream() {
-            const decoder = new TextDecoder("utf-8");
-            const parser = createCsvStreamParser();
-
-            let headers: readonly string[] | null = null;
-            const sampleRows: (readonly string[])[] = [];
-
-            const stagedRows: {
-              readonly rowNumber: number;
-              readonly values: readonly string[];
-            }[] = [];
-
-            const acceptRows = (rows: readonly (readonly string[])[]) =>
-              Effect.gen(function* handleParsedRows() {
-                for (const row of rows) {
-                  if (headers === null) {
-                    const trimmedHeaders = row.map((cell) => cell.trim());
-
-                    if (trimmedHeaders.every((header) => header.length === 0)) {
-                      return yield* new InvalidCsvFile({
-                        detail: "CSV header row cannot be empty.",
-                      });
-                    }
-
-                    headers = trimmedHeaders;
-                    continue;
-                  }
-
-                  const rowNumber = stagedRows.length + 1;
-
-                  if (rowNumber > MAX_CSV_IMPORT_ROWS) {
-                    return yield* new InvalidCsvFile({
-                      detail: `CSV has more than the maximum of ${MAX_CSV_IMPORT_ROWS} rows.`,
-                    });
-                  }
-
-                  if (sampleRows.length < MAX_CSV_IMPORT_SAMPLE_ROWS) {
-                    sampleRows.push(row);
-                  }
-
-                  stagedRows.push({
-                    rowNumber,
-                    values: row,
-                  });
-                }
-              });
-
-            yield* Stream.runForEach(stream, (chunk) =>
-              Effect.gen(function* processChunk() {
-                const text = decoder.decode(chunk, { stream: true });
-                const parsed = parser.push(text);
-
-                if (!parsed.ok) {
-                  return yield* new InvalidCsvFile({
-                    detail: parsed.detail,
-                  });
-                }
-
-                yield* acceptRows(parsed.rows);
-              })
-            );
-
-            const trailingText = decoder.decode();
-
-            if (trailingText.length > 0) {
-              const parsedTrailing = parser.push(trailingText);
-
-              if (!parsedTrailing.ok) {
-                return yield* new InvalidCsvFile({
-                  detail: parsedTrailing.detail,
-                });
-              }
-
-              yield* acceptRows(parsedTrailing.rows);
-            }
-
-            const finished = parser.finish();
-
-            if (!finished.ok) {
-              return yield* new InvalidCsvFile({ detail: finished.detail });
-            }
-
-            yield* acceptRows(finished.rows);
-
-            if (headers === null) {
-              return yield* new InvalidCsvFile({
-                detail: "CSV file is empty.",
-              });
-            }
-
-            return { headers, sampleRows, stagedRows };
-          }).pipe(Effect.timeoutOption(UPLOAD_READ_TIMEOUT));
+          const parsedUpload = yield* parseCsvUploadStream(stream).pipe(
+            Effect.timeoutOption(UPLOAD_READ_TIMEOUT)
+          );
 
           if (Option.isNone(parsedUpload)) {
             return yield* new InvalidCsvFile({
