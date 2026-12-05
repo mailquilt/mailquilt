@@ -79,6 +79,12 @@ describe("List double opt-in and signup form pages", () => {
       name: "Require email confirmation",
     });
 
+    expect(
+      screen.getByText(
+        "When double opt-in is on, any new contact added to this list — via signup forms, CSV imports, the dashboard, or the API — stays Pending until they click their 7-day confirmation link."
+      )
+    ).toBeTruthy();
+
     fireEvent.click(toggle);
 
     const subjectInput = screen.getByLabelText("Confirmation subject");

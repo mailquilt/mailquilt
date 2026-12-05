@@ -18,6 +18,10 @@ import {
 } from "./contact-field-inputs.tsx";
 import type { CustomFieldInputsHandle } from "./contact-field-inputs.tsx";
 import { formatCount, wrappableAddress } from "./format.ts";
+import {
+  addContactListsDescription,
+  addedContactListsDescription,
+} from "./list-copy.ts";
 
 const NO_CUSTOM_FIELDS: readonly ContactField[] = [];
 
@@ -26,8 +30,8 @@ const NewContact = Schema.Struct({
   listIds: Schema.Array(ListIdSchema),
 });
 
-const listNames = (lists: readonly List[], ids: readonly ListId[]) =>
-  lists.flatMap((list) => (ids.includes(list.id) ? [list.name] : []));
+const selectedLists = (lists: readonly List[], ids: readonly string[]) =>
+  lists.filter((list) => ids.includes(list.id));
 
 /**
  * Adds one Contact, optionally subscribed to Lists, which start as
@@ -126,13 +130,13 @@ export const AddContactDialog = ({
             }
           },
           onSuccess: (contact) => {
-            const names = listNames(lists, listIds);
+            const chosenLists = selectedLists(lists, listIds);
             onOpenChange(false);
             toasts.add({
-              description:
-                names.length === 0
-                  ? undefined
-                  : `Subscribed to ${new Intl.ListFormat("en").format(names)}.`,
+              description: addedContactListsDescription(
+                chosenLists,
+                contact.subscriptions
+              ),
               title: `Added ${wrappableAddress(contact.email)}`,
             });
           },
@@ -188,39 +192,49 @@ export const AddContactDialog = ({
         </form.Field>
         {lists.length === 0 ? null : (
           <form.Field name="listIds">
-            {(field) => (
-              <fieldset className="flex flex-col">
-                <legend className="text-base font-medium text-kumo-strong">
-                  Subscribe to
-                </legend>
-                <p className="mt-0.5 mb-2 text-sm leading-4.5 text-kumo-subtle">
-                  Optional. They’ll get the campaigns sent to these lists.
-                </p>
-                <ul className="-mx-1 flex max-h-56 flex-col overflow-y-auto px-1 wrap-anywhere">
-                  {lists.map((list) => (
-                    <li
-                      className="flex min-h-11 shrink-0 items-center gap-3 border-b border-kumo-hairline py-2 first:border-t"
-                      key={list.id}
-                    >
-                      <Checkbox
-                        checked={field.state.value.includes(list.id)}
-                        label={list.name}
-                        onCheckedChange={(checked) =>
-                          field.handleChange(
-                            checked
-                              ? [...field.state.value, list.id]
-                              : field.state.value.filter((id) => id !== list.id)
-                          )
-                        }
-                      />
-                      <span className="ml-auto shrink-0 text-sm text-kumo-subtle tabular-nums">
-                        {formatCount(list.subscriptions.subscribed)} subscribed
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </fieldset>
-            )}
+            {(field) => {
+              const chosenLists = selectedLists(lists, field.state.value);
+
+              const descriptionLists =
+                chosenLists.length > 0 ? chosenLists : lists;
+
+              return (
+                <fieldset className="flex flex-col">
+                  <legend className="text-base font-medium text-kumo-strong">
+                    Subscribe to
+                  </legend>
+                  <p className="mt-0.5 mb-2 text-sm leading-4.5 text-kumo-subtle">
+                    {addContactListsDescription(descriptionLists)}
+                  </p>
+                  <ul className="-mx-1 flex max-h-56 flex-col overflow-y-auto px-1 wrap-anywhere">
+                    {lists.map((list) => (
+                      <li
+                        className="flex min-h-11 shrink-0 items-center gap-3 border-b border-kumo-hairline py-2 first:border-t"
+                        key={list.id}
+                      >
+                        <Checkbox
+                          checked={field.state.value.includes(list.id)}
+                          label={list.name}
+                          onCheckedChange={(checked) =>
+                            field.handleChange(
+                              checked
+                                ? [...field.state.value, list.id]
+                                : field.state.value.filter(
+                                    (id) => id !== list.id
+                                  )
+                            )
+                          }
+                        />
+                        <span className="ml-auto shrink-0 text-sm text-kumo-subtle tabular-nums">
+                          {formatCount(list.subscriptions.subscribed)}{" "}
+                          subscribed
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </fieldset>
+              );
+            }}
           </form.Field>
         )}
         <CustomFieldInputs
