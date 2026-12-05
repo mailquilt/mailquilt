@@ -7,7 +7,7 @@ import {
   DomainName,
   imagePublicPath,
 } from "@repo/domain";
-import { Effect, Layer, Schema, Stream } from "effect";
+import { Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
 
 import {
   clientWithCookie,
@@ -524,6 +524,13 @@ layer(
     captcha: MockHostedTurnstile,
     hosted: true,
     setupTurnstileToken: VALID_TURNSTILE_TOKEN,
+    socialProviders: {
+      github: Option.some({
+        clientId: "github-test-client-id",
+        clientSecret: Redacted.make("github-test-client-secret"),
+      }),
+      google: Option.none(),
+    },
   }),
   { timeout: "2 minutes" }
 )("hosted mode Turnstile enforcement on sign-up and sign-in", (test) => {
@@ -569,6 +576,43 @@ layer(
         });
 
         assert.strictEqual(allowedSignIn.status, 200);
+
+        const rejectedSocialSignIn = yield* send(
+          "POST",
+          "/api/auth/sign-in/social",
+          {
+            body: {
+              callbackURL: `${APP_URL}/`,
+              disableRedirect: true,
+              provider: "github",
+            },
+            headers: { [TRUSTED_IP_HEADER]: ip },
+          }
+        );
+
+        assert.strictEqual(rejectedSocialSignIn.status, 403);
+        assert.strictEqual(
+          yield* errorCode(rejectedSocialSignIn),
+          CAPTCHA_FAILED
+        );
+
+        const allowedSocialSignIn = yield* send(
+          "POST",
+          "/api/auth/sign-in/social",
+          {
+            body: {
+              callbackURL: `${APP_URL}/`,
+              disableRedirect: true,
+              provider: "github",
+            },
+            headers: {
+              [TRUSTED_IP_HEADER]: ip,
+              "x-turnstile-token": VALID_TURNSTILE_TOKEN,
+            },
+          }
+        );
+
+        assert.strictEqual(allowedSocialSignIn.status, 200);
       })
   );
 });

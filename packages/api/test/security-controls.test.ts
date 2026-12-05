@@ -346,6 +346,26 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(createApiKeyErr._tag, "RecentSignInRequired");
 
+          const generateBackupCodesStale = yield* send(
+            "POST",
+            "/api/auth/two-factor/generate-backup-codes",
+            {
+              body: { password: PASSWORD },
+              headers: {
+                cookie: twoFactor.cookie,
+                [TRUSTED_IP_HEADER]: uniqueIp(),
+              },
+            }
+          );
+
+          assert.strictEqual(generateBackupCodesStale.status, 403);
+          assert.strictEqual(
+            decodeErrorCode(
+              yield* Effect.promise(() => generateBackupCodesStale.json())
+            ).code,
+            RECENT_SIGN_IN_REQUIRED
+          );
+
           const disableTwoFactorStale = yield* send(
             "POST",
             "/api/auth/two-factor/disable",
@@ -402,6 +422,20 @@ layer(TestApp, { timeout: "2 minutes" })(
           });
 
           assert.strictEqual(updated.name, "Renamed SMTP");
+
+          const regenerated = yield* send(
+            "POST",
+            "/api/auth/two-factor/generate-backup-codes",
+            {
+              body: { password: PASSWORD },
+              headers: {
+                cookie: freshCookie,
+                [TRUSTED_IP_HEADER]: uniqueIp(),
+              },
+            }
+          );
+
+          assert.strictEqual(regenerated.status, 200);
 
           const disabled = yield* send("POST", "/api/auth/two-factor/disable", {
             body: { password: PASSWORD },
@@ -462,6 +496,20 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           const adminTwoFactor = yield* enableTwoFactorFor(admin.cookie);
 
+          const regeneratedAdminCodes = yield* send(
+            "POST",
+            "/api/auth/two-factor/generate-backup-codes",
+            {
+              body: { password: PASSWORD },
+              headers: {
+                cookie: adminTwoFactor.cookie,
+                [TRUSTED_IP_HEADER]: uniqueIp(),
+              },
+            }
+          );
+
+          assert.strictEqual(regeneratedAdminCodes.status, 200);
+
           const disabledAdmin2fa = yield* send(
             "POST",
             "/api/auth/two-factor/disable",
@@ -485,6 +533,10 @@ layer(TestApp, { timeout: "2 minutes" })(
             ),
             securityAlertEmailSubject("Alert Corp", "Member invited"),
             securityAlertEmailSubject("Alert Corp", "Member role changed"),
+            securityAlertEmailSubject(
+              "Alert Corp",
+              "Two-factor backup codes regenerated"
+            ),
             securityAlertEmailSubject(
               "Alert Corp",
               "Two-factor sign-in turned off"
@@ -528,6 +580,80 @@ layer(TestApp, { timeout: "2 minutes" })(
               providerConnectionId: connection.id,
             },
           });
+        })
+    );
+
+    test.effect(
+      "still alerts a demoted or removed co-owner when their role changes or they are removed",
+      () =>
+        Effect.gen(function* coOwnerReceivesDemotionAndRemovalAlerts() {
+          const owner1 = yield* signUpAndSignIn(uniqueEmail());
+
+          const organization = yield* owner1.client.organizations.create({
+            payload: { name: "Co-Owner Corp" },
+          });
+
+          const owner2 = yield* inviteAndJoin(
+            owner1.client,
+            organization.id,
+            "owner"
+          );
+
+          const owner3 = yield* inviteAndJoin(
+            owner1.client,
+            organization.id,
+            "owner"
+          );
+
+          const outbox = yield* SystemMailerOutbox;
+          const beforeDemote = (yield* outbox.sent).length;
+
+          yield* owner1.client.members.updateRole({
+            params: {
+              memberId: owner2.member.id,
+              organizationId: organization.id,
+            },
+            payload: { role: "admin" },
+          });
+
+          const demoteAlerts = (yield* outbox.sent).slice(beforeDemote);
+
+          const roleChangedSubject = securityAlertEmailSubject(
+            "Co-Owner Corp",
+            "Member role changed"
+          );
+
+          assert.deepStrictEqual(
+            demoteAlerts
+              .filter((email) => email.subject === roleChangedSubject)
+              .map((email) => email.to)
+              .toSorted(),
+            [owner1.email, owner2.email, owner3.email].toSorted()
+          );
+
+          const beforeRemove = (yield* outbox.sent).length;
+
+          yield* owner1.client.members.remove({
+            params: {
+              memberId: owner3.member.id,
+              organizationId: organization.id,
+            },
+          });
+
+          const removeAlerts = (yield* outbox.sent).slice(beforeRemove);
+
+          const memberRemovedSubject = securityAlertEmailSubject(
+            "Co-Owner Corp",
+            "Member removed"
+          );
+
+          assert.deepStrictEqual(
+            removeAlerts
+              .filter((email) => email.subject === memberRemovedSubject)
+              .map((email) => email.to)
+              .toSorted(),
+            [owner1.email, owner3.email].toSorted()
+          );
         })
     );
 

@@ -7,15 +7,22 @@ import {
   getInstanceSettings,
   instanceStatus,
   listAllOrganizations,
+  PasswordBreachChecker,
   setUpInstance,
   suspendOrganization,
   unsuspendOrganization,
   updateSignUp,
   updateSystemMailer,
 } from "@repo/core";
-import { InstanceStatus, normalizeSender, SetupClosed } from "@repo/domain";
+import {
+  InstanceStatus,
+  normalizeSender,
+  PASSWORD_COMPROMISED,
+  SetupClosed,
+} from "@repo/domain";
 import { hashPassword } from "better-auth/crypto";
 import { Effect, Option, Redacted } from "effect";
+import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { AuthConfig } from "./auth/config.ts";
@@ -60,8 +67,22 @@ export const InstanceHandlers = HttpApiBuilder.group(
             return yield* new SetupClosed();
           }
 
+          const breachChecker = yield* PasswordBreachChecker;
+          const password = Redacted.value(payload.password);
+
+          if (yield* breachChecker.isCompromised(password)) {
+            return HttpServerResponse.jsonUnsafe(
+              {
+                code: PASSWORD_COMPROMISED,
+                message:
+                  "This password has appeared in a data breach. Please choose a different password.",
+              },
+              { status: 400 }
+            );
+          }
+
           const passwordHash = yield* Effect.promise(() =>
-            hashPassword(Redacted.value(payload.password))
+            hashPassword(password)
           );
 
           yield* setUpInstance({

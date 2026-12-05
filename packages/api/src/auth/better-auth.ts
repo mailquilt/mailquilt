@@ -163,6 +163,7 @@ const kindName = (kind: typeof ErrorKind.Type) => {
 interface BetterAuthSocialProvider {
   readonly clientId: string;
   readonly clientSecret: string;
+  readonly requireEmailVerification: true;
 }
 
 interface BetterAuthSocialProviders {
@@ -317,6 +318,7 @@ export const makeAuth: Effect.Effect<
       clientSecret: Redacted.value(
         config.socialProviders.github.value.clientSecret
       ),
+      requireEmailVerification: true,
     };
   }
 
@@ -326,6 +328,7 @@ export const makeAuth: Effect.Effect<
       clientSecret: Redacted.value(
         config.socialProviders.google.value.clientSecret
       ),
+      requireEmailVerification: true,
     };
   }
 
@@ -438,6 +441,30 @@ export const makeAuth: Effect.Effect<
       sessionData.user.email,
       ipAddress,
       "Signed in with magic link."
+    );
+  };
+
+  const handleVerifyEmailAfter = async (
+    ctx: AfterAuthContext,
+    ipAddress: string | null
+  ) => {
+    const intercepted = await interceptTwoFactorSignIn(ctx, false);
+
+    if (intercepted !== null) {
+      return intercepted;
+    }
+
+    const sessionData = ctx.context.newSession;
+
+    if (!sessionData) {
+      return;
+    }
+
+    await recordSignIn(
+      sessionData.user.id,
+      sessionData.user.email,
+      ipAddress,
+      "Signed in via email verification."
     );
   };
 
@@ -666,15 +693,24 @@ export const makeAuth: Effect.Effect<
     }
 
     const userId = UserIdSchema.make(session.user.id);
+    const detail = "Generated new two-factor backup codes.";
 
     await runPromise(
-      securityEvents.recordForUserOrganizations(userId, {
-        actorEmail: session.user.email,
-        actorUserId: userId,
-        ipAddress,
-        kind: "two_factor_backup_codes_generated",
-        summary: "Generated new two-factor backup codes.",
-      })
+      Effect.all([
+        securityEvents.recordForUserOrganizations(userId, {
+          actorEmail: session.user.email,
+          actorUserId: userId,
+          ipAddress,
+          kind: "two_factor_backup_codes_generated",
+          summary: detail,
+        }),
+        notifyOwnersOfUserOrganizations({
+          action: "Two-factor backup codes regenerated",
+          actorEmail: session.user.email,
+          detail,
+          userId,
+        }),
+      ])
     );
   };
 
@@ -705,7 +741,20 @@ export const makeAuth: Effect.Effect<
     databaseHooks: {
       user: {
         create: {
-          before: async (user) => {
+          before: async (user, ctx) => {
+            const path = ctx?.path ?? "";
+
+            const isOAuthCreation =
+              path.startsWith("/callback/") || path === "/sign-in/social";
+
+            if (isOAuthCreation && user.emailVerified !== true) {
+              throw new APIError("FORBIDDEN", {
+                code: "EMAIL_NOT_VERIFIED",
+                message:
+                  "Your social provider account must have a verified email address.",
+              });
+            }
+
             await checkNewAccountAllowed(user.email);
 
             return { data: user };
@@ -719,6 +768,7 @@ export const makeAuth: Effect.Effect<
       maxPasswordLength: MAX_PASSWORD_LENGTH,
       minPasswordLength: MIN_PASSWORD_LENGTH,
       requireEmailVerification: true,
+      revokeSessionsOnPasswordReset: true,
       sendResetPassword: ({ url, user }) =>
         runPromise(sendPasswordResetEmail(user.email, url)),
     },
@@ -728,6 +778,10 @@ export const makeAuth: Effect.Effect<
 
         if (ctx.path === "/magic-link/verify") {
           return handleMagicLinkAfter(ctx, ipAddress);
+        }
+
+        if (ctx.path === "/verify-email") {
+          return handleVerifyEmailAfter(ctx, ipAddress);
         }
 
         if (ctx.path === "/sign-in/email") {
@@ -764,7 +818,10 @@ export const makeAuth: Effect.Effect<
         }
       }),
       before: createAuthMiddleware(async (ctx) => {
-        if (ctx.path === "/two-factor/disable") {
+        if (
+          ctx.path === "/two-factor/disable" ||
+          ctx.path === "/two-factor/generate-backup-codes"
+        ) {
           const session = await getSessionFromCtx(ctx);
 
           if (session !== null) {
@@ -812,7 +869,8 @@ export const makeAuth: Effect.Effect<
 
         if (
           ctx.path === "/sign-in/email" ||
-          ctx.path === "/sign-in/magic-link"
+          ctx.path === "/sign-in/magic-link" ||
+          ctx.path === "/sign-in/social"
         ) {
           await verifyHostedCaptcha(ctx);
         }
