@@ -110,7 +110,7 @@ services:
       ABUSE_EMAIL: ${ABUSE_EMAIL:-}
       MAILQUILT_HOSTED: ${MAILQUILT_HOSTED:-}
     ports:
-      - "${PORT:-3000}:3000"
+      - "127.0.0.1:${PORT:-3000}:3000"
     # On stop, the app gives a batch it's sending up to 30 seconds, then hands
     # it back to the queue to retry. Docker's default 10 seconds would kill it
     # first, and the batch would wait for its heartbeat to lapse instead.

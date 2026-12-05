@@ -32,6 +32,8 @@ const RSA_MODULUS_BITS = 2048;
 // WARNING: only SNS's own host in a Region, such as `sns.us-gov-west-1`; any looser rule lets an S3 bucket's host through, such as `sns.s3.amazonaws.com` (the bucket `sns`), and its owner sign their own messages.
 const SNS_HOST = /^sns\.[a-z]{2}(?:-gov)?-[a-z]+-\d+\.amazonaws\.com$/u;
 
+const SNS_CERT_PATH = /^\/SimpleNotificationService-[0-9a-f]+\.pem$/iu;
+
 const EnvelopeSchema = Schema.Struct({
   Type: Schema.Literals([
     "Notification",
@@ -154,6 +156,14 @@ const snsUrl = (text: string) => {
 
   return Option.some(url);
 };
+
+const snsCertUrl = (text: string) =>
+  snsUrl(text).pipe(
+    Option.filter(
+      (url) =>
+        SNS_CERT_PATH.test(url.pathname) && url.search === "" && url.hash === ""
+    )
+  );
 
 const invalid = (detail: string) => new InvalidSnsMessage({ detail });
 
@@ -426,11 +436,11 @@ export const sesNotificationsLayer = Layer.effect(
 
     const verify = (envelope: Envelope) =>
       Effect.gen(function* verifySignature() {
-        const certUrl = yield* snsUrl(envelope.SigningCertURL).pipe(
+        const certUrl = yield* snsCertUrl(envelope.SigningCertURL).pipe(
           Effect.fromOption,
           Effect.mapError(() =>
             invalid(
-              `The signing certificate isn't SNS's: ${envelope.SigningCertURL}`
+              "The signing certificate URL isn't a valid SNS certificate."
             )
           )
         );
@@ -473,7 +483,7 @@ export const sesNotificationsLayer = Layer.effect(
           const url = yield* snsUrl(subscribeUrl).pipe(
             Effect.fromOption,
             Effect.mapError(() =>
-              invalid(`The subscription URL isn't SNS's: ${subscribeUrl}`)
+              invalid("The subscription URL isn't an SNS endpoint.")
             )
           );
 
