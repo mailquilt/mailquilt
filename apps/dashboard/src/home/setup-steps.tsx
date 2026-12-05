@@ -16,6 +16,7 @@ import {
   useCreateOrganization,
   useOrganizations,
 } from "../organizations/organizations.tsx";
+import { hasOrgRole } from "../organizations/roles.ts";
 import { YOUR_ROLE } from "../organizations/roles.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 
@@ -115,51 +116,81 @@ const NameOrganization = () => {
   );
 };
 
-const ProviderConnected = ({ name }: { name: string }) => (
+const ProviderConnected = ({
+  canManage,
+  name,
+}: {
+  canManage: boolean;
+  name: string;
+}) => (
   <p className="mt-1 text-base text-kumo-default">
     <span className="font-medium text-kumo-strong">{name}</span> is connected.{" "}
     <Link className={INLINE_LINK} to="/providers">
-      Manage it in Providers
+      {canManage ? "Manage it in Providers" : "View in Providers"}
     </Link>
   </p>
 );
 
-const DomainReady = ({ domain }: { domain: string }) => (
+const DomainReady = ({
+  canManage,
+  domain,
+}: {
+  canManage: boolean;
+  domain: string;
+}) => (
   <p className="mt-1 text-base text-kumo-default">
     <span className="font-medium text-kumo-strong">{domain}</span> is ready to
     send from.{" "}
     <Link className={INLINE_LINK} to="/domains">
-      Manage it in Domains
+      {canManage ? "Manage it in Domains" : "View in Domains"}
     </Link>
   </p>
 );
 
 const DomainDone = ({
+  canManage,
   readyDomain,
   state,
 }: {
+  canManage: boolean;
   readyDomain?: string;
   state: StepState;
 }) =>
   state === "done" && readyDomain !== undefined ? (
-    <DomainReady domain={readyDomain} />
+    <DomainReady canManage={canManage} domain={readyDomain} />
   ) : null;
 
-const DomainAction = ({ unready }: { unready?: SendingDomain }) =>
-  unready === undefined ? (
-    <LinkButton
-      className="mt-3.5 w-fit"
-      href="/domains/new"
-      icon={PlusIcon}
-      variant="primary"
-    >
-      Add your domain
-    </LinkButton>
-  ) : (
+const DomainAction = ({
+  canManage,
+  unready,
+}: {
+  canManage: boolean;
+  unready?: SendingDomain;
+}) => {
+  if (unready === undefined) {
+    return canManage ? (
+      <LinkButton
+        className="mt-3.5 w-fit"
+        href="/domains/new"
+        icon={PlusIcon}
+        variant="primary"
+      >
+        Add your domain
+      </LinkButton>
+    ) : (
+      <p className="mt-2 max-w-[36rem] text-sm text-pretty text-kumo-subtle">
+        Ask an organization admin or owner to add a sending domain.
+      </p>
+    );
+  }
+
+  return (
     <>
       <p className="max-w-[36rem] text-base text-pretty text-kumo-default">
         <span className="font-medium text-kumo-strong">{unready.domain}</span>{" "}
-        is added, and needs its DNS records to pass.
+        {canManage
+          ? "is added, and needs its DNS records to pass."
+          : "is added, and needs an organization admin or owner to verify its DNS records."}
       </p>
       <LinkButton
         className="mt-3.5 w-fit"
@@ -170,6 +201,7 @@ const DomainAction = ({ unready }: { unready?: SendingDomain }) =>
       </LinkButton>
     </>
   );
+};
 
 const YoullNeed = ({ children }: { children: string }) => (
   <p className="max-w-[36rem] text-base text-pretty text-kumo-subtle">
@@ -230,7 +262,48 @@ const STEP_LOOK: Record<
   },
 };
 
+const ProviderAction = ({ canManage }: { canManage: boolean }) =>
+  canManage ? (
+    <LinkButton
+      className="mt-3.5 w-fit"
+      href="/providers/new"
+      icon={PlusIcon}
+      variant="primary"
+    >
+      Connect SMTP server
+    </LinkButton>
+  ) : (
+    <p className="mt-2 max-w-[36rem] text-sm text-pretty text-kumo-subtle">
+      Ask an organization admin or owner to connect a sending provider.
+    </p>
+  );
+
+const shouldShowYoullNeed = ({
+  canManage,
+  index,
+  state,
+  unreadyDomain,
+  youllNeed,
+}: {
+  canManage: boolean;
+  index: number;
+  state: StepState;
+  unreadyDomain?: SendingDomain;
+  youllNeed?: string;
+}) => {
+  if (youllNeed === undefined) {
+    return false;
+  }
+
+  if (!canManage && (index === 1 || index === 2)) {
+    return false;
+  }
+
+  return state === "later" || (state === "next" && unreadyDomain === undefined);
+};
+
 const StepRow = ({
+  canManage,
   connectedProvider,
   index,
   last,
@@ -239,6 +312,7 @@ const StepRow = ({
   step,
   unreadyDomain,
 }: {
+  canManage: boolean;
   connectedProvider?: string;
   readyDomain?: string;
   unreadyDomain?: SendingDomain;
@@ -250,6 +324,14 @@ const StepRow = ({
   const number = index + 1;
   const look = STEP_LOOK[state];
   const isNext = state === "next" || state === "waiting";
+
+  const showYoullNeed = shouldShowYoullNeed({
+    canManage,
+    index,
+    state,
+    unreadyDomain,
+    youllNeed: step.youllNeed,
+  });
 
   // WARNING: one tree for every state, so NameOrganization isn't remounted here as its step turns done; its `justCreated` focus move needs it to stay mounted.
 
@@ -275,30 +357,25 @@ const StepRow = ({
         ) : null}
         {index === 0 ? <NameOrganization /> : null}
         {index === 1 && state === "done" && connectedProvider !== undefined ? (
-          <ProviderConnected name={connectedProvider} />
+          <ProviderConnected canManage={canManage} name={connectedProvider} />
         ) : null}
         {index === 2 ? (
-          <DomainDone readyDomain={readyDomain} state={state} />
+          <DomainDone
+            canManage={canManage}
+            readyDomain={readyDomain}
+            state={state}
+          />
         ) : null}
-        {step.youllNeed &&
-        (state === "later" ||
-          (state === "next" && unreadyDomain === undefined)) ? (
+        {showYoullNeed && step.youllNeed ? (
           <div className={state === "later" ? "mt-1" : undefined}>
             <YoullNeed>{step.youllNeed}</YoullNeed>
           </div>
         ) : null}
         {state === "next" && index === 1 ? (
-          <LinkButton
-            className="mt-3.5 w-fit"
-            href="/providers/new"
-            icon={PlusIcon}
-            variant="primary"
-          >
-            Connect SMTP server
-          </LinkButton>
+          <ProviderAction canManage={canManage} />
         ) : null}
         {index === 2 && state === "next" ? (
-          <DomainAction unready={unreadyDomain} />
+          <DomainAction canManage={canManage} unready={unreadyDomain} />
         ) : null}
         {state === "waiting" ? <NotBuiltYet /> : null}
       </div>
@@ -381,6 +458,9 @@ export const useSetupProgress = () => {
 
 /** The five steps from a new account to the first Campaign, in order. */
 export const SetupSteps = () => {
+  const { active } = useOrganizations();
+  const canManage = active !== null && hasOrgRole(active.role, "admin");
+
   const { connectedProvider, doneCount, failed, readyDomain, unreadyDomain } =
     useSetupProgress() ?? {
       doneCount: 1,
@@ -405,6 +485,7 @@ export const SetupSteps = () => {
     >
       {SETUP_STEPS.map((step, index) => (
         <StepRow
+          canManage={canManage}
           connectedProvider={connectedProvider}
           readyDomain={readyDomain}
           unreadyDomain={unreadyDomain}

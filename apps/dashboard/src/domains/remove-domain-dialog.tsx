@@ -1,11 +1,28 @@
 import { Banner, DropdownMenu } from "@cloudflare/kumo";
 import type { Organization, SendingDomain } from "@repo/domain";
+import { Predicate } from "effect";
 import { useId } from "react";
 
 import { DotsThreeIcon, TrashIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useRemoveSendingDomain } from "./domains-api.ts";
+
+const removeDomainError = (error: Error, domain: string) => {
+  if (Predicate.isTagged(error, "InsufficientRole")) {
+    return "Only an organization owner or admin can remove a domain.";
+  }
+
+  if (Predicate.isTagged(error, "SendingDomainNotFound")) {
+    return `${domain} no longer exists. Someone may have removed it.`;
+  }
+
+  if (Predicate.isTagged(error, "SignInRequired")) {
+    return "You’ve been signed out. Sign in again, then try again.";
+  }
+
+  return `Mailquilt couldn’t confirm that ${domain} was removed. Try again.`;
+};
 
 /**
  * Asks before removing a Sending Domain, and removes it. Its row, or its
@@ -71,7 +88,7 @@ export const RemoveDomainDialog = ({
         {remove.isError ? (
           <Banner
             role="alert"
-            title={`Mailquilt couldn’t confirm that ${domain.domain} was removed. Try again.`}
+            title={removeDomainError(remove.error, domain.domain)}
             variant="error"
           />
         ) : null}

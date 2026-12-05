@@ -5,6 +5,7 @@ import type {
   ProviderConnectionId,
 } from "@repo/domain";
 import { useNavigate } from "@tanstack/react-router";
+import { Predicate } from "effect";
 
 import { loadingFirstTime } from "../api.ts";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
@@ -12,6 +13,7 @@ import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
+import { hasOrgRole } from "../organizations/roles.ts";
 import {
   ConnectionForm,
   connectionFailureMessage,
@@ -55,6 +57,33 @@ const FormPage = ({
 const senderDescription = (provider: keyof typeof SENDER_DESCRIPTION) =>
   SENDER_DESCRIPTION[provider];
 
+const saveFailureMessage = (
+  failure: Error | null,
+  provider: Parameters<typeof connectionFailureMessage>[1]
+) => {
+  if (failure !== null && Predicate.isTagged(failure, "InsufficientRole")) {
+    return "Only an organization owner or admin can manage provider connections.";
+  }
+
+  return connectionFailureMessage(failure, provider);
+};
+
+const AdminOnlyConnectionState = ({ description }: { description: string }) => (
+  <div className="mq-capped">
+    <TableRegion label="Provider connection">
+      <EmptyState
+        actions={
+          <LinkButton href="/providers" variant="primary">
+            Go to Providers
+          </LinkButton>
+        }
+        description={description}
+        title="Admin access required"
+      />
+    </TableRegion>
+  </div>
+);
+
 /**
  * Connects an SMTP server, an SES account or a Cloudflare Email account, then opens its test email on
  * Providers.
@@ -67,6 +96,17 @@ export const ConnectPage = ({
   const create = useCreateConnection(organization.id);
   const navigate = useNavigate();
 
+  if (!hasOrgRole(organization.role, "admin")) {
+    return (
+      <FormPage
+        description="Only an organization owner or admin can connect a provider."
+        title="Connect a provider"
+      >
+        <AdminOnlyConnectionState description="Ask an organization admin or owner to connect a sending provider for this organization." />
+      </FormPage>
+    );
+  }
+
   return (
     <FormPage
       description="You’ll send yourself a test email next, to check it works."
@@ -78,7 +118,7 @@ export const ConnectPage = ({
         cancelHref="/providers"
         chooseProvider
         failureMessage={(provider) =>
-          connectionFailureMessage(create.error, provider)
+          saveFailureMessage(create.error, provider)
         }
         onProviderChange={() => {
           if (!create.isPending) {
@@ -126,9 +166,25 @@ export const EditPage = ({
   organization: Organization;
   providerConnectionId: ProviderConnectionId;
 }) => {
-  const connections = useProviderConnections(organization.id);
+  const canManage = hasOrgRole(organization.role, "admin");
+
+  const connections = useProviderConnections(organization.id, {
+    enabled: canManage,
+  });
+
   const update = useUpdateConnection(organization.id, providerConnectionId);
   const navigate = useNavigate();
+
+  if (!canManage) {
+    return (
+      <FormPage
+        description="Only an organization owner or admin can edit a provider connection."
+        title="Edit connection"
+      >
+        <AdminOnlyConnectionState description="Ask an organization admin or owner to change provider settings for this organization." />
+      </FormPage>
+    );
+  }
 
   if (loadingFirstTime(connections)) {
     return <PageAreaLoading label="Loading the connection" />;
@@ -179,7 +235,7 @@ export const EditPage = ({
         connection={connection}
         cancelHref="/providers"
         failureMessage={(provider) =>
-          connectionFailureMessage(update.error, provider)
+          saveFailureMessage(update.error, provider)
         }
         senderDescription={senderDescription}
         senderExample={SENDER_EXAMPLE}

@@ -19,6 +19,7 @@ import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TablePage } from "../layout/table-page.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
+import { hasOrgRole } from "../organizations/roles.ts";
 import {
   checkedWhen,
   recordsOf,
@@ -59,6 +60,10 @@ interface DomainRow {
 const RowActions = ({ domain, onRemoved, organization }: DomainRow) => {
   const removing = useDialog();
   const menuButton = useRef<HTMLButtonElement>(null);
+
+  if (!hasOrgRole(organization.role, "admin")) {
+    return null;
+  }
 
   return (
     <span className="flex items-center justify-end">
@@ -224,6 +229,7 @@ export const DomainsPage = ({
 
   const empty = domains.data?.length === 0;
   const loaded = domains.data !== undefined;
+  const canManage = hasOrgRole(organization.role, "admin");
 
   const body = () => {
     if (domains.data === undefined) {
@@ -239,8 +245,12 @@ export const DomainsPage = ({
     if (domains.data.length === 0) {
       return (
         <EmptyState
-          actions={<AddButton />}
-          description="Add the domain your Campaigns are sent from, such as the one in news@yourbrand.com. Mailquilt shows the DNS records it needs and checks them."
+          actions={canManage ? <AddButton /> : undefined}
+          description={
+            canManage
+              ? "Add the domain your Campaigns are sent from, such as the one in news@yourbrand.com. Mailquilt shows the DNS records it needs and checks them."
+              : "Ask an organization admin or owner to add the domain your Campaigns are sent from."
+          }
           title="No domains yet"
         />
       );
@@ -257,7 +267,7 @@ export const DomainsPage = ({
 
   return (
     <TablePage
-      actions={loaded && !empty ? <AddButton /> : undefined}
+      actions={canManage && loaded && !empty ? <AddButton /> : undefined}
       description={DOMAINS_ABOUT}
       title="Domains"
       titleDetail={

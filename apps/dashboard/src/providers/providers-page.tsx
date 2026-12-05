@@ -36,6 +36,7 @@ import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TablePage } from "../layout/table-page.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
+import { hasOrgRole } from "../organizations/roles.ts";
 import { DeleteConnectionDialog } from "./delete-connection-dialog.tsx";
 import {
   useMakeCampaignDefault,
@@ -112,6 +113,10 @@ const sendsThrough = (connection: ProviderConnection) => {
 };
 
 const makeDefaultProblem = (error: Error) => {
+  if (Predicate.isTagged(error, "InsufficientRole")) {
+    return "Only an organization owner or admin can change the default provider.";
+  }
+
   if (Predicate.isTagged(error, "SignInRequired")) {
     return "You’ve been signed out. Sign in again, then try again.";
   }
@@ -150,6 +155,10 @@ const ConnectionActions = ({
   const makeDefault = useMakeCampaignDefault(organization.id);
   const confirmations = useConfirmationToast();
   const problem = useProblemToast(`make-default-${connection.id}`);
+
+  if (!hasOrgRole(organization.role, "admin")) {
+    return null;
+  }
 
   const makeItDefault = () =>
     makeDefault.mutate(connection.id, {
@@ -460,6 +469,7 @@ export const ProvidersPage = ({
   }
 
   const connected = connections.data ?? [];
+  const canManage = hasOrgRole(organization.role, "admin");
 
   const body = () => {
     if (connections.data === undefined) {
@@ -475,8 +485,12 @@ export const ProvidersPage = ({
     if (connected.length === 0) {
       return (
         <EmptyState
-          actions={<ConnectButton />}
-          description="Connect your Amazon SES or Cloudflare Email account, or the SMTP server you send with."
+          actions={canManage ? <ConnectButton /> : undefined}
+          description={
+            canManage
+              ? "Connect your Amazon SES or Cloudflare Email account, or the SMTP server you send with."
+              : "Ask an organization admin or owner to connect an Amazon SES, Cloudflare Email, or SMTP provider."
+          }
           title="No provider connected yet"
         />
       );
@@ -498,7 +512,9 @@ export const ProvidersPage = ({
 
   return (
     <TablePage
-      actions={connected.length === 0 ? undefined : <ConnectButton />}
+      actions={
+        canManage && connected.length > 0 ? <ConnectButton /> : undefined
+      }
       description={`${organization.name} sends through these, at your provider’s own price. Mailquilt never sends your email itself.`}
       title="Providers"
       titleDetail={
