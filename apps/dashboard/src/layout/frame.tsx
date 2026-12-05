@@ -178,7 +178,11 @@ export const Navigation = ({ counts }: { counts: NavCounts }) => {
 };
 
 const HomeLink = ({ className }: { className: string }) => (
-  <Link aria-label="Mailquilt home" className="rounded-md" to="/">
+  <Link
+    aria-label="Mailquilt home"
+    className="inline-flex min-h-6 min-w-6 items-center rounded-md"
+    to="/"
+  >
     <MailquiltLogo className={className} />
   </Link>
 );

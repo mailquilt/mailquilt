@@ -2,10 +2,6 @@
   "extends": "@repo/typescript-config/vite-react.json",
   "include": ["**/*.ts", "**/*.tsx"],
   "compilerOptions": {
-    "types": ["vite/client"],
-    "paths": {
-      "#/*": ["./src/*"],
-      "@/*": ["./src/*"]
-    }
+    "types": ["vite/client"]
   }
 }

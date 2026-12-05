@@ -10,65 +10,13 @@ import { defineConfig } from "vite";
 import type { Plugin } from "vite";
 
 import { iconAlias } from "./icon-alias.ts";
-import { themeScript } from "./src/theme/theme.ts";
+import { rewriteInlineScripts } from "./inline-scripts.ts";
 
 const DEV_API_URL = "http://localhost:3000";
 
 const PUBLIC_PAGES_STYLESHEET = "public-pages.css";
 
 const APP_STYLESHEET = /^assets\/styles-[\w-]+\.css$/u;
-
-const HAS_SRC_ATTR = /\bsrc\s*=/iu;
-
-const RENDERED_THEME_SCRIPT = `${themeScript};document.currentScript.remove()`;
-
-const rewriteInlineScripts = (
-  html: string,
-  onInline: (attrs: string, body: string) => string
-) => {
-  const lower = html.toLowerCase();
-  const parts: string[] = [];
-  let cursor = 0;
-
-  while (cursor < html.length) {
-    const start = lower.indexOf("<script", cursor);
-
-    if (start === -1) {
-      parts.push(html.slice(cursor));
-      break;
-    }
-
-    const openEnd = html.indexOf(">", start);
-
-    if (openEnd === -1) {
-      parts.push(html.slice(cursor));
-      break;
-    }
-
-    const closeStart = lower.indexOf("</script", openEnd + 1);
-    const closeEnd = closeStart === -1 ? -1 : html.indexOf(">", closeStart);
-
-    if (closeStart === -1 || closeEnd === -1) {
-      parts.push(html.slice(cursor));
-      break;
-    }
-
-    const attrs = html.slice(start + "<script".length, openEnd);
-    const body = html.slice(openEnd + 1, closeStart);
-
-    parts.push(html.slice(cursor, start));
-
-    if (HAS_SRC_ATTR.test(attrs) || body === RENDERED_THEME_SCRIPT) {
-      parts.push(html.slice(start, closeEnd + 1));
-    } else {
-      parts.push(onInline(attrs, body));
-    }
-
-    cursor = closeEnd + 1;
-  }
-
-  return parts.join("");
-};
 
 const externalizeRuntimeInlineScripts = () =>
   ({
@@ -171,7 +119,7 @@ const publicPagesStylesheet = () =>
   }) satisfies Plugin;
 
 const config = defineConfig({
-  resolve: { alias: [iconAlias], tsconfigPaths: true },
+  resolve: { alias: [iconAlias] },
   plugins: [
     devtools(),
     tailwindcss(),

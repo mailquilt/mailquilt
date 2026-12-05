@@ -204,6 +204,9 @@ describe("organization switcher", () => {
     await expect(
       screen.findByText("Created Bolt Weekly")
     ).resolves.toBeDefined();
+    await expect
+      .poll(() => screen.queryByRole("dialog", { name: "New organization" }))
+      .toBeNull();
 
     reloaded = true;
   });

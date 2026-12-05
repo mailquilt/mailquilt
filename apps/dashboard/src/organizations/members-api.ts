@@ -6,9 +6,8 @@ import type {
   Role,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Predicate } from "effect";
 
-import { callApi, retryUnlessSignedOut } from "../api.ts";
+import { callApi } from "../api.ts";
 import { useAccount } from "../layout/session-gates.tsx";
 import { organizationsQueryKey } from "./organizations.tsx";
 
@@ -118,9 +117,6 @@ export const useInvitations = (
         signal
       ),
     queryKey: invitationsKey(organizationId),
-    retry: (failures, error) =>
-      !Predicate.isTagged(error, "InsufficientRole") &&
-      retryUnlessSignedOut(failures, error),
   });
 
 export const useCreateInvitation = (organizationId: OrganizationId) => {
@@ -191,9 +187,6 @@ export const useInvitationPreview = (token: string | undefined) =>
         signal
       ),
     queryKey: ["invitations", "preview", token ?? ""] as const,
-    retry: (failures, error) =>
-      !Predicate.isTagged(error, "InvitationNotFound") &&
-      retryUnlessSignedOut(failures, error),
   });
 
 export const useAcceptInvitation = () =>

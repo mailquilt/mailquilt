@@ -15,14 +15,16 @@ import type {
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { useLocation } from "@tanstack/react-router";
-import { Predicate, Schema } from "effect";
-import { useId, useRef, useState } from "react";
+import { Schema } from "effect";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 
+import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -43,6 +45,16 @@ import {
   useUpdateSystemMailer,
 } from "./instance-api.ts";
 
+const signUpErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t save who can sign up. Check your connection, then try again.",
+    overrides: {
+      InstanceAdminRequired:
+        "Only the instance administrator can change who can sign up.",
+    },
+  });
+
 const SignUpSection = ({ current }: { current: SignUpPolicy }) => {
   const update = useUpdateSignUp();
   const toasts = useConfirmationToast();
@@ -54,14 +66,15 @@ const SignUpSection = ({ current }: { current: SignUpPolicy }) => {
     <SettingsSection
       about="Anyone can sign in once they have an account. This decides who can make one."
       footer={
-        <Button
-          aria-busy={update.isPending}
+        <BusyButton
+          busy={update.isPending}
+          busyLabel="Saving…"
           form={formId}
           type="submit"
           variant="primary"
         >
-          {update.isPending ? "Saving…" : "Save changes"}
-        </Button>
+          Save changes
+        </BusyButton>
       }
       title="Who can sign up"
     >
@@ -107,7 +120,7 @@ const SignUpSection = ({ current }: { current: SignUpPolicy }) => {
         {update.isError ? (
           <Banner
             role="alert"
-            title="Mailquilt couldn’t save who can sign up. Check your connection, then try again."
+            title={signUpErrorMessage(update.error)}
             variant="error"
           />
         ) : null}
@@ -171,9 +184,16 @@ const SetByEnvironment = ({ mailer }: { mailer: SystemMailerSettings }) => (
 
 const mailerFailureMessage = (failure: Error | null) =>
   serverFailureMessage(failure, (other) =>
-    Predicate.isTagged(other, "SystemMailerFromEnvironment")
-      ? "Environment variables on the server now set this. Reload the page to see them."
-      : "Mailquilt couldn’t save the server. Check your connection, then try again."
+    matchApiError(other, {
+      fallback:
+        "Mailquilt couldn’t save the server. Check your connection, then try again.",
+      overrides: {
+        InstanceAdminRequired:
+          "Only the instance administrator can change the account-email server.",
+        SystemMailerFromEnvironment:
+          "Environment variables on the server now set this. Reload the page to see them.",
+      },
+    })
   );
 
 const SystemMailerSection = ({
@@ -184,6 +204,23 @@ const SystemMailerSection = ({
   const update = useUpdateSystemMailer();
   const toasts = useConfirmationToast();
   const [saveCount, setSaveCount] = useState(0);
+  const formContainerRef = useRef<HTMLDivElement>(null);
+  const restoreFocusRef = useRef(false);
+
+  useLayoutEffect(() => {
+    if (saveCount === 0 || !restoreFocusRef.current) {
+      return;
+    }
+
+    restoreFocusRef.current = false;
+
+    const target =
+      formContainerRef.current?.querySelector<HTMLButtonElement>(
+        'button[type="submit"]'
+      ) ?? document.querySelector<HTMLElement>("#main");
+
+    target?.focus({ preventScroll: true });
+  }, [saveCount]);
 
   const about =
     "Mailquilt sends its own emails through this server, such as the link that confirms a new account’s address. Campaigns never use it.";
@@ -206,42 +243,74 @@ const SystemMailerSection = ({
           variant="alert"
         />
       ) : null}
-      <ConnectionForm
-        busy={update.isPending}
-        busyLabel="Saving…"
-        connection={mailer ?? undefined}
-        failureMessage={() => mailerFailureMessage(update.error)}
-        key={`${mailer === null ? "new" : "saved"}-${saveCount}`}
-        named={false}
-        nested
-        onSubmit={(result) => {
-          if (result.provider !== "smtp" || update.isPending) {
-            return;
-          }
-
-          const server = { from: result.from, smtp: result.smtp };
-
-          update.mutate(
-            result.credentials === undefined
-              ? server
-              : { ...server, credentials: result.credentials },
-            {
-              onSuccess: () => {
-                setSaveCount((count) => count + 1);
-                toasts.add({ title: "Saved the account-email server" });
-              },
+      <div ref={formContainerRef}>
+        <ConnectionForm
+          busy={update.isPending}
+          busyLabel="Saving…"
+          connection={mailer ?? undefined}
+          failureMessage={() => mailerFailureMessage(update.error)}
+          key={`${mailer === null ? "new" : "saved"}-${saveCount}`}
+          named={false}
+          nested
+          onSubmit={(result) => {
+            if (result.provider !== "smtp" || update.isPending) {
+              return;
             }
-          );
-        }}
-        senderDescription={() =>
-          "Use an address on a domain your server may send for."
-        }
-        senderExample={{ email: "accounts@example.com", name: "Acme" }}
-        submitLabel={mailer === null ? "Save server" : "Save changes"}
-      />
+
+            const server = { from: result.from, smtp: result.smtp };
+
+            update.mutate(
+              result.credentials === undefined
+                ? server
+                : { ...server, credentials: result.credentials },
+              {
+                onSuccess: () => {
+                  if (
+                    formContainerRef.current?.contains(document.activeElement)
+                  ) {
+                    restoreFocusRef.current = true;
+                  }
+
+                  setSaveCount((count) => count + 1);
+                  toasts.add({ title: "Saved the account-email server" });
+                },
+              }
+            );
+          }}
+          senderDescription={() =>
+            "Use an address on a domain your server may send for."
+          }
+          senderExample={{ email: "accounts@example.com", name: "Acme" }}
+          submitLabel={mailer === null ? "Save server" : "Save changes"}
+        />
+      </div>
     </SettingsSection>
   );
 };
+
+const suspendOrganizationErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t suspend this organization. Check your connection, then try again.",
+    overrides: {
+      InstanceAdminRequired:
+        "Only the instance administrator can suspend organizations.",
+      OrganizationNotFound:
+        "That organization no longer exists. Refresh to see the current list.",
+    },
+  });
+
+const unsuspendOrganizationErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t unsuspend that organization. Check your connection, then try again.",
+    overrides: {
+      InstanceAdminRequired:
+        "Only the instance administrator can unsuspend organizations.",
+      OrganizationNotFound:
+        "That organization no longer exists. Refresh to see the current list.",
+    },
+  });
 
 const SuspendFormSchema = Schema.Struct({ reason: SuspensionReason });
 
@@ -326,7 +395,7 @@ const SuspendOrganizationDialog = ({
           <Banner
             icon={<WarningCircleIcon />}
             role="alert"
-            title="Mailquilt couldn’t suspend this organization. Check your connection, then try again."
+            title={suspendOrganizationErrorMessage(suspend.error)}
             variant="error"
           />
         ) : null}
@@ -392,7 +461,7 @@ const InstanceOrganizationsSection = () => {
           <Banner
             icon={<WarningCircleIcon />}
             role="alert"
-            title="Mailquilt couldn’t unsuspend that organization. Check your connection, then try again."
+            title={unsuspendOrganizationErrorMessage(unsuspend.error)}
             variant="error"
           />
         ) : null}
@@ -409,9 +478,9 @@ const InstanceOrganizationsSection = () => {
                   className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
                   key={org.id}
                 >
-                  <div className="flex flex-col gap-0.5">
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium text-kumo-strong">
+                      <span className="text-sm font-medium break-words text-kumo-strong">
                         {org.name}
                       </span>
                       {suspended ? (
@@ -420,18 +489,19 @@ const InstanceOrganizationsSection = () => {
                         <Badge variant="outline">Active</Badge>
                       )}
                     </div>
-                    <span className="text-xs text-kumo-subtle">
+                    <span className="text-xs break-words text-kumo-subtle">
                       {organizationStatusDetail(org)}
                     </span>
                   </div>
                   {suspended ? (
-                    <Button
-                      aria-busy={unsuspending}
+                    <BusyButton
                       aria-label={
                         unsuspending
                           ? `Unsuspending ${org.name}`
                           : `Unsuspend ${org.name}`
                       }
+                      busy={unsuspending}
+                      busyLabel="Unsuspending…"
                       onClick={() => {
                         if (!unsuspend.isPending) {
                           unsuspend.mutate(org.id, {
@@ -446,8 +516,8 @@ const InstanceOrganizationsSection = () => {
                       type="button"
                       variant="primary"
                     >
-                      {unsuspending ? "Unsuspending…" : "Unsuspend"}
-                    </Button>
+                      Unsuspend
+                    </BusyButton>
                   ) : (
                     <Button
                       aria-label={`Suspend ${org.name}`}
@@ -537,7 +607,7 @@ export const InstanceSettingsPage = () => {
     return <PageAreaLoading label="Loading instance settings" />;
   }
 
-  const notAdmin = Predicate.isTagged(settings.error, "InstanceAdminRequired");
+  const notAdmin = isApiErrorTag(settings.error, "InstanceAdminRequired");
 
   return (
     <PageFrame>

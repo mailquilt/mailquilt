@@ -106,4 +106,23 @@ describe("create organization form", () => {
       )
     ).resolves.toBeDefined();
   });
+
+  it("shows rate-limit wait guidance from matchApiError when organization creation is throttled", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([])),
+      http.post("*/api/organizations", () =>
+        HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 15 },
+          { status: 429 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<FormOnHome />);
+    await submitName("Acme Newsletter");
+
+    await expect(
+      screen.findByText("Too many requests. Wait 15 seconds and try again.")
+    ).resolves.toBeDefined();
+  });
 });

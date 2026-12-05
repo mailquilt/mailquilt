@@ -1,7 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
@@ -10,16 +10,14 @@ import { UpdateAvailableBanner } from "./update-available-banner.tsx";
 const renderBanner = () =>
   render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <UpdateAvailableBanner />
+      <main id="main" tabIndex={-1}>
+        <UpdateAvailableBanner />
+      </main>
     </QueryClientProvider>
   );
 
 describe("Update available banner", () => {
-  afterEach(() => {
-    localStorage.clear();
-  });
-
-  it("shows the update notice with release link and remembers dismissal per version", async () => {
+  it("shows the update notice with release link and moves focus to #main on dismiss", async () => {
     server.use(
       http.get("*/api/instance/update", () =>
         HttpResponse.json({
@@ -41,13 +39,53 @@ describe("Update available banner", () => {
       "https://github.com/mailquilt/mailquilt/releases/v0.14.0"
     );
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Dismiss update notice for v0.14.0" })
-    );
+    const dismissButton = screen.getByRole("button", {
+      name: "Dismiss update notice for v0.14.0",
+    });
+
+    dismissButton.focus();
+    fireEvent.click(dismissButton);
 
     expect(screen.queryByText("Update available")).toBeNull();
+    expect(document.activeElement?.id).toBe("main");
+  });
+
+  it("keeps a dismissed version hidden across remounts and reappears for a newer version", async () => {
+    let latestVersion = "v0.14.0";
+
+    server.use(
+      http.get("*/api/instance/update", () =>
+        HttpResponse.json({
+          currentVersion: "v0.13.2",
+          latestVersion,
+          releaseUrl: `https://github.com/mailquilt/mailquilt/releases/${latestVersion}`,
+          updateAvailable: true,
+        })
+      )
+    );
+
+    renderBanner();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Dismiss update notice for v0.14.0",
+      })
+    );
+
     expect(localStorage.getItem("mailquilt.dismissedUpdateVersion")).toBe(
       "v0.14.0"
     );
+
+    cleanup();
+    renderBanner();
+    await expect.poll(() => screen.queryByText("Update available")).toBeNull();
+
+    latestVersion = "v0.15.0";
+    cleanup();
+    renderBanner();
+    await expect(
+      screen.findByRole("button", {
+        name: "Dismiss update notice for v0.15.0",
+      })
+    ).resolves.toBeDefined();
   });
 });

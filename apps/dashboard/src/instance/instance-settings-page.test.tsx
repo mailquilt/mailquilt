@@ -385,4 +385,86 @@ describe("Instance settings", () => {
       );
     }
   );
+
+  it("keeps focus off document.body when saving the account-email server remounts the form", async () => {
+    answerSettings({ signUp: "invite-only", systemMailer: SAVED });
+    server.use(
+      http.put(`${SETTINGS}/system-mailer`, () =>
+        HttpResponse.json({
+          signUp: "invite-only",
+          systemMailer: SAVED,
+        })
+      )
+    );
+    renderPage();
+
+    const section = within(
+      await screen.findByRole("region", { name: "Account emails" })
+    );
+
+    const submit = section.getByRole("button", { name: "Save changes" });
+
+    submit.focus();
+    fireEvent.click(submit);
+
+    await expect(
+      screen.findByText("Saved the account-email server")
+    ).resolves.toBeDefined();
+    await expect
+      .poll(() => document.activeElement)
+      .toBe(section.getByRole("button", { name: "Save changes" }));
+  });
+
+  it("maps RateLimited errors via matchApiError across instance mutations", async () => {
+    const activeOrg = {
+      createdAt: "2026-12-01T10:00:00.000Z",
+      id: "org_01h455vb4pex5vsknk084sn02q",
+      name: "Fernhill Coffee",
+      postalAddress: null,
+      suspendedAt: "2026-12-04T10:00:00.000Z",
+      suspendedReason: "High spam complaint rate",
+      trackingDomain: null,
+    };
+
+    answerSettings({ signUp: "invite-only", systemMailer: SAVED });
+    server.use(
+      http.get("*/api/instance/organizations", () =>
+        HttpResponse.json([activeOrg])
+      ),
+      http.put(`${SETTINGS}/sign-up`, () =>
+        HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 30 },
+          { status: 429 }
+        )
+      ),
+      http.post(`*/api/instance/organizations/${activeOrg.id}/unsuspend`, () =>
+        HttpResponse.json({ _tag: "OrganizationNotFound" }, { status: 404 })
+      )
+    );
+    renderPage();
+
+    const signUpSection = within(
+      await screen.findByRole("region", { name: "Who can sign up" })
+    );
+
+    fireEvent.click(signUpSection.getByRole("radio", { name: /^Anyone/u }));
+    fireEvent.click(
+      signUpSection.getByRole("button", { name: "Save changes" })
+    );
+
+    await expect(signUpSection.findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "Too many requests. Wait 30 seconds and try again."
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Unsuspend Fernhill Coffee" })
+    );
+
+    await expect(
+      screen.findByText(
+        "That organization no longer exists. Refresh to see the current list."
+      )
+    ).resolves.toBeDefined();
+  });
 });

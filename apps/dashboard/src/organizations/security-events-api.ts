@@ -4,9 +4,8 @@ import type {
   SecurityEventKind,
 } from "@repo/domain";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Predicate } from "effect";
 
-import { callApi, retryUnlessSignedOut } from "../api.ts";
+import { callApi } from "../api.ts";
 
 export interface SecurityEventsFilter {
   readonly after?: SecurityEventId;
@@ -21,9 +20,11 @@ export const securityEventsKey = (
 
 export const useSecurityEvents = (
   organizationId: OrganizationId,
-  filter: SecurityEventsFilter
+  filter: SecurityEventsFilter,
+  enabled = true
 ) =>
   useQuery({
+    enabled,
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
       callApi(
@@ -35,7 +36,4 @@ export const useSecurityEvents = (
         signal
       ),
     queryKey: securityEventsKey(organizationId, filter),
-    retry: (failures, error) =>
-      !Predicate.isTagged(error, "InsufficientRole") &&
-      retryUnlessSignedOut(failures, error),
   });

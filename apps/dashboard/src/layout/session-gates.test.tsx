@@ -14,6 +14,7 @@ import {
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { callApi } from "../api.ts";
@@ -22,6 +23,7 @@ import { authClient } from "../auth/auth-client.ts";
 import { SignInForm } from "../auth/sign-in-form.tsx";
 import { createQueryClient } from "../router.tsx";
 import { server } from "../test-setup.ts";
+import { PageLoadFailed } from "./page-states.tsx";
 import { SignedOutOnly, useAccount } from "./session-gates.tsx";
 import { SignedInApp } from "./signed-in-app.tsx";
 
@@ -108,6 +110,28 @@ const renderAt = (path: string, queryClient = createQueryClient()) => {
   );
   // WARNING: the auth client keeps one session store per module; refetch it so each test starts from its own answer.
   act(() => authClient.$store.notify("$sessionSignal"));
+};
+
+const PageLoadFailedHost = () => {
+  const [showFailure, setShowFailure] = useState(true);
+
+  return (
+    <>
+      <main id="main" tabIndex={-1}>
+        <button onClick={() => setShowFailure(false)} type="button">
+          Finish load
+        </button>
+      </main>
+      {showFailure ? (
+        <PageLoadFailed
+          description="Check your connection, then try again."
+          onRetry={() => null}
+          retrying
+          title="Mailquilt couldn’t be reached"
+        />
+      ) : null}
+    </>
+  );
 };
 
 describe("session gates", () => {
@@ -314,6 +338,7 @@ describe("session gates", () => {
     await expect(
       screen.findByRole("status", { name: "Loading" })
     ).resolves.toBeDefined();
+    expect(document.querySelector(".mq-frame-loading")).toBeNull();
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
 
     releaseSession?.(undefined);
@@ -345,5 +370,29 @@ describe("session gates", () => {
     fireEvent.click(retry);
 
     await expect(screen.findByText("Home for Ada")).resolves.toBeDefined();
+  });
+
+  it("renders PageLoadFailed with text-only alert, busy retry button, and focus handoff to #main on unmount", async () => {
+    const root = createRootRoute({ component: PageLoadFailedHost });
+
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+      routeTree: root,
+    });
+
+    render(<RouterProvider router={router} />);
+
+    const retry = await screen.findByRole("button", { name: "Trying again…" });
+
+    expect(retry.getAttribute("aria-busy")).toBe("true");
+    expect(retry.closest('[role="alert"]')).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Mailquilt couldn’t be reached"
+    );
+
+    retry.focus();
+    fireEvent.click(screen.getByRole("button", { name: "Finish load" }));
+
+    await expect.poll(() => document.activeElement?.id).toBe("main");
   });
 });

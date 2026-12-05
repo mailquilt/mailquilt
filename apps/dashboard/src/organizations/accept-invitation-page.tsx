@@ -1,11 +1,13 @@
-import { Banner, Button, Link } from "@cloudflare/kumo";
+import { Banner, Link } from "@cloudflare/kumo";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { DateTime, Predicate } from "effect";
+import { DateTime } from "effect";
 
+import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { authClient } from "../auth/auth-client.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { AuthHeading, AuthLayout } from "../layout/auth-layout.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { PatchLoader } from "../layout/empty-state.tsx";
 import { PageLoadFailed } from "../layout/page-states.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -28,21 +30,17 @@ const rememberOrganization = (organizationId: string) => {
   }
 };
 
-const acceptErrorMessage = (error: Error) => {
-  if (Predicate.isTagged(error, "InvitationEmailMismatch")) {
-    return "This invitation was sent to a different email address. Sign in with the invited email to accept it.";
-  }
-
-  if (Predicate.isTagged(error, "MemberAlreadyExists")) {
-    return "You’re already a member of this organization.";
-  }
-
-  if (Predicate.isTagged(error, "InvitationNotFound")) {
-    return "This invitation link has expired or been revoked.";
-  }
-
-  return "Mailquilt couldn’t accept this invitation. Check your connection, then try again.";
-};
+const acceptErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t accept this invitation. Check your connection, then try again.",
+    overrides: {
+      InvitationEmailMismatch:
+        "This invitation was sent to a different email address. Sign in with the invited email to accept it.",
+      InvitationNotFound: "This invitation link has expired or been revoked.",
+      MemberAlreadyExists: "You’re already a member of this organization.",
+    },
+  });
 
 /**
  * Public/signed-in invitation acceptance page (`/invitations/accept?token=…`).
@@ -86,7 +84,7 @@ export const AcceptInvitationPage = ({
   }
 
   if (preview.data === undefined) {
-    const expired = Predicate.isTagged(preview.error, "InvitationNotFound");
+    const expired = isApiErrorTag(preview.error, "InvitationNotFound");
 
     return (
       <AuthLayout>
@@ -104,7 +102,9 @@ export const AcceptInvitationPage = ({
             Go to Mailquilt
           </Link>
         ) : (
-          <Button
+          <BusyButton
+            busy={preview.isFetching}
+            busyLabel="Trying again…"
             onClick={() => {
               void preview.refetch();
 
@@ -116,7 +116,7 @@ export const AcceptInvitationPage = ({
             variant="primary"
           >
             Try again
-          </Button>
+          </BusyButton>
         )}
       </AuthLayout>
     );
@@ -129,6 +129,7 @@ export const AcceptInvitationPage = ({
         onRetry={() => {
           void session.refetch();
         }}
+        retrying={session.isRefetching}
         title="Mailquilt couldn’t check your session"
       />
     );
@@ -160,8 +161,9 @@ export const AcceptInvitationPage = ({
               variant="error"
             />
           ) : null}
-          <Button
-            aria-busy={accept.isPending}
+          <BusyButton
+            busy={accept.isPending}
+            busyLabel="Joining…"
             className="w-full justify-center"
             onClick={() => {
               if (accept.isPending) {
@@ -182,8 +184,8 @@ export const AcceptInvitationPage = ({
             type="button"
             variant="primary"
           >
-            {accept.isPending ? "Joining…" : "Accept invitation"}
-          </Button>
+            Accept invitation
+          </BusyButton>
         </div>
       ) : (
         <div className="flex flex-col gap-4">

@@ -152,4 +152,24 @@ describe("account menu", () => {
       )
     ).resolves.toBeDefined();
   });
+
+  it("uses authErrorMessage when signing out is rate limited", async () => {
+    server.use(
+      http.post("*/api/auth/sign-out", () =>
+        HttpResponse.json({ message: "Too many requests" }, { status: 429 })
+      )
+    );
+
+    renderAccountMenu();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Account: Ada, ada@example.com",
+      })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+
+    await expect(
+      screen.findByText("Too many attempts. Try again later.")
+    ).resolves.toBeDefined();
+  });
 });

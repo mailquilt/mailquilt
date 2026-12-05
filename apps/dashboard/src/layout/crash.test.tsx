@@ -55,6 +55,30 @@ describe("crash", () => {
     expect(screen.queryByRole("link", { name: "Go to Mailquilt" })).toBeNull();
   });
 
+  it("keeps interactive crash controls outside role=alert", async () => {
+    renderCrashIn("page");
+
+    const reloadButton = await screen.findByRole("button", { name: "Reload" });
+
+    const detailsTrigger = screen.getByRole("button", {
+      name: "Error details",
+    });
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "This page hit an error"
+    );
+    expect(reloadButton.closest('[role="alert"]')).toBeNull();
+    expect(detailsTrigger.closest('[role="alert"]')).toBeNull();
+
+    fireEvent.click(detailsTrigger);
+
+    const copyButton = await screen.findByRole("button", {
+      name: "Copy error",
+    });
+
+    expect(copyButton.closest('[role="alert"]')).toBeNull();
+  });
+
   it("copies the error and says so", async () => {
     renderCrashIn("page");
 

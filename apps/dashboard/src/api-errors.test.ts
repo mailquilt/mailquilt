@@ -1,3 +1,4 @@
+import { MailquiltApi } from "@repo/contract";
 import {
   DatabaseUnreachable,
   InsufficientRole,
@@ -8,15 +9,82 @@ import {
   SignInRequired,
   TrackingDomainRequired,
 } from "@repo/domain";
+import { Predicate } from "effect";
+import type { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
   commonApiErrorMessage,
+  isApiErrorTag,
   matchApiError,
   rateLimitedMessage,
   recentSignInMessage,
 } from "./api-errors.ts";
 import { isTerminalClientError, retryUnlessSignedOut } from "./api.ts";
+
+const extractTag = (
+  annotations: Schema.Annotations.Annotations | undefined
+) => {
+  const sentinels = annotations?.["~sentinels"];
+
+  if (Array.isArray(sentinels)) {
+    const match = sentinels.find(
+      (entry): entry is { key: string; literal: string } =>
+        Predicate.isObject(entry) &&
+        Predicate.hasProperty(entry, "key") &&
+        entry.key === "_tag" &&
+        Predicate.hasProperty(entry, "literal") &&
+        Predicate.isString(entry.literal)
+    );
+
+    if (match) {
+      return match.literal;
+    }
+  }
+
+  return Predicate.isString(annotations?.identifier)
+    ? annotations.identifier
+    : undefined;
+};
+
+const extractStatus = (
+  annotations: Schema.Annotations.Annotations | undefined,
+  contextAnnotations: Schema.Annotations.Annotations | undefined
+) => {
+  if (Predicate.isNumber(annotations?.httpApiStatus)) {
+    return annotations.httpApiStatus;
+  }
+
+  if (Predicate.isNumber(contextAnnotations?.httpApiStatus)) {
+    return contextAnnotations.httpApiStatus;
+  }
+
+  return 500;
+};
+
+const collectContractErrorStatuses = () => {
+  const errorsByTag = new Map<string, number>();
+
+  for (const group of Object.values(MailquiltApi.groups)) {
+    for (const endpoint of Object.values(group.endpoints)) {
+      for (const schema of endpoint.error) {
+        const tag = extractTag(schema.ast.annotations);
+
+        if (tag !== undefined && !errorsByTag.has(tag)) {
+          errorsByTag.set(
+            tag,
+            extractStatus(
+              schema.ast.annotations,
+              schema.ast.context?.annotations
+            )
+          );
+        }
+      }
+    }
+  }
+
+  return [...errorsByTag.entries()];
+};
 
 const FALLBACK = "Check your connection, then try again.";
 
@@ -137,6 +205,46 @@ describe("api error mapping", () => {
       expect(retryUnlessSignedOut(0, error)).toBeTruthy();
       expect(retryUnlessSignedOut(2, error)).toBeTruthy();
       expect(retryUnlessSignedOut(3, error)).toBeFalsy();
+    }
+  });
+
+  it("matches every 4xx contract error in TERMINAL_CLIENT_ERROR_TAGS and excludes every 5xx contract error", () => {
+    const entries = collectContractErrorStatuses();
+
+    const clientTags = entries.filter(
+      ([, status]) => status >= 400 && status < 500 && status !== 408
+    );
+
+    const serverTags = entries.filter(([, status]) => status >= 500);
+
+    expect(clientTags.length).toBeGreaterThan(0);
+    expect(serverTags.length).toBeGreaterThan(0);
+
+    for (const [tag] of clientTags) {
+      const tagged = Object.assign(new Error(tag), { _tag: tag });
+
+      expect(isApiErrorTag(tagged, tag)).toBeTruthy();
+      expect(
+        isTerminalClientError(tagged),
+        `${tag} must be terminal`
+      ).toBeTruthy();
+      expect(
+        retryUnlessSignedOut(0, tagged),
+        `${tag} must not be retried`
+      ).toBeFalsy();
+    }
+
+    for (const [tag] of serverTags) {
+      const tagged = Object.assign(new Error(tag), { _tag: tag });
+
+      expect(
+        isTerminalClientError(tagged),
+        `${tag} must be retryable`
+      ).toBeFalsy();
+      expect(
+        retryUnlessSignedOut(0, tagged),
+        `${tag} must be retried`
+      ).toBeTruthy();
     }
   });
 });

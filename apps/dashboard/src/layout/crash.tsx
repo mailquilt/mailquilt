@@ -86,11 +86,11 @@ const ErrorDetails = ({
 };
 
 const PageCrash = ({ error }: { error: unknown }) => (
-  <div
-    className="mq-page-body flex min-h-full flex-1 items-center justify-center py-8"
-    role="alert"
-  >
+  <div className="mq-page-body flex min-h-full flex-1 items-center justify-center py-8">
     <div className="mq-state w-full max-w-[36rem]">
+      <p className="sr-only" role="alert">
+        This page hit an error. {WHAT_HAPPENED}
+      </p>
       <Empty
         contents={
           <div className="flex w-full flex-col items-center">
@@ -109,9 +109,13 @@ const PageCrash = ({ error }: { error: unknown }) => (
 );
 
 const AuthCrash = ({ error }: { error: unknown }) => (
-  <div role="alert">
+  <div>
     <QuiltSlot className="mb-7 size-12" />
-    <AuthHeading description={WHAT_HAPPENED}>Something went wrong</AuthHeading>
+    <div role="alert">
+      <AuthHeading description={WHAT_HAPPENED}>
+        Something went wrong
+      </AuthHeading>
+    </div>
     <Button
       className="w-full justify-center"
       onClick={reload}

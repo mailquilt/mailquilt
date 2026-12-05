@@ -1,4 +1,5 @@
 import type { OrganizationId } from "@repo/domain";
+import { useLocation } from "@tanstack/react-router";
 
 import {
   useContactPage,
@@ -28,6 +29,17 @@ const NAV_COUNT_OPTIONS = {
   staleTime: 30_000,
 } as const;
 
+const NAV_SETUP_COUNT_OPTIONS = {
+  ...NAV_COUNT_OPTIONS,
+  retryWhenFailed: false,
+} as const;
+
+const isNonOrganizationRoute = (pathname: string) =>
+  pathname === "/account" ||
+  pathname.startsWith("/account/") ||
+  pathname === "/instance" ||
+  pathname.startsWith("/instance/");
+
 const OrganizationNavigation = ({
   organizationId,
 }: {
@@ -48,8 +60,12 @@ const OrganizationNavigation = ({
   );
 
   const lists = useLists(organizationId, NAV_COUNT_OPTIONS);
-  const domains = useSendingDomains(organizationId, NAV_COUNT_OPTIONS);
-  const providers = useProviderConnections(organizationId, NAV_COUNT_OPTIONS);
+  const domains = useSendingDomains(organizationId, NAV_SETUP_COUNT_OPTIONS);
+
+  const providers = useProviderConnections(
+    organizationId,
+    NAV_SETUP_COUNT_OPTIONS
+  );
 
   const suppressions = useSuppressionPage(
     organizationId,
@@ -87,6 +103,10 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
   const account = useAccount();
   const { active } = useOrganizations();
   const { status } = useOrganizationsStatus();
+  const { pathname } = useLocation();
+
+  const blockedByOrganizations =
+    status === "failed" && !isNonOrganizationRoute(pathname);
 
   return (
     <Frame
@@ -102,10 +122,10 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
       switcher={<OrganizationSwitcher />}
     >
       <CrashPlaceContext value="page">
-        {account.instanceAdmin && status !== "failed" ? (
+        {account.instanceAdmin && !blockedByOrganizations ? (
           <UpdateAvailableBanner />
         ) : null}
-        {status === "failed" ? <OrganizationsUnavailable /> : children}
+        {blockedByOrganizations ? <OrganizationsUnavailable /> : children}
       </CrashPlaceContext>
     </Frame>
   );

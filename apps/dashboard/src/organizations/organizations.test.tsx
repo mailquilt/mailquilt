@@ -16,7 +16,7 @@ import { SignedInApp } from "../layout/signed-in-app.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { useCreateOrganization, useOrganizations } from "./organizations.tsx";
-import { ACME, BOLT, renderWithOrganizations } from "./test-organizations.tsx";
+import { ACME, BOLT, renderInAppRouter } from "./test-organizations.tsx";
 
 const DEFAULT_HANDLERS = [
   http.get("*/api/organizations/:organizationId/contacts", () =>
@@ -112,6 +112,7 @@ describe("organizations", () => {
   it("shows the signed-in pages only once it knows the person's organizations", async () => {
     let listed = false;
     server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
       http.get("*/api/organizations", async () => {
         await vi.waitUntil(() => listed, { timeout: 5000 });
 
@@ -119,7 +120,8 @@ describe("organizations", () => {
       })
     );
 
-    renderWithOrganizations(<SetupSteps />);
+    renderInAppRouter(<SignedInShell />);
+    act(() => authClient.$store.notify("$sessionSignal"));
 
     await expect.poll(() => screen.queryByText("Loading")).not.toBeNull();
     expect(
@@ -141,7 +143,8 @@ describe("organizations", () => {
       http.get("*/api/organizations", () => HttpResponse.error())
     );
 
-    renderWithOrganizations(<SignedInShell />);
+    renderInAppRouter(<SignedInShell />);
+    act(() => authClient.$store.notify("$sessionSignal"));
 
     await expect(
       screen.findByRole("heading", { name: "Your organizations didn’t load" })
@@ -174,7 +177,8 @@ describe("organizations", () => {
       })
     );
 
-    renderWithOrganizations(<SignedInShell />);
+    renderInAppRouter(<SignedInShell />);
+    act(() => authClient.$store.notify("$sessionSignal"));
     const retry = await screen.findByRole("button", { name: "Try again" });
 
     available = true;
@@ -185,7 +189,7 @@ describe("organizations", () => {
       name: /Trying again…/u,
     });
 
-    expect(trying.getAttribute("aria-disabled")).toBe("true");
+    expect(trying.getAttribute("aria-busy")).toBe("true");
     expect(trying).toHaveProperty("disabled", false);
     expect(document.activeElement).toBe(trying);
 

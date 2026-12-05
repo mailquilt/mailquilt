@@ -41,6 +41,18 @@ const ProblemTrigger = ({ id }: { readonly id: string }) => {
       <button onClick={() => problem.clear()} type="button">
         Clear problem
       </button>
+      <button
+        onClick={() => {
+          problem.show({
+            description: "Transient failure.",
+            title: "Briefly offline",
+          });
+          problem.clear();
+        }}
+        type="button"
+      >
+        Show then clear
+      </button>
     </>
   );
 };
@@ -89,5 +101,15 @@ describe(useProblemToast, () => {
     fireEvent.click(screen.getByRole("button", { name: "Update problem" }));
 
     await expect(screen.findByText("Still offline")).resolves.toBeDefined();
+  });
+
+  it("closes a problem toast even when clear() runs before React commits the show()", async () => {
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show then clear" }));
+
+    await waitFor(() => {
+      expect(screen.queryByText("Briefly offline")).toBeNull();
+    });
   });
 });

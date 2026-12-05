@@ -1,16 +1,16 @@
-import { LinkProvider } from "@cloudflare/kumo";
-import { fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { authClient } from "../auth/auth-client.ts";
 import {
   ACME,
   BOLT,
-  renderWithOrganizations,
+  renderInAppRouter,
 } from "../organizations/test-organizations.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { AppShell } from "./app-shell.tsx";
-import { RouterLink } from "./router-link.tsx";
 import { SignedInApp } from "./signed-in-app.tsx";
 
 const SESSION = {
@@ -94,16 +94,26 @@ const contactsPage = (total: number) => ({
   total,
 });
 
-const renderShell = () =>
-  renderWithOrganizations(
-    <LinkProvider component={RouterLink}>
-      <SignedInApp>
-        <AppShell>
-          <p>Page</p>
-        </AppShell>
-      </SignedInApp>
-    </LinkProvider>
+const renderShell = (options?: {
+  readonly initialEntries?: string[];
+  readonly retry?: boolean;
+}) => {
+  const router = renderInAppRouter(
+    <SignedInApp>
+      <AppShell>
+        <p>Page</p>
+      </AppShell>
+    </SignedInApp>,
+    {
+      initialEntries: options?.initialEntries,
+      queryClient: createTestQueryClient({ retry: options?.retry ?? false }),
+    }
   );
+
+  act(() => authClient.$store.notify("$sessionSignal"));
+
+  return router;
+};
 
 // WARNING: the loading frame's own menu button is inert, which happy-dom ignores, so wait for the loaded bar, which names the Organization.
 const loadedMenuButton = async () => {
@@ -298,5 +308,53 @@ describe("app shell", () => {
     );
 
     await expect.poll(() => document.activeElement?.id).toBe("main");
+  });
+
+  it("still renders /account and /instance when organizations fail to load, while blocking organization routes", async () => {
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/organizations", () => HttpResponse.error())
+    );
+
+    renderShell({ initialEntries: ["/account"] });
+    await expect(screen.findByText("Page")).resolves.toBeDefined();
+    expect(
+      screen.queryByRole("heading", { name: "Your organizations didn’t load" })
+    ).toBeNull();
+
+    cleanup();
+    const router = renderShell({ initialEntries: ["/instance"] });
+
+    expect(router.state.location.pathname).toBe("/instance");
+    await expect(screen.findByText("Page")).resolves.toBeDefined();
+  });
+
+  it("does not automatically retry failed sidebar provider or domain counts", async () => {
+    let providerCalls = 0;
+    let domainCalls = 0;
+    server.use(
+      ...signedIn,
+      http.get(`${ORGANIZATION}/provider-connections`, () => {
+        providerCalls += 1;
+
+        return HttpResponse.error();
+      }),
+      http.get(`${ORGANIZATION}/sending-domains`, () => {
+        domainCalls += 1;
+
+        return HttpResponse.error();
+      }),
+      ...quietOrganization
+    );
+
+    renderShell({ retry: true });
+
+    await expect(
+      screen.findByRole("button", { name: /^Organization: Acme Newsletter/u })
+    ).resolves.toBeDefined();
+    await delay(50);
+
+    expect(providerCalls).toBe(1);
+    expect(domainCalls).toBe(1);
   });
 });

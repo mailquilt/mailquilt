@@ -5,7 +5,6 @@ import type {
   SendingDomain,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Predicate } from "effect";
 import {
   createContext,
   useCallback,
@@ -15,7 +14,8 @@ import {
   useState,
 } from "react";
 
-import { callApi, loadingFirstTime } from "../api.ts";
+import { isApiErrorTag } from "../api-errors.ts";
+import { callApi, loadingFirstTime, updateQueryData } from "../api.ts";
 import { sendingDomainsKey } from "../domains/domains-api.ts";
 import { useAccount } from "../layout/session-gates.tsx";
 import { connectionsKey } from "../providers/providers-api.ts";
@@ -154,7 +154,7 @@ export const useOrganizationsController = (
   // WARNING: keep showing the loading frame only while a 401 SignInRequired is actively re-checking the session, so OrganizationsUnavailable never flashes before sign-in, yet recovers with Try again if the re-check fails.
   const awaitingSignOut =
     organizations === undefined &&
-    Predicate.isTagged(query.error, "SignInRequired") &&
+    isApiErrorTag(query.error, "SignInRequired") &&
     sessionRefetching;
 
   const loading = loadingFirstTime(query) || awaitingSignOut;
@@ -189,10 +189,16 @@ export const useCreateOrganization = () => {
   return useMutation({
     mutationFn: (name: string) =>
       callApi((client) => client.organizations.create({ payload: { name } })),
-    onSuccess: (created) => {
-      queryClient.setQueryData<readonly Organization[]>(
+    onSuccess: async (created) => {
+      await updateQueryData<readonly Organization[]>(
+        queryClient,
         queryKey,
-        (organizations = []) => [...organizations, created]
+        (organizations = []) =>
+          organizations.some((organization) => organization.id === created.id)
+            ? organizations.map((organization) =>
+                organization.id === created.id ? created : organization
+              )
+            : [...organizations, created]
       );
       // WARNING: record that the new Organization has no Provider Connections or Sending Domains before choosing it, or Home swaps to its loader and loses the setup step's focus move.
       queryClient.setQueryData<readonly ProviderConnection[]>(
@@ -214,17 +220,16 @@ const useKeepOrganization = () => {
   const queryClient = useQueryClient();
   const queryKey = organizationsQueryKey(useAccount().id);
 
-  return async (saved: Organization) => {
+  return (saved: Organization) =>
     // WARNING: a list request sent before the save would answer with the old Organization and undo this write, so it's cancelled first.
-    await queryClient.cancelQueries({ queryKey });
-    queryClient.setQueryData<readonly Organization[]>(
+    updateQueryData<readonly Organization[]>(
+      queryClient,
       queryKey,
       (organizations = []) =>
         organizations.map((organization) =>
           organization.id === saved.id ? saved : organization
         )
     );
-  };
 };
 
 /**
@@ -297,8 +302,8 @@ export const useDeleteOrganization = (organizationId: OrganizationId) => {
         client.organizations.delete({ params: { organizationId } })
       ),
     onSuccess: async () => {
-      await queryClient.cancelQueries({ queryKey });
-      queryClient.setQueryData<readonly Organization[]>(
+      await updateQueryData<readonly Organization[]>(
+        queryClient,
         queryKey,
         (organizations = []) =>
           organizations.filter(

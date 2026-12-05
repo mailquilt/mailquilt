@@ -97,15 +97,7 @@ export const useProblemToast = (id: string) => {
 
       if (activeId !== null) {
         activeIdRef.current = null;
-
-        if (
-          toastsRef.current.toasts.some(
-            (toast) =>
-              toast.id === activeId && toast.transitionStatus !== "ending"
-          )
-        ) {
-          toastsRef.current.close(activeId);
-        }
+        toastsRef.current.close(activeId);
       }
     },
     show: ({ description, title }: ToastMessage) => {

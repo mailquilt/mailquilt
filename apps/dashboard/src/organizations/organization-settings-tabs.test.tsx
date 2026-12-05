@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -369,5 +369,372 @@ describe("Organization settings tabs (Direction A)", () => {
     expect(deleteCalled).toBeFalsy();
     expect(alert.textContent).toContain("last 10 minutes");
     expect(screen.getByText("invitee@example.com")).toBeDefined();
+  });
+
+  it("clears a prior revoke error when resend succeeds and moves focus to Pending invitations when revoking succeeds", async () => {
+    const invitationId = "inv_01h455vb4pex5vsknk084sn02q";
+    let shouldFailRevoke = true;
+
+    let invitations = [
+      {
+        createdAt: "2026-12-01T00:00:00.000Z",
+        email: "invitee@example.com",
+        expiresAt: "2026-12-08T00:00:00.000Z",
+        id: invitationId,
+        role: "member",
+      },
+    ];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
+        HttpResponse.json(invitations)
+      ),
+      http.delete(
+        `*/api/organizations/${BOLT.id}/invitations/${invitationId}`,
+        () => {
+          if (shouldFailRevoke) {
+            return HttpResponse.error();
+          }
+
+          invitations = [];
+
+          return new HttpResponse(null, { status: 204 });
+        }
+      ),
+      http.post(
+        `*/api/organizations/${BOLT.id}/invitations/${invitationId}/resend`,
+        () =>
+          HttpResponse.json(
+            {
+              createdAt: "2026-12-02T00:00:00.000Z",
+              email: "invitee@example.com",
+              expiresAt: "2026-12-09T00:00:00.000Z",
+              id: invitationId,
+              role: "member",
+            },
+            { status: 201 }
+          )
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="members" />);
+
+    const revokeButton = await screen.findByRole("button", {
+      name: "Revoke invite for invitee@example.com",
+    });
+
+    fireEvent.click(revokeButton);
+    await expect(screen.findByRole("alert")).resolves.toBeDefined();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Resend invitation to invitee@example.com",
+      })
+    );
+
+    await expect(
+      screen.findByText("Resent invitation to invitee@example.com")
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    shouldFailRevoke = false;
+
+    const revokeAgain = screen.getByRole("button", {
+      name: "Revoke invite for invitee@example.com",
+    });
+
+    revokeAgain.focus();
+    fireEvent.click(revokeAgain);
+
+    await expect(
+      screen.findByText("Revoked invitation to invitee@example.com")
+    ).resolves.toBeDefined();
+    expect(document.activeElement?.textContent).toContain(
+      "Pending invitations"
+    );
+  });
+
+  it("updates member roles, surfaces LastOwnerRequired, and restores focus on owner self-demotion", async () => {
+    let orgRole: "admin" | "owner" = "owner";
+    let failLastOwner = true;
+
+    const members = [
+      {
+        createdAt: "2026-12-01T10:00:00.000Z",
+        email: "ada@example.com",
+        id: "mem_01h455vb4pex5vsknk084sn02q",
+        name: "Ada Lovelace",
+        role: "owner",
+      },
+      {
+        createdAt: "2026-12-02T10:00:00.000Z",
+        email: "grace@example.com",
+        id: "mem_01h455vb4pex5vsknk084sn02r",
+        name: "Grace Hopper",
+        role: "owner",
+      },
+    ];
+
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...BOLT, role: orgRole }])
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
+        HttpResponse.json(members)
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
+        HttpResponse.json([])
+      ),
+      http.put(
+        `*/api/organizations/${BOLT.id}/members/:memberId/role`,
+        ({ params }) => {
+          if (failLastOwner) {
+            return HttpResponse.json(
+              { _tag: "LastOwnerRequired" },
+              { status: 409 }
+            );
+          }
+
+          if (params.memberId === "mem_01h455vb4pex5vsknk084sn02q") {
+            orgRole = "admin";
+            const [first] = members;
+
+            if (first) {
+              members[0] = { ...first, role: "admin" };
+            }
+          }
+
+          return HttpResponse.json(members[0]);
+        }
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="members" />);
+
+    const roleSelect = await screen.findByLabelText("Role for Ada Lovelace");
+
+    roleSelect.focus();
+    fireEvent.change(roleSelect, { target: { value: "admin" } });
+
+    await expect(
+      screen.findByText("An organization must keep at least one owner.")
+    ).resolves.toBeDefined();
+
+    failLastOwner = false;
+    fireEvent.change(roleSelect, { target: { value: "admin" } });
+
+    await expect(
+      screen.findByText("Changed Ada Lovelace to Admin")
+    ).resolves.toBeDefined();
+    expect(document.activeElement?.textContent).toContain("Active members");
+  });
+
+  it("submits member removal and self-leave confirmations", async () => {
+    const removedIds: string[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-01T10:00:00.000Z",
+            email: "ada@example.com",
+            id: "mem_01h455vb4pex5vsknk084sn02q",
+            name: "Ada Lovelace",
+            role: "owner",
+          },
+          {
+            createdAt: "2026-12-02T10:00:00.000Z",
+            email: "grace@example.com",
+            id: "mem_01h455vb4pex5vsknk084sn02r",
+            name: "Grace Hopper",
+            role: "member",
+          },
+        ])
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
+        HttpResponse.json([])
+      ),
+      http.delete(
+        `*/api/organizations/${BOLT.id}/members/:memberId`,
+        ({ params }) => {
+          removedIds.push(String(params.memberId));
+
+          return new HttpResponse(null, { status: 204 });
+        }
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="members" />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove Grace Hopper" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove member" })
+    );
+    await expect
+      .poll(() => removedIds)
+      .toContain("mem_01h455vb4pex5vsknk084sn02r");
+
+    fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Leave organization" })
+    );
+    await expect
+      .poll(() => removedIds)
+      .toContain("mem_01h455vb4pex5vsknk084sn02q");
+  });
+
+  it("renders restricted views for non-owners without firing unauthorized API key or security log requests", async () => {
+    let apiKeysFetched = false;
+    const memberOrg = { ...BOLT, role: "member" as const };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([memberOrg])),
+      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-01T10:00:00.000Z",
+            email: "ada@example.com",
+            id: "mem_01h455vb4pex5vsknk084sn02q",
+            name: "Ada Lovelace",
+            role: "member",
+          },
+        ])
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/api-keys`, () => {
+        apiKeysFetched = true;
+
+        return HttpResponse.json(
+          { _tag: "InsufficientRole", required: "admin" },
+          { status: 403 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<Page initialTab="members" />);
+    await expect(screen.findByText("Ada Lovelace")).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Invite member" })).toBeNull();
+    expect(screen.queryByText(/Pending invitations/u)).toBeNull();
+
+    cleanup();
+    renderWithOrganizations(<Page initialTab="api-keys" />);
+    await expect(
+      screen.findByText("API keys are restricted")
+    ).resolves.toBeDefined();
+    expect(apiKeysFetched).toBeFalsy();
+  });
+
+  it("renders restricted Security log view for admins without firing an unauthorized request", async () => {
+    let securityEventsFetched = false;
+    const adminOrg = { ...BOLT, role: "admin" as const };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([adminOrg])),
+      http.get(`*/api/organizations/${BOLT.id}/security-events`, () => {
+        securityEventsFetched = true;
+
+        return HttpResponse.json(
+          { _tag: "InsufficientRole", required: "owner" },
+          { status: 403 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<Page initialTab="security" />);
+    await expect(
+      screen.findByText("Security log is restricted")
+    ).resolves.toBeDefined();
+    expect(securityEventsFetched).toBeFalsy();
+  });
+
+  it("validates zero-scope API key creation, describes Admin provider/domain access, and maps RevokeApiKeyDialog RateLimited", async () => {
+    let created = false;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/api-keys`, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-01T10:00:00.000Z",
+            id: "key_01h455vb4pex5vsknk084sn02q",
+            lastUsedAt: null,
+            name: "Shopify sync",
+            prefix: "mq_live_8f9",
+            revokedAt: null,
+            scopes: ["contacts:read"],
+          },
+        ])
+      ),
+      http.post(`*/api/organizations/${BOLT.id}/api-keys`, () => {
+        created = true;
+
+        return HttpResponse.json({}, { status: 201 });
+      }),
+      http.delete(`*/api/organizations/${BOLT.id}/api-keys/:apiKeyId`, () =>
+        HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 25 },
+          { status: 429 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="members" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Invite member" })
+    );
+    await expect(
+      screen.findByText(
+        "Can also manage provider connections, sending domains, API keys, postal address, and tracking domain."
+      )
+    ).resolves.toBeDefined();
+
+    cleanup();
+    renderWithOrganizations(<Page initialTab="api-keys" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Create API key" })
+    );
+    fireEvent.change(await screen.findByLabelText("Key name"), {
+      target: { value: "Empty scope key" },
+    });
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByText("contacts:read")
+    );
+
+    const submitCreate = screen
+      .getAllByRole("button", { name: "Create API key" })
+      .at(-1);
+
+    if (submitCreate) {
+      fireEvent.click(submitCreate);
+    }
+
+    await expect(
+      screen.findByText("Choose at least one scope for this API key.")
+    ).resolves.toBeDefined();
+    expect(created).toBeFalsy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Revoke Shopify sync" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Revoke API key" })
+    );
+
+    await expect(
+      screen.findByText("Too many requests. Wait 25 seconds and try again.")
+    ).resolves.toBeDefined();
   });
 });

@@ -35,6 +35,9 @@ const actionOf = (formId: string) =>
     `button[form="${CSS.escape(formId)}"]`
   );
 
+const resolveFinalFocus = (target: HTMLElement | null) =>
+  target?.isConnected ? target : document.querySelector<HTMLElement>("#main");
+
 const SHEET_MOTION =
   "duration-420 ease-sheet data-[ending-style]:duration-260 data-[swiping]:duration-0 motion-reduce:transition-none";
 
@@ -279,7 +282,7 @@ export const ActionDialog = ({
         >
           <Drawer.Popup
             className={`flex max-h-[calc(100svh-3rem)] w-full [transform:translate3d(0,var(--drawer-swipe-movement-y,0px),0)] flex-col rounded-t-2xl bg-kumo-base shadow-sheet transition-transform outline-none data-[ending-style]:[transform:translate3d(0,100%,0)] data-[starting-style]:[transform:translate3d(0,100%,0)] ${SHEET_MOTION}`}
-            finalFocus={finalFocus}
+            finalFocus={() => resolveFinalFocus(finalFocus.current)}
             ref={insideDialog}
             role={destructive ? "alertdialog" : "dialog"}
           >

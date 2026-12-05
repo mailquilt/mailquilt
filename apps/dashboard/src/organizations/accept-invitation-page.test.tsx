@@ -194,4 +194,44 @@ describe("Accept invitation page", () => {
       screen.findByRole("button", { name: "Accept invitation" })
     ).resolves.toBeDefined();
   });
+
+  it("maps RateLimited through matchApiError when accepting an invitation is throttled", async () => {
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { id: "s", token: "t" },
+          user: {
+            email: "alex@fernhillcoffee.com",
+            id: "u",
+            instanceAdmin: false,
+            name: "Alex",
+          },
+        })
+      ),
+      http.get("*/api/invitations/preview", () =>
+        HttpResponse.json({
+          expiresAt: "2026-12-11T10:00:00.000Z",
+          organizationName: "Fernhill Coffee",
+          role: "admin",
+        })
+      ),
+      http.post("*/api/invitations/accept", () =>
+        HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 20 },
+          { status: 429 }
+        )
+      )
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderInvite("signed-invite-token");
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Accept invitation" })
+    );
+
+    await expect(
+      screen.findByText("Too many requests. Wait 20 seconds and try again.")
+    ).resolves.toBeDefined();
+  });
 });

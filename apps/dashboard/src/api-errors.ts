@@ -75,6 +75,13 @@ const resolveHandler = (handler: ApiErrorHandler, error: Error) =>
   Predicate.isFunction(handler) ? handler(error) : handler;
 
 /**
+ * Whether `error` is a tagged API error with `_tag === tag`. Keep tagged
+ * error matching in this module so callers don't hand-roll `Predicate.isTagged`.
+ */
+export const isApiErrorTag = (error: Error | null | undefined, tag: string) =>
+  Predicate.isTagged(error, tag);
+
+/**
  * Returns a plain-English message if `error` is one of the common tagged API
  * errors, or `undefined` otherwise.
  */

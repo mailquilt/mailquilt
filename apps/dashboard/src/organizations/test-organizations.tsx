@@ -1,5 +1,6 @@
 import { LinkProvider, Sidebar, Toasty } from "@cloudflare/kumo";
 import { QueryClientProvider } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -60,34 +61,55 @@ const ADA = {
 } as const;
 
 /**
- * Renders `ui` as signed-in pages see it: inside the router, with Kumo's
- * links routed through it, the query client, toasts, the signed-in account
- * and the tab's Organization. Returns the router, so a test can see where a
- * link went.
+ * Renders `ui` inside the router, Kumo links, toasts, and a test QueryClient,
+ * without wrapping in `TestOrganizationsProvider` or `AccountContext`. Use this
+ * for tests that mount `SignedInApp` directly so its real session and
+ * Organizations loading gates execute.
  */
-export const renderWithOrganizations = (ui: React.ReactNode) => {
+export const renderInAppRouter = (
+  ui: React.ReactNode,
+  options?: {
+    readonly initialEntries?: string[];
+    readonly queryClient?: QueryClient;
+  }
+) => {
   const router = createRouter({
-    history: createMemoryHistory(),
+    history: createMemoryHistory(
+      options?.initialEntries === undefined
+        ? undefined
+        : { initialEntries: options.initialEntries }
+    ),
     routeTree: createRootRoute({
       component: () => (
         <LinkProvider component={RouterLink}>
-          <Toasty>
-            <AccountContext value={ADA}>
-              <TestOrganizationsProvider>
-                <Sidebar.Provider>{ui}</Sidebar.Provider>
-              </TestOrganizationsProvider>
-            </AccountContext>
-          </Toasty>
+          <Toasty>{ui}</Toasty>
         </LinkProvider>
       ),
     }),
   });
 
   render(
-    <QueryClientProvider client={createTestQueryClient()}>
+    <QueryClientProvider
+      client={options?.queryClient ?? createTestQueryClient()}
+    >
       <RouterProvider router={router} />
     </QueryClientProvider>
   );
 
   return router;
 };
+
+/**
+ * Renders `ui` as signed-in pages see it: inside the router, with Kumo's
+ * links routed through it, the query client, toasts, the signed-in account
+ * and the tab's Organization. Returns the router, so a test can see where a
+ * link went.
+ */
+export const renderWithOrganizations = (ui: React.ReactNode) =>
+  renderInAppRouter(
+    <AccountContext value={ADA}>
+      <TestOrganizationsProvider>
+        <Sidebar.Provider>{ui}</Sidebar.Provider>
+      </TestOrganizationsProvider>
+    </AccountContext>
+  );

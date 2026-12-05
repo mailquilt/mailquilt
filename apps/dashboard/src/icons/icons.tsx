@@ -48,10 +48,9 @@ import {
   ViewOffIcon,
   WebDesign01Icon,
 } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
 import type { IconSvgElement } from "@hugeicons/react";
 import type { IconProps, IconWeight } from "@phosphor-icons/react";
-import { createContext, forwardRef, useContext } from "react";
+import { createContext, createElement, forwardRef, useContext } from "react";
 
 /** Phosphor's context for a default size, colour and weight; Kumo sets it. */
 export const IconContext = createContext<IconProps>({});
@@ -69,6 +68,11 @@ const STROKE: Record<IconWeight, number> = {
 const STROKE_ONLY = /\bfill-current\b/gu;
 
 const hugeicon = (icon: IconSvgElement, name: string) => {
+  const orderedIcon = [
+    ...icon.filter(([, attrs]) => attrs.opacity !== undefined),
+    ...icon.filter(([, attrs]) => attrs.opacity === undefined),
+  ];
+
   const Drawn = forwardRef<SVGSVGElement, IconProps>(
     (
       { alt, children, className, color, mirrored, size, weight, ...props },
@@ -87,25 +91,49 @@ const hugeicon = (icon: IconSvgElement, name: string) => {
         ?.replaceAll(STROKE_ONLY, "")
         .trim();
 
+      const resolvedSize = size ?? contextSize ?? "1em";
+      const strokeWidth = STROKE[weight ?? contextWeight ?? "regular"];
+
+      const hasAccessibleLabel = Boolean(
+        alt ||
+        props["aria-label"] ||
+        props["aria-labelledby"] ||
+        contextProps["aria-label"] ||
+        contextProps["aria-labelledby"]
+      );
+
       return (
-        <HugeiconsIcon
+        <svg
+          aria-hidden={hasAccessibleLabel ? undefined : true}
+          role={hasAccessibleLabel ? "img" : undefined}
           {...contextProps}
           {...props}
-          aria-hidden={alt ? undefined : true}
-          color={color ?? contextColor ?? "currentColor"}
-          icon={icon}
-          ref={ref}
-          size={size ?? contextSize ?? "1em"}
-          strokeWidth={STROKE[weight ?? contextWeight ?? "regular"]}
           className={
             mirrored || contextMirrored
               ? `${classes ?? ""} -scale-x-100`
               : classes
           }
+          color={color ?? contextColor ?? "currentColor"}
+          fill="none"
+          height={resolvedSize}
+          ref={ref}
+          stroke="currentColor"
+          strokeWidth={strokeWidth}
+          viewBox="0 0 24 24"
+          width={resolvedSize}
+          xmlns="http://www.w3.org/2000/svg"
         >
           {alt ? <title>{alt}</title> : null}
+          {orderedIcon.map(([tag, attrs]) =>
+            createElement(tag, {
+              ...attrs,
+              key: attrs.key,
+              stroke: "currentColor",
+              strokeWidth,
+            })
+          )}
           {children}
-        </HugeiconsIcon>
+        </svg>
       );
     }
   );
