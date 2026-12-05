@@ -275,4 +275,98 @@ describe("S3 storage adapter", () => {
       );
     }
   );
+
+  it.effect(
+    "cancels unconsumed response bodies on DELETE, PUT, and non-2xx/404 GET responses and scrubs emails and API keys from transport errors",
+    () => {
+      const cancelled: string[] = [];
+
+      const trackedResponse = (label: string, status: number) => {
+        const body = new ReadableStream<Uint8Array>({
+          cancel() {
+            cancelled.push(label);
+          },
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("response-body"));
+            controller.close();
+          },
+        });
+
+        return new Response(body, { status });
+      };
+
+      const statuses = [
+        { label: "put-200", status: 200 },
+        { label: "put-503", status: 503 },
+        { label: "delete-200", status: 200 },
+        { label: "delete-500", status: 500 },
+        { label: "get-404", status: 404 },
+        { label: "get-503", status: 503 },
+      ];
+
+      let index = 0;
+
+      const fake = fakeHttpClient(() => {
+        const current = statuses[index];
+        index += 1;
+
+        return trackedResponse(
+          current?.label ?? "extra",
+          current?.status ?? 200
+        );
+      });
+
+      const leakyTransport = Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.fail(
+            new HttpClientError.HttpClientError({
+              reason: new HttpClientError.TransportError({
+                cause: new Error(
+                  "proxy rejected o'brien@example.com with mq_live_999 and ?token=1.abc.def"
+                ),
+                request,
+              }),
+            })
+          )
+        )
+      );
+
+      return Effect.gen(function* verifyBodyReleaseAndScrubbing() {
+        const storage = yield* Storage;
+
+        yield* storage.put("k", new Uint8Array([1]), "image/png");
+        yield* Effect.flip(storage.put("k", new Uint8Array([1]), "image/png"));
+        yield* storage.delete("k");
+        yield* Effect.flip(storage.delete("k"));
+        assert.isTrue(Option.isNone(yield* storage.get("k")));
+        yield* Effect.flip(storage.get("k"));
+
+        assert.deepStrictEqual(cancelled, [
+          "put-200",
+          "put-503",
+          "delete-200",
+          "delete-500",
+          "get-404",
+          "get-503",
+        ]);
+
+        const scrubbedError = yield* Effect.gen(function* runLeaky() {
+          const leaky = yield* Storage;
+
+          return yield* Effect.flip(leaky.get("k"));
+        }).pipe(
+          Effect.provide(
+            s3StorageLayer(config).pipe(Layer.provide(leakyTransport))
+          )
+        );
+
+        assert.notInclude(scrubbedError.detail, "o'brien@example.com");
+        assert.notInclude(scrubbedError.detail, "mq_live_999");
+        assert.notInclude(scrubbedError.detail, "1.abc.def");
+      }).pipe(
+        Effect.provide(s3StorageLayer(config).pipe(Layer.provide(fake.layer)))
+      );
+    }
+  );
 });

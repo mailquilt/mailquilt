@@ -61,6 +61,7 @@ import type {
 import {
   acquireBoss,
   Boss,
+  BOSS_STOP_TIMEOUT_MS,
   consumeQueueJobs,
   logBossError,
   MAINTENANCE_QUEUE_OPTIONS,
@@ -68,6 +69,7 @@ import {
   QueueWorkersLive,
   runMaintenanceJob,
 } from "../src/queue.ts";
+import type { BossErrorEvent } from "../src/queue.ts";
 
 const MESSAGES_QUEUE = "mailquilt";
 
@@ -546,6 +548,43 @@ describe("Node queue consumer", () => {
   );
 
   vitestIt.effect(
+    "formats plain-object pg-boss error events cleanly without [object Object] and scrubs secrets",
+    () =>
+      Effect.gen(function* plainObjectBossError() {
+        const { layer: loggerLayer, lines } = recordingLogger();
+
+        yield* logBossError({
+          code: "ECONNRESET",
+          message:
+            "connection reset for o'brien@example.com with Bearer tok_secret",
+        }).pipe(Effect.provide(loggerLayer));
+
+        yield* logBossError({ detail: "worker heartbeat missed" }).pipe(
+          Effect.provide(loggerLayer)
+        );
+
+        assert.strictEqual(lines.length, 2);
+
+        const first = decodeLogEntry(lines[0] ?? "");
+        const second = decodeLogEntry(lines[1] ?? "");
+
+        assert.notInclude(first.annotations.reason ?? "", "[object Object]");
+        assert.include(
+          first.annotations.reason ?? "",
+          "ECONNRESET: connection reset"
+        );
+        assert.notInclude(lines[0] ?? "", "o'brien@example.com");
+        assert.notInclude(lines[0] ?? "", "tok_secret");
+
+        assert.notInclude(second.annotations.reason ?? "", "[object Object]");
+        assert.include(
+          second.annotations.reason ?? "",
+          "worker heartbeat missed"
+        );
+      })
+  );
+
+  vitestIt.effect(
     "marks a Contact CSV import failed when its final queue retry exhausts",
     () =>
       Effect.gen(function* exhaustedContactImport() {
@@ -630,6 +669,7 @@ type RecordedHandler = WorkHandler<object, void>;
 const recordingBoss = (handlers: Map<string, RecordedHandler>) =>
   Layer.mock(Boss, {
     insert: () => Promise.resolve(null),
+    offWork: () => Promise.resolve(),
     schedule: () => Promise.resolve(),
     // SAFETY: QueueWorkersLive always registers two-argument work(name, handler) callbacks.
     work: ((name: string, handler: RecordedHandler) => {
@@ -670,8 +710,17 @@ describe("QueueWorkersLive and maintenance", () => {
           return Promise.resolve(`worker-${name}`);
         };
 
+        const offWork: PgBoss["offWork"] = (name, options) => {
+          events.push(
+            `offWork:${name}:${options?.id ?? ""}:${String(options?.wait)}`
+          );
+
+          return Promise.resolve();
+        };
+
         const fakeBoss = Layer.mock(Boss, {
           insert: () => Promise.resolve(null),
+          offWork,
           schedule,
           work,
         });
@@ -694,6 +743,8 @@ describe("QueueWorkersLive and maintenance", () => {
           `work:${MESSAGES_QUEUE}`,
           `work:${MAINTENANCE_QUEUE}`,
           `schedule:${MAINTENANCE_QUEUE}`,
+          `offWork:${MAINTENANCE_QUEUE}:worker-${MAINTENANCE_QUEUE}:false`,
+          `offWork:${MESSAGES_QUEUE}:worker-${MESSAGES_QUEUE}:false`,
         ]);
         assert.deepStrictEqual(schedules, [
           {
@@ -908,7 +959,7 @@ describe("QueueWorkersLive and maintenance", () => {
           readonly options: QueueOptions | undefined;
         }[] = [];
 
-        const listeners: ((error: Error) => void)[] = [];
+        const listeners: ((error: BossErrorEvent) => void)[] = [];
 
         let stoppedWith: StopOptions | undefined;
 
@@ -940,7 +991,10 @@ describe("QueueWorkersLive and maintenance", () => {
 
         assert.isTrue(Exit.isFailure(failingExit));
         assert.strictEqual(listeners.length, 1);
-        assert.deepStrictEqual(stoppedWith, { graceful: true });
+        assert.deepStrictEqual(stoppedWith, {
+          graceful: true,
+          timeout: BOSS_STOP_TIMEOUT_MS,
+        });
         assert.deepStrictEqual(
           created.find((entry) => entry.name === MAINTENANCE_QUEUE)?.options,
           MAINTENANCE_QUEUE_OPTIONS

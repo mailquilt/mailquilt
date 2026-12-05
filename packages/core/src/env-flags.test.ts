@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Exit } from "effect";
+import { ConfigProvider, Effect, Exit } from "effect";
 
+import { DeploymentMode, DeploymentModeFromEnv } from "./deployment-mode.ts";
 import { parseOptionalBooleanFlag } from "./env-flags.ts";
 
 describe(parseOptionalBooleanFlag, () => {
@@ -28,6 +29,33 @@ describe(parseOptionalBooleanFlag, () => {
 
         assert.isTrue(Exit.isFailure(exit));
       }
+    })
+  );
+});
+
+const loadHosted = (env: Record<string, string>) =>
+  Effect.gen(function* readMode() {
+    return (yield* DeploymentMode).hosted;
+  }).pipe(
+    Effect.provide(DeploymentModeFromEnv),
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env)))
+  );
+
+describe("DeploymentModeFromEnv validation", () => {
+  it.effect("parses MAILQUILT_HOSTED strictly and rejects invalid values", () =>
+    Effect.gen(function* testDeploymentMode() {
+      assert.isFalse(yield* loadHosted({}));
+      assert.isFalse(yield* loadHosted({ MAILQUILT_HOSTED: "" }));
+      assert.isFalse(yield* loadHosted({ MAILQUILT_HOSTED: "false" }));
+      assert.isFalse(yield* loadHosted({ MAILQUILT_HOSTED: "0" }));
+      assert.isTrue(yield* loadHosted({ MAILQUILT_HOSTED: "true" }));
+      assert.isTrue(yield* loadHosted({ MAILQUILT_HOSTED: "1" }));
+
+      const invalid = yield* Effect.exit(
+        loadHosted({ MAILQUILT_HOSTED: "yes" })
+      );
+
+      assert.isTrue(Exit.isFailure(invalid));
     })
   );
 });

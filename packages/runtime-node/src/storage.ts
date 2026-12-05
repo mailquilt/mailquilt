@@ -1,7 +1,20 @@
-import { Storage, StorageError, StorageUnconfigured } from "@repo/core";
+import {
+  scrubLogText,
+  Storage,
+  StorageError,
+  StorageUnconfigured,
+} from "@repo/core";
 import { AwsV4Signer } from "aws4fetch";
-import { Config, Duration, Effect, Layer, Option, Redacted } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import {
+  Config,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Stream,
+} from "effect";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 const REQUEST_TIMEOUT = Duration.seconds(30);
 
@@ -40,15 +53,20 @@ const objectUrl = (config: S3StorageConfig, key: string) => {
 
 const URL_PATTERN = /\bhttps?:\/\/[^\s)]+/giu;
 
-const AWS_CREDENTIAL_PATTERN = /\bCredential=[^\s,/"]+/giu;
-
-const BEARER_TOKEN_PATTERN = /\bBearer\s+\S+/giu;
-
 const sanitizeStorageCause = (message: string) =>
-  message
-    .replaceAll(URL_PATTERN, "[redacted-url]")
-    .replaceAll(AWS_CREDENTIAL_PATTERN, "Credential=[redacted]")
-    .replaceAll(BEARER_TOKEN_PATTERN, "Bearer [redacted]");
+  scrubLogText(message.replaceAll(URL_PATTERN, "[redacted-url]"));
+
+const releaseResponseBody = (response: HttpClientResponse.HttpClientResponse) =>
+  Option.match(HttpClientResponse.toWeb(response), {
+    onNone: () => Stream.runDrain(response.stream).pipe(Effect.ignore),
+    onSome: (web) => {
+      const { body } = web;
+
+      return body === null
+        ? Effect.void
+        : Effect.promise(() => body.cancel()).pipe(Effect.ignore);
+    },
+  });
 
 const toStorageError = (operation: string, cause: unknown) =>
   new StorageError({
@@ -137,6 +155,7 @@ export const s3StorageLayer = (config: S3StorageConfig) =>
             "DELETE",
             Effect.gen(function* deleteObject() {
               const response = yield* signAndSend("DELETE", key);
+              yield* releaseResponseBody(response);
 
               if (
                 response.status === 404 ||
@@ -159,10 +178,14 @@ export const s3StorageLayer = (config: S3StorageConfig) =>
               const response = yield* signAndSend("GET", key);
 
               if (response.status === 404) {
+                yield* releaseResponseBody(response);
+
                 return Option.none();
               }
 
               if (response.status < 200 || response.status >= 300) {
+                yield* releaseResponseBody(response);
+
                 return yield* new StorageError({
                   detail: `S3 GET returned HTTP ${response.status}.`,
                   reason: response.status >= 500 ? "unavailable" : "failed",
@@ -192,6 +215,8 @@ export const s3StorageLayer = (config: S3StorageConfig) =>
                 body,
                 contentType
               );
+
+              yield* releaseResponseBody(response);
 
               if (response.status >= 200 && response.status < 300) {
                 return;

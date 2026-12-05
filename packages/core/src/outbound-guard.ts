@@ -1,6 +1,5 @@
-import { Array as Arr, Context, Effect, Layer, Option } from "effect";
-import type { Dns } from "effect/net";
-import { AddressResolver, IpNetwork, NetAddress } from "effect/net";
+import { Array as Arr, Context, Effect, Layer, Option, Result } from "effect";
+import { Dns, Host, IpNetwork, NetAddress } from "effect/net";
 
 import { HostLookupFailed } from "./host-lookup-failed.ts";
 import { HostNotFound } from "./host-not-found.ts";
@@ -180,6 +179,28 @@ export const resolveBlockPrivateNetworks = (options: {
   readonly hosted: boolean;
 }) => options.hosted || options.blockPrivateNetworks;
 
+const resolveScopedLiteral = (
+  host: string,
+  literal: NetAddress.ScopedIpv6Literal,
+  port: number,
+  isBlocked: (address: NetAddress.IpAddress) => boolean
+) => {
+  const bare = literal.slice(0, literal.indexOf("%"));
+  const ip = NetAddress.ipv6FromString(bare);
+
+  if (Result.isFailure(ip)) {
+    return Effect.fail(new HostNotFound({ host }));
+  }
+
+  if (isBlocked(ip.success)) {
+    return Effect.fail(new OutboundBlocked({ host }));
+  }
+
+  return Effect.fromResult(
+    NetAddress.inetAddressFromHostString(literal, port)
+  ).pipe(Effect.mapError(() => new HostNotFound({ host })));
+};
+
 /**
  * The outbound guard. With `blockPrivateNetworks`, as on the hosted service,
  * it connects only to public addresses. Without it, as on a self-hosted
@@ -191,8 +212,8 @@ export const resolveBlockPrivateNetworks = (options: {
 export const outboundGuardLayer = (policy: {
   readonly blockPrivateNetworks: boolean;
 }) => {
-  const isBlocked = (address: NetAddress.InetAddress) => {
-    const kind = classifyAddress(address.address);
+  const isBlocked = (address: NetAddress.IpAddress) => {
+    const kind = classifyAddress(address);
 
     return policy.blockPrivateNetworks
       ? kind !== "public"
@@ -202,20 +223,47 @@ export const outboundGuardLayer = (policy: {
   return Layer.effect(
     OutboundGuard,
     Effect.gen(function* outboundGuard() {
-      const resolver = yield* AddressResolver.AddressResolver;
+      const dns = yield* Dns.Dns;
 
       return {
         check: (host, port) =>
           Effect.gen(function* check() {
-            const addresses = yield* resolver
-              .resolve({ host, port })
+            const parsed = yield* Effect.fromResult(
+              Host.hostPortFromInput({ host, port })
+            ).pipe(Effect.mapError(() => new HostNotFound({ host })));
+
+            if (NetAddress.isIpAddress(parsed.host)) {
+              if (isBlocked(parsed.host)) {
+                return yield* new OutboundBlocked({ host });
+              }
+
+              return yield* Effect.fromResult(
+                NetAddress.inetAddress(parsed.host, parsed.port)
+              ).pipe(Effect.mapError(() => new HostNotFound({ host })));
+            }
+
+            if (NetAddress.isScopedIpv6Literal(parsed.host)) {
+              return yield* resolveScopedLiteral(
+                host,
+                parsed.host,
+                parsed.port,
+                isBlocked
+              );
+            }
+
+            // WARNING: query `Dns` directly rather than `AddressResolver`, which silently drops link-local IPv6 (`fe80::/10`) results and turns all-link-local lookups into `NetAddressError`.
+            const addresses = yield* dns
+              .lookup(parsed.host)
               .pipe(Effect.mapError((error) => lookupError(host, error)));
 
             if (addresses.some((address) => isBlocked(address))) {
               return yield* new OutboundBlocked({ host });
             }
 
-            return Arr.headNonEmpty(addresses);
+            return NetAddress.inetAddressUnsafe(
+              Arr.headNonEmpty(addresses),
+              parsed.port
+            );
           }),
       };
     })

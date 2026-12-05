@@ -1,5 +1,6 @@
 import {
   AbuseContact,
+  DeploymentMode,
   PublicPagesUrl,
   PublicUrl,
   signedTokensLayer,
@@ -10,7 +11,15 @@ import { Config, Effect, Layer, Option, Schema } from "effect";
 const isValidEmailAddress = Schema.is(EmailAddress);
 
 const parseHttpUrl = (value: string, name: string) => {
-  const parsed = URL.parse(value);
+  const trimmed = value.trim();
+
+  if (trimmed === "") {
+    return Effect.die(
+      new Error(`${name} must be an absolute http or https URL`)
+    );
+  }
+
+  const parsed = URL.parse(trimmed);
 
   if (
     parsed === null ||
@@ -41,16 +50,13 @@ const parseOptionalAbuseEmail = (raw: Option.Option<string>) => {
  * What links in emails and public pages need: `SignedTokens` keyed from
  * `ENCRYPTION_KEYS` (ADR 0016), `PublicUrl` from `APP_URL`, `PublicPagesUrl`
  * from optional `PUBLIC_PAGES_URL` (falling back to `APP_URL`, or required
- * with a distinct origin when `MAILQUILT_HOSTED=true`), and optional
+ * with a distinct hostname when `MAILQUILT_HOSTED=true`), and optional
  * `AbuseContact` from `ABUSE_EMAIL`.
  */
 export const EmailLinksFromEnv = Layer.unwrap(
   Effect.gen(function* emailLinksFromEnv() {
     const keys = yield* Config.Redacted("ENCRYPTION_KEYS");
-
-    const hosted = yield* Config.Boolean("MAILQUILT_HOSTED").pipe(
-      Config.withDefault(false)
-    );
+    const { hosted } = yield* DeploymentMode;
 
     const appUrl = yield* parseHttpUrl(
       yield* Config.NonEmptyString("APP_URL"),
@@ -65,12 +71,14 @@ export const EmailLinksFromEnv = Layer.unwrap(
       ? yield* parseHttpUrl(rawPublicPagesUrl.value, "PUBLIC_PAGES_URL")
       : appUrl;
 
-    const separateDomain = publicPagesUrl.origin !== appUrl.origin;
+    // WARNING: cookies are scoped by hostname, not port (RFC 6265), so compare hostnames rather than origins.
+    const separateDomain =
+      publicPagesUrl.hostname.toLowerCase() !== appUrl.hostname.toLowerCase();
 
     if (hosted && !separateDomain) {
       return yield* Effect.die(
         new Error(
-          "MAILQUILT_HOSTED=true requires PUBLIC_PAGES_URL to be set to a distinct origin from APP_URL"
+          "MAILQUILT_HOSTED=true requires PUBLIC_PAGES_URL to be set to a distinct hostname from APP_URL"
         )
       );
     }

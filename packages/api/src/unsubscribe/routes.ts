@@ -15,6 +15,7 @@ import {
   tokenParam,
 } from "../public-pages/responses.ts";
 import { PAGE_FIELD } from "../public-pages/shell.ts";
+import { TOKEN_SAFE_NOT_FOUND_HEADERS } from "../security-headers.ts";
 import {
   brokenLinkPage,
   confirmPage,
@@ -70,6 +71,12 @@ const showPage = Effect.gen(function* showUnsubscribePage() {
   );
 });
 
+const oneClickText = (text: string, status = 200) =>
+  HttpServerResponse.text(text, {
+    headers: TOKEN_SAFE_NOT_FOUND_HEADERS,
+    status,
+  });
+
 const act = (step: {
   readonly run: (
     token: string
@@ -83,16 +90,12 @@ const act = (step: {
 
     return yield* step.run(token).pipe(
       Effect.as(
-        oneClick
-          ? HttpServerResponse.text("Unsubscribed.")
-          : seeOther(pathOf(token))
+        oneClick ? oneClickText("Unsubscribed.") : seeOther(pathOf(token))
       ),
       Effect.catchTag("InvalidToken", () =>
         Effect.succeed(
           oneClick
-            ? HttpServerResponse.text("This unsubscribe link doesn’t work.", {
-                status: 404,
-              })
+            ? oneClickText("This unsubscribe link doesn’t work.", 404)
             : page(brokenLinkPage(), 404)
         )
       ),
@@ -100,9 +103,7 @@ const act = (step: {
         logFailure(Cause.die(defect)).pipe(
           Effect.as(
             oneClick
-              ? HttpServerResponse.text("Unsubscribing didn’t work.", {
-                  status: 500,
-                })
+              ? oneClickText("Unsubscribing didn’t work.", 500)
               : page(failedPage(step.failed, step.path(token)), 500)
           )
         )

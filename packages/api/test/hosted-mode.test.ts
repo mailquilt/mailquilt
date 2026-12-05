@@ -173,8 +173,16 @@ layer(
         ];
 
         for (const page of pages) {
-          const response = yield* Effect.promise(() =>
+          const onAppHost = yield* Effect.promise(() =>
             fetchApp(`${APP_URL}${page.path}`, {
+              headers: { "x-forwarded-proto": "https" },
+            })
+          );
+
+          assert.strictEqual(onAppHost.status, 404);
+
+          const response = yield* Effect.promise(() =>
+            fetchApp(`${PUBLIC_PAGES_ORIGIN}${page.path}`, {
               headers: { "x-forwarded-proto": "https" },
             })
           );
@@ -201,6 +209,12 @@ layer(
           assert.include(html, 'href="/abuse"');
           assert.include(html, "Report abuse");
         }
+
+        const apiOnPublicPagesHost = yield* Effect.promise(() =>
+          fetchApp(`${PUBLIC_PAGES_ORIGIN}/api/instance`)
+        );
+
+        assert.strictEqual(apiOnPublicPagesHost.status, 404);
       })
   );
 
@@ -230,8 +244,14 @@ layer(
           `${PUBLIC_PAGES_ORIGIN}/subscribe/acme-hosted-pages`
         );
 
-        const signupResponse = yield* Effect.promise(() =>
+        const signupOnAppHost = yield* Effect.promise(() =>
           fetchApp(`${APP_URL}/subscribe/acme-hosted-pages`)
+        );
+
+        assert.strictEqual(signupOnAppHost.status, 404);
+
+        const signupResponse = yield* Effect.promise(() =>
+          fetchApp(`${PUBLIC_PAGES_ORIGIN}/subscribe/acme-hosted-pages`)
         );
 
         assert.strictEqual(signupResponse.status, 200);
@@ -268,9 +288,22 @@ layer(
           query: { filename: "logo.png" },
         });
 
-        const expectedImageUrl = `${PUBLIC_PAGES_ORIGIN}${imagePublicPath(org.id, uploadedImage.id)}`;
+        const expectedImagePath = imagePublicPath(org.id, uploadedImage.id);
+        const expectedImageUrl = `${PUBLIC_PAGES_ORIGIN}${expectedImagePath}`;
 
         assert.strictEqual(uploadedImage.url, expectedImageUrl);
+
+        const imageOnAppHost = yield* Effect.promise(() =>
+          fetchApp(`${APP_URL}${expectedImagePath}`)
+        );
+
+        assert.strictEqual(imageOnAppHost.status, 404);
+
+        const imageOnPublicPagesHost = yield* Effect.promise(() =>
+          fetchApp(expectedImageUrl)
+        );
+
+        assert.strictEqual(imageOnPublicPagesHost.status, 200);
 
         const listedImages = yield* client.images.list({
           params: { organizationId: org.id },
@@ -306,7 +339,7 @@ layer(
         });
 
         const signupBeforeSuspend = yield* Effect.promise(() =>
-          fetchApp(`${APP_URL}/subscribe/acme-suspend-test`)
+          fetchApp(`${PUBLIC_PAGES_ORIGIN}/subscribe/acme-suspend-test`)
         );
 
         assert.strictEqual(signupBeforeSuspend.status, 200);
@@ -366,6 +399,9 @@ layer(
         });
 
         assert.strictEqual(eventsAfterSuspend.events.length, 1);
+        assert.isNull(eventsAfterSuspend.events[0]?.actorEmail);
+        assert.isNull(eventsAfterSuspend.events[0]?.actorUserId);
+        assert.isNull(eventsAfterSuspend.events[0]?.ipAddress);
 
         const sentCountBefore = (yield* outbox.sent).length;
 
@@ -451,7 +487,7 @@ layer(
         assert.strictEqual((yield* outbox.sent).length, sentCountBefore);
 
         const signupWhileSuspended = yield* Effect.promise(() =>
-          fetchApp(`${APP_URL}/subscribe/acme-suspend-test`)
+          fetchApp(`${PUBLIC_PAGES_ORIGIN}/subscribe/acme-suspend-test`)
         );
 
         assert.strictEqual(signupWhileSuspended.status, 404);
@@ -459,7 +495,7 @@ layer(
         const blockedSignupEmail = uniqueEmail();
 
         const signupPostWhileSuspended = yield* Effect.promise(() =>
-          fetchApp(`${APP_URL}/subscribe/acme-suspend-test`, {
+          fetchApp(`${PUBLIC_PAGES_ORIGIN}/subscribe/acme-suspend-test`, {
             body: new URLSearchParams({
               email: blockedSignupEmail,
               website: "",
@@ -507,7 +543,7 @@ layer(
         assert.isNull(unsuspended.suspendedReason);
 
         const signupAfterUnsuspend = yield* Effect.promise(() =>
-          fetchApp(`${APP_URL}/subscribe/acme-suspend-test`)
+          fetchApp(`${PUBLIC_PAGES_ORIGIN}/subscribe/acme-suspend-test`)
         );
 
         assert.strictEqual(signupAfterUnsuspend.status, 200);
@@ -518,6 +554,9 @@ layer(
         });
 
         assert.strictEqual(eventsAfterUnsuspend.events.length, 1);
+        assert.isNull(eventsAfterUnsuspend.events[0]?.actorEmail);
+        assert.isNull(eventsAfterUnsuspend.events[0]?.actorUserId);
+        assert.isNull(eventsAfterUnsuspend.events[0]?.ipAddress);
 
         const sentAfterUnsuspend = yield* client.campaigns.send({
           params: { campaignId: blockedDraft.id, organizationId: org.id },

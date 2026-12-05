@@ -61,13 +61,37 @@ layer(TestApp, { timeout: "2 minutes" })("Unsubscribe", (test) => {
           "grace@example.com",
         ]);
 
-        const urlEncoded = yield* post(unsubscribePath(ada ?? {}), ONE_CLICK);
+        const fetchApp = yield* AppFetch;
+        const adaPath = unsubscribePath(ada ?? {});
+
+        const rawOneClick = yield* Effect.promise(() =>
+          fetchApp(`${APP_URL}${adaPath}`, {
+            body: ONE_CLICK,
+            headers: { "content-type": "application/x-www-form-urlencoded" },
+            method: "POST",
+            redirect: "manual",
+          })
+        );
+
         const multipart = yield* postMultipart(unsubscribePath(grace ?? {}));
 
         assert.deepStrictEqual(
-          [urlEncoded.status, multipart.status],
+          [rawOneClick.status, multipart.status],
           [200, 200]
         );
+        assert.strictEqual(
+          rawOneClick.headers.get("content-security-policy"),
+          "default-src 'none'; frame-ancestors 'none'"
+        );
+        assert.strictEqual(
+          rawOneClick.headers.get("referrer-policy"),
+          "no-referrer"
+        );
+        assert.strictEqual(
+          rawOneClick.headers.get("cache-control"),
+          "no-store"
+        );
+        assert.strictEqual(rawOneClick.headers.get("x-robots-tag"), "noindex");
         assert.deepStrictEqual(
           [
             yield* statusOn(owner, list.id, "ada@example.com"),

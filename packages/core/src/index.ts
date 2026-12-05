@@ -2,6 +2,8 @@ export { catchNonInterruptCause } from "./catch-non-interrupt.ts";
 
 export { scrubLogText } from "./log-scrub.ts";
 
+export { parseOptionalBooleanFlag } from "./env-flags.ts";
+
 export {
   ApiKeys,
   asApiKeyOf,
@@ -171,6 +173,7 @@ export { checkHealth, DatabaseHealth } from "./health.ts";
 
 export {
   flushObservability,
+  JsonLoggingLive,
   ObservabilityFromEnv,
   parseOtlpEndpoint,
   parseOtlpHeaders,
@@ -225,7 +228,10 @@ export {
   updateTrackingDomain,
 } from "./organizations.ts";
 
-export type { OrganizationOwnerAlertTarget } from "./organizations.ts";
+export type {
+  OrganizationOwnerAlertTarget,
+  RemovedOrganization,
+} from "./organizations.ts";
 
 export { checkRecentSignIn, requireRecentSignIn } from "./recent-sign-in.ts";
 
@@ -493,6 +499,7 @@ export type {
 
 export {
   deleteImage,
+  getPublicImage,
   Images,
   listImages,
   serveImage,

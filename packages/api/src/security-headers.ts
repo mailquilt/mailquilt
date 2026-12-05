@@ -48,33 +48,78 @@ const isHttpsRequest = (url: string, forwardedProto: string | undefined) => {
 
 const LEADING_SLASHES = /^\/+/u;
 
-const extractPathname = (url: string) => {
+/** Prefixes of public pages that may carry signed tokens or untrusted paths. */
+export const TOKEN_PUBLIC_PREFIXES = [
+  "/unsubscribe",
+  "/preferences",
+  "/confirm",
+  "/subscribe",
+  "/t",
+  "/legal",
+  "/abuse",
+] as const;
+
+/** All non-dashboard prefixes that must never inherit `DASHBOARD_CSP` or SPA fallback. */
+export const NON_DASHBOARD_PREFIXES = [
+  "/api",
+  "/health",
+  "/images",
+  ...TOKEN_PUBLIC_PREFIXES,
+] as const;
+
+/** Token-safe headers attached to 404 responses under public prefixes. */
+export const TOKEN_SAFE_NOT_FOUND_HEADERS = {
+  "Cache-Control": "no-store",
+  "Content-Security-Policy": API_CSP,
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "X-Robots-Tag": "noindex",
+} as const;
+
+/** Extracts and normalizes a request URL pathname, collapsing leading slashes. */
+export const extractNormalizedPathname = (url: string) => {
   const absolute = URL.parse(url);
 
   if (absolute !== null) {
-    return absolute.pathname;
+    return absolute.pathname.replace(LEADING_SLASHES, "/");
   }
 
   const normalized = url.replace(LEADING_SLASHES, "/");
   const relative = URL.parse(normalized, "http://localhost");
 
-  return relative?.pathname ?? normalized;
+  return (relative?.pathname ?? normalized).replace(LEADING_SLASHES, "/");
 };
 
-const isApiPath = (url: string) => {
-  const pathname = extractPathname(url).replace(LEADING_SLASHES, "/");
+export const matchesPathPrefix = (pathname: string, prefix: string) =>
+  pathname === prefix || pathname.startsWith(`${prefix}/`);
 
-  return pathname === "/api" || pathname.startsWith("/api/");
-};
+/** Returns `true` when `pathname` is under a token-bearing or public-page prefix. */
+export const isTokenPublicPath = (pathname: string) =>
+  TOKEN_PUBLIC_PREFIXES.some((prefix) => matchesPathPrefix(pathname, prefix));
 
-const defaultCspFor = (url: string) =>
-  isApiPath(url) ? API_CSP : DASHBOARD_CSP;
+/** Returns `true` when `pathname` belongs to API, health, images, or public pages rather than the dashboard SPA. */
+export const isNonDashboardPath = (pathname: string) =>
+  NON_DASHBOARD_PREFIXES.some((prefix) => matchesPathPrefix(pathname, prefix));
+
+const isDashboardResponse = (
+  request: HttpServerRequest.HttpServerRequest,
+  response: HttpServerResponse.HttpServerResponse,
+  pathname: string
+) =>
+  (request.method === "GET" || request.method === "HEAD") &&
+  (response.status === 200 ||
+    response.status === 206 ||
+    response.status === 304) &&
+  !isNonDashboardPath(pathname);
 
 const addSecurityHeaders = (
   request: HttpServerRequest.HttpServerRequest,
   response: HttpServerResponse.HttpServerResponse
 ) => {
   const existing = response.headers;
+  const pathname = extractNormalizedPathname(request.url);
+  const tokenPublic = isTokenPublicPath(pathname);
   const additions: Record<string, string> = {};
 
   if (!HttpHeaders.has(existing, "x-content-type-options")) {
@@ -86,11 +131,29 @@ const addSecurityHeaders = (
   }
 
   if (!HttpHeaders.has(existing, "referrer-policy")) {
-    additions["referrer-policy"] = DEFAULT_REFERRER_POLICY;
+    additions["referrer-policy"] = tokenPublic
+      ? "no-referrer"
+      : DEFAULT_REFERRER_POLICY;
+  }
+
+  if (tokenPublic) {
+    if (!HttpHeaders.has(existing, "cache-control")) {
+      additions["cache-control"] = "no-store";
+    }
+
+    if (!HttpHeaders.has(existing, "x-robots-tag")) {
+      additions["x-robots-tag"] = "noindex";
+    }
   }
 
   if (!HttpHeaders.has(existing, "content-security-policy")) {
-    additions["content-security-policy"] = defaultCspFor(request.url);
+    additions["content-security-policy"] = isDashboardResponse(
+      request,
+      response,
+      pathname
+    )
+      ? DASHBOARD_CSP
+      : API_CSP;
   }
 
   if (

@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { AddressResolver, Dns, NetAddress } from "effect/net";
+import { Dns, NetAddress } from "effect/net";
 
 import {
   classifyAddress,
@@ -64,17 +64,18 @@ describe("classifying an address an outbound request would connect to", () => {
 });
 
 const HOSTS = {
-  "mail.example.com": ["93.184.215.14"],
-  "relay.internal": ["10.0.0.25"],
+  "link-local-v6.example.com": ["fe80::1"],
   "localhost.example.com": ["127.0.0.1"],
+  "mail.example.com": ["93.184.215.14"],
   "metadata.example.com": ["169.254.169.254"],
-  "reserved.example.com": ["192.0.2.1"],
+  "mixed-link-local-v6.example.com": ["93.184.215.14", "fe80::1"],
   "mixed.example.com": ["93.184.215.14", "10.0.0.25"],
+  "relay.internal": ["10.0.0.25"],
+  "reserved.example.com": ["192.0.2.1"],
 };
 
 const guardWith = (blockPrivateNetworks: boolean) =>
   outboundGuardLayer({ blockPrivateNetworks }).pipe(
-    Layer.provide(AddressResolver.layer()),
     Layer.provide(Dns.layerStatic({ hosts: HOSTS }))
   );
 
@@ -121,6 +122,16 @@ describe("the outbound guard on the hosted service", () => {
         yield* refusal("mixed.example.com"),
         "OutboundBlocked"
       );
+      assert.strictEqual(
+        yield* refusal("link-local-v6.example.com"),
+        "OutboundBlocked"
+      );
+      assert.strictEqual(
+        yield* refusal("mixed-link-local-v6.example.com"),
+        "OutboundBlocked"
+      );
+      assert.strictEqual(yield* refusal("fe80::1"), "OutboundBlocked");
+      assert.strictEqual(yield* refusal("fe80::1%eth0"), "OutboundBlocked");
     }).pipe(Effect.provide(guardWith(true)))
   );
 
@@ -158,7 +169,6 @@ describe("the outbound guard when DNS fails", () => {
     }).pipe(
       Effect.provide(
         outboundGuardLayer({ blockPrivateNetworks: true }).pipe(
-          Layer.provide(AddressResolver.layer()),
           Layer.provide(failingDns)
         )
       )
@@ -186,6 +196,14 @@ describe("the outbound guard on a self-hosted install", () => {
           "OutboundBlocked"
         );
         assert.strictEqual(yield* refusal("169.254.10.10"), "OutboundBlocked");
+        assert.strictEqual(
+          yield* refusal("link-local-v6.example.com"),
+          "OutboundBlocked"
+        );
+        assert.strictEqual(
+          yield* refusal("mixed-link-local-v6.example.com"),
+          "OutboundBlocked"
+        );
         assert.strictEqual(
           yield* refusal("reserved.example.com"),
           "OutboundBlocked"

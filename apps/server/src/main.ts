@@ -13,7 +13,6 @@ import {
   EventRetentionFromEnv,
   HibpPasswordBreachCheckerLive,
   ObservabilityFromEnv,
-  scrubLogText,
   SystemMailerAfterResponding,
   SystemMailerConfigFromEnv,
   SystemMailerLive,
@@ -31,38 +30,42 @@ import {
   SmtpProviderLive,
   StorageFromEnv,
 } from "@repo/runtime-node";
-import { Cause, Config, Context, Effect, Layer, Scope } from "effect";
+import { Config, Context, Effect, Layer, Scope } from "effect";
+import { FetchHttpClient, HttpRouter } from "effect/http";
+
 import {
-  FetchHttpClient,
-  HttpRouter,
-  HttpServerResponse,
-  HttpStaticServer,
-} from "effect/http";
+  HTTP_SHUTDOWN_TIMEOUT,
+  makeDashboardLive,
+  runBootSequence,
+  scrubbedHttpLogger,
+  withBootFailureLogging,
+} from "./server.ts";
 
 const DASHBOARD_DIR = fileURLToPath(
   new URL("../../dashboard/dist/client", import.meta.url)
 );
 
-const HttpServerLive = Layer.unwrap(
-  Effect.gen(function* httpServer() {
-    const port = yield* Config.Port("PORT").pipe(Config.withDefault(3000));
+class ServerPort extends Context.Service<ServerPort, number>()(
+  "server/ServerPort"
+) {}
 
-    return NodeHttpServer.layer(createServer, { port });
+const ServerPortFromEnv = Layer.effect(
+  ServerPort,
+  Effect.gen(function* readServerConfig() {
+    yield* Config.Redacted("DATABASE_URL");
+
+    return yield* Config.Port("PORT").pipe(Config.withDefault(3000));
   })
 );
 
-const DashboardLive = Layer.mergeAll(
-  HttpRouter.add("GET", "/api/*", HttpServerResponse.empty({ status: 404 })),
-  HttpRouter.add("GET", "/images/*", HttpServerResponse.empty({ status: 404 })),
-  HttpStaticServer.layer({
-    cacheControl: "no-cache",
-    root: DASHBOARD_DIR,
-    spa: true,
-  }),
-  HttpStaticServer.layer({
-    cacheControl: "public, max-age=31536000, immutable",
-    prefix: "/assets",
-    root: `${DASHBOARD_DIR}/assets`,
+const HttpServerLive = Layer.unwrap(
+  Effect.gen(function* httpServer() {
+    const port = yield* ServerPort;
+
+    return NodeHttpServer.layer(createServer, {
+      gracefulShutdownTimeout: HTTP_SHUTDOWN_TIMEOUT,
+      port,
+    });
   })
 );
 
@@ -78,68 +81,61 @@ const PasswordBreachCheckerLive = HibpPasswordBreachCheckerLive.pipe(
   Layer.provide(FetchHttpClient.layer)
 );
 
-const CaptchaLive = CaptchaFromEnv.pipe(
-  Layer.provide(FetchHttpClient.layer),
-  Layer.provideMerge(DeploymentModeFromEnv)
-);
+const CaptchaLive = CaptchaFromEnv.pipe(Layer.provide(FetchHttpClient.layer));
 
 const StorageLive = StorageFromEnv.pipe(Layer.provide(FetchHttpClient.layer));
 
-const PortsLive = SystemMailerAfterResponding.pipe(
+const ConfigLive = Layer.mergeAll(
+  AuthConfigFromEnv,
+  CaptchaLive,
+  CloudflareEmailProviderLive,
+  DnsFromEnv,
+  EmailLinksFromEnv,
+  EventRetentionFromEnv,
+  PasswordBreachCheckerLive,
+  ServerPortFromEnv,
+  SesNotificationsLive,
+  SesProviderLive,
+  SmtpProviderLive,
+  StorageLive,
+  SystemMailerConfigFromEnv,
+  UpdateCheckerLive
+).pipe(Layer.provideMerge(DeploymentModeFromEnv));
+
+const RuntimePortsLive = SystemMailerAfterResponding.pipe(
   Layer.provide(SystemMailerLive),
-  Layer.provideMerge(
-    Layer.mergeAll(
-      CaptchaLive,
-      CloudflareEmailProviderLive,
-      DnsFromEnv,
-      EmailLinksFromEnv,
-      EventRetentionFromEnv,
-      PasswordBreachCheckerLive,
-      PostgresPortsLive,
-      SesNotificationsLive,
-      SesProviderLive,
-      SmtpProviderLive,
-      StorageLive,
-      SystemMailerConfigFromEnv,
-      UpdateCheckerLive
-    )
-  )
+  Layer.provideMerge(PostgresPortsLive)
 );
+
+type RequestPorts =
+  | Layer.Success<typeof ConfigLive>
+  | Layer.Success<typeof RuntimePortsLive>;
 
 const ServerLive = HttpRouter.serve(
   Layer.mergeAll(
     ApiLive.pipe(
       HttpRouter.provideRequest(
-        Layer.mergeAll(
-          Layer.effectContext(
-            Effect.context<Layer.Success<typeof PortsLive>>().pipe(
-              Effect.map(Context.omit(Scope.Scope))
-            )
-          ),
-          AuthConfigFromEnv
+        Layer.effectContext(
+          Effect.context<RequestPorts>().pipe(
+            Effect.map(Context.omit(Scope.Scope))
+          )
         )
       )
     ),
-    DashboardLive,
+    makeDashboardLive(DASHBOARD_DIR),
     SecurityHeadersMiddleware
-  )
+  ),
+  { disableLogger: true, middleware: scrubbedHttpLogger }
 ).pipe(Layer.provide(HttpServerLive));
 
-const AppLive = ServerLive.pipe(
-  Layer.provide(QueueWorkersLive),
-  Layer.provide(PortsLive)
-);
+const boot = runBootSequence({
+  buildPorts: RuntimePortsLive,
+  migrate: migrateOnBoot,
+  startServer: ServerLive,
+  startWorkers: QueueWorkersLive,
+  validateConfig: ConfigLive,
+});
 
-NodeRuntime.runMain(
-  migrateOnBoot.pipe(
-    Effect.andThen(Layer.launch(AppLive)),
-    Effect.tapCause((cause) =>
-      Cause.hasInterruptsOnly(cause)
-        ? Effect.void
-        : Effect.logError("Server boot failed", {
-            cause: scrubLogText(Cause.pretty(cause)),
-          })
-    ),
-    Effect.provide(ObservabilityLive)
-  )
-);
+NodeRuntime.runMain(withBootFailureLogging(boot, ObservabilityLive), {
+  disableErrorReporting: true,
+});

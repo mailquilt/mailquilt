@@ -204,36 +204,71 @@ export const DeliveryFeedbackLive = Layer.effect(
         `);
       });
 
+    const pruneAndClaimSnsMessage = (
+      organization: OrganizationId,
+      message: { readonly id: string; readonly expiresAt: DateTime.Utc }
+    ) =>
+      Effect.gen(function* claimSnsMessageRow() {
+        yield* db.execute(sql`
+          with doomed as (
+            select organization_id, message_id
+            from sns_messages
+            where organization_id = ${organization} and expires_at < now()
+            order by expires_at asc, message_id asc
+            limit ${SNS_EXPIRY_DELETE_BATCH_SIZE}
+            for update skip locked
+          )
+          delete from sns_messages
+          where (organization_id, message_id) in (
+            select organization_id, message_id from doomed
+          )
+        `);
+
+        const { rows: fresh } = yield* db.execute(sql`
+          insert into sns_messages (organization_id, message_id, expires_at)
+          values (${organization}, ${message.id}, ${DateTime.formatIso(message.expiresAt)})
+          on conflict do nothing
+          returning 1
+        `);
+
+        return fresh.length > 0;
+      });
+
     return {
+      claimMessage: (message) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* claimInTransaction() {
+              const organization = yield* currentOrganizationId;
+
+              return yield* pruneAndClaimSnsMessage(organization, message);
+            })
+          )
+          .pipe(Effect.orDie),
+
+      releaseMessage: (messageId) =>
+        Effect.gen(function* releaseSnsMessage() {
+          const organization = yield* currentOrganizationId;
+
+          yield* db.execute(sql`
+            delete from sns_messages
+            where organization_id = ${organization}
+              and message_id = ${messageId}
+          `);
+        }).pipe(Effect.orDie),
+
       record: (message, feedback) =>
         db
           .transaction(() =>
             Effect.gen(function* recordFeedback() {
               const organization = yield* currentOrganizationId;
 
-              yield* db.execute(sql`
-                with doomed as (
-                  select organization_id, message_id
-                  from sns_messages
-                  where organization_id = ${organization} and expires_at < now()
-                  order by expires_at asc, message_id asc
-                  limit ${SNS_EXPIRY_DELETE_BATCH_SIZE}
-                  for update skip locked
-                )
-                delete from sns_messages
-                where (organization_id, message_id) in (
-                  select organization_id, message_id from doomed
-                )
-              `);
+              const fresh = yield* pruneAndClaimSnsMessage(
+                organization,
+                message
+              );
 
-              const { rows: fresh } = yield* db.execute(sql`
-                insert into sns_messages (organization_id, message_id, expires_at)
-                values (${organization}, ${message.id}, ${DateTime.formatIso(message.expiresAt)})
-                on conflict do nothing
-                returning 1
-              `);
-
-              if (fresh.length === 0) {
+              if (!fresh) {
                 return;
               }
 

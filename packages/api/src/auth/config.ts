@@ -90,7 +90,7 @@ export const authConfigLayer = (settings: AuthSettingsInput) =>
   Layer.effect(
     AuthConfig,
     Effect.gen(function* checkAuthSettings() {
-      const appUrl = URL.parse(settings.appUrl);
+      const appUrl = URL.parse(settings.appUrl.trim());
 
       if (appUrl?.protocol !== "https:" && appUrl?.protocol !== "http:") {
         return yield* Effect.die(
@@ -106,11 +106,24 @@ export const authConfigLayer = (settings: AuthSettingsInput) =>
         );
       }
 
+      const clientIpHeader = yield* Option.match(settings.clientIpHeader, {
+        onNone: () => Effect.succeed(Option.none<string>()),
+        onSome: (header) => {
+          const trimmed = header.trim();
+
+          if (trimmed === "") {
+            return Effect.die(
+              new Error("CLIENT_IP_HEADER must be a non-empty header name")
+            );
+          }
+
+          return Effect.succeed(Option.some(trimmed.toLowerCase()));
+        },
+      });
+
       return {
         appUrl: appUrl.origin,
-        clientIpHeader: settings.clientIpHeader.pipe(
-          Option.map((header) => header.toLowerCase())
-        ),
+        clientIpHeader,
         secret: settings.secret,
         socialProviders: {
           github: settings.socialProviders?.github ?? Option.none(),

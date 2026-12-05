@@ -5,21 +5,35 @@ import {
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
   ProviderConnectionNotFound,
+  SendFailed,
   SesConnection,
   SmtpConnection,
 } from "@repo/domain";
 import type { ProviderConnectionId } from "@repo/domain";
-import { DateTime, Effect, Fiber, Layer, Option, Redacted } from "effect";
+import {
+  DateTime,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  Option,
+  Redacted,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import { Confirmations, sendConfirmationEmail } from "./confirmations.ts";
 import type { PendingConfirmation } from "./confirmations.ts";
+import { CredentialsUnreadable } from "./credentials-unreadable.ts";
+import { Organizations } from "./organizations.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type { OutgoingEmail } from "./provider-port.ts";
 import type { ProviderConnectionWithCredentials } from "./provider.ts";
 import { PublicPagesUrl } from "./public-pages-url.ts";
+import { QUEUE_RETRIES } from "./queue.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
+import { SendDeferred } from "./send-deferred.ts";
 import { SesProvider } from "./ses-provider.ts";
 import { SignedTokens } from "./signed-tokens.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
@@ -335,6 +349,160 @@ describe(sendConfirmationEmail, () => {
 
         assert.strictEqual(pendingReads, 2);
         assert.strictEqual(sentCount, 0);
+      })
+  );
+});
+
+const PENDING: PendingConfirmation = {
+  body: "Secret confirmation body text",
+  buttonLabel: "Confirm",
+  email: "subscriber.o'brien@example.com",
+  listName: "Weekly Picks",
+  organizationName: "Acme",
+  postalAddress: "14 Mill Lane, Bristol",
+  providerConnectionId: CONN_A,
+  subject: "Confirm your subscription",
+};
+
+const SMTP_CONNECTION = Schema.decodeUnknownSync(SmtpConnection)({
+  createdAt: DateTime.makeUnsafe("2026-12-05T10:00:00Z"),
+  defaultForCampaigns: true,
+  emailsPerMinute: null,
+  from: { email: "news@acme.example", name: "Acme" },
+  id: CONN_A,
+  name: "SMTP",
+  provider: "smtp",
+  signsIn: false,
+  smtp: {
+    host: "smtp.example.com",
+    port: 587,
+    security: "starttls",
+  },
+});
+
+const captureWarnings = () => {
+  const lines: string[] = [];
+  const logger = Logger.formatJson.pipe(Logger.map((line) => lines.push(line)));
+
+  return { layer: Logger.layer([logger]), lines };
+};
+
+const basePorts = (overrides: {
+  readonly pending?: PendingConfirmation;
+  readonly providerConnections?: Layer.Layer<ProviderConnections>;
+  readonly smtp?: Layer.Layer<SmtpProvider>;
+}) =>
+  Layer.mergeAll(
+    Layer.mock(Confirmations, {
+      pendingFor: () =>
+        Effect.succeed(Option.some(overrides.pending ?? PENDING)),
+    }),
+    Layer.mock(Organizations, { isSuspended: Effect.succeed(false) }),
+    overrides.providerConnections ??
+      Layer.mock(ProviderConnections, {
+        withCredentials: () =>
+          Effect.succeed({
+            connection: SMTP_CONNECTION,
+            credentials: Option.none(),
+            provider: "smtp" as const,
+          }),
+      }),
+    Layer.succeed(PublicPagesUrl, {
+      origin: "https://pages.mailquilt.test",
+      separateDomain: true,
+    }),
+    Layer.mock(SignedTokens, {
+      sign: () => Effect.succeed("1.signed.token"),
+    }),
+    Layer.mock(CloudflareEmailProvider, {}),
+    Layer.mock(SesProvider, {}),
+    overrides.smtp ?? Layer.mock(SmtpProvider, {})
+  );
+
+describe("sendConfirmationEmail warning logs", () => {
+  it.effect(
+    "logs warnings without leaking recipient email or message content across failure modes",
+    () =>
+      Effect.gen(function* testConfirmationWarnings() {
+        const cases = [
+          {
+            attempt: 1,
+            expected: "no provider connection",
+            ports: basePorts({
+              pending: { ...PENDING, providerConnectionId: null },
+            }),
+          },
+          {
+            attempt: 1,
+            expected: "credentials couldn't be read",
+            ports: basePorts({
+              providerConnections: Layer.mock(ProviderConnections, {
+                withCredentials: () => Effect.fail(new CredentialsUnreadable()),
+              }),
+            }),
+          },
+          {
+            attempt: 1,
+            expected: "provider connection was removed",
+            ports: basePorts({
+              providerConnections: Layer.mock(ProviderConnections, {
+                withCredentials: () =>
+                  Effect.fail(new ProviderConnectionNotFound()),
+              }),
+            }),
+          },
+          {
+            attempt: 1,
+            expected: "rejected",
+            ports: basePorts({
+              smtp: Layer.mock(SmtpProvider, {
+                send: () =>
+                  Effect.fail(
+                    new SendFailed({
+                      detail: `550 rejected ${PENDING.email}`,
+                      reason: "rejected",
+                    })
+                  ),
+              }),
+            }),
+          },
+          {
+            attempt: QUEUE_RETRIES + 1,
+            expected: "after retries (unreachable)",
+            ports: basePorts({
+              smtp: Layer.mock(SmtpProvider, {
+                send: () =>
+                  Effect.fail(
+                    new SendDeferred({
+                      everyEmail: true,
+                      failed: new SendFailed({
+                        detail: `451 deferred ${PENDING.email}`,
+                        reason: "unreachable",
+                      }),
+                    })
+                  ),
+              }),
+            }),
+          },
+        ] as const;
+
+        for (const testCase of cases) {
+          const captured = captureWarnings();
+
+          yield* sendConfirmationEmail(MESSAGE, testCase.attempt).pipe(
+            Effect.provide(testCase.ports),
+            Effect.provide(captured.layer)
+          );
+
+          assert.strictEqual(captured.lines.length, 1);
+          const [line = ""] = captured.lines;
+
+          assert.include(line, testCase.expected);
+          assert.notInclude(line, PENDING.email);
+          assert.notInclude(line, PENDING.body);
+          assert.notInclude(line, "550 rejected");
+          assert.notInclude(line, "451 deferred");
+        }
       })
   );
 });

@@ -168,7 +168,23 @@ export const receiveSesNotification = (token: string, body: string) =>
     }
 
     if (message.type === "SubscriptionConfirmation") {
-      return yield* notifications.confirmSubscription(message.subscribeUrl);
+      const fresh = yield* feedback
+        .claimMessage({ expiresAt, id: message.id })
+        .pipe(inOrganizationOf(target));
+
+      if (!fresh) {
+        return;
+      }
+
+      return yield* notifications
+        .confirmSubscription(message.subscribeUrl)
+        .pipe(
+          Effect.onError(() =>
+            feedback
+              .releaseMessage(message.id)
+              .pipe(inOrganizationOf(target), Effect.ignore)
+          )
+        );
     }
 
     if (message.type === "Notification" && message.feedback._tag === "Some") {

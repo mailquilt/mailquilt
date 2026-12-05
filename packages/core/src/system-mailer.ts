@@ -89,17 +89,28 @@ export const SystemMailerLive = Layer.effect(
               { ...email, from: mailer.value.from }
             )
             .pipe(
-              Effect.catch((error) =>
-                Effect.logWarning(
+              catchNonInterruptCause((cause) => {
+                const failure = Cause.findErrorOption(cause);
+
+                if (Option.isSome(failure)) {
+                  const error = failure.value;
+
+                  return Effect.logWarning(
+                    "System Mailer couldn't send an account email",
+                    {
+                      reason:
+                        error._tag === "SendDeferred"
+                          ? error.failed.reason
+                          : error.reason,
+                    }
+                  );
+                }
+
+                return Effect.logWarning(
                   "System Mailer couldn't send an account email",
-                  {
-                    reason:
-                      error._tag === "SendDeferred"
-                        ? error.failed.reason
-                        : error.reason,
-                  }
-                )
-              )
+                  { cause: scrubLogText(Cause.pretty(cause)) }
+                );
+              })
             );
         }),
     };

@@ -1,6 +1,11 @@
-import { NodeAddressResolver, NodeDns } from "@effect/platform-node";
-import { outboundGuardLayer, resolveBlockPrivateNetworks } from "@repo/core";
-import { Config, Effect, Layer } from "effect";
+import { NodeDns } from "@effect/platform-node";
+import {
+  DeploymentMode,
+  outboundGuardLayer,
+  parseOptionalBooleanFlag,
+  resolveBlockPrivateNetworks,
+} from "@repo/core";
+import { Config, Effect, Layer, Option } from "effect";
 
 /**
  * The outbound guard on the system's resolver. `BLOCK_PRIVATE_NETWORKS`
@@ -10,13 +15,16 @@ import { Config, Effect, Layer } from "effect";
  */
 export const OutboundGuardFromEnv = Layer.unwrap(
   Effect.gen(function* outboundGuardFromEnv() {
-    const blockPrivateNetworks = yield* Config.Boolean(
-      "BLOCK_PRIVATE_NETWORKS"
-    ).pipe(Config.withDefault(false));
+    const rawBlockPrivateNetworks = yield* Config.option(
+      Config.String("BLOCK_PRIVATE_NETWORKS")
+    ).pipe(Effect.orDie);
 
-    const hosted = yield* Config.Boolean("MAILQUILT_HOSTED").pipe(
-      Config.withDefault(false)
+    const blockPrivateNetworks = yield* parseOptionalBooleanFlag(
+      "BLOCK_PRIVATE_NETWORKS",
+      Option.getOrUndefined(rawBlockPrivateNetworks)
     );
+
+    const { hosted } = yield* DeploymentMode;
 
     return outboundGuardLayer({
       blockPrivateNetworks: resolveBlockPrivateNetworks({
@@ -25,4 +33,4 @@ export const OutboundGuardFromEnv = Layer.unwrap(
       }),
     });
   })
-).pipe(Layer.provide(NodeAddressResolver.layer), Layer.provide(NodeDns.layer));
+).pipe(Layer.provide(NodeDns.layer));

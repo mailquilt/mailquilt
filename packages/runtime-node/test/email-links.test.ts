@@ -1,6 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
-import { AbuseContact, PublicPagesUrl, PublicUrl } from "@repo/core";
-import { ConfigProvider, Effect, Exit, Option } from "effect";
+import {
+  AbuseContact,
+  DeploymentModeFromEnv,
+  PublicPagesUrl,
+  PublicUrl,
+} from "@repo/core";
+import { ConfigProvider, Effect, Exit, Layer, Option } from "effect";
 
 import { EmailLinksFromEnv } from "../src/email-links.ts";
 
@@ -14,13 +19,15 @@ const loadEnv = (env: Record<string, string>) =>
 
     return { abuseContact, publicPagesUrl, publicUrl };
   }).pipe(
-    Effect.provide(EmailLinksFromEnv),
+    Effect.provide(
+      EmailLinksFromEnv.pipe(Layer.provide(DeploymentModeFromEnv))
+    ),
     Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env)))
   );
 
 describe("EmailLinksFromEnv validation", () => {
   it.effect(
-    "requires a distinct PUBLIC_PAGES_URL when MAILQUILT_HOSTED=true",
+    "requires a distinct hostname for PUBLIC_PAGES_URL when MAILQUILT_HOSTED=true",
     () =>
       Effect.gen(function* testHostedPublicPagesUrl() {
         const missingPublicPages = yield* Effect.exit(
@@ -44,11 +51,53 @@ describe("EmailLinksFromEnv validation", () => {
 
         assert.isTrue(Exit.isFailure(sameOrigin));
 
+        const sameHostDifferentPort = yield* Effect.exit(
+          loadEnv({
+            APP_URL: "https://app.mailquilt.test:3000",
+            ENCRYPTION_KEYS: VALID_KEYS,
+            MAILQUILT_HOSTED: "true",
+            PUBLIC_PAGES_URL: "https://APP.MAILQUILT.TEST:8443",
+          })
+        );
+
+        assert.isTrue(Exit.isFailure(sameHostDifferentPort));
+
+        const selfHostedSameHostDiffPort = yield* loadEnv({
+          APP_URL: "https://app.mailquilt.test:3000",
+          ENCRYPTION_KEYS: VALID_KEYS,
+          PUBLIC_PAGES_URL: "https://app.mailquilt.test:8443",
+        });
+
+        assert.isFalse(
+          selfHostedSameHostDiffPort.publicPagesUrl.separateDomain
+        );
+
+        const whitespaceOnlyPublicPages = yield* Effect.exit(
+          loadEnv({
+            APP_URL: "https://app.mailquilt.test",
+            ENCRYPTION_KEYS: VALID_KEYS,
+            PUBLIC_PAGES_URL: "   ",
+          })
+        );
+
+        assert.isTrue(Exit.isFailure(whitespaceOnlyPublicPages));
+
+        const invalidHostedFlag = yield* Effect.exit(
+          loadEnv({
+            APP_URL: "https://app.mailquilt.test",
+            ENCRYPTION_KEYS: VALID_KEYS,
+            MAILQUILT_HOSTED: "yes",
+            PUBLIC_PAGES_URL: "https://pages.mailquilt.test",
+          })
+        );
+
+        assert.isTrue(Exit.isFailure(invalidHostedFlag));
+
         const distinctOrigin = yield* loadEnv({
-          APP_URL: "https://app.mailquilt.test",
+          APP_URL: "  https://app.mailquilt.test  ",
           ENCRYPTION_KEYS: VALID_KEYS,
           MAILQUILT_HOSTED: "true",
-          PUBLIC_PAGES_URL: "https://pages.mailquilt.test",
+          PUBLIC_PAGES_URL: "  https://pages.mailquilt.test  ",
         });
 
         assert.strictEqual(

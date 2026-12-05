@@ -26,6 +26,7 @@ import {
   currentOrganizationId,
 } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
+import { scrubLogText } from "./log-scrub.ts";
 import { PublicPagesUrl } from "./public-pages-url.ts";
 import type { StorageError } from "./storage-error.ts";
 import { Storage } from "./storage.ts";
@@ -124,7 +125,7 @@ const STORAGE_UNCONFIGURED_DETAIL = "Object storage is not configured.";
 const URL_PATTERN = /\bhttps?:\/\/[^\s)]+/giu;
 
 const sanitizeStorageDetail = (detail: string) =>
-  detail.replaceAll(URL_PATTERN, "[redacted-url]");
+  scrubLogText(detail.replaceAll(URL_PATTERN, "[redacted-url]"));
 
 const handleStorageError =
   (operation: "upload" | "delete" | "read") => (error: StorageError) =>
@@ -290,18 +291,32 @@ export const deleteImage = (id: ImageId) =>
   });
 
 /**
+ * Loads an uploaded image's metadata for public email-embeddable serving.
+ * Scopes the lookup to `organizationId` so an image belonging to Organization A
+ * cannot be matched under Organization B's path. Used to validate `If-None-Match`
+ * before fetching the image body from object storage.
+ */
+export const getPublicImage = (
+  organizationId: OrganizationId,
+  imageId: ImageId
+) =>
+  Effect.gen(function* findPublicImage() {
+    const images = yield* Images;
+
+    return yield* images
+      .get(imageId)
+      .pipe(Effect.provideService(CurrentOrganization, { id: organizationId }));
+  });
+
+/**
  * Loads an uploaded image for public email-embeddable serving. Scopes the
  * database lookup to `organizationId` so an image belonging to Organization A
  * cannot be served under Organization B's path.
  */
 export const serveImage = (organizationId: OrganizationId, imageId: ImageId) =>
   Effect.gen(function* serveOrganizationImage() {
-    const images = yield* Images;
     const storage = yield* Storage;
-
-    const record = yield* images
-      .get(imageId)
-      .pipe(Effect.provideService(CurrentOrganization, { id: organizationId }));
+    const record = yield* getPublicImage(organizationId, imageId);
 
     const stored = yield* storage
       .get(record.storageKey)
