@@ -57,8 +57,15 @@ export const useProviderConnections = (
   organizationId: OrganizationId,
   {
     enabled = true,
+    refetchOnWindowFocus,
     retryWhenFailed = true,
-  }: { readonly enabled?: boolean; readonly retryWhenFailed?: boolean } = {}
+    staleTime,
+  }: {
+    readonly enabled?: boolean;
+    readonly refetchOnWindowFocus?: boolean;
+    readonly retryWhenFailed?: boolean;
+    readonly staleTime?: number;
+  } = {}
 ) =>
   useQuery({
     enabled,
@@ -70,6 +77,8 @@ export const useProviderConnections = (
         signal
       ),
     queryKey: connectionsKey(organizationId),
+    refetchOnWindowFocus: refetchOnWindowFocus ?? true,
+    staleTime: staleTime ?? 0,
   });
 
 // WARNING: write the change into the cached list first; a page navigated to next would otherwise draw the old list, then the new one.
@@ -87,7 +96,7 @@ const useChangeConnections = (organizationId: OrganizationId) => {
       (cached) => (cached === undefined ? cached : change(cached))
     );
 
-    return queryClient.invalidateQueries({ queryKey });
+    void queryClient.invalidateQueries({ queryKey });
   };
 };
 

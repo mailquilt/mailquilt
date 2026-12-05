@@ -53,6 +53,10 @@ export const RemoveDomainDialog = ({
 
   // WARNING: the removal takes this row, and this dialog with it, before mutate's own callbacks would run; mutateAsync's promise still settles.
   const removeDomain = async () => {
+    if (remove.isPending) {
+      return;
+    }
+
     const gone = await remove
       .mutateAsync(domain.id)
       .then(() => true)

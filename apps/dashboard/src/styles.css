@@ -1,8 +1,10 @@
 @import "@fontsource-variable/instrument-sans";
 @import "@fontsource-variable/space-grotesk";
 @source "../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
-@import "@cloudflare/kumo/styles/tailwind";
 @import "tailwindcss";
+@import "@cloudflare/kumo/styles/tailwind";
+
+@custom-variant dark (&:where([data-mode="dark"], [data-mode="dark"] *));
 
 /*
  * The Mailquilt theme. Values come from the brand kit: ink #111113, accent
@@ -206,17 +208,15 @@
 }
 
 [data-theme="mailquilt"]
-  :is(
-    :is(
-      input:not([type="checkbox"], [type="radio"]),
-      textarea,
-      select
-    ):focus-visible,
-    [data-slot="input-group"]:has(input:focus-visible),
-    [data-kumo-component="Select"][data-kumo-part="trigger"]:focus-visible,
-    [data-kumo-component="Combobox"][data-kumo-part="trigger"]:focus-visible,
-    .mq-picker-button:focus-visible
-  ) {
+  :where(
+    input:not([type="checkbox"], [type="radio"]),
+    textarea,
+    select,
+    [data-kumo-component="Select"][data-kumo-part="trigger"],
+    [data-kumo-component="Combobox"][data-kumo-part="trigger"],
+    .mq-picker-button
+  ):focus-visible,
+[data-theme="mailquilt"] [data-slot="input-group"]:has(input:focus-visible) {
   outline: 2px solid var(--color-kumo-focus);
   outline-offset: 2px;
 }
@@ -745,9 +745,13 @@ aside.mq-frame {
   }
 }
 
-/* One gutter for the whole page; edge-to-edge tables and rows line up with it. */
+/* One gutter for the whole page block, so banners above PageFrame and edge-to-edge tables line up with it. */
+.mq-page,
 .mq-page-body {
   --gutter: 2.5rem;
+}
+
+.mq-page-body {
   /* How wide a capped page or a form's sections grow. */
   --mq-form-width: 60rem;
   padding-inline: var(--gutter);
@@ -769,12 +773,14 @@ aside.mq-frame {
 }
 
 @media (max-width: 1023px) {
+  .mq-page,
   .mq-page-body {
     --gutter: 1.75rem;
   }
 }
 
 @media (max-width: 639px) {
+  .mq-page,
   .mq-page-body {
     --gutter: 1rem;
   }
@@ -869,6 +875,11 @@ aside.mq-frame {
   > [data-layer-dialog-backdrop]
   + [role="presentation"] {
   z-index: 61;
+}
+
+/* Popups (dropdowns, menus, popovers) sit above sticky bars (30) and toasts (25), under dialogs (60). */
+[data-theme="mailquilt"] [data-base-ui-portal] > [data-side][data-align] {
+  z-index: 50;
 }
 
 /* A popup opened from inside a dialog, such as a Select's list, sits above the dialog's window (61); none of them has a z-index of its own. */
@@ -1721,12 +1732,13 @@ aside.mq-frame {
 }
 
 /*
- * Toasts rise above the bar while it's showing, never over it, and slide back as it leaves.
- * Kumo stacks them at z-index 1, under the sign-in block and the sticky bars; they sit above
- * the page (the frame bar is 30) and under dialogs and sheets (the scrim is 60).
+ * Toasts rise above the selection bar (20) while it's showing, never over it, and slide back as it leaves.
+ * Kumo stacks them at z-index 1, under the sign-in block and the sticky bars; z-index 25 sits above
+ * the page and selection bar (20), while staying under the sticky bar (30), mobile nav (40/50),
+ * dropdowns/popovers (50), and dialogs/sheets (60).
  */
 [data-theme="mailquilt"] [role="region"][aria-label="Notifications"] {
-  z-index: 40;
+  z-index: 25;
   transition: bottom 240ms var(--ease-out-strong);
 }
 

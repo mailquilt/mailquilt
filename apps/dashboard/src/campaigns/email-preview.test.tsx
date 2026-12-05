@@ -69,4 +69,22 @@ describe("email preview", () => {
       svgXlinkHref: null,
     });
   });
+
+  it("injects dark preview styles into <head> via DOMParser without breaking DOCTYPE", () => {
+    const html = "<!DOCTYPE html><p>Hello dark mode</p>";
+
+    render(<EmailPreview dark html={html} />);
+
+    const frame = screen.getByTitle("Preview of the email");
+    const srcDoc = frame.getAttribute("srcdoc") ?? "";
+
+    expect(srcDoc.startsWith("<!DOCTYPE html>")).toBeTruthy();
+
+    const parsed = new DOMParser().parseFromString(srcDoc, "text/html");
+    const firstHeadChild = parsed.head.firstElementChild;
+
+    expect(firstHeadChild?.tagName).toBe("STYLE");
+    expect(firstHeadChild?.textContent).toContain("color-scheme:dark");
+    expect(parsed.body.textContent).toContain("Hello dark mode");
+  });
 });

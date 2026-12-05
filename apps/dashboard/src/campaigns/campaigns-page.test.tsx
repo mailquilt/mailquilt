@@ -16,14 +16,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import { RouterLink } from "../layout/router-link.tsx";
 import { AccountContext } from "../layout/session-gates.tsx";
-import {
-  OrganizationsProvider,
-  useOrganizations,
-} from "../organizations/organizations.tsx";
+import { useOrganizations } from "../organizations/organizations.tsx";
 import {
   ACME,
   BOLT,
   renderWithOrganizations,
+  TestOrganizationsProvider,
 } from "../organizations/test-organizations.tsx";
 import { Route as CampaignsRoute } from "../routes/_app/campaigns/index.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
@@ -268,10 +266,10 @@ describe("campaigns page", () => {
                 name: "Ada",
               }}
             >
-              <OrganizationsProvider>
+              <TestOrganizationsProvider>
                 <SwitchToBolt />
                 <Outlet />
-              </OrganizationsProvider>
+              </TestOrganizationsProvider>
             </AccountContext>
           </Toasty>
         </LinkProvider>

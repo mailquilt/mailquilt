@@ -96,6 +96,10 @@ export const AddContactDialog = ({
   const form = useForm({
     defaultValues: blank,
     onSubmit: ({ value }) => {
+      if (create.isPending) {
+        return;
+      }
+
       const { email, listIds } = Schema.decodeSync(NewContact)(value);
 
       const parsedFields = parseCustomFieldDrafts(customFields, fieldDrafts, {

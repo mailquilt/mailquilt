@@ -87,7 +87,7 @@ export const AddToListDialog = ({
         onSubmit={(event) => {
           event.preventDefault();
 
-          if (list === undefined) {
+          if (list === undefined || add.isPending) {
             return;
           }
 
@@ -109,7 +109,16 @@ export const AddToListDialog = ({
             variant="error"
           />
         ) : null}
-        <Radio.Group onValueChange={(value) => setChosen(value)} value={chosen}>
+        <Radio.Group
+          onValueChange={(value) => {
+            setChosen(value);
+
+            if (add.isError) {
+              add.reset();
+            }
+          }}
+          value={chosen}
+        >
           <Radio.Legend className="sr-only">List</Radio.Legend>
           <ul className="-mx-1 flex max-h-64 flex-col overflow-y-auto px-1 wrap-anywhere">
             {lists.map((candidate) => (

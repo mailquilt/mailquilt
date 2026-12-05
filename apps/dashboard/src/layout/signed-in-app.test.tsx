@@ -564,9 +564,14 @@ describe("signed-in app loading", () => {
     await screen.findByText("Sign in page");
 
     session = GRACE_SESSION;
-    act(() => {
-      void router.navigate({ to: "/" });
-      authClient.$store.notify("$sessionSignal");
+    act(() => authClient.$store.notify("$sessionSignal"));
+    await vi.waitUntil(
+      () =>
+        authClient.$store.atoms.session?.get().data?.user.id ===
+        GRACE_SESSION.user.id
+    );
+    await act(async () => {
+      await router.navigate({ to: "/" });
     });
     await screen.findByText(BOLT.name);
 

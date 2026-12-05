@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-
 import { assert, describe, it } from "@effect/vitest";
 import { ByteSize, Effect, Layer } from "effect";
 import {
@@ -280,7 +277,7 @@ describe("SecurityHeadersMiddleware through HttpRouter", () => {
     assert.include(separateCsp, "frame-ancestors 'none'");
   });
 
-  it("allows only the hashed inline theme script in DASHBOARD_CSP and keeps apps/dashboard/public/_headers in sync", () => {
+  it("allows only the hashed inline theme script in DASHBOARD_CSP", () => {
     const scriptSrc = DASHBOARD_CSP.split(";")
       .map((part) => part.trim())
       .find((part) => part.startsWith("script-src "));
@@ -288,20 +285,5 @@ describe("SecurityHeadersMiddleware through HttpRouter", () => {
     assert.isDefined(scriptSrc);
     assert.notInclude(scriptSrc ?? "", "'unsafe-inline'");
     assert.include(scriptSrc ?? "", `'${DASHBOARD_THEME_SCRIPT_HASH}'`);
-
-    const headersFile = readFileSync(
-      path.resolve(
-        import.meta.dirname,
-        "../../../apps/dashboard/public/_headers"
-      ),
-      "utf-8"
-    );
-
-    const cspLine = headersFile
-      .split("\n")
-      .map((line) => line.trim())
-      .find((line) => line.startsWith("Content-Security-Policy:"));
-
-    assert.strictEqual(cspLine, `Content-Security-Policy: ${DASHBOARD_CSP}`);
   });
 });

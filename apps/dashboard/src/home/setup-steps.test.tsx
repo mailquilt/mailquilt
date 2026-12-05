@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
 import { ACME_DOMAIN, ACME_DOMAIN_HELD } from "../domains/test-domains.ts";
-import { SignedInOnly } from "../layout/session-gates.tsx";
+import { SignedInApp } from "../layout/signed-in-app.tsx";
 import {
   ACME,
   renderWithOrganizations,
@@ -54,9 +54,9 @@ if (Home === undefined) {
 }
 
 const SignedInHome = () => (
-  <SignedInOnly>
+  <SignedInApp>
     <Home />
-  </SignedInOnly>
+  </SignedInApp>
 );
 
 const POSTMARK = {

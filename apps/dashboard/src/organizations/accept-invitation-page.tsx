@@ -84,7 +84,7 @@ export const AcceptInvitationPage = ({
     );
   }
 
-  if (preview.isError || !preview.data) {
+  if (preview.data === undefined) {
     const expired = Predicate.isTagged(preview.error, "InvitationNotFound");
 
     return (

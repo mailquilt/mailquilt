@@ -39,6 +39,10 @@ export const NewListDialog = ({
   const form = useForm({
     defaultValues: { name: "" },
     onSubmit: ({ value }) => {
+      if (create.isPending) {
+        return;
+      }
+
       const { name } = Schema.decodeSync(NewList)(value);
 
       create.mutate(name, {
@@ -77,7 +81,16 @@ export const NewListDialog = ({
             variant="error"
           />
         ) : null}
-        <form.Field name="name">
+        <form.Field
+          listeners={{
+            onChange: () => {
+              if (create.isError) {
+                create.reset();
+              }
+            },
+          }}
+          name="name"
+        >
           {(field) => (
             <FormField
               autoComplete="off"

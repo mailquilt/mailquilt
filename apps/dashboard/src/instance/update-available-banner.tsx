@@ -55,7 +55,10 @@ export const UpdateAvailableBanner = () => {
     : "";
 
   return (
-    <div className="px-(--gutter) pt-4" ref={bannerRef}>
+    <div
+      className="mx-auto w-full max-w-[96rem] px-(--gutter) pt-4"
+      ref={bannerRef}
+    >
       <Banner
         action={
           <div className="flex flex-wrap items-center gap-2">

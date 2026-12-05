@@ -1,4 +1,5 @@
 import { Toast, useKumoToastManager } from "@cloudflare/kumo";
+import { useEffect, useRef } from "react";
 
 import { WarningCircleIcon } from "../icons/icons.tsx";
 
@@ -63,28 +64,72 @@ export const useConfirmationToast = () => {
  */
 export const useProblemToast = (id: string) => {
   const toasts = useKumoToastManager();
+  const toastsRef = useRef(toasts);
+  const activeIdRef = useRef<string | null>(null);
+  const sequenceRef = useRef(0);
 
-  const showing = toasts.toasts.some(
-    (toast) => toast.id === id && toast.transitionStatus !== "ending"
-  );
+  useEffect(() => {
+    toastsRef.current = toasts;
+  }, [toasts]);
+
+  useEffect(() => {
+    const ownedPrefix = id;
+
+    return () => {
+      const activeId = activeIdRef.current;
+
+      if (activeId !== null && activeId.startsWith(ownedPrefix)) {
+        toastsRef.current.close(activeId);
+        activeIdRef.current = null;
+      }
+    };
+  }, [id]);
+
+  const isActive = (toastId: string | null): toastId is string =>
+    toastId !== null &&
+    toastsRef.current.toasts.some(
+      (toast) => toast.id === toastId && toast.transitionStatus !== "ending"
+    );
 
   return {
     clear: () => {
-      if (showing) {
-        toasts.close(id);
+      const activeId = activeIdRef.current;
+
+      if (activeId !== null) {
+        activeIdRef.current = null;
+
+        if (
+          toastsRef.current.toasts.some(
+            (toast) =>
+              toast.id === activeId && toast.transitionStatus !== "ending"
+          )
+        ) {
+          toastsRef.current.close(activeId);
+        }
       }
     },
     show: ({ description, title }: ToastMessage) => {
-      if (showing) {
-        toasts.update(id, { description, title });
+      if (isActive(activeIdRef.current)) {
+        toastsRef.current.update(activeIdRef.current, { description, title });
 
         return;
       }
 
-      toasts.add({
+      const idInUse = toastsRef.current.toasts.some((toast) => toast.id === id);
+
+      let nextId = id;
+
+      if (idInUse) {
+        sequenceRef.current += 1;
+        nextId = `${id}-${sequenceRef.current}`;
+      }
+
+      activeIdRef.current = nextId;
+
+      toastsRef.current.add({
         content: <ProblemBody />,
         description,
-        id,
+        id: nextId,
         timeout: 0,
         title,
       });

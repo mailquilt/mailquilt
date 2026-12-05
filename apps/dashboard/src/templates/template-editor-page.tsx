@@ -28,6 +28,7 @@ import {
 } from "react";
 
 import { matchApiError } from "../api-errors.ts";
+import { loadingFirstTime } from "../api.ts";
 import { useContactFields } from "../audience/audience-api.ts";
 import { EmailPreview } from "../campaigns/email-preview.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
@@ -897,7 +898,7 @@ export const EditTemplatePage = ({
 }) => {
   const query = useTemplate(organization.id, templateId);
 
-  if (query.isPending) {
+  if (loadingFirstTime(query)) {
     return (
       <PageFrame>
         <PageAreaLoading label="Template" />
@@ -905,7 +906,7 @@ export const EditTemplatePage = ({
     );
   }
 
-  if (query.isError) {
+  if (query.data === undefined) {
     return (
       <PageFrame>
         <h1 className="sr-only">Template</h1>

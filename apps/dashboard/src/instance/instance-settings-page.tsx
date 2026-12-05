@@ -183,6 +183,7 @@ const SystemMailerSection = ({
 }) => {
   const update = useUpdateSystemMailer();
   const toasts = useConfirmationToast();
+  const [saveCount, setSaveCount] = useState(0);
 
   const about =
     "Mailquilt sends its own emails through this server, such as the link that confirms a new account’s address. Campaigns never use it.";
@@ -210,11 +211,11 @@ const SystemMailerSection = ({
         busyLabel="Saving…"
         connection={mailer ?? undefined}
         failureMessage={() => mailerFailureMessage(update.error)}
-        key={JSON.stringify(mailer)}
+        key={`${mailer === null ? "new" : "saved"}-${saveCount}`}
         named={false}
         nested
         onSubmit={(result) => {
-          if (result.provider !== "smtp") {
+          if (result.provider !== "smtp" || update.isPending) {
             return;
           }
 
@@ -225,8 +226,10 @@ const SystemMailerSection = ({
               ? server
               : { ...server, credentials: result.credentials },
             {
-              onSuccess: () =>
-                toasts.add({ title: "Saved the account-email server" }),
+              onSuccess: () => {
+                setSaveCount((count) => count + 1);
+                toasts.add({ title: "Saved the account-email server" });
+              },
             }
           );
         }}
@@ -356,7 +359,7 @@ const InstanceOrganizationsSection = () => {
       return <p className="text-sm text-kumo-subtle">Loading organizations…</p>;
     }
 
-    if (orgsQuery.isError || retrying) {
+    if (orgsQuery.data === undefined && (orgsQuery.isError || retrying)) {
       return (
         <TableRegion label="Organizations">
           <LoadFailed
@@ -552,7 +555,9 @@ export const InstanceSettingsPage = () => {
             ) : undefined
           }
         />
-        {(settings.isError || retrying) && !notAdmin ? (
+        {settings.data === undefined &&
+        (settings.isError || retrying) &&
+        !notAdmin ? (
           <TableRegion label="Instance settings">
             <LoadFailed
               onRetry={async () => {

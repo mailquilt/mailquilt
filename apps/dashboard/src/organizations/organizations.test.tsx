@@ -12,14 +12,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authClient } from "../auth/auth-client.ts";
 import { SetupSteps } from "../home/setup-steps.tsx";
 import { AppShell } from "../layout/app-shell.tsx";
-import { SignedInOnly } from "../layout/session-gates.tsx";
+import { SignedInApp } from "../layout/signed-in-app.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
-import {
-  OrganizationsProvider,
-  useCreateOrganization,
-  useOrganizations,
-} from "./organizations.tsx";
+import { useCreateOrganization, useOrganizations } from "./organizations.tsx";
 import { ACME, BOLT, renderWithOrganizations } from "./test-organizations.tsx";
 
 const DEFAULT_HANDLERS = [
@@ -66,11 +62,11 @@ const LATE = {
 } as const;
 
 const SignedInShell = () => (
-  <SignedInOnly>
+  <SignedInApp>
     <AppShell>
       <SetupSteps />
     </AppShell>
-  </SignedInOnly>
+  </SignedInApp>
 );
 
 describe("organizations", () => {
@@ -238,11 +234,9 @@ describe("organizations", () => {
       history: createMemoryHistory(),
       routeTree: createRootRoute({
         component: () => (
-          <SignedInOnly>
-            <OrganizationsProvider>
-              <Organizations />
-            </OrganizationsProvider>
-          </SignedInOnly>
+          <SignedInApp>
+            <Organizations />
+          </SignedInApp>
         ),
       }),
     });

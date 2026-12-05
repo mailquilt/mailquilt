@@ -67,6 +67,10 @@ export const DeleteConnectionDialog = ({
 
   // WARNING: the deletion removes this card, and this dialog with it, before mutate's own callbacks would run; mutateAsync's promise still settles.
   const deleteConnection = async () => {
+    if (remove.isPending) {
+      return;
+    }
+
     const gone = await remove
       .mutateAsync(connection.id)
       .then(() => true)
