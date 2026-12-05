@@ -150,9 +150,17 @@ export const ActionDialog = ({
   };
 
   const insideDialog = useRef<HTMLDivElement>(null);
+  const wasBusy = useRef(false);
 
   // WARNING: Kumo's loading Button disables itself, and the browser then drops keyboard focus to the page behind the dialog, a moment after this effect runs. So focus moves off the action onto the dialog first, while busy, and back to the action afterwards if nothing else took it (a failure, or Send again).
   useEffect(() => {
+    const previouslyBusy = wasBusy.current;
+    wasBusy.current = busy;
+
+    if (!open) {
+      return;
+    }
+
     const node = insideDialog.current?.closest<HTMLElement>(
       '[role="dialog"], [role="alertdialog"]'
     );
@@ -171,10 +179,10 @@ export const ActionDialog = ({
       node.focus();
     }
 
-    if (!busy && document.activeElement === node) {
+    if (previouslyBusy && !busy && document.activeElement === node) {
       action?.focus();
     }
-  }, [busy, formId]);
+  }, [busy, formId, open]);
 
   if (isDesktop) {
     // WARNING: LayerDialog focuses its own frame as it opens and takes no initialFocus or finalFocus, so focus moves once the open or close has finished.
@@ -228,7 +236,7 @@ export const ActionDialog = ({
 
   return (
     <Drawer.Root
-      disablePointerDismissal={busy}
+      disablePointerDismissal={busy || destructive}
       onOpenChange={(nextOpen, details) => {
         if (
           !nextOpen &&
@@ -255,12 +263,13 @@ export const ActionDialog = ({
         />
         <Drawer.Viewport
           className="fixed inset-0 z-61 flex items-end"
-          data-base-ui-swipe-ignore={busy ? "" : undefined}
+          data-base-ui-swipe-ignore={busy || destructive ? "" : undefined}
         >
           <Drawer.Popup
             className={`flex max-h-[calc(100svh-3rem)] w-full [transform:translate3d(0,var(--drawer-swipe-movement-y,0px),0)] flex-col rounded-t-2xl bg-kumo-base shadow-sheet transition-transform outline-none data-[ending-style]:[transform:translate3d(0,100%,0)] data-[starting-style]:[transform:translate3d(0,100%,0)] ${SHEET_MOTION}`}
             finalFocus={finalFocus}
             ref={insideDialog}
+            role={destructive ? "alertdialog" : "dialog"}
           >
             <span
               aria-hidden="true"
