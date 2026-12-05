@@ -6,6 +6,7 @@ import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useAddToList } from "./audience-api.ts";
 import { formatCount } from "./format.ts";
+import { addToListDescription, doubleOptInAddedSentence } from "./list-copy.ts";
 
 const contacts = (count: number) =>
   count === 1 ? "1 contact" : `${formatCount(count)} contacts`;
@@ -15,7 +16,8 @@ const people = (count: number, one: string, many: string) =>
 
 /** What adding Contacts to `list` did, in a sentence each. */
 export const addedToListMessage = (result: AddedToList, list: List) => {
-  const unchanged = [
+  const details = [
+    doubleOptInAddedSentence(result.added, list),
     result.alreadySubscribed > 0
       ? `${people(result.alreadySubscribed, "was", "were")} already subscribed.`
       : null,
@@ -28,7 +30,7 @@ export const addedToListMessage = (result: AddedToList, list: List) => {
   ].filter((sentence) => sentence !== null);
 
   return {
-    description: unchanged.length === 0 ? undefined : unchanged.join(" "),
+    description: details.length === 0 ? undefined : details.join(" "),
     title:
       result.added === 0
         ? `Nobody new was added to ${list.name}`
@@ -71,7 +73,7 @@ export const AddToListDialog = ({
     <ActionDialog
       actionLabel="Add to list"
       busy={add.isPending}
-      description="They’ll get the campaigns sent to the list you choose. Anyone who unsubscribed from it stays unsubscribed."
+      description={addToListDescription(list)}
       finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}

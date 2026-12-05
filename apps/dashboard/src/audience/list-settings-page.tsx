@@ -180,7 +180,7 @@ const DoubleOptInSection = ({
 
   return (
     <SettingsSection
-      about="When double opt-in is on, contacts added through signup forms stay Pending until they click a 7-day signed confirmation link."
+      about="When double opt-in is on, any new contact added to this list — via signup forms, CSV imports, the dashboard, or the API — stays Pending until they click their 7-day confirmation link."
       footer={
         <Button
           aria-busy={update.isPending}

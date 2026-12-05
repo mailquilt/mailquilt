@@ -60,6 +60,13 @@ const NEWS = {
   subscriptions: { pending: 1, subscribed: 1, unsubscribed: 1 },
 };
 
+const UPDATES = {
+  ...NEWS,
+  doubleOptIn: true,
+  id: "lst_01h455vb4pex5vsknk084sn02r",
+  name: "Product updates",
+};
+
 const subscribed = (listId: string, status: string) => ({
   consentSource: status === "pending" ? null : "member",
   consentedAt: status === "pending" ? null : "2026-11-20T09:00:00.000Z",
@@ -848,5 +855,162 @@ describe("contacts page", () => {
 
     localStorage.clear();
     sessionStorage.clear();
+  });
+
+  it("explains double opt-in confirmation when adding a contact to a double opt-in list", async () => {
+    server.use(
+      http.post("*/api/organizations/:organizationId/contacts", () =>
+        HttpResponse.json(
+          {
+            ...ADA,
+            email: "grace@example.com",
+            subscriptions: [subscribed(UPDATES.id, "pending")],
+          },
+          { status: 201 }
+        )
+      ),
+      ...audience({ contacts: page([ADA]), lists: [UPDATES] })
+    );
+
+    renderPage({ listId: ListIdSchema.make(UPDATES.id) });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add contact" }));
+
+    const dialog = await screen.findByRole("dialog");
+
+    expect(
+      within(dialog).getByText(
+        "Optional. Contacts added to double opt-in lists stay Pending until they click their confirmation link."
+      )
+    ).toBeTruthy();
+
+    fireEvent.change(within(dialog).getByLabelText("Email address"), {
+      target: { value: "grace@example.com" },
+    });
+    fireEvent.submit(
+      within(dialog).getByLabelText("Email address").closest("form") ??
+        document.body
+    );
+
+    await expect(
+      screen.findByText("Sent a confirmation email for Product updates.")
+    ).resolves.toBeTruthy();
+  });
+
+  it("distinguishes single and double opt-in lists when adding a contact to both", async () => {
+    server.use(
+      http.post("*/api/organizations/:organizationId/contacts", () =>
+        HttpResponse.json(
+          {
+            ...ADA,
+            email: "grace@example.com",
+            subscriptions: [
+              subscribed(NEWS.id, "subscribed"),
+              subscribed(UPDATES.id, "pending"),
+            ],
+          },
+          { status: 201 }
+        )
+      ),
+      ...audience({ contacts: page([ADA]), lists: [NEWS, UPDATES] })
+    );
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add contact" }));
+
+    const dialog = await screen.findByRole("dialog");
+
+    expect(
+      within(dialog).getByText(
+        "Optional. Single opt-in lists subscribe right away. Contacts added to double opt-in lists stay Pending until they click their confirmation link."
+      )
+    ).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByText("Weekly news"));
+
+    expect(
+      within(dialog).getByText(
+        "Optional. They’ll get the campaigns sent to these lists."
+      )
+    ).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByText("Product updates"));
+
+    expect(
+      within(dialog).getByText(
+        "Optional. Single opt-in lists subscribe right away. Contacts added to double opt-in lists stay Pending until they click their confirmation link."
+      )
+    ).toBeTruthy();
+
+    fireEvent.change(within(dialog).getByLabelText("Email address"), {
+      target: { value: "grace@example.com" },
+    });
+    fireEvent.submit(
+      within(dialog).getByLabelText("Email address").closest("form") ??
+        document.body
+    );
+
+    await expect(
+      screen.findByText(
+        "Subscribed to Weekly news. Sent a confirmation email for Product updates."
+      )
+    ).resolves.toBeTruthy();
+  });
+
+  it("explains double opt-in confirmation when adding contacts to a double opt-in list", async () => {
+    server.use(
+      http.post(
+        "*/api/organizations/:organizationId/lists/:listId/subscriptions",
+        () =>
+          HttpResponse.json({
+            added: 2,
+            alreadySubscribed: 0,
+            leftPending: 0,
+            leftUnsubscribed: 0,
+          })
+      ),
+      ...audience({ lists: [NEWS, UPDATES] })
+    );
+
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("checkbox", {
+        name: "Select every contact on this page",
+      })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add to list" }));
+
+    const dialog = await screen.findByRole("dialog");
+
+    expect(
+      within(dialog).getByText(
+        "They’ll get the campaigns sent to the list you choose. Anyone who unsubscribed from it stays unsubscribed."
+      )
+    ).toBeTruthy();
+
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "Product updates" })
+    );
+
+    expect(
+      within(dialog).getByText(
+        "Contacts added to double opt-in lists stay Pending until they click their confirmation link. Anyone who unsubscribed from it stays unsubscribed."
+      )
+    ).toBeTruthy();
+
+    fireEvent.submit(
+      within(dialog)
+        .getByRole("radio", { name: "Product updates" })
+        .closest("form") ?? document.body
+    );
+
+    await expect(
+      screen.findByText("Added 2 contacts to Product updates")
+    ).resolves.toBeTruthy();
+    expect(
+      screen.getByText("Sent confirmation emails for Product updates.")
+    ).toBeTruthy();
   });
 });
