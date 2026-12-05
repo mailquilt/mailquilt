@@ -2,6 +2,7 @@ import { PgClient } from "@effect/sql-pg";
 import { MailquiltApi } from "@repo/contract";
 import {
   AbuseContact,
+  ContactImports,
   credentialCipherLayer,
   DeliveryEventPartitions,
   deploymentModeLayer,
@@ -428,6 +429,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
       const context = Context.make(ApiClient, client).pipe(
         Context.add(AppFetch, fetchInProcess),
         Context.add(SnsSigner, snsSigner),
+        Context.add(ContactImports, Context.get(databasePorts, ContactImports)),
         Context.add(
           DeliveryEventPartitions,
           Context.get(databasePorts, DeliveryEventPartitions)

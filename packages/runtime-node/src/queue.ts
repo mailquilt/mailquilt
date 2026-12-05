@@ -23,6 +23,7 @@ import {
   createDeliveryEventPartitions,
   handleQueueMessage,
   maintainDeliveryEventPartitions,
+  pruneAbandonedContactImports,
   pruneExpiredSecurityEvents,
   Queue,
   QUEUE_RETRIES,
@@ -440,12 +441,22 @@ export const runMaintenanceJob = (jobId: string) =>
       pruneExpiredSecurityEvents
     );
 
+    const abandonedImportsFailure = yield* runMaintenanceTask(
+      "pruneAbandonedContactImports",
+      jobId,
+      pruneAbandonedContactImports
+    );
+
     if (Option.isSome(partitionsFailure)) {
       return yield* Effect.failCause(partitionsFailure.value);
     }
 
     if (Option.isSome(pruneFailure)) {
       return yield* Effect.failCause(pruneFailure.value);
+    }
+
+    if (Option.isSome(abandonedImportsFailure)) {
+      return yield* Effect.failCause(abandonedImportsFailure.value);
     }
   });
 

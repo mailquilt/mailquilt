@@ -1210,7 +1210,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
 export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
   Effect.gen(function* handleMessage() {
     if (message._tag === "ProcessContactImport") {
-      return yield* processContactImport(message);
+      return yield* processContactImport(message, attempt);
     }
 
     if (message._tag === "SendCampaignBatch") {

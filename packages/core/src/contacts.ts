@@ -14,11 +14,13 @@ import type {
   SubscriptionStatus,
 } from "@repo/domain";
 import { formatContactCsvHeader, formatContactCsvRows } from "@repo/domain";
-import { Context, Effect, Stream } from "effect";
+import { Context, Effect, Option, Stream } from "effect";
 
 import { ContactFields } from "./contact-fields.ts";
-import { currentOrganizationId } from "./current-organization.ts";
-import type { CurrentOrganization } from "./current-organization.ts";
+import {
+  CurrentOrganization,
+  currentOrganizationId,
+} from "./current-organization.ts";
 import { Lists } from "./lists.ts";
 import { Queue } from "./queue.ts";
 import { checkRecentSignIn } from "./recent-sign-in.ts";
@@ -205,10 +207,9 @@ export const listContacts = (filter: ContactFilter) =>
  * RFC 4180 CSV byte stream with spreadsheet formula-injection escaping.
  *
  * Requires a sign-in within the last 10 minutes, records a `contacts_exported`
- * security event, and alerts all Organization owners. Reads Postgres in bounded
- * cursor batches so no long-lived query or transaction is held open and all DB
- * work completes before the byte stream is returned (compatible with per-request
- * Hyperdrive connections on Cloudflare Workers).
+ * security event, and alerts all Organization owners. Validates filters on the
+ * first cursor batch before returning the stream, then lazily streams remaining
+ * pages via `Stream.paginate` so peak memory stays O(page size).
  */
 export const exportContacts = (filter: ContactExportFilter) =>
   Effect.gen(function* exportOrganizationContacts() {
@@ -217,6 +218,7 @@ export const exportContacts = (filter: ContactExportFilter) =>
     const contacts = yield* Contacts;
     const contactFields = yield* ContactFields;
     const lists = yield* Lists;
+    const organization = yield* CurrentOrganization;
 
     const [fieldDefinitions, allLists] = yield* Effect.all([
       contactFields.list(),
@@ -230,43 +232,87 @@ export const exportContacts = (filter: ContactExportFilter) =>
       name: list.name,
     }));
 
-    let batch = yield* contacts.exportBatch(
+    const firstBatch = yield* contacts.exportBatch(
       filter,
       undefined,
       CONTACT_EXPORT_BATCH_SIZE
     );
 
-    const chunks: string[] = [
-      formatContactCsvHeader(fieldColumns, listColumns),
-    ];
+    const recordExportAudit = (exportedCount: number) => {
+      const summary = exportEventSummary(exportedCount, filter);
 
-    let exportedCount = 0;
+      return withSecurityEventTransaction(
+        recordSecurityEvent("contacts_exported", summary)
+      ).pipe(
+        Effect.andThen(
+          notifyOrganizationOwners({
+            action: "Contacts exported",
+            detail: summary,
+          })
+        )
+      );
+    };
 
-    while (batch.rows.length > 0) {
-      chunks.push(formatContactCsvRows(batch.rows, fieldColumns, listColumns));
-      exportedCount += batch.rows.length;
+    const auditContext =
+      yield* Effect.context<
+        Effect.Services<ReturnType<typeof recordExportAudit>>
+      >();
 
-      if (batch.nextCursor === null) {
-        break;
+    return Stream.suspend(() => {
+      let exportedCount = firstBatch.rows.length;
+
+      const initialChunks: string[] = [
+        formatContactCsvHeader(fieldColumns, listColumns),
+      ];
+
+      if (firstBatch.rows.length > 0) {
+        initialChunks.push(
+          formatContactCsvRows(firstBatch.rows, fieldColumns, listColumns)
+        );
       }
 
-      batch = yield* contacts.exportBatch(
-        filter,
-        batch.nextCursor,
-        CONTACT_EXPORT_BATCH_SIZE
+      const tailPages =
+        firstBatch.rows.length === 0 || firstBatch.nextCursor === null
+          ? Stream.empty
+          : Stream.paginate(firstBatch.nextCursor, (cursor) =>
+              contacts
+                .exportBatch(filter, cursor, CONTACT_EXPORT_BATCH_SIZE)
+                .pipe(
+                  Effect.provideService(CurrentOrganization, organization),
+                  Effect.orDie,
+                  Effect.map((batch) => {
+                    if (batch.rows.length === 0) {
+                      return [[], Option.none<ContactId>()] as const;
+                    }
+
+                    exportedCount += batch.rows.length;
+
+                    return [
+                      [
+                        formatContactCsvRows(
+                          batch.rows,
+                          fieldColumns,
+                          listColumns
+                        ),
+                      ],
+                      batch.nextCursor === null
+                        ? Option.none<ContactId>()
+                        : Option.some(batch.nextCursor),
+                    ] as const;
+                  })
+                )
+            );
+
+      return Stream.fromIterable(initialChunks).pipe(
+        Stream.concat(tailPages),
+        Stream.ensuring(
+          Effect.suspend(() =>
+            recordExportAudit(exportedCount).pipe(
+              Effect.provideContext(auditContext)
+            )
+          )
+        ),
+        Stream.encodeText
       );
-    }
-
-    const summary = exportEventSummary(exportedCount, filter);
-
-    yield* withSecurityEventTransaction(
-      recordSecurityEvent("contacts_exported", summary)
-    );
-
-    yield* notifyOrganizationOwners({
-      action: "Contacts exported",
-      detail: summary,
     });
-
-    return Stream.fromIterable(chunks).pipe(Stream.encodeText);
   });

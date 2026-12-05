@@ -71,6 +71,9 @@ const MAX_SKIPPED_EMAIL_LENGTH = 254;
 const INVALID_UTF8_DETAIL =
   "The file isn't valid UTF-8. Save it as UTF-8 CSV and try again.";
 
+const ABANDONED_IMPORT_EXPIRED_MESSAGE =
+  "Import expired before column mapping was started.";
+
 const decodeContactImport = Schema.decodeUnknownEffect(ContactImport);
 
 const decodeContactImportPage = Schema.decodeUnknownEffect(ContactImportPage);
@@ -282,10 +285,25 @@ const validateBatchRows = (
   return { mergedByLowerEmail, skipped, validRowCount };
 };
 
-export const parseCsvUploadStream = (
-  stream: Stream.Stream<Uint8Array, never, never>
+export interface StagedCsvRow {
+  readonly rowNumber: number;
+  readonly values: readonly string[];
+}
+
+export const streamCsvUpload = <E1 = never, R1 = never, E2 = never, R2 = never>(
+  stream: Stream.Stream<Uint8Array, never, never>,
+  handlers: {
+    readonly batchSize?: number;
+    readonly onHeaders?: (
+      headers: readonly string[]
+    ) => Effect.Effect<void, E1, R1>;
+    readonly onBatch: (
+      rows: readonly StagedCsvRow[]
+    ) => Effect.Effect<void, E2, R2>;
+  }
 ) =>
   Effect.gen(function* parseUploadStream() {
+    const batchSize = handlers.batchSize ?? CONTACT_IMPORT_BATCH_SIZE;
     const decoder = new TextDecoder("utf-8", { fatal: true });
     const parser = createCsvStreamParser();
 
@@ -311,11 +329,19 @@ export const parseCsvUploadStream = (
 
     let headers: readonly string[] | null = null;
     const sampleRows: (readonly string[])[] = [];
+    let totalRows = 0;
+    let pendingBatch: StagedCsvRow[] = [];
 
-    const stagedRows: {
-      readonly rowNumber: number;
-      readonly values: readonly string[];
-    }[] = [];
+    const flushBatch = Effect.suspend(() => {
+      if (pendingBatch.length === 0) {
+        return Effect.void;
+      }
+
+      const batch = pendingBatch;
+      pendingBatch = [];
+
+      return handlers.onBatch(batch);
+    });
 
     const acceptRows = (rows: readonly (readonly string[])[]) =>
       Effect.gen(function* handleParsedRows() {
@@ -330,12 +356,17 @@ export const parseCsvUploadStream = (
             }
 
             headers = trimmedHeaders;
+
+            if (handlers.onHeaders !== undefined) {
+              yield* handlers.onHeaders(headers);
+            }
+
             continue;
           }
 
-          const rowNumber = stagedRows.length + 1;
+          totalRows += 1;
 
-          if (rowNumber > MAX_CSV_IMPORT_ROWS) {
+          if (totalRows > MAX_CSV_IMPORT_ROWS) {
             return yield* new InvalidCsvFile({
               detail: `CSV has more than the maximum of ${MAX_CSV_IMPORT_ROWS} rows.`,
             });
@@ -345,10 +376,14 @@ export const parseCsvUploadStream = (
             sampleRows.push(row);
           }
 
-          stagedRows.push({
-            rowNumber,
+          pendingBatch.push({
+            rowNumber: totalRows,
             values: row,
           });
+
+          if (pendingBatch.length >= batchSize) {
+            yield* flushBatch;
+          }
         }
       });
 
@@ -394,6 +429,24 @@ export const parseCsvUploadStream = (
         detail: "CSV file is empty.",
       });
     }
+
+    yield* flushBatch;
+
+    return { headers, sampleRows, totalRows };
+  });
+
+export const parseCsvUploadStream = (
+  stream: Stream.Stream<Uint8Array, never, never>
+) =>
+  Effect.gen(function* collectParsedCsvUpload() {
+    const stagedRows: StagedCsvRow[] = [];
+
+    const { headers, sampleRows } = yield* streamCsvUpload(stream, {
+      onBatch: (batch) =>
+        Effect.sync(() => {
+          stagedRows.push(...batch);
+        }),
+    });
 
     return { headers, sampleRows, stagedRows };
   });
@@ -697,53 +750,62 @@ export const ContactImportsLive = Layer.effect(
         Effect.gen(function* stageCsvImport() {
           const organization = yield* currentOrganizationId;
 
-          const parsedUpload = yield* parseCsvUploadStream(stream).pipe(
-            Effect.timeoutOption(UPLOAD_READ_TIMEOUT)
-          );
-
-          if (Option.isNone(parsedUpload)) {
-            return yield* new InvalidCsvFile({
-              detail: "CSV upload timed out.",
-            });
-          }
-
-          const { headers, sampleRows, stagedRows } = parsedUpload.value;
-
           return yield* db
             .transaction(() =>
               Effect.gen(function* persistStagedCsv() {
                 const importId = yield* withRandom(newContactImportId);
 
+                const parsedUpload = yield* streamCsvUpload(stream, {
+                  onBatch: (batch) =>
+                    db
+                      .insert(contactImportRows)
+                      .values(
+                        batch.map((row) => ({
+                          importId,
+                          organizationId: organization,
+                          rowNumber: row.rowNumber,
+                          values: row.values,
+                        }))
+                      )
+                      .pipe(Effect.orDie),
+                  onHeaders: (headers) =>
+                    db
+                      .insert(contactImports)
+                      .values({
+                        filename,
+                        headers: [...headers],
+                        id: importId,
+                        organizationId: organization,
+                        sampleRows: [],
+                        status: "pending_mapping",
+                        totalRows: 0,
+                      })
+                      .pipe(Effect.orDie),
+                }).pipe(Effect.timeoutOption(UPLOAD_READ_TIMEOUT));
+
+                if (Option.isNone(parsedUpload)) {
+                  return yield* new InvalidCsvFile({
+                    detail: "CSV upload timed out.",
+                  });
+                }
+
+                const { sampleRows, totalRows } = parsedUpload.value;
+
                 const [created] = yield* db
-                  .insert(contactImports)
-                  .values({
-                    filename,
-                    headers: [...headers],
-                    id: importId,
-                    organizationId: organization,
+                  .update(contactImports)
+                  .set({
                     sampleRows: sampleRows.map((row) => [...row]),
-                    status: "pending_mapping",
-                    totalRows: stagedRows.length,
+                    totalRows,
+                    updatedAt: sql`now()`,
                   })
+                  .where(
+                    and(
+                      eq(contactImports.organizationId, organization),
+                      eq(contactImports.id, importId)
+                    )
+                  )
                   .returning(importColumns)
                   .pipe(Effect.orDie);
-
-                for (const batch of sliceIntoChunks(
-                  stagedRows,
-                  CONTACT_IMPORT_BATCH_SIZE
-                )) {
-                  yield* db
-                    .insert(contactImportRows)
-                    .values(
-                      batch.map((row) => ({
-                        importId,
-                        organizationId: organization,
-                        rowNumber: row.rowNumber,
-                        values: row.values,
-                      }))
-                    )
-                    .pipe(Effect.orDie);
-                }
 
                 if (created === undefined) {
                   return yield* Effect.die(
@@ -816,7 +878,90 @@ export const ContactImportsLive = Layer.effect(
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),
 
-      processNextBatch: (id, batchSize, onPending) =>
+      markFailed: (id, errorMessage) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* failImport() {
+              const organization = yield* currentOrganizationId;
+
+              const [updated] = yield* db
+                .update(contactImports)
+                .set({
+                  completedAt: sql`now()`,
+                  errorMessage,
+                  status: "failed",
+                  updatedAt: sql`now()`,
+                })
+                .where(
+                  and(
+                    eq(contactImports.organizationId, organization),
+                    eq(contactImports.id, id),
+                    inArray(contactImports.status, ["queued", "processing"])
+                  )
+                )
+                .returning({ id: contactImports.id })
+                .pipe(Effect.orDie);
+
+              if (updated === undefined) {
+                return;
+              }
+
+              yield* db
+                .delete(contactImportRows)
+                .where(
+                  and(
+                    eq(contactImportRows.organizationId, organization),
+                    eq(contactImportRows.importId, id)
+                  )
+                )
+                .pipe(Effect.orDie);
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      pruneAbandonedPendingMapping: (olderThan) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* pruneAbandoned() {
+              const expired = yield* db
+                .update(contactImports)
+                .set({
+                  completedAt: sql`now()`,
+                  errorMessage: ABANDONED_IMPORT_EXPIRED_MESSAGE,
+                  status: "failed",
+                  updatedAt: sql`now()`,
+                })
+                .where(
+                  and(
+                    eq(contactImports.status, "pending_mapping"),
+                    lt(contactImports.createdAt, DateTime.toDateUtc(olderThan))
+                  )
+                )
+                .returning({ id: contactImports.id })
+                .pipe(Effect.orDie);
+
+              if (expired.length === 0) {
+                return 0;
+              }
+
+              const expiredIds = expired.map((row) => row.id);
+
+              for (const chunk of sliceIntoChunks(
+                expiredIds,
+                CONTACT_IMPORT_BATCH_SIZE
+              )) {
+                yield* db
+                  .delete(contactImportRows)
+                  .where(inArray(contactImportRows.importId, chunk))
+                  .pipe(Effect.orDie);
+              }
+
+              return expired.length;
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      processNextBatch: (id, batchSize, onPending, onContinue) =>
         db
           .transaction(() =>
             Effect.gen(function* runBatch() {
@@ -1028,6 +1173,8 @@ export const ContactImportsLive = Layer.effect(
                     )
                   )
                   .pipe(Effect.orDie);
+              } else if (onContinue !== undefined) {
+                yield* onContinue();
               }
 
               return { hasMore: !isFinalBatch };

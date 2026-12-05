@@ -107,12 +107,15 @@ export type { NewContactField } from "./contact-fields.ts";
 
 export {
   CONTACT_IMPORT_BATCH_SIZE,
+  CONTACT_IMPORT_FAILED_MESSAGE,
   ContactImports,
   getContactImport,
   listContactImports,
   listContactImportSkippedRows,
   MAX_IMPORT_BATCHES_PER_DELIVERY,
+  PENDING_CONTACT_IMPORT_TTL_HOURS,
   processContactImport,
+  pruneAbandonedContactImports,
   startContactImport,
   uploadContactImport,
 } from "./contact-imports.ts";

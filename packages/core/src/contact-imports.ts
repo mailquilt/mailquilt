@@ -11,14 +11,14 @@ import type {
   ListId,
   ListNotFound,
 } from "@repo/domain";
-import { Context, Effect } from "effect";
+import { Cause, Context, DateTime, Effect } from "effect";
 import type { Stream } from "effect";
 
 import type { PendingSubscription } from "./contacts.ts";
 import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 import { ProcessContactImport } from "./process-contact-import.ts";
-import { asQueuedFor, Queue } from "./queue.ts";
+import { asQueuedFor, Queue, QUEUE_RETRIES } from "./queue.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
 
 /** Number of CSV data rows staged or imported per set-based database batch. */
@@ -29,6 +29,16 @@ export const CONTACT_IMPORT_BATCH_SIZE = 500;
  * re-enqueueing to continue, keeping each worker invocation bounded.
  */
 export const MAX_IMPORT_BATCHES_PER_DELIVERY = 20;
+
+/**
+ * Hours an unstarted `pending_mapping` Contact CSV import is kept before daily
+ * maintenance expires it and deletes its staged rows.
+ */
+export const PENDING_CONTACT_IMPORT_TTL_HOURS = 24;
+
+/** User-facing error message recorded when a Contact CSV import exhausts all queue retries. */
+export const CONTACT_IMPORT_FAILED_MESSAGE =
+  "Import failed after repeated processing errors. Please upload the CSV and try again.";
 
 /** Cursor pagination filter for listing Contact CSV imports (ADR 0008). */
 export interface ContactImportFilter {
@@ -105,15 +115,35 @@ export class ContactImports extends Context.Service<
      * processing import, updating progress and counts atomically. When no
      * rows remain, marks the import `completed` and cleans up its staged rows.
      * `onPending` runs inside the batch transaction with any `pending`
-     * Subscriptions created for double opt-in Lists.
+     * Subscriptions created for double opt-in Lists. When provided and more
+     * rows remain after this batch, `onContinue` runs inside the same
+     * transaction so continuation jobs commit atomically with batch progress.
      */
     readonly processNextBatch: (
       id: ContactImportId,
       batchSize: number,
       onPending: (
         pending: readonly PendingSubscription[]
-      ) => Effect.Effect<void>
+      ) => Effect.Effect<void>,
+      onContinue?: () => Effect.Effect<void>
     ) => Effect.Effect<ContactImportBatchResult, never, CurrentOrganization>;
+    /**
+     * Marks a `queued` or `processing` import as `failed` with a user-facing
+     * `errorMessage`, sets `completedAt`, and deletes all remaining staged rows
+     * inside one transaction.
+     */
+    readonly markFailed: (
+      id: ContactImportId,
+      errorMessage: string
+    ) => Effect.Effect<void, never, CurrentOrganization>;
+    /**
+     * Expires abandoned `pending_mapping` imports created before `olderThan`
+     * and deletes their staged rows inside one transaction, returning how many
+     * imports were pruned.
+     */
+    readonly pruneAbandonedPendingMapping: (
+      olderThan: DateTime.Utc
+    ) => Effect.Effect<number>;
   }
 >()("@repo/core/ContactImports") {}
 
@@ -182,9 +212,15 @@ export const listContactImportSkippedRows = (
 /**
  * Queue handler for `ProcessContactImport`: runs up to
  * `MAX_IMPORT_BATCHES_PER_DELIVERY` set-based batches inside the message's
- * Organization and re-enqueues itself if more rows remain.
+ * Organization and re-enqueues itself transactionally on the last batch of the
+ * delivery if more rows remain. When the queue's final delivery attempt
+ * (`attempt > QUEUE_RETRIES`) fails, marks the import `failed` and cleans up
+ * its staged rows.
  */
-export const processContactImport = (message: ProcessContactImport) =>
+export const processContactImport = (
+  message: ProcessContactImport,
+  attempt = 1
+) =>
   Effect.gen(function* runContactImport() {
     const contactImports = yield* ContactImports;
     const queue = yield* Queue;
@@ -203,17 +239,62 @@ export const processContactImport = (message: ProcessContactImport) =>
             )
           );
 
-    for (let batch = 0; batch < MAX_IMPORT_BATCHES_PER_DELIVERY; batch += 1) {
-      const result = yield* contactImports.processNextBatch(
-        message.importId,
-        CONTACT_IMPORT_BATCH_SIZE,
-        enqueuePending
-      );
+    const runBatches = Effect.gen(function* processBatches() {
+      for (let batch = 0; batch < MAX_IMPORT_BATCHES_PER_DELIVERY; batch += 1) {
+        const isLastBatchInDelivery =
+          batch === MAX_IMPORT_BATCHES_PER_DELIVERY - 1;
 
-      if (!result.hasMore) {
-        return;
+        const result = yield* contactImports.processNextBatch(
+          message.importId,
+          CONTACT_IMPORT_BATCH_SIZE,
+          enqueuePending,
+          isLastBatchInDelivery ? () => queue.enqueue([message]) : undefined
+        );
+
+        if (!result.hasMore) {
+          return;
+        }
       }
+    });
+
+    return yield* runBatches.pipe(
+      Effect.catchCause((cause) => {
+        if (attempt <= QUEUE_RETRIES || Cause.hasInterruptsOnly(cause)) {
+          return Effect.failCause(cause);
+        }
+
+        return contactImports
+          .markFailed(message.importId, CONTACT_IMPORT_FAILED_MESSAGE)
+          .pipe(
+            Effect.catchCause(() => Effect.void),
+            Effect.andThen(Effect.failCause(cause))
+          );
+      })
+    );
+  }).pipe(asQueuedFor(message));
+
+/**
+ * Daily maintenance: expires abandoned `pending_mapping` Contact CSV imports
+ * older than `PENDING_CONTACT_IMPORT_TTL_HOURS` (24 hours) and deletes their
+ * staged rows.
+ */
+export const pruneAbandonedContactImports = Effect.gen(
+  function* pruneAbandonedImports() {
+    const contactImports = yield* ContactImports;
+    const now = yield* DateTime.now;
+
+    const cutoff = DateTime.subtract(now, {
+      hours: PENDING_CONTACT_IMPORT_TTL_HOURS,
+    });
+
+    const pruned = yield* contactImports.pruneAbandonedPendingMapping(cutoff);
+
+    if (pruned > 0) {
+      yield* Effect.logInfo(
+        `Pruned ${pruned} abandoned contact import${pruned === 1 ? "" : "s"} older than ${PENDING_CONTACT_IMPORT_TTL_HOURS} hours`
+      );
     }
 
-    yield* queue.enqueue([message]);
-  }).pipe(asQueuedFor(message));
+    return pruned;
+  }
+);

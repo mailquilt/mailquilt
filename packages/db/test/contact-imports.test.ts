@@ -1,7 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Stream } from "effect";
 
-import { parseCsvUploadStream } from "../src/contact-imports.ts";
+import {
+  parseCsvUploadStream,
+  streamCsvUpload,
+} from "../src/contact-imports.ts";
 
 describe(parseCsvUploadStream, () => {
   it.effect(
@@ -69,6 +72,48 @@ describe(parseCsvUploadStream, () => {
             rowNumber: 1,
             values: ["jose@example.com", "José", "Café 🎉"],
           },
+        ]);
+      })
+  );
+
+  it.effect(
+    "flushes staged batches incrementally while streaming CSV chunks without buffering all rows",
+    () =>
+      Effect.gen(function* streamInBatches() {
+        const events: string[] = [];
+        const batchSizes: number[] = [];
+
+        const chunks = [
+          new TextEncoder().encode(
+            "email,name\na@example.com,A\nb@example.com,B\n"
+          ),
+          new TextEncoder().encode(
+            "c@example.com,C\nd@example.com,D\ne@example.com,E\n"
+          ),
+        ];
+
+        const result = yield* streamCsvUpload(Stream.fromIterable(chunks), {
+          batchSize: 2,
+          onBatch: (rows) =>
+            Effect.sync(() => {
+              events.push(`batch:${rows.map((r) => r.rowNumber).join(",")}`);
+              batchSizes.push(rows.length);
+            }),
+          onHeaders: (headers) =>
+            Effect.sync(() => {
+              events.push(`headers:${headers.join(",")}`);
+            }),
+        });
+
+        assert.deepStrictEqual(result.headers, ["email", "name"]);
+        assert.strictEqual(result.totalRows, 5);
+        assert.strictEqual(result.sampleRows.length, 5);
+        assert.deepStrictEqual(batchSizes, [2, 2, 1]);
+        assert.deepStrictEqual(events, [
+          "headers:email,name",
+          "batch:1,2",
+          "batch:3,4",
+          "batch:5",
         ]);
       })
   );

@@ -9,6 +9,7 @@ import {
   deploymentModeLayer,
   EventRetention,
   Organizations,
+  ProcessContactImport,
   ProviderConnections,
   PublicPagesUrl,
   PublicUrl,
@@ -27,7 +28,11 @@ import {
   StartScheduledCampaign,
 } from "@repo/core";
 import { emptyDatabase, PostgresLive } from "@repo/db/testing";
-import { CampaignIdSchema, OrganizationIdSchema } from "@repo/domain";
+import {
+  CampaignIdSchema,
+  ContactImportIdSchema,
+  OrganizationIdSchema,
+} from "@repo/domain";
 import { SEND_TIMEOUT_SECONDS } from "@repo/providers/smtp";
 import {
   ConfigProvider,
@@ -353,12 +358,18 @@ const recordingLogger = () => {
   return { layer: Logger.layer([logger]), lines };
 };
 
-const consumerPorts = (campaigns: Layer.Layer<Campaigns>) =>
+const consumerPorts = (
+  campaigns: Layer.Layer<Campaigns>,
+  contactImports?: Layer.Layer<ContactImports>
+) =>
   Layer.mergeAll(
     campaigns,
     Layer.mock(CloudflareEmailProvider, {}),
     Layer.mock(Confirmations, {}),
-    Layer.mock(ContactImports, {}),
+    contactImports ??
+      Layer.mock(ContactImports, {
+        pruneAbandonedPendingMapping: () => Effect.succeed(0),
+      }),
     Layer.mock(Organizations, { isSuspended: Effect.succeed(false) }),
     Layer.mock(ProviderConnections, {}),
     Layer.succeed(PublicPagesUrl, {
@@ -529,6 +540,51 @@ describe("Node queue consumer", () => {
         assert.notInclude(line, "mq_live_abc");
       })
   );
+
+  vitestIt.effect(
+    "marks a Contact CSV import failed when its final queue retry exhausts",
+    () =>
+      Effect.gen(function* exhaustedContactImport() {
+        const { layer: loggerLayer } = recordingLogger();
+        const markedFailed = yield* Ref.make<readonly string[]>([]);
+
+        const failingImports = Layer.mock(ContactImports, {
+          markFailed: (id) => Ref.update(markedFailed, (ids) => [...ids, id]),
+          processNextBatch: () => Effect.die(new Error("batch failure")),
+          pruneAbandonedPendingMapping: () => Effect.succeed(0),
+        });
+
+        const encodedImport = Schema.encodeSync(ProcessContactImport)(
+          new ProcessContactImport({
+            importId: ContactImportIdSchema.make(
+              "imp_01h455vb4pex5vsknk084sn02q"
+            ),
+            organizationId: OrganizationIdSchema.make(
+              "org_01h455vb4pex5vsknk084sn02q"
+            ),
+          })
+        );
+
+        const exit = yield* consumeQueueJobs([
+          {
+            data: encodedImport,
+            id: "job-import-exhausted",
+            retryCount: QUEUE_RETRIES,
+          },
+        ]).pipe(
+          Effect.provide(
+            consumerPorts(Layer.mock(Campaigns, {}), failingImports)
+          ),
+          Effect.provide(loggerLayer),
+          Effect.exit
+        );
+
+        assert.isTrue(Exit.isFailure(exit));
+        assert.deepStrictEqual(yield* Ref.get(markedFailed), [
+          "imp_01h455vb4pex5vsknk084sn02q",
+        ]);
+      })
+  );
 });
 
 const makeJob = <T>(id: string, data: T, signal: AbortSignal, retryCount = 0) =>
@@ -544,11 +600,15 @@ const makeJob = <T>(id: string, data: T, signal: AbortSignal, retryCount = 0) =>
 
 const workerPorts = (overrides?: {
   readonly campaigns?: Layer.Layer<Campaigns>;
+  readonly contactImports?: Layer.Layer<ContactImports>;
   readonly partitions?: Layer.Layer<DeliveryEventPartitions>;
   readonly securityEvents?: Layer.Layer<SecurityEvents>;
 }) =>
   Layer.mergeAll(
-    consumerPorts(overrides?.campaigns ?? Layer.mock(Campaigns, {})),
+    consumerPorts(
+      overrides?.campaigns ?? Layer.mock(Campaigns, {}),
+      overrides?.contactImports
+    ),
     overrides?.partitions ??
       Layer.mock(DeliveryEventPartitions, {
         createAhead: () => Effect.void,
@@ -770,11 +830,12 @@ describe("QueueWorkersLive and maintenance", () => {
   );
 
   vitestIt.effect(
-    "runs security event pruning even when partition maintenance fails, scrubs logs, and fails the job for retry",
+    "runs security event and abandoned import pruning even when partition maintenance fails, scrubs logs, and fails the job for retry",
     () =>
       Effect.gen(function* independentMaintenance() {
         const { layer: loggerLayer, lines } = recordingLogger();
-        const pruned = yield* Ref.make(false);
+        const prunedSecurity = yield* Ref.make(false);
+        const prunedImports = yield* Ref.make(false);
 
         const failingPartitions = Layer.mock(DeliveryEventPartitions, {
           createAhead: () =>
@@ -787,12 +848,19 @@ describe("QueueWorkersLive and maintenance", () => {
         });
 
         const workingSecurity = Layer.mock(SecurityEvents, {
-          pruneOlderThan: () => Ref.set(pruned, true).pipe(Effect.as(0)),
+          pruneOlderThan: () =>
+            Ref.set(prunedSecurity, true).pipe(Effect.as(0)),
+        });
+
+        const workingImports = Layer.mock(ContactImports, {
+          pruneAbandonedPendingMapping: () =>
+            Ref.set(prunedImports, true).pipe(Effect.as(0)),
         });
 
         const exit = yield* runMaintenanceJob("maint-1").pipe(
           Effect.provide(
             workerPorts({
+              contactImports: workingImports,
               partitions: failingPartitions,
               securityEvents: workingSecurity,
             })
@@ -802,7 +870,8 @@ describe("QueueWorkersLive and maintenance", () => {
         );
 
         assert.isTrue(Exit.isFailure(exit));
-        assert.isTrue(yield* Ref.get(pruned));
+        assert.isTrue(yield* Ref.get(prunedSecurity));
+        assert.isTrue(yield* Ref.get(prunedImports));
         assert.strictEqual(lines.length, 1);
 
         const [line = ""] = lines;

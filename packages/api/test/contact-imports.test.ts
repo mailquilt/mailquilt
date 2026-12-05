@@ -1,12 +1,19 @@
 import { assert, layer } from "@effect/vitest";
+import {
+  CONTACT_IMPORT_FAILED_MESSAGE,
+  ContactImports,
+  pruneAbandonedContactImports,
+  QUEUE_RETRIES,
+} from "@repo/core";
 import { QueueInbox } from "@repo/core/testing";
 import {
   ContactImportIdSchema,
   MAX_CSV_IMPORT_BYTES,
   PAGE_SIZE,
 } from "@repo/domain";
-import { Effect, Stream } from "effect";
+import { Effect, Exit, Stream } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 
 import {
   clientWithCookie,
@@ -720,6 +727,135 @@ layer(TestApp, { timeout: "120 seconds" })("Contact CSV imports", (it) => {
         assert.deepStrictEqual(uploaded.sampleRows, [
           ["jose@example.com", "José"],
         ]);
+      })
+  );
+
+  it.effect(
+    "prunes abandoned pending_mapping imports older than 24 hours and deletes their staged rows while keeping fresh imports",
+    () =>
+      Effect.gen(function* pruneAbandonedImportsIntegration() {
+        const { client, organizationId, params } = yield* organizationFor;
+        const sql = yield* SqlClient.SqlClient;
+        const contactImports = yield* ContactImports;
+
+        const stale = yield* client.contactImports.upload({
+          params,
+          payload: encodeCsv("email\nstale1@example.com\nstale2@example.com\n"),
+          query: { filename: "stale.csv" },
+        });
+
+        const fresh = yield* client.contactImports.upload({
+          params,
+          payload: encodeCsv("email\nfresh@example.com\n"),
+          query: { filename: "fresh.csv" },
+        });
+
+        yield* sql`
+          update contact_imports
+          set created_at = now() - interval '25 hours'
+          where organization_id = ${organizationId}
+            and id = ${stale.id}
+        `;
+
+        const pruned = yield* pruneAbandonedContactImports.pipe(
+          Effect.provideService(ContactImports, contactImports),
+          TestClock.withLive
+        );
+
+        assert.strictEqual(pruned, 1);
+
+        const staleAfter = yield* client.contactImports.get({
+          params: { ...params, importId: stale.id },
+        });
+
+        assert.strictEqual(staleAfter.status, "failed");
+        assert.isNotNull(staleAfter.errorMessage);
+        assert.isNotNull(staleAfter.completedAt);
+
+        const [staleRows] = yield* sql<{ readonly count: number }>`
+          select count(*)::int as count
+          from contact_import_rows
+          where organization_id = ${organizationId}
+            and import_id = ${stale.id}
+        `;
+
+        assert.strictEqual(staleRows?.count, 0);
+
+        const freshAfter = yield* client.contactImports.get({
+          params: { ...params, importId: fresh.id },
+        });
+
+        assert.strictEqual(freshAfter.status, "pending_mapping");
+
+        const [freshRows] = yield* sql<{ readonly count: number }>`
+          select count(*)::int as count
+          from contact_import_rows
+          where organization_id = ${organizationId}
+            and import_id = ${fresh.id}
+        `;
+
+        assert.strictEqual(freshRows?.count, 1);
+      })
+  );
+
+  it.effect(
+    "marks a queued or processing import failed and deletes its staged rows when queue retries exhaust",
+    () =>
+      Effect.gen(function* markFailedIntegration() {
+        const { client, organizationId, params } = yield* organizationFor;
+        const worker = yield* QueueWorker;
+        const inbox = yield* QueueInbox;
+        const sql = yield* SqlClient.SqlClient;
+
+        const uploaded = yield* client.contactImports.upload({
+          params,
+          payload: encodeCsv("email\nfail1@example.com\nfail2@example.com\n"),
+          query: { filename: "fail.csv" },
+        });
+
+        yield* client.contactImports.start({
+          params: { ...params, importId: uploaded.id },
+          payload: {
+            listIds: [],
+            mapping: { emailColumn: 0, fields: {} },
+          },
+        });
+
+        const [message] = yield* inbox.takeAll;
+        assert.isDefined(message);
+
+        yield* sql`
+          update contact_import_rows
+          set values = '{}'::jsonb
+          where organization_id = ${organizationId}
+            and import_id = ${uploaded.id}
+            and row_number = 1
+        `;
+
+        if (message !== undefined) {
+          const exit = yield* worker
+            .deliver(message, QUEUE_RETRIES + 1)
+            .pipe(Effect.exit);
+
+          assert.isTrue(Exit.isFailure(exit));
+        }
+
+        const failed = yield* client.contactImports.get({
+          params: { ...params, importId: uploaded.id },
+        });
+
+        assert.strictEqual(failed.status, "failed");
+        assert.strictEqual(failed.errorMessage, CONTACT_IMPORT_FAILED_MESSAGE);
+        assert.isNotNull(failed.completedAt);
+
+        const [remainingRows] = yield* sql<{ readonly count: number }>`
+          select count(*)::int as count
+          from contact_import_rows
+          where organization_id = ${organizationId}
+            and import_id = ${uploaded.id}
+        `;
+
+        assert.strictEqual(remainingRows?.count, 0);
       })
   );
 });
