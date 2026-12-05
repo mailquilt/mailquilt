@@ -1,16 +1,18 @@
 import { assert, layer } from "@effect/vitest";
-import { MailquiltApi } from "@repo/contract";
+import { MailquiltApi, mailquiltOpenApiDocument } from "@repo/contract";
 import { hashApiKeyToken } from "@repo/core";
 import { SystemMailerOutbox } from "@repo/core/testing";
 import type { ApiKeyScope } from "@repo/domain";
 import {
   API_KEY_RATE_LIMIT,
+  API_KEY_SCOPES,
   API_KEY_TOKEN_PREFIX,
   securityAlertEmailSubject,
 } from "@repo/domain";
 import { Effect, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApi, HttpApiClient } from "effect/http-api";
+import type { OpenApi } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 
 import { ownOrganization, signedInClient } from "./accounts.ts";
@@ -359,6 +361,45 @@ const API_ENDPOINT_AUTH = {
   },
 } as const satisfies Readonly<Record<string, EndpointAuth>>;
 
+const OPENAPI_HTTP_METHODS = [
+  "get",
+  "put",
+  "post",
+  "delete",
+  "options",
+  "head",
+  "patch",
+  "trace",
+] as const satisfies readonly OpenApi.OpenAPISpecMethodName[];
+
+const OPENAPI_PATH_PARAM = /:(?<param>[A-Za-z0-9_]+)/gu;
+
+const toOpenApiEndpointKey = (endpointKey: string) =>
+  endpointKey.replaceAll(OPENAPI_PATH_PARAM, "{$<param>}");
+
+const collectOpenApiOperationsByEndpoint = (spec: OpenApi.OpenAPISpec) => {
+  const operations = new Map<string, OpenApi.OpenAPISpecOperation>();
+
+  for (const [path, pathItem] of Object.entries(spec.paths)) {
+    for (const method of OPENAPI_HTTP_METHODS) {
+      const operation = pathItem[method];
+
+      if (!operation) {
+        continue;
+      }
+
+      operations.set(`${method.toUpperCase()} ${path}`, operation);
+    }
+  }
+
+  return operations;
+};
+
+const extractDocumentedScopes = (description: string | undefined) =>
+  API_KEY_SCOPES.filter((scope) =>
+    (description ?? "").includes(`\`${scope}\``)
+  );
+
 const allEndpointsInContract = () => {
   const endpoints: string[] = [];
 
@@ -380,6 +421,81 @@ layer(TestApp, { timeout: "2 minutes" })(
         Object.keys(API_ENDPOINT_AUTH).toSorted(),
         allEndpointsInContract()
       );
+    });
+
+    test("keeps mailquiltOpenApiDocument() in sync with API_ENDPOINT_AUTH for every endpoint", () => {
+      const spec = mailquiltOpenApiDocument();
+      const operations = collectOpenApiOperationsByEndpoint(spec);
+
+      const expectedKeys = Object.keys(API_ENDPOINT_AUTH)
+        .map(toOpenApiEndpointKey)
+        .toSorted();
+
+      assert.deepStrictEqual([...operations.keys()].toSorted(), expectedKeys);
+
+      for (const [endpointKey, auth] of Object.entries(API_ENDPOINT_AUTH)) {
+        const openApiKey = toOpenApiEndpointKey(endpointKey);
+        const operation = operations.get(openApiKey);
+
+        assert.isDefined(
+          operation,
+          `Missing OpenAPI operation for ${openApiKey}`
+        );
+
+        if (auth.access === "api-key") {
+          assert.deepStrictEqual(
+            operation.security,
+            [{ bearerAuth: [] }],
+            `${openApiKey} must declare bearerAuth`
+          );
+
+          const expectedScopes = [
+            ...auth.scopes,
+            ...("conditionalScopes" in auth ? auth.conditionalScopes : []),
+          ].toSorted();
+
+          assert.deepStrictEqual(
+            extractDocumentedScopes(operation.description).toSorted(),
+            expectedScopes,
+            `${openApiKey} must document exact API key scopes (${expectedScopes.join(", ")})`
+          );
+          assert.isFalse(
+            (operation.description ?? "").includes("Session-only"),
+            `${openApiKey} must not be documented as Session-only`
+          );
+        } else if (auth.access === "session-only") {
+          assert.deepStrictEqual(
+            operation.security,
+            [],
+            `${openApiKey} is session-only and must omit bearerAuth`
+          );
+          assert.include(
+            operation.description ?? "",
+            "Session-only",
+            `${openApiKey} must be documented as Session-only`
+          );
+          assert.deepStrictEqual(
+            extractDocumentedScopes(operation.description),
+            [],
+            `${openApiKey} is session-only and must not list API key scopes`
+          );
+        } else {
+          assert.deepStrictEqual(
+            operation.security,
+            [],
+            `${openApiKey} is public and must omit bearerAuth`
+          );
+          assert.isFalse(
+            (operation.description ?? "").includes("Session-only"),
+            `${openApiKey} is public and must omit Session-only`
+          );
+          assert.deepStrictEqual(
+            extractDocumentedScopes(operation.description),
+            [],
+            `${openApiKey} is public and must not list API key scopes`
+          );
+        }
+      }
     });
 
     test.effect(

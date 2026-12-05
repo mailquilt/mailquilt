@@ -21,6 +21,12 @@ export const MAX_CONTACT_SEARCH_LENGTH = 254;
 // WARNING: Either ASCII case passes the pattern so a typed client can send a key as typed; decoding trims and lowercases it.
 const CONTACT_FIELD_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]*$/u;
 
+const RESERVED_CONTACT_FIELD_KEYS = new Set([
+  "email",
+  "created_at",
+  "opted_out_at",
+]);
+
 const ISO_DATE_PATTERN = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u;
 
 const isString = Schema.is(Schema.String);
@@ -54,6 +60,10 @@ export const ContactFieldKey = Schema.Trim.pipe(
       Schema.isPattern(CONTACT_FIELD_KEY_PATTERN, {
         message:
           "Start with a letter and use only lowercase letters, numbers and underscores.",
+      }),
+      Schema.makeFilter((key) => !RESERVED_CONTACT_FIELD_KEYS.has(key), {
+        message:
+          "That key is reserved for a built-in Contact column (email, created_at, opted_out_at).",
       })
     ),
     SchemaTransformation.toLowerCase()

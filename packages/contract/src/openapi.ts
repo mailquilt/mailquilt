@@ -1,3 +1,4 @@
+import type { ApiKeyScope } from "@repo/domain";
 import { OpenApi } from "effect/http-api";
 
 import { MailquiltApi } from "./api.ts";
@@ -13,53 +14,76 @@ const HTTP_METHODS = [
   "trace",
 ] as const satisfies readonly OpenApi.OpenAPISpecMethodName[];
 
-const API_KEY_OPERATION_SCOPES = new Map<string, string>([
-  ["campaigns.cancel", "campaigns:write"],
-  ["campaigns.cancelSchedule", "campaigns:write"],
-  ["campaigns.countRecipients", "campaigns:read"],
-  ["campaigns.create", "campaigns:write"],
-  ["campaigns.get", "campaigns:read"],
-  ["campaigns.list", "campaigns:read"],
-  ["campaigns.pause", "campaigns:write"],
-  ["campaigns.preview", "campaigns:read"],
-  ["campaigns.report", "campaigns:read"],
-  ["campaigns.resume", "campaigns:write"],
-  ["campaigns.schedule", "campaigns:write"],
-  ["campaigns.send", "campaigns:write"],
-  ["campaigns.update", "campaigns:write"],
-  ["contactFields.create", "contacts:write"],
-  ["contactFields.get", "contacts:read"],
-  ["contactFields.list", "contacts:read"],
-  ["contactFields.remove", "contacts:write"],
-  ["contactFields.update", "contacts:write"],
-  ["contactImports.get", "contacts:read"],
-  ["contactImports.list", "contacts:read"],
-  ["contactImports.skippedRows", "contacts:read"],
-  ["contactImports.start", "contacts:write"],
-  ["contactImports.upload", "contacts:write"],
-  ["contacts.create", "contacts:write"],
-  ["contacts.get", "contacts:read"],
-  ["contacts.list", "contacts:read"],
-  ["contacts.update", "contacts:write"],
-  ["images.list", "campaigns:read"],
-  ["images.remove", "campaigns:write"],
-  ["images.upload", "campaigns:write"],
-  ["lists.addContacts", "lists:write"],
-  ["lists.create", "lists:write"],
-  ["lists.get", "lists:read"],
-  ["lists.getSignupForm", "lists:read"],
-  ["lists.list", "lists:read"],
-  ["lists.update", "lists:write"],
-  ["lists.updateSignupForm", "lists:write"],
-  ["suppressions.add", "suppressions:write"],
-  ["suppressions.list", "suppressions:read"],
-  ["suppressions.remove", "suppressions:write"],
-  ["templates.create", "campaigns:write"],
-  ["templates.createCampaign", "campaigns:write"],
-  ["templates.get", "campaigns:read"],
-  ["templates.list", "campaigns:read"],
-  ["templates.remove", "campaigns:write"],
-  ["templates.update", "campaigns:write"],
+interface ConditionalScopeRequirement {
+  readonly scope: ApiKeyScope;
+  readonly when: string;
+}
+
+interface ApiKeyOperationAuth {
+  readonly scope: ApiKeyScope;
+  readonly conditional?: readonly ConditionalScopeRequirement[];
+}
+
+const requireScope = (
+  scope: ApiKeyScope,
+  conditional?: readonly ConditionalScopeRequirement[]
+) =>
+  (conditional === undefined
+    ? { scope }
+    : { conditional, scope }) satisfies ApiKeyOperationAuth;
+
+const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
+  ["campaigns.cancel", requireScope("campaigns:write")],
+  ["campaigns.cancelSchedule", requireScope("campaigns:write")],
+  ["campaigns.countRecipients", requireScope("campaigns:read")],
+  ["campaigns.create", requireScope("campaigns:write")],
+  ["campaigns.get", requireScope("campaigns:read")],
+  ["campaigns.list", requireScope("campaigns:read")],
+  ["campaigns.pause", requireScope("campaigns:write")],
+  [
+    "campaigns.preview",
+    requireScope("campaigns:read", [
+      { scope: "contacts:read", when: "`contactId` is provided" },
+    ]),
+  ],
+  ["campaigns.report", requireScope("campaigns:read")],
+  ["campaigns.resume", requireScope("campaigns:write")],
+  ["campaigns.schedule", requireScope("campaigns:write")],
+  ["campaigns.send", requireScope("campaigns:write")],
+  ["campaigns.update", requireScope("campaigns:write")],
+  ["contactFields.create", requireScope("contacts:write")],
+  ["contactFields.get", requireScope("contacts:read")],
+  ["contactFields.list", requireScope("contacts:read")],
+  ["contactFields.remove", requireScope("contacts:write")],
+  ["contactFields.update", requireScope("contacts:write")],
+  ["contactImports.get", requireScope("contacts:read")],
+  ["contactImports.list", requireScope("contacts:read")],
+  ["contactImports.skippedRows", requireScope("contacts:read")],
+  ["contactImports.start", requireScope("contacts:write")],
+  ["contactImports.upload", requireScope("contacts:write")],
+  ["contacts.create", requireScope("contacts:write")],
+  ["contacts.get", requireScope("contacts:read")],
+  ["contacts.list", requireScope("contacts:read")],
+  ["contacts.update", requireScope("contacts:write")],
+  ["images.list", requireScope("campaigns:read")],
+  ["images.remove", requireScope("campaigns:write")],
+  ["images.upload", requireScope("campaigns:write")],
+  ["lists.addContacts", requireScope("lists:write")],
+  ["lists.create", requireScope("lists:write")],
+  ["lists.get", requireScope("lists:read")],
+  ["lists.getSignupForm", requireScope("lists:read")],
+  ["lists.list", requireScope("lists:read")],
+  ["lists.update", requireScope("lists:write")],
+  ["lists.updateSignupForm", requireScope("lists:write")],
+  ["suppressions.add", requireScope("suppressions:write")],
+  ["suppressions.list", requireScope("suppressions:read")],
+  ["suppressions.remove", requireScope("suppressions:write")],
+  ["templates.create", requireScope("campaigns:write")],
+  ["templates.createCampaign", requireScope("campaigns:write")],
+  ["templates.get", requireScope("campaigns:read")],
+  ["templates.list", requireScope("campaigns:read")],
+  ["templates.remove", requireScope("campaigns:write")],
+  ["templates.update", requireScope("campaigns:write")],
 ]);
 
 const SESSION_ONLY_OPERATIONS = new Set([
@@ -107,15 +131,29 @@ const SESSION_ONLY_OPERATIONS = new Set([
 const appendDescription = (existing: string | undefined, note: string) =>
   existing ? `${existing}\n\n${note}` : note;
 
-const annotateOperation = (operation: OpenApi.OpenAPISpecOperation) => {
-  const scope = API_KEY_OPERATION_SCOPES.get(operation.operationId);
+const describeApiKeyAuth = (auth: ApiKeyOperationAuth) => {
+  const base = `Requires a signed-in session or an Organization API key with the \`${auth.scope}\` scope.`;
 
-  if (scope !== undefined) {
+  if (auth.conditional === undefined || auth.conditional.length === 0) {
+    return base;
+  }
+
+  const extras = auth.conditional.map(
+    (entry) => `Also requires the \`${entry.scope}\` scope when ${entry.when}.`
+  );
+
+  return `${base} ${extras.join(" ")}`;
+};
+
+const annotateOperation = (operation: OpenApi.OpenAPISpecOperation) => {
+  const auth = API_KEY_OPERATION_SCOPES.get(operation.operationId);
+
+  if (auth !== undefined) {
     return {
       ...operation,
       description: appendDescription(
         operation.description,
-        `Requires a signed-in session or an Organization API key with the \`${scope}\` scope.`
+        describeApiKeyAuth(auth)
       ),
       security: [{ bearerAuth: [] }],
     };

@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import {
+  ContactImportFilename,
   ContactImportMappingSchema,
   ContactImportStatusSchema,
 } from "./contact-import.ts";
@@ -12,7 +13,7 @@ export class ContactImportSummary extends Schema.Class<ContactImportSummary>(
   "ContactImportSummary"
 )({
   id: ContactImportIdSchema,
-  filename: Schema.NullOr(Schema.String),
+  filename: Schema.NullOr(ContactImportFilename),
   status: ContactImportStatusSchema,
   listIds: Schema.Array(ListIdSchema),
   mapping: Schema.NullOr(ContactImportMappingSchema),

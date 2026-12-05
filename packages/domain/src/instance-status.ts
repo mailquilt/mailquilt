@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import { SignUpPolicySchema } from "./instance.ts";
 
@@ -18,8 +18,16 @@ export class InstanceStatus extends Schema.Class<InstanceStatus>(
 )({
   setUp: Schema.Boolean,
   signUp: SignUpPolicySchema,
-  hosted: Schema.optionalKey(Schema.Boolean),
-  turnstileSiteKey: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  socialProviders: Schema.optionalKey(SocialProvidersStatus),
-  magicLinkEnabled: Schema.optionalKey(Schema.Boolean),
+  hosted: Schema.Boolean.pipe(
+    Schema.withConstructorDefault(Effect.succeed(false))
+  ),
+  turnstileSiteKey: Schema.NullOr(Schema.String).pipe(
+    Schema.withConstructorDefault(Effect.succeed(null))
+  ),
+  socialProviders: SocialProvidersStatus.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed({ github: false, google: false })
+    )
+  ),
+  magicLinkEnabled: Schema.Boolean,
 }) {}

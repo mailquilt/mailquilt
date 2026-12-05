@@ -26,6 +26,7 @@ export type ImageContentType = typeof ImageContentTypeSchema.Type;
 /** Optional filename provided when uploading an image. */
 export const ImageFilename = Schema.Trim.pipe(
   Schema.check(
+    Schema.isNonEmpty({ message: "Enter a filename." }),
     Schema.isMaxLength(MAX_IMAGE_FILENAME_LENGTH, {
       message: `A filename is at most ${MAX_IMAGE_FILENAME_LENGTH} characters.`,
     })
@@ -167,7 +168,7 @@ export class Image extends Schema.Class<Image>("Image")({
   byteSize: Schema.Int,
   contentType: ImageContentTypeSchema,
   createdAt: Schema.DateTimeUtc,
-  filename: Schema.NonEmptyString,
+  filename: ImageFilename,
   id: ImageIdSchema,
   url: Schema.NonEmptyString,
 }) {}

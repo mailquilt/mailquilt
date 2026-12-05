@@ -35,7 +35,14 @@ const renderSignUp = ({
 }) => {
   server.use(
     http.get("*/api/instance", () =>
-      HttpResponse.json({ setUp: true, signUp })
+      HttpResponse.json({
+        hosted: false,
+        magicLinkEnabled: false,
+        setUp: true,
+        signUp,
+        socialProviders: { github: false, google: false },
+        turnstileSiteKey: null,
+      })
     ),
     http.get("*/api/auth/get-session", () => HttpResponse.json(null))
   );

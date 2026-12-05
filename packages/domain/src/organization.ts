@@ -64,7 +64,7 @@ export class Organization extends Schema.Class<Organization>("Organization")({
   /** When an instance admin suspended sending for this Organization, or `null` when active. */
   suspendedAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Why an instance admin suspended this Organization, or `null` when active. */
-  suspendedReason: Schema.NullOr(Schema.String),
+  suspendedReason: Schema.NullOr(SuspensionReason),
   /** The role of the person asking. */
   role: RoleSchema,
 }) {}

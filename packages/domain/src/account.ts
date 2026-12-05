@@ -78,9 +78,14 @@ export const EmailAddress = Schema.String.check(
   )
 );
 
-/** What a person calls themselves on their account. */
-export const PersonName = Schema.String.check(
-  Schema.isNonEmpty({ message: "Enter your name." })
+const MAX_PERSON_NAME_LENGTH = 100;
+
+/** What a person calls themselves on their account. Spaces around it are trimmed. */
+export const PersonName = Schema.Trim.check(
+  Schema.isNonEmpty({ message: "Enter your name." }),
+  Schema.isMaxLength(MAX_PERSON_NAME_LENGTH, {
+    message: `Use at most ${MAX_PERSON_NAME_LENGTH} characters.`,
+  })
 );
 
 /** The password someone signs in with. */

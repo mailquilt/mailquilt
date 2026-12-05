@@ -122,9 +122,17 @@ const renderAt = (path: string, queryClient = createTestQueryClient()) => {
   act(() => authClient.$store.notify("$sessionSignal"));
 };
 
+const statusPayload = (status: { setUp: boolean; signUp: string }) => ({
+  hosted: false,
+  magicLinkEnabled: false,
+  socialProviders: { github: false, google: false },
+  turnstileSiteKey: null,
+  ...status,
+});
+
 const answerStatus = (status: { setUp: boolean; signUp: string }) =>
   server.use(
-    http.get("*/api/instance", () => HttpResponse.json(status)),
+    http.get("*/api/instance", () => HttpResponse.json(statusPayload(status))),
     http.get("*/api/auth/get-session", () => HttpResponse.json(null))
   );
 
@@ -155,10 +163,12 @@ describe("first-run setup", () => {
       http.get("*/api/instance", async () => {
         await answered;
 
-        return HttpResponse.json({
-          setUp: true,
-          signUp: "invite-only",
-        });
+        return HttpResponse.json(
+          statusPayload({
+            setUp: true,
+            signUp: "invite-only",
+          })
+        );
       })
     );
     renderAt("/sign-in");
@@ -237,10 +247,12 @@ describe("first-run setup", () => {
           await lateAnswer;
         }
 
-        return HttpResponse.json({
-          setUp: false,
-          signUp: "invite-only",
-        });
+        return HttpResponse.json(
+          statusPayload({
+            setUp: false,
+            signUp: "invite-only",
+          })
+        );
       }),
       http.post(
         "*/api/instance/setup",
@@ -402,10 +414,12 @@ describe("first-run setup", () => {
 
         await retryReady;
 
-        return HttpResponse.json({
-          setUp: true,
-          signUp: "invite-only",
-        });
+        return HttpResponse.json(
+          statusPayload({
+            setUp: true,
+            signUp: "invite-only",
+          })
+        );
       })
     );
 
