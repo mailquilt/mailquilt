@@ -1,7 +1,12 @@
 import { Banner } from "@cloudflare/kumo";
-import type { Contact, ContactField, Organization } from "@repo/domain";
+import type {
+  Contact,
+  ContactField,
+  ContactFieldValue,
+  Organization,
+} from "@repo/domain";
 import { Predicate } from "effect";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -38,19 +43,37 @@ export const EditContactDialog = ({
   organization: Organization;
 }) => {
   const update = useUpdateContact(organization.id);
+  const { reset: resetUpdate } = update;
   const toasts = useConfirmationToast();
   const formId = useId();
   const customFieldInputs = useRef<CustomFieldInputsHandle>(null);
   const [submissionAttempt, setSubmissionAttempt] = useState(0);
 
   const [edits, setEdits] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
+  const [trackedContactId, setTrackedContactId] = useState(contact.id);
+  const [wasOpen, setWasOpen] = useState(open);
+
+  if (trackedContactId !== contact.id || (open && !wasOpen)) {
+    setTrackedContactId(contact.id);
+    setWasOpen(open);
+    setEdits({});
+    setErrors({});
+    setSubmissionAttempt(0);
+  } else if (wasOpen !== open) {
+    setWasOpen(open);
+  }
+
+  useEffect(() => {
+    if (open) {
+      resetUpdate();
+    }
+  }, [open, resetUpdate]);
 
   const drafts = {
     ...draftsFromFields(customFields, contact.fields),
     ...edits,
   };
-
-  const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -59,7 +82,7 @@ export const EditContactDialog = ({
       return;
     }
 
-    const parsed = parseCustomFieldDrafts(customFields, drafts, {
+    const parsed = parseCustomFieldDrafts(customFields, edits, {
       includeCleared: true,
     });
 
@@ -76,9 +99,35 @@ export const EditContactDialog = ({
       return;
     }
 
+    const dirtyPatch: Record<string, ContactFieldValue | null> = {};
+
+    for (const [key, nextValue] of Object.entries(parsed.patch)) {
+      const hadInitial = Object.hasOwn(contact.fields, key);
+      const initialValue = hadInitial ? contact.fields[key] : undefined;
+
+      if (nextValue === null) {
+        if (hadInitial) {
+          dirtyPatch[key] = null;
+        }
+
+        continue;
+      }
+
+      if (!hadInitial || !Object.is(nextValue, initialValue)) {
+        dirtyPatch[key] = nextValue;
+      }
+    }
+
     setErrors({});
+
+    if (Object.keys(dirtyPatch).length === 0) {
+      onOpenChange(false);
+
+      return;
+    }
+
     update.mutate(
-      { contactId: contact.id, fields: parsed.patch },
+      { contactId: contact.id, fields: dirtyPatch },
       {
         onSuccess: () => {
           onOpenChange(false);
@@ -96,7 +145,18 @@ export const EditContactDialog = ({
     }
 
     if (Predicate.isTagged(update.error, "InvalidContactFieldValue")) {
-      return update.error.message;
+      if (
+        Predicate.hasProperty(update.error, "detail") &&
+        Predicate.isString(update.error.detail)
+      ) {
+        const detail = update.error.detail.trim();
+
+        if (detail !== "") {
+          return detail;
+        }
+      }
+
+      return "One of the custom field values isn’t valid. Check your entries and try again.";
     }
 
     return "Mailquilt couldn’t save the contact. Check your connection, then try again.";

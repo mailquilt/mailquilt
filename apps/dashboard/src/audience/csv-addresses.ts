@@ -2,7 +2,7 @@ import { eachOnce, isAddress } from "./addresses.ts";
 
 const SEPARATORS = [",", ";", "\t"] as const;
 
-const ADDRESS_HEADER = /^(?:e-?mail(?: address)?|address)$/iu;
+const ADDRESS_HEADER = /^e[-_ ]?mail(?:[-_ ]?address)?$/iu;
 
 const BYTE_ORDER_MARK = String.fromCodePoint(0xfe_ff);
 
@@ -54,9 +54,12 @@ const rowsOf = (text: string) => {
     } else if (character === '"') {
       if (quoteInsideQuotes) {
         cell += '"';
+        quoted = true;
+      } else if (cell === "") {
+        quoted = true;
+      } else {
+        cell += '"';
       }
-
-      quoted = true;
     } else if (character === separator) {
       row.push(cell);
       cell = "";
@@ -103,10 +106,10 @@ export interface ColumnAddresses {
 
 /**
  * Reads a CSV file's text once. The first row is the header when it has no
- * "@" and names the address column, or has a name over every column that
+ * "@" and names the email column, or has a name over every column that
  * holds addresses below it; otherwise it's data. The column suggested is
- * the one headed email, e-mail or address, or else the first with an
- * address in it. Blank rows are passed over.
+ * the one headed email or e-mail (not a postal Address column), or else
+ * the first with an address in it. Blank rows are passed over.
  */
 export const readCsv = (text: string) => {
   const numbered = rowsOf(text.replace(BYTE_ORDER_MARK, ""))

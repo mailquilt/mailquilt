@@ -117,4 +117,31 @@ describe(readCsv, () => {
   it("suggests no column in a file without any addresses", () => {
     expect(readCsv("Name,Notes\nAda,likes tea").column).toBeUndefined();
   });
+
+  it("keeps stray quotes inside unquoted cells from swallowing later rows", () => {
+    const { addresses, file } = inSuggestedColumn(
+      'Name,Email\nO"Connor,ada@example.com\nGrace,grace@example.com'
+    );
+
+    expect(file.rows).toBe(2);
+    expect(addresses).toStrictEqual(["ada@example.com", "grace@example.com"]);
+  });
+
+  it("does not mistake a postal Address column for the email column", () => {
+    const withEmailHeader = readCsv(
+      "Name,Address,Email\nAda,123 Main St,ada@example.com"
+    );
+
+    expect(withEmailHeader.column).toBe(2);
+
+    const withoutEmailHeader = readCsv(
+      "Name,Address,Contact\nAda,123 Main St,ada@example.com"
+    );
+
+    expect(withoutEmailHeader.column).toBe(2);
+
+    const postalOnly = readCsv("Name,Address\nAda,123 Main St");
+
+    expect(postalOnly.column).toBeUndefined();
+  });
 });

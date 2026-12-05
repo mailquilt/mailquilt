@@ -1,4 +1,5 @@
-import { Button, Checkbox, Input, LinkButton, Select } from "@cloudflare/kumo";
+import { Button, Checkbox, Input, LinkButton } from "@cloudflare/kumo";
+import { MAX_CONTACT_SEARCH_LENGTH } from "@repo/domain";
 import type {
   Contact,
   ContactField,
@@ -46,6 +47,7 @@ import {
   formatFieldFilterChip,
 } from "./field-filter-dialog.tsx";
 import { formatCount, formatDay } from "./format.ts";
+import { LabeledSelect } from "./labeled-select.tsx";
 import {
   ListChip,
   STATUS_LABELS,
@@ -96,7 +98,7 @@ const COLUMN_CLASSES = {
 };
 
 const AREAS = {
-  actions: "side",
+  actions: "foot",
   added: "side",
   email: "main",
   joined: "side",
@@ -304,7 +306,7 @@ const ListFilter = ({
   onChange: (listId: string) => void;
   totalContacts: number | undefined;
 }) => (
-  <Select
+  <LabeledSelect
     aria-label="List"
     className="min-w-0 max-sm:w-full sm:w-auto sm:max-w-80"
     onValueChange={(value) => onChange(String(value))}
@@ -316,7 +318,7 @@ const ListFilter = ({
     )}
     value={list?.id ?? ALL_CONTACTS}
   >
-    <Select.Option
+    <LabeledSelect.Option
       className="mq-count-option *:first:flex-1"
       value={ALL_CONTACTS}
     >
@@ -328,12 +330,12 @@ const ListFilter = ({
           </span>
         )}
       </span>
-    </Select.Option>
+    </LabeledSelect.Option>
     {lists.length === 0 ? null : (
-      <Select.Group>
-        <Select.GroupLabel>Lists</Select.GroupLabel>
+      <LabeledSelect.Group>
+        <LabeledSelect.GroupLabel>Lists</LabeledSelect.GroupLabel>
         {lists.map((candidate) => (
-          <Select.Option
+          <LabeledSelect.Option
             className="mq-count-option *:first:min-w-0 *:first:flex-1"
             key={candidate.id}
             value={candidate.id}
@@ -344,11 +346,11 @@ const ListFilter = ({
                 {formatCount(totalOf(candidate))}
               </span>
             </span>
-          </Select.Option>
+          </LabeledSelect.Option>
         ))}
-      </Select.Group>
+      </LabeledSelect.Group>
     )}
-  </Select>
+  </LabeledSelect>
 );
 
 const StatusFilter = ({
@@ -360,7 +362,7 @@ const StatusFilter = ({
   onChange: (status: string) => void;
   status: SubscriptionStatus | undefined;
 }) => (
-  <Select
+  <LabeledSelect
     aria-label={`Status on ${list.name}`}
     className="max-sm:w-full sm:min-w-44"
     onValueChange={(value) => onChange(String(value))}
@@ -372,7 +374,7 @@ const StatusFilter = ({
     )}
     value={status ?? ALL_STATUSES}
   >
-    <Select.Option
+    <LabeledSelect.Option
       className="mq-count-option *:first:flex-1"
       value={ALL_STATUSES}
     >
@@ -382,9 +384,9 @@ const StatusFilter = ({
           {formatCount(totalOf(list))}
         </span>
       </span>
-    </Select.Option>
+    </LabeledSelect.Option>
     {STATUSES.map((candidate) => (
-      <Select.Option
+      <LabeledSelect.Option
         className="mq-count-option *:first:flex-1"
         key={candidate}
         value={candidate}
@@ -395,10 +397,20 @@ const StatusFilter = ({
             {formatCount(list.subscriptions[candidate])}
           </span>
         </span>
-      </Select.Option>
+      </LabeledSelect.Option>
     ))}
-  </Select>
+  </LabeledSelect>
 );
+
+const normalizeEmailSearch = (raw: string) => {
+  const cleaned = raw.replaceAll("\0", "").trim();
+
+  if (cleaned === "") {
+    return;
+  }
+
+  return cleaned.slice(0, MAX_CONTACT_SEARCH_LENGTH);
+};
 
 const EmailSearchInput = ({
   onApply,
@@ -410,6 +422,11 @@ const EmailSearchInput = ({
   const [draft, setDraft] = useState(value ?? "");
   const [syncedValue, setSyncedValue] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
+  const onApplyRef = useRef(onApply);
+
+  useEffect(() => {
+    onApplyRef.current = onApply;
+  }, [onApply]);
 
   if (syncedValue !== value) {
     setSyncedValue(value);
@@ -417,17 +434,19 @@ const EmailSearchInput = ({
   }
 
   useEffect(() => {
-    const trimmed = draft.trim();
-    const normalized = trimmed === "" ? undefined : trimmed;
+    const normalized = normalizeEmailSearch(draft);
 
     if (normalized === value) {
       return;
     }
 
-    const timer = setTimeout(() => onApply(normalized), SEARCH_DEBOUNCE_MS);
+    const timer = setTimeout(
+      () => onApplyRef.current(normalized),
+      SEARCH_DEBOUNCE_MS
+    );
 
     return () => clearTimeout(timer);
-  }, [draft, onApply, value]);
+  }, [draft, value]);
 
   return (
     <search className="min-w-56 flex-1 max-sm:w-full sm:max-w-xs">
@@ -435,8 +454,7 @@ const EmailSearchInput = ({
         className="relative w-full"
         onSubmit={(event) => {
           event.preventDefault();
-          const trimmed = draft.trim();
-          onApply(trimmed === "" ? undefined : trimmed);
+          onApply(normalizeEmailSearch(draft));
         }}
       >
         <MagnifyingGlassIcon
@@ -446,6 +464,7 @@ const EmailSearchInput = ({
         <Input
           aria-label="Search contacts"
           className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
+          maxLength={MAX_CONTACT_SEARCH_LENGTH}
           onChange={(event) => setDraft(event.target.value)}
           placeholder="Search by email"
           ref={inputRef}
@@ -778,8 +797,8 @@ const ContactsTable = ({
             onAdd={onAddContact}
             onClearFilters={clearFilters}
             onShowAll={showAll}
-            search={search}
-            status={search.status}
+            search={shownSearch}
+            status={shownSearch.status}
           />
         ) : (
           <DataTable
@@ -1120,7 +1139,7 @@ export const ContactsPage = ({
         <EditContactDialog
           contact={editingContact}
           customFields={customFields ?? []}
-          key={editing.key}
+          key={`${editing.key}-${editingContact.id}`}
           onExited={() => {
             editing.handleExited();
             setEditingContact(undefined);

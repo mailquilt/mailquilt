@@ -4,7 +4,6 @@ import {
   Checkbox,
   LayerCard,
   LinkButton,
-  Select,
 } from "@cloudflare/kumo";
 import { MAX_CSV_IMPORT_BYTES } from "@repo/domain";
 import type {
@@ -36,12 +35,28 @@ import {
   useUploadContactImport,
 } from "./audience-api.ts";
 import { formatCount } from "./format.ts";
+import { LabeledSelect } from "./labeled-select.tsx";
 
 const SKIP_COLUMN = "__skip__";
 const EMAIL_TARGET = "__email__";
 const PROGRESS_SEGMENTS = 20;
 const CSV_EXTENSION = /\.csv$/iu;
 const EMAIL_HEADER_PATTERN = /^e[-_ ]?mail(?:[-_ ]?address)?$/iu;
+
+const detailOrFallback = (error: Error, fallback: string) => {
+  if (
+    Predicate.hasProperty(error, "detail") &&
+    Predicate.isString(error.detail)
+  ) {
+    const detail = error.detail.trim();
+
+    if (detail !== "") {
+      return detail;
+    }
+  }
+
+  return fallback;
+};
 
 const formatSize = (bytes: number) =>
   bytes < 1024 * 1024
@@ -160,7 +175,10 @@ const StepUpload = ({
     }
 
     if (Predicate.isTagged(upload.error, "InvalidCsvFile")) {
-      return upload.error.message;
+      return detailOrFallback(
+        upload.error,
+        "That CSV file couldn’t be read. Check the format and try again."
+      );
     }
 
     return "Mailquilt couldn’t upload that CSV file. Check your connection, then try again.";
@@ -323,13 +341,24 @@ const StepMapping = ({
     }
 
     if (Predicate.isTagged(start.error, "InvalidContactImportMapping")) {
-      return start.error.message;
+      return detailOrFallback(
+        start.error,
+        "That column mapping isn’t valid. Check your selections and try again."
+      );
     }
 
     return "Mailquilt couldn’t start the import. Check your connection, then try again.";
   };
 
   const error = validationError ?? serverError();
+
+  const targetItems = {
+    [EMAIL_TARGET]: "Email (required)",
+    [SKIP_COLUMN]: "Skip column",
+    ...Object.fromEntries(
+      customFields.map((field) => [field.key, `${field.name} (${field.type})`])
+    ),
+  };
 
   return (
     <form className="flex flex-col gap-6" noValidate onSubmit={handleStart}>
@@ -375,9 +404,10 @@ const StepMapping = ({
             <span className="truncate text-sm text-kumo-subtle">
               {sampleValuesFor(job.sampleRows, index)}
             </span>
-            <Select
+            <LabeledSelect
               aria-label={`Map ${header || `Column ${index + 1}`}`}
               className="w-full"
+              items={targetItems}
               onValueChange={(next) => {
                 setColumnTargets((current) => ({
                   ...current,
@@ -387,21 +417,25 @@ const StepMapping = ({
               }}
               value={columnTargets[index] ?? SKIP_COLUMN}
             >
-              <Select.Option value={EMAIL_TARGET}>
+              <LabeledSelect.Option value={EMAIL_TARGET}>
                 Email (required)
-              </Select.Option>
+              </LabeledSelect.Option>
               {customFields.length === 0 ? null : (
-                <Select.Group>
-                  <Select.GroupLabel>Custom fields</Select.GroupLabel>
+                <LabeledSelect.Group>
+                  <LabeledSelect.GroupLabel>
+                    Custom fields
+                  </LabeledSelect.GroupLabel>
                   {customFields.map((field) => (
-                    <Select.Option key={field.id} value={field.key}>
+                    <LabeledSelect.Option key={field.id} value={field.key}>
                       {field.name} ({field.type})
-                    </Select.Option>
+                    </LabeledSelect.Option>
                   ))}
-                </Select.Group>
+                </LabeledSelect.Group>
               )}
-              <Select.Option value={SKIP_COLUMN}>Skip column</Select.Option>
-            </Select>
+              <LabeledSelect.Option value={SKIP_COLUMN}>
+                Skip column
+              </LabeledSelect.Option>
+            </LabeledSelect>
           </div>
         ))}
       </div>

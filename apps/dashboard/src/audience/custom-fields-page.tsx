@@ -1,8 +1,9 @@
-import { Badge, Banner, Button, LayerCard, Select } from "@cloudflare/kumo";
+import { Badge, Banner, Button, LayerCard } from "@cloudflare/kumo";
 import {
   ContactFieldKey,
   ContactFieldName,
   ContactFieldTypeSchema,
+  MAX_CONTACT_FIELD_KEY_LENGTH,
   MAX_CONTACT_FIELDS,
 } from "@repo/domain";
 import type {
@@ -31,6 +32,7 @@ import {
   useUpdateContactField,
 } from "./audience-api.ts";
 import { formatCount } from "./format.ts";
+import { LabeledSelect } from "./labeled-select.tsx";
 
 const FIELD_TYPES: readonly ContactFieldType[] = [
   "text",
@@ -45,6 +47,11 @@ const FIELD_TYPE_LABELS: Record<ContactFieldType, string> = {
   number: "Number",
   text: "Text",
 };
+
+const FIELD_TYPE_OPTIONS = FIELD_TYPES.map((type) => ({
+  label: FIELD_TYPE_LABELS[type],
+  value: type,
+}));
 
 const NewFieldSchema = Schema.Struct({
   key: ContactFieldKey,
@@ -67,7 +74,11 @@ const suggestKeyFromName = (name: string) => {
     return "";
   }
 
-  return /^[a-z]/u.test(cleaned) ? cleaned : `f_${cleaned}`;
+  const suggested = /^[a-z]/u.test(cleaned) ? cleaned : `f_${cleaned}`;
+
+  return suggested
+    .slice(0, MAX_CONTACT_FIELD_KEY_LENGTH)
+    .replaceAll(/_+$/gu, "");
 };
 
 const AddFieldDialog = ({
@@ -170,7 +181,9 @@ const AddFieldDialog = ({
           listeners={{
             onChange: ({ value }) => {
               if (!keyEdited) {
-                form.setFieldValue("key", suggestKeyFromName(value));
+                form.setFieldValue("key", suggestKeyFromName(value), {
+                  dontRunListeners: true,
+                });
               }
             },
           }}
@@ -210,9 +223,10 @@ const AddFieldDialog = ({
           {(field) => (
             <div className="flex flex-col gap-1">
               <span className="text-sm font-medium text-kumo-strong">Type</span>
-              <Select
+              <LabeledSelect
                 aria-label="Field type"
                 className="w-full"
+                items={FIELD_TYPE_OPTIONS}
                 onValueChange={(next) => {
                   const chosen = FIELD_TYPES.find((item) => item === next);
 
@@ -221,13 +235,7 @@ const AddFieldDialog = ({
                   }
                 }}
                 value={field.state.value}
-              >
-                {FIELD_TYPES.map((type) => (
-                  <Select.Option key={type} value={type}>
-                    {FIELD_TYPE_LABELS[type]}
-                  </Select.Option>
-                ))}
-              </Select>
+              />
             </div>
           )}
         </form.Field>

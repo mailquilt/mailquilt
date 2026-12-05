@@ -141,4 +141,50 @@ describe("Custom fields page", () => {
       expect(screen.getByText("No custom fields yet")).toBeTruthy();
     });
   });
+
+  it("auto-suggests key across character-by-character typing, truncates to 64 chars, and renders labeled field type", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<CustomFieldsPage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
+
+    const nameInput = await screen.findByLabelText("Field name");
+    const keyInput = screen.getByLabelText("Field key");
+    const typeTrigger = screen.getByRole("combobox", { name: "Field type" });
+
+    expect(typeTrigger.textContent).toContain("Text");
+
+    let typed = "";
+
+    for (const char of "First name") {
+      typed += char;
+      fireEvent.change(nameInput, { target: { value: typed } });
+    }
+
+    expect(keyInput instanceof HTMLInputElement ? keyInput.value : "").toBe(
+      "first_name"
+    );
+
+    const longName = `${"a".repeat(63)} beta gamma`;
+
+    fireEvent.change(nameInput, { target: { value: longName } });
+
+    const truncatedKey =
+      keyInput instanceof HTMLInputElement ? keyInput.value : "";
+
+    expect(truncatedKey).toBe("a".repeat(63));
+
+    fireEvent.change(keyInput, { target: { value: "custom_key" } });
+    fireEvent.change(nameInput, { target: { value: "Changed name" } });
+
+    expect(keyInput instanceof HTMLInputElement ? keyInput.value : "").toBe(
+      "custom_key"
+    );
+  });
 });
