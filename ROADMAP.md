@@ -26,7 +26,7 @@ Every pull request gets a review of its own diff against the release bar in [doc
 
 ### Foundation (first)
 
-- Monorepo packages: `domain`, `contract`, `core`, `db`, `providers`, `runtime-node`. Apps: `server`, `dashboard`, `docs`
+- Monorepo packages: `domain`, `contract`, `core`, `api`, `db`, `providers`, `runtime-node`. Apps: `server`, `dashboard`, `docs`
 - **Spikes before building features:**
   - Effect 4 plus Drizzle `effect-postgres` (1.0 rc) on Node with Postgres
   - Kumo in a TanStack Start SPA
@@ -73,7 +73,7 @@ Every pull request gets a review of its own diff against the release bar in [doc
 ### Sending
 
 - Providers: **SES** (API plus SNS webhooks for bounces and complaints), **SMTP** (send only), **Cloudflare Email** (labelled beta)
-- Several Provider Connections per Organization, with defaults for Campaigns and Transactional Messages and an override per Campaign
+- Several Provider Connections per Organization, with a default for Campaigns and an override per Campaign (the default for Transactional Messages arrives with the Transactional Messages API in P2)
 - Provider credentials encrypted at rest and never returned by the API
 - Sending Domain DNS checker for SPF, DKIM, DMARC and return path. A Campaign is blocked on a DKIM failure or missing DMARC record and warned on weaker problems
 - Campaigns: several Lists with exclusions and deduplication (Segments as targets arrive with Segments in P2), scheduling with time zones, sending now

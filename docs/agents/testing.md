@@ -42,11 +42,13 @@ Testcontainers needs a running Docker. If the API tests fail with "Could not fin
 - **Startup env layers and outbound clients:** every `*FromEnv` layer has a startup-validation test, and every fake `HttpClient` test asserts the serialized request body plus timeout (`TestClock`) and malformed-response handling.
 - **Non-vacuous assertions:** assert array length before `.every()`, and assert HTTP status and required security headers on every public-page or webhook helper call.
 - **API key scope matrix:** every endpoint declares its required scope or session-only rule in `packages/api/test/api-keys.test.ts`, reflected against `MailquiltApi` like `organization-isolation.test.ts`.
+- **Active matrix & cleanup guards:** execute every entry in `API_ENDPOINT_AUTH` and `TENANT_ENDPOINT_ROLES` (positive and negative cases), never wrap `SignedInApp` in `TestOrganizationsProvider` when testing loading gates (L-28), and wrap every `mkdtempSync` or spawned helper process in `try/finally` (L-46).
 
 ## See it fail first
 
 - A test for a bug is written before the fix, and seen failing for the reason the bug gives. The pull request says so.
 - A test for new behaviour is seen failing with the behaviour taken out. Copy the file aside to try it. Don't stash.
+- For combined-filter, dialog-close, paging, or rate-limit tests, verify each individual predicate or asserted side effect fails when dropped (L-28, L-49).
 - A test that passes with its code removed checks nothing. Fix it or delete it.
 
 ## Flaky tests

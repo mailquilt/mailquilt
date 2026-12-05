@@ -16,7 +16,7 @@ export interface SendingDomainToCheck {
   readonly returnPath: string | null;
 }
 
-// WARNING: DMARCbis looks up at most 8 names, so a long domain jumps from itself to its last 7 labels; each lookup is a subrequest on Workers.
+// WARNING: DMARCbis looks up at most 8 names, so a long domain jumps from itself to its last 7 labels, bounding DNS lookup depth.
 const MAX_DMARC_LABELS = 7;
 
 // WARNING: RFC 7489 §6.6.1 / DMARCbis require exact case-sensitive `v=DMARC1` at the start without whitespace around `=`.

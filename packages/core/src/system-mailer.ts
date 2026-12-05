@@ -124,9 +124,8 @@ export const SYSTEM_MAILER_DRAIN_TIMEOUT = Duration.seconds(10);
  * Makes a System Mailer's `send` answer at once and send afterwards.
  * Otherwise sign-up answers more slowly for a new address, which is sent a
  * link, than for one that already has an account, which isn't, and the
- * delay reveals who has an account. Only for a runtime whose process
- * outlives the request, such as Node; a Worker's connections close with its
- * response.
+ * delay reveals who has an account. Relies on the long-lived Node server
+ * process outliving the request.
  *
  * Tracks in-flight sends in a scoped `FiberSet` and drains them up to
  * `SYSTEM_MAILER_DRAIN_TIMEOUT` when the layer's scope closes, so graceful

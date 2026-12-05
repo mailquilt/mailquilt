@@ -12,7 +12,7 @@ const MAX_HOST_LENGTH = 253;
 
 const MAX_PORT = 65_535;
 
-/** The slowest sending rate a Provider Connection can have, in emails a minute: a batch of 100 then takes 10 minutes, within a Workers consumer's 15. */
+/** The slowest sending rate a Provider Connection can have, in emails a minute: a batch of 100 then takes 10 minutes (kept for P1 per ADR 0022). */
 export const MIN_EMAILS_PER_MINUTE = 10;
 
 /** The fastest sending rate a Provider Connection can have, in emails a minute: 1,000 a second. */

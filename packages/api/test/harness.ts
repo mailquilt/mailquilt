@@ -343,7 +343,7 @@ export const AppFetch =
  * `"fresh"`, first-run setup has made `INSTANCE_ADMIN`, whose session cookie
  * is `InstanceAdminCookie`. Its `SqlClient` reaches that Postgres directly,
  * to set up states no endpoint can make yet; tests still check results
- * through the API. Requests go through the same web handler the Worker
+ * through the API. Requests go through the same web handler the server
  * uses, so routing, encoding and decoding are the real ones.
  */
 export const makeTestApp = (options: TestAppOptions = {}) =>

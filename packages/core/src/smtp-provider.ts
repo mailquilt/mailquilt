@@ -11,8 +11,8 @@ export interface SmtpSettings {
 }
 
 /**
- * Port: sends through an SMTP server. SMTP has no webhooks; bounces come back
- * to the bounce address instead.
+ * Port: sends through an SMTP server. Plain SMTP has no webhook bounce
+ * ingestion in P1 (ADR 0022); bounce-mailbox polling is planned for P2.
  */
 export class SmtpProvider extends Context.Service<
   SmtpProvider,

@@ -228,10 +228,9 @@ const SIGNING_FAILED = new SendFailed({
 
 /**
  * Sends through Amazon SES's v2 API, each request signed with the
- * connection's access key by `aws4fetch`, which needs only `fetch`'s Web
- * Crypto, so the same adapter runs on Node and Workers. Requests go only to
- * SES's own endpoint for the connection's Region, through the `HttpClient`
- * each runtime provides.
+ * connection's access key by `aws4fetch`, which uses Web Crypto and Effect's
+ * `HttpClient`. Requests go only to SES's own endpoint for the connection's
+ * Region.
  */
 export const sesProviderLayer = Layer.effect(
   SesProvider,

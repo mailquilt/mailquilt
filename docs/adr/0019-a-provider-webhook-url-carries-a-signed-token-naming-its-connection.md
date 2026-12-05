@@ -29,4 +29,4 @@ The signing certificate and the subscription's `SubscribeURL` are fetched throug
 - Removing the key version a URL was signed with from `ENCRYPTION_KEYS` breaks the URL, and bounces stop arriving until the member gives the topic the new one.
 - A route that changes data without a session takes its Organization from a signed token. Later Provider webhooks (P2), and bounce addresses (#21, ADR 0021), follow this pattern with their own purposes.
 - Feedback about emails sent outside Mailquilt through the same SES account, such as by another app, suppresses no one here.
-- A Suppression from a bounce or complaint keeps any Suppression the address already has, and its reason, as adding one by hand does (#14).
+- A Suppression from a bounce or complaint upgrades an existing removable `manual` Suppression to `hard-bounce`, `soft-bounce`, or `complaint` (so a bounced or complained address can no longer be removed by hand), while keeping any existing bounce or complaint Suppression and its reason.

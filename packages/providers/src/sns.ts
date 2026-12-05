@@ -353,9 +353,8 @@ const messageOf = (envelope: Envelope) =>
  * Reads SNS messages from an SES connection's topic. The signing
  * certificate and subscription URLs must be HTTPS on `sns.<region>.amazonaws.com`.
  * Each is fetched only after the outbound guard has checked the host, with
- * the `HttpClient` each runtime provides, which doesn't follow redirects;
- * a certificate is kept once read, for as long as the process or Workers
- * isolate runs, as SNS signs with one for months.
+ * Effect's `HttpClient`, which doesn't follow redirects; a certificate is kept
+ * once read for the lifetime of the process, as SNS signs with one for months.
  */
 export const sesNotificationsLayer = Layer.effect(
   SesNotifications,
