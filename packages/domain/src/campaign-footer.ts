@@ -1,3 +1,5 @@
+import { escapeHtml, findLastClosingBodyIndex } from "./html-scan.ts";
+
 /**
  * What every Campaign email ends with: the Contact's own unsubscribe and
  * preferences links, and the Organization's postal address on one line. Sending and the dashboard's
@@ -25,43 +27,8 @@ export const postalAddressLine = (
     })
     .join(", ");
 
-const HTML_ESCAPES = new Map([
-  ['"', "&quot;"],
-  ["&", "&amp;"],
-  ["'", "&#39;"],
-  ["<", "&lt;"],
-  [">", "&gt;"],
-]);
-
-const HTML_SPECIAL = /["&'<>]/gu;
-
-const escapeHtml = (text: string) =>
-  text.replaceAll(
-    HTML_SPECIAL,
-    (character) => HTML_ESCAPES.get(character) ?? character
-  );
-
 const FOOTER_STYLE =
   "font-family:Arial,sans-serif;font-size:13px;line-height:1.5;color:#52525b;text-align:center";
-
-const CLOSING_BODY = /<\/body>/giu;
-
-const COMMENT = /<!--[\s\S]*?(?:-->|$)/gu;
-
-const lastClosingBodyOutsideComments = (html: string) => {
-  const comments = [...html.matchAll(COMMENT)].map(
-    (comment) => [comment.index, comment.index + comment[0].length] as const
-  );
-
-  const outside = [...html.matchAll(CLOSING_BODY)].filter(
-    (closing) =>
-      !comments.some(
-        ([start, end]) => closing.index >= start && closing.index < end
-      )
-  );
-
-  return outside.at(-1)?.index;
-};
 
 /**
  * The Campaign's HTML with its footer at the foot, inside `<body>` when it
@@ -88,7 +55,7 @@ export const withFooterHtml = (html: string, footer: CampaignFooter) => {
       ? ""
       : `<p style="margin:6px 0 32px;${FOOTER_STYLE}">${escapeHtml(footer.addressLine)}</p>`;
 
-  const at = lastClosingBodyOutsideComments(html);
+  const at = findLastClosingBodyIndex(html);
 
   return at === undefined
     ? `${html}${unsubscribe}${address}`

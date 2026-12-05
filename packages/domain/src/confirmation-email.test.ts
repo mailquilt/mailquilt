@@ -1,9 +1,33 @@
 import { assert, describe, it } from "@effect/vitest";
+import { Option, Schema } from "effect";
 
 import {
+  ConfirmationEmailSubject,
   confirmationEmailHtml,
   confirmationEmailText,
 } from "./confirmation-email.ts";
+
+const decodeSubject = Schema.decodeUnknownOption(ConfirmationEmailSubject);
+
+describe("confirmation email subject validation", () => {
+  it("accepts single-line subjects and trims surrounding whitespace", () => {
+    const decoded = decodeSubject("  Confirm your subscription  ");
+
+    assert.isTrue(Option.isSome(decoded));
+
+    if (Option.isSome(decoded)) {
+      assert.strictEqual(decoded.value, "Confirm your subscription");
+    }
+  });
+
+  it.each([
+    ["CRLF header injection", "Confirm\r\nBcc: evil@example.com"],
+    ["LF line break", "Confirm\nSecond line"],
+    ["CR line break", "Confirm\rSecond line"],
+  ])("rejects %s", (_label, candidate) => {
+    assert.isTrue(Option.isNone(decodeSubject(candidate)));
+  });
+});
 
 describe("confirmation email rendering", () => {
   it("renders HTML with escaped text, paragraphs, confirmation link, and postal address", () => {

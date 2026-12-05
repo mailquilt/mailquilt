@@ -3,6 +3,7 @@ import {
   CampaignIdSchema,
   ContactIdSchema,
   OrganizationIdSchema,
+  renderMergeTagsHtml,
 } from "@repo/domain";
 import { Effect, Layer, Redacted } from "effect";
 
@@ -318,6 +319,86 @@ describe("HTML link rewriting and open pixel injection", () => {
       }).pipe(Effect.provide(TestLayer))
   );
 
+  it.effect(
+    "tokenizes anchor tags across quoted > characters, adversarial preceding attributes, and HTML5 comments",
+    () =>
+      Effect.gen(function* testTokenizedRewrite() {
+        const merged = renderMergeTagsHtml(
+          [
+            '<p><a title="1 > 0" href="https://good.example/gt">Double-quoted gt</a></p>',
+            `<p><a title='1 > 0' href='https://good.example/sq-gt'>Single-quoted gt</a></p>`,
+            `<p><a title="{{ name }}" href="https://good.example/merged">Merged attr</a></p>`,
+            `<p><a title="{{ quoted_attack }}" href="https://good.example/quoted">Quoted attack</a></p>`,
+            '<p><div title="<a href=\'https://fake.example/inside-div\'>"></div><a href="https://good.example/after-div">Real</a></p>',
+            '<!-- <a href="https://commented.example/bang">Hidden</a> --!><a href="https://good.example/after-bang">After bang</a>',
+            '<!--><a href="https://good.example/after-empty-comment">After empty comment</a>',
+            '<!---><a href="https://good.example/after-dash-comment">After dash comment</a>',
+          ].join("\n"),
+          {
+            fields: {
+              name: "For a href=https://a.example href=https://evil.example x=",
+              quoted_attack: 'foo" href="https://evil.example',
+            },
+          }
+        );
+
+        const rewritten = yield* rewriteLinksForTracking(merged, {
+          ...TARGET,
+          trackingDomain: "track.acme.example",
+        });
+
+        const trackedMatches = [
+          ...rewritten.matchAll(
+            /href="(?<tracked>https:\/\/track\.acme\.example\/t\/c\?token=[^"]+)"/gu
+          ),
+        ];
+
+        assert.strictEqual(trackedMatches.length, 8);
+
+        const decodedDestinations: string[] = [];
+
+        for (const match of trackedMatches) {
+          const url = match.groups?.tracked ?? "";
+
+          const token = url.slice(
+            "https://track.acme.example/t/c?token=".length
+          );
+
+          const verified = yield* verifyClickToken(token);
+
+          decodedDestinations.push(verified.url);
+        }
+
+        assert.deepStrictEqual(decodedDestinations, [
+          "https://good.example/gt",
+          "https://good.example/sq-gt",
+          "https://good.example/merged",
+          "https://good.example/quoted",
+          "https://good.example/after-div",
+          "https://good.example/after-bang",
+          "https://good.example/after-empty-comment",
+          "https://good.example/after-dash-comment",
+        ]);
+
+        assert.include(
+          rewritten,
+          'title="For a href=https://a.example href=https://evil.example x="'
+        );
+        assert.include(
+          rewritten,
+          'title="foo&quot; href=&quot;https://evil.example"'
+        );
+        assert.include(
+          rewritten,
+          `title="<a href='https://fake.example/inside-div'>"`
+        );
+        assert.include(
+          rewritten,
+          '<!-- <a href="https://commented.example/bang">Hidden</a> --!>'
+        );
+      }).pipe(Effect.provide(TestLayer))
+  );
+
   it("injects the 1x1 pixel before the last real </body>, ignoring commented </body>", () => {
     const pixelUrl = "https://track.acme.example/t/o?token=1.abc.def";
 
@@ -330,6 +411,20 @@ describe("HTML link rewriting and open pixel injection", () => {
         `<img src="${pixelUrl}" alt="" width="1" height="1" style="display:block;width:1px;height:1px;border:0;margin:0;padding:0;overflow:hidden" /></body></html>`
       )
     );
+
+    for (const template of [
+      "<html><body><p>Hello</p><!-- </body> --!></body></html>",
+      "<html><body><p>Hello</p><!--></body></html>",
+      "<html><body><p>Hello</p><!---></body></html>",
+    ]) {
+      const result = injectOpenPixel(template, pixelUrl);
+
+      assert.isTrue(
+        result.endsWith(
+          `<img src="${pixelUrl}" alt="" width="1" height="1" style="display:block;width:1px;height:1px;border:0;margin:0;padding:0;overflow:hidden" /></body></html>`
+        )
+      );
+    }
 
     const withoutBody = "<p>Hello</p>";
     const appended = injectOpenPixel(withoutBody, pixelUrl);
