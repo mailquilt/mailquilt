@@ -58,38 +58,38 @@ const makeSelfSignedCertificate = () => {
   const certificate = path.join(directory, "cert.pem");
   const key = path.join(directory, "key.pem");
 
-  execFileSync(
-    "openssl",
-    [
-      "req",
-      "-x509",
-      "-newkey",
-      "ec",
-      "-pkeyopt",
-      "ec_paramgen_curve:prime256v1",
-      "-nodes",
-      "-days",
-      "1",
-      "-subj",
-      `/CN=${CERTIFICATE_HOST}`,
-      "-addext",
-      `subjectAltName=DNS:${CERTIFICATE_HOST}`,
-      "-keyout",
-      key,
-      "-out",
-      certificate,
-    ],
-    { stdio: "ignore" }
-  );
+  try {
+    execFileSync(
+      "openssl",
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:prime256v1",
+        "-nodes",
+        "-days",
+        "1",
+        "-subj",
+        `/CN=${CERTIFICATE_HOST}`,
+        "-addext",
+        `subjectAltName=DNS:${CERTIFICATE_HOST}`,
+        "-keyout",
+        key,
+        "-out",
+        certificate,
+      ],
+      { stdio: "ignore" }
+    );
 
-  const pem = {
-    certificate: readFileSync(certificate, "utf-8"),
-    key: readFileSync(key, "utf-8"),
-  };
-
-  rmSync(directory, { force: true, recursive: true });
-
-  return pem;
+    return {
+      certificate: readFileSync(certificate, "utf-8"),
+      key: readFileSync(key, "utf-8"),
+    };
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
 };
 
 const fetchJson = (url: string) =>

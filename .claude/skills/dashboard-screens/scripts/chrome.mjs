@@ -76,15 +76,24 @@ const startChrome = async () => {
 
       const response = await fetch(`http://127.0.0.1:${port}/json/list`);
       const targets = await response.json();
+      const page = targets.find(
+        (target) =>
+          target.type === "page" &&
+          typeof target.webSocketDebuggerUrl === "string"
+      );
 
-      return {
-        chrome,
-        page: targets.find((target) => target.type === "page"),
-        profile,
-      };
+      if (page !== undefined) {
+        return {
+          chrome,
+          page,
+          profile,
+        };
+      }
     } catch {
-      await sleep(100);
+      // DevToolsActivePort or the debugger endpoint isn't ready yet.
     }
+
+    await sleep(100);
   }
 
   chrome.kill();
@@ -98,73 +107,92 @@ const startChrome = async () => {
 /** Opens a page at `width` in `theme`, signed in when `MAILQUILT_SESSION` is set. */
 export const openPage = async ({ width, theme }) => {
   const { chrome, page, profile } = await startChrome();
-  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  let openSocket;
 
-  await once(socket, "open");
+  const close = async () => {
+    try {
+      openSocket?.close();
 
-  let nextId = 0;
-  const pending = new Map();
-  const listeners = new Set();
+      if (chrome.exitCode === null && chrome.signalCode === null) {
+        const exited = once(chrome, "exit");
 
-  socket.addEventListener("message", (event) => {
-    const message = JSON.parse(event.data);
-
-    pending.get(message.id)?.(message);
-    pending.delete(message.id);
-
-    for (const listener of listeners) {
-      listener(message);
+        chrome.kill();
+        await exited;
+      }
+    } finally {
+      rmSync(profile, { force: true, recursive: true });
     }
-  });
-
-  const send = (method, params = {}) => {
-    const reply = Promise.withResolvers();
-
-    nextId += 1;
-    pending.set(nextId, reply.resolve);
-    socket.send(JSON.stringify({ id: nextId, method, params }));
-
-    return reply.promise;
   };
 
-  const evaluate = async (expression) => {
-    const reply = await send("Runtime.evaluate", {
-      awaitPromise: true,
-      expression,
+  try {
+    const socket = new WebSocket(page.webSocketDebuggerUrl);
+
+    openSocket = socket;
+    await once(socket, "open");
+
+    let nextId = 0;
+    const pending = new Map();
+    const listeners = new Set();
+
+    socket.addEventListener("message", (event) => {
+      const message = JSON.parse(event.data);
+
+      pending.get(message.id)?.(message);
+      pending.delete(message.id);
+
+      for (const listener of listeners) {
+        listener(message);
+      }
     });
 
-    return reply.result?.result?.value;
-  };
+    const send = (method, params = {}) => {
+      const reply = Promise.withResolvers();
 
-  const inFlight = new Set();
-  let lastActivity = Date.now();
+      nextId += 1;
+      pending.set(nextId, reply.resolve);
+      socket.send(JSON.stringify({ id: nextId, method, params }));
 
-  listeners.add(({ method, params }) => {
-    if (method === "Network.requestWillBeSent") {
-      inFlight.add(params.requestId);
+      return reply.promise;
+    };
+
+    const evaluate = async (expression) => {
+      const reply = await send("Runtime.evaluate", {
+        awaitPromise: true,
+        expression,
+      });
+
+      return reply.result?.result?.value;
+    };
+
+    const inFlight = new Set();
+    let lastActivity = Date.now();
+
+    listeners.add(({ method, params }) => {
+      if (method === "Network.requestWillBeSent") {
+        inFlight.add(params.requestId);
+        lastActivity = Date.now();
+      } else if (
+        method === "Network.loadingFinished" ||
+        method === "Network.loadingFailed"
+      ) {
+        inFlight.delete(params.requestId);
+        lastActivity = Date.now();
+      }
+    });
+
+    const settle = async ({ quiet = 400, max = 10_000 } = {}) => {
+      const deadline = Date.now() + max;
+
       lastActivity = Date.now();
-    } else if (
-      method === "Network.loadingFinished" ||
-      method === "Network.loadingFailed"
-    ) {
-      inFlight.delete(params.requestId);
-      lastActivity = Date.now();
-    }
-  });
 
-  const settle = async ({ quiet = 400, max = 10_000 } = {}) => {
-    const deadline = Date.now() + max;
+      while (
+        Date.now() < deadline &&
+        (inFlight.size > 0 || Date.now() - lastActivity < quiet)
+      ) {
+        await sleep(50);
+      }
 
-    lastActivity = Date.now();
-
-    while (
-      Date.now() < deadline &&
-      (inFlight.size > 0 || Date.now() - lastActivity < quiet)
-    ) {
-      await sleep(50);
-    }
-
-    await evaluate(`Promise.race([
+      await evaluate(`Promise.race([
       new Promise((resolve) => setTimeout(resolve, ${Math.max(deadline - Date.now(), 0)})),
       (async () => {
         await document.fonts.ready;
@@ -184,52 +212,45 @@ export const openPage = async ({ width, theme }) => {
         }
       })(),
     ])`);
-  };
+    };
 
-  await send("Network.enable");
+    await send("Network.enable");
 
-  const session = process.env.MAILQUILT_SESSION;
+    const session = process.env.MAILQUILT_SESSION;
 
-  if (session) {
-    await send("Network.setCookie", {
-      domain: new URL(BASE_URL).hostname,
-      httpOnly: true,
-      name: SESSION_COOKIE,
-      path: "/",
-      sameSite: "Lax",
-      secure: true,
-      value: session,
+    if (session) {
+      await send("Network.setCookie", {
+        domain: new URL(BASE_URL).hostname,
+        httpOnly: true,
+        name: SESSION_COOKIE,
+        path: "/",
+        sameSite: "Lax",
+        secure: true,
+        value: session,
+      });
+    }
+
+    await send("Emulation.setDeviceMetricsOverride", {
+      deviceScaleFactor: 1,
+      height: width < PHONE_BELOW ? 844 : 900,
+      mobile: width < PHONE_BELOW,
+      width,
     });
+    await send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-color-scheme", value: theme }],
+    });
+
+    return {
+      close,
+      evaluate,
+      onMessage: (listener) => listeners.add(listener),
+      send,
+      settle,
+    };
+  } catch (error) {
+    await close();
+    throw error;
   }
-
-  await send("Emulation.setDeviceMetricsOverride", {
-    deviceScaleFactor: 1,
-    height: width < PHONE_BELOW ? 844 : 900,
-    mobile: width < PHONE_BELOW,
-    width,
-  });
-  await send("Emulation.setEmulatedMedia", {
-    features: [{ name: "prefers-color-scheme", value: theme }],
-  });
-
-  return {
-    close: async () => {
-      socket.close();
-
-      if (chrome.exitCode === null && chrome.signalCode === null) {
-        const exited = once(chrome, "exit");
-
-        chrome.kill();
-        await exited;
-      }
-
-      rmSync(profile, { force: true, recursive: true });
-    },
-    evaluate,
-    onMessage: (listener) => listeners.add(listener),
-    send,
-    settle,
-  };
 };
 
 /**

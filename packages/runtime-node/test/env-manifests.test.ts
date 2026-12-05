@@ -54,6 +54,12 @@ const QUOTED_LITERAL_RE = /"(?<literal>[A-Z0-9_]+)"/gu;
 const COMPOSE_LIST_ENV_RE = /^-\s+(?<name>[A-Z][A-Z0-9_]*)(?:=|$)/u;
 const COMPOSE_MAP_ENV_RE = /^(?<name>[A-Z][A-Z0-9_]*):/u;
 const REGEX_META_RE = /[.+?^${}()|[\]\\]/gu;
+const HEADER_VAR_ENTRY_RE = /^#\s{3}(?<name>[A-Z][A-Z0-9_]+)\b/u;
+const HEADER_CONTINUATION_RE = /^#\s{4,}\S/u;
+const COMMENT_PREFIX_RE = /^#\s*/u;
+const REQUIRED_RE = /\brequired\b/iu;
+const DISTINCT_ORIGIN_RE = /\bdistinct\s+(?:origin|hostname)\b/iu;
+const SELF_HOSTED_RE = /\bself-hosted\b/iu;
 
 const listSourceFiles = (dir: string) => {
   const results: string[] = [];
@@ -332,6 +338,50 @@ const extractHeaderComments = (yaml: string) => {
   return lines.join("\n");
 };
 
+const extractHeaderDocBlock = (header: string, envVar: string) => {
+  const collected: string[] = [];
+  let inBlock = false;
+
+  for (const line of header.split("\n")) {
+    if (!inBlock) {
+      const match = HEADER_VAR_ENTRY_RE.exec(line);
+
+      if (match?.groups?.name === envVar) {
+        inBlock = true;
+        collected.push(line.replace(COMMENT_PREFIX_RE, "").trim());
+      }
+
+      continue;
+    }
+
+    if (HEADER_CONTINUATION_RE.test(line)) {
+      collected.push(line.replace(COMMENT_PREFIX_RE, "").trim());
+      continue;
+    }
+
+    break;
+  }
+
+  return collected.join(" ");
+};
+
+const assertHostedPublicPagesDocs = (header: string) => {
+  const publicPagesDoc = extractHeaderDocBlock(header, "PUBLIC_PAGES_URL");
+  const hostedDoc = extractHeaderDocBlock(header, "MAILQUILT_HOSTED");
+
+  assert.isNotEmpty(publicPagesDoc);
+  assert.include(publicPagesDoc, "MAILQUILT_HOSTED=true");
+  assert.include(publicPagesDoc, "APP_URL");
+  assert.match(publicPagesDoc, REQUIRED_RE);
+  assert.match(publicPagesDoc, DISTINCT_ORIGIN_RE);
+  assert.match(publicPagesDoc, SELF_HOSTED_RE);
+
+  assert.isNotEmpty(hostedDoc);
+  assert.include(hostedDoc, "PUBLIC_PAGES_URL");
+  assert.include(hostedDoc, "APP_URL");
+  assert.match(hostedDoc, DISTINCT_ORIGIN_RE);
+};
+
 describe("server environment variable manifests", () => {
   const serverEnvVars = discoverServerEnvVars();
 
@@ -354,7 +404,7 @@ describe("server environment variable manifests", () => {
     }
   });
 
-  it("forwards every runtime env var in compose.yaml and documents OTEL_SDK_DISABLED", () => {
+  it("forwards every runtime env var in compose.yaml and documents OTEL_SDK_DISABLED and hosted PUBLIC_PAGES_URL", () => {
     const yaml = readFileSync(path.join(REPO_ROOT, "compose.yaml"), "utf-8");
     const forwarded = parseComposeServiceEnvironment(yaml, "app");
 
@@ -366,9 +416,10 @@ describe("server environment variable manifests", () => {
 
     const header = extractHeaderComments(yaml);
     assert.include(header, "OTEL_SDK_DISABLED");
+    assertHostedPublicPagesDocs(header);
   });
 
-  it("forwards every runtime env var in compose.coolify.yaml and documents OTEL_SDK_DISABLED", () => {
+  it("forwards every runtime env var in compose.coolify.yaml and documents OTEL_SDK_DISABLED and hosted PUBLIC_PAGES_URL", () => {
     const yaml = readFileSync(
       path.join(REPO_ROOT, "compose.coolify.yaml"),
       "utf-8"
@@ -384,6 +435,7 @@ describe("server environment variable manifests", () => {
 
     const header = extractHeaderComments(yaml);
     assert.include(header, "OTEL_SDK_DISABLED");
+    assertHostedPublicPagesDocs(header);
   });
 
   it("passes every server env var through turbo.json server#dev.passThroughEnv", () => {

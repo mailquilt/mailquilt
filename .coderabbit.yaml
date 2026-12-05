@@ -22,7 +22,7 @@ reviews:
     - label: "area: api"
       instructions: Changes to the HTTP API, its routes, the API contract (packages/api, packages/contract) or the API docs.
     - label: "area: sending"
-      instructions: Changes to how Campaigns are queued, sent, retried or tracked, or to the outbox.
+      instructions: Changes to how Campaigns are queued, sent, retried or tracked.
     - label: "area: providers"
       instructions: Changes to email Provider connections (SMTP, provider APIs) in packages/providers.
     - label: "area: audience"
