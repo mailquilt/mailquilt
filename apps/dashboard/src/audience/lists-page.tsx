@@ -153,7 +153,7 @@ const COLUMNS = helper.columns([
       <span className="pointer-events-none relative z-10 flex items-center justify-end gap-1">
         <DropdownMenu>
           <DropdownMenu.Trigger
-            className="pointer-events-auto flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+            className="mq-press pointer-events-auto flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
             render={
               <button
                 aria-label={`More for ${row.original.list.name}`}

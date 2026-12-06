@@ -322,7 +322,7 @@ const FormatSwitcher = ({
       {(["visual", "mjml", "html"] as const).map((option) => (
         <button
           aria-pressed={format === option}
-          className={`cursor-pointer rounded px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${
+          className={`mq-press cursor-pointer rounded px-2.5 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${
             format === option
               ? "bg-kumo-base text-kumo-strong shadow-xs"
               : "text-kumo-subtle hover:text-kumo-default"

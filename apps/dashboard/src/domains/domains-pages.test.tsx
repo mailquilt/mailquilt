@@ -293,16 +293,49 @@ describe("Sending Domains in the dashboard", () => {
     );
     renderDomain();
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Copy the DMARC record value" })
-    );
+    const copyButton = await screen.findByRole("button", {
+      name: "Copy the DMARC record value",
+    });
+
+    fireEvent.click(copyButton);
 
     await expect(
       screen.findByText("Copied the DMARC record value")
     ).resolves.toBeDefined();
+    expect(copyButton.dataset.copied).toBe("");
     await expect(navigator.clipboard.readText()).resolves.toBe(
       "v=DMARC1; p=quarantine"
     );
+  });
+
+  it("reverts the inline copied checkmark after 1.5 seconds", async () => {
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD]))
+    );
+    renderDomain();
+
+    const copyButton = await screen.findByRole("button", {
+      name: "Copy the DMARC record value",
+    });
+
+    vi.useFakeTimers();
+
+    try {
+      await act(async () => {
+        fireEvent.click(copyButton);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(copyButton.dataset.copied).toBe("");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1500);
+      });
+      expect(copyButton.dataset.copied).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("gives SES's own values when an SES connection sends from the domain", async () => {
