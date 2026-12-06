@@ -5,10 +5,12 @@ import {
   TemplateDraft,
   TemplateIdSchema,
 } from "@repo/domain";
+import type { TemplateId } from "@repo/domain";
 import { focusManager } from "@tanstack/react-query";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { authClient } from "../auth/auth-client.ts";
@@ -16,6 +18,7 @@ import { NewCampaignPage } from "../campaigns/campaign-form-pages.tsx";
 import { ready } from "../campaigns/test-campaigns.ts";
 import {
   ACME,
+  BOLT,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
@@ -24,11 +27,18 @@ import { uploadEditorImage } from "./templates-api.ts";
 import { TemplatesPage } from "./templates-page.tsx";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
+const boltOrganization = Schema.decodeUnknownSync(Organization)(BOLT);
 const decodeDraft = Schema.decodeUnknownSync(TemplateDraft);
 
 const TEMPLATES_URL = `*/api/organizations/${ACME.id}/templates`;
+const BOLT_TEMPLATES_URL = `*/api/organizations/${BOLT.id}/templates`;
 const IMAGES_URL = `*/api/organizations/${ACME.id}/images`;
 const TEMPLATE_ID = TemplateIdSchema.make("tpl_01h455vb4pex5vsknk084sn02q");
+
+const SECOND_TEMPLATE_ID = TemplateIdSchema.make(
+  "tpl_01h455vb4pex5vsknk084sn02r"
+);
+
 const IMAGE_ID = ImageIdSchema.make("img_01h455vb4pex5vsknk084sn02q");
 
 const VISUAL_SUMMARY = {
@@ -49,9 +59,66 @@ const HTML_TEMPLATE = {
   text: "Copied template HTML",
 };
 
+const SECOND_HTML_TEMPLATE = {
+  ...HTML_TEMPLATE,
+  html: "<p>Second template HTML</p>",
+  id: SECOND_TEMPLATE_ID,
+  name: "Autumn Roast Dispatch",
+  subject: "Autumn roast is here",
+  text: "Second template HTML",
+};
+
 const organizationsHandler = http.get("*/api/organizations", () =>
-  HttpResponse.json([ACME])
+  HttpResponse.json([ACME, BOLT])
 );
+
+const readEditorValues = () => ({
+  html: screen.getByLabelText<HTMLTextAreaElement>("HTML source").value,
+  name: screen.getByLabelText<HTMLInputElement>("Template name").value,
+  subject: screen.getByLabelText<HTMLInputElement>("Default subject (optional)")
+    .value,
+});
+
+const SwitchableEditTemplate = () => {
+  const [target, setTarget] = useState<{
+    readonly organization: typeof organization;
+    readonly templateId: TemplateId;
+  }>({
+    organization,
+    templateId: TEMPLATE_ID,
+  });
+
+  return (
+    <>
+      <button
+        onClick={() =>
+          setTarget({
+            organization,
+            templateId: SECOND_TEMPLATE_ID,
+          })
+        }
+        type="button"
+      >
+        Switch template
+      </button>
+      <button
+        onClick={() =>
+          setTarget({
+            organization: boltOrganization,
+            templateId: SECOND_TEMPLATE_ID,
+          })
+        }
+        type="button"
+      >
+        Switch organization
+      </button>
+      <EditTemplatePage
+        organization={target.organization}
+        templateId={target.templateId}
+      />
+    </>
+  );
+};
 
 describe("templates dashboard UI", () => {
   it("shows empty state and links to create a new template", async () => {
@@ -562,5 +629,132 @@ describe("templates dashboard UI", () => {
       name: "Updated Dispatch",
       subject: "Updated subject",
     });
+  });
+
+  it("keeps unsaved Template edits across window-focus refetches and surfaces TemplateNotFound on save", async () => {
+    let getRequests = 0;
+
+    server.use(
+      organizationsHandler,
+      http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () => {
+        getRequests += 1;
+
+        if (getRequests === 2) {
+          return HttpResponse.json({
+            ...HTML_TEMPLATE,
+            html: "<p>Server updated HTML</p>",
+            name: "Server Updated Name",
+            subject: "Server updated subject",
+          });
+        }
+
+        if (getRequests >= 3) {
+          return HttpResponse.json(
+            { _tag: "TemplateNotFound" },
+            { status: 404 }
+          );
+        }
+
+        return HttpResponse.json(HTML_TEMPLATE);
+      }),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      ),
+      http.put(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
+        HttpResponse.json({ _tag: "TemplateNotFound" }, { status: 404 })
+      )
+    );
+
+    renderWithOrganizations(
+      <EditTemplatePage organization={organization} templateId={TEMPLATE_ID} />
+    );
+
+    const nameInput = await screen.findByDisplayValue(HTML_TEMPLATE.name);
+
+    fireEvent.change(nameInput, { target: { value: "Unsaved Spring Draft" } });
+    fireEvent.change(screen.getByLabelText("Default subject (optional)"), {
+      target: { value: "Unsaved subject" },
+    });
+    fireEvent.change(screen.getByLabelText("HTML source"), {
+      target: { value: "<p>Unsaved edits</p>" },
+    });
+
+    const expectedEdits = {
+      html: "<p>Unsaved edits</p>",
+      name: "Unsaved Spring Draft",
+      subject: "Unsaved subject",
+    };
+
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+    await vi.waitUntil(() => getRequests >= 2);
+    expect(readEditorValues()).toStrictEqual(expectedEdits);
+
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+    await vi.waitUntil(() => getRequests >= 3);
+    expect(
+      screen.queryByRole("heading", { name: "Template not found" })
+    ).toBeNull();
+    expect(readEditorValues()).toStrictEqual(expectedEdits);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+
+    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "This template was deleted, so it can’t be saved."
+    );
+    expect(readEditorValues()).toStrictEqual(expectedEdits);
+  });
+
+  it("resets the locked Template when switching to another Template or Organization", async () => {
+    server.use(
+      organizationsHandler,
+      http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
+        HttpResponse.json(HTML_TEMPLATE)
+      ),
+      http.get(`${TEMPLATES_URL}/${SECOND_TEMPLATE_ID}`, () =>
+        HttpResponse.json(SECOND_HTML_TEMPLATE)
+      ),
+      http.get(`${BOLT_TEMPLATES_URL}/${SECOND_TEMPLATE_ID}`, () =>
+        HttpResponse.json({ _tag: "TemplateNotFound" }, { status: 404 })
+      ),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<SwitchableEditTemplate />);
+
+    const nameInput = await screen.findByDisplayValue(HTML_TEMPLATE.name);
+
+    fireEvent.change(nameInput, { target: { value: "Unsaved first draft" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch template" }));
+
+    await expect(
+      screen.findByDisplayValue(SECOND_HTML_TEMPLATE.name)
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByLabelText<HTMLTextAreaElement>("HTML source").value
+    ).toBe(SECOND_HTML_TEMPLATE.html);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Switch organization" })
+    );
+
+    await expect(
+      screen.findByRole("heading", { name: "Template not found" })
+    ).resolves.toBeDefined();
+    expect(screen.queryByDisplayValue(SECOND_HTML_TEMPLATE.name)).toBeNull();
   });
 });
