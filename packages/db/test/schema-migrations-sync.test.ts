@@ -80,6 +80,7 @@ describe("schema and migrations sync", () => {
       "images_uploaded_by_user_id_idx",
       "invitations_invited_by_user_id_idx",
       "lists_confirmation_provider_connection_idx",
+      "organizations_tracking_domain_unique",
       "security_events_actor_user_id_idx",
       "sns_messages_organization_id_expires_at_idx",
       "users_email_lower_idx",

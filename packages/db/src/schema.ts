@@ -223,6 +223,9 @@ export const organizations = pgTable(
       "organizations_tracking_domain_lowercase_check",
       sql`${table.trackingDomain} is null or ${table.trackingDomain} = lower(${table.trackingDomain})`
     ),
+    uniqueIndex("organizations_tracking_domain_unique")
+      .on(table.trackingDomain)
+      .where(sql`${table.trackingDomain} is not null`),
   ]
 );
 

@@ -405,7 +405,9 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             imports: 0,
             rows: 0,
           });
-        })
+        }),
+      // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates a fresh migrated Postgres database and streams staged CSV row batches.
+      30_000
     );
 
     test.effect(
@@ -642,7 +644,9 @@ layer(PostgresLive, { timeout: "2 minutes" })(
           }).pipe(Effect.provide(observerPg));
 
           assert.deepStrictEqual(leftover, { imports: 0, rows: 0 });
-        })
+        }),
+      // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates a fresh migrated Postgres database, stages 5,500 CSV rows, and verifies bounded pruning.
+      30_000
     );
   }
 );

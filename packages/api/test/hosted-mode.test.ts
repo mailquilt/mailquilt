@@ -367,6 +367,27 @@ layer(
         const unsubscribeToken = unsubscribeMatch?.groups?.token ?? "";
         const clickToken = clickMatch?.groups?.token ?? "";
 
+        const clickOnPublicPagesHost = yield* Effect.promise(() =>
+          fetchApp(`${PUBLIC_PAGES_ORIGIN}/t/c?token=${clickToken}`, {
+            redirect: "manual",
+          })
+        );
+
+        assert.strictEqual(clickOnPublicPagesHost.status, 302);
+        assert.strictEqual(
+          clickOnPublicPagesHost.headers.get("location"),
+          "https://acme.example/promo"
+        );
+
+        const clickOnUnrelatedHost = yield* Effect.promise(() =>
+          fetchApp(`https://other.example/t/c?token=${clickToken}`, {
+            redirect: "manual",
+          })
+        );
+
+        assert.strictEqual(clickOnUnrelatedHost.status, 404);
+        assert.isNull(clickOnUnrelatedHost.headers.get("location"));
+
         const blockedTokenPathsOnAppHost = [
           `/Unsubscribe?token=${unsubscribeToken}`,
           `/%75nsubscribe?token=${unsubscribeToken}`,
@@ -883,6 +904,325 @@ layer(
         );
 
         assert.strictEqual(allowedMagicLink.status, 200);
+      })
+  );
+});
+
+const assertTokenSafeTrackingNotFound = (response: Response, label: string) => {
+  assert.strictEqual(response.status, 404, `expected 404 for ${label}`);
+  assert.isNull(
+    response.headers.get("location"),
+    `expected no Location header for ${label}`
+  );
+  assert.strictEqual(
+    response.headers.get("cache-control"),
+    "no-store",
+    `expected no-store for ${label}`
+  );
+  assert.strictEqual(
+    response.headers.get("content-security-policy"),
+    API_CSP,
+    `expected API_CSP for ${label}`
+  );
+  assert.strictEqual(
+    response.headers.get("referrer-policy"),
+    "no-referrer",
+    `expected no-referrer for ${label}`
+  );
+  assert.strictEqual(
+    response.headers.get("x-content-type-options"),
+    "nosniff",
+    `expected nosniff for ${label}`
+  );
+  assert.strictEqual(
+    response.headers.get("x-frame-options"),
+    "DENY",
+    `expected DENY for ${label}`
+  );
+  assert.strictEqual(
+    response.headers.get("x-robots-tag"),
+    "noindex",
+    `expected noindex for ${label}`
+  );
+};
+
+layer(
+  makeTestApp({
+    abuseEmail: ABUSE_EMAIL,
+    hosted: true,
+    publicPagesUrl: PUBLIC_PAGES_ORIGIN,
+  }),
+  { timeout: "2 minutes" }
+)("hosted tracking domain ownership and Host enforcement", (test) => {
+  test.effect(
+    "rejects reserved and duplicate tracking domains and restricts /t/o and /t/c to the token Organization's active trackingDomain",
+    () =>
+      Effect.gen(function* hostedTrackingIsolation() {
+        const fetchApp = yield* AppFetch;
+        const worker = yield* QueueWorker;
+        const outbox = yield* SmtpOutbox;
+        const sql = yield* SqlClient.SqlClient;
+
+        const clientA = yield* signedInClient;
+
+        const orgA = yield* clientA.organizations.create({
+          payload: { name: "Org A" },
+        });
+
+        const paramsA = { organizationId: orgA.id };
+
+        const clientB = yield* signedInClient;
+
+        const orgB = yield* clientB.organizations.create({
+          payload: { name: "Org B" },
+        });
+
+        const paramsB = { organizationId: orgB.id };
+
+        yield* clientA.organizations.updateTrackingDomain({
+          params: paramsA,
+          payload: { trackingDomain: "track.orga.example" },
+        });
+
+        const claimOrgADomain = yield* clientB.organizations
+          .updateTrackingDomain({
+            params: paramsB,
+            payload: { trackingDomain: "track.orga.example" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(claimOrgADomain._tag, "TrackingDomainUnavailable");
+
+        const claimOrgADomainUpper = yield* clientB.organizations
+          .updateTrackingDomain({
+            params: paramsB,
+            payload: { trackingDomain: "Track.OrgA.Example" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(
+          claimOrgADomainUpper._tag,
+          "TrackingDomainUnavailable"
+        );
+
+        const claimAppHost = yield* clientB.organizations
+          .updateTrackingDomain({
+            params: paramsB,
+            payload: { trackingDomain: "mailquilt.test" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(claimAppHost._tag, "TrackingDomainUnavailable");
+
+        const claimPublicPagesHost = yield* clientB.organizations
+          .updateTrackingDomain({
+            params: paramsB,
+            payload: { trackingDomain: "Pages.Mailquilt.Test" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(
+          claimPublicPagesHost._tag,
+          "TrackingDomainUnavailable"
+        );
+
+        const idempotentOrgA =
+          yield* clientA.organizations.updateTrackingDomain({
+            params: paramsA,
+            payload: { trackingDomain: "track.orga.example" },
+          });
+
+        assert.strictEqual(idempotentOrgA.trackingDomain, "track.orga.example");
+
+        yield* clientB.organizations.updateTrackingDomain({
+          params: paramsB,
+          payload: { trackingDomain: "track.orgb.example" },
+        });
+
+        yield* clientB.organizations.updatePostalAddress({
+          params: paramsB,
+          payload: { postalAddress: "22 Harbor Road\nBristol BS1 5AA" },
+        });
+
+        const domainB = DomainName.make("orgb-send.example");
+
+        yield* addReadySendingDomain(
+          { client: clientB, params: paramsB },
+          domainB
+        );
+
+        const connectionB = yield* clientB.providerConnections.create({
+          params: paramsB,
+          payload: {
+            from: { email: `news@${domainB}`, name: "Org B" },
+            name: "SMTP B",
+            provider: "smtp",
+            smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+          },
+        });
+
+        const listB = yield* clientB.lists.create({
+          params: paramsB,
+          payload: { doubleOptIn: false, name: "Org B Subscribers" },
+        });
+
+        const contactB = yield* clientB.contacts.create({
+          params: paramsB,
+          payload: {
+            email: ContactEmail.make(uniqueEmail()),
+            listIds: [listB.id],
+          },
+        });
+
+        const campaignB = yield* clientB.campaigns.create({
+          params: paramsB,
+          payload: {
+            excludedListIds: [],
+            from: { email: `news@${domainB}`, name: "Org B" },
+            html: '<p><a href="https://orgb.example/launch">Launch</a></p>',
+            listIds: [listB.id],
+            providerConnectionId: connectionB.id,
+            subject: "Org B hosted tracked",
+            trackClicks: true,
+            trackOpens: true,
+          },
+        });
+
+        yield* clientB.campaigns.send({
+          params: { ...paramsB, campaignId: campaignB.id },
+        });
+        yield* worker.deliverAll;
+
+        const sentB = (yield* outbox.sent).find(
+          (entry) => entry.email.subject === "Org B hosted tracked"
+        );
+
+        assert.isDefined(sentB);
+
+        const openMatch =
+          /https:\/\/track\.orgb\.example(?<path>\/t\/o\?token=[^"&]+)/u.exec(
+            sentB?.email.html ?? ""
+          );
+
+        const clickMatch =
+          /https:\/\/track\.orgb\.example(?<path>\/t\/c\?token=[^"&]+)/u.exec(
+            sentB?.email.html ?? ""
+          );
+
+        assert.isNotNull(openMatch);
+        assert.isNotNull(clickMatch);
+
+        const openPath = openMatch?.groups?.path ?? "";
+        const clickPath = clickMatch?.groups?.path ?? "";
+
+        for (const [label, origin] of [
+          ["PUBLIC_PAGES_URL", PUBLIC_PAGES_ORIGIN],
+          ["Org A trackingDomain", "https://track.orga.example"],
+          ["APP_URL", APP_URL],
+        ] as const) {
+          const openBlocked = yield* Effect.promise(() =>
+            fetchApp(`${origin}${openPath}`, { redirect: "manual" })
+          );
+
+          const clickBlocked = yield* Effect.promise(() =>
+            fetchApp(`${origin}${clickPath}`, { redirect: "manual" })
+          );
+
+          assertTokenSafeTrackingNotFound(openBlocked, `open on ${label}`);
+          assertTokenSafeTrackingNotFound(clickBlocked, `click on ${label}`);
+        }
+
+        const reportBeforeOwnHost = yield* clientB.campaigns.report({
+          params: { ...paramsB, campaignId: campaignB.id },
+        });
+
+        assert.strictEqual(reportBeforeOwnHost.opened, 0);
+        assert.strictEqual(reportBeforeOwnHost.clicked, 0);
+
+        const ownOpen = yield* Effect.promise(() =>
+          fetchApp(`https://track.orgb.example${openPath}`, {
+            redirect: "manual",
+          })
+        );
+
+        const ownClick = yield* Effect.promise(() =>
+          fetchApp(`https://track.orgb.example${clickPath}`, {
+            redirect: "manual",
+          })
+        );
+
+        assert.strictEqual(ownOpen.status, 200);
+        assert.strictEqual(ownOpen.headers.get("content-type"), "image/gif");
+        assert.strictEqual(ownClick.status, 302);
+        assert.strictEqual(
+          ownClick.headers.get("location"),
+          "https://orgb.example/launch"
+        );
+
+        const reportAfterOwnHost = yield* clientB.campaigns.report({
+          params: { ...paramsB, campaignId: campaignB.id },
+        });
+
+        assert.strictEqual(reportAfterOwnHost.opened, 1);
+        assert.strictEqual(reportAfterOwnHost.clicked, 1);
+
+        yield* clientB.organizations.updateTrackingDomain({
+          params: paramsB,
+          payload: { trackingDomain: null },
+        });
+
+        for (const [label, origin] of [
+          ["Org B former trackingDomain", "https://track.orgb.example"],
+          ["PUBLIC_PAGES_URL after clear", PUBLIC_PAGES_ORIGIN],
+        ] as const) {
+          const openAfterClear = yield* Effect.promise(() =>
+            fetchApp(`${origin}${openPath}`, { redirect: "manual" })
+          );
+
+          const clickAfterClear = yield* Effect.promise(() =>
+            fetchApp(`${origin}${clickPath}`, { redirect: "manual" })
+          );
+
+          assertTokenSafeTrackingNotFound(openAfterClear, `open on ${label}`);
+          assertTokenSafeTrackingNotFound(clickAfterClear, `click on ${label}`);
+        }
+
+        yield* clientA.organizations.updateTrackingDomain({
+          params: paramsA,
+          payload: { trackingDomain: "track.orgb.example" },
+        });
+
+        const openAfterReclaim = yield* Effect.promise(() =>
+          fetchApp(`https://track.orgb.example${openPath}`, {
+            redirect: "manual",
+          })
+        );
+
+        const clickAfterReclaim = yield* Effect.promise(() =>
+          fetchApp(`https://track.orgb.example${clickPath}`, {
+            redirect: "manual",
+          })
+        );
+
+        assertTokenSafeTrackingNotFound(
+          openAfterReclaim,
+          "Org B open token after Org A reclaimed domain"
+        );
+        assertTokenSafeTrackingNotFound(
+          clickAfterReclaim,
+          "Org B click token after Org A reclaimed domain"
+        );
+
+        const [eventCount] = yield* sql<{ readonly count: number }>`
+          select count(*)::int as count
+          from delivery_events
+          where organization_id = ${orgB.id}
+            and campaign_id = ${campaignB.id}
+            and contact_id = ${contactB.id}
+            and kind in ('opened', 'clicked')
+        `;
+
+        assert.strictEqual(eventCount?.count, 2);
       })
   );
 });

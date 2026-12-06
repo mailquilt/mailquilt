@@ -1,6 +1,7 @@
 import { Toasty } from "@cloudflare/kumo";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -21,6 +22,23 @@ const databaseUnreachable = () =>
   );
 
 const apiUnreachable = () => http.get("/health", () => HttpResponse.error());
+
+const deferredHealth = () => {
+  const started = Deferred.makeUnsafe<boolean>();
+  const reply = Deferred.makeUnsafe<Response>();
+
+  return {
+    handler: http.get("/health", () => {
+      Deferred.doneUnsafe(started, Effect.succeed(true));
+
+      return Effect.runPromise(Deferred.await(reply));
+    }),
+    resolve: (response: Response) => {
+      Deferred.doneUnsafe(reply, Effect.succeed(response));
+    },
+    waitUntilStarted: () => Effect.runPromise(Deferred.await(started)),
+  };
+};
 
 const renderHealthStatus = () => {
   const queryClient = createTestQueryClient();
@@ -57,11 +75,11 @@ describe("health status", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("keeps one toast, changing its words when the problem changes, and clears it once a re-check succeeds", async () => {
+  it("keeps one toast, changing its words when the problem changes, clears it on recovery, and shows it again on a later outage", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     server.use(apiUnreachable());
 
-    renderHealthStatus();
+    const queryClient = renderHealthStatus();
 
     await expect(notifications().findByText(API_TITLE)).resolves.toBeDefined();
 
@@ -78,7 +96,90 @@ describe("health status", () => {
     await recheck();
 
     await expect
+      .poll(() => queryClient.getQueryState(["health"])?.status)
+      .toBe("success");
+    await expect
       .poll(() => notifications().queryByText(DATABASE_TITLE))
       .toBeNull();
+
+    server.use(databaseUnreachable());
+    await act(() => queryClient.refetchQueries({ queryKey: ["health"] }));
+
+    await expect(
+      notifications().findByText(DATABASE_TITLE)
+    ).resolves.toBeDefined();
+  });
+
+  it("keeps the same outage toast mounted while a re-check is in flight and fails with the same problem", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    server.use(apiUnreachable());
+
+    const queryClient = renderHealthStatus();
+
+    await expect(notifications().findByText(API_TITLE)).resolves.toBeDefined();
+    const initialDialog = notifications().getByRole("dialog");
+
+    const nextCheck = deferredHealth();
+
+    server.use(nextCheck.handler);
+    await recheck();
+
+    await nextCheck.waitUntilStarted();
+    await expect
+      .poll(() => queryClient.getQueryState(["health"])?.status)
+      .toBe("pending");
+    await expect
+      .poll(() => queryClient.getQueryState(["health"])?.fetchStatus)
+      .toBe("fetching");
+
+    expect(notifications().getByRole("dialog")).toBe(initialDialog);
+    expect(notifications().getByText(API_TITLE)).toBeDefined();
+
+    nextCheck.resolve(HttpResponse.error());
+
+    await expect
+      .poll(() => queryClient.getQueryState(["health"])?.status)
+      .toBe("error");
+    await expect
+      .poll(() => queryClient.getQueryState(["health"])?.fetchStatus)
+      .toBe("idle");
+
+    expect(notifications().getAllByRole("dialog")).toHaveLength(1);
+    expect(notifications().getByRole("dialog")).toBe(initialDialog);
+  });
+
+  it("does not reopen a dismissed outage toast when a re-check fails with the same problem", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    server.use(apiUnreachable());
+
+    const queryClient = renderHealthStatus();
+
+    await expect(notifications().findByText(API_TITLE)).resolves.toBeDefined();
+
+    fireEvent.click(notifications().getByLabelText("Close"));
+
+    await expect.poll(() => notifications().queryByRole("dialog")).toBeNull();
+
+    const nextCheck = deferredHealth();
+
+    server.use(nextCheck.handler);
+    await recheck();
+
+    await nextCheck.waitUntilStarted();
+    await expect
+      .poll(() => queryClient.getQueryState(["health"])?.status)
+      .toBe("pending");
+
+    nextCheck.resolve(HttpResponse.error());
+
+    await expect
+      .poll(() => queryClient.getQueryState(["health"])?.status)
+      .toBe("error");
+    await expect
+      .poll(() => queryClient.getQueryState(["health"])?.fetchStatus)
+      .toBe("idle");
+
+    expect(notifications().queryByRole("dialog")).toBeNull();
+    expect(notifications().queryByText(API_TITLE)).toBeNull();
   });
 });

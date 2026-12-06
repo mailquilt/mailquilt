@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "organizations_tracking_domain_unique" ON "organizations" ("tracking_domain") WHERE "tracking_domain" is not null;

@@ -394,6 +394,62 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.isDefined(email);
           assert.include(email.html, "https://track.acme.example/t/o?token=");
           assert.include(email.html, "https://track.acme.example/t/c?token=");
+
+          const openMatch = TRACK_OPEN_SRC.exec(email.html ?? "");
+
+          const clickMatches = [
+            ...(email.html ?? "").matchAll(TRACK_CLICK_HREFS),
+          ];
+
+          assert.isNotNull(openMatch);
+          assert.strictEqual(clickMatches.length, 1);
+
+          const openUrl = openMatch?.groups?.src ?? "";
+          const clickUrl = clickMatches[0]?.groups?.href ?? "";
+          const openPath = openUrl.slice("https://track.acme.example".length);
+          const clickPath = clickUrl.slice("https://track.acme.example".length);
+          const fetch = yield* AppFetch;
+
+          const openOnAppHost = yield* fetchNoRedirect(openPath);
+          const clickOnAppHost = yield* fetchNoRedirect(clickPath);
+
+          assert.strictEqual(openOnAppHost.status, 404);
+          assert.strictEqual(clickOnAppHost.status, 404);
+          assert.isNull(clickOnAppHost.headers.get("location"));
+
+          const openOnWrongHost = yield* Effect.promise(() =>
+            fetch(`https://other.example${openPath}`, { redirect: "manual" })
+          );
+
+          const clickOnWrongHost = yield* Effect.promise(() =>
+            fetch(`https://other.example${clickPath}`, { redirect: "manual" })
+          );
+
+          assert.strictEqual(openOnWrongHost.status, 404);
+          assert.strictEqual(clickOnWrongHost.status, 404);
+          assert.isNull(clickOnWrongHost.headers.get("location"));
+
+          const openOnCustomHost = yield* Effect.promise(() =>
+            fetch(openUrl, { redirect: "manual" })
+          );
+
+          const clickOnCustomHost = yield* Effect.promise(() =>
+            fetch(clickUrl, { redirect: "manual" })
+          );
+
+          assert.strictEqual(openOnCustomHost.status, 200);
+          assert.strictEqual(clickOnCustomHost.status, 302);
+          assert.strictEqual(
+            clickOnCustomHost.headers.get("location"),
+            "https://example.com/offer"
+          );
+
+          const report = yield* client.campaigns.report({
+            params: { ...params, campaignId: campaign.id },
+          });
+
+          assert.strictEqual(report.opened, 1);
+          assert.strictEqual(report.clicked, 1);
         })
     );
   }

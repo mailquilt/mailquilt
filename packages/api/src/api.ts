@@ -26,6 +26,7 @@ import { OpenApiRoutes } from "./openapi.ts";
 import { OrganizationsHandlers } from "./organizations.ts";
 import { PreferencesRoutes } from "./preferences/routes.ts";
 import { ProviderConnectionsHandlers } from "./provider-connections.ts";
+import { extractRequestHostname, hostnameFromOrigin } from "./request-host.ts";
 import { SecurityEventsHandlers } from "./security-events.ts";
 import {
   extractNormalizedPathname,
@@ -68,29 +69,6 @@ const SHARED_PUBLIC_STATIC_PATHS = new Set([
   "/public-pages.css",
   "/favicon.svg",
 ]);
-
-const INVALID_HOST_HEADER_CHARS = /[\s/@?#\\]/u;
-
-const hostnameFromOrigin = (origin: string) =>
-  URL.parse(origin)?.hostname.toLowerCase() ?? null;
-
-const extractRequestHostname = (
-  request: HttpServerRequest.HttpServerRequest
-) => {
-  const hostHeader = request.headers.host;
-
-  if (hostHeader !== undefined && hostHeader.trim() !== "") {
-    const trimmed = hostHeader.trim();
-
-    if (INVALID_HOST_HEADER_CHARS.test(trimmed)) {
-      return null;
-    }
-
-    return URL.parse(`http://${trimmed}`)?.hostname.toLowerCase() ?? null;
-  }
-
-  return URL.parse(request.originalUrl)?.hostname.toLowerCase() ?? null;
-};
 
 const isHostAllowedForRequest = (
   request: HttpServerRequest.HttpServerRequest,

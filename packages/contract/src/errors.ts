@@ -53,6 +53,7 @@ import {
   SystemMailerFromEnvironment,
   TemplateNotFound,
   TrackingDomainRequired,
+  TrackingDomainUnavailable,
 } from "@repo/domain";
 import { HttpApiSchema } from "effect/http-api";
 
@@ -276,6 +277,11 @@ export const StorageUnavailableError = StorageUnavailable.pipe(
 
 /** On hosted installs, enabling open or click tracking requires the Organization to configure a tracking domain first. */
 export const TrackingDomainRequiredError = TrackingDomainRequired.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** The requested tracking domain is reserved by this install or already assigned to another Organization. */
+export const TrackingDomainUnavailableError = TrackingDomainUnavailable.pipe(
   HttpApiSchema.status(409)
 );
 

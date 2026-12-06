@@ -12,7 +12,9 @@ import { HttpClientRequest } from "effect/http";
 
 import { CurrentOrganization } from "./current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "./current-organization.ts";
+import { DeploymentMode } from "./deployment-mode.ts";
 import { InvalidToken } from "./invalid-token.ts";
+import { Organizations } from "./organizations.ts";
 import { PublicPagesUrl } from "./public-pages-url.ts";
 import { PublicUrl } from "./public-url.ts";
 import { SignedTokens } from "./signed-tokens.ts";
@@ -308,6 +310,58 @@ const inOrganizationOf =
     effect.pipe(
       Effect.provideService(CurrentOrganization, { id: target.organizationId })
     );
+
+/**
+ * Whether `requestHostname` is allowed to serve open or click tracking for
+ * `target`'s Organization. When the Organization configures a custom
+ * `trackingDomain`, only that hostname is accepted. When unset, hosted
+ * installs refuse all hosts and self-hosted installs accept only the
+ * `PublicPagesUrl` hostname (which equals `APP_URL`'s hostname on
+ * single-origin installs).
+ */
+export const isTrackingHostAllowed = (
+  target: OpenTrackingTarget,
+  requestHostname: string | null
+) =>
+  Effect.gen(function* checkTrackingHost() {
+    if (requestHostname === null) {
+      return false;
+    }
+
+    const organizations = yield* Organizations;
+
+    const trackingDomain = yield* organizations.trackingDomain.pipe(
+      inOrganizationOf(target)
+    );
+
+    if (Option.isNone(trackingDomain)) {
+      return false;
+    }
+
+    if (trackingDomain.value !== null) {
+      return requestHostname === trackingDomain.value;
+    }
+
+    const { hosted } = yield* DeploymentMode;
+
+    if (hosted) {
+      return false;
+    }
+
+    const { origin } = yield* PublicPagesUrl;
+
+    const publicPagesHostname = Option.match(
+      HttpClientRequest.toUrl(HttpClientRequest.get(origin)),
+      {
+        onNone: () => null,
+        onSome: (url) => url.hostname.toLowerCase(),
+      }
+    );
+
+    return (
+      publicPagesHostname !== null && requestHostname === publicPagesHostname
+    );
+  });
 
 /** Records a verified open target in its Organization. */
 export const recordVerifiedOpen = (target: OpenTrackingTarget) =>

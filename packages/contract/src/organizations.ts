@@ -13,6 +13,7 @@ import {
   RateLimitedError,
   RecentSignInRequiredError,
   SignInRequiredError,
+  TrackingDomainUnavailableError,
 } from "./errors.ts";
 import { organizationParams } from "./params.ts";
 
@@ -68,6 +69,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          TrackingDomainUnavailableError,
           RateLimitedError,
         ],
         params: organizationParams,

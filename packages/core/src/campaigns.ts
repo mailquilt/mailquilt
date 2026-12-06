@@ -379,7 +379,7 @@ const requireTrackingDomainIfHosted = (
     const organizations = yield* Organizations;
     const trackingDomain = yield* organizations.trackingDomain;
 
-    if (trackingDomain === null) {
+    if (Option.isNone(trackingDomain) || trackingDomain.value === null) {
       return yield* new TrackingDomainRequired();
     }
   });

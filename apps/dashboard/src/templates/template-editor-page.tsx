@@ -897,8 +897,26 @@ export const EditTemplatePage = ({
   readonly templateId: TemplateId;
 }) => {
   const query = useTemplate(organization.id, templateId);
+  const targetKey = `${organization.id}:${templateId}`;
 
-  if (loadingFirstTime(query)) {
+  const [locked, setLocked] = useState<{
+    readonly key: string;
+    readonly template: Template;
+  } | null>(null);
+
+  const lockedTemplate = locked?.key === targetKey ? locked.template : null;
+
+  if (lockedTemplate === null) {
+    if (query.data !== undefined && query.data !== null) {
+      setLocked({ key: targetKey, template: query.data });
+    } else if (locked !== null) {
+      setLocked(null);
+    }
+  }
+
+  const template = lockedTemplate ?? query.data;
+
+  if (lockedTemplate === null && loadingFirstTime(query)) {
     return (
       <PageFrame>
         <PageAreaLoading label="Template" />
@@ -906,7 +924,7 @@ export const EditTemplatePage = ({
     );
   }
 
-  if (query.data === undefined) {
+  if (template === undefined) {
     return (
       <PageFrame>
         <h1 className="sr-only">Template</h1>
@@ -921,7 +939,7 @@ export const EditTemplatePage = ({
     );
   }
 
-  if (query.data === null) {
+  if (template === null) {
     return (
       <PageFrame>
         <h1 className="sr-only">Template</h1>
@@ -942,8 +960,8 @@ export const EditTemplatePage = ({
 
   return (
     <TemplateStudio
-      initial={query.data}
-      key={query.data.id}
+      initial={template}
+      key={targetKey}
       organization={organization}
     />
   );
