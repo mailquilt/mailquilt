@@ -27,7 +27,7 @@ export const TableRegion = ({
     <>
       {busy ? <span aria-hidden="true" className="mq-busy-line" /> : null}
       <div
-        className={`transition-opacity duration-150 motion-reduce:transition-none ${busy ? "opacity-50" : ""}`}
+        className={`transition-opacity duration-150 ease-out-strong ${busy ? "opacity-50" : ""}`}
       >
         {children}
       </div>

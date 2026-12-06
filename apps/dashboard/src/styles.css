@@ -1738,13 +1738,21 @@ aside.mq-frame {
  * dropdowns/popovers (50), and dialogs/sheets (60).
  */
 [data-theme="mailquilt"] [role="region"][aria-label="Notifications"] {
+  --mq-toast-base-bottom: 2rem;
   z-index: 25;
-  transition: bottom var(--duration-ui) var(--ease-out-strong);
+  transition: translate var(--duration-ui) var(--ease-out-strong);
+}
+
+@media (max-width: 639px) {
+  [data-theme="mailquilt"] [role="region"][aria-label="Notifications"] {
+    --mq-toast-base-bottom: 1rem;
+  }
 }
 
 :root[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving]))
   [role="region"][aria-label="Notifications"] {
-  bottom: calc(var(--mq-selbar-reach) + 0.5rem);
+  translate: 0
+    calc(var(--mq-toast-base-bottom) - var(--mq-selbar-reach) - 0.5rem);
 }
 
 /* Tabbing to a row never lands under the bar (WCAG 2.4.11). */
@@ -1764,10 +1772,6 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
     transform: none !important;
   }
 
-  .mq-fade-in {
-    animation: none;
-  }
-
   /* Still nothing for 300ms, then the loader appears at once instead of fading in. */
   .mq-loader {
     animation-duration: 0s;
@@ -1779,7 +1783,33 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
     opacity: 0.6;
   }
 
-  .mq-selbar,
+  /* Keep gentle opacity fade on the selection bar, drop its vertical rise/drop. */
+  .mq-selbar {
+    transition: opacity var(--duration-fade) var(--ease-out-strong);
+  }
+
+  @starting-style {
+    .mq-selbar {
+      transform: translateX(-50%);
+    }
+  }
+
+  .mq-selbar[data-leaving] {
+    transform: translateX(-50%);
+  }
+
+  @media (max-width: 639px) {
+    @starting-style {
+      .mq-selbar {
+        transform: none;
+      }
+    }
+
+    .mq-selbar[data-leaving] {
+      transform: none;
+    }
+  }
+
   .mq-selbar-button,
   .mq-done-block::after,
   [data-theme="mailquilt"] [role="region"][aria-label="Notifications"] {
