@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
 import {
+  API_ROUTER_CONFIG,
   ApiLive,
   AuthConfigFromEnv,
   SecurityHeadersMiddleware,
@@ -125,7 +126,11 @@ const ServerLive = HttpRouter.serve(
     makeDashboardLive(DASHBOARD_DIR),
     SecurityHeadersMiddleware
   ),
-  { disableLogger: true, middleware: scrubbedHttpLogger }
+  {
+    disableLogger: true,
+    middleware: scrubbedHttpLogger,
+    routerConfig: API_ROUTER_CONFIG,
+  }
 ).pipe(Layer.provide(HttpServerLive));
 
 const boot = runBootSequence({

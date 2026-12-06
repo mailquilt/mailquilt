@@ -24,6 +24,7 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { API_CSP } from "../src/index.ts";
 import {
   adminClient,
   errorCode,
@@ -235,7 +236,9 @@ layer(
     "uses PUBLIC_PAGES_URL for generated signup and email links while keeping public pages cookieless",
     () =>
       Effect.gen(function* checkPublicPagesOrigin() {
-        const { client, createDraft, list, org } = yield* readySendingOrg;
+        const { client, connection, createDraft, list, org } =
+          yield* readySendingOrg;
+
         const worker = yield* QueueWorker;
         const outbox = yield* SmtpOutbox;
         const fetchApp = yield* AppFetch;
@@ -324,6 +327,117 @@ layer(
         });
 
         assert.strictEqual(listedImages.items[0]?.url, expectedImageUrl);
+
+        const trackedDraft = yield* client.campaigns.create({
+          params: { organizationId: org.id },
+          payload: {
+            excludedListIds: [],
+            from: { email: "news@acme-send.example", name: "Acme" },
+            html: '<p><a href="https://acme.example/promo">Offer</a></p>',
+            listIds: [list.id],
+            providerConnectionId: connection.id,
+            subject: "Public pages path normalization test",
+            trackClicks: true,
+          },
+        });
+
+        yield* client.campaigns.send({
+          params: { campaignId: trackedDraft.id, organizationId: org.id },
+        });
+        yield* worker.deliverAll;
+
+        const trackedSent = (yield* outbox.sent).find(
+          (entry) =>
+            entry.email.subject === "Public pages path normalization test"
+        );
+
+        assert.isDefined(trackedSent);
+
+        const unsubscribeMatch = /\/unsubscribe\?token=(?<token>[^"&]+)/u.exec(
+          trackedSent?.email.html ?? ""
+        );
+
+        const clickMatch = /\/t\/c\?token=(?<token>[^"&]+)/u.exec(
+          trackedSent?.email.html ?? ""
+        );
+
+        assert.isNotNull(unsubscribeMatch);
+        assert.isNotNull(clickMatch);
+
+        const unsubscribeToken = unsubscribeMatch?.groups?.token ?? "";
+        const clickToken = clickMatch?.groups?.token ?? "";
+
+        const blockedTokenPathsOnAppHost = [
+          `/Unsubscribe?token=${unsubscribeToken}`,
+          `/%75nsubscribe?token=${unsubscribeToken}`,
+          `/unsubscribe;token=${unsubscribeToken}`,
+          `/Unsubscribe/bad?token=${unsubscribeToken}`,
+          `/T/c?token=${clickToken}`,
+          "/Subscribe/acme-hosted-pages",
+          `/%75nsubscribe/%ZZ?token=${unsubscribeToken}`,
+        ];
+
+        for (const variantPath of blockedTokenPathsOnAppHost) {
+          const response = yield* Effect.promise(() =>
+            fetchApp(`${APP_URL}${variantPath}`, { redirect: "manual" })
+          );
+
+          assert.strictEqual(
+            response.status,
+            404,
+            `expected 404 on APP_URL for ${variantPath}`
+          );
+          assert.strictEqual(
+            response.headers.get("content-security-policy"),
+            API_CSP,
+            `expected API_CSP on APP_URL for ${variantPath}`
+          );
+          assert.strictEqual(
+            response.headers.get("referrer-policy"),
+            "no-referrer",
+            `expected no-referrer on APP_URL for ${variantPath}`
+          );
+          assert.strictEqual(
+            response.headers.get("cache-control"),
+            "no-store",
+            `expected no-store on APP_URL for ${variantPath}`
+          );
+          assert.strictEqual(
+            response.headers.get("x-robots-tag"),
+            "noindex",
+            `expected noindex on APP_URL for ${variantPath}`
+          );
+        }
+
+        const blockedImagePathsOnAppHost = [
+          expectedImagePath.replace("/images/", "/Images/"),
+          expectedImagePath.replace("/images/", "/%69mages/"),
+          `/${expectedImagePath}`,
+          expectedImagePath.replace("/images/", "/images//"),
+        ];
+
+        for (const variantPath of blockedImagePathsOnAppHost) {
+          const response = yield* Effect.promise(() =>
+            fetchApp(`${APP_URL}${variantPath}`)
+          );
+
+          assert.strictEqual(
+            response.status,
+            404,
+            `expected 404 on APP_URL for ${variantPath}`
+          );
+          assert.strictEqual(
+            response.headers.get("content-security-policy"),
+            API_CSP,
+            `expected API_CSP on APP_URL for ${variantPath}`
+          );
+        }
+
+        const malformedPath = yield* Effect.promise(() =>
+          fetchApp(`${APP_URL}/%ZZ`)
+        );
+
+        assert.strictEqual(malformedPath.status, 404);
       })
   );
 

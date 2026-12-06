@@ -1,4 +1,8 @@
-export { ApiLive, OriginIsolationMiddleware } from "./api.ts";
+export {
+  API_ROUTER_CONFIG,
+  ApiLive,
+  OriginIsolationMiddleware,
+} from "./api.ts";
 
 export {
   API_CSP,

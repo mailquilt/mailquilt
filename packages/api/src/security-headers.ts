@@ -46,7 +46,9 @@ const isHttpsRequest = (url: string, forwardedProto: string | undefined) => {
   return parsed !== null && parsed.protocol === "https:";
 };
 
-const LEADING_SLASHES = /^\/+/u;
+const HTTP_ORIGIN_PREFIX = /^https?:\/\/[^/?#;]*/iu;
+const PATH_DELIMITERS = /[?#;]/u;
+const REPEATED_SLASHES = /\/{2,}/gu;
 
 const TOKEN_PUBLIC_PREFIXES = [
   "/unsubscribe",
@@ -75,18 +77,48 @@ export const TOKEN_SAFE_NOT_FOUND_HEADERS = {
   "X-Robots-Tag": "noindex",
 } as const;
 
-/** Extracts and normalizes a request URL pathname, collapsing leading slashes. */
-export const extractNormalizedPathname = (url: string) => {
-  const absolute = URL.parse(url);
-
-  if (absolute !== null) {
-    return absolute.pathname.replace(LEADING_SLASHES, "/");
+const decodeUriSafely = (value: string) => {
+  try {
+    return decodeURI(value);
+  } catch {
+    return value
+      .split("/")
+      .map((segment) => {
+        try {
+          return decodeURI(segment);
+        } catch {
+          return segment;
+        }
+      })
+      .join("/");
   }
+};
 
-  const normalized = url.replace(LEADING_SLASHES, "/");
-  const relative = URL.parse(normalized, "http://localhost");
+/**
+ * Extracts and normalizes a request URL pathname consistently with `FindMyWay`:
+ * strips any HTTP(S) origin and `?`, `#`, or `;` delimiters, safely decodes
+ * percent-encoded characters without throwing on malformed escapes, collapses
+ * repeated slashes, trims trailing slashes, and lowercases the path.
+ */
+export const extractNormalizedPathname = (url: string) => {
+  const withoutOrigin = url.replace(HTTP_ORIGIN_PREFIX, "");
+  const delimiterMatch = PATH_DELIMITERS.exec(withoutOrigin);
 
-  return (relative?.pathname ?? normalized).replace(LEADING_SLASHES, "/");
+  const rawPath =
+    delimiterMatch === null
+      ? withoutOrigin
+      : withoutOrigin.slice(0, delimiterMatch.index);
+
+  const decoded = decodeUriSafely(rawPath);
+  const withLeadingSlash = decoded.startsWith("/") ? decoded : `/${decoded}`;
+  const collapsed = withLeadingSlash.replaceAll(REPEATED_SLASHES, "/");
+
+  const withoutTrailingSlash =
+    collapsed.length > 1 && collapsed.endsWith("/")
+      ? collapsed.slice(0, -1)
+      : collapsed;
+
+  return withoutTrailingSlash.toLowerCase();
 };
 
 export const matchesPathPrefix = (pathname: string, prefix: string) =>
