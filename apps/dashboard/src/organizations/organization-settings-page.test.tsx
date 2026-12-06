@@ -270,6 +270,27 @@ describe("Organization settings", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("explains when the tracking domain is unavailable", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.put(TRACKING_DOMAIN, () =>
+        HttpResponse.json(
+          { _tag: "TrackingDomainUnavailable" },
+          { status: 409 }
+        )
+      )
+    );
+    renderWithOrganizations(<Page />);
+
+    await typeTrackingDomain("track.fernhillcoffee.com");
+    saveTrackingDomain();
+
+    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "That tracking domain isn’t available. Choose a different domain."
+    );
+  });
+
   it("wires Kumo Tabs with roving tabIndex and tabpanel linkage", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT]))

@@ -12,12 +12,14 @@ import {
   Organization,
   OrganizationNotFound,
   RoleSchema,
+  TrackingDomainUnavailable,
 } from "@repo/domain";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
+import { isUniqueConstraintViolation } from "./pg-errors.ts";
 import { campaigns, images, members, organizations, users } from "./schema.ts";
 
 const decodeOrganization = Schema.decodeUnknownEffect(Organization);
@@ -176,7 +178,16 @@ export const OrganizationsLive = Layer.effect(
               suspendedReason: organizations.suspendedReason,
               trackingDomain: organizations.trackingDomain,
             })
-            .pipe(Effect.orDie);
+            .pipe(
+              Effect.catch((error) =>
+                isUniqueConstraintViolation(
+                  error,
+                  "organizations_tracking_domain_unique"
+                )
+                  ? Effect.fail(new TrackingDomainUnavailable())
+                  : Effect.die(error)
+              )
+            );
 
           if (row === undefined) {
             return yield* new OrganizationNotFound();
@@ -197,7 +208,9 @@ export const OrganizationsLive = Layer.effect(
           .from(organizations)
           .where(eq(organizations.id, organizationId));
 
-        return row?.trackingDomain ?? null;
+        return row === undefined
+          ? Option.none()
+          : Option.some(row.trackingDomain);
       }).pipe(Effect.orDie),
 
       isSuspended: Effect.gen(function* currentOrganizationIsSuspended() {

@@ -394,6 +394,7 @@ export { Storage, StorageUnconfigured } from "./storage.ts";
 export { StorageError } from "./storage-error.ts";
 
 export {
+  isTrackingHostAllowed,
   recordVerifiedClick,
   recordVerifiedOpen,
   signClickToken,

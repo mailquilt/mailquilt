@@ -86,7 +86,7 @@ describe("no-op state changes skip duplicate security events and alert emails", 
 
                 return { changed, organization: makeOrg() };
               }),
-            trackingDomain: Effect.succeed(null),
+            trackingDomain: Effect.succeed(Option.some(null)),
             unsuspend: () =>
               Effect.sync(() => {
                 const changed = suspended;
@@ -203,7 +203,7 @@ describe("no-op state changes skip duplicate security events and alert emails", 
             remove: Effect.die("unused"),
             roleOf: () => Effect.succeed(Option.none()),
             suspend: () => Effect.die("unused"),
-            trackingDomain: Effect.succeed(null),
+            trackingDomain: Effect.succeed(Option.some(null)),
             unsuspend: () => Effect.die("unused"),
             updatePostalAddress: () => Effect.die("unused"),
             updateTrackingDomain: () => Effect.die("unused"),
@@ -309,7 +309,7 @@ describe("no-op state changes skip duplicate security events and alert emails", 
             remove: Effect.die("unused"),
             roleOf: () => Effect.succeed(Option.none()),
             suspend: () => Effect.die("unused"),
-            trackingDomain: Effect.succeed(null),
+            trackingDomain: Effect.succeed(Option.some(null)),
             unsuspend: () => Effect.die("unused"),
             updatePostalAddress: () => Effect.die("unused"),
             updateTrackingDomain: () => Effect.die("unused"),

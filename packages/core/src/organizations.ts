@@ -10,14 +10,18 @@ import {
   InsufficientRole,
   OrganizationNotFound,
   OrganizationSuspended,
+  TrackingDomainUnavailable,
 } from "@repo/domain";
 import { Context, Effect, Option } from "effect";
+import { HttpClientRequest } from "effect/http";
 
 import { CurrentMembership } from "./current-membership.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
 import type { InstanceAdmin } from "./instance-admin.ts";
 import { scrubLogText } from "./log-scrub.ts";
+import { PublicPagesUrl } from "./public-pages-url.ts";
+import { PublicUrl } from "./public-url.ts";
 import { checkRecentSignIn } from "./recent-sign-in.ts";
 import { Storage } from "./storage.ts";
 import { sendSecurityAlertEmail } from "./system-mailer.ts";
@@ -62,12 +66,16 @@ export class Organizations extends Context.Service<
       trackingDomain: string | null
     ) => Effect.Effect<
       Organization,
-      OrganizationNotFound,
+      OrganizationNotFound | TrackingDomainUnavailable,
       CurrentOrganization | CurrentMembership
     >;
-    /** The current Organization's configured tracking domain, or `null` when unset. */
+    /**
+     * The current Organization's configured tracking domain (`Option.some(domain)`
+     * or `Option.some(null)` when unset), or `Option.none()` if the Organization
+     * no longer exists.
+     */
     readonly trackingDomain: Effect.Effect<
-      string | null,
+      Option.Option<string | null>,
       never,
       CurrentOrganization
     >;
@@ -217,12 +225,32 @@ export const updatePostalAddress = (postalAddress: string) =>
     return yield* organizations.updatePostalAddress(postalAddress);
   });
 
+const hostnameFromOrigin = (origin: string) =>
+  Option.match(HttpClientRequest.toUrl(HttpClientRequest.get(origin)), {
+    onNone: () => null,
+    onSome: (url) => url.hostname.toLowerCase(),
+  });
+
 /** Sets or clears the custom hostname used for open and click tracking links. */
 export const updateTrackingDomain = (trackingDomain: string | null) =>
   Effect.gen(function* updateOrganizationTrackingDomain() {
+    let normalized: string | null = null;
+
+    if (trackingDomain !== null) {
+      normalized = trackingDomain.toLowerCase();
+      const publicUrl = yield* PublicUrl;
+      const publicPagesUrl = yield* PublicPagesUrl;
+      const appHostname = hostnameFromOrigin(publicUrl.origin);
+      const publicPagesHostname = hostnameFromOrigin(publicPagesUrl.origin);
+
+      if (normalized === appHostname || normalized === publicPagesHostname) {
+        return yield* new TrackingDomainUnavailable();
+      }
+    }
+
     const organizations = yield* Organizations;
 
-    return yield* organizations.updateTrackingDomain(trackingDomain);
+    return yield* organizations.updateTrackingDomain(normalized);
   });
 
 /**
