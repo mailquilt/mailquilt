@@ -17,11 +17,15 @@ import { Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { NetAddress } from "effect/net";
 import { createTransport } from "nodemailer";
 
+import { formatFailureDetail } from "./failure-detail.ts";
+
 const CONNECTION_TIMEOUT = Duration.seconds(10);
 
 const GREETING_TIMEOUT = Duration.seconds(10);
 
 const SOCKET_TIMEOUT = Duration.seconds(30);
+
+const MAX_SMTP_RESPONSE_BYTES = 16 * 1024;
 
 /** The longest one email may take to send, looking up the host included. */
 export const SEND_TIMEOUT_SECONDS = 60;
@@ -123,7 +127,10 @@ const toSendFailed = (error: typeof NodemailerError.Type) => {
   }
 
   return new SendFailed({
-    detail: message ?? "The SMTP server didn't accept the email.",
+    detail: formatFailureDetail(
+      message,
+      "The SMTP server didn't accept the email."
+    ),
     reason,
   });
 };
@@ -153,7 +160,10 @@ const refused = (error: OutboundBlocked | HostNotFound | HostLookupFailed) => {
   if (error._tag === "HostLookupFailed") {
     return new SendDeferred({
       failed: new SendFailed({
-        detail: `Couldn't look up ${error.host}: ${error.detail}`,
+        detail: formatFailureDetail(
+          `Couldn't look up ${error.host}: ${error.detail}`,
+          `Couldn't look up ${error.host}.`
+        ),
         reason: "unreachable",
       }),
     });
@@ -219,6 +229,7 @@ const transportFor = (
     host: NetAddress.formatIp(address.address),
     ignoreTLS: server.security === "none",
     logger: false,
+    maxResponseSize: MAX_SMTP_RESPONSE_BYTES,
     port: address.port,
     requireTLS: server.security === "starttls",
     secure: server.security === "tls",

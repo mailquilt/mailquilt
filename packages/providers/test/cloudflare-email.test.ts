@@ -21,6 +21,7 @@ import type { HttpClientRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 
 import { cloudflareEmailProviderLayer } from "../src/cloudflare-email.ts";
+import { MAX_FAILURE_DETAIL_LENGTH } from "../src/failure-detail.ts";
 import { providerContract } from "./contract.ts";
 import type { ReceivedEmail } from "./mailpit.ts";
 
@@ -506,6 +507,29 @@ layer(CloudflareLive)("Cloudflare Email Provider", (test) => {
         const { body } = yield* lastRequest;
 
         assert.strictEqual(body.subject, "HelloBcc: attacker@example.comWorld");
+      })
+  );
+
+  test.effect(
+    "truncates oversized Cloudflare refusal messages in SendFailed details",
+    () =>
+      Effect.gen(function* oversizedRefusal() {
+        const endpoint = yield* CloudflareEndpoint;
+
+        const outcome = yield* endpoint
+          .answerNextWith(
+            refused(400, 10_001, `Invalid request: ${"x".repeat(4096)}`)
+          )
+          .pipe(Effect.andThen(Effect.flip(send())));
+
+        assert.strictEqual(outcome._tag, "SendFailed");
+
+        if (outcome._tag === "SendFailed") {
+          assert.strictEqual(outcome.reason, "rejected");
+          assert.isAtMost(outcome.detail.length, MAX_FAILURE_DETAIL_LENGTH);
+          assert.isTrue(outcome.detail.endsWith("…"));
+          assert.isTrue(outcome.detail.startsWith("10001: Invalid request: "));
+        }
       })
   );
 });

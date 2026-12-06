@@ -6,6 +6,7 @@ import { Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import type { HttpClientResponse } from "effect/http";
 
+import { formatFailureDetail } from "./failure-detail.ts";
 import { unanswered } from "./unanswered.ts";
 
 const REQUEST_TIMEOUT = Duration.seconds(30);
@@ -101,10 +102,20 @@ const refusal = (response: HttpClientResponse.HttpClientResponse) =>
       onSome: (body) => body.errors,
     });
 
-    const detail =
+    const fallback = `${PROVIDER} answered ${response.status}.`;
+
+    const rawDetail =
       errors.length === 0
-        ? `${PROVIDER} answered ${response.status}.`
-        : errors.map(({ code, message }) => `${code}: ${message}`).join("; ");
+        ? fallback
+        : errors
+            .map(({ code, message }) => {
+              const trimmed = message.trim();
+
+              return trimmed === "" ? String(code) : `${code}: ${trimmed}`;
+            })
+            .join("; ");
+
+    const detail = formatFailureDetail(rawDetail, fallback);
 
     if (NOT_TAKEN_STATUSES.has(response.status)) {
       return new SendDeferred({

@@ -3,6 +3,8 @@ import { SendFailed } from "@repo/domain";
 import { Option, Schema } from "effect";
 import type { HttpClientError } from "effect/http";
 
+import { formatFailureDetail } from "./failure-detail.ts";
+
 const CONNECT_FAILURE_CODES = new Set([
   "EAI_AGAIN",
   "ECONNREFUSED",
@@ -100,7 +102,13 @@ export const unanswered = (
       (cause) => cause.message !== undefined && cause.message.trim() !== ""
     )?.message ?? error.message;
 
-  const detail = `${provider} didn't answer: ${sanitizeProviderError(message)}`;
+  const sanitized = sanitizeProviderError(message).trim();
+  const fallback = `${provider} didn't answer.`;
+
+  const detail = formatFailureDetail(
+    sanitized === "" ? undefined : `${provider} didn't answer: ${sanitized}`,
+    fallback
+  );
 
   if (causes.some(isConnectFailure)) {
     return new SendDeferred({

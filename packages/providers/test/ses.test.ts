@@ -15,6 +15,7 @@ import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import type { HttpClientRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 
+import { MAX_FAILURE_DETAIL_LENGTH } from "../src/failure-detail.ts";
 import { sesProviderLayer } from "../src/ses.ts";
 import { providerContract } from "./contract.ts";
 import type { ReceivedEmail } from "./mailpit.ts";
@@ -624,5 +625,30 @@ layer(SesLive)("SES Provider", (test) => {
       assert.deepStrictEqual(limit, Option.none());
       assert.isTrue(consumed);
     })
+  );
+
+  test.effect(
+    "truncates oversized SES refusal messages in SendFailed details",
+    () =>
+      Effect.gen(function* oversizedRefusal() {
+        const endpoint = yield* SesEndpoint;
+
+        const outcome = yield* endpoint
+          .answerNextWith(
+            refused(400, "MessageRejected", `Rejected: ${"x".repeat(4096)}`)
+          )
+          .pipe(Effect.andThen(Effect.flip(send())));
+
+        assert.strictEqual(outcome._tag, "SendFailed");
+
+        if (outcome._tag === "SendFailed") {
+          assert.strictEqual(outcome.reason, "rejected");
+          assert.isAtMost(outcome.detail.length, MAX_FAILURE_DETAIL_LENGTH);
+          assert.isTrue(outcome.detail.endsWith("…"));
+          assert.isTrue(
+            outcome.detail.startsWith("MessageRejected: Rejected: ")
+          );
+        }
+      })
   );
 });
