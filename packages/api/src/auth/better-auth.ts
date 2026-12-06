@@ -36,6 +36,7 @@ import {
   APIError,
   createAuthMiddleware,
   getSessionFromCtx,
+  isAPIError,
 } from "better-auth/api";
 import { deleteSessionCookie } from "better-auth/cookies";
 import { generateRandomString } from "better-auth/crypto";
@@ -246,6 +247,20 @@ export const makeAuth: Effect.Effect<
 
   const runPromise = Effect.runPromiseWith(context);
   const runFork = Effect.runForkWith(context);
+
+  const logBetterAuth = (
+    level: keyof typeof LOG_SEVERITY,
+    message: string,
+    ...args: readonly unknown[]
+  ) => {
+    runFork(
+      Effect.logWithLevel(LOG_SEVERITY[level])(logMessage(message), {
+        errors: args.map((arg) =>
+          decodeErrorKind(arg).pipe(Option.map(kindName), Option.getOrNull)
+        ),
+      })
+    );
+  };
 
   const userExistsByEmail = (email: string) =>
     sql<{ readonly exists: boolean }>`
@@ -1037,17 +1052,18 @@ export const makeAuth: Effect.Effect<
     logger: {
       level: "error",
       log: (level, message, ...args) => {
-        runFork(
-          Effect.logWithLevel(LOG_SEVERITY[level])(logMessage(message), {
-            errors: args.map((arg) =>
-              decodeErrorKind(arg).pipe(Option.map(kindName), Option.getOrNull)
-            ),
-          })
-        );
+        logBetterAuth(level, message, ...args);
       },
     },
     onAPIError: {
       errorURL: `${config.appUrl}/sign-in`,
+      onError: (error) => {
+        const message = isAPIError(error)
+          ? error.message || String(error.status)
+          : logMessage(error);
+
+        logBetterAuth("error", message, error);
+      },
     },
     plugins: [
       magicLink({

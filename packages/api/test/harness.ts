@@ -163,6 +163,8 @@ interface TestAppOptions {
   readonly abuseEmail?: string;
   /** Optional Turnstile token sent by the harness when signing in `INSTANCE_ADMIN` in hosted mode. */
   readonly setupTurnstileToken?: string;
+  /** Optional Effect logger layer installed on requests handled by the test app. */
+  readonly logger?: Layer.Layer<never>;
 }
 
 /** The instance admin first-run setup makes in tests. */
@@ -192,7 +194,8 @@ const appWith = (
         options.systemMailer === "smtp"
           ? SystemMailerLive.pipe(Layer.provideMerge(ports))
           : ports,
-        testAuthConfig(options.socialProviders)
+        testAuthConfig(options.socialProviders),
+        options.logger ?? Layer.empty
       )
     ),
     Layer.provide(HttpServer.layerServices)
