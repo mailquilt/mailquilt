@@ -10,10 +10,11 @@ import {
   SignupFormSlugTaken,
 } from "@repo/domain";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
-import { Cause, Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
+import { isUniqueConstraintViolation } from "./pg-errors.ts";
 import {
   contacts,
   lists,
@@ -31,63 +32,6 @@ interface SignupFormUpdateValues {
   signupFormSuccessMessage?: string | null;
   updatedAt: ReturnType<typeof sql>;
 }
-
-const PgUniqueError = Schema.Struct({
-  code: Schema.Literal("23505"),
-  constraint: Schema.optionalKey(Schema.String),
-  constraint_name: Schema.optionalKey(Schema.String),
-});
-
-const WithCause = Schema.Struct({ cause: Schema.Unknown });
-const WithReason = Schema.Struct({ reason: Schema.Unknown });
-
-const decodePgUniqueError = Schema.decodeUnknownOption(PgUniqueError);
-const decodeWithCause = Schema.decodeUnknownOption(WithCause);
-const decodeWithReason = Schema.decodeUnknownOption(WithReason);
-
-const isSlugUniqueViolation = (error: Error) => {
-  const queue: unknown[] = [error];
-  const seen = new Set<unknown>();
-
-  while (queue.length > 0) {
-    const current = queue.shift();
-
-    if (current === undefined || current === null || seen.has(current)) {
-      continue;
-    }
-
-    seen.add(current);
-
-    const matched = decodePgUniqueError(current);
-
-    if (Option.isSome(matched)) {
-      const constraint =
-        matched.value.constraint_name ?? matched.value.constraint;
-
-      return (
-        constraint === undefined || constraint === "lists_signup_form_slug_key"
-      );
-    }
-
-    if (Cause.isCause(current)) {
-      queue.push(Cause.squash(current));
-    }
-
-    const withCause = decodeWithCause(current);
-
-    if (Option.isSome(withCause)) {
-      queue.push(withCause.value.cause);
-    }
-
-    const withReason = decodeWithReason(current);
-
-    if (Option.isSome(withReason)) {
-      queue.push(withReason.value.reason);
-    }
-  }
-
-  return false;
-};
 
 const signupFormColumns = {
   buttonLabel: lists.signupFormButtonLabel,
@@ -395,7 +339,10 @@ export const SignupFormsLive = Layer.effect(
                 .returning(signupFormColumns)
                 .pipe(
                   Effect.catch((error) =>
-                    isSlugUniqueViolation(error)
+                    isUniqueConstraintViolation(
+                      error,
+                      "lists_signup_form_slug_key"
+                    )
                       ? Effect.fail(new SignupFormSlugTaken())
                       : Effect.die(error)
                   )

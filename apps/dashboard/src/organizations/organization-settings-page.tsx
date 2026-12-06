@@ -237,6 +237,8 @@ const trackingDomainErrorMessage = (error: Error, action: "clear" | "save") =>
     overrides: {
       InsufficientRole:
         "Only an organization owner or admin can change the tracking domain.",
+      TrackingDomainUnavailable:
+        "That tracking domain isn’t available. Choose a different domain.",
     },
   });
 

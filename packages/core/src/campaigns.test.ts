@@ -189,7 +189,7 @@ const organizationsLayer = Layer.succeed(Organizations, {
   remove: unusedEffect,
   roleOf: unused,
   suspend: unused,
-  trackingDomain: Effect.succeed(null),
+  trackingDomain: Effect.succeed(Option.some(null)),
   unsuspend: unused,
   updatePostalAddress: unused,
   updateTrackingDomain: unused,

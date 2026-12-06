@@ -420,6 +420,8 @@ export { SendingDomainRequired } from "./sending-domain-required.ts";
 
 export { TrackingDomainRequired } from "./tracking-domain-required.ts";
 
+export { TrackingDomainUnavailable } from "./tracking-domain-unavailable.ts";
+
 export { TestEmailSent } from "./test-email-sent.ts";
 
 export { InvalidTemplateContent } from "./invalid-template-content.ts";

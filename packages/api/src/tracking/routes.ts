@@ -1,4 +1,5 @@
 import {
+  isTrackingHostAllowed,
   recordVerifiedClick,
   recordVerifiedOpen,
   scrubLogText,
@@ -6,9 +7,10 @@ import {
   verifyOpenToken,
 } from "@repo/core";
 import { Cause, Effect, Layer } from "effect";
-import { HttpRouter, HttpServerResponse } from "effect/http";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { tokenParam } from "../public-pages/responses.ts";
+import { extractRequestHostname } from "../request-host.ts";
 import { API_CSP } from "../security-headers.ts";
 
 const TRANSPARENT_GIF = new Uint8Array([
@@ -52,60 +54,78 @@ const logTrackingFailure = (
     scrubLogText(Cause.pretty(cause))
   );
 
+const openNotFound = () =>
+  HttpServerResponse.empty({
+    headers: NOT_FOUND_HEADERS,
+    status: 404,
+  });
+
+const clickNotFound = () =>
+  HttpServerResponse.text("This link doesn’t work.", {
+    headers: NOT_FOUND_HEADERS,
+    status: 404,
+  });
+
 const trackOpen = Effect.gen(function* handleTrackOpen() {
+  const request = yield* HttpServerRequest.HttpServerRequest;
   const token = yield* tokenParam;
+  const requestHostname = extractRequestHostname(request);
 
   return yield* verifyOpenToken(token).pipe(
     Effect.flatMap((target) =>
-      recordVerifiedOpen(target).pipe(
-        Effect.catchDefect((defect) =>
-          logTrackingFailure("open", Cause.die(defect))
-        ),
-        Effect.as(
-          HttpServerResponse.uint8Array(TRANSPARENT_GIF, {
-            contentType: "image/gif",
-            headers: PIXEL_HEADERS,
-            status: 200,
-          })
-        )
-      )
-    ),
-    Effect.catchTag("InvalidToken", () =>
-      Effect.succeed(
-        HttpServerResponse.empty({
-          headers: NOT_FOUND_HEADERS,
-          status: 404,
+      isTrackingHostAllowed(target, requestHostname).pipe(
+        Effect.flatMap((allowed) => {
+          if (!allowed) {
+            return Effect.succeed(openNotFound());
+          }
+
+          return recordVerifiedOpen(target).pipe(
+            Effect.catchDefect((defect) =>
+              logTrackingFailure("open", Cause.die(defect))
+            ),
+            Effect.as(
+              HttpServerResponse.uint8Array(TRANSPARENT_GIF, {
+                contentType: "image/gif",
+                headers: PIXEL_HEADERS,
+                status: 200,
+              })
+            )
+          );
         })
       )
-    )
+    ),
+    Effect.catchTag("InvalidToken", () => Effect.succeed(openNotFound()))
   );
 });
 
 const trackClick = Effect.gen(function* handleTrackClick() {
+  const request = yield* HttpServerRequest.HttpServerRequest;
   const token = yield* tokenParam;
+  const requestHostname = extractRequestHostname(request);
 
   return yield* verifyClickToken(token).pipe(
     Effect.flatMap((target) =>
-      recordVerifiedClick(target).pipe(
-        Effect.catchDefect((defect) =>
-          logTrackingFailure("click", Cause.die(defect))
-        ),
-        Effect.as(
-          HttpServerResponse.redirect(target.url, {
-            headers: REDIRECT_HEADERS,
-            status: 302,
-          })
-        )
-      )
-    ),
-    Effect.catchTag("InvalidToken", () =>
-      Effect.succeed(
-        HttpServerResponse.text("This link doesn’t work.", {
-          headers: NOT_FOUND_HEADERS,
-          status: 404,
+      isTrackingHostAllowed(target, requestHostname).pipe(
+        Effect.flatMap((allowed) => {
+          if (!allowed) {
+            return Effect.succeed(clickNotFound());
+          }
+
+          return recordVerifiedClick(target).pipe(
+            Effect.catchDefect((defect) =>
+              logTrackingFailure("click", Cause.die(defect))
+            ),
+            Effect.as(
+              HttpServerResponse.redirect(target.url, {
+                headers: REDIRECT_HEADERS,
+                status: 302,
+              })
+            )
+          );
         })
       )
-    )
+    ),
+    Effect.catchTag("InvalidToken", () => Effect.succeed(clickNotFound()))
   );
 });
 

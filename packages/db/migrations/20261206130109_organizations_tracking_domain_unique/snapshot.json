@@ -1,0 +1,54 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7d64e55e-878e-4a8e-ba60-8daffdac2048",
+  "prevIds": ["fc495ac2-2415-4554-ae45-658d1135a23c"],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "organizations",
+        "organizations_tracking_domain_unique"
+      ],
+      "writes": [
+        "s|idx|public.organizations_tracking_domain_unique",
+        "n|idx|public.organizations_tracking_domain_unique",
+        "e|idx|public.organizations_tracking_domain_unique",
+        "n|rel|public.organizations_tracking_domain_unique"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.tracking_domain"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_tracking_domain_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "tracking_domain",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"tracking_domain\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}
