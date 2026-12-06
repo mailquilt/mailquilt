@@ -1009,7 +1009,7 @@ export const ApiKeysTab = ({
         <section
           aria-label="New API key"
           aria-live="polite"
-          className="flex flex-col gap-3 rounded-xl border border-kumo-line bg-kumo-elevated px-4 py-4"
+          className="mq-reveal flex flex-col gap-3 rounded-xl border border-kumo-line bg-kumo-elevated px-4 py-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm font-semibold text-kumo-strong">

@@ -1202,14 +1202,48 @@ aside.mq-frame {
   border: var(--mq-slot-dash) dashed var(--mq-logo-slot);
   border-radius: var(--radius-xl);
   background: var(--color-kumo-elevated);
+  transition:
+    transform var(--duration-fade) var(--ease-out-strong),
+    border-color var(--duration-press) ease,
+    background-color var(--duration-press) ease;
 }
 
 .mq-dropzone[data-dragging] {
   border-color: var(--mq-block-ink);
+  background-color: var(--color-kumo-tint);
+  transform: scale(1.01);
 }
 
 .mq-dropzone[data-invalid] {
   border-color: var(--color-kumo-danger);
+}
+
+/* Newly revealed banners (e.g. a one-time API key) ease in rather than teleporting. */
+.mq-reveal {
+  transition:
+    opacity var(--duration-fade) var(--ease-out-strong),
+    transform 200ms var(--ease-out-strong);
+}
+
+@starting-style {
+  .mq-reveal {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+/* Multi-step wizard arrival (e.g. Contact CSV import steps). */
+.mq-step-enter {
+  transition:
+    opacity var(--duration-fade) var(--ease-out-strong),
+    transform 200ms var(--ease-out-strong);
+}
+
+@starting-style {
+  .mq-step-enter {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 /* An import's progress in at most 20 segments, each a share of its requests: ink once sent, the dashed slot until then. */
@@ -1824,8 +1858,25 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
     transition: opacity 150ms var(--ease-out-strong);
   }
 
+  .mq-reveal,
+  .mq-step-enter {
+    transition: opacity var(--duration-fade) var(--ease-out-strong);
+  }
+
+  .mq-dropzone {
+    transition:
+      border-color var(--duration-press) ease,
+      background-color var(--duration-press) ease;
+  }
+
+  .mq-dropzone[data-dragging] {
+    transform: none;
+  }
+
   @starting-style {
-    .mq-copy-mark {
+    .mq-copy-mark,
+    .mq-reveal,
+    .mq-step-enter {
       transform: none;
     }
   }

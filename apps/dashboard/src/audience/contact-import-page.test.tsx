@@ -158,9 +158,11 @@ describe("Contact CSV import page", () => {
       });
     });
 
-    await expect(
-      screen.findByText("Finished importing subscribers.csv")
-    ).resolves.toBeTruthy();
+    const finishedHeading = await screen.findByRole("heading", {
+      name: "Finished importing subscribers.csv",
+    });
+
+    expect(finishedHeading.querySelector("[data-done-mark]")).not.toBeNull();
     await expect(screen.findByText("Skipped rows (1)")).resolves.toBeTruthy();
     expect(screen.getByText("Row 3: not-an-email")).toBeTruthy();
   });
@@ -228,9 +230,11 @@ describe("Contact CSV import page", () => {
 
     renderWithOrganizations(<ControlledImport />);
 
-    await expect(
-      screen.findByText("Finished importing subscribers.csv")
-    ).resolves.toBeTruthy();
+    const finishedHeading = await screen.findByRole("heading", {
+      name: "Finished importing subscribers.csv",
+    });
+
+    expect(finishedHeading.querySelector("[data-done-mark]")).not.toBeNull();
     await expect(screen.findByText("Skipped rows (1)")).resolves.toBeTruthy();
 
     fireEvent.click(
