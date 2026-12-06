@@ -159,6 +159,18 @@ const SEARCH_CASES = [
     { tab: "members" },
   ],
   [
+    "an unknown sign-in callback error",
+    "/sign-in?error=not_a_real_error",
+    "/sign-in",
+    {},
+  ],
+  [
+    "an unlinked OAuth account callback error",
+    "/sign-in?error=account_not_linked",
+    "/sign-in?error=account_not_linked",
+    { error: "account_not_linked" },
+  ],
+  [
     "an invalid twoFactorRedirect flag",
     "/sign-in?twoFactorRedirect=nope",
     "/sign-in",

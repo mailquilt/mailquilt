@@ -1,10 +1,12 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
+import { SignInCallbackErrorSchema } from "./auth-client.ts";
 import { SignInForm } from "./sign-in-form.tsx";
 
 const renderSignInForm = () =>
@@ -477,6 +479,36 @@ describe("sign-in form", () => {
       )
     ).toBeNull();
   });
+
+  it.each([
+    [
+      "account_not_linked",
+      "Mailquilt couldn’t link that social account. Verify your email address or sign in with email first.",
+    ],
+    ["unable_to_create_user", "Sign-in couldn’t be completed. Try again."],
+    ["unable_to_create_session", "Sign-in couldn’t be completed. Try again."],
+    ["unable_to_update_account", "Sign-in couldn’t be completed. Try again."],
+    ["state_invalid", "Your sign-in session expired. Try signing in again."],
+    [
+      "internal_server_error",
+      "Something went wrong during sign-in. Try again.",
+    ],
+  ] as const)(
+    "decodes and renders OAuth callback error %s on the sign-in form",
+    (rawCode, expectedMessage) => {
+      const decoded = Schema.decodeUnknownSync(SignInCallbackErrorSchema)(
+        rawCode
+      );
+
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <SignInForm initialError={decoded} />
+        </QueryClientProvider>
+      );
+
+      expect(screen.getByRole("alert").textContent).toContain(expectedMessage);
+    }
+  );
 
   it("surfaces a session refresh error after two-factor verification and guards switch/back buttons while pending", async () => {
     let releaseVerify: ((value: undefined) => void) | undefined;
