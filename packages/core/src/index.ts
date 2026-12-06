@@ -31,7 +31,9 @@ export {
   updateCampaign,
 } from "./campaigns.ts";
 
-export type { RecipientOutcome } from "./campaigns.ts";
+export { CampaignChanged } from "./campaign-changed.ts";
+
+export type { CheckedCampaignSend, RecipientOutcome } from "./campaigns.ts";
 
 export {
   createCampaignFromTemplate,

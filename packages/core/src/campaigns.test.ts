@@ -7,9 +7,11 @@ import {
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
   ProviderConnectionNotFound,
+  SendingDomain,
+  SendingDomainIdSchema,
   SmtpConnection,
 } from "@repo/domain";
-import type { CampaignStatus } from "@repo/domain";
+import type { CampaignStatus, MissedScheduleReason } from "@repo/domain";
 import {
   DateTime,
   Duration,
@@ -22,7 +24,14 @@ import {
 import { Dns } from "effect/net";
 import { TestClock } from "effect/testing";
 
-import { Campaigns, handleQueueMessage, resumeCampaign } from "./campaigns.ts";
+import { CampaignChanged } from "./campaign-changed.ts";
+import {
+  Campaigns,
+  handleQueueMessage,
+  resumeCampaign,
+  scheduleCampaign,
+  sendCampaign,
+} from "./campaigns.ts";
 import type { CampaignBatch, RecipientOutcome } from "./campaigns.ts";
 import { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import { Confirmations } from "./confirmations.ts";
@@ -36,11 +45,14 @@ import { PublicPagesUrl } from "./public-pages-url.ts";
 import { PublicUrl } from "./public-url.ts";
 import { Queue } from "./queue.ts";
 import { consumeRateLimit, RateLimiter } from "./rate-limiter.ts";
+import { Scheduler } from "./scheduler.ts";
+import { txtRecord } from "./scripted-dns.ts";
 import { SendCampaignBatch } from "./send-campaign-batch.ts";
 import { SendingDomains } from "./sending-domains.ts";
 import { SesProvider } from "./ses-provider.ts";
 import { SignedTokens } from "./signed-tokens.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
+import { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const CAMPAIGN_ID = CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02q");
@@ -60,18 +72,60 @@ const unused = () => {
 
 const unusedEffect = Effect.die(new Error("Unexpected effect in test"));
 
-const makeCampaign = (status: CampaignStatus) =>
+const SENDING_DOMAIN_ID = SendingDomainIdSchema.make(
+  "sdm_01h455vb4pex5vsknk084sn02q"
+);
+
+const READY_DKIM_KEY =
+  "v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC";
+
+const readySendingDomain = (domain: string) =>
+  new SendingDomain({
+    check: null,
+    createdAt: CREATED_AT,
+    dkimSelectors: ["s1"],
+    domain,
+    id: SENDING_DOMAIN_ID,
+    returnPath: null,
+  });
+
+const readyDnsFor = (domain: string) =>
+  Layer.succeed(
+    Dns.Dns,
+    Dns.make({
+      lookup: unused,
+      resolve: (hostname, recordType) => {
+        if (recordType === "TXT" && hostname === `s1._domainkey.${domain}`) {
+          return Effect.succeed([txtRecord(READY_DKIM_KEY)]);
+        }
+
+        if (recordType === "TXT" && hostname === `_dmarc.${domain}`) {
+          return Effect.succeed([txtRecord("v=DMARC1; p=reject")]);
+        }
+
+        return Effect.succeed([]);
+      },
+    })
+  );
+
+const makeCampaign = (
+  status: CampaignStatus,
+  overrides?: {
+    readonly fromEmail?: string;
+    readonly schedule?: Campaign["schedule"];
+  }
+) =>
   new Campaign({
     createdAt: CREATED_AT,
     excludedListIds: [],
-    from: { email: "news@acme.example", name: "Acme" },
+    from: { email: overrides?.fromEmail ?? "news@acme.example", name: "Acme" },
     html: "<p>Hello</p>",
     id: CAMPAIGN_ID,
     listIds: [LIST_ID],
     providerConnectionId: CONN_ID,
     recipients: { failed: 0, sent: 0, total: 2 },
     replyTo: null,
-    schedule: null,
+    schedule: overrides?.schedule ?? null,
     sendingStartedAt: CREATED_AT,
     sentAt: null,
     status,
@@ -544,5 +598,187 @@ describe("campaign sending and resume reliability", () => {
       assert.strictEqual(error._tag, "RateLimited");
       assert.strictEqual(error.retryAfterSeconds, 1);
     })
+  );
+
+  it.effect(
+    "returns CampaignNotDraft after bounded retries when concurrent edits keep racing sendCampaign and scheduleCampaign",
+    () =>
+      Effect.gen(function* boundedCasExhaustion() {
+        let sendAttempts = 0;
+        let scheduleAttempts = 0;
+        let enqueued = 0;
+        let scheduled = 0;
+
+        const domain = readySendingDomain("acme.example");
+
+        const sharedLayers = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          organizationsLayer,
+          Layer.succeed(DeploymentMode, { hosted: false }),
+          readyDnsFor("acme.example"),
+          Layer.succeed(SendingDomains, {
+            create: unused,
+            find: (host) =>
+              Effect.succeed(
+                host === "acme.example" ? Option.some(domain) : Option.none()
+              ),
+            get: unused,
+            list: unused,
+            remove: unused,
+            saveCheck: () => Effect.succeed(domain),
+          }),
+          Layer.succeed(Queue, {
+            enqueue: () =>
+              Effect.sync(() => {
+                enqueued += 1;
+              }),
+          }),
+          Layer.succeed(Scheduler, {
+            schedule: () =>
+              Effect.sync(() => {
+                scheduled += 1;
+              }),
+          }),
+          Layer.succeed(Campaigns, {
+            cancel: unused,
+            cancelSchedule: unused,
+            claim: unused,
+            countRecipients: unused,
+            create: unused,
+            get: () => Effect.succeed(makeCampaign("draft")),
+            missSchedule: unused,
+            page: unused,
+            pause: unused,
+            putBack: unused,
+            queuedBatch: unused,
+            recordOutcome: unused,
+            report: unused,
+            resume: unused,
+            schedule: () => {
+              scheduleAttempts += 1;
+
+              return Effect.fail(new CampaignChanged());
+            },
+            settleBatch: unused,
+            startSending: () => {
+              sendAttempts += 1;
+
+              return Effect.fail(new CampaignChanged());
+            },
+            update: unused,
+          })
+        );
+
+        const sendError = yield* sendCampaign(CAMPAIGN_ID).pipe(
+          Effect.provide(sharedLayers),
+          Effect.flip
+        );
+
+        const scheduleError = yield* scheduleCampaign(CAMPAIGN_ID, {
+          localDateTime: "2099-12-01T09:00",
+          timeZone: "UTC",
+        }).pipe(Effect.provide(sharedLayers), Effect.flip);
+
+        assert.strictEqual(sendError._tag, "CampaignNotDraft");
+        assert.strictEqual(scheduleError._tag, "CampaignNotDraft");
+        assert.strictEqual(sendAttempts, 3);
+        assert.strictEqual(scheduleAttempts, 3);
+        assert.strictEqual(enqueued, 0);
+        assert.strictEqual(scheduled, 0);
+      })
+  );
+
+  it.effect(
+    "re-checks a scheduled Campaign and records a missed schedule when its From address changes before startSending commits",
+    () =>
+      Effect.gen(function* scheduledStartCasRecheck() {
+        const scheduledAt = DateTime.makeUnsafe("2099-12-01T09:00:00Z");
+        let currentFrom = "news@acme.example";
+        const missedReasons: MissedScheduleReason[] = [];
+        const domain = readySendingDomain("acme.example");
+
+        yield* handleQueueMessage(
+          new StartScheduledCampaign({
+            at: scheduledAt,
+            campaignId: CAMPAIGN_ID,
+            organizationId: ORG_ID,
+          }),
+          1
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              commonBatchLayers,
+              readyDnsFor("acme.example"),
+              Layer.succeed(SendingDomains, {
+                create: unused,
+                find: (host) =>
+                  Effect.succeed(
+                    host === "acme.example"
+                      ? Option.some(domain)
+                      : Option.none()
+                  ),
+                get: unused,
+                list: unused,
+                remove: unused,
+                saveCheck: () => Effect.succeed(domain),
+              }),
+              Layer.succeed(ProviderConnections, {
+                all: unusedEffect,
+                create: unused,
+                makeCampaignDefault: unused,
+                remove: unused,
+                takeSendSlot: unused,
+                update: unused,
+                withCredentials: unused,
+              }),
+              Layer.succeed(SmtpProvider, { send: unused }),
+              Layer.succeed(SesProvider, { maxSendRate: unused, send: unused }),
+              Layer.succeed(Campaigns, {
+                cancel: unused,
+                cancelSchedule: unused,
+                claim: unused,
+                countRecipients: unused,
+                create: unused,
+                get: () =>
+                  Effect.succeed(
+                    makeCampaign("scheduled", {
+                      fromEmail: currentFrom,
+                      schedule: {
+                        at: scheduledAt,
+                        missed: null,
+                        timeZone: "UTC",
+                      },
+                    })
+                  ),
+                missSchedule: (_id, _at, reason) =>
+                  Effect.sync(() => {
+                    missedReasons.push(reason);
+                  }),
+                page: unused,
+                pause: unused,
+                putBack: unused,
+                queuedBatch: unused,
+                recordOutcome: unused,
+                report: unused,
+                resume: unused,
+                schedule: unused,
+                settleBatch: unused,
+                startSending: (_id, _batchSize, checked) => {
+                  if (checked.fromEmail === "news@acme.example") {
+                    currentFrom = "news@unverified.example";
+
+                    return Effect.fail(new CampaignChanged());
+                  }
+
+                  return Effect.die("Should not start unchecked domain");
+                },
+                update: unused,
+              })
+            )
+          )
+        );
+
+        assert.deepStrictEqual(missedReasons, ["no-sending-domain"]);
+      })
   );
 });
