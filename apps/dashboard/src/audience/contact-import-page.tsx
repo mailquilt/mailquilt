@@ -692,11 +692,18 @@ const StepProgress = ({
       <div className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
           <h2
-            className="font-medium text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            className="flex items-center gap-2.5 font-medium text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
             ref={headingRef}
             tabIndex={-1}
           >
-            {statusHeadline()}
+            {isDone ? (
+              <span
+                aria-hidden="true"
+                className="mq-done-block"
+                data-done-mark=""
+              />
+            ) : null}
+            <span>{statusHeadline()}</span>
           </h2>
           <span className="font-mono text-xs text-kumo-subtle tabular-nums">
             {formatCount(job.processedRows)} / {formatCount(job.totalRows)} rows
@@ -1088,7 +1095,9 @@ export const ContactImportPage = ({
             currentStep === "progress" ? "Import progress" : "Import contacts"
           }
         />
-        {body()}
+        <div className="mq-step-enter" key={visibleStep ?? "loading"}>
+          {body()}
+        </div>
       </div>
     </PageFrame>
   );
