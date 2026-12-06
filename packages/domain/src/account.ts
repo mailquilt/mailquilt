@@ -78,7 +78,12 @@ export const EmailAddress = Schema.String.check(
   )
 );
 
-const MAX_PERSON_NAME_LENGTH = 100;
+/**
+ * The longest display name accepted on an account (`PersonName`).
+ * Better Auth sign-up and OAuth user creation enforce this cap so every
+ * stored `users` row decodes cleanly as a `Member`.
+ */
+export const MAX_PERSON_NAME_LENGTH = 100;
 
 /** What a person calls themselves on their account. Spaces around it are trimmed. */
 export const PersonName = Schema.Trim.check(
