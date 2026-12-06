@@ -1,6 +1,6 @@
 import { DatabaseUnreachable } from "@repo/domain";
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import { callApi } from "../api.ts";
 import { useProblemToast } from "../layout/toast.tsx";
@@ -48,19 +48,41 @@ const problemOf = (error: Error | null) => {
  * every page, inside the toast provider.
  */
 export const HealthStatus = () => {
-  const { error } = useQuery(healthQuery);
+  const { error, status } = useQuery(healthQuery);
   const problem = problemOf(error);
   const toast = useProblemToast("health");
+  const reportedRef = useRef<Problem | null>(null);
 
-  const report = useEffectEvent((current: Problem | null) => {
-    if (current) {
-      toast.show(PROBLEMS[current]);
-    } else {
-      toast.clear();
+  useEffect(
+    () => () => {
+      reportedRef.current = null;
+    },
+    []
+  );
+
+  const report = useEffectEvent(
+    (currentStatus: typeof status, currentProblem: Problem | null) => {
+      if (currentStatus === "success") {
+        reportedRef.current = null;
+        toast.clear();
+
+        return;
+      }
+
+      if (currentStatus !== "error" || !currentProblem) {
+        return;
+      }
+
+      if (reportedRef.current === currentProblem) {
+        return;
+      }
+
+      reportedRef.current = currentProblem;
+      toast.show(PROBLEMS[currentProblem]);
     }
-  });
+  );
 
-  useEffect(() => report(problem), [problem]);
+  useEffect(() => report(status, problem), [problem, status]);
 
   return null;
 };
