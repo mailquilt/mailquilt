@@ -72,7 +72,7 @@ const HalfSet = () => (
 const BLOCK = "block size-3 rounded-quilt";
 
 const LAYER =
-  "absolute inset-0 transition-opacity duration-200 ease-out motion-reduce:transition-none";
+  "absolute inset-0 transition-opacity duration-200 ease-out-strong";
 
 /**
  * A Campaign's status in the logo's language: the dashed slot is a draft,
