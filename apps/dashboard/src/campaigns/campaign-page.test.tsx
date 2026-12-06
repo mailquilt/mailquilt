@@ -3,10 +3,11 @@ import { focusManager } from "@tanstack/react-query";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { DateTime, Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ACME_DOMAIN_HELD } from "../domains/test-domains.ts";
+import { useOrganizations } from "../organizations/organizations.tsx";
 import {
   ACME,
   renderWithOrganizations,
@@ -63,6 +64,31 @@ const answering = (...answers: readonly object[]) => {
 
     return HttpResponse.json(answer);
   };
+};
+
+const ActiveOrganizationCampaignPage = ({
+  onOrganization,
+}: {
+  onOrganization?: (active: Organization) => void;
+}) => {
+  const { active } = useOrganizations();
+
+  useEffect(() => {
+    if (active !== null) {
+      onOrganization?.(active);
+    }
+  }, [active, onOrganization]);
+
+  if (active === null) {
+    return null;
+  }
+
+  return (
+    <CampaignPage
+      campaignId={CampaignIdSchema.make(DRAFT.id)}
+      organization={active}
+    />
+  );
 };
 
 const AddressAddedLater = () => {
@@ -684,17 +710,40 @@ describe("one campaign's page", () => {
     expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
   });
 
-  it("surfaces TrackingDomainRequired when sending requires a tracking domain", async () => {
+  it("keeps the tracking domain refusal visible after refreshOrganization returns an identical Organization, and clears it once a tracking domain is set", async () => {
+    const trackedDraft = { ...DRAFT, trackOpens: true };
+    const seenOrganizations = new Set<Organization>();
+    const refetched = Deferred.makeUnsafe<Organization>();
+
+    const recordOrganization = (active: Organization) => {
+      seenOrganizations.add(active);
+
+      if (seenOrganizations.size >= 2) {
+        Deferred.doneUnsafe(refetched, Effect.succeed(active));
+      }
+    };
+
     server.use(
+      http.get(
+        "*/api/organizations",
+        answering(
+          [ACME],
+          [ACME],
+          [{ ...ACME, trackingDomain: "track.acme.example" }]
+        )
+      ),
       ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.get(CAMPAIGN, () => HttpResponse.json(trackedDraft)),
       http.post(SEND, () =>
         HttpResponse.json({ _tag: "TrackingDomainRequired" }, { status: 409 })
       )
     );
-    renderPage();
+    renderWithOrganizations(
+      <ActiveOrganizationCampaignPage onOrganization={recordOrganization} />
+    );
 
     await confirmSend();
+    await Effect.runPromise(Deferred.await(refetched));
 
     await expect(
       screen.findByText("Add a tracking domain before sending")
@@ -702,6 +751,68 @@ describe("one campaign's page", () => {
     expect(
       screen.getByRole("link", { name: "Add tracking domain" })
     ).toBeDefined();
+    expect([
+      screen.queryByRole("button", { name: "Send now" }),
+      screen.queryByRole("button", { name: "Schedule" }),
+    ]).toStrictEqual([null, null]);
+
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+    await expect(
+      screen.findByRole("button", { name: "Send now" })
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByText("Add a tracking domain before sending")
+    ).toBeNull();
+  });
+
+  it("clears a tracking domain refusal once open and click tracking are turned off on the draft", async () => {
+    const trackedDraft = { ...DRAFT, trackClicks: true };
+    const untrackedDraft = { ...DRAFT, trackClicks: false, trackOpens: false };
+    const seenOrganizations = new Set<Organization>();
+    const refetched = Deferred.makeUnsafe<Organization>();
+
+    const recordOrganization = (active: Organization) => {
+      seenOrganizations.add(active);
+
+      if (seenOrganizations.size >= 2) {
+        Deferred.doneUnsafe(refetched, Effect.succeed(active));
+      }
+    };
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, answering(trackedDraft, trackedDraft, untrackedDraft)),
+      http.post(SEND, () =>
+        HttpResponse.json({ _tag: "TrackingDomainRequired" }, { status: 409 })
+      )
+    );
+    renderWithOrganizations(
+      <ActiveOrganizationCampaignPage onOrganization={recordOrganization} />
+    );
+
+    await confirmSend();
+    await Effect.runPromise(Deferred.await(refetched));
+
+    await expect(
+      screen.findByText("Add a tracking domain before sending")
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+    await expect(
+      screen.findByRole("button", { name: "Send now" })
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByText("Add a tracking domain before sending")
+    ).toBeNull();
   });
 
   it("shows a rate-limit message instead of a connection error when sending is rate limited", async () => {
