@@ -1,7 +1,9 @@
 export {
   CAPTCHA_FAILED,
   EmailAddress,
+  MAX_EMAIL_LENGTH,
   MAX_PASSWORD_LENGTH,
+  MAX_PERSON_NAME_LENGTH,
   MIN_PASSWORD_LENGTH,
   NewPassword,
   Password,

@@ -22,9 +22,13 @@ import {
 } from "@repo/core";
 import {
   CAPTCHA_FAILED,
+  EmailAddress,
+  MAX_EMAIL_LENGTH,
   MAX_PASSWORD_LENGTH,
+  MAX_PERSON_NAME_LENGTH,
   MIN_PASSWORD_LENGTH,
   PASSWORD_COMPROMISED,
+  PersonName,
   RECENT_SIGN_IN_REQUIRED,
   RECENT_SIGN_IN_WINDOW_MINUTES,
   SIGN_UP_CLOSED,
@@ -85,7 +89,53 @@ const SIGN_IN_PER_ACCOUNT_ANY_IP = { max: 20, window: Duration.hours(1) };
 const EMAIL_LINK_PER_ADDRESS = { max: 3, window: Duration.hours(1) };
 
 const EmailBody = Schema.Struct({ email: Schema.String });
+const SignUpNameBody = Schema.Struct({ name: Schema.String });
 const SignUpPasswordBody = Schema.Struct({ password: Schema.String });
+
+const isEmailAddress = Schema.is(EmailAddress);
+const decodePersonName = Schema.decodeUnknownOption(PersonName);
+
+const assertValidEmailAddress = (email: string) => {
+  if (!isEmailAddress(email)) {
+    throw new APIError("BAD_REQUEST", {
+      code: "INVALID_EMAIL",
+      message: `Enter a valid email address of at most ${MAX_EMAIL_LENGTH} characters.`,
+    });
+  }
+};
+
+const parseSignUpPersonName = (name: string) => {
+  const parsed = decodePersonName(name);
+
+  if (Option.isNone(parsed)) {
+    throw new APIError("BAD_REQUEST", {
+      code: "INVALID_NAME",
+      message: `Enter a name of at most ${MAX_PERSON_NAME_LENGTH} characters.`,
+    });
+  }
+
+  return parsed.value;
+};
+
+const truncatePersonName = (raw: string) => {
+  const trimmed = raw.trim();
+
+  if (trimmed.length <= MAX_PERSON_NAME_LENGTH) {
+    return trimmed;
+  }
+
+  let result = "";
+
+  for (const char of trimmed) {
+    if (result.length + char.length > MAX_PERSON_NAME_LENGTH) {
+      break;
+    }
+
+    result += char;
+  }
+
+  return result.trimEnd();
+};
 
 const ResetPasswordBody = Schema.Struct({
   newPassword: Schema.String,
@@ -894,8 +944,23 @@ export const makeAuth: Effect.Effect<
             }
 
             await checkNewAccountAllowed(user.email);
+            assertValidEmailAddress(user.email);
 
-            return { data: user };
+            if (path === "/sign-up/email") {
+              return {
+                data: {
+                  ...user,
+                  name: parseSignUpPersonName(user.name),
+                },
+              };
+            }
+
+            return {
+              data: {
+                ...user,
+                name: truncatePersonName(user.name),
+              },
+            };
           },
         },
       },
@@ -976,6 +1041,16 @@ export const makeAuth: Effect.Effect<
             Option.isSome(email) ? email.value.email : undefined
           );
 
+          if (Option.isSome(email)) {
+            assertValidEmailAddress(email.value.email);
+          }
+
+          const name = Schema.decodeUnknownOption(SignUpNameBody)(ctx.body);
+
+          if (Option.isSome(name)) {
+            parseSignUpPersonName(name.value.name);
+          }
+
           const password = Schema.decodeUnknownOption(SignUpPasswordBody)(
             ctx.body
           );
@@ -1031,6 +1106,7 @@ export const makeAuth: Effect.Effect<
           );
 
           assertRateLimitAllowed(decision);
+          assertValidEmailAddress(emailBody.value.email);
 
           return;
         }

@@ -7,6 +7,8 @@ import {
   EmailAddress,
   MAGIC_LINK_EMAIL_SUBJECT,
   MailAddress,
+  MAX_EMAIL_LENGTH,
+  MAX_PERSON_NAME_LENGTH,
   PASSWORD_COMPROMISED,
   PASSWORD_RESET_EMAIL_SUBJECT,
   SIGN_UP_CLOSED,
@@ -1978,9 +1980,168 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         );
       })
   );
+
+  test.effect(
+    "rejects email/password and magic-link sign-up over email or name length limits and trims valid names",
+    () =>
+      Effect.gen(function* signUpFieldLimits() {
+        const sql = yield* SqlClient.SqlClient;
+        const domain = "@example.com";
+        const overLimitEmail = `${"a".repeat(MAX_EMAIL_LENGTH + 1 - domain.length)}${domain}`;
+        const atLimitEmail = `${"b".repeat(MAX_EMAIL_LENGTH - domain.length)}${domain}`;
+        const longNameEmail = uniqueEmail();
+        const blankNameEmail = uniqueEmail();
+
+        const oversizedEmailResponse = yield* send(
+          "POST",
+          "/api/auth/sign-up/email",
+          {
+            body: {
+              email: overLimitEmail,
+              name: "Ada",
+              password: PASSWORD,
+            },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(oversizedEmailResponse.status, 400);
+        assert.strictEqual(
+          Option.getOrNull(
+            decodeErrorCode(
+              yield* Effect.promise(() => oversizedEmailResponse.json())
+            )
+          )?.code,
+          "INVALID_EMAIL"
+        );
+
+        const oversizedNameResponse = yield* send(
+          "POST",
+          "/api/auth/sign-up/email",
+          {
+            body: {
+              email: longNameEmail,
+              name: "n".repeat(MAX_PERSON_NAME_LENGTH + 1),
+              password: PASSWORD,
+            },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(oversizedNameResponse.status, 400);
+        assert.strictEqual(
+          Option.getOrNull(
+            decodeErrorCode(
+              yield* Effect.promise(() => oversizedNameResponse.json())
+            )
+          )?.code,
+          "INVALID_NAME"
+        );
+
+        const blankNameResponse = yield* send(
+          "POST",
+          "/api/auth/sign-up/email",
+          {
+            body: {
+              email: blankNameEmail,
+              name: "   ",
+              password: PASSWORD,
+            },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(blankNameResponse.status, 400);
+        assert.strictEqual(
+          Option.getOrNull(
+            decodeErrorCode(
+              yield* Effect.promise(() => blankNameResponse.json())
+            )
+          )?.code,
+          "INVALID_NAME"
+        );
+
+        const oversizedMagicLink = yield* send(
+          "POST",
+          "/api/auth/sign-in/magic-link",
+          {
+            body: { email: overLimitEmail },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(oversizedMagicLink.status, 400);
+        assert.strictEqual(
+          Option.getOrNull(
+            decodeErrorCode(
+              yield* Effect.promise(() => oversizedMagicLink.json())
+            )
+          )?.code,
+          "INVALID_EMAIL"
+        );
+        assert.isUndefined(
+          yield* linkInEmailsFor(overLimitEmail, MAGIC_LINK_EMAIL_SUBJECT)
+        );
+
+        const [persistedRejected] = yield* sql<{ readonly count: number }>`
+          select count(*)::int as count from users
+          where lower(email) in (
+            lower(${overLimitEmail}),
+            lower(${longNameEmail}),
+            lower(${blankNameEmail})
+          )
+        `;
+
+        assert.isDefined(persistedRejected);
+        assert.strictEqual(persistedRejected.count, 0);
+
+        const paddedAtLimitName = `  ${"m".repeat(MAX_PERSON_NAME_LENGTH)}  `;
+
+        const acceptedSignUp = yield* send("POST", "/api/auth/sign-up/email", {
+          body: {
+            email: atLimitEmail,
+            name: paddedAtLimitName,
+            password: PASSWORD,
+          },
+          headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(acceptedSignUp.status, 200);
+
+        const verifyLink = yield* verificationLinkFor(atLimitEmail);
+
+        assert.isDefined(verifyLink);
+        yield* send("GET", verifyLink.slice(APP_URL.length));
+
+        const signedIn = yield* signIn(atLimitEmail, PASSWORD, uniqueIp());
+
+        assert.strictEqual(signedIn.status, 200);
+
+        const client = yield* clientWithCookie(activeCookies(signedIn));
+
+        const organization = yield* client.organizations.create({
+          payload: { name: "Boundary Sign-Up Org" },
+        });
+
+        const members = yield* client.members.list({
+          params: { organizationId: organization.id },
+        });
+
+        assert.lengthOf(members, 1);
+        assert.strictEqual(members[0]?.email, atLimitEmail);
+        assert.strictEqual(
+          members[0]?.name,
+          "m".repeat(MAX_PERSON_NAME_LENGTH)
+        );
+      })
+  );
 });
 
-const runInviteOnlyGithubCallback = (email: string, githubId: number) =>
+const runGithubCallback = (
+  email: string,
+  githubId: number,
+  name = "OAuth Invitee"
+) =>
   Effect.gen(function* githubFlow() {
     const started = yield* send("POST", "/api/auth/sign-in/social", {
       body: {
@@ -2022,7 +2183,7 @@ const runInviteOnlyGithubCallback = (email: string, githubId: number) =>
           email,
           id: githubId,
           login: `user-${githubId}`,
-          name: "OAuth Invitee",
+          name,
         })
       ),
       http.get("https://api.github.com/user/emails", () =>
@@ -2147,7 +2308,7 @@ layer(
           payload: { email: invitedEmail, role: "member" },
         });
 
-        const refusedCallback = yield* runInviteOnlyGithubCallback(
+        const refusedCallback = yield* runGithubCallback(
           uninvitedEmail,
           777_001
         );
@@ -2174,10 +2335,7 @@ layer(
         assert.isDefined(uninvitedRow);
         assert.strictEqual(uninvitedRow.count, 0);
 
-        const allowedCallback = yield* runInviteOnlyGithubCallback(
-          invitedEmail,
-          777_002
-        );
+        const allowedCallback = yield* runGithubCallback(invitedEmail, 777_002);
 
         assert.strictEqual(allowedCallback.status, 302);
         assert.strictEqual(
@@ -2677,6 +2835,77 @@ layer(
 
         assert.isDefined(unverifiedRow);
         assert.strictEqual(unverifiedRow.count, 0);
+      })
+  );
+
+  test.effect(
+    "truncates over-100-character OAuth display names cleanly for member listing and rejects over-254-character OAuth emails",
+    () =>
+      Effect.gen(function* oauthFieldLimits() {
+        const sql = yield* SqlClient.SqlClient;
+        const email = uniqueEmail();
+        const overlongSurrogateName = `  ${"A".repeat(MAX_PERSON_NAME_LENGTH - 1)}${"😀".repeat(30)}`;
+
+        const callback = yield* runGithubCallback(
+          email,
+          888_001,
+          overlongSurrogateName
+        );
+
+        assert.strictEqual(callback.status, 302);
+
+        const oauthCookie = activeCookies(callback);
+
+        assert.strictEqual((yield* sessionFor(oauthCookie))?.user.email, email);
+
+        const client = yield* clientWithCookie(oauthCookie);
+
+        const organization = yield* client.organizations.create({
+          payload: { name: "Long OAuth Name Org" },
+        });
+
+        const members = yield* client.members.list({
+          params: { organizationId: organization.id },
+        });
+
+        assert.lengthOf(members, 1);
+        assert.strictEqual(members[0]?.email, email);
+        assert.strictEqual(
+          members[0]?.name,
+          "A".repeat(MAX_PERSON_NAME_LENGTH - 1)
+        );
+        assert.isTrue(members[0]?.name?.isWellFormed() ?? false);
+
+        const domain = "@example.com";
+        const overLimitEmail = `${"z".repeat(MAX_EMAIL_LENGTH + 1 - domain.length)}${domain}`;
+
+        const rejectedCallback = yield* runGithubCallback(
+          overLimitEmail,
+          888_002,
+          "Valid Name"
+        );
+
+        assert.strictEqual(rejectedCallback.status, 302);
+
+        const rejectedLocation = new URL(
+          rejectedCallback.headers.get("location") ?? "",
+          APP_URL
+        );
+
+        assert.strictEqual(rejectedLocation.pathname, "/sign-in");
+        assert.strictEqual(
+          rejectedLocation.searchParams.get("error"),
+          "INVALID_EMAIL"
+        );
+        assert.isNull(yield* sessionFor(activeCookies(rejectedCallback)));
+
+        const [rejectedRow] = yield* sql<{ readonly count: number }>`
+          select count(*)::int as count from users
+          where lower(email) = lower(${overLimitEmail})
+        `;
+
+        assert.isDefined(rejectedRow);
+        assert.strictEqual(rejectedRow.count, 0);
       })
   );
 });
