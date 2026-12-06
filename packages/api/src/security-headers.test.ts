@@ -14,6 +14,7 @@ import {
   DASHBOARD_CSP,
   DASHBOARD_THEME_SCRIPT_HASH,
   DEFAULT_REFERRER_POLICY,
+  extractNormalizedPathname,
   HSTS_HEADER,
   SecurityHeadersMiddleware,
 } from "./security-headers.ts";
@@ -327,6 +328,155 @@ describe("SecurityHeadersMiddleware through HttpRouter", () => {
         );
       })
   );
+
+  it.effect(
+    "normalizes uppercase, percent-encoded, semicolon-delimited, repeated-slash, and malformed-percent paths before applying CSP and token-safe headers",
+    () =>
+      withRouter(async (handler) => {
+        const tokenPublicCases = [
+          {
+            expectedStatus: 200,
+            method: "POST",
+            url: "https://pages.example.com/Unsubscribe?token=abc",
+          },
+          {
+            expectedStatus: 200,
+            method: "POST",
+            url: "https://pages.example.com/%75nsubscribe?token=abc",
+          },
+          {
+            expectedStatus: 200,
+            method: "POST",
+            url: "https://pages.example.com/unsubscribe;token=abc",
+          },
+          {
+            expectedStatus: 404,
+            method: "GET",
+            url: "https://pages.example.com/Unsubscribe/bad?token=abc",
+          },
+          {
+            expectedStatus: 200,
+            method: "GET",
+            url: "https://pages.example.com/T/o?token=abc",
+          },
+          {
+            expectedStatus: 404,
+            method: "GET",
+            url: "https://pages.example.com/%75nsubscribe/%ZZ?token=abc",
+          },
+        ] as const;
+
+        const tokenPublicResponses = await Promise.all(
+          tokenPublicCases.map(async (testCase) => ({
+            response: await handler(
+              new Request(testCase.url, { method: testCase.method })
+            ),
+            testCase,
+          }))
+        );
+
+        assert.strictEqual(
+          tokenPublicResponses.length,
+          tokenPublicCases.length
+        );
+
+        for (const { response, testCase } of tokenPublicResponses) {
+          assert.strictEqual(
+            response.status,
+            testCase.expectedStatus,
+            `unexpected status for ${testCase.method} ${testCase.url}`
+          );
+          assert.strictEqual(
+            response.headers.get("content-security-policy"),
+            API_CSP,
+            `expected API_CSP for ${testCase.url}`
+          );
+          assert.strictEqual(
+            response.headers.get("referrer-policy"),
+            "no-referrer",
+            `expected no-referrer for ${testCase.url}`
+          );
+          assert.strictEqual(
+            response.headers.get("cache-control"),
+            "no-store",
+            `expected no-store for ${testCase.url}`
+          );
+          assert.strictEqual(
+            response.headers.get("x-robots-tag"),
+            "noindex",
+            `expected noindex for ${testCase.url}`
+          );
+        }
+
+        const nonDashboardImageCases = [
+          "https://pages.example.com/Images/org_1/img_1",
+          "https://pages.example.com/%69mages/org_1/img_1",
+          "https://pages.example.com//images/org_1/img_1",
+          "https://pages.example.com/images//org_1/img_1",
+        ];
+
+        const nonDashboardImageResponses = await Promise.all(
+          nonDashboardImageCases.map(async (url) => ({
+            response: await handler(new Request(url)),
+            url,
+          }))
+        );
+
+        assert.strictEqual(
+          nonDashboardImageResponses.length,
+          nonDashboardImageCases.length
+        );
+
+        for (const { response, url } of nonDashboardImageResponses) {
+          assert.strictEqual(response.status, 304, `expected 304 for ${url}`);
+          assert.strictEqual(
+            response.headers.get("content-security-policy"),
+            API_CSP,
+            `expected API_CSP for ${url}`
+          );
+        }
+
+        const malformed = await handler(
+          new Request("https://pages.example.com/%ZZ")
+        );
+
+        assert.strictEqual(malformed.status, 404);
+        assertBaseHeaders(malformed, API_CSP);
+      })
+  );
+
+  it("extractNormalizedPathname aligns with router path normalization without throwing on invalid percent escapes", () => {
+    const cases: readonly (readonly [string, string])[] = [
+      ["/Images/org_1/img_1", "/images/org_1/img_1"],
+      ["/Unsubscribe?token=abc", "/unsubscribe"],
+      ["/Unsubscribe/bad?token=abc", "/unsubscribe/bad"],
+      ["/T/c?token=abc", "/t/c"],
+      ["/Subscribe/acme", "/subscribe/acme"],
+      ["/%69mages/org_1/img_1", "/images/org_1/img_1"],
+      ["/%75nsubscribe?token=abc", "/unsubscribe"],
+      ["/unsubscribe;token=abc", "/unsubscribe"],
+      ["/unsubscribe;foo=bar/../other", "/unsubscribe"],
+      ["//images/org_1/img_1", "/images/org_1/img_1"],
+      ["/images//org_1//img_1/", "/images/org_1/img_1"],
+      ["/health/", "/health"],
+      ["///", "/"],
+      ["/%ZZ/unsubscribe", "/%zz/unsubscribe"],
+      ["/%75nsubscribe/%ZZ?token=abc", "/unsubscribe/%zz"],
+      [
+        "https://pages.example.com//Images//org_1/img_1/;x=1?y=2#z",
+        "/images/org_1/img_1",
+      ],
+      ["https://pages.example.com", "/"],
+    ];
+
+    for (const [input, expected] of cases) {
+      assert.strictEqual(
+        extractNormalizedPathname(input),
+        expected,
+        `expected ${input} -> ${expected}`
+      );
+    }
+  });
 
   it("allows only the hashed inline theme script in DASHBOARD_CSP", () => {
     const scriptSrc = DASHBOARD_CSP.split(";")

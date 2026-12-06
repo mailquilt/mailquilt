@@ -45,6 +45,15 @@ import { SesWebhookRoutes } from "./webhooks/ses.ts";
 
 const MAX_API_BODY_SIZE = ByteSize.kibibytes(64);
 
+/**
+ * `HttpRouter` configuration shared by the server and test harnesses.
+ * Matching static path segments case-sensitively keeps `FindMyWay` aligned
+ * with RFC 3986 path semantics and middleware route classification.
+ */
+export const API_ROUTER_CONFIG = {
+  caseSensitive: true,
+} as const;
+
 const PUBLIC_PAGES_ONLY_PREFIXES = [
   "/unsubscribe",
   "/preferences",

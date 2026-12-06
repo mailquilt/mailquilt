@@ -4,7 +4,12 @@ import path from "node:path";
 
 import { NodeHttpPlatform, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { API_CSP, DASHBOARD_CSP, SecurityHeadersMiddleware } from "@repo/api";
+import {
+  API_CSP,
+  API_ROUTER_CONFIG,
+  DASHBOARD_CSP,
+  SecurityHeadersMiddleware,
+} from "@repo/api";
 import { PublicPagesUrl, PublicUrl } from "@repo/core";
 import { Effect, Exit, Layer, Logger, Schema } from "effect";
 import { HttpRouter, HttpServer, HttpServerResponse } from "effect/http";
@@ -180,7 +185,7 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
           Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer)
         )
       ),
-      { disableLogger: true }
+      { disableLogger: true, routerConfig: API_ROUTER_CONFIG }
     );
 
     try {
@@ -217,13 +222,19 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
       const publicPrefixes = [
         "/unsubscribe/all?token=secret",
         "/unsubscribe/unknown?token=secret",
+        "/Unsubscribe/bad?token=secret",
+        "/%75nsubscribe/bad?token=secret",
+        "/unsubscribe;token=secret",
         "/preferences/subscribe?token=secret",
         "/confirm/unknown?token=secret",
         "/subscribe?token=secret",
+        "/Subscribe/acme",
         "/subscribe/a/b",
         "/t/unknown?token=secret",
+        "/T/c?token=secret",
         "/legal/unknown",
         "/abuse/unknown",
+        "/%75nsubscribe/%ZZ?token=secret",
       ];
 
       const responses = await Promise.all(
@@ -246,6 +257,55 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
         assert.strictEqual(res.headers.get("x-robots-tag"), "noindex");
         assert.strictEqual(res.headers.get("content-security-policy"), API_CSP);
       }
+
+      const appHostPublicFallbacks = [
+        "/Unsubscribe/bad?token=secret",
+        "/%75nsubscribe?token=secret",
+        "/unsubscribe;token=secret",
+        "/T/c?token=secret",
+        "/Subscribe/acme",
+        "/Images/org_1/img_1",
+        "/%69mages/org_1/img_1",
+        "//images/org_1/img_1",
+        "/images//org_1/img_1",
+      ];
+
+      const appHostFallbackResponses = await Promise.all(
+        appHostPublicFallbacks.map(async (fallbackPath) => ({
+          fallbackPath,
+          res: await app.handler(
+            new Request(`https://app.mailquilt.test${fallbackPath}`, {
+              headers: { accept: "text/html" },
+            })
+          ),
+        }))
+      );
+
+      assert.strictEqual(
+        appHostFallbackResponses.length,
+        appHostPublicFallbacks.length
+      );
+
+      for (const { fallbackPath, res } of appHostFallbackResponses) {
+        assert.strictEqual(
+          res.status,
+          404,
+          `expected 404 on app host for ${fallbackPath}`
+        );
+        assert.strictEqual(
+          res.headers.get("content-security-policy"),
+          API_CSP,
+          `expected API_CSP on app host for ${fallbackPath}`
+        );
+      }
+
+      const malformedOnAppHost = await app.handler(
+        new Request("https://app.mailquilt.test/%ZZ", {
+          headers: { accept: "text/html" },
+        })
+      );
+
+      assert.strictEqual(malformedOnAppHost.status, 404);
     } finally {
       await app.dispose();
       rmSync(dir, { force: true, recursive: true });

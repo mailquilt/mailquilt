@@ -66,7 +66,7 @@ import type { Dns } from "effect/net";
 import type { SqlClient } from "effect/sql";
 
 import type { SocialProvidersConfig } from "../src/index.ts";
-import { ApiLive, authConfigLayer } from "../src/index.ts";
+import { API_ROUTER_CONFIG, ApiLive, authConfigLayer } from "../src/index.ts";
 
 const POSTGRES_IMAGE =
   "postgres:18.7-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff";
@@ -416,6 +416,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
         Effect.sync(() =>
           HttpRouter.toWebHandler(appWith(databasePorts, fakes, options), {
             disableLogger: true,
+            routerConfig: API_ROUTER_CONFIG,
           })
         ),
         (web) => Effect.promise(web.dispose)
