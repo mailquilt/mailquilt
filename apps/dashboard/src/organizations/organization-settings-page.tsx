@@ -599,7 +599,7 @@ export const OrganizationSettingsPage = ({
         />
         <div className="mt-6">
           <Tabs
-            indicatorClassName="motion-reduce:transition-none"
+            indicatorClassName="mq-tabs-indicator"
             onValueChange={(value) => {
               if (isOrganizationSettingsTab(value)) {
                 selectTab(value);

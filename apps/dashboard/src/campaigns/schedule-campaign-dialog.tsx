@@ -363,7 +363,11 @@ const DayField = ({
             size={16}
           />
         </Popover.Trigger>
-        <Popover.Content align="start" className="p-3" side="bottom">
+        <Popover.Content
+          align="start"
+          className="p-3 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100"
+          side="bottom"
+        >
           <DatePicker
             defaultMonth={day === undefined ? today : dateOfDay(day)}
             disabled={{ before: today }}
