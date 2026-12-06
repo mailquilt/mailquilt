@@ -61,4 +61,86 @@ describe(scrubLogText, () => {
       scrubbed.includes("postgres://[redacted]@db.internal:5432/mailquilt")
     );
   });
+
+  it("redacts password-reset path tokens across casing, trailing-slash, duplicate-slash, and delimiter variants", () => {
+    const cases = [
+      {
+        expected: "GET /api/auth/reset-password/[redacted]",
+        input: "GET /api/auth/reset-password/reset_tok_secret_123",
+        secret: "reset_tok_secret_123",
+      },
+      {
+        expected: "GET /API/Auth/Reset-Password/[redacted]/",
+        input: "GET /API/Auth/Reset-Password/Reset_Tok_Upper_456/",
+        secret: "Reset_Tok_Upper_456",
+      },
+      {
+        expected:
+          "GET /api/auth/reset-password/[redacted];callbackURL=/reset-password",
+        input:
+          "GET /api/auth/reset-password/reset_tok_semi_789;callbackURL=/reset-password",
+        secret: "reset_tok_semi_789",
+      },
+      {
+        expected: "GET /api//auth//reset-password//[redacted]",
+        input: "GET /api//auth//reset-password//reset_tok_dup_000",
+        secret: "reset_tok_dup_000",
+      },
+      {
+        expected:
+          "https://mail.example.com/api/auth/reset-password/[redacted]?callbackURL=/reset-password",
+        input:
+          "https://mail.example.com/api/auth/reset-password/reset_tok_url_999?callbackURL=/reset-password",
+        secret: "reset_tok_url_999",
+      },
+    ];
+
+    for (const { expected, input, secret } of cases) {
+      const scrubbed = scrubLogText(input);
+
+      assert.strictEqual(scrubbed, expected);
+      assert.isFalse(scrubbed.includes(secret), `should redact ${secret}`);
+    }
+
+    assert.strictEqual(
+      scrubLogText("POST /api/auth/reset-password"),
+      "POST /api/auth/reset-password"
+    );
+    assert.strictEqual(
+      scrubLogText("GET /api/auth/reset-password/"),
+      "GET /api/auth/reset-password/"
+    );
+  });
+
+  it("redacts semicolon-delimited token query parameters", () => {
+    const cases = [
+      {
+        expected: "GET /unsubscribe;token=[redacted]",
+        input: "GET /unsubscribe;token=1.semi.secret",
+        secret: "1.semi.secret",
+      },
+      {
+        expected: "POST /api/webhooks/ses;token=[redacted];extra=1",
+        input: "POST /api/webhooks/ses;token=1.hook.secret;extra=1",
+        secret: "1.hook.secret",
+      },
+      {
+        expected: "GET /confirm;token=[redacted]&foo=bar",
+        input: "GET /confirm;token=1.amp.secret&foo=bar",
+        secret: "1.amp.secret",
+      },
+      {
+        expected: "GET /confirm?token=[redacted]#section",
+        input: "GET /confirm?token=1.hash.secret#section",
+        secret: "1.hash.secret",
+      },
+    ];
+
+    for (const { expected, input, secret } of cases) {
+      const scrubbed = scrubLogText(input);
+
+      assert.strictEqual(scrubbed, expected);
+      assert.isFalse(scrubbed.includes(secret), `should redact ${secret}`);
+    }
+  });
 });

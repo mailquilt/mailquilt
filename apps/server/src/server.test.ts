@@ -7,7 +7,15 @@ import { assert, describe, it } from "@effect/vitest";
 import { API_CSP, DASHBOARD_CSP, SecurityHeadersMiddleware } from "@repo/api";
 import { PublicPagesUrl, PublicUrl } from "@repo/core";
 import { Effect, Exit, Layer, Logger, Schema } from "effect";
-import { HttpRouter, HttpServer, HttpServerResponse } from "effect/http";
+import {
+  HttpClient,
+  HttpClientResponse,
+  HttpRouter,
+  HttpServer,
+  HttpServerRespondable,
+  HttpServerResponse,
+} from "effect/http";
+import { OtlpSerialization, OtlpTracer } from "effect/observability";
 
 import {
   makeDashboardLive,
@@ -18,12 +26,112 @@ import {
 
 const LogEntrySchema = Schema.fromJsonString(
   Schema.Struct({
+    annotations: Schema.optionalKey(
+      Schema.Record(Schema.String, Schema.Unknown)
+    ),
     level: Schema.String,
     message: Schema.Unknown,
   })
 );
 
 const decodeLogEntry = Schema.decodeUnknownSync(LogEntrySchema);
+
+const OtlpAnyValueSchema = Schema.Struct({
+  boolValue: Schema.optionalKey(Schema.Boolean),
+  doubleValue: Schema.optionalKey(Schema.Number),
+  intValue: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String])),
+  stringValue: Schema.optionalKey(Schema.String),
+});
+
+const OtlpAttributeSchema = Schema.Struct({
+  key: Schema.String,
+  value: OtlpAnyValueSchema,
+});
+
+const OtlpEventSchema = Schema.Struct({
+  attributes: Schema.Array(OtlpAttributeSchema),
+  name: Schema.String,
+});
+
+const OtlpSpanSchema = Schema.Struct({
+  attributes: Schema.Array(OtlpAttributeSchema),
+  events: Schema.Array(OtlpEventSchema),
+  status: Schema.Struct({
+    code: Schema.Number,
+    message: Schema.optionalKey(Schema.String),
+  }),
+});
+
+const OtlpTracePayloadSchema = Schema.fromJsonString(
+  Schema.Struct({
+    resourceSpans: Schema.Array(
+      Schema.Struct({
+        scopeSpans: Schema.Array(
+          Schema.Struct({
+            spans: Schema.Array(OtlpSpanSchema),
+          })
+        ),
+      })
+    ),
+  })
+);
+
+const decodeOtlpTracePayload = Schema.decodeUnknownSync(OtlpTracePayloadSchema);
+
+const textDecoder = new TextDecoder();
+
+const makeRecordingOtlpTracer = () => {
+  const payloads: string[] = [];
+
+  const client = HttpClient.make((request) =>
+    Effect.sync(() => {
+      if (request.body._tag === "Uint8Array") {
+        payloads.push(textDecoder.decode(request.body.body));
+      }
+
+      return HttpClientResponse.fromWeb(
+        request,
+        new Response("{}", {
+          headers: { "content-type": "application/json" },
+          status: 200,
+        })
+      );
+    })
+  );
+
+  const layer = OtlpTracer.layer({
+    resource: { serviceName: "mailquilt-test" },
+    url: "https://otlp.example.test/v1/traces",
+  }).pipe(
+    Layer.provide(OtlpSerialization.layerJson),
+    Layer.provide(Layer.succeed(HttpClient.HttpClient, client))
+  );
+
+  return { layer, payloads };
+};
+
+class UpstreamGatewayError extends Error {
+  readonly responseBody: string;
+  readonly status: number;
+
+  constructor(
+    message: string,
+    status: number,
+    responseBody: string,
+    options?: ErrorOptions
+  ) {
+    super(message, options);
+    this.name = "UpstreamGatewayError";
+    this.status = status;
+    this.responseBody = responseBody;
+  }
+
+  [HttpServerRespondable.symbol]() {
+    return Effect.succeed(
+      HttpServerResponse.text(this.responseBody, { status: this.status })
+    );
+  }
+}
 
 const recordingJsonLogger = () => {
   const lines: string[] = [];
@@ -149,6 +257,262 @@ describe(scrubbedHttpLogger, () => {
 
       assert.include(lines[0] ?? "", "Sent HTTP response");
       assert.include(lines[1] ?? "", "HTTP request failed");
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it("redacts password-reset path tokens and strips semicolon-delimited query tokens from HTTP access logs", async () => {
+    const { layer: loggerLayer, lines } = recordingJsonLogger();
+
+    const app = HttpRouter.toWebHandler(
+      Layer.mergeAll(
+        HttpRouter.add(
+          "GET",
+          "/api/auth/reset-password/:token",
+          HttpServerResponse.empty({ status: 302 })
+        ),
+        HttpRouter.add(
+          "POST",
+          "/api/auth/reset-password",
+          HttpServerResponse.empty({ status: 200 })
+        ),
+        HttpRouter.add(
+          "GET",
+          "/unsubscribe",
+          HttpServerResponse.text("ok", { status: 200 })
+        ),
+        HttpRouter.add(
+          "POST",
+          "/api/webhooks/ses",
+          HttpServerResponse.empty({ status: 204 })
+        ),
+        SecurityHeadersMiddleware,
+        loggerLayer
+      ).pipe(Layer.provide(HttpServer.layerServices)),
+      { disableLogger: true, middleware: scrubbedHttpLogger }
+    );
+
+    try {
+      const cases = [
+        {
+          expectedStatus: 302,
+          expectedUrl: "/api/auth/reset-password/[redacted]",
+          request: new Request(
+            "https://mail.example.com/api/auth/reset-password/reset_tok_secret_123"
+          ),
+        },
+        {
+          expectedStatus: 302,
+          expectedUrl: "/API/Auth/Reset-Password/[redacted]/",
+          request: new Request(
+            "https://mail.example.com/API/Auth/Reset-Password/Reset_Tok_Upper_456/"
+          ),
+        },
+        {
+          expectedStatus: 302,
+          expectedUrl: "/api/auth/reset-password/[redacted]",
+          request: new Request(
+            "https://mail.example.com/api/auth/reset-password/reset_tok_semi_789;callbackURL=/reset-password"
+          ),
+        },
+        {
+          expectedStatus: 200,
+          expectedUrl: "/api/auth/reset-password",
+          request: new Request(
+            "https://mail.example.com/api/auth/reset-password",
+            { method: "POST" }
+          ),
+        },
+        {
+          expectedStatus: 200,
+          expectedUrl: "/unsubscribe",
+          request: new Request(
+            "https://mail.example.com/unsubscribe;token=1.semicolon.secret"
+          ),
+        },
+        {
+          expectedStatus: 204,
+          expectedUrl: "/api/webhooks/ses",
+          request: new Request(
+            "https://mail.example.com/api/webhooks/ses;token=1.webhook.secret",
+            { method: "POST" }
+          ),
+        },
+      ];
+
+      const responses = await Promise.all(
+        cases.map(async (entry) => ({
+          ...entry,
+          res: await app.handler(entry.request),
+        }))
+      );
+
+      for (const { expectedStatus, res } of responses) {
+        assert.strictEqual(res.status, expectedStatus);
+      }
+
+      assert.strictEqual(lines.length, cases.length);
+
+      const loggedUrls = lines
+        .map((line) => String(decodeLogEntry(line).annotations?.["http.url"]))
+        .toSorted();
+
+      assert.deepStrictEqual(
+        loggedUrls,
+        cases.map((entry) => entry.expectedUrl).toSorted()
+      );
+
+      const combinedLogs = lines.join("\n");
+
+      for (const secret of [
+        "reset_tok_secret_123",
+        "Reset_Tok_Upper_456",
+        "reset_tok_semi_789",
+        "1.semicolon.secret",
+        "1.webhook.secret",
+        ";token=",
+      ]) {
+        assert.notInclude(combinedLogs, secret);
+      }
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it("scrubs secrets and emails from exported OTLP 5xx trace spans while preserving span error status and HTTP responses", async () => {
+    const { layer: loggerLayer } = recordingJsonLogger();
+    const { layer: tracerLayer, payloads } = makeRecordingOtlpTracer();
+
+    const app = HttpRouter.toWebHandler(
+      Layer.mergeAll(
+        HttpRouter.add(
+          "GET",
+          "/boom-defect",
+          Effect.die(
+            new Error(
+              "query failed for o'brien@example.com on postgres://admin:p4ss@db/mq with mq_live_secret"
+            )
+          )
+        ),
+        HttpRouter.add(
+          "GET",
+          "/boom-respondable",
+          Effect.fail(
+            new UpstreamGatewayError(
+              "gateway failed for alice@example.com on postgres://user:s3cr3t@db/mq with mq_live_gateway",
+              502,
+              "upstream unavailable",
+              { cause: new Error("nested bob@example.com") }
+            )
+          )
+        ),
+        SecurityHeadersMiddleware,
+        loggerLayer,
+        tracerLayer
+      ).pipe(Layer.provide(HttpServer.layerServices)),
+      { disableLogger: true, middleware: scrubbedHttpLogger }
+    );
+
+    try {
+      const defectRes = await app.handler(
+        new Request("https://mail.example.com/boom-defect")
+      );
+
+      assert.strictEqual(defectRes.status, 500);
+
+      const gatewayRes = await app.handler(
+        new Request("https://mail.example.com/boom-respondable")
+      );
+
+      assert.strictEqual(gatewayRes.status, 502);
+      assert.strictEqual(await gatewayRes.text(), "upstream unavailable");
+
+      const notFoundRes = await app.handler(
+        new Request("https://mail.example.com/missing")
+      );
+
+      assert.strictEqual(notFoundRes.status, 404);
+
+      await app.dispose();
+
+      assert.isAtLeast(payloads.length, 1);
+
+      const rawPayload = payloads.join("\n");
+
+      for (const secret of [
+        "o'brien@example.com",
+        "p4ss",
+        "mq_live_secret",
+        "alice@example.com",
+        "s3cr3t",
+        "mq_live_gateway",
+        "bob@example.com",
+      ]) {
+        assert.notInclude(rawPayload, secret);
+      }
+
+      const spans = payloads.flatMap((payload) =>
+        decodeOtlpTracePayload(payload).resourceSpans.flatMap((resourceSpan) =>
+          resourceSpan.scopeSpans.flatMap((scopeSpan) => scopeSpan.spans)
+        )
+      );
+
+      assert.strictEqual(spans.length, 3);
+
+      const findStatusCode = (span: (typeof spans)[number]) =>
+        span.attributes.find(
+          (attribute) => attribute.key === "http.response.status_code"
+        )?.value.intValue;
+
+      const defectSpan = spans.find((span) => findStatusCode(span) === 500);
+      const gatewaySpan = spans.find((span) => findStatusCode(span) === 502);
+      const notFoundSpan = spans.find((span) => findStatusCode(span) === 404);
+
+      assert.isDefined(defectSpan);
+      assert.isDefined(gatewaySpan);
+      assert.isDefined(notFoundSpan);
+
+      assert.strictEqual(defectSpan.status.code, 2);
+      assert.include(defectSpan.status.message ?? "", "[redacted-email]");
+      assert.include(
+        defectSpan.status.message ?? "",
+        "postgres://[redacted]@db/mq"
+      );
+
+      const defectException = defectSpan.events.find(
+        (event) => event.name === "exception"
+      );
+
+      assert.isDefined(defectException);
+      assert.include(
+        defectException.attributes.find(
+          (attribute) => attribute.key === "exception.message"
+        )?.value.stringValue ?? "",
+        "[redacted-email]"
+      );
+      assert.include(
+        defectException.attributes.find(
+          (attribute) => attribute.key === "exception.stacktrace"
+        )?.value.stringValue ?? "",
+        "postgres://[redacted]@db/mq"
+      );
+
+      assert.strictEqual(gatewaySpan.status.code, 2);
+
+      const gatewayException = gatewaySpan.events.find(
+        (event) => event.name === "exception"
+      );
+
+      assert.isDefined(gatewayException);
+      assert.include(
+        gatewayException.attributes.find(
+          (attribute) => attribute.key === "exception.stacktrace"
+        )?.value.stringValue ?? "",
+        "[redacted-email]"
+      );
+
+      assert.strictEqual(notFoundSpan.status.code, 0);
     } finally {
       await app.dispose();
     }
