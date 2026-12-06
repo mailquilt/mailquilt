@@ -871,6 +871,31 @@ aside.mq-frame {
   max-width: min(var(--container-md), var(--available-width));
 }
 
+/* Tabs indicator: scoped to transform and width (never Kumo's transition-all). */
+.mq-tabs-indicator {
+  transition-property: transform, width;
+  transition-duration: 200ms;
+  transition-timing-function: var(--ease-in-out-strong);
+}
+
+/* Mobile ActionDialog sheet: scales exit speed with Base UI's swipe strength. */
+.mq-sheet-motion {
+  transition-duration: 420ms;
+  transition-timing-function: var(--ease-sheet);
+}
+
+.mq-sheet-motion[data-ending-style] {
+  transition-duration: calc(var(--drawer-swipe-strength, 1) * 260ms);
+}
+
+.mq-sheet-motion[data-swiping] {
+  transition-duration: 0ms;
+}
+
+.mq-sheet-popup {
+  transition-property: transform, opacity;
+}
+
 /* ---------- Dialogs, sheets and toasts ---------- */
 
 /*
@@ -1810,6 +1835,19 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
     }
   }
 
+  .mq-sheet-motion,
+  .mq-sheet-motion[data-ending-style] {
+    transition-duration: 200ms;
+    transition-timing-function: var(--ease-out-strong);
+  }
+
+  .mq-sheet-popup[data-starting-style],
+  .mq-sheet-popup[data-ending-style] {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+
+  .mq-tabs-indicator,
   .mq-selbar-button,
   .mq-done-block::after,
   [data-theme="mailquilt"] [role="region"][aria-label="Notifications"] {

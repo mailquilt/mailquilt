@@ -302,7 +302,7 @@ const ContentField = ({
           </span>
         )}
         <Tabs
-          indicatorClassName="transition-none"
+          indicatorClassName="mq-tabs-indicator"
           onValueChange={(value) =>
             onTab(value === "preview" ? "preview" : "html")
           }

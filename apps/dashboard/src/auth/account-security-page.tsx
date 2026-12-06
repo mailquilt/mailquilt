@@ -1144,7 +1144,7 @@ export const AccountSecurityPage = ({
         />
         <div className="mt-6">
           <Tabs
-            indicatorClassName="motion-reduce:transition-none"
+            indicatorClassName="mq-tabs-indicator"
             onValueChange={(value) => {
               if (!isAccountSecurityTab(value)) {
                 return;
