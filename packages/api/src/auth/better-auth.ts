@@ -58,7 +58,27 @@ export const CLIENT_IP_HEADER = "x-mailquilt-client-ip";
 
 const SIGN_IN_PER_IP = { max: 5, window: 60 };
 
+const MAGIC_LINK_SIGN_IN_PER_IP = { max: 3, window: 10 };
+
 const PASSWORD_RESET_PER_IP = { max: 5, window: 60 };
+
+const RESET_PASSWORD_TOKEN_PATH_PREFIX = "/reset-password/";
+
+const normalizeBetterAuthRateLimitKey = (key: string) => {
+  const separatorIndex = key.indexOf("|");
+
+  if (separatorIndex === -1) {
+    return key;
+  }
+
+  const path = key.slice(separatorIndex + 1);
+
+  if (path.startsWith(RESET_PASSWORD_TOKEN_PATH_PREFIX)) {
+    return `${key.slice(0, separatorIndex)}|/reset-password/:token`;
+  }
+
+  return key;
+};
 
 const SIGN_IN_PER_ACCOUNT_ANY_IP = { max: 20, window: Duration.hours(1) };
 
@@ -1108,12 +1128,14 @@ export const makeAuth: Effect.Effect<
       customRules: {
         "/request-password-reset": PASSWORD_RESET_PER_IP,
         "/reset-password": PASSWORD_RESET_PER_IP,
+        "/reset-password/*": PASSWORD_RESET_PER_IP,
         "/sign-in/email": SIGN_IN_PER_IP,
+        "/sign-in/magic-link": MAGIC_LINK_SIGN_IN_PER_IP,
       },
       customStorage: {
         consume: (key, rule) =>
           runPromise(
-            rateLimiter.consume(key, {
+            rateLimiter.consume(normalizeBetterAuthRateLimitKey(key), {
               max: rule.max,
               window: Duration.seconds(rule.window),
             })

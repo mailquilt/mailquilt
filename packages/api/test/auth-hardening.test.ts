@@ -4,8 +4,9 @@ import { assert, layer } from "@effect/vitest";
 import { PasswordBreachChecker } from "@repo/core";
 import { SystemMailerOutbox } from "@repo/core/testing";
 import { PASSWORD_COMPROMISED, SIGN_UP_CLOSED } from "@repo/domain";
-import { Effect, Layer, Logger, Option, Schema } from "effect";
+import { Clock, Effect, Layer, Logger, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 
 import {
@@ -23,6 +24,7 @@ import {
 import {
   APP_URL,
   AppFetch,
+  AppFetchWithClock,
   makeTestApp,
   TRUSTED_IP_HEADER,
 } from "./harness.ts";
@@ -130,6 +132,42 @@ const namedCookieFrom = (response: Response, nameFragment: string) =>
     .filter((header) => !EXPIRED_COOKIE.test(header))
     .map((header) => header.split(";")[0] ?? "")
     .find((pair) => pair.includes(nameFragment));
+
+const assertRetryAfterInRange = (response: Response, maxSeconds: number) => {
+  const raw =
+    response.headers.get("retry-after") ??
+    response.headers.get("x-retry-after");
+
+  assert.isNotNull(raw, "Expected Retry-After or X-Retry-After header");
+
+  const seconds = Number(raw);
+
+  assert.isTrue(Number.isFinite(seconds));
+  assert.isAbove(seconds, 0);
+  assert.isAtMost(seconds, maxSeconds);
+};
+
+const sendWithClock = (
+  method: string,
+  path: string,
+  options: {
+    readonly body?: object;
+    readonly headers?: Readonly<Record<string, string>>;
+  } = {}
+) =>
+  Effect.gen(function* sendRequestWithClock() {
+    const fetchWithClock = yield* AppFetchWithClock;
+
+    return yield* fetchWithClock(`${APP_URL}${path}`, {
+      body: options.body === undefined ? null : JSON.stringify(options.body),
+      headers: {
+        "content-type": "application/json",
+        origin: APP_URL,
+        ...options.headers,
+      },
+      method,
+    });
+  });
 
 const linkInEmailsFor = (email: string, subject: string) =>
   Effect.gen(function* latestLink() {
@@ -414,6 +452,152 @@ layer(
         assert.strictEqual(limited.status, 429);
         assert.isAbove(Number(limited.headers.get("x-retry-after")), 0);
       })
+  );
+
+  test.effect(
+    "rate-limits GET /api/auth/reset-password/:token per IP to 5 attempts per minute in one shared bucket across distinct tokens",
+    () =>
+      Effect.gen(function* resetPasswordTokenCallbackRateLimit() {
+        const sql = yield* SqlClient.SqlClient;
+        const startMs = yield* TestClock.withLive(Clock.currentTimeMillis);
+        yield* TestClock.setTime(startMs);
+
+        const ipA = "203.0.113.10";
+        const ipB = "203.0.113.11";
+        const callbackQuery = `callbackURL=${encodeURIComponent(`${APP_URL}/reset-password`)}`;
+
+        for (let attempt = 1; attempt <= 5; attempt += 1) {
+          const response = yield* sendWithClock(
+            "GET",
+            `/api/auth/reset-password/distinct-token-${attempt}?${callbackQuery}`,
+            { headers: { [TRUSTED_IP_HEADER]: ipA } }
+          );
+
+          assert.strictEqual(response.status, 302);
+        }
+
+        const limited = yield* sendWithClock(
+          "GET",
+          `/api/auth/reset-password/distinct-token-6?${callbackQuery}`,
+          { headers: { [TRUSTED_IP_HEADER]: ipA } }
+        );
+
+        assert.strictEqual(limited.status, 429);
+        assertRetryAfterInRange(limited, 60);
+
+        const rows = yield* sql<{ readonly key: string }>`
+          select key
+          from rate_limits
+          where key like ${`${ipA}|/reset-password%`}
+        `;
+
+        assert.deepStrictEqual(
+          rows.map((row) => row.key),
+          [`${ipA}|/reset-password/:token`]
+        );
+
+        const otherIp = yield* sendWithClock(
+          "GET",
+          `/api/auth/reset-password/distinct-token-other-ip?${callbackQuery}`,
+          { headers: { [TRUSTED_IP_HEADER]: ipB } }
+        );
+
+        assert.strictEqual(otherIp.status, 302);
+
+        yield* TestClock.adjust("59 seconds");
+
+        const stillLimited = yield* sendWithClock(
+          "GET",
+          `/api/auth/reset-password/distinct-token-59s?${callbackQuery}`,
+          { headers: { [TRUSTED_IP_HEADER]: ipA } }
+        );
+
+        assert.strictEqual(stillLimited.status, 429);
+
+        yield* TestClock.adjust("1 second");
+
+        const afterWindow = yield* sendWithClock(
+          "GET",
+          `/api/auth/reset-password/distinct-token-60s?${callbackQuery}`,
+          { headers: { [TRUSTED_IP_HEADER]: ipA } }
+        );
+
+        assert.strictEqual(afterWindow.status, 302);
+      }).pipe(Effect.provide(TestClock.layer()))
+  );
+
+  test.effect(
+    "rate-limits POST /api/auth/sign-in/magic-link per IP to 3 attempts per 10 seconds across distinct emails",
+    () =>
+      Effect.gen(function* magicLinkPerIpRateLimit() {
+        const startMs = yield* TestClock.withLive(Clock.currentTimeMillis);
+        yield* TestClock.setTime(startMs);
+
+        const ipA = "203.0.113.20";
+        const ipB = "203.0.113.21";
+
+        for (let attempt = 1; attempt <= 3; attempt += 1) {
+          const response = yield* sendWithClock(
+            "POST",
+            "/api/auth/sign-in/magic-link",
+            {
+              body: { email: uniqueEmail() },
+              headers: { [TRUSTED_IP_HEADER]: ipA },
+            }
+          );
+
+          assert.strictEqual(response.status, 200);
+        }
+
+        const limited = yield* sendWithClock(
+          "POST",
+          "/api/auth/sign-in/magic-link",
+          {
+            body: { email: uniqueEmail() },
+            headers: { [TRUSTED_IP_HEADER]: ipA },
+          }
+        );
+
+        assert.strictEqual(limited.status, 429);
+        assertRetryAfterInRange(limited, 10);
+
+        const otherIp = yield* sendWithClock(
+          "POST",
+          "/api/auth/sign-in/magic-link",
+          {
+            body: { email: uniqueEmail() },
+            headers: { [TRUSTED_IP_HEADER]: ipB },
+          }
+        );
+
+        assert.strictEqual(otherIp.status, 200);
+
+        yield* TestClock.adjust("9 seconds");
+
+        const stillLimited = yield* sendWithClock(
+          "POST",
+          "/api/auth/sign-in/magic-link",
+          {
+            body: { email: uniqueEmail() },
+            headers: { [TRUSTED_IP_HEADER]: ipA },
+          }
+        );
+
+        assert.strictEqual(stillLimited.status, 429);
+
+        yield* TestClock.adjust("1 second");
+
+        const afterWindow = yield* sendWithClock(
+          "POST",
+          "/api/auth/sign-in/magic-link",
+          {
+            body: { email: uniqueEmail() },
+            headers: { [TRUSTED_IP_HEADER]: ipA },
+          }
+        );
+
+        assert.strictEqual(afterWindow.status, 200);
+      }).pipe(Effect.provide(TestClock.layer()))
   );
 
   test.effect(
