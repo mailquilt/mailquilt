@@ -24,7 +24,10 @@ import { TestClock } from "effect/testing";
 
 import { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import { Confirmations, sendConfirmationEmail } from "./confirmations.ts";
-import type { PendingConfirmation } from "./confirmations.ts";
+import type {
+  ConfirmationDelivery,
+  PendingConfirmation,
+} from "./confirmations.ts";
 import { CredentialsUnreadable } from "./credentials-unreadable.ts";
 import { Organizations } from "./organizations.ts";
 import { ProviderConnections } from "./provider-connections.ts";
@@ -156,6 +159,7 @@ describe(sendConfirmationEmail, () => {
                 pendingWith(pendingReads === 1 ? CONN_A : CONN_B)
               );
             }),
+          recordDelivery: () => Effect.void,
         });
 
         const connections = new Map<
@@ -243,6 +247,7 @@ describe(sendConfirmationEmail, () => {
                 pendingWith(pendingReads === 1 ? CONN_A : null)
               );
             }),
+          recordDelivery: unused,
         });
 
         const connectionsLayer = Layer.succeed(ProviderConnections, {
@@ -310,6 +315,7 @@ describe(sendConfirmationEmail, () => {
                 ? Option.some(pendingWith(CONN_A))
                 : Option.none();
             }),
+          recordDelivery: unused,
         });
 
         const connectionsLayer = Layer.succeed(ProviderConnections, {
@@ -349,6 +355,62 @@ describe(sendConfirmationEmail, () => {
 
         assert.strictEqual(pendingReads, 2);
         assert.strictEqual(sentCount, 0);
+      })
+  );
+
+  it.effect(
+    "persists the returned provider messageId after sending a confirmation email",
+    () =>
+      Effect.gen(function* persistsProviderMessageId() {
+        const recorded: ConfirmationDelivery[] = [];
+
+        const confirmationsLayer = Layer.succeed(Confirmations, {
+          confirm: unused,
+          confirmationOf: unused,
+          pendingFor: () => Effect.succeed(Option.some(pendingWith(CONN_A))),
+          recordDelivery: (delivery) =>
+            Effect.sync(() => {
+              recorded.push(delivery);
+            }),
+        });
+
+        const connectionsLayer = Layer.succeed(ProviderConnections, {
+          all: unusedEffect,
+          create: unused,
+          makeCampaignDefault: unused,
+          remove: unused,
+          takeSendSlot: (_id, _interval, now) =>
+            Effect.succeed(Option.some(now)),
+          update: unused,
+          withCredentials: () => Effect.succeed(sesConnection(CONN_A)),
+        });
+
+        const sesLayer = Layer.succeed(SesProvider, {
+          maxSendRate: () => Effect.succeed(Option.some(14)),
+          send: () => Effect.succeed({ messageId: "ses-confirm-42" }),
+        });
+
+        const smtpLayer = Layer.succeed(SmtpProvider, { send: unused });
+
+        yield* sendConfirmationEmail(MESSAGE, 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              baseLayers,
+              confirmationsLayer,
+              connectionsLayer,
+              smtpLayer,
+              sesLayer
+            )
+          )
+        );
+
+        assert.deepStrictEqual(recorded, [
+          {
+            contactId: CONTACT_ID,
+            email: "ada@example.com",
+            providerMessageId: "ses-confirm-42",
+          },
+        ]);
       })
   );
 });

@@ -574,6 +574,47 @@ export const subscriptions = pgTable(
 );
 
 /**
+ * Double opt-in confirmation emails accepted by a Provider, keyed by
+ * `(organization_id, provider_message_id)` so SES bounce and complaint
+ * webhooks can match them back to the address and apply Suppression rules
+ * without touching Campaign totals. Per-message feedback timestamps keep
+ * duplicate SNS notices idempotent and support 7-day soft-bounce counting.
+ */
+export const confirmationDeliveries = pgTable(
+  "confirmation_deliveries",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    providerMessageId: text("provider_message_id").notNull(),
+    contactId: text("contact_id").notNull(),
+    email: text("email").notNull(),
+    hardBouncedAt: timestamp("hard_bounced_at", { withTimezone: true }),
+    softBouncedAt: timestamp("soft_bounced_at", { withTimezone: true }),
+    complainedAt: timestamp("complained_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.organizationId, table.providerMessageId],
+      name: "confirmation_deliveries_pkey",
+    }),
+    index("confirmation_deliveries_organization_id_contact_id_idx").on(
+      table.organizationId,
+      table.contactId
+    ),
+    index("confirmation_deliveries_soft_bounces_idx")
+      .on(table.organizationId, table.softBouncedAt)
+      .where(sql`${table.softBouncedAt} is not null`),
+    foreignKey({
+      columns: [table.organizationId, table.contactId],
+      foreignColumns: [contacts.organizationId, contacts.id],
+      name: "confirmation_deliveries_contact_fkey",
+    }).onDelete("cascade"),
+  ]
+);
+
+/**
  * An Organization-wide block on one email address (`sup_…`): no Campaign
  * goes to it, whatever its Subscriptions. The address is kept as entered and
  * unique per Organization regardless of case, and needn't belong to a

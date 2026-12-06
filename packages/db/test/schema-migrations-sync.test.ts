@@ -73,6 +73,8 @@ describe("schema and migrations sync", () => {
       "api_keys_created_by_user_id_idx",
       "campaign_lists_organization_id_list_id_idx",
       "campaigns_provider_connection_idx",
+      "confirmation_deliveries_organization_id_contact_id_idx",
+      "confirmation_deliveries_soft_bounces_idx",
       "contact_field_values_organization_id_field_id_idx",
       "contact_imports_status_created_at_idx",
       "contact_imports_status_updated_at_idx",

@@ -20,26 +20,34 @@ const EVENT_KIND = {
   "soft-bounce": "soft-bounced",
 } as const satisfies Record<SesFeedbackKind, string>;
 
-interface RecipientRow {
-  readonly campaign_id: string;
-  readonly contact_id: string;
-  readonly email: string;
-  readonly provider_message_id: string | null;
+interface FeedbackTimestamps {
   readonly hard_bounced_at: Date | null;
   readonly soft_bounced_at: Date | null;
   readonly complained_at: Date | null;
 }
 
-const alreadyRecorded = (recipient: RecipientRow, kind: SesFeedbackKind) => {
+interface RecipientRow extends FeedbackTimestamps {
+  readonly campaign_id: string;
+  readonly contact_id: string;
+  readonly email: string;
+  readonly provider_message_id: string | null;
+}
+
+interface ConfirmationDeliveryRow extends FeedbackTimestamps {
+  readonly provider_message_id: string;
+  readonly email: string;
+}
+
+const alreadyRecorded = (row: FeedbackTimestamps, kind: SesFeedbackKind) => {
   if (kind === "hard-bounce") {
-    return recipient.hard_bounced_at !== null;
+    return row.hard_bounced_at !== null;
   }
 
   if (kind === "soft-bounce") {
-    return recipient.soft_bounced_at !== null;
+    return row.soft_bounced_at !== null;
   }
 
-  return recipient.complained_at !== null;
+  return row.complained_at !== null;
 };
 
 /**
@@ -91,14 +99,109 @@ export const DeliveryFeedbackLive = Layer.effect(
       `);
     };
 
+    const suppressIfNeeded = (
+      organization: OrganizationId,
+      email: string,
+      kind: SesFeedbackKind
+    ) =>
+      Effect.gen(function* suppressAddress() {
+        const id = yield* newSuppressionId.pipe(
+          Effect.provideService(SecureRandom.SecureRandom, random)
+        );
+
+        if (kind !== "soft-bounce") {
+          yield* db.execute(sql`
+            insert into suppressions (id, organization_id, email, reason)
+            values (${id}, ${organization}, ${email}, ${kind})
+            on conflict (organization_id, lower(email)) do update
+              set reason = excluded.reason
+              where suppressions.reason = 'manual'
+          `);
+
+          return;
+        }
+
+        // WARNING: counted by the address each bounced email went to, not the Contact, since a Suppression blocks an address.
+        yield* db.execute(sql`
+          insert into suppressions (id, organization_id, email, reason)
+          select ${id}, ${organization}, ${email}, 'soft-bounce'
+          where (
+            (
+              select count(*)
+              from delivery_events e
+              join campaign_recipients r on r.campaign_id = e.campaign_id and r.contact_id = e.contact_id
+              where e.organization_id = ${organization}
+                and e.kind = 'soft-bounced'
+                and e.occurred_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
+                and lower(r.email) = lower(${email})
+            ) + (
+              select count(*)
+              from confirmation_deliveries d
+              where d.organization_id = ${organization}
+                and d.soft_bounced_at is not null
+                and d.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
+                and lower(d.email) = lower(${email})
+            )
+          ) >= ${SOFT_BOUNCES_TO_SUPPRESS}
+          on conflict (organization_id, lower(email)) do update
+            set reason = excluded.reason
+            where suppressions.reason = 'manual'
+        `);
+      });
+
+    const markConfirmationDelivery = (
+      organization: OrganizationId,
+      delivery: ConfirmationDeliveryRow,
+      kind: SesFeedbackKind
+    ) => {
+      if (kind === "hard-bounce") {
+        return db.execute(sql`
+          update confirmation_deliveries
+          set hard_bounced_at = now()
+          where organization_id = ${organization}
+            and provider_message_id = ${delivery.provider_message_id}
+        `);
+      }
+
+      if (kind === "soft-bounce") {
+        return db.execute(sql`
+          update confirmation_deliveries
+          set soft_bounced_at = now()
+          where organization_id = ${organization}
+            and provider_message_id = ${delivery.provider_message_id}
+        `);
+      }
+
+      return db.execute(sql`
+        update confirmation_deliveries
+        set complained_at = now()
+        where organization_id = ${organization}
+          and provider_message_id = ${delivery.provider_message_id}
+      `);
+    };
+
+    const recordForConfirmation = (
+      organization: OrganizationId,
+      delivery: ConfirmationDeliveryRow | undefined,
+      kind: SesFeedbackKind
+    ) =>
+      Effect.gen(function* recordForConfirmationDelivery() {
+        if (delivery === undefined || alreadyRecorded(delivery, kind)) {
+          return;
+        }
+
+        yield* markConfirmationDelivery(organization, delivery, kind);
+        yield* suppressIfNeeded(organization, delivery.email, kind);
+      });
+
     // WARNING: an email has at most one event of each kind, tracked on the locked `campaign_recipients` row so duplicates stay idempotent even after `delivery_events` partitions drop, and a recipient who gets both a soft and a hard bounce only increments `bounced` once.
     const recordFor = (
       organization: OrganizationId,
-      recipient: RecipientRow | undefined,
+      recipient: RecipientRow,
       kind: SesFeedbackKind
     ) =>
       Effect.gen(function* recordForRecipient() {
-        if (recipient === undefined || alreadyRecorded(recipient, kind)) {
+        if (alreadyRecorded(recipient, kind)) {
           return;
         }
 
@@ -169,39 +272,7 @@ export const DeliveryFeedbackLive = Layer.effect(
           `);
         }
 
-        const id = yield* newSuppressionId.pipe(
-          Effect.provideService(SecureRandom.SecureRandom, random)
-        );
-
-        if (kind !== "soft-bounce") {
-          yield* db.execute(sql`
-            insert into suppressions (id, organization_id, email, reason)
-            values (${id}, ${organization}, ${recipient.email}, ${kind})
-            on conflict (organization_id, lower(email)) do update
-              set reason = excluded.reason
-              where suppressions.reason = 'manual'
-          `);
-
-          return;
-        }
-
-        // WARNING: counted by the address each bounced email went to, not the Contact, since a Suppression blocks an address.
-        yield* db.execute(sql`
-          insert into suppressions (id, organization_id, email, reason)
-          select ${id}, ${organization}, ${recipient.email}, 'soft-bounce'
-          where (
-            select count(*)
-            from delivery_events e
-            join campaign_recipients r on r.campaign_id = e.campaign_id and r.contact_id = e.contact_id
-            where e.organization_id = ${organization}
-              and e.kind = 'soft-bounced'
-              and e.occurred_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
-              and lower(r.email) = lower(${recipient.email})
-          ) >= ${SOFT_BOUNCES_TO_SUPPRESS}
-          on conflict (organization_id, lower(email)) do update
-            set reason = excluded.reason
-            where suppressions.reason = 'manual'
-        `);
+        yield* suppressIfNeeded(organization, recipient.email, kind);
       });
 
     const pruneAndClaimSnsMessage = (
@@ -289,7 +360,34 @@ export const DeliveryFeedbackLive = Layer.effect(
                 for no key update
               `);
 
-              yield* recordFor(organization, recipients[0], feedback.kind);
+              const [recipient] = recipients;
+
+              if (recipient !== undefined) {
+                yield* recordFor(organization, recipient, feedback.kind);
+
+                return;
+              }
+
+              const { rows: confirmations } =
+                yield* db.execute<ConfirmationDeliveryRow>(sql`
+                  select
+                    provider_message_id,
+                    email,
+                    hard_bounced_at,
+                    soft_bounced_at,
+                    complained_at
+                  from confirmation_deliveries
+                  where organization_id = ${organization}
+                    and provider_message_id = ${feedback.providerMessageId}
+                  limit 1
+                  for no key update
+                `);
+
+              yield* recordForConfirmation(
+                organization,
+                confirmations[0],
+                feedback.kind
+              );
             })
           )
           .pipe(Effect.orDie),
