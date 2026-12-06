@@ -48,6 +48,15 @@
   /* Anything entering eases out strongly: fast at first, then settling. */
   --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
 
+  /* On-screen movement and breathing indicators ease in and out strongly. */
+  --ease-in-out-strong: cubic-bezier(0.77, 0, 0.175, 1);
+
+  /* Shared motion durations (all UI motion stays under 300ms). */
+  --duration-press: 160ms;
+  --duration-exit: 160ms;
+  --duration-fade: 180ms;
+  --duration-ui: 240ms;
+
   /* A sheet's last row stays clear of the iPhone home indicator. */
   --spacing-sheet-bottom: max(1rem, env(safe-area-inset-bottom));
 
@@ -343,7 +352,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .mq-goose-thread {
-    animation: mq-goose-lift 420ms ease-out both;
+    animation: mq-goose-lift 420ms var(--ease-out-strong) both;
     animation-delay: var(--mq-goose-delay, 0ms);
   }
 }
@@ -488,12 +497,17 @@ aside.mq-frame {
   padding: 0.375rem 0.5rem;
   text-align: left;
   cursor: pointer;
-  transition: transform 160ms var(--ease-out-strong);
+  transition: transform var(--duration-press) var(--ease-out-strong);
 }
 
-.mq-frame-button:hover,
 .mq-frame-button[data-popup-open] {
   background: var(--mq-frame-active);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mq-frame-button:hover {
+    background: var(--mq-frame-active);
+  }
 }
 
 .mq-frame-button:active {
@@ -546,27 +560,28 @@ aside.mq-frame {
   height: 1.125rem;
   flex-shrink: 0;
   color: var(--mq-frame-subtle);
-  transition: color 160ms var(--ease-out-strong);
 }
 
-.mq-frame
-  [data-sidebar="menu-button"]:not(
-    [data-active],
-    :disabled,
-    :focus-visible
-  ):hover
-  .mq-nav-icon {
-  color: var(--mq-frame-default);
+@media (hover: hover) and (pointer: fine) {
+  .mq-frame
+    [data-sidebar="menu-button"]:not(
+      [data-active],
+      :disabled,
+      :focus-visible
+    ):hover
+    .mq-nav-icon {
+    color: var(--mq-frame-default);
+  }
+
+  /* Under the pointer a page is a shade lighter than the current page, so the current one still stands out (Kumo uses one fill for both). */
+  .mq-frame [data-sidebar="menu-button"]:not([data-active], :disabled):hover {
+    background: var(--mq-frame-hover);
+  }
 }
 
 .mq-frame [data-sidebar="menu-button"]:focus-visible .mq-nav-icon,
 .mq-frame [data-sidebar="menu-button"][data-active] .mq-nav-icon {
   color: var(--mq-frame-text);
-}
-
-/* Under the pointer a page is a shade lighter than the current page, so the current one still stands out (Kumo uses one fill for both). */
-.mq-frame [data-sidebar="menu-button"]:not([data-active], :disabled):hover {
-  background: var(--mq-frame-hover);
 }
 
 .mq-frame [data-sidebar="menu-button"][data-active] {
@@ -683,8 +698,10 @@ aside.mq-frame {
   color: var(--mq-frame-text);
 }
 
-.mq-frame-icon-button:hover {
-  background: var(--mq-frame-hover);
+@media (hover: hover) and (pointer: fine) {
+  .mq-frame-icon-button:hover {
+    background: var(--mq-frame-hover);
+  }
 }
 
 /* The full-screen navigation: the account at its foot, and its top edge is the bar's, so the logo doesn't move as it opens. */
@@ -831,7 +848,7 @@ aside.mq-frame {
 [data-theme="mailquilt"]
   :is([data-kumo-component="Button"], [data-kumo-component="LinkButton"]) {
   transition-property: transform, background-color, color, box-shadow;
-  transition-duration: 160ms, 0ms, 0ms, 0ms;
+  transition-duration: var(--duration-press), 0ms, 0ms, 0ms;
   transition-timing-function: var(--ease-out-strong);
 }
 
@@ -852,17 +869,6 @@ aside.mq-frame {
 /* Kumo sizes a select's popup to its longest option, so a long List or connection name wraps at this width instead. */
 [data-theme="mailquilt"] :has(> [role="listbox"]) {
   max-width: min(var(--container-md), var(--available-width));
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-theme="mailquilt"]
-    :is(
-      [data-kumo-component="Button"],
-      [data-kumo-component="LinkButton"]
-    ):active,
-  .mq-frame-button:active {
-    transform: none !important;
-  }
 }
 
 /* ---------- Dialogs, sheets and toasts ---------- */
@@ -953,7 +959,7 @@ aside.mq-frame {
 .mq-done-block::after {
   background: var(--mq-block-ink);
   transform: translate(3px, -3px);
-  transition: transform 500ms var(--ease-out-strong) 120ms;
+  transition: transform var(--duration-ui) var(--ease-out-strong) 80ms;
 }
 
 @starting-style {
@@ -1033,7 +1039,8 @@ aside.mq-frame {
 /* The patch loader: nothing for 300ms, so a quick answer never flashes it; then four blocks fill in turn. */
 .mq-loader {
   opacity: 0;
-  animation: mq-appear 200ms ease 300ms forwards;
+  animation: mq-appear var(--duration-fade) var(--ease-out-strong) 300ms
+    forwards;
 }
 
 .mq-loader-patch {
@@ -1048,7 +1055,7 @@ aside.mq-frame {
   display: block;
   border-radius: 3px;
   background: var(--color-kumo-brand);
-  animation: mq-piece 1200ms cubic-bezier(0.77, 0, 0.175, 1) infinite;
+  animation: mq-piece 1200ms var(--ease-in-out-strong) infinite;
 }
 
 .mq-loader-patch i:nth-child(2) {
@@ -1076,6 +1083,10 @@ aside.mq-frame {
 }
 
 @keyframes mq-appear {
+  from {
+    opacity: 0;
+  }
+
   to {
     opacity: 1;
   }
@@ -1084,7 +1095,7 @@ aside.mq-frame {
 /* Home's next step lifts off its slot once, a moment after the page opens: the one lift. */
 @media (prefers-reduced-motion: no-preference) {
   .mq-lift {
-    animation: mq-lift 640ms var(--ease-out-strong) 260ms both;
+    animation: mq-lift 260ms var(--ease-out-strong) 120ms both;
   }
 }
 
@@ -1097,7 +1108,7 @@ aside.mq-frame {
 /* A Campaign going out: its orange block breathes, by opacity only, until it's sent. */
 @media (prefers-reduced-motion: no-preference) {
   .mq-pulse {
-    animation: mq-pulse 1600ms ease-in-out infinite;
+    animation: mq-pulse 1600ms var(--ease-in-out-strong) infinite;
   }
 }
 
@@ -1178,7 +1189,7 @@ aside.mq-frame {
 
 @media (prefers-reduced-motion: no-preference) {
   .mq-batches > [data-state="sending"] {
-    animation: mq-pulse 1600ms ease-in-out infinite;
+    animation: mq-pulse 1600ms var(--ease-in-out-strong) infinite;
     opacity: 1;
   }
 }
@@ -1189,33 +1200,7 @@ aside.mq-frame {
 
 /* What arrives after its place is drawn, such as a count, fades in rather than popping. */
 .mq-fade-in {
-  animation: mq-appear-from-nothing 180ms ease both;
-}
-
-@keyframes mq-appear-from-nothing {
-  from {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mq-fade-in {
-    animation: none;
-  }
-
-  /* Still nothing for 300ms, then the loader appears at once instead of fading in. */
-  .mq-loader {
-    animation-duration: 0s;
-  }
-
-  .mq-loader-patch i {
-    animation: none;
-    opacity: 0.6;
-  }
-
-  .mq-done-block::after {
-    transition: none;
-  }
+  animation: mq-appear var(--duration-fade) var(--ease-out-strong) both;
 }
 
 /* ---------- Tables: in one bordered card, stacked rows on phones ---------- */
@@ -1517,8 +1502,10 @@ aside.mq-frame {
   border-top: 1px solid var(--color-kumo-hairline);
 }
 
-.mq-pick-row:hover {
-  background: var(--color-kumo-tint);
+@media (hover: hover) and (pointer: fine) {
+  .mq-pick-row:hover {
+    background: var(--color-kumo-tint);
+  }
 }
 
 .mq-pick-count {
@@ -1629,8 +1616,8 @@ aside.mq-frame {
   color: var(--mq-selbar-text);
   transform: translateX(-50%);
   transition:
-    opacity 180ms ease,
-    transform 240ms var(--ease-out-strong);
+    opacity var(--duration-fade) var(--ease-out-strong),
+    transform var(--duration-ui) var(--ease-out-strong);
 }
 
 @starting-style {
@@ -1645,7 +1632,7 @@ aside.mq-frame {
   opacity: 0;
   pointer-events: none;
   transform: translate(-50%, 1rem);
-  transition-duration: 160ms;
+  transition-duration: var(--duration-exit);
 }
 
 .mq-selbar-count {
@@ -1663,7 +1650,7 @@ aside.mq-frame {
   font-size: 0.875rem;
   font-weight: 500;
   cursor: pointer;
-  transition: transform 160ms var(--ease-out-strong);
+  transition: transform var(--duration-press) var(--ease-out-strong);
 }
 
 .mq-selbar-button[data-strong] {
@@ -1752,7 +1739,7 @@ aside.mq-frame {
  */
 [data-theme="mailquilt"] [role="region"][aria-label="Notifications"] {
   z-index: 25;
-  transition: bottom 240ms var(--ease-out-strong);
+  transition: bottom var(--duration-ui) var(--ease-out-strong);
 }
 
 :root[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving]))
@@ -1765,17 +1752,38 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
   scroll-padding-bottom: calc(var(--mq-selbar-reach) + 1rem);
 }
 
+/* ---------- Reduced motion (consolidated) ---------- */
 @media (prefers-reduced-motion: reduce) {
+  [data-theme="mailquilt"]
+    :is(
+      [data-kumo-component="Button"],
+      [data-kumo-component="LinkButton"]
+    ):active,
+  .mq-frame-button:active,
+  .mq-selbar-button:active {
+    transform: none !important;
+  }
+
+  .mq-fade-in {
+    animation: none;
+  }
+
+  /* Still nothing for 300ms, then the loader appears at once instead of fading in. */
+  .mq-loader {
+    animation-duration: 0s;
+  }
+
+  .mq-loader-patch i,
+  .mq-busy-line::after {
+    animation: none;
+    opacity: 0.6;
+  }
+
   .mq-selbar,
   .mq-selbar-button,
   .mq-done-block::after,
   [data-theme="mailquilt"] [role="region"][aria-label="Notifications"] {
     transition: none;
-  }
-
-  .mq-busy-line::after {
-    animation: none;
-    opacity: 0.6;
   }
 }
 
