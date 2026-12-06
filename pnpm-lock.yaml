@@ -37,11 +37,11 @@ catalogs:
       specifier: 0.1.1
       version: 0.1.1
     '@mailquilt/core':
-      specifier: 0.4.0
-      version: 0.4.0
+      specifier: 0.4.1
+      version: 0.4.1
     '@mailquilt/react':
-      specifier: 0.4.0
-      version: 0.4.0
+      specifier: 0.4.1
+      version: 0.4.1
     '@opentelemetry/api':
       specifier: 1.10.0
       version: 1.10.0
@@ -249,10 +249,10 @@ importers:
         version: 1.1.10(react@19.3.1)
       '@mailquilt/core':
         specifier: 'catalog:'
-        version: 0.4.0(typescript@7.0.2)
+        version: 0.4.1(typescript@7.0.2)
       '@mailquilt/react':
         specifier: 'catalog:'
-        version: 0.4.0(react@19.3.1)(typescript@7.0.2)
+        version: 0.4.1(react@19.3.1)(typescript@7.0.2)
       '@phosphor-icons/react':
         specifier: 'catalog:'
         version: 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -506,7 +506,7 @@ importers:
     dependencies:
       '@mailquilt/core':
         specifier: 'catalog:'
-        version: 0.4.0(typescript@7.0.2)
+        version: 0.4.1(typescript@7.0.2)
       '@repo/domain':
         specifier: workspace:*
         version: link:../domain
@@ -1761,12 +1761,12 @@ packages:
   '@lit/reactive-element@2.1.2':
     resolution: {integrity: sha512-pbCDiVMnne1lYUIaYNN5wrwQXDtHaYtg7YEFPeW+hws6U47WeFvISGUWekPGKWOP1ygrs0ef0o1VJMk1exos5A==}
 
-  '@mailquilt/core@0.4.0':
-    resolution: {integrity: sha512-wrLYaEKA+woYkhNmI58orDV0TRJLROhm4qdDAdyFCVdPtcciFOT/01pgcM/z3Ln+QLbsimV4ut6caZ/wyggMFw==}
+  '@mailquilt/core@0.4.1':
+    resolution: {integrity: sha512-dr6Vt7oCjQzy7/XOt0dIKV0xjydmdyBGIQ617tUtUdA7CyCVejlVfnqWWZVmTRX9cfkyRlvLexb67MpMCOL9MA==}
     engines: {node: '>=22'}
 
-  '@mailquilt/editor@0.4.0':
-    resolution: {integrity: sha512-ejcOgODlrHLKx8V84xx9os/KteXAnw3z5uW3pBzCkmtIQ9ionP7l0yOD/0ZJbk9PVIXDVD9AqW2bxBpegney3Q==}
+  '@mailquilt/editor@0.4.1':
+    resolution: {integrity: sha512-3RFdlskxz9f9eTAO1fmcBdJvleRreja9Espaj8KEvFtQPM+ys6HUuT8f3svZQh0HOsnW26SFlyWRLu2AIeELsA==}
     peerDependencies:
       svelte: '*'
       vue: '*'
@@ -1776,13 +1776,13 @@ packages:
       vue:
         optional: true
 
-  '@mailquilt/react@0.4.0':
-    resolution: {integrity: sha512-1rurLKBh979nyehzchHEGsn9cJB84m8a73FUxUOH3Bh9H50PFZuSARNEwSsTXcNcF5u+uxg5Oj41x49fqSoVSw==}
+  '@mailquilt/react@0.4.1':
+    resolution: {integrity: sha512-SYBL0CInJKa5F1pE/tuDjygmgegQNbtSLpSevv0oe/K52GyBV0YrkiLAgQlE7KPE/dK8aVzEKboyLBx+BweupA==}
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
 
-  '@mailquilt/renderer@0.4.0':
-    resolution: {integrity: sha512-Pxa9BoCLAqjrHjOiE1oN+GmBp5wE/g3kTUUgzOzPrCpFRhpoD2ymc2K+WEUbPTdO1fHjod9rEMfocwtccwm8eg==}
+  '@mailquilt/renderer@0.4.1':
+    resolution: {integrity: sha512-txaihXLu218PmKdTR+Ul8/9dPfVESM7AJWlA343fGiy8rDaRIpJc0uJzuTE8q+yCn143HyCIQzFuOdzS4v7ffQ==}
     engines: {node: '>=22'}
 
   '@mapbox/node-pre-gyp@2.0.3':
@@ -9258,16 +9258,16 @@ snapshots:
     dependencies:
       '@lit-labs/ssr-dom-shim': 1.6.0
 
-  '@mailquilt/core@0.4.0(typescript@7.0.2)':
+  '@mailquilt/core@0.4.1(typescript@7.0.2)':
     dependencies:
       valibot: 1.5.0(typescript@7.0.2)
     transitivePeerDependencies:
       - typescript
 
-  '@mailquilt/editor@0.4.0(typescript@7.0.2)':
+  '@mailquilt/editor@0.4.1(typescript@7.0.2)':
     dependencies:
-      '@mailquilt/core': 0.4.0(typescript@7.0.2)
-      '@mailquilt/renderer': 0.4.0(typescript@7.0.2)
+      '@mailquilt/core': 0.4.1(typescript@7.0.2)
+      '@mailquilt/renderer': 0.4.1(typescript@7.0.2)
       lit: 3.3.3
       postcss-selector-parser: 6.1.6
       prosemirror-commands: 1.7.2
@@ -9279,18 +9279,18 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@mailquilt/react@0.4.0(react@19.3.1)(typescript@7.0.2)':
+  '@mailquilt/react@0.4.1(react@19.3.1)(typescript@7.0.2)':
     dependencies:
-      '@mailquilt/editor': 0.4.0(typescript@7.0.2)
+      '@mailquilt/editor': 0.4.1(typescript@7.0.2)
       react: 19.3.1
     transitivePeerDependencies:
       - svelte
       - typescript
       - vue
 
-  '@mailquilt/renderer@0.4.0(typescript@7.0.2)':
+  '@mailquilt/renderer@0.4.1(typescript@7.0.2)':
     dependencies:
-      '@mailquilt/core': 0.4.0(typescript@7.0.2)
+      '@mailquilt/core': 0.4.1(typescript@7.0.2)
       cheerio: 1.2.0
       mjml-browser: 5.4.1
     transitivePeerDependencies:
