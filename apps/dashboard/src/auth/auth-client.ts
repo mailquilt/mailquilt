@@ -166,7 +166,39 @@ export const UNREACHABLE_MESSAGE =
 export const PASSWORD_COMPROMISED_MESSAGE =
   "This password has appeared in a data breach. Choose a different password.";
 
-const SIGN_IN_CALLBACK_ERROR_MESSAGES = {
+export const SignInCallbackErrorSchema = Schema.Literals([
+  SIGN_UP_CLOSED,
+  "EMAIL_NOT_VERIFIED",
+  "EXPIRED_TOKEN",
+  "INVALID_TOKEN",
+  "access_denied",
+  "account_already_linked_to_different_user",
+  "account_not_linked",
+  "email_does_not_match",
+  "email_not_found",
+  "email_not_verified",
+  "failed_to_create_session",
+  "failed_to_create_user",
+  "internal_server_error",
+  "invalid_callback_request",
+  "invalid_code",
+  "new_user_signup_disabled",
+  "no_code",
+  "oauth_provider_not_found",
+  "state_invalid",
+  "state_mismatch",
+  "state_not_found",
+  "unable_to_create_session",
+  "unable_to_create_user",
+  "unable_to_get_user_info",
+  "unable_to_link_account",
+  "unable_to_update_account",
+  "user_not_found",
+]);
+
+export type SignInCallbackError = typeof SignInCallbackErrorSchema.Type;
+
+const SIGN_IN_CALLBACK_ERROR_MESSAGES: Record<SignInCallbackError, string> = {
   [SIGN_UP_CLOSED]:
     "Sign-up is invite-only on this Mailquilt. Ask the person who runs it to invite you.",
   EMAIL_NOT_VERIFIED:
@@ -178,6 +210,8 @@ const SIGN_IN_CALLBACK_ERROR_MESSAGES = {
   access_denied: "Sign-in was cancelled. Try again when you’re ready.",
   account_already_linked_to_different_user:
     "That social account is already linked to a different Mailquilt account.",
+  account_not_linked:
+    "Mailquilt couldn’t link that social account. Verify your email address or sign in with email first.",
   email_does_not_match:
     "Your social provider email doesn’t match this account.",
   email_not_found:
@@ -186,6 +220,7 @@ const SIGN_IN_CALLBACK_ERROR_MESSAGES = {
     "Your social provider account must have a verified email address to sign in.",
   failed_to_create_session: "Sign-in couldn’t be completed. Try again.",
   failed_to_create_user: "Sign-in couldn’t be completed. Try again.",
+  internal_server_error: "Something went wrong during sign-in. Try again.",
   invalid_callback_request:
     "Sign-in couldn’t be completed. Try signing in again.",
   invalid_code: "Sign-in couldn’t be completed. Try signing in again.",
@@ -194,40 +229,18 @@ const SIGN_IN_CALLBACK_ERROR_MESSAGES = {
   no_code: "Sign-in couldn’t be completed. Try signing in again.",
   oauth_provider_not_found:
     "That sign-in provider isn’t available on this Mailquilt.",
+  state_invalid: "Your sign-in session expired. Try signing in again.",
   state_mismatch: "Your sign-in session expired. Try signing in again.",
   state_not_found: "Your sign-in session expired. Try signing in again.",
+  unable_to_create_session: "Sign-in couldn’t be completed. Try again.",
+  unable_to_create_user: "Sign-in couldn’t be completed. Try again.",
   unable_to_get_user_info:
     "Mailquilt couldn’t read your profile from the social provider. Try again.",
   unable_to_link_account:
     "Mailquilt couldn’t link that social account. Try signing in with email instead.",
+  unable_to_update_account: "Sign-in couldn’t be completed. Try again.",
   user_not_found: "Sign-in couldn’t be completed. Try again.",
-} as const;
-
-export type SignInCallbackError = keyof typeof SIGN_IN_CALLBACK_ERROR_MESSAGES;
-
-export const SignInCallbackErrorSchema = Schema.Literals([
-  SIGN_UP_CLOSED,
-  "EMAIL_NOT_VERIFIED",
-  "EXPIRED_TOKEN",
-  "INVALID_TOKEN",
-  "access_denied",
-  "account_already_linked_to_different_user",
-  "email_does_not_match",
-  "email_not_found",
-  "email_not_verified",
-  "failed_to_create_session",
-  "failed_to_create_user",
-  "invalid_callback_request",
-  "invalid_code",
-  "new_user_signup_disabled",
-  "no_code",
-  "oauth_provider_not_found",
-  "state_mismatch",
-  "state_not_found",
-  "unable_to_get_user_info",
-  "unable_to_link_account",
-  "user_not_found",
-]);
+};
 
 export const signInCallbackErrorMessage = (code: SignInCallbackError) =>
   SIGN_IN_CALLBACK_ERROR_MESSAGES[code];
