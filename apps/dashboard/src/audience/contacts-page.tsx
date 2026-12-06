@@ -163,7 +163,7 @@ const editActionColumn = (
     cell: ({ row }) => (
       <button
         aria-label={`Edit ${row.original.email}`}
-        className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+        className="mq-press inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
         onClick={(event) => onEdit(row.original, event.currentTarget)}
         type="button"
       >
@@ -477,7 +477,7 @@ const EmailSearchInput = ({
         {draft === "" ? null : (
           <button
             aria-label="Clear search"
-            className="absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            className="mq-press absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
             onClick={() => {
               setDraft("");
               onApply(undefined);
@@ -733,7 +733,7 @@ const ContactsTable = ({
           </span>
           <button
             aria-label="Remove field filter"
-            className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            className="mq-press inline-flex size-6 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
             onClick={() => {
               const {
                 fieldKey: _fk,
@@ -760,7 +760,7 @@ const ContactsTable = ({
       )}
       {customFields.length === 0 ? null : (
         <button
-          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-(--mq-logo-slot) px-3 text-sm text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          className="mq-press inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-(--mq-logo-slot) px-3 text-sm text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
           onClick={() => filteringField.setOpen(true)}
           ref={filterFieldButton}
           type="button"

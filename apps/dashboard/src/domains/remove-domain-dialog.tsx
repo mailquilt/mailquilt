@@ -107,7 +107,7 @@ export const DomainMenu = ({
 }) => (
   <DropdownMenu>
     <DropdownMenu.Trigger
-      className="flex size-9 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+      className="mq-press flex size-9 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
       render={
         <button
           aria-label={`More for ${domain.domain}`}

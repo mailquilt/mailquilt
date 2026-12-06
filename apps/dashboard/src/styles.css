@@ -844,7 +844,7 @@ aside.mq-frame {
 
 /* ---------- Motion (Emil Kowalski's rules: ease-out for anything entering) ---------- */
 
-/* Press: every Kumo button scales down a touch; colour changes stay instant. */
+/* Press: every Kumo button and custom .mq-press button scales down a touch; colour changes stay instant. */
 [data-theme="mailquilt"]
   :is([data-kumo-component="Button"], [data-kumo-component="LinkButton"]) {
   transition-property: transform, background-color, color, box-shadow;
@@ -852,13 +852,34 @@ aside.mq-frame {
   transition-timing-function: var(--ease-out-strong);
 }
 
+.mq-press,
+.mq-frame-icon-button {
+  transition: transform var(--duration-press) var(--ease-out-strong);
+}
+
 [data-theme="mailquilt"]
   :is([data-kumo-component="Button"], [data-kumo-component="LinkButton"]):not(
     :disabled,
     [aria-disabled="true"],
     [aria-busy="true"]
-  ):active {
+  ):active,
+.mq-press:not(:disabled, [aria-disabled="true"]):active,
+.mq-frame-icon-button:not(:disabled, [aria-disabled="true"]):active {
   transform: scale(0.97);
+}
+
+/* Inline copy confirmation checkmark: settles cleanly from slightly smaller scale. */
+.mq-copy-mark {
+  transition:
+    opacity 150ms var(--ease-out-strong),
+    transform 150ms var(--ease-out-strong);
+}
+
+@starting-style {
+  .mq-copy-mark {
+    opacity: 0;
+    transform: scale(0.92);
+  }
 }
 
 /* Menus and selects grow from their trigger (Base UI sets the origin). */
@@ -1793,8 +1814,20 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
       [data-kumo-component="LinkButton"]
     ):active,
   .mq-frame-button:active,
+  .mq-frame-icon-button:active,
+  .mq-press:active,
   .mq-selbar-button:active {
     transform: none !important;
+  }
+
+  .mq-copy-mark {
+    transition: opacity 150ms var(--ease-out-strong);
+  }
+
+  @starting-style {
+    .mq-copy-mark {
+      transform: none;
+    }
   }
 
   /* Still nothing for 300ms, then the loader appears at once instead of fading in. */

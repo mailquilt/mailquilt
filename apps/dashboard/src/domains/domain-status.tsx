@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from "react";
+
 import { Slot } from "../campaigns/campaign-status.tsx";
 import { CheckIcon, CopySimpleIcon } from "../icons/icons.tsx";
 import { Breakable } from "../layout/breakable.tsx";
@@ -6,7 +8,9 @@ import type { DnsRecordRow, DomainStatus, Mark } from "./dns-records.ts";
 
 /** A small square button with only an icon, as a row's ⋯ menu is drawn. */
 export const ICON_BUTTON =
-  "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus";
+  "mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus";
+
+const COPY_CONFIRM_MS = 1500;
 
 const DomainBlock = ({
   checking = false,
@@ -147,6 +151,17 @@ export const Found = ({ record }: { record: DnsRecordRow }) => {
  */
 export const CopyValue = ({ label, text }: { label: string; text: string }) => {
   const toasts = useConfirmationToast();
+  const [copied, setCopied] = useState(false);
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (resetTimer.current !== null) {
+        clearTimeout(resetTimer.current);
+      }
+    },
+    []
+  );
 
   return (
     <span className="flex min-h-9 min-w-0 items-start gap-1 rounded-lg bg-kumo-base py-1 pr-1 pl-3 ring ring-kumo-line">
@@ -156,10 +171,21 @@ export const CopyValue = ({ label, text }: { label: string; text: string }) => {
       <button
         aria-label={`Copy the ${label}`}
         className={ICON_BUTTON}
+        data-copied={copied ? "" : undefined}
         onClick={async () => {
           // WARNING: a page served over plain http, as a self-hosted install reached by its LAN address can be, has no clipboard, so a copy can fail.
           try {
             await navigator.clipboard.writeText(text);
+            setCopied(true);
+
+            if (resetTimer.current !== null) {
+              clearTimeout(resetTimer.current);
+            }
+
+            resetTimer.current = setTimeout(() => {
+              resetTimer.current = null;
+              setCopied(false);
+            }, COPY_CONFIRM_MS);
             toasts.add({ title: `Copied the ${label}` });
           } catch {
             toasts.add({
@@ -170,7 +196,15 @@ export const CopyValue = ({ label, text }: { label: string; text: string }) => {
         }}
         type="button"
       >
-        <CopySimpleIcon aria-hidden="true" className="size-4" />
+        {copied ? (
+          <CheckIcon
+            aria-hidden="true"
+            className="mq-copy-mark size-4"
+            key="copied"
+          />
+        ) : (
+          <CopySimpleIcon aria-hidden="true" className="size-4" key="copy" />
+        )}
       </button>
     </span>
   );

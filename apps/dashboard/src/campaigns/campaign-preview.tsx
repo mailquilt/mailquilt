@@ -115,7 +115,7 @@ const firstFieldHint = (contact: Contact | undefined) => {
 };
 
 const SEGMENT_BASE =
-  "h-full rounded-md px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus";
+  "mq-press h-full rounded-md px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus";
 
 const segmentClass = (active: boolean) =>
   active
