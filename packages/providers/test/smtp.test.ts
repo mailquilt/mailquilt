@@ -19,6 +19,7 @@ import {
 import { AddressResolver, Dns, NetAddress } from "effect/net";
 import { TestClock } from "effect/testing";
 
+import { MAX_FAILURE_DETAIL_LENGTH } from "../src/failure-detail.ts";
 import { smtpProviderLayer } from "../src/smtp.ts";
 import { providerContract } from "./contract.ts";
 import {
@@ -703,6 +704,60 @@ layer(MailpitsLive, { timeout: "2 minutes" })("SMTP Provider", (test) => {
           _tag: "SendFailed",
           reason: "unreachable",
         });
+      })
+  );
+
+  test.effect(
+    "truncates oversized SMTP failure replies in SendFailed details",
+    () =>
+      Effect.gen(function* oversizedReply() {
+        const port = yield* scriptedServer(
+          (command) =>
+            command === "RCPT"
+              ? `550 5.1.1 Mailbox unavailable: ${"x".repeat(4096)}`
+              : everythingOk(command),
+          (socket) => socket.write("250 OK\r\n")
+        );
+
+        const error = yield* failedFor(
+          toLocal(port),
+          emailTo("oversized-reply@example.com")
+        );
+
+        assert.strictEqual(error.reason, "rejected");
+        assert.isAtMost(error.detail.length, MAX_FAILURE_DETAIL_LENGTH);
+        assert.isTrue(error.detail.endsWith("…"));
+        assert.include(error.detail, "550 5.1.1 Mailbox unavailable");
+      })
+  );
+
+  test.effect(
+    "closes the connection when an SMTP server sends a response larger than maxResponseSize",
+    () =>
+      Effect.gen(function* hugeResponse() {
+        const lines = Array.from(
+          { length: 20 },
+          () => `550-${"x".repeat(1024)}`
+        );
+
+        const oversizedReply = `${lines.join("\r\n")}\r\n550 end`;
+
+        const port = yield* scriptedServer(
+          (command) =>
+            command === "RCPT" ? oversizedReply : everythingOk(command),
+          (socket) => socket.write("250 OK\r\n")
+        );
+
+        const error = yield* failedFor(
+          toLocal(port),
+          emailTo("huge-response@example.com")
+        );
+
+        assert.strictEqual(error.reason, "unreachable");
+        assert.strictEqual(
+          error.detail,
+          "The server didn't answer as an SMTP server."
+        );
       })
   );
 });

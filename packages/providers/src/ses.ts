@@ -19,6 +19,7 @@ import {
   quoteString,
 } from "nodemailer/lib/mime-funcs";
 
+import { formatFailureDetail } from "./failure-detail.ts";
 import { unanswered } from "./unanswered.ts";
 
 const REQUEST_TIMEOUT = Duration.seconds(30);
@@ -186,14 +187,21 @@ const refusal = (response: HttpClientResponse.HttpClientResponse) =>
     const body = decodeErrorBody(text);
     const type = errorTypeOf(response.headers["x-amzn-errortype"], body);
 
+    const fallback = `SES answered ${response.status}.`;
+
     const words = body.pipe(
       Option.flatMap(({ message, Message }) =>
         Option.fromUndefinedOr(message ?? Message)
       ),
-      Option.getOrElse(() => `SES answered ${response.status}.`)
+      Option.map((value) => value.trim()),
+      Option.filter((value) => value !== ""),
+      Option.getOrElse(() => fallback)
     );
 
-    const detail = type === "" ? words : `${type}: ${words}`;
+    const detail = formatFailureDetail(
+      type === "" ? words : `${type}: ${words}`,
+      fallback
+    );
 
     if (
       AUTH_ERRORS.has(type) ||

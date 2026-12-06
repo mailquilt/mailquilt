@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { HttpClientError, HttpClientRequest } from "effect/http";
 
+import { MAX_FAILURE_DETAIL_LENGTH } from "../src/failure-detail.ts";
 import { unanswered } from "../src/unanswered.ts";
 
 const REQUEST = HttpClientRequest.post(
@@ -139,6 +140,23 @@ describe("unanswered HTTP send errors", () => {
       );
       assert.isTrue(outcome.detail.includes("?token=[redacted]"));
       assert.isTrue(outcome.detail.includes("[redacted-email]"));
+    }
+  });
+
+  it("truncates oversized transport error details", () => {
+    const outcome = unanswered(
+      "SES",
+      transportError(new Error(`proxy error: ${"x".repeat(4096)}`))
+    );
+
+    assert.strictEqual(outcome._tag, "SendFailed");
+
+    if (outcome._tag === "SendFailed") {
+      assert.isAtMost(outcome.detail.length, MAX_FAILURE_DETAIL_LENGTH);
+      assert.isTrue(outcome.detail.endsWith("…"));
+      assert.isTrue(
+        outcome.detail.startsWith("SES didn't answer: proxy error: ")
+      );
     }
   });
 });
