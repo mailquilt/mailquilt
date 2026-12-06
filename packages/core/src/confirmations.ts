@@ -65,6 +65,13 @@ export interface PendingConfirmation {
   readonly providerConnectionId: ProviderConnectionId | null;
 }
 
+/** One sent confirmation email recorded so bounce/complaint webhooks can match it. */
+export interface ConfirmationDelivery {
+  readonly contactId: ContactId;
+  readonly email: string;
+  readonly providerMessageId: string;
+}
+
 /**
  * Port: double opt-in confirmation reads and transitions, scoped to the
  * Organization the token or queue message names.
@@ -104,6 +111,14 @@ export class Confirmations extends Context.Service<
       never,
       CurrentOrganizationTag
     >;
+    /**
+     * Records a sent confirmation email's Provider message ID so SES bounces
+     * and complaints can match it back to the address and apply Suppression
+     * rules. Duplicate message IDs are ignored.
+     */
+    readonly recordDelivery: (
+      delivery: ConfirmationDelivery
+    ) => Effect.Effect<void, never, CurrentOrganizationTag>;
   }
 >()("@repo/core/Confirmations") {}
 
@@ -331,13 +346,14 @@ export const sendConfirmationEmail = (
       organizationName: current.organizationName,
     };
 
-    yield* sendThrough(active, {
+    const sent = yield* sendThrough(active, {
       from: active.connection.from,
       html: confirmationEmailHtml(content),
       subject: current.subject,
       text: confirmationEmailText(content),
       to: current.email,
     }).pipe(
+      Effect.map(Option.some),
       Effect.catchTag("SendDeferred", (deferred) => {
         if (attempt <= QUEUE_RETRIES) {
           return Effect.fail(new BatchDeferred());
@@ -346,12 +362,20 @@ export const sendConfirmationEmail = (
         // WARNING: never log the recipient's email address or message content (docs/security.md).
         return Effect.logWarning(
           `Confirmation email couldn't be sent after retries (${deferred.failed.reason})`
-        );
+        ).pipe(Effect.as(Option.none()));
       }),
       Effect.catchTag("SendFailed", (failed) =>
         Effect.logWarning(
           `Confirmation email couldn't be sent (${failed.reason})`
-        )
+        ).pipe(Effect.as(Option.none()))
       )
     );
+
+    if (Option.isSome(sent) && sent.value.messageId.length > 0) {
+      yield* confirmations.recordDelivery({
+        contactId: message.contactId,
+        email: current.email,
+        providerMessageId: sent.value.messageId,
+      });
+    }
   }).pipe(asQueuedFor(message));

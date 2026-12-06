@@ -72,6 +72,55 @@ const sendThroughSes = (owner: SesOrganization, emails: readonly string[]) =>
     };
   });
 
+const sendConfirmationThroughSes = (owner: SesOrganization, email: string) =>
+  Effect.gen(function* sendConfirmation() {
+    const { client, params } = owner;
+    const subject = `Confirm ${nextSnsMessageId()}`;
+
+    const list = yield* client.lists.create({
+      params,
+      payload: {
+        confirmationEmail: {
+          providerConnectionId: owner.connectionId,
+          subject,
+        },
+        doubleOptIn: true,
+        name: `Double opt-in ${nextSnsMessageId()}`,
+      },
+    });
+
+    const existing = (yield* client.contacts.list({
+      params,
+      query: { search: email },
+    })).contacts.find(
+      (contact) => contact.email.toLowerCase() === email.toLowerCase()
+    );
+
+    yield* existing === undefined
+      ? client.contacts.create({
+          params,
+          payload: { email, listIds: [list.id] },
+        })
+      : client.lists.addContacts({
+          params: { ...params, listId: list.id },
+          payload: { contactIds: [existing.id] },
+        });
+
+    // WARNING: the suite's test clock is frozen, so a send waiting for a send slot on it would never proceed.
+    yield* TestClock.withLive((yield* QueueWorker).deliverAll);
+
+    const sent = yield* (yield* SesOutbox).sent;
+
+    const index = sent.findIndex(
+      ({ email: outgoing }) =>
+        outgoing.to === email && outgoing.subject === subject
+    );
+
+    assert.isAtLeast(index, 0);
+
+    return `ses-${index + 1}`;
+  });
+
 const DAY_MS = 86_400_000;
 
 const RECIPIENTS_AT_ONCE = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -485,6 +534,174 @@ layer(TestApp, { timeout: "2 minutes" })(
             notification(
               sesBounce(sent.messageIdOf("gone@example.com"), "Permanent")
             )
+          );
+
+          assert.strictEqual(status, 200);
+          assert.deepStrictEqual(yield* suppressionsOf(victim), []);
+          assert.deepStrictEqual(yield* suppressionsOf(other), []);
+        })
+    );
+
+    test.effect(
+      "Suppresses an address on a double opt-in confirmation hard bounce or complaint without touching Campaign totals",
+      () =>
+        Effect.gen(function* confirmationHardBounceAndComplaint() {
+          const owner = yield* sesOrganization;
+          const sql = yield* SqlClient.SqlClient;
+
+          const bouncedId = yield* sendConfirmationThroughSes(
+            owner,
+            "bounced-confirm@example.com"
+          );
+
+          const complainedId = yield* sendConfirmationThroughSes(
+            owner,
+            "complained-confirm@example.com"
+          );
+
+          const bounceNotice = notification(sesBounce(bouncedId, "Permanent"));
+
+          const statuses = [
+            yield* postSigned(owner.url, bounceNotice),
+            yield* postSigned(owner.url, bounceNotice),
+            yield* postSigned(
+              owner.url,
+              notification(sesBounce(bouncedId, "Permanent"))
+            ),
+            yield* postSigned(
+              owner.url,
+              notification(sesComplaint(complainedId))
+            ),
+          ];
+
+          const totals = yield* sql`
+            select 1 from campaign_totals
+            where organization_id = ${owner.params.organizationId}
+          `;
+
+          const events = yield* sql`
+            select 1 from delivery_events
+            where organization_id = ${owner.params.organizationId}
+          `;
+
+          assert.deepStrictEqual(statuses, [200, 200, 200, 200]);
+          assert.sameDeepMembers(
+            [...(yield* suppressionsOf(owner))],
+            [
+              ["bounced-confirm@example.com", "hard-bounce"],
+              ["complained-confirm@example.com", "complaint"],
+            ]
+          );
+          assert.lengthOf(totals, 0);
+          assert.lengthOf(events, 0);
+        })
+    );
+
+    test.effect(
+      "Suppresses an address on its third soft bounce within 7 days across double opt-in confirmation emails and Campaigns",
+      () =>
+        Effect.gen(function* confirmationSoftBounces() {
+          const owner = yield* sesOrganization;
+          const sql = yield* SqlClient.SqlClient;
+
+          const softBounce = (messageId: string) =>
+            postSigned(
+              owner.url,
+              notification(sesBounce(messageId, "Transient"))
+            );
+
+          const first = yield* sendConfirmationThroughSes(
+            owner,
+            "soft-confirm@example.com"
+          );
+
+          const second = yield* sendConfirmationThroughSes(
+            owner,
+            "soft-confirm@example.com"
+          );
+
+          const third = yield* sendConfirmationThroughSes(
+            owner,
+            "soft-confirm@example.com"
+          );
+
+          const fourth = yield* sendConfirmationThroughSes(
+            owner,
+            "soft-confirm@example.com"
+          );
+
+          assert.strictEqual(yield* softBounce(first), 200);
+          yield* sql`
+            update confirmation_deliveries
+            set soft_bounced_at = ${EIGHT_DAYS_AGO}
+            where organization_id = ${owner.params.organizationId}
+              and provider_message_id = ${first}
+          `;
+
+          assert.strictEqual(yield* softBounce(second), 200);
+          assert.strictEqual(yield* softBounce(second), 200);
+          assert.strictEqual(yield* softBounce(third), 200);
+
+          const afterTwoInAWeek = yield* suppressionsOf(owner);
+
+          assert.strictEqual(yield* softBounce(fourth), 200);
+
+          assert.deepStrictEqual(afterTwoInAWeek, []);
+          assert.deepStrictEqual(yield* suppressionsOf(owner), [
+            ["soft-confirm@example.com", "soft-bounce"],
+          ]);
+
+          const mixedCampaign = yield* sendThroughSes(owner, [
+            "mixed-soft@example.com",
+          ]);
+
+          const mixedConfirmOne = yield* sendConfirmationThroughSes(
+            owner,
+            "mixed-soft@example.com"
+          );
+
+          const mixedConfirmTwo = yield* sendConfirmationThroughSes(
+            owner,
+            "mixed-soft@example.com"
+          );
+
+          assert.strictEqual(yield* softBounce(mixedConfirmOne), 200);
+          assert.strictEqual(yield* softBounce(mixedConfirmTwo), 200);
+          assert.deepStrictEqual(yield* suppressionsOf(owner), [
+            ["soft-confirm@example.com", "soft-bounce"],
+          ]);
+
+          assert.strictEqual(
+            yield* softBounce(
+              mixedCampaign.messageIdOf("mixed-soft@example.com")
+            ),
+            200
+          );
+          assert.sameDeepMembers(
+            [...(yield* suppressionsOf(owner))],
+            [
+              ["soft-confirm@example.com", "soft-bounce"],
+              ["mixed-soft@example.com", "soft-bounce"],
+            ]
+          );
+        })
+    );
+
+    test.effect(
+      "ignores feedback about another Organization's double opt-in confirmation email",
+      () =>
+        Effect.gen(function* anotherOrganizationsConfirmationEmail() {
+          const victim = yield* sesOrganization;
+          const other = yield* sesOrganization;
+
+          const confirmationMessageId = yield* sendConfirmationThroughSes(
+            victim,
+            "gone-confirm@example.com"
+          );
+
+          const status = yield* postSigned(
+            other.url,
+            notification(sesBounce(confirmationMessageId, "Permanent"))
           );
 
           assert.strictEqual(status, 200);

@@ -183,6 +183,25 @@ export const ConfirmationsLive = Layer.effect(
             subject: row.subject,
           }));
         }).pipe(Effect.orDie),
+
+      recordDelivery: (delivery) =>
+        Effect.gen(function* recordConfirmationDelivery() {
+          const organization = yield* currentOrganizationId;
+
+          yield* db.execute(sql`
+            insert into confirmation_deliveries (
+              organization_id,
+              provider_message_id,
+              contact_id,
+              email
+            )
+            select ${organization}, ${delivery.providerMessageId}, c.id, ${delivery.email}
+            from contacts as c
+            where c.organization_id = ${organization}
+              and c.id = ${delivery.contactId}
+            on conflict (organization_id, provider_message_id) do nothing
+          `);
+        }).pipe(Effect.orDie),
     };
   })
 );

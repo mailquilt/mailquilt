@@ -228,6 +228,7 @@ const commonBatchLayers = Layer.mergeAll(
     confirm: unused,
     confirmationOf: unused,
     pendingFor: unused,
+    recordDelivery: unused,
   }),
   Layer.succeed(ContactImports, {
     createFromStream: unused,
