@@ -59,7 +59,7 @@ import { migrateDatabase } from "@repo/db/migrate";
 import type { SignUpPolicy, UpdateCheck } from "@repo/domain";
 import { makeSnsSigner, sesNotificationsFor } from "@repo/providers/testing";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
-import { Context, Effect, Layer, Option, pipe, Redacted } from "effect";
+import { Clock, Context, Effect, Layer, Option, pipe, Redacted } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import type { Dns } from "effect/net";
@@ -336,6 +336,11 @@ export const SnsSigner =
 export const AppFetch =
   Context.Service<typeof globalThis.fetch>("test/AppFetch");
 
+/** Plain `fetch` to the app in process, running each request under the caller fiber's `Clock`. */
+export const AppFetchWithClock = Context.Service<
+  (input: string | URL | Request, init?: RequestInit) => Effect.Effect<Response>
+>("test/AppFetchWithClock");
+
 /**
  * The whole API assembled as the entry apps assemble it, with a migrated,
  * real Postgres from Testcontainers, the System Mailer outbox (or the real
@@ -425,8 +430,36 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
         (web) => Effect.promise(web.dispose)
       );
 
+      const liveClock = yield* Clock.Clock;
+
       const fetchInProcess: typeof globalThis.fetch = (input, init) =>
         app.handler(new Request(input, init));
+
+      const fetchWithClock = (
+        input: string | URL | Request,
+        init?: RequestInit
+      ) =>
+        Effect.gen(function* fetchInProcessWithClock() {
+          const clock = yield* Clock.Clock;
+
+          const requestClock: Clock.Clock = {
+            currentTimeMillis: clock.currentTimeMillis,
+            currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
+            currentTimeNanos: clock.currentTimeNanos,
+            currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+            monotonicTimeNanos: liveClock.monotonicTimeNanos,
+            monotonicTimeNanosUnsafe: () =>
+              liveClock.monotonicTimeNanosUnsafe(),
+            sleep: (duration) => liveClock.sleep(duration),
+          };
+
+          return yield* Effect.promise(() =>
+            app.handler(
+              new Request(input, init),
+              Context.make(Clock.Clock, requestClock)
+            )
+          );
+        });
 
       const client = yield* HttpApiClient.make(MailquiltApi, {
         baseUrl: APP_URL,
@@ -437,6 +470,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
 
       const context = Context.make(ApiClient, client).pipe(
         Context.add(AppFetch, fetchInProcess),
+        Context.add(AppFetchWithClock, fetchWithClock),
         Context.add(SnsSigner, snsSigner),
         Context.add(Campaigns, Context.get(databasePorts, Campaigns)),
         Context.add(ContactImports, Context.get(databasePorts, ContactImports)),
