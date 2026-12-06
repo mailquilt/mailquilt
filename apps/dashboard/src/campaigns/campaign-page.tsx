@@ -970,6 +970,7 @@ const BlockedActions = ({
   );
 
 interface Loaded {
+  readonly campaign: Campaign;
   readonly connections: readonly ProviderConnection[];
   readonly countedAt: number;
   readonly domains: readonly SendingDomain[];
@@ -985,11 +986,20 @@ const stillHolds = (refused: Refused, loaded: Loaded) => {
     return true;
   }
 
-  if (
-    refused.reason === "address" ||
-    refused.reason === "suspended" ||
-    refused.reason === "tracking-domain"
-  ) {
+  if (refused.reason === "tracking-domain") {
+    const stillMissingTrackingDomain =
+      loaded.organization.trackingDomain === null ||
+      refused.organization === loaded.organization;
+
+    const stillTracks =
+      loaded.campaign.trackOpens ||
+      loaded.campaign.trackClicks ||
+      refused.campaign === loaded.campaign;
+
+    return stillMissingTrackingDomain && stillTracks;
+  }
+
+  if (refused.reason === "address" || refused.reason === "suspended") {
     return refused.organization === loaded.organization;
   }
 
@@ -1004,7 +1014,7 @@ const stillHolds = (refused: Refused, loaded: Loaded) => {
   return refused.connections === loaded.connections;
 };
 
-// WARNING: a refusal other than "already sent" holds only until what it was about loads again (the recipient count, the connections, or the Organization for its postal address); after that the page goes by them, or Lists that gained subscribers would stay blocked.
+// WARNING: a refusal other than "already sent" or "tracking-domain" holds only until what it was about loads again (the recipient count, the connections, or the Organization for its postal address); after that the page goes by them, or Lists that gained subscribers would stay blocked. Organization doesn't say whether the install is hosted, so a tracking-domain refusal holds until a tracking domain is set or tracking is turned off on the Campaign.
 const stillRefused = (refused: Refused | undefined, loaded: Loaded) =>
   refused !== undefined && stillHolds(refused, loaded)
     ? refused.reason
@@ -1054,6 +1064,7 @@ const CampaignView = ({
   const [refused, setRefused] = useState<Refused>();
 
   const loaded: Loaded = {
+    campaign,
     connections,
     countedAt: count.dataUpdatedAt,
     domains,
