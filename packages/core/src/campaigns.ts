@@ -51,6 +51,7 @@ import type { Types } from "effect";
 
 import { BatchDeferred } from "./batch-deferred.ts";
 import { BatchStillSending } from "./batch-still-sending.ts";
+import { CampaignChanged } from "./campaign-changed.ts";
 import type { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import { sendConfirmationEmail } from "./confirmations.ts";
 import { processContactImport } from "./contact-imports.ts";
@@ -127,6 +128,17 @@ export type RecipientOutcome =
     }
   | { readonly contactId: ContactId; readonly failed: SendFailed };
 
+/**
+ * The Campaign fields verified by `requireCampaignReadyToSend` before
+ * `startSending` or `schedule` commits, compared atomically in the status
+ * transition so no database lock is held during DNS lookups.
+ */
+export interface CheckedCampaignSend {
+  readonly fromEmail: string;
+  readonly trackOpens: boolean;
+  readonly trackClicks: boolean;
+}
+
 /** Port: the Campaigns of the Organization the work acts in. */
 export class Campaigns extends Context.Service<
   Campaigns,
@@ -172,26 +184,30 @@ export class Campaigns extends Context.Service<
     ) => Effect.Effect<CampaignPage, never, CurrentOrganization>;
     /**
      * Moves a draft to `sending`, or with `scheduledAt`, a Campaign
-     * scheduled for that instant, and in the same transaction fixes who it
-     * goes to: every Contact with a subscribed Subscription to any of its
-     * Lists, none to a List it leaves out, no Opt-out and an address that
+     * scheduled for that instant, only if `fromEmail`, `trackOpens`, and
+     * `trackClicks` still match `checked`, and in the same transaction fixes
+     * who it goes to: every Contact with a subscribed Subscription to any of
+     * its Lists, none to a List it leaves out, no Opt-out and an address that
      * isn't Suppressed, once each, in one query, split into batches of
-     * `batchSize`. `enqueue` is given the
-     * number of batches and runs inside that transaction, so if it fails
-     * nothing changes. Fails, changing nothing, if the Campaign isn't a
-     * draft (or isn't scheduled for `scheduledAt`), has no Provider
-     * Connection, its Organization has no postal address, or there's no one
-     * to send it to. An address can be changed but never removed, so it's
-     * still there when the batches go out. A draft sent now loses any
-     * schedule it missed.
+     * `batchSize`. `enqueue` is given the number of batches and runs inside
+     * that transaction, so if it fails nothing changes. Fails with
+     * `CampaignChanged` if the Campaign is still in the expected status but
+     * one of its `checked` fields changed concurrently, or fails, changing
+     * nothing, if the Campaign isn't a draft (or isn't scheduled for
+     * `scheduledAt`), has no Provider Connection, its Organization has no
+     * postal address, or there's no one to send it to. An address can be
+     * changed but never removed, so it's still there when the batches go out.
+     * A draft sent now loses any schedule it missed.
      */
     readonly startSending: (
       id: CampaignId,
       batchSize: number,
+      checked: CheckedCampaignSend,
       enqueue: (batches: number) => Effect.Effect<void>,
       scheduledAt?: DateTime.Utc
     ) => Effect.Effect<
       Campaign,
+      | CampaignChanged
       | CampaignNotFound
       | CampaignNotDraft
       | OrganizationSuspended
@@ -202,16 +218,21 @@ export class Campaigns extends Context.Service<
     >;
     /**
      * Makes a draft, or a scheduled Campaign, `scheduled` for `at` in
-     * `timeZone`, after the checks `startSending` makes, in one transaction
-     * that `schedule` joins, so if it fails nothing changes.
+     * `timeZone`, only if `fromEmail`, `trackOpens`, and `trackClicks` still
+     * match `checked`, after the checks `startSending` makes, in one
+     * transaction that `schedule` joins, so if it fails nothing changes. Fails
+     * with `CampaignChanged` if the Campaign is still a draft or scheduled but
+     * one of its `checked` fields changed concurrently.
      */
     readonly schedule: (
       id: CampaignId,
       at: DateTime.Utc,
       timeZone: string,
+      checked: CheckedCampaignSend,
       schedule: Effect.Effect<void>
     ) => Effect.Effect<
       Campaign,
+      | CampaignChanged
       | CampaignNotFound
       | CampaignNotDraft
       | OrganizationSuspended
@@ -362,6 +383,17 @@ const requireTrackingDomainIfHosted = (
       return yield* new TrackingDomainRequired();
     }
   });
+
+const MAX_SEND_CHECK_ATTEMPTS = 3;
+
+const checkedSendOf = (
+  campaign: Pick<Campaign, "from" | "trackClicks" | "trackOpens">
+) =>
+  ({
+    fromEmail: campaign.from.email,
+    trackClicks: campaign.trackClicks,
+    trackOpens: campaign.trackOpens,
+  }) satisfies CheckedCampaignSend;
 
 const requireCampaignReadyToSend = (
   campaign: Pick<Campaign, "from" | "trackClicks" | "trackOpens">
@@ -630,27 +662,43 @@ export const scheduleCampaign = (
       return yield* new ScheduleInPast();
     }
 
-    const campaign = yield* campaigns.get(id);
+    for (let attempt = 0; attempt < MAX_SEND_CHECK_ATTEMPTS; attempt += 1) {
+      const campaign = yield* campaigns.get(id);
 
-    if (campaign.status !== "draft" && campaign.status !== "scheduled") {
-      return yield* new CampaignNotDraft();
+      if (campaign.status !== "draft" && campaign.status !== "scheduled") {
+        return yield* new CampaignNotDraft();
+      }
+
+      yield* requireCampaignReadyToSend(campaign);
+
+      const scheduled = yield* campaigns
+        .schedule(
+          id,
+          at,
+          request.timeZone,
+          checkedSendOf(campaign),
+          scheduler.schedule(
+            new StartScheduledCampaign({
+              at,
+              campaignId: id,
+              organizationId: organization.id,
+            }),
+            at
+          )
+        )
+        .pipe(
+          Effect.map(Option.some),
+          Effect.catchTag("CampaignChanged", () =>
+            Effect.succeed(Option.none())
+          )
+        );
+
+      if (Option.isSome(scheduled)) {
+        return scheduled.value;
+      }
     }
 
-    yield* requireCampaignReadyToSend(campaign);
-
-    return yield* campaigns.schedule(
-      id,
-      at,
-      request.timeZone,
-      scheduler.schedule(
-        new StartScheduledCampaign({
-          at,
-          campaignId: id,
-          organizationId: organization.id,
-        }),
-        at
-      )
-    );
+    return yield* new CampaignNotDraft();
   });
 
 /**
@@ -663,17 +711,33 @@ export const sendCampaign = (id: CampaignId) =>
     const campaigns = yield* Campaigns;
     const queue = yield* Queue;
     const organization = yield* CurrentOrganization;
-    const campaign = yield* campaigns.get(id);
 
-    if (campaign.status !== "draft") {
-      return yield* new CampaignNotDraft();
+    for (let attempt = 0; attempt < MAX_SEND_CHECK_ATTEMPTS; attempt += 1) {
+      const campaign = yield* campaigns.get(id);
+
+      if (campaign.status !== "draft") {
+        return yield* new CampaignNotDraft();
+      }
+
+      yield* requireCampaignReadyToSend(campaign);
+
+      const started = yield* campaigns
+        .startSending(id, SEND_BATCH_SIZE, checkedSendOf(campaign), (batches) =>
+          queue.enqueue(batchMessages(organization.id, id, batches))
+        )
+        .pipe(
+          Effect.map(Option.some),
+          Effect.catchTag("CampaignChanged", () =>
+            Effect.succeed(Option.none())
+          )
+        );
+
+      if (Option.isSome(started)) {
+        return started.value;
+      }
     }
 
-    yield* requireCampaignReadyToSend(campaign);
-
-    return yield* campaigns.startSending(id, SEND_BATCH_SIZE, (batches) =>
-      queue.enqueue(batchMessages(organization.id, id, batches))
-    );
+    return yield* new CampaignNotDraft();
   });
 
 /** Makes a scheduled Campaign a draft again. */
@@ -740,17 +804,21 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
     const missed = (reason: MissedScheduleReason) => () =>
       campaigns.missSchedule(message.campaignId, message.at, reason);
 
-    const campaign = yield* campaigns
-      .get(message.campaignId)
-      .pipe(Effect.option);
+    for (let attempt = 0; attempt < MAX_SEND_CHECK_ATTEMPTS; attempt += 1) {
+      const campaign = yield* campaigns
+        .get(message.campaignId)
+        .pipe(Effect.option);
 
-    if (
-      Option.isSome(campaign) &&
-      campaign.value.status === "scheduled" &&
-      campaign.value.schedule !== null &&
-      DateTime.toEpochMillis(campaign.value.schedule.at) ===
-        DateTime.toEpochMillis(message.at)
-    ) {
+      if (
+        Option.isNone(campaign) ||
+        campaign.value.status !== "scheduled" ||
+        campaign.value.schedule === null ||
+        DateTime.toEpochMillis(campaign.value.schedule.at) !==
+          DateTime.toEpochMillis(message.at)
+      ) {
+        return;
+      }
+
       const ready = yield* requireCampaignReadyToSend(campaign.value).pipe(
         Effect.as(true),
         Effect.catchTags({
@@ -770,30 +838,47 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
       if (!ready) {
         return;
       }
+
+      const outcome = yield* campaigns
+        .startSending(
+          message.campaignId,
+          SEND_BATCH_SIZE,
+          checkedSendOf(campaign.value),
+          (batches) =>
+            queue.enqueue(
+              batchMessages(message.organizationId, message.campaignId, batches)
+            ),
+          message.at
+        )
+        .pipe(
+          Effect.as("done" as const),
+          Effect.catchTags({
+            CampaignChanged: () => Effect.succeed("retry" as const),
+            CampaignNotDraft: () => Effect.succeed("done" as const),
+            CampaignNotFound: () => Effect.succeed("done" as const),
+            NoSubscribedContacts: () =>
+              missed("no-subscribed-contacts")().pipe(
+                Effect.as("done" as const)
+              ),
+            OrganizationSuspended: () =>
+              missed("organization-suspended")().pipe(
+                Effect.as("done" as const)
+              ),
+            ProviderConnectionNotFound: () =>
+              missed("no-provider-connection")().pipe(
+                Effect.as("done" as const)
+              ),
+          }),
+          // WARNING: scheduling needs a postal address, and one can't be removed, so its absence now is a defect.
+          Effect.orDie
+        );
+
+      if (outcome === "done") {
+        return;
+      }
     }
 
-    yield* campaigns
-      .startSending(
-        message.campaignId,
-        SEND_BATCH_SIZE,
-        (batches) =>
-          queue.enqueue(
-            batchMessages(message.organizationId, message.campaignId, batches)
-          ),
-        message.at
-      )
-      .pipe(
-        Effect.asVoid,
-        Effect.catchTags({
-          CampaignNotDraft: () => Effect.void,
-          CampaignNotFound: () => Effect.void,
-          NoSubscribedContacts: missed("no-subscribed-contacts"),
-          OrganizationSuspended: missed("organization-suspended"),
-          ProviderConnectionNotFound: missed("no-provider-connection"),
-        }),
-        // WARNING: scheduling needs a postal address, and one can't be removed, so its absence now is a defect.
-        Effect.orDie
-      );
+    return yield* Effect.die(new CampaignChanged());
   }).pipe(asQueuedFor(message));
 
 const SERVER_FAILURES = new Set<SendFailureReason>([

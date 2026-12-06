@@ -1,18 +1,28 @@
 import { PgClient } from "@effect/sql-pg";
 import { assert, layer } from "@effect/vitest";
 import {
+  addSendingDomain,
   asInstanceAdmin,
   asMemberOf,
   asSignedIn,
+  Campaigns,
+  createCampaign,
   CredentialCipher,
+  DeploymentMode,
   Invitations,
   Members,
   Organizations,
   Preferences,
   ProviderConnections,
+  Queue,
+  scheduleCampaign,
+  Scheduler,
+  sendCampaign,
   Sessions,
   SignupForms,
+  updateCampaign,
 } from "@repo/core";
+import { txtRecord } from "@repo/core/testing";
 import {
   ContactIdSchema,
   InvitationIdSchema,
@@ -31,9 +41,11 @@ import {
   Redacted,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { Dns } from "effect/net";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
+import { CampaignsLive } from "../src/campaigns.ts";
 import { DatabaseLive } from "../src/database.ts";
 import { InstanceLive } from "../src/instance.ts";
 import { InvitationsLive } from "../src/invitations.ts";
@@ -43,6 +55,7 @@ import { OrganizationsLive } from "../src/organizations.ts";
 import { PreferencesLive } from "../src/preferences.ts";
 import { ProviderConnectionsLive } from "../src/provider-connections.ts";
 import { RateLimiterLive } from "../src/rate-limiter.ts";
+import { SendingDomainsLive } from "../src/sending-domains.ts";
 import { SignupFormsLive } from "../src/signup-forms.ts";
 import { emptyDatabase, PostgresLive } from "./postgres.ts";
 
@@ -128,6 +141,14 @@ const setupDatabase = Effect.gen(function* setupLockingDatabase() {
     ),
     PreferencesLive.pipe(Layer.provide(database)),
     RateLimiterLive.pipe(Layer.provide(database)),
+    CampaignsLive.pipe(
+      Layer.provide(database),
+      Layer.provide(SecureRandom.layerWebCrypto)
+    ),
+    SendingDomainsLive.pipe(
+      Layer.provide(database),
+      Layer.provide(SecureRandom.layerWebCrypto)
+    ),
     SignupFormsLive.pipe(
       Layer.provide(database),
       Layer.provide(SecureRandom.layerWebCrypto)
@@ -529,6 +550,429 @@ layer(PostgresLive, { timeout: "2 minutes" })(
           }).pipe(Effect.provide(connB));
 
           assert.strictEqual(inserted?.count, 1);
+        })
+    );
+
+    test.effect(
+      "catches concurrent Campaign edits during Sending Domain DNS checks on send and schedule",
+      () =>
+        Effect.gen(function* sendingDomainCasRace() {
+          const { repos } = yield* setupDatabase;
+          const listId = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn05a");
+
+          const contactId = ContactIdSchema.make(
+            "cnt_01h455vb4pex5vsknk084sn05a"
+          );
+
+          const READY_DKIM_KEY =
+            "v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC";
+
+          const makePausedDns = (
+            pauseHost: string,
+            dnsStarted: Deferred.Deferred<undefined>,
+            allowDnsToFinish: Deferred.Deferred<undefined>,
+            queriedHosts: string[]
+          ) => {
+            let pausedOnce = false;
+
+            return Layer.succeed(
+              Dns.Dns,
+              Dns.make({
+                lookup: () => Effect.die("Unexpected DNS lookup"),
+                resolve: (hostname, recordType) =>
+                  Effect.gen(function* resolveScripted() {
+                    queriedHosts.push(hostname);
+
+                    if (!pausedOnce && hostname === pauseHost) {
+                      pausedOnce = true;
+                      yield* Deferred.succeed(dnsStarted, undefined);
+                      yield* Deferred.await(allowDnsToFinish);
+                    }
+
+                    if (
+                      recordType === "TXT" &&
+                      (hostname === "s1._domainkey.ready.example" ||
+                        hostname === "s1._domainkey.other-ready.example")
+                    ) {
+                      return [txtRecord(READY_DKIM_KEY)];
+                    }
+
+                    if (
+                      recordType === "TXT" &&
+                      (hostname === "_dmarc.ready.example" ||
+                        hostname === "_dmarc.other-ready.example")
+                    ) {
+                      return [txtRecord("v=DMARC1; p=reject")];
+                    }
+
+                    return [];
+                  }),
+              })
+            );
+          };
+
+          const seedFixture = Effect.gen(function* seedCampaignFixture() {
+            const sql = yield* SqlClient.SqlClient;
+            const organizations = yield* Organizations;
+            const connections = yield* ProviderConnections;
+
+            yield* organizations.updatePostalAddress("1 High Street");
+            yield* addSendingDomain({
+              dkimSelectors: ["s1"],
+              domain: "ready.example",
+            });
+            yield* addSendingDomain({
+              dkimSelectors: ["s1"],
+              domain: "other-ready.example",
+            });
+
+            yield* sql`
+              insert into lists (id, organization_id, name)
+              values (${listId}, ${ORG_ID}, 'News')
+            `;
+            yield* sql`
+              insert into contacts (id, organization_id, email)
+              values (${contactId}, ${ORG_ID}, 'ada@example.com')
+            `;
+            yield* sql`
+              insert into subscriptions (id, organization_id, list_id, contact_id, status)
+              values ('sub_01h455vb4pex5vsknk084sn05a', ${ORG_ID}, ${listId}, ${contactId}, 'subscribed')
+            `;
+
+            const connection = yield* connections.create({
+              credentials: Option.none(),
+              emailsPerMinute: Option.none(),
+              from: { email: "news@ready.example", name: "Acme" },
+              name: "SMTP",
+              provider: "smtp",
+              smtp: {
+                host: "smtp.ready.example",
+                port: 587,
+                security: "starttls",
+              },
+            });
+
+            return connection.id;
+          }).pipe(
+            asMemberOf(ORG_ID, "owner"),
+            asSignedIn(),
+            Effect.provide(repos)
+          );
+
+          const connectionId = yield* seedFixture;
+
+          const baseDraft = (
+            fromEmail: string,
+            options?: {
+              readonly trackClicks?: boolean;
+              readonly trackOpens?: boolean;
+            }
+          ) => ({
+            excludedListIds: [] as const,
+            from: { email: fromEmail, name: "Acme" },
+            html: "<p>Hello</p>",
+            listIds: [listId] as const,
+            providerConnectionId: connectionId,
+            subject: "Hello",
+            trackClicks: options?.trackClicks ?? false,
+            trackOpens: options?.trackOpens ?? false,
+          });
+
+          yield* Effect.gen(function* sendSwapToUnverified() {
+            const dnsStarted = yield* Deferred.make<undefined>();
+            const allowDns = yield* Deferred.make<undefined>();
+            const queriedHosts: string[] = [];
+            let enqueued = 0;
+
+            const env = Layer.mergeAll(
+              repos,
+              Layer.succeed(DeploymentMode, { hosted: false }),
+              Layer.succeed(Queue, {
+                enqueue: (messages) =>
+                  Effect.sync(() => {
+                    enqueued += messages.length;
+                  }),
+              }),
+              Layer.succeed(Scheduler, {
+                schedule: () => Effect.void,
+              }),
+              makePausedDns(
+                "s1._domainkey.ready.example",
+                dnsStarted,
+                allowDns,
+                queriedHosts
+              )
+            );
+
+            yield* Effect.gen(function* runSendRace() {
+              const draft = yield* createCampaign(
+                baseDraft("news@ready.example")
+              );
+
+              const sendFiber = yield* sendCampaign(draft.id).pipe(
+                Effect.flip,
+                Effect.forkChild
+              );
+
+              yield* Deferred.await(dnsStarted);
+              yield* updateCampaign(
+                draft.id,
+                baseDraft("news@unverified.example")
+              );
+              yield* Deferred.succeed(allowDns, undefined);
+
+              const failure = yield* Fiber.join(sendFiber);
+              const campaigns = yield* Campaigns;
+              const after = yield* campaigns.get(draft.id);
+              const sql = yield* SqlClient.SqlClient;
+
+              const [recipientCount] = yield* sql<{ readonly count: number }>`
+                select count(*)::int as count
+                from campaign_recipients
+                where campaign_id = ${draft.id}
+              `;
+
+              assert.strictEqual(failure._tag, "SendingDomainRequired");
+              assert.strictEqual(after.status, "draft");
+              assert.strictEqual(after.from.email, "news@unverified.example");
+              assert.strictEqual(enqueued, 0);
+              assert.strictEqual(recipientCount?.count, 0);
+            }).pipe(
+              asMemberOf(ORG_ID, "owner"),
+              asSignedIn(),
+              Effect.provide(env)
+            );
+          });
+
+          yield* Effect.gen(function* scheduleSwapToUnverified() {
+            const dnsStarted = yield* Deferred.make<undefined>();
+            const allowDns = yield* Deferred.make<undefined>();
+            const queriedHosts: string[] = [];
+            let scheduledJobs = 0;
+
+            const env = Layer.mergeAll(
+              repos,
+              Layer.succeed(DeploymentMode, { hosted: false }),
+              Layer.succeed(Queue, { enqueue: () => Effect.void }),
+              Layer.succeed(Scheduler, {
+                schedule: () =>
+                  Effect.sync(() => {
+                    scheduledJobs += 1;
+                  }),
+              }),
+              makePausedDns(
+                "s1._domainkey.ready.example",
+                dnsStarted,
+                allowDns,
+                queriedHosts
+              )
+            );
+
+            yield* Effect.gen(function* runScheduleRace() {
+              const draft = yield* createCampaign(
+                baseDraft("news@ready.example")
+              );
+
+              const scheduleFiber = yield* scheduleCampaign(draft.id, {
+                localDateTime: "2099-12-01T09:00",
+                timeZone: "UTC",
+              }).pipe(Effect.flip, Effect.forkChild);
+
+              yield* Deferred.await(dnsStarted);
+              yield* updateCampaign(
+                draft.id,
+                baseDraft("news@unverified.example")
+              );
+              yield* Deferred.succeed(allowDns, undefined);
+
+              const failure = yield* Fiber.join(scheduleFiber);
+              const campaigns = yield* Campaigns;
+              const after = yield* campaigns.get(draft.id);
+
+              assert.strictEqual(failure._tag, "SendingDomainRequired");
+              assert.strictEqual(after.status, "draft");
+              assert.isNull(after.schedule);
+              assert.strictEqual(scheduledJobs, 0);
+            }).pipe(
+              asMemberOf(ORG_ID, "owner"),
+              asSignedIn(),
+              Effect.provide(env)
+            );
+          });
+
+          yield* Effect.gen(function* sendTrackingToggleRace() {
+            const dnsStarted = yield* Deferred.make<undefined>();
+            const allowDns = yield* Deferred.make<undefined>();
+            const queriedHosts: string[] = [];
+            let enqueued = 0;
+            let scheduledJobs = 0;
+
+            const env = Layer.mergeAll(
+              repos,
+              Layer.succeed(DeploymentMode, { hosted: true }),
+              Layer.succeed(Queue, {
+                enqueue: (messages) =>
+                  Effect.sync(() => {
+                    enqueued += messages.length;
+                  }),
+              }),
+              Layer.succeed(Scheduler, {
+                schedule: () =>
+                  Effect.sync(() => {
+                    scheduledJobs += 1;
+                  }),
+              }),
+              makePausedDns(
+                "s1._domainkey.ready.example",
+                dnsStarted,
+                allowDns,
+                queriedHosts
+              )
+            );
+
+            yield* Effect.gen(function* runTrackingRace() {
+              const organizations = yield* Organizations;
+
+              const draft = yield* createCampaign(
+                baseDraft("news@ready.example", { trackOpens: false })
+              );
+
+              const sendFiber = yield* sendCampaign(draft.id).pipe(
+                Effect.flip,
+                Effect.forkChild
+              );
+
+              yield* Deferred.await(dnsStarted);
+              yield* organizations.updateTrackingDomain("track.ready.example");
+              yield* updateCampaign(
+                draft.id,
+                baseDraft("news@ready.example", { trackOpens: true })
+              );
+              yield* organizations.updateTrackingDomain(null);
+              yield* Deferred.succeed(allowDns, undefined);
+
+              const failure = yield* Fiber.join(sendFiber);
+              const campaigns = yield* Campaigns;
+              const after = yield* campaigns.get(draft.id);
+
+              assert.strictEqual(failure._tag, "TrackingDomainRequired");
+              assert.strictEqual(after.status, "draft");
+              assert.strictEqual(enqueued, 0);
+            }).pipe(
+              asMemberOf(ORG_ID, "owner"),
+              asSignedIn(),
+              Effect.provide(env)
+            );
+
+            const clickDnsStarted = yield* Deferred.make<undefined>();
+            const clickAllowDns = yield* Deferred.make<undefined>();
+
+            const clickEnv = Layer.mergeAll(
+              repos,
+              Layer.succeed(DeploymentMode, { hosted: true }),
+              Layer.succeed(Queue, { enqueue: () => Effect.void }),
+              Layer.succeed(Scheduler, {
+                schedule: () =>
+                  Effect.sync(() => {
+                    scheduledJobs += 1;
+                  }),
+              }),
+              makePausedDns(
+                "s1._domainkey.ready.example",
+                clickDnsStarted,
+                clickAllowDns,
+                queriedHosts
+              )
+            );
+
+            yield* Effect.gen(function* runClickTrackingScheduleRace() {
+              const organizations = yield* Organizations;
+
+              const draft = yield* createCampaign(
+                baseDraft("news@ready.example", { trackClicks: false })
+              );
+
+              const scheduleFiber = yield* scheduleCampaign(draft.id, {
+                localDateTime: "2099-12-01T09:00",
+                timeZone: "UTC",
+              }).pipe(Effect.flip, Effect.forkChild);
+
+              yield* Deferred.await(clickDnsStarted);
+              yield* organizations.updateTrackingDomain("track.ready.example");
+              yield* updateCampaign(
+                draft.id,
+                baseDraft("news@ready.example", { trackClicks: true })
+              );
+              yield* organizations.updateTrackingDomain(null);
+              yield* Deferred.succeed(clickAllowDns, undefined);
+
+              const failure = yield* Fiber.join(scheduleFiber);
+              const campaigns = yield* Campaigns;
+              const after = yield* campaigns.get(draft.id);
+
+              assert.strictEqual(failure._tag, "TrackingDomainRequired");
+              assert.strictEqual(after.status, "draft");
+              assert.isNull(after.schedule);
+              assert.strictEqual(scheduledJobs, 0);
+            }).pipe(
+              asMemberOf(ORG_ID, "owner"),
+              asSignedIn(),
+              Effect.provide(clickEnv)
+            );
+          });
+
+          yield* Effect.gen(function* sendSwapToOtherReadyDomain() {
+            const dnsStarted = yield* Deferred.make<undefined>();
+            const allowDns = yield* Deferred.make<undefined>();
+            const queriedHosts: string[] = [];
+            let enqueued = 0;
+
+            const env = Layer.mergeAll(
+              repos,
+              Layer.succeed(DeploymentMode, { hosted: false }),
+              Layer.succeed(Queue, {
+                enqueue: (messages) =>
+                  Effect.sync(() => {
+                    enqueued += messages.length;
+                  }),
+              }),
+              Layer.succeed(Scheduler, { schedule: () => Effect.void }),
+              makePausedDns(
+                "s1._domainkey.ready.example",
+                dnsStarted,
+                allowDns,
+                queriedHosts
+              )
+            );
+
+            yield* Effect.gen(function* runOtherReadyRace() {
+              const draft = yield* createCampaign(
+                baseDraft("news@ready.example")
+              );
+
+              const sendFiber = yield* sendCampaign(draft.id).pipe(
+                Effect.forkChild
+              );
+
+              yield* Deferred.await(dnsStarted);
+              yield* updateCampaign(
+                draft.id,
+                baseDraft("news@other-ready.example")
+              );
+              yield* Deferred.succeed(allowDns, undefined);
+
+              const sent = yield* Fiber.join(sendFiber);
+
+              assert.strictEqual(sent.status, "sending");
+              assert.strictEqual(sent.from.email, "news@other-ready.example");
+              assert.strictEqual(enqueued, 1);
+              assert.include(queriedHosts, "s1._domainkey.other-ready.example");
+            }).pipe(
+              asMemberOf(ORG_ID, "owner"),
+              asSignedIn(),
+              Effect.provide(env)
+            );
+          });
         })
     );
   }

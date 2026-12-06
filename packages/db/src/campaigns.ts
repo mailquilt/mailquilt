@@ -1,5 +1,5 @@
-import type { RecipientOutcome } from "@repo/core";
-import { Campaigns, currentOrganizationId } from "@repo/core";
+import type { CheckedCampaignSend, RecipientOutcome } from "@repo/core";
+import { CampaignChanged, Campaigns, currentOrganizationId } from "@repo/core";
 import type {
   CampaignDraft,
   CampaignId,
@@ -139,6 +139,13 @@ const toCampaign = (row: SummaryRow & { readonly html: string }) => ({
 
 const inOrganization = (organization: OrganizationId, id: CampaignId) =>
   and(eq(campaigns.organizationId, organization), eq(campaigns.id, id));
+
+const matchesCheckedSend = (checked: CheckedCampaignSend) =>
+  and(
+    eq(campaigns.fromEmail, checked.fromEmail),
+    eq(campaigns.trackOpens, checked.trackOpens),
+    eq(campaigns.trackClicks, checked.trackClicks)
+  );
 
 const draftColumns = (draft: typeof CampaignDraft.Type) => ({
   fromEmail: draft.from.email,
@@ -346,6 +353,35 @@ export const CampaignsLive = Layer.effect(
 
     const notDraftOrMissing = (organization: OrganizationId, id: CampaignId) =>
       refusedOrMissing(organization, id, new CampaignNotDraft());
+
+    const changedNotDraftOrMissing = (
+      organization: OrganizationId,
+      id: CampaignId,
+      matchesExpectedState: (row: {
+        readonly scheduledAt: Date | null;
+        readonly status: string;
+      }) => boolean
+    ) =>
+      Effect.gen(function* inspectChangedOrMissing() {
+        const [row] = yield* db
+          .select({
+            scheduledAt: campaigns.scheduledAt,
+            status: campaigns.status,
+          })
+          .from(campaigns)
+          .where(inOrganization(organization, id))
+          .pipe(Effect.orDie);
+
+        if (row === undefined) {
+          return yield* new CampaignNotFound();
+        }
+
+        if (matchesExpectedState(row)) {
+          return yield* new CampaignChanged();
+        }
+
+        return yield* new CampaignNotDraft();
+      });
 
     // WARNING: run after the outcomes it counts commit, never in their transaction, or it would miss another batch's outcomes committing at the same time, and the Campaign would stay sending.
     const finishIfDone = (organization: OrganizationId, id: CampaignId) =>
@@ -926,7 +962,7 @@ export const CampaignsLive = Layer.effect(
           return { unsettled: rows[0]?.unsettled === true };
         }).pipe(Effect.orDie),
 
-      startSending: (id, batchSize, enqueue, scheduledAt) =>
+      startSending: (id, batchSize, checked, enqueue, scheduledAt) =>
         db
           .transaction(() =>
             Effect.gen(function* startSending() {
@@ -956,7 +992,8 @@ export const CampaignsLive = Layer.effect(
                             campaigns.scheduledAt,
                             DateTime.toDateUtc(scheduledAt)
                           )
-                        )
+                        ),
+                    matchesCheckedSend(checked)
                   )
                 )
                 .returning({
@@ -965,7 +1002,17 @@ export const CampaignsLive = Layer.effect(
                 .pipe(Effect.orDie);
 
               if (started === undefined) {
-                return yield* notDraftOrMissing(organization, id);
+                return yield* changedNotDraftOrMissing(
+                  organization,
+                  id,
+                  (row) =>
+                    sendNow
+                      ? row.status === "draft"
+                      : row.status === "scheduled" &&
+                        row.scheduledAt !== null &&
+                        row.scheduledAt.getTime() ===
+                          DateTime.toEpochMillis(scheduledAt)
+                );
               }
 
               if (started.providerConnectionId === null) {
@@ -1028,7 +1075,7 @@ export const CampaignsLive = Layer.effect(
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),
 
-      schedule: (id, at, timeZone, schedule) =>
+      schedule: (id, at, timeZone, checked, schedule) =>
         db
           .transaction(() =>
             Effect.gen(function* scheduleCampaign() {
@@ -1047,7 +1094,8 @@ export const CampaignsLive = Layer.effect(
                 .where(
                   and(
                     inOrganization(organization, id),
-                    inArray(campaigns.status, ["draft", "scheduled"])
+                    inArray(campaigns.status, ["draft", "scheduled"]),
+                    matchesCheckedSend(checked)
                   )
                 )
                 .returning({
@@ -1056,7 +1104,11 @@ export const CampaignsLive = Layer.effect(
                 .pipe(Effect.orDie);
 
               if (scheduled === undefined) {
-                return yield* notDraftOrMissing(organization, id);
+                return yield* changedNotDraftOrMissing(
+                  organization,
+                  id,
+                  (row) => row.status === "draft" || row.status === "scheduled"
+                );
               }
 
               if (scheduled.providerConnectionId === null) {
