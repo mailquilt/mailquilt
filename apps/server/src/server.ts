@@ -24,20 +24,52 @@ import {
  */
 export const HTTP_SHUTDOWN_TIMEOUT = Duration.seconds(10);
 
+const URL_QUERY_OR_HASH_DELIMITER = /[?#;]/u;
+
 const stripSearchAndHash = (url: string) => {
-  const queryIndex = url.indexOf("?");
-  const hashIndex = url.indexOf("#");
-  let end = url.length;
+  const index = url.search(URL_QUERY_OR_HASH_DELIMITER);
 
-  if (queryIndex !== -1 && queryIndex < end) {
-    end = queryIndex;
+  return index === -1 ? url : url.slice(0, index);
+};
+
+const scrubError = (error: Error) => {
+  const scrubbed = new Error(scrubLogText(error.message));
+
+  scrubbed.name = scrubLogText(error.name);
+  scrubbed.stack = scrubLogText(
+    error.stack ?? `${scrubbed.name}: ${scrubbed.message}`
+  );
+
+  return scrubbed;
+};
+
+const scrubFailureExit = <E>(
+  response: HttpServerResponse.HttpServerResponse,
+  cause: Cause.Cause<E>
+) => {
+  if (Cause.hasInterruptsOnly(cause)) {
+    return Exit.failCause(
+      Cause.fromReasons([...cause.reasons, Cause.makeDieReason(response)])
+    );
   }
 
-  if (hashIndex !== -1 && hashIndex < end) {
-    end = hashIndex;
-  }
+  const interruptReasons = cause.reasons.filter(Cause.isInterruptReason);
 
-  return url.slice(0, end);
+  const errorCause = Cause.fromReasons(
+    cause.reasons.filter((reason) => !Cause.isInterruptReason(reason))
+  );
+
+  const scrubbedReasons = Cause.prettyErrors(errorCause, {
+    includeCauseInStack: true,
+  }).map((error) => Cause.makeDieReason(scrubError(error)));
+
+  return Exit.failCause(
+    Cause.fromReasons([
+      ...scrubbedReasons,
+      ...interruptReasons,
+      Cause.makeDieReason(response),
+    ])
+  );
 };
 
 const isClientAbortOnly = <E>(cause: Cause.Cause<E>) =>
@@ -50,9 +82,11 @@ const isClientAbortOnly = <E>(cause: Cause.Cause<E>) =>
 
 /**
  * Replacement for Effect's default `HttpMiddleware.logger`. Strips query
- * strings and hashes from logged URLs and scrubs every failure/defect cause
- * through `scrubLogText` so credentials, signed tokens, and email addresses
- * never reach stdout or OTLP logs.
+ * strings (including `;`-delimited parameters) and hashes from logged URLs and
+ * scrubs every failure/defect cause through `scrubLogText` before logging and
+ * before re-emitting to `HttpMiddleware.tracer`, so credentials, signed
+ * tokens, password-reset path tokens, and email addresses never reach stdout,
+ * OTLP logs, or OTLP trace spans.
  */
 export const scrubbedHttpLogger = HttpMiddleware.make((httpApp) =>
   Effect.gen(function* logHttpRequest() {
@@ -85,7 +119,10 @@ export const scrubbedHttpLogger = HttpMiddleware.make((httpApp) =>
         if (Option.isSome(cause) && !isClientAbortOnly(cause.value)) {
           return Effect.logError("HTTP request failed", {
             cause: scrubLogText(Cause.pretty(cause.value)),
-          }).pipe(Effect.annotateLogs(annotations), Effect.andThen(exit));
+          }).pipe(
+            Effect.annotateLogs(annotations),
+            Effect.andThen(scrubFailureExit(response, cause.value))
+          );
         }
 
         return Effect.log("Sent HTTP response").pipe(
