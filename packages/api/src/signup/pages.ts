@@ -32,13 +32,6 @@ export const signupFormPage = ({
       Fragment,
       null,
       form.description === null ? null : h("p", null, form.description),
-      error === undefined
-        ? null
-        : h(
-            "div",
-            { className: "mq-notice", role: "alert" },
-            h("p", null, error)
-          ),
       h(
         "form",
         { action, method: "post" },
@@ -51,15 +44,32 @@ export const signupFormPage = ({
             "Email address"
           ),
           h("input", {
+            "aria-describedby":
+              error === undefined ? undefined : "signup-email-error",
+            "aria-invalid": error === undefined ? undefined : true,
             autoComplete: "email",
-            className: "mq-signup-input",
+            className:
+              error === undefined
+                ? "mq-signup-input"
+                : "mq-signup-input mq-signup-input-error",
             defaultValue: email ?? "",
             id: "signup-email",
             name: "email",
             placeholder: "you@example.com",
             required: true,
             type: "email",
-          })
+          }),
+          error === undefined
+            ? null
+            : h(
+                "p",
+                {
+                  className: "mq-signup-error",
+                  id: "signup-email-error",
+                  role: "alert",
+                },
+                error
+              )
         ),
         challenge.kind === "turnstile"
           ? h("div", {
@@ -107,13 +117,14 @@ export const submittedSignupPage = (form: PublicSignupForm) => {
     body: h("p", null, form.successMessage ?? defaultMessage),
     sender: form.organizationName,
     tabTitle: "Submitted —",
-    title: form.heading ?? form.listName,
+    title: form.doubleOptIn ? "Check your email" : "You’re subscribed",
   });
 };
 
 /** Shown when a signup slug doesn't exist or its signup form is unpublished. */
 export const notFoundSignupPage = () =>
   page({
+    block: "empty",
     body: h("p", null, "This signup page isn’t available."),
     title: "Signup page not found",
   });
@@ -121,6 +132,7 @@ export const notFoundSignupPage = () =>
 /** Shown when an IP exceeds the 10-per-minute signup form submission rate limit. */
 export const rateLimitedSignupPage = () =>
   page({
+    block: "empty",
     body: h("p", null, "Too many attempts. Please try again in a moment."),
     title: "Slow down a little",
   });

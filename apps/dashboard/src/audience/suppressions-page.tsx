@@ -127,23 +127,9 @@ const COLUMNS = helper.columns([
   }),
   helper.accessor((row) => row.suppression, {
     cell: ({ getValue }) => {
-      const { createdAt, reason } = getValue();
+      const { reason } = getValue();
 
-      return (
-        <>
-          <span className="max-sm:hidden">
-            <ReasonLabel reason={reason} />
-          </span>
-          <span className="sm:hidden">
-            <ReasonLabel day={formatDay(createdAt)} reason={reason} />
-            {reason === "manual" ? null : (
-              <span className="mt-1 flex">
-                <CantBeRemoved />
-              </span>
-            )}
-          </span>
-        </>
-      );
+      return <ReasonLabel reason={reason} />;
     },
     header: "Reason",
     id: "reason",
@@ -162,9 +148,7 @@ const COLUMNS = helper.columns([
       row.original.suppression.reason === "manual" ? (
         <RemoveAction {...row.original} />
       ) : (
-        <span className="max-sm:hidden">
-          <CantBeRemoved />
-        </span>
+        <CantBeRemoved />
       ),
     header: () => <span className="sr-only">Actions</span>,
     id: "actions",
@@ -172,15 +156,15 @@ const COLUMNS = helper.columns([
 ]);
 
 const COLUMN_CLASSES = {
-  actions: "whitespace-nowrap text-right max-sm:self-start sm:w-px",
-  day: "w-px whitespace-nowrap pr-10 sm:max-md:hidden",
+  actions: "whitespace-nowrap text-right sm:w-px",
+  day: "whitespace-nowrap pr-10 max-sm:pr-0 sm:w-px sm:max-md:hidden",
   email: "min-w-0 sm:max-w-[34rem]",
   reason: "whitespace-nowrap",
 };
 
 const AREAS = {
-  actions: "side",
-  day: "hide",
+  actions: "action",
+  day: "side",
   email: "main",
   reason: "sub",
 } satisfies Record<string, StackedArea>;

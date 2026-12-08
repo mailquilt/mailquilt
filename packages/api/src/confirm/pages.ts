@@ -79,6 +79,7 @@ export const unsubscribedConfirmationPage = (confirmation: ConfirmationPage) =>
 /** For a confirmation link that expired, was cut short, changed, or no longer names anyone. */
 export const brokenConfirmationLinkPage = () =>
   page({
+    block: "empty",
     body: h(
       "p",
       null,

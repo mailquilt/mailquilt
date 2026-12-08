@@ -382,7 +382,10 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
 
     renderCampaignPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More campaign actions" })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Send test" }));
 
     const dialog = await screen.findByRole("dialog", {
       name: "Send a test email",
@@ -422,7 +425,10 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
 
     renderCampaignPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More campaign actions" })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Send test" }));
 
     const dialog = await screen.findByRole("dialog", {
       name: "Send a test email",

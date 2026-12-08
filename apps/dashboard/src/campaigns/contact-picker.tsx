@@ -1,4 +1,4 @@
-import { Input, Select } from "@cloudflare/kumo";
+import { Combobox } from "@cloudflare/kumo";
 import { MAX_CONTACT_SEARCH_LENGTH } from "@repo/domain";
 
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -8,8 +8,16 @@ import { TryAgain } from "./list-choice.tsx";
 
 export type ContactPickerState = ReturnType<typeof useContactPicker>;
 
+interface ContactOption {
+  readonly id: string;
+  readonly isSample: boolean;
+  readonly label: string;
+}
+
 /**
- * Contact dropdown shared between Campaign preview and Send test email dialog.
+ * Searchable Contact combobox shared between Campaign preview and Send test
+ * email dialog. Combines sample-value selection, debounced server email
+ * search, and cursor paging in a single control.
  */
 export const ContactPickerSelect = ({
   ariaLabel,
@@ -19,6 +27,7 @@ export const ContactPickerSelect = ({
   onSelect,
   picker,
   sampleLabel,
+  searchLabel = "Find contact by email",
 }: {
   ariaLabel?: string;
   className?: string;
@@ -27,37 +36,112 @@ export const ContactPickerSelect = ({
   onSelect?: (value: string) => void;
   picker: ContactPickerState;
   sampleLabel: string;
-}) => (
-  <Select
-    aria-label={ariaLabel}
-    className={className}
-    description={description}
-    label={label}
-    onValueChange={(value) => {
-      const next = value === null ? SAMPLE_CONTACT_VALUE : String(value);
+  searchLabel?: string;
+}) => {
+  const sampleOption: ContactOption = {
+    id: SAMPLE_CONTACT_VALUE,
+    isSample: true,
+    label: sampleLabel,
+  };
 
-      picker.selectByValue(next);
-      onSelect?.(next);
-    }}
-    renderValue={() =>
-      picker.selectedContact === undefined
-        ? sampleLabel
-        : picker.selectedContact.email
-    }
-    value={
-      picker.selectedContact === undefined
-        ? SAMPLE_CONTACT_VALUE
-        : picker.selectedContact.id
-    }
-  >
-    <Select.Option value={SAMPLE_CONTACT_VALUE}>{sampleLabel}</Select.Option>
-    {picker.contacts.map((contact) => (
-      <Select.Option key={contact.id} value={contact.id}>
-        {contact.email}
-      </Select.Option>
-    ))}
-  </Select>
-);
+  const contactOptions: ContactOption[] = picker.contacts.map((contact) => ({
+    id: contact.id,
+    isSample: false,
+    label: contact.email,
+  }));
+
+  const options: ContactOption[] = [sampleOption, ...contactOptions];
+
+  const selectedOption =
+    picker.selectedContact === undefined
+      ? sampleOption
+      : (contactOptions.find(
+          (option) => option.id === picker.selectedContact?.id
+        ) ?? {
+          id: picker.selectedContact.id,
+          isSample: false,
+          label: picker.selectedContact.email,
+        });
+
+  return (
+    <Combobox
+      description={description}
+      filter={null}
+      inputValue={picker.search}
+      isItemEqualToValue={(item: ContactOption, value: ContactOption) =>
+        item.id === value.id
+      }
+      items={options}
+      itemToStringLabel={(item: ContactOption) => item.label}
+      label={label}
+      onInputValueChange={(next) => picker.setSearch(next)}
+      onValueChange={(value: ContactOption | null) => {
+        const next = value === null ? SAMPLE_CONTACT_VALUE : value.id;
+
+        picker.selectByValue(next);
+        onSelect?.(next);
+      }}
+      value={selectedOption}
+    >
+      <Combobox.TriggerValue aria-label={ariaLabel} className={className}>
+        <span className="truncate">{selectedOption.label}</span>
+      </Combobox.TriggerValue>
+      <Combobox.Content align="start" className="min-w-72">
+        <Combobox.Input
+          aria-label={searchLabel}
+          className="max-sm:text-lg pointer-coarse:text-lg"
+          maxLength={MAX_CONTACT_SEARCH_LENGTH}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+            }
+          }}
+          placeholder="Find contact by email…"
+        />
+        <Combobox.List>
+          {options.map((option) => (
+            <Combobox.Item key={option.id} value={option}>
+              <span
+                className={option.isSample ? "text-kumo-subtle" : undefined}
+              >
+                {option.label}
+              </span>
+            </Combobox.Item>
+          ))}
+        </Combobox.List>
+        {contactOptions.length === 0 && picker.search.trim() !== "" ? (
+          <p className="px-3 py-2 text-xs text-kumo-subtle">
+            No contacts match “{picker.search.trim()}”.
+          </p>
+        ) : null}
+        {picker.hasPrevious || picker.hasNext ? (
+          <div className="flex items-center justify-between gap-2 border-t border-kumo-hairline px-2 py-1.5">
+            <BusyButton
+              busy={picker.isFetching}
+              disabled={!picker.hasPrevious}
+              onClick={picker.handlePreviousPage}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Previous
+            </BusyButton>
+            <BusyButton
+              busy={picker.isFetching}
+              disabled={!picker.hasNext}
+              onClick={picker.handleNextPage}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Next
+            </BusyButton>
+          </div>
+        ) : null}
+      </Combobox.Content>
+    </Combobox>
+  );
+};
 
 /**
  * Loading and focus-safe retry status for the Contact picker. Wrap the
@@ -94,61 +178,3 @@ export const ContactPickerStatus = ({
     ) : null}
   </>
 );
-
-/**
- * Email filter input and cursor pager for Organizations with more than one
- * page of Contacts. Prevents Enter from submitting an enclosing form and caps
- * input to `MAX_CONTACT_SEARCH_LENGTH`.
- */
-export const ContactPickerSearchPager = ({
-  inputClassName,
-  picker,
-  searchLabel,
-}: {
-  inputClassName: string;
-  picker: ContactPickerState;
-  searchLabel: string;
-}) => {
-  if (!picker.hasMoreControls) {
-    return null;
-  }
-
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Input
-        aria-label={searchLabel}
-        className={inputClassName}
-        maxLength={MAX_CONTACT_SEARCH_LENGTH}
-        onChange={(event) => picker.setSearch(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-          }
-        }}
-        placeholder="Find contact by email…"
-        type="search"
-        value={picker.search}
-      />
-      <BusyButton
-        busy={picker.isFetching}
-        disabled={!picker.hasPrevious}
-        onClick={picker.handlePreviousPage}
-        size="sm"
-        type="button"
-        variant="secondary"
-      >
-        Previous
-      </BusyButton>
-      <BusyButton
-        busy={picker.isFetching}
-        disabled={!picker.hasNext}
-        onClick={picker.handleNextPage}
-        size="sm"
-        type="button"
-        variant="secondary"
-      >
-        Next
-      </BusyButton>
-    </div>
-  );
-};

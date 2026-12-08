@@ -11,11 +11,7 @@ import { useMemo, useState } from "react";
 
 import { useContactPicker } from "./campaign-contact-picker.ts";
 import { useCampaignPreview } from "./campaigns-api.ts";
-import {
-  ContactPickerSearchPager,
-  ContactPickerSelect,
-  ContactPickerStatus,
-} from "./contact-picker.tsx";
+import { ContactPickerSelect, ContactPickerStatus } from "./contact-picker.tsx";
 import { EmailPreview } from "./email-preview.tsx";
 
 const SAMPLE_EMAIL = "preview@example.com";
@@ -141,76 +137,69 @@ const PreviewToolbar = ({
 
   return (
     <div
-      className="flex flex-col gap-2 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 outline-none"
+      className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 outline-none"
       tabIndex={-1}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-          <span className="shrink-0 text-xs font-medium text-kumo-subtle">
-            Preview as
+      <div className="flex min-w-0 flex-wrap items-center gap-2.5 max-sm:w-full">
+        <span className="shrink-0 text-xs font-medium text-kumo-subtle">
+          Preview as
+        </span>
+        <ContactPickerSelect
+          ariaLabel="Preview as"
+          className="h-8 max-w-60 min-w-44 text-xs max-sm:h-9 max-sm:max-w-none max-sm:flex-1"
+          picker={picker}
+          sampleLabel="Sample values"
+          searchLabel="Filter preview contacts by email"
+        />
+        <ContactPickerStatus inline picker={picker} />
+        {fieldHint === undefined ? null : (
+          <span className="hidden text-xs text-kumo-subtle sm:inline">
+            {fieldHint}
           </span>
-          <ContactPickerSelect
-            ariaLabel="Preview as"
-            className="h-8 max-w-60 min-w-44 text-sm"
-            picker={picker}
-            sampleLabel="Sample values"
-          />
-          <ContactPickerStatus inline picker={picker} />
-          {fieldHint === undefined ? null : (
-            <span className="hidden text-xs text-kumo-subtle sm:inline">
-              {fieldHint}
-            </span>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <fieldset className="inline-flex h-8 items-center rounded-lg border border-kumo-line bg-kumo-control p-0.5">
-            <legend className="sr-only">Preview width</legend>
-            <button
-              aria-pressed={!mobile}
-              className={segmentClass(!mobile)}
-              onClick={() => onViewport("desktop")}
-              type="button"
-            >
-              Desktop
-            </button>
-            <button
-              aria-pressed={mobile}
-              className={segmentClass(mobile)}
-              onClick={() => onViewport("mobile")}
-              type="button"
-            >
-              Mobile
-            </button>
-          </fieldset>
-
-          <fieldset className="inline-flex h-8 items-center rounded-lg border border-kumo-line bg-kumo-control p-0.5">
-            <legend className="sr-only">Preview theme</legend>
-            <button
-              aria-pressed={!dark}
-              className={segmentClass(!dark)}
-              onClick={() => onTheme("light")}
-              type="button"
-            >
-              Light
-            </button>
-            <button
-              aria-pressed={dark}
-              className={segmentClass(dark)}
-              onClick={() => onTheme("dark")}
-              type="button"
-            >
-              Dark
-            </button>
-          </fieldset>
-        </div>
+        )}
       </div>
 
-      <ContactPickerSearchPager
-        inputClassName="h-8 max-w-60 text-xs max-sm:text-lg pointer-coarse:text-lg"
-        picker={picker}
-        searchLabel="Filter preview contacts by email"
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <fieldset className="inline-flex h-8 items-center rounded-lg bg-kumo-control p-0.5 ring ring-kumo-line max-sm:h-9">
+          <legend className="sr-only">Preview width</legend>
+          <button
+            aria-pressed={!mobile}
+            className={segmentClass(!mobile)}
+            onClick={() => onViewport("desktop")}
+            type="button"
+          >
+            Desktop
+          </button>
+          <button
+            aria-pressed={mobile}
+            className={segmentClass(mobile)}
+            onClick={() => onViewport("mobile")}
+            type="button"
+          >
+            Mobile
+          </button>
+        </fieldset>
+
+        <fieldset className="inline-flex h-8 items-center rounded-lg bg-kumo-control p-0.5 ring ring-kumo-line max-sm:h-9">
+          <legend className="sr-only">Preview theme</legend>
+          <button
+            aria-pressed={!dark}
+            className={segmentClass(!dark)}
+            onClick={() => onTheme("light")}
+            type="button"
+          >
+            Light
+          </button>
+          <button
+            aria-pressed={dark}
+            className={segmentClass(dark)}
+            onClick={() => onTheme("dark")}
+            type="button"
+          >
+            Dark
+          </button>
+        </fieldset>
+      </div>
     </div>
   );
 };
@@ -331,6 +320,8 @@ export const CampaignPreviewFrame = ({
     ? withMissingAddressSlot(serverPreview.data.html, organization)
     : clientHtml;
 
+  const mobile = viewport === "mobile";
+
   return (
     <div className="overflow-hidden rounded-xl border border-kumo-line bg-kumo-base">
       <PreviewToolbar
@@ -341,9 +332,10 @@ export const CampaignPreviewFrame = ({
         viewport={viewport}
       />
 
-      <div className="bg-kumo-recessed p-4 sm:p-6">
+      <div className={mobile ? "bg-kumo-recessed p-4 sm:p-6" : ""}>
         <div
           className="mq-preview-card"
+          data-preview-flush={mobile ? undefined : "true"}
           data-preview-theme={theme}
           data-preview-viewport={viewport}
         >

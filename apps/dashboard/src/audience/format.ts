@@ -42,6 +42,10 @@ export const formatDay = (date: DateTime.Utc) => {
       });
 };
 
+/** Ends a phrase cleanly with one period, avoiding "Co.." when a name already ends in ".". */
+export const sentenceEnd = (text: string) =>
+  text.endsWith(".") ? text : `${text}.`;
+
 /** A zero-width space: where a line may break, unseen. */
 export const WRAP_POINT = String.fromCodePoint(0x20_0b);
 

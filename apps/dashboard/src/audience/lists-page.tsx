@@ -24,7 +24,7 @@ import { TableRegion } from "../layout/table-region.tsx";
 import { useLists } from "./audience-api.ts";
 import { DataTable } from "./data-table.tsx";
 import type { StackedArea } from "./data-table.tsx";
-import { formatCount, formatDay } from "./format.ts";
+import { formatCount, formatDay, sentenceEnd } from "./format.ts";
 import { NewListDialog } from "./new-list-dialog.tsx";
 import { STATUS_LABELS, StatusBlock } from "./subscription-status.tsx";
 
@@ -136,11 +136,22 @@ const COLUMNS = helper.columns([
             </span>
           )}
           <span className="text-sm text-kumo-subtle tabular-nums">
-            <span className="font-medium text-kumo-strong">
-              {formatCount(subscribed)}
-            </span>{" "}
-            subscribed, {formatCount(pending)} pending,{" "}
-            {formatCount(unsubscribed)} unsubscribed
+            <span className="whitespace-nowrap">
+              <span className="font-medium text-kumo-strong">
+                {formatCount(subscribed)}
+              </span>
+              {"\u00A0"}subscribed
+            </span>
+            ,{" "}
+            <span className="whitespace-nowrap">
+              {formatCount(pending)}
+              {"\u00A0"}pending
+            </span>
+            ,{" "}
+            <span className="whitespace-nowrap">
+              {formatCount(unsubscribed)}
+              {"\u00A0"}unsubscribed
+            </span>
           </span>
         </>
       );
@@ -331,7 +342,7 @@ export const ListsPage = ({ organization }: { organization: Organization }) => {
           ? undefined
           : newList
       }
-      description={`What people agreed to receive from ${organization.name}. A campaign goes to the contacts subscribed to its lists.`}
+      description={`What people agreed to receive from ${sentenceEnd(organization.name)} A campaign goes to the contacts subscribed to its lists.`}
       title="Lists"
       titleDetail={
         lists.data === undefined || lists.data.length === 0

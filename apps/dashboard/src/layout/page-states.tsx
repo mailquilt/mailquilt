@@ -71,7 +71,7 @@ export const PageLoadFailed = ({
         <BusyButton
           busy={retrying}
           busyLabel="Trying again…"
-          className="w-full justify-center"
+          className="w-full justify-center max-sm:h-11"
           onClick={onRetry}
           type="button"
           variant="primary"

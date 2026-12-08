@@ -1,3 +1,5 @@
+import { Link } from "@cloudflare/kumo";
+
 import { AuthHeading } from "../layout/auth-layout.tsx";
 import { SendLinkForm } from "./send-link-form.tsx";
 
@@ -22,6 +24,12 @@ export const LinkExpired = ({
         {expired ? "This link has expired" : "This link doesn’t work"}
       </AuthHeading>
       <SendLinkForm onSent={onSent} />
+      <p className="mt-6 text-center text-sm text-kumo-subtle">
+        Already verified?{" "}
+        <Link className="font-medium" href="/sign-in">
+          Sign in
+        </Link>
+      </p>
     </>
   );
 };

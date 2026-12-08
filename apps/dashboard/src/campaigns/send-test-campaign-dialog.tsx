@@ -15,11 +15,7 @@ import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
 import { useContactPicker } from "./campaign-contact-picker.ts";
 import { useSendCampaignTest } from "./campaigns-api.ts";
-import {
-  ContactPickerSearchPager,
-  ContactPickerSelect,
-  ContactPickerStatus,
-} from "./contact-picker.tsx";
+import { ContactPickerSelect, ContactPickerStatus } from "./contact-picker.tsx";
 import { dnsProblemOf } from "./send-campaign-dialog.tsx";
 
 const SECONDS_PER_MINUTE = 60;
@@ -165,18 +161,14 @@ export const SendTestCampaignDialog = ({
         <div className="flex flex-col gap-2 outline-none" tabIndex={-1}>
           <ContactPickerSelect
             className="w-full max-sm:h-11 pointer-coarse:h-11"
-            description="Choose any Contact to check how their custom fields and fallbacks render."
+            description="Choose any contact to check how their custom fields and fallbacks render."
             label="Fill merge tags as"
             onSelect={() => setOutcome(undefined)}
             picker={picker}
             sampleLabel={`${account.email} (sample values)`}
-          />
-          <ContactPickerStatus picker={picker} />
-          <ContactPickerSearchPager
-            inputClassName="h-8 flex-1 text-xs max-sm:text-lg pointer-coarse:text-lg"
-            picker={picker}
             searchLabel="Filter test contacts by email"
           />
+          <ContactPickerStatus picker={picker} />
         </div>
 
         {outcome?.kind === "sent" ? (

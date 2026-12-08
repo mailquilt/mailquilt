@@ -43,7 +43,7 @@ export const SignInPage = ({
         turnstileSiteKey={turnstileSiteKey}
       />
       {signUp === "open" ? (
-        <p className="mt-7 text-base text-kumo-subtle">
+        <p className="mt-6 text-center text-sm text-kumo-subtle">
           New to Mailquilt?{" "}
           <Link className="font-medium" href="/sign-up">
             Create an account

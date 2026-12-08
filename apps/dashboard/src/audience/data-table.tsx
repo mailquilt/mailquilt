@@ -7,7 +7,14 @@ import type { ReactTable, RowData, TableFeatures } from "@tanstack/react-table";
  * checkbox, the main line, the second line, beside the main line, a line of
  * its own under the rest, or not shown.
  */
-export type StackedArea = "check" | "main" | "sub" | "side" | "foot" | "hide";
+export type StackedArea =
+  | "action"
+  | "check"
+  | "foot"
+  | "hide"
+  | "main"
+  | "side"
+  | "sub";
 
 /**
  * A TanStack table drawn with Kumo's `Table` and its default header, with

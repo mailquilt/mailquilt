@@ -9,8 +9,8 @@ import { LabeledSelect } from "./labeled-select.tsx";
 const BAD_INPUT_SENTINEL = "__bad_input__";
 
 const BOOLEAN_FILTER_OPTIONS = [
-  { label: "Yes (true)", value: "true" },
-  { label: "No (false)", value: "false" },
+  { label: "Yes", value: "true" },
+  { label: "No", value: "false" },
 ] as const;
 
 const FILTER_INPUT_TYPES = {
@@ -116,7 +116,7 @@ const FilterValueField = ({
           aria-describedby={errorId}
           aria-invalid={error !== undefined || undefined}
           aria-label="Value"
-          className="w-full"
+          className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
           id={inputId}
           items={BOOLEAN_FILTER_OPTIONS}
           onValueChange={(next) => onChange(String(next))}
@@ -126,7 +126,7 @@ const FilterValueField = ({
         <Input
           aria-describedby={errorId}
           aria-invalid={error !== undefined || undefined}
-          className="w-full max-sm:text-lg pointer-coarse:text-lg"
+          className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
           id={inputId}
           inputMode={field.type === "number" ? "decimal" : undefined}
           onChange={(event) =>
@@ -357,42 +357,34 @@ export const FieldFilterDialog = ({
         noValidate
         onSubmit={handleSubmit}
       >
-        <div className="flex flex-col gap-1">
-          <span className="text-sm font-medium text-kumo-strong">Field</span>
-          <LabeledSelect
-            aria-label="Custom field"
-            className="w-full"
-            items={fields.map((field) => ({
-              label: field.name,
-              value: field.key,
-            }))}
-            onValueChange={(next) => handleFieldChange(String(next))}
-            value={selectedField?.key ?? ""}
-          />
-        </div>
+        <LabeledSelect
+          className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+          items={fields.map((field) => ({
+            label: field.name,
+            value: field.key,
+          }))}
+          label="Custom field"
+          onValueChange={(next) => handleFieldChange(String(next))}
+          value={selectedField?.key ?? ""}
+        />
 
-        <div className="flex flex-col gap-1">
-          <span className="text-sm font-medium text-kumo-strong">
-            Condition
-          </span>
-          <LabeledSelect
-            aria-label="Condition"
-            className="w-full"
-            items={allowedOperators.map((op) => ({
-              label: OPERATOR_LABELS[op],
-              value: op,
-            }))}
-            onValueChange={(next) => {
-              const nextOp = allowedOperators.find((item) => item === next);
+        <LabeledSelect
+          className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+          items={allowedOperators.map((op) => ({
+            label: OPERATOR_LABELS[op],
+            value: op,
+          }))}
+          label="Condition"
+          onValueChange={(next) => {
+            const nextOp = allowedOperators.find((item) => item === next);
 
-              if (nextOp !== undefined) {
-                setOperator(nextOp);
-                setError(undefined);
-              }
-            }}
-            value={operator}
-          />
-        </div>
+            if (nextOp !== undefined) {
+              setOperator(nextOp);
+              setError(undefined);
+            }
+          }}
+          value={operator}
+        />
 
         {operator === "exists" || selectedField === undefined ? null : (
           <FilterValueField

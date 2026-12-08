@@ -172,9 +172,9 @@ layer(
 
         const pages = [
           { path: "/abuse", text: ABUSE_EMAIL },
-          { path: "/legal/terms", text: "Terms of Service" },
-          { path: "/legal/privacy", text: "Privacy Policy" },
-          { path: "/legal/acceptable-use", text: "Acceptable Use Policy" },
+          { path: "/legal/terms", text: "Terms of service" },
+          { path: "/legal/privacy", text: "Privacy policy" },
+          { path: "/legal/acceptable-use", text: "Acceptable use policy" },
         ];
 
         for (const page of pages) {

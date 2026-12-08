@@ -118,13 +118,11 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
           <Navigation counts={{}} />
         )
       }
+      notice={account.instanceAdmin ? <UpdateAvailableBanner /> : null}
       organization={active}
       switcher={<OrganizationSwitcher />}
     >
       <CrashPlaceContext value="page">
-        {account.instanceAdmin && !blockedByOrganizations ? (
-          <UpdateAvailableBanner />
-        ) : null}
         {blockedByOrganizations ? <OrganizationsUnavailable /> : children}
       </CrashPlaceContext>
     </Frame>

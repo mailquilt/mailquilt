@@ -95,6 +95,7 @@ export const stoppedAllPage = (unsubscription: UnsubscribePage) =>
 /** For a link that was cut short, changed, or no longer names anyone. */
 export const brokenLinkPage = () =>
   page({
+    block: "empty",
     body: h(
       "p",
       null,

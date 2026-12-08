@@ -10,36 +10,42 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 import { HealthStatus } from "../health/health-status.tsx";
 import { NotFound } from "../layout/not-found.tsx";
 import { RouterLink } from "../layout/router-link.tsx";
-import { themeScript } from "../theme/theme.ts";
+import { syncTheme, themeScript } from "../theme/theme.ts";
 
 import appCss from "../styles.css?url";
 
-const RootDocument = ({ children }: { children: React.ReactNode }) => (
-  <html data-theme="mailquilt" lang="en" suppressHydrationWarning>
-    <head>
-      <ScriptOnce>{themeScript}</ScriptOnce>
-      <HeadContent />
-    </head>
-    <body className="bg-(--mq-frame) text-kumo-default">
-      {children}
-      <TanStackDevtools
-        config={{ position: "bottom-right" }}
-        plugins={[
-          {
-            name: "Tanstack Router",
-            render: <TanStackRouterDevtoolsPanel />,
-          },
-        ]}
-      />
-      <Scripts />
-    </body>
-  </html>
-);
+const RootDocument = ({ children }: { children: React.ReactNode }) => {
+  useLayoutEffect(() => {
+    syncTheme();
+  }, []);
+
+  return (
+    <html data-theme="mailquilt" lang="en" suppressHydrationWarning>
+      <head>
+        <ScriptOnce>{themeScript}</ScriptOnce>
+        <HeadContent />
+      </head>
+      <body className="bg-(--mq-frame) text-kumo-default">
+        {children}
+        <TanStackDevtools
+          config={{ position: "bottom-right" }}
+          plugins={[
+            {
+              name: "Tanstack Router",
+              render: <TanStackRouterDevtoolsPanel />,
+            },
+          ]}
+        />
+        <Scripts />
+      </body>
+    </html>
+  );
+};
 
 const Root = () => {
   // WARNING: toasts portal into a layer after the page; in body they come before "Skip to content" in the Tab order.

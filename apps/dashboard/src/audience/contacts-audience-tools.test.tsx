@@ -104,11 +104,18 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     const searchInput = await screen.findByLabelText("Search contacts");
 
     expect(
-      screen.getByRole("link", { name: "Custom fields" }).getAttribute("href")
-    ).toBe("/contacts/fields");
-    expect(
       screen.getByRole("link", { name: "Import CSV" }).getAttribute("href")
     ).toBe("/contacts/import");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "More contact actions" })
+    );
+
+    const customFieldsItem = await screen.findByRole("menuitem", {
+      name: "Custom fields",
+    });
+
+    expect(customFieldsItem.getAttribute("href")).toBe("/contacts/fields");
 
     fireEvent.change(searchInput, { target: { value: "ada@" } });
     fireEvent.submit(searchInput.closest("form") ?? document.body);
@@ -244,9 +251,12 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
       />
     );
 
-    const exportBtn = await screen.findByRole("button", { name: "Export CSV" });
-
-    fireEvent.click(exportBtn);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More contact actions" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Export CSV" })
+    );
 
     const dialog = await screen.findByRole("dialog");
 
@@ -581,7 +591,12 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
       />
     );
 
-    fireEvent.click(await screen.findByRole("button", { name: "Export CSV" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More contact actions" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Export CSV" })
+    );
 
     const dialog = await screen.findByRole("dialog");
 

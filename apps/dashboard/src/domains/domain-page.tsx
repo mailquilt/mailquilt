@@ -153,7 +153,7 @@ const Passed = ({ record }: { record: DnsRecordRow }) => (
     </span>
     <span className="min-w-0 text-kumo-subtle">
       <span className="font-medium text-kumo-default">{record.type}</span>{" "}
-      <span className="font-mono text-xs">
+      <span className="mr-0.5 font-mono text-xs">
         <Breakable value={record.name} />
       </span>{" "}
       passes.
@@ -177,11 +177,11 @@ const ToDo = ({ record }: { record: DnsRecordRow }) => {
 
   return (
     <div
-      className="flex min-w-0 flex-col gap-2.5 rounded-xl bg-kumo-base p-4 ring ring-kumo-hairline"
+      className="flex min-w-0 flex-col gap-3.5 rounded-xl bg-kumo-base p-4 ring ring-kumo-hairline max-sm:p-3.5"
       ref={box}
     >
       <Found record={record} />
-      <dl className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-sm max-sm:grid-cols-[minmax(0,1fr)] max-sm:gap-y-1 max-sm:[&_dd]:mb-2">
+      <dl className="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-x-4 gap-y-3 text-sm max-sm:grid-cols-[minmax(0,1fr)] max-sm:gap-y-1 max-sm:[&_dd]:mb-2.5 max-sm:[&_dd:last-child]:mb-0">
         <dt className="text-kumo-subtle">Type</dt>
         <dd className="font-medium text-kumo-strong">{record.type}</dd>
         <dt className="text-kumo-subtle">Name</dt>
@@ -221,28 +221,39 @@ const Steps = ({
         return (
           <li
             aria-current={state === "next" ? "step" : undefined}
-            className={`relative grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-5 max-sm:grid-cols-[2rem_minmax(0,1fr)] max-sm:gap-x-4 ${last ? "" : "pb-10"}`}
+            className={`relative grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-5 max-sm:grid-cols-1 max-sm:gap-y-3 ${last ? "" : "pb-10 max-sm:pb-8"}`}
             key={group}
           >
-            {last ? null : <StepSeam done={state === "done"} />}
-            <StepBlock number={index + 1} state={state} />
-            <div className="flex min-w-0 flex-col gap-3 pt-1.5 max-sm:pt-0.5">
-              <h2
-                className="font-display text-display-xs font-semibold text-kumo-strong outline-none"
-                tabIndex={-1}
-              >
-                <span className="sr-only">
-                  Step {index + 1}
-                  {STEP_NOTE[state]}
+            {last ? null : (
+              <span className="contents max-sm:hidden">
+                <StepSeam done={state === "done"} />
+              </span>
+            )}
+            <span className="contents max-sm:hidden">
+              <StepBlock number={index + 1} state={state} />
+            </span>
+            <div className="flex min-w-0 flex-col gap-3 pt-1.5 max-sm:pt-0">
+              <div className="flex items-center gap-3">
+                <span className="hidden shrink-0 max-sm:inline-flex">
+                  <StepBlock number={index + 1} state={state} />
                 </span>
-                {stepTitle(group, domain, ses)}
-                {group === "spf" ? (
-                  <span className="font-normal text-kumo-subtle">
-                    {" "}
-                    (optional)
+                <h2
+                  className="font-display text-display-xs font-semibold text-kumo-strong outline-none"
+                  tabIndex={-1}
+                >
+                  <span className="sr-only">
+                    Step {index + 1}
+                    {STEP_NOTE[state]}
                   </span>
-                ) : null}
-              </h2>
+                  {stepTitle(group, domain, ses)}
+                  {group === "spf" ? (
+                    <span className="font-normal text-kumo-subtle">
+                      {" "}
+                      (optional)
+                    </span>
+                  ) : null}
+                </h2>
+              </div>
               <p className={`max-w-[42rem] ${BODY}`}>
                 {stepAbout(group, domain, ses)}
               </p>
@@ -458,6 +469,7 @@ const DomainView = ({
                   {checking ? "Checking…" : "Check now"}
                 </Button>
                 <DomainMenu
+                  bordered
                   domain={domain}
                   onRemove={() => removing.setOpen(true)}
                   triggerRef={menuButton}

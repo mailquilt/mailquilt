@@ -56,7 +56,7 @@ export const PageHeader = ({
       </p>
     </div>
     {actions === undefined ? null : (
-      <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:*:min-w-fit max-sm:*:flex-1 max-sm:*:justify-center max-sm:*:whitespace-nowrap">
+      <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:*:min-w-fit max-sm:*:flex-1 max-sm:*:justify-center max-sm:*:whitespace-nowrap max-sm:[&>[aria-haspopup=menu]]:flex-none">
         {actions}
       </div>
     )}

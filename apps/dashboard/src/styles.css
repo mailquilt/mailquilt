@@ -101,6 +101,14 @@
   --mq-patch-ink: #111113;
   --mq-patch-grey: #71717a;
   --mq-patch-pale: #adadb5;
+  /* Subtle control outlines (inputs, selects, checkboxes, switches). */
+  --mq-control-border: #bebec7;
+  --mq-focus-border: rgb(17 17 19 / 0.55);
+  --mq-focus-halo: rgb(17 17 19 / 0.08);
+  --mq-google-blue: #4285f4;
+  --mq-google-green: #34a853;
+  --mq-google-yellow: #fbbc05;
+  --mq-google-red: #ea4335;
   --mq-danger-button: #b91c1c;
   --mq-danger-button-hover: #991b1b;
 
@@ -111,6 +119,7 @@
   --text-color-kumo-inverse: #ffffff;
   --text-color-kumo-brand: #d4380f;
   --text-color-kumo-link: #111113;
+  --text-color-kumo-info: var(--text-color-kumo-default);
 
   --color-kumo-canvas: #fafafa;
   --color-kumo-base: #ffffff;
@@ -122,7 +131,9 @@
   --color-kumo-fill-hover: #f4f4f5;
   --color-kumo-interact: #d4d4d8;
   --color-kumo-hairline: #e4e4e7;
-  --color-kumo-line: rgb(17 17 19 / 0.12);
+  --color-kumo-line: rgb(17 17 19 / 0.14);
+  --color-kumo-info: var(--color-kumo-line);
+  --color-kumo-info-tint: var(--color-kumo-tint);
   --color-kumo-brand: #111113;
   --color-kumo-brand-hover: #3f3f46;
   --color-kumo-focus: #111113;
@@ -143,6 +154,9 @@
   --mq-patch-ink: #e4e4e7;
   --mq-patch-grey: #8b949e;
   --mq-patch-pale: #57575f;
+  --mq-control-border: #4a4a55;
+  --mq-focus-border: rgb(240 246 252 / 0.6);
+  --mq-focus-halo: rgb(240 246 252 / 0.12);
 
   --text-color-kumo-default: #e4e4e7;
   --text-color-kumo-strong: #f0f6fc;
@@ -151,6 +165,7 @@
   --text-color-kumo-inverse: #111113;
   --text-color-kumo-brand: #ec6236;
   --text-color-kumo-link: #f0f6fc;
+  --text-color-kumo-info: var(--text-color-kumo-default);
 
   --color-kumo-canvas: #111113;
   --color-kumo-base: #18181b;
@@ -163,6 +178,8 @@
   --color-kumo-interact: #3f3f46;
   --color-kumo-hairline: #27272a;
   --color-kumo-line: #3f3f46;
+  --color-kumo-info: var(--color-kumo-line);
+  --color-kumo-info-tint: var(--color-kumo-tint);
   --color-kumo-brand: #f0f6fc;
   --color-kumo-brand-hover: #d4d4d8;
   --color-kumo-focus: #f0f6fc;
@@ -181,7 +198,7 @@
     [data-indeterminate],
     :focus-visible
   ) {
-  --tw-ring-color: var(--mq-patch-grey);
+  --tw-ring-color: var(--mq-control-border);
 }
 
 [data-theme="mailquilt"]
@@ -210,11 +227,48 @@
     [data-kumo-component="Combobox"][data-kumo-part="trigger"],
     .mq-picker-button
   ) {
-  --color-kumo-line: var(--mq-patch-grey);
+  --color-kumo-line: var(--mq-control-border);
+}
+
+[data-theme="mailquilt"][data-mode="dark"]
+  [data-kumo-component="Radio"][data-kumo-part="item-label"].bg-kumo-base:has(
+    [data-checked]
+  ) {
+  background-color: var(--color-kumo-fill-hover);
 }
 
 [data-theme="mailquilt"] [role="switch"]:not([data-checked], :focus-visible) {
-  --tw-ring-color: var(--mq-patch-grey);
+  --tw-ring-color: var(--mq-control-border);
+}
+
+[data-theme="mailquilt"] [role="switch"][data-checked] {
+  background-color: var(--color-kumo-brand);
+  --tw-ring-color: var(--color-kumo-brand);
+}
+
+[data-theme="mailquilt"] [role="switch"][data-checked] > :first-child {
+  background-color: var(--text-color-kumo-inverse);
+}
+
+[data-theme="mailquilt"][data-mode="dark"] [role="switch"]:not([data-checked]) {
+  background-color: var(--color-kumo-fill);
+}
+
+[data-theme="mailquilt"][data-mode="dark"]
+  [role="switch"]:not([data-checked])
+  > :first-child {
+  background-color: var(--mq-body);
+}
+
+[data-theme="mailquilt"][data-mode="dark"] [role="switch"][data-checked] {
+  background-color: var(--mq-logo-slot);
+  --tw-ring-color: var(--mq-logo-slot);
+}
+
+[data-theme="mailquilt"][data-mode="dark"]
+  [role="switch"][data-checked]
+  > :first-child {
+  background-color: var(--mq-logo-ink);
 }
 
 [data-theme="mailquilt"]
@@ -227,8 +281,10 @@
     .mq-picker-button
   ):focus-visible,
 [data-theme="mailquilt"] [data-slot="input-group"]:has(input:focus-visible) {
-  outline: 2px solid var(--color-kumo-focus);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow:
+    0 0 0 1px var(--mq-focus-border),
+    0 0 0 3px var(--mq-focus-halo);
 }
 
 [data-theme="mailquilt"] [data-slot="input-group"] input:focus-visible {
@@ -429,6 +485,7 @@ html[data-theme="mailquilt"]:has(.mq-frame-wrapper) {
   --mq-patch-ink: #e4e4e7;
   --mq-patch-grey: #8b949e;
   --mq-patch-pale: #57575f;
+  --mq-control-border: #4a4a55;
 
   --text-color-kumo-default: var(--mq-frame-default);
   --text-color-kumo-strong: var(--mq-frame-text);
@@ -466,14 +523,21 @@ aside.mq-frame {
 }
 
 .mq-frame-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
   height: auto;
   border: 0;
   padding: 0.5rem 0.75rem 0.75rem;
 }
 
-/* Kumo's footer is a fixed-width flex row; the account button fills it. */
 .mq-frame-foot > * {
-  flex: 1;
+  width: 100%;
+}
+
+.mq-frame[data-state="collapsed"] .mq-frame-notice {
+  display: none;
 }
 
 /* Collapsed to icons on desktop: the header and footer step aside. */
@@ -780,8 +844,8 @@ aside.mq-frame {
 }
 
 .mq-page-body {
-  /* How wide a capped page or a form's sections grow. */
-  --mq-form-width: 60rem;
+  /* How wide a capped page or a form's sections grow (16rem + 3rem + 35rem = 54rem). */
+  --mq-form-width: 54rem;
   padding-inline: var(--gutter);
 }
 
@@ -1417,8 +1481,10 @@ aside.mq-frame {
 
   .mq-stack:not(.mq-no-check) thead tr {
     display: flex;
+    align-items: center;
+    min-height: 2.75rem;
     border-bottom: 1px solid var(--color-kumo-hairline);
-    padding: 0.5rem var(--gutter);
+    padding: 0.625rem var(--gutter);
   }
 
   .mq-table.mq-stack thead th {
@@ -1436,7 +1502,7 @@ aside.mq-frame {
     grid-template-columns: 2.25rem minmax(0, 1fr) auto;
     grid-template-areas:
       "check main side"
-      "check sub sub";
+      "check sub action";
     align-items: center;
     row-gap: 0.25rem;
     border-bottom: 1px solid var(--color-kumo-hairline);
@@ -1467,6 +1533,8 @@ aside.mq-frame {
 
   .mq-stack [data-area="side"] {
     grid-area: side;
+    width: auto;
+    justify-self: end;
   }
 
   .mq-table.mq-stack tbody tr > [data-area="side"] {
@@ -1475,12 +1543,22 @@ aside.mq-frame {
 
   .mq-stack [data-area="sub"] {
     grid-area: sub;
+    min-width: 0;
+  }
+
+  .mq-stack [data-area="action"] {
+    grid-area: action;
+    justify-self: end;
+  }
+
+  .mq-table.mq-stack tbody tr > [data-area="action"] {
+    padding-left: 0.75rem !important;
   }
 
   .mq-table.mq-stack tbody tr > [data-area="foot"] {
     grid-column: 1 / -1;
-    justify-self: start;
-    padding-top: 0.25rem !important;
+    justify-self: stretch;
+    padding-top: 0.5rem !important;
   }
 
   .mq-stack [data-area="hide"] {
@@ -1491,7 +1569,7 @@ aside.mq-frame {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
       "main side"
-      "sub sub";
+      "sub action";
   }
 }
 
@@ -1954,7 +2032,7 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
   padding-block: 1.75rem;
 }
 
-.mq-section:first-child {
+.mq-section:first-of-type {
   border-top: 0;
   padding-top: 0.25rem;
 }
@@ -2077,6 +2155,7 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
 .mq-when-main[data-empty] {
   font-family: inherit;
   font-size: var(--text-base);
+  line-height: 1.375rem;
   font-weight: 400;
   color: var(--text-color-kumo-subtle);
 }
@@ -2157,6 +2236,11 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   border: 1px solid var(--mq-preview-border);
   background: var(--mq-preview-bg);
   color: var(--mq-preview-fg);
+}
+
+.mq-preview-card[data-preview-flush="true"] {
+  border: 0;
+  border-radius: 0;
 }
 
 .mq-preview-card[data-preview-viewport="mobile"] {

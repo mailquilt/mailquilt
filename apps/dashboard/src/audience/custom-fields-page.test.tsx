@@ -122,7 +122,10 @@ describe("Custom fields page", () => {
 
     await expect(screen.findByText("{{ first_name }}")).resolves.toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit First name" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "More for First name" })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
 
     const renameInput = await screen.findByLabelText("Field name");
 
@@ -131,7 +134,10 @@ describe("Custom fields page", () => {
 
     await expect(screen.findByText("Given name")).resolves.toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete Given name" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "More for Given name" })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
     const deleteDialog = await screen.findByRole("alertdialog");
 
@@ -228,8 +234,9 @@ describe("Custom fields page", () => {
     renderWithOrganizations(<CustomFieldsPage organization={organization} />);
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Delete First name" })
+      await screen.findByRole("button", { name: "More for First name" })
     );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
     const deleteDialog = await screen.findByRole("alertdialog");
 
@@ -282,7 +289,8 @@ describe("Custom fields page", () => {
       headerAddBefore instanceof HTMLButtonElement && headerAddBefore.disabled
     ).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete Field 0" }));
+    fireEvent.click(screen.getByRole("button", { name: "More for Field 0" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
     const limitDialog = await screen.findByRole("alertdialog");
 

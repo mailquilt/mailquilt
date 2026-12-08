@@ -194,8 +194,11 @@ describe("templates dashboard UI", () => {
     ).toBe(`/campaigns/new?templateId=${TEMPLATE_ID}`);
 
     fireEvent.click(
-      within(row).getByRole("button", { name: "Delete Spring Roast Dispatch" })
+      within(row).getByRole("button", {
+        name: "More for Spring Roast Dispatch",
+      })
     );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
     const confirm = await screen.findByRole("button", {
       name: "Delete template",

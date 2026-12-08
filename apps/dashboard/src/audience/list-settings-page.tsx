@@ -153,14 +153,11 @@ const ProviderConnectionField = ({
   ];
 
   return (
-    <div className="flex flex-col gap-1" ref={containerRef}>
-      <span className="text-sm font-medium text-kumo-strong">
-        Send confirmation through
-      </span>
+    <div ref={containerRef}>
       <LabeledSelect
-        aria-label="Send confirmation through"
-        className="w-full"
+        className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
         items={connectionItems}
+        label="Send confirmation through"
         onValueChange={(next) => {
           if (next === DEFAULT_CONNECTION) {
             onChange(null);

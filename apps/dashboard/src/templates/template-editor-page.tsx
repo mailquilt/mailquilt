@@ -317,12 +317,12 @@ const FormatSwitcher = ({
   return (
     <fieldset
       aria-label="Template editor format"
-      className="inline-flex rounded-md border border-kumo-line bg-kumo-recessed p-0.5"
+      className="inline-flex h-8 items-center rounded-md bg-kumo-recessed p-0.5 ring ring-kumo-line max-sm:h-9"
     >
       {(["visual", "mjml", "html"] as const).map((option) => (
         <button
           aria-pressed={format === option}
-          className={`mq-press cursor-pointer rounded px-2.5 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${
+          className={`mq-press h-full cursor-pointer rounded px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${
             format === option
               ? "bg-kumo-base text-kumo-strong shadow-xs"
               : "text-kumo-subtle hover:text-kumo-default"
@@ -360,7 +360,7 @@ const CodeTemplatePane = ({
   const [previewTab, setPreviewTab] = useState<"html" | "text">("html");
 
   return (
-    <div className="flex-1 p-4 sm:p-6">
+    <div className="flex flex-1 flex-col p-4 sm:p-6">
       {format === "mjml" && mjmlError !== null ? (
         <div className="mb-4">
           <Banner
@@ -371,16 +371,18 @@ const CodeTemplatePane = ({
           />
         </div>
       ) : null}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="flex flex-col gap-2">
-          <label
-            className="text-xs font-medium text-kumo-subtle"
-            htmlFor="template-code-source"
-          >
-            {format === "mjml" ? "MJML source" : "HTML source"}
-          </label>
+      <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="flex min-h-0 flex-col gap-2">
+          <div className="flex min-h-8 items-center justify-between gap-2">
+            <label
+              className="text-xs font-medium text-kumo-subtle"
+              htmlFor="template-code-source"
+            >
+              {format === "mjml" ? "MJML source" : "HTML source"}
+            </label>
+          </div>
           <textarea
-            className="min-h-[460px] w-full resize-y rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-6 text-kumo-default focus:outline-2 focus:outline-offset-2 focus:outline-kumo-focus max-sm:text-lg pointer-coarse:text-lg"
+            className="min-h-[260px] w-full flex-1 resize-y rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-6 text-kumo-default focus:outline-2 focus:outline-offset-2 focus:outline-kumo-focus max-sm:text-lg lg:min-h-[480px] pointer-coarse:text-lg"
             id="template-code-source"
             onChange={(event) => {
               if (format === "mjml") {
@@ -393,37 +395,50 @@ const CodeTemplatePane = ({
             value={format === "mjml" ? mjmlSource : htmlSource}
           />
         </div>
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
+        <div className="flex min-h-0 flex-col gap-2">
+          <div className="flex min-h-8 items-center justify-between gap-2">
             <span className="text-xs font-medium text-kumo-subtle">
               {previewTab === "html"
                 ? "Live preview (sandboxed)"
                 : "Stored plain text"}
             </span>
-            <div className="flex gap-1">
-              <Button
+            <div className="inline-flex h-8 items-center rounded-lg border border-kumo-line bg-kumo-control p-0.5">
+              <button
+                aria-pressed={previewTab === "html"}
+                className={`mq-press h-full rounded-md px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${
+                  previewTab === "html"
+                    ? "bg-(--mq-block-ink) text-kumo-inverse"
+                    : "text-kumo-subtle hover:text-kumo-strong"
+                }`}
                 onClick={() => setPreviewTab("html")}
-                size="sm"
-                variant={previewTab === "html" ? "secondary" : "ghost"}
+                type="button"
               >
                 HTML preview
-              </Button>
-              <Button
+              </button>
+              <button
+                aria-pressed={previewTab === "text"}
+                className={`mq-press h-full rounded-md px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${
+                  previewTab === "text"
+                    ? "bg-(--mq-block-ink) text-kumo-inverse"
+                    : "text-kumo-subtle hover:text-kumo-strong"
+                }`}
                 onClick={() => setPreviewTab("text")}
-                size="sm"
-                variant={previewTab === "text" ? "secondary" : "ghost"}
+                type="button"
               >
                 Plain text
-              </Button>
+              </button>
             </div>
           </div>
           {previewTab === "html" ? (
-            <EmailPreview
-              className="min-h-[460px] rounded-lg border border-kumo-line"
-              html={format === "mjml" ? compiledMjmlHtml : htmlSource}
-            />
+            <div className="flex min-h-[320px] flex-1 flex-col overflow-hidden rounded-lg border border-kumo-line bg-white lg:min-h-[480px]">
+              <EmailPreview
+                bare
+                className="min-h-[320px] flex-1 lg:min-h-[480px]"
+                html={format === "mjml" ? compiledMjmlHtml : htmlSource}
+              />
+            </div>
           ) : (
-            <pre className="min-h-[460px] overflow-auto rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-6 whitespace-pre-wrap text-kumo-default">
+            <pre className="min-h-[320px] flex-1 overflow-auto rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-6 whitespace-pre-wrap text-kumo-default lg:min-h-[480px]">
               {plainTextPreview === ""
                 ? "Plain text is generated automatically from the rendered HTML when you save."
                 : plainTextPreview}
@@ -469,7 +484,7 @@ const VisualTemplatePane = ({
     options: { readonly signal: AbortSignal }
   ) => Promise<{ readonly url: string }>;
 }) => (
-  <div className="relative flex flex-1 flex-col">
+  <div className="relative flex min-h-0 flex-1 flex-col">
     {showPlainText ? (
       <div className="border-b border-kumo-line bg-kumo-recessed px-4 py-3">
         <div className="mb-1.5 flex items-center justify-between">
@@ -487,10 +502,10 @@ const VisualTemplatePane = ({
         </pre>
       </div>
     ) : null}
-    <div className="min-h-[560px] flex-1">
+    <div className="flex min-h-[560px] flex-1 flex-col">
       <MailQuilt
         chrome="docked"
-        className="block h-full min-h-[560px] w-full"
+        className="flex min-h-[560px] w-full flex-1 flex-col"
         mergeTags={mergeTags}
         onChange={onChangeDocument}
         onError={onError}
@@ -512,11 +527,19 @@ const useMjmlCompiler = (
 ) => {
   const [compiledHtml, setCompiledHtml] = useState(initialHtml);
   const [error, setError] = useState<string | null>(null);
+  const initialSourceRef = useRef(mjmlSource);
+  const hasInitialHtmlRef = useRef(initialHtml !== "");
 
   useEffect(() => {
     if (format !== "mjml") {
       return;
     }
+
+    if (hasInitialHtmlRef.current && mjmlSource === initialSourceRef.current) {
+      return;
+    }
+
+    hasInitialHtmlRef.current = false;
 
     let cancelled = false;
 
@@ -586,66 +609,114 @@ const StudioTopBar = ({
   readonly saving: boolean;
   readonly showPlainText: boolean;
   readonly subject: string;
-}) => (
-  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-line bg-kumo-base px-4 py-3">
-    <h1 className="sr-only">
-      {savedId === null
-        ? "New template"
-        : `Edit template${name.trim() === "" ? "" : `: ${name.trim()}`}`}
-    </h1>
-    <div className="flex flex-wrap items-center gap-2.5">
-      <LinkButton href="/templates" size="sm" variant="ghost">
+}) => {
+  const hasSecondaryActions = format === "visual" || savedId !== null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-kumo-line bg-kumo-base px-4 py-2.5">
+      <h1 className="sr-only">
+        {savedId === null
+          ? "New template"
+          : `Edit template${name.trim() === "" ? "" : `: ${name.trim()}`}`}
+      </h1>
+      <LinkButton
+        className="order-1 h-8 max-sm:h-9"
+        href="/templates"
+        size="sm"
+        variant="ghost"
+      >
         ← Templates
       </LinkButton>
-      <Input
-        aria-label="Template name"
-        className="w-52 max-sm:text-lg sm:w-64 pointer-coarse:text-lg"
-        onValueChange={onChangeName}
-        placeholder="Template name"
-        size="sm"
-        value={name}
+      <span
+        aria-hidden="true"
+        className="hidden h-5 w-px bg-kumo-hairline sm:order-1 sm:block"
       />
-      <Input
-        aria-label="Default subject (optional)"
-        className="w-52 max-sm:text-lg sm:w-64 pointer-coarse:text-lg"
-        onValueChange={onChangeSubject}
-        placeholder="Default subject (optional)"
-        size="sm"
-        value={subject}
-      />
-      <FormatSwitcher
-        format={format}
-        locked={savedId !== null}
-        onChange={onChangeFormat}
-      />
-    </div>
-    <div className="flex flex-wrap items-center gap-2">
-      {format === "visual" ? (
-        <Button onClick={onTogglePlainText} size="sm" variant="ghost">
-          {showPlainText ? "Hide plain text" : "Plain text"}
-        </Button>
-      ) : null}
-      {savedId === null ? null : (
-        <LinkButton
-          href={`/campaigns/new?templateId=${savedId}`}
-          size="sm"
-          variant="secondary"
-        >
-          Use in campaign
-        </LinkButton>
-      )}
       <Button
         aria-busy={saving}
         aria-disabled={saving}
+        className={
+          hasSecondaryActions
+            ? "order-2 ml-auto h-8 max-sm:h-9 sm:order-5 sm:ml-0"
+            : "order-2 ml-auto h-8 max-sm:h-9 sm:order-5"
+        }
         onClick={onSave}
         size="sm"
         variant="primary"
       >
         {saving ? "Saving…" : "Save template"}
       </Button>
+      <div className="order-3 flex w-full flex-col gap-2 sm:order-2 sm:w-auto sm:flex-row sm:items-center sm:gap-2.5">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-1.5">
+          <span
+            aria-hidden="true"
+            className="text-xs font-medium text-kumo-subtle sm:shrink-0"
+          >
+            Name
+          </span>
+          <Input
+            aria-label="Template name"
+            className="h-8 w-full font-medium max-sm:h-11 max-sm:text-lg sm:w-48 xl:w-56 pointer-coarse:h-11 pointer-coarse:text-lg"
+            onValueChange={onChangeName}
+            placeholder="Template name"
+            size="sm"
+            value={name}
+          />
+        </div>
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-1.5">
+          <span
+            aria-hidden="true"
+            className="text-xs font-medium text-kumo-subtle sm:shrink-0"
+          >
+            Subject
+          </span>
+          <Input
+            aria-label="Default subject (optional)"
+            className="h-8 w-full max-sm:h-11 max-sm:text-lg sm:w-48 xl:w-64 pointer-coarse:h-11 pointer-coarse:text-lg"
+            onValueChange={onChangeSubject}
+            placeholder="Default subject (optional)"
+            size="sm"
+            value={subject}
+          />
+        </div>
+      </div>
+      <span
+        aria-hidden="true"
+        className="hidden h-5 w-px bg-kumo-hairline xl:order-2 xl:block"
+      />
+      <div className="order-4 flex items-center sm:order-3">
+        <FormatSwitcher
+          format={format}
+          locked={savedId !== null}
+          onChange={onChangeFormat}
+        />
+      </div>
+      {hasSecondaryActions ? (
+        <div className="order-5 flex flex-wrap items-center gap-2 sm:order-4 sm:ml-auto">
+          {format === "visual" ? (
+            <Button
+              className="h-8 max-sm:h-9"
+              onClick={onTogglePlainText}
+              size="sm"
+              variant="secondary"
+            >
+              {showPlainText ? "Hide plain text" : "Plain text"}
+            </Button>
+          ) : null}
+          {savedId === null ? null : (
+            <LinkButton
+              className="h-8 max-sm:h-9"
+              href={`/campaigns/new?templateId=${savedId}`}
+              size="sm"
+              variant="secondary"
+            >
+              Use in campaign
+            </LinkButton>
+          )}
+        </div>
+      ) : null}
     </div>
-  </div>
-);
+  );
+};
 
 const TemplateStudio = ({
   initial,
@@ -809,7 +880,7 @@ const TemplateStudio = ({
   };
 
   return (
-    <div className="flex h-full min-h-[calc(100dvh-2rem)] flex-col">
+    <div className="flex min-h-[calc(100dvh-2rem)] flex-col lg:h-[calc(100svh-1rem)]">
       <StudioTopBar
         format={format}
         name={name}

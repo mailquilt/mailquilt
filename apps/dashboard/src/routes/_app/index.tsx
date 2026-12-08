@@ -1,18 +1,27 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { HomeOverview } from "../../home/home-overview.tsx";
 import { SetupSteps, useSetupProgress } from "../../home/setup-steps.tsx";
 import { PageFrame } from "../../layout/page-frame.tsx";
 import { PageAreaLoading } from "../../layout/page-states.tsx";
 import { useAccount } from "../../layout/session-gates.tsx";
+import { useOrganizations } from "../../organizations/organizations.tsx";
 
 const firstName = (name: string) => name.trim().split(/\s+/u)[0] ?? name;
 
 const Home = () => {
   const account = useAccount();
+  const { active } = useOrganizations();
   const progress = useSetupProgress();
 
   if (progress === undefined) {
     return <PageAreaLoading label="Loading your setup" />;
+  }
+
+  if (progress.doneCount >= 5 && active !== null) {
+    return (
+      <HomeOverview firstName={firstName(account.name)} organization={active} />
+    );
   }
 
   return (

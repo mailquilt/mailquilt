@@ -543,6 +543,10 @@ describe("writing and editing a campaign", () => {
     type("Content", "<p>Hello {{ email }}</p>");
     fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
 
+    fireEvent.click(
+      await screen.findByRole("combobox", { name: /Preview as/u })
+    );
+
     const filterInput = await screen.findByLabelText(
       "Filter preview contacts by email"
     );

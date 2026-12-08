@@ -49,7 +49,7 @@ const SETUP_STEPS: readonly SetupStep[] = [
   },
   {
     about:
-      "Gmail and Yahoo reject email from a domain whose DKIM and DMARC records don’t pass, so Campaigns are sent only from one that does.",
+      "Gmail and Yahoo reject email from a domain whose DKIM and DMARC records don’t pass, so campaigns are sent only from one that does.",
     built: true,
     title: "Verify your sending domain",
     youllNeed:

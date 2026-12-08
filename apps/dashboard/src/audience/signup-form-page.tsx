@@ -189,227 +189,217 @@ const SignupFormEditor = ({
       : "Protected by rate limits and a hidden honeypot field.";
 
   return (
-    <div className="flex flex-col divide-y divide-kumo-hairline">
-      <div className="pb-10">
-        <SettingsSection
-          about={
-            signupForm.enabled
-              ? `Anyone with this link can subscribe. ${botProtectionNote}`
-              : `Turn on the signup form to accept subscriptions at this link. ${botProtectionNote}`
-          }
-          footer={
-            <Button
-              aria-busy={update.isPending}
-              form={formId}
-              type="submit"
-              variant="primary"
-            >
-              {update.isPending ? "Saving…" : "Save form"}
-            </Button>
-          }
-          title="Hosted signup page"
-        >
-          <form
-            className="flex flex-col gap-5"
-            id={formId}
-            noValidate
-            onSubmit={(event) => submitForm(event, form)}
+    <div className="flex flex-col">
+      <SettingsSection
+        about={
+          signupForm.enabled
+            ? `Anyone with this link can subscribe. ${botProtectionNote}`
+            : `Turn on the signup form to accept subscriptions at this link. ${botProtectionNote}`
+        }
+        footer={
+          <Button
+            aria-busy={update.isPending}
+            form={formId}
+            type="submit"
+            variant="primary"
           >
-            <div className="flex items-start justify-between gap-6 border-b border-kumo-hairline pb-4">
-              <div className="flex flex-col gap-1">
-                <label
-                  className="text-sm font-medium text-kumo-strong"
-                  htmlFor={enableSwitchId}
-                  id={enableSwitchLabelId}
-                >
-                  Enable signup form
-                </label>
-                <span
-                  className="text-sm text-kumo-subtle"
-                  id={enableSwitchDescId}
-                >
-                  {list.doubleOptIn
-                    ? "New signups will receive a double opt-in confirmation email."
-                    : "New signups are subscribed immediately."}
-                </span>
-              </div>
-              <div className="pt-0.5">
-                <Switch
-                  aria-describedby={enableSwitchDescId}
-                  aria-labelledby={enableSwitchLabelId}
-                  checked={enabled}
-                  id={enableSwitchId}
-                  onCheckedChange={(checked) => {
-                    setEnabled(checked);
-                    clearUpdateError();
-                  }}
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <form.Field
-                listeners={{ onChange: clearUpdateError }}
-                name="slug"
-              >
-                {(field) => (
-                  <FormField
-                    autoComplete="off"
-                    className="w-full font-mono text-xs"
-                    description="Lowercase letters, numbers, and hyphens."
-                    field={field}
-                    label="Page address"
-                    placeholder="weekly-newsletter"
-                    ref={slugInput}
-                  />
-                )}
-              </form.Field>
-              {signupForm.hostedUrl === null ? null : (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-kumo-recessed px-3 py-2">
-                    <span className="font-mono text-xs break-all text-kumo-subtle">
-                      {signupForm.hostedUrl}
-                    </span>
-                    <Button
-                      icon={CopyIcon}
-                      onClick={() =>
-                        copyToClipboard(
-                          signupForm.hostedUrl ?? "",
-                          "signup URL",
-                          toasts
-                        )
-                      }
-                      size="sm"
-                      type="button"
-                      variant="secondary"
-                    >
-                      Copy URL
-                    </Button>
-                  </div>
-                  {signupForm.enabled ? null : (
-                    <p className="text-sm text-kumo-subtle">
-                      This signup page is currently turned off. Enable and save
-                      the form above before sharing this link.
-                    </p>
-                  )}
-                </>
-              )}
-            </div>
-
-            <form.Field
-              listeners={{ onChange: clearUpdateError }}
-              name="heading"
-            >
-              {(field) => (
-                <FormField
-                  className="w-full"
-                  field={field}
-                  label="Heading"
-                  placeholder={list.name}
-                />
-              )}
-            </form.Field>
-
-            <form.Field
-              listeners={{ onChange: clearUpdateError }}
-              name="description"
-            >
-              {(field) => (
-                <FormField
-                  className="w-full"
-                  field={field}
-                  label="Description"
-                  placeholder="Optional short note shown under the heading."
-                  rows={2}
-                />
-              )}
-            </form.Field>
-
-            <form.Field
-              listeners={{ onChange: clearUpdateError }}
-              name="buttonLabel"
-            >
-              {(field) => (
-                <FormField
-                  className="w-full"
-                  field={field}
-                  label="Button label"
-                />
-              )}
-            </form.Field>
-
-            <form.Field
-              listeners={{ onChange: clearUpdateError }}
-              name="successMessage"
-            >
-              {(field) => (
-                <FormField
-                  className="w-full"
-                  field={field}
-                  label="Confirmation message"
-                  placeholder={
-                    list.doubleOptIn
-                      ? "Check your email to confirm your subscription."
-                      : "You’re subscribed."
-                  }
-                  rows={2}
-                />
-              )}
-            </form.Field>
-
-            {failedOtherwise ? (
-              <Banner
-                role="alert"
-                title={updateSignupFormFailureMessage(update.error)}
-                variant="error"
-              />
-            ) : null}
-          </form>
-        </SettingsSection>
-      </div>
-
-      <div className="pt-10">
-        <SettingsSection
-          about="Plain HTML form with no tracking scripts required. Posts directly to your Mailquilt endpoint."
-          title="Embed on your site"
+            {update.isPending ? "Saving…" : "Save form"}
+          </Button>
+        }
+        title="Hosted signup page"
+      >
+        <form
+          className="flex flex-col gap-5"
+          id={formId}
+          noValidate
+          onSubmit={(event) => submitForm(event, form)}
         >
-          {signupForm.embedHtml === null ? (
-            <p className="rounded-lg border border-dashed border-(--mq-logo-slot) px-4 py-5 text-sm text-kumo-subtle">
-              Set a page address and save the form above to generate an
-              embeddable HTML snippet.
-            </p>
-          ) : (
-            <div className="flex flex-col gap-3">
-              {signupForm.enabled ? null : (
-                <p className="text-sm text-kumo-subtle">
-                  This signup form is currently turned off. Enable and save the
-                  form above before embedding it on your site.
-                </p>
-              )}
-              <pre className="overflow-x-auto rounded-lg bg-kumo-recessed p-4 font-mono text-xs text-kumo-strong">
-                {signupForm.embedHtml}
-              </pre>
-              <div className="flex justify-end">
-                <Button
-                  icon={CopyIcon}
-                  onClick={() =>
-                    copyToClipboard(
-                      signupForm.embedHtml ?? "",
-                      "embed snippet",
-                      toasts
-                    )
-                  }
-                  size="sm"
-                  type="button"
-                  variant="secondary"
-                >
-                  Copy snippet
-                </Button>
-              </div>
+          <div className="flex items-start justify-between gap-6 border-b border-kumo-hairline pb-4">
+            <div className="flex flex-col gap-1">
+              <label
+                className="text-sm font-medium text-kumo-strong"
+                htmlFor={enableSwitchId}
+                id={enableSwitchLabelId}
+              >
+                Enable signup form
+              </label>
+              <span
+                className="text-sm text-kumo-subtle"
+                id={enableSwitchDescId}
+              >
+                {list.doubleOptIn
+                  ? "New signups will receive a double opt-in confirmation email."
+                  : "New signups are subscribed immediately."}
+              </span>
             </div>
-          )}
-        </SettingsSection>
-      </div>
+            <div className="pt-0.5">
+              <Switch
+                aria-describedby={enableSwitchDescId}
+                aria-labelledby={enableSwitchLabelId}
+                checked={enabled}
+                id={enableSwitchId}
+                onCheckedChange={(checked) => {
+                  setEnabled(checked);
+                  clearUpdateError();
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <form.Field listeners={{ onChange: clearUpdateError }} name="slug">
+              {(field) => (
+                <FormField
+                  autoComplete="off"
+                  className="w-full font-mono"
+                  description="Lowercase letters, numbers, and hyphens."
+                  field={field}
+                  label="Page address"
+                  placeholder="weekly-newsletter"
+                  ref={slugInput}
+                />
+              )}
+            </form.Field>
+            {signupForm.hostedUrl === null ? null : (
+              <>
+                <div className="flex flex-nowrap items-center justify-between gap-2 rounded-lg border border-kumo-hairline bg-kumo-recessed px-3 py-2">
+                  <span className="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap text-kumo-subtle">
+                    {signupForm.hostedUrl}
+                  </span>
+                  <Button
+                    icon={CopyIcon}
+                    onClick={() =>
+                      copyToClipboard(
+                        signupForm.hostedUrl ?? "",
+                        "signup URL",
+                        toasts
+                      )
+                    }
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    Copy URL
+                  </Button>
+                </div>
+                {signupForm.enabled ? null : (
+                  <p className="text-sm text-kumo-subtle">
+                    This signup page is currently turned off. Enable and save
+                    the form above before sharing this link.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+
+          <form.Field listeners={{ onChange: clearUpdateError }} name="heading">
+            {(field) => (
+              <FormField
+                className="w-full"
+                field={field}
+                label="Heading"
+                placeholder={list.name}
+              />
+            )}
+          </form.Field>
+
+          <form.Field
+            listeners={{ onChange: clearUpdateError }}
+            name="description"
+          >
+            {(field) => (
+              <FormField
+                className="w-full"
+                field={field}
+                label="Description"
+                placeholder="Optional short note shown under the heading."
+                rows={3}
+              />
+            )}
+          </form.Field>
+
+          <form.Field
+            listeners={{ onChange: clearUpdateError }}
+            name="buttonLabel"
+          >
+            {(field) => (
+              <FormField
+                className="w-full"
+                field={field}
+                label="Button label"
+              />
+            )}
+          </form.Field>
+
+          <form.Field
+            listeners={{ onChange: clearUpdateError }}
+            name="successMessage"
+          >
+            {(field) => (
+              <FormField
+                className="w-full"
+                field={field}
+                label="Confirmation message"
+                placeholder={
+                  list.doubleOptIn
+                    ? "Check your email to confirm your subscription."
+                    : "You’re subscribed."
+                }
+                rows={2}
+              />
+            )}
+          </form.Field>
+
+          {failedOtherwise ? (
+            <Banner
+              role="alert"
+              title={updateSignupFormFailureMessage(update.error)}
+              variant="error"
+            />
+          ) : null}
+        </form>
+      </SettingsSection>
+
+      <SettingsSection
+        about="Plain HTML form with no tracking scripts required. Posts directly to your Mailquilt endpoint."
+        title="Embed on your site"
+      >
+        {signupForm.embedHtml === null ? (
+          <p className="rounded-lg border border-dashed border-(--mq-logo-slot) px-4 py-5 text-sm text-kumo-subtle">
+            Set a page address and save the form above to generate an embeddable
+            HTML snippet.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {signupForm.enabled ? null : (
+              <p className="text-sm text-kumo-subtle">
+                This signup form is currently turned off. Enable and save the
+                form above before embedding it on your site.
+              </p>
+            )}
+            <pre className="overflow-x-auto rounded-lg border border-kumo-hairline bg-kumo-recessed p-4 font-mono text-xs whitespace-pre text-kumo-strong">
+              {signupForm.embedHtml}
+            </pre>
+            <div className="flex justify-end">
+              <Button
+                icon={CopyIcon}
+                onClick={() =>
+                  copyToClipboard(
+                    signupForm.embedHtml ?? "",
+                    "embed snippet",
+                    toasts
+                  )
+                }
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                Copy snippet
+              </Button>
+            </div>
+          </div>
+        )}
+      </SettingsSection>
     </div>
   );
 };

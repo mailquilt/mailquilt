@@ -1,10 +1,4 @@
-import {
-  Banner,
-  Button,
-  Checkbox,
-  LayerCard,
-  LinkButton,
-} from "@cloudflare/kumo";
+import { Banner, Button, Checkbox, LinkButton } from "@cloudflare/kumo";
 import { MAX_CSV_IMPORT_BYTES, MAX_CSV_IMPORT_LISTS } from "@repo/domain";
 import type {
   ContactField,
@@ -20,7 +14,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
-import { FileArrowUpIcon, FileCsvIcon } from "../icons/icons.tsx";
+import { FileArrowUpIcon } from "../icons/icons.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
@@ -39,6 +33,7 @@ import {
 import { ADDRESS_HEADER } from "./csv-addresses.ts";
 import { formatCount, formatRows, formatSize } from "./format.ts";
 import { LabeledSelect } from "./labeled-select.tsx";
+import { addContactListsDescription } from "./list-copy.ts";
 
 const SKIP_COLUMN = "__skip__";
 const EMAIL_TARGET = "__email__";
@@ -204,6 +199,7 @@ const StepUpload = ({
   const fileInput = useRef<HTMLInputElement>(null);
   const uploadingRef = useRef(false);
   const [clientError, setClientError] = useState<string | undefined>();
+  const [dragging, setDragging] = useState(false);
 
   const handleFile = (file: File | undefined) => {
     if (file === undefined || upload.isPending || uploadingRef.current) {
@@ -238,69 +234,97 @@ const StepUpload = ({
     clientError ??
     (upload.isError ? uploadErrorMessage(upload.error) : undefined);
 
+  const openPicker = () => {
+    if (!upload.isPending && !uploadingRef.current) {
+      fileInput.current?.click();
+    }
+  };
+
   return (
-    <div className="flex flex-col gap-5">
-      <LayerCard className="p-6">
-        <div className="flex flex-col items-start gap-4">
-          <div className="flex items-center gap-3">
-            <span
-              aria-hidden="true"
-              className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-(--mq-block-ink) text-kumo-inverse"
-            >
-              <FileCsvIcon className="size-5" />
-            </span>
-            <div className="flex flex-col gap-0.5">
-              <h2
-                className="font-display text-display-xs font-semibold text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
-                ref={headingRef}
-                tabIndex={-1}
-              >
-                Choose a CSV file
-              </h2>
-              <p className="text-sm text-kumo-subtle">
-                Up to 10 MB and 100,000 rows. First row should contain column
-                headers.
-              </p>
-            </div>
-          </div>
+    <div className="flex flex-col gap-4">
+      {error === undefined ? null : (
+        <Banner role="alert" title={error} variant="error" />
+      )}
 
-          <input
-            accept=".csv,text/csv"
-            aria-label="CSV file"
-            className="sr-only"
-            onChange={(event) => {
-              handleFile(event.target.files?.[0]);
-              event.target.value = "";
-            }}
-            ref={fileInput}
-            tabIndex={-1}
-            type="file"
-          />
+      <div
+        className="mq-dropzone flex flex-col items-center justify-center gap-1 px-6 py-10 text-center max-sm:py-8"
+        data-dragging={dragging ? "" : undefined}
+        data-invalid={error === undefined ? undefined : ""}
+        onDragEnter={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={(event) => {
+          if (
+            !(
+              event.relatedTarget instanceof Node &&
+              event.currentTarget.contains(event.relatedTarget)
+            )
+          ) {
+            setDragging(false);
+          }
+        }}
+        onDragOver={(event) => {
+          event.preventDefault();
 
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              aria-busy={upload.isPending}
-              icon={FileArrowUpIcon}
-              onClick={() => {
-                if (!upload.isPending && !uploadingRef.current) {
-                  fileInput.current?.click();
-                }
-              }}
-              type="button"
-              variant="primary"
-            >
-              {upload.isPending ? "Uploading…" : "Choose CSV file"}
-            </Button>
-            <span className="text-sm text-kumo-subtle">
-              Existing opt-outs are always preserved.
-            </span>
-          </div>
+          if (!dragging) {
+            setDragging(true);
+          }
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          handleFile(event.dataTransfer.files[0]);
+        }}
+      >
+        <FileArrowUpIcon
+          aria-hidden="true"
+          className="size-7 text-kumo-subtle"
+        />
+        <h2
+          className="mt-3 text-base font-medium text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          ref={headingRef}
+          tabIndex={-1}
+        >
+          Choose a CSV file
+        </h2>
+        <p className="text-sm text-kumo-subtle">
+          <span className="max-sm:hidden">
+            Drop one here, or use Choose CSV file.{" "}
+          </span>
+          Up to 10 MB and 100,000 rows.
+        </p>
 
-          {error === undefined ? null : (
-            <Banner role="alert" title={error} variant="error" />
-          )}
-        </div>
-      </LayerCard>
+        <input
+          accept=".csv,text/csv"
+          aria-label="CSV file"
+          className="sr-only"
+          onChange={(event) => {
+            handleFile(event.target.files?.[0]);
+            event.target.value = "";
+          }}
+          ref={fileInput}
+          tabIndex={-1}
+          type="file"
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 max-sm:flex-col max-sm:items-stretch">
+        <p className="text-sm text-pretty text-kumo-subtle">
+          Include column headers in the first row.{" "}
+          <span>Existing opt-outs are always preserved.</span>
+        </p>
+        <Button
+          aria-busy={upload.isPending}
+          className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
+          icon={FileArrowUpIcon}
+          onClick={openPicker}
+          type="button"
+          variant="primary"
+        >
+          {upload.isPending ? "Uploading…" : "Choose CSV file"}
+        </Button>
+      </div>
     </div>
   );
 };
@@ -429,7 +453,7 @@ const StepMapping = ({
       >
         Map CSV columns
       </h2>
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-kumo-recessed px-4 py-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-kumo-hairline bg-kumo-elevated px-4 py-3 text-sm">
         <div>
           <span className="font-medium text-kumo-strong">
             {job.filename ?? "Uploaded CSV"}
@@ -447,8 +471,8 @@ const StepMapping = ({
         <Banner role="alert" title={error} variant="error" />
       )}
 
-      <div className="divide-y divide-kumo-hairline rounded-xl border border-kumo-line bg-kumo-base">
-        <div className="hidden grid-cols-[1.2fr_1.4fr_1.4fr] gap-4 bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid">
+      <div className="divide-y divide-kumo-hairline overflow-hidden rounded-xl border border-kumo-line bg-kumo-base">
+        <div className="hidden min-h-11 grid-cols-[1.2fr_1.4fr_1.4fr] items-center gap-4 bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid">
           <span>CSV column</span>
           <span>Sample values</span>
           <span>Map to</span>
@@ -512,7 +536,8 @@ const StepMapping = ({
             Add imported contacts to lists
           </legend>
           <p className="text-sm text-kumo-subtle">
-            Optional. Already-unsubscribed contacts stay unsubscribed.
+            {addContactListsDescription(lists)} Already-unsubscribed contacts
+            stay unsubscribed.
             {lists.length > MAX_CSV_IMPORT_LISTS
               ? ` Choose up to ${formatCount(MAX_CSV_IMPORT_LISTS)} lists.`
               : ""}
@@ -526,7 +551,7 @@ const StepMapping = ({
 
               return (
                 <li
-                  className="flex min-h-11 items-center gap-3 px-4 py-2"
+                  className="flex min-h-11 items-center justify-between gap-3 px-4 py-2"
                   key={list.id}
                 >
                   <Checkbox
@@ -551,6 +576,9 @@ const StepMapping = ({
                       });
                     }}
                   />
+                  <span className="shrink-0 text-xs text-kumo-subtle tabular-nums">
+                    {formatCount(list.subscriptions.subscribed)} subscribed
+                  </span>
                 </li>
               );
             })}
@@ -558,7 +586,7 @@ const StepMapping = ({
         </fieldset>
       )}
 
-      <div className="flex items-center justify-end gap-2 pt-2">
+      <div className="mq-form-end pt-2">
         <Button
           disabled={start.isPending}
           onClick={() => {
@@ -717,17 +745,22 @@ const StepProgress = ({
           max={100}
           value={percentage}
         />
-        <div aria-hidden="true" className="flex gap-1">
-          {Array.from({ length: PROGRESS_SEGMENTS }, (_, segmentIndex) => (
-            <span
-              className={`h-2.5 flex-1 rounded-xs ${
-                segmentIndex < filledSegments
-                  ? "bg-(--mq-block-ink)"
-                  : "border border-dashed border-(--mq-logo-slot)"
-              }`}
-              key={segmentIndex}
-            />
-          ))}
+        <div aria-hidden="true" className="mq-batches">
+          {Array.from({ length: PROGRESS_SEGMENTS }, (_, segmentIndex) => {
+            let state: "done" | "sending" | "waiting" = "waiting";
+
+            if (segmentIndex < filledSegments) {
+              state = "done";
+            } else if (
+              !isDone &&
+              !isFailed &&
+              segmentIndex === filledSegments
+            ) {
+              state = "sending";
+            }
+
+            return <i data-state={state} key={segmentIndex} />;
+          })}
         </div>
 
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-kumo-subtle tabular-nums">
@@ -817,7 +850,7 @@ const StepProgress = ({
           <ul className="divide-y divide-kumo-hairline">
             {skippedQuery.data.rows.map((item) => (
               <li
-                className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-2.5 text-sm"
+                className="flex flex-col gap-0.5 px-4 py-2.5 text-sm sm:flex-row sm:items-baseline sm:justify-between sm:gap-2"
                 key={item.rowNumber}
               >
                 <span className="font-mono text-xs text-kumo-strong">
@@ -847,7 +880,7 @@ const StepProgress = ({
       ) : null}
 
       {isDone || isFailed ? (
-        <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+        <div className="mq-form-end pt-2">
           <Button onClick={onStartAnother} type="button" variant="secondary">
             Import another file
           </Button>
@@ -983,10 +1016,18 @@ export const ContactImportPage = ({
     }
 
     if (currentStep === "mapping") {
-      return "Step 2 of 3: match your CSV columns to Contact fields and choose target Lists.";
+      return "Step 2 of 3: match your CSV columns to contact fields and choose target lists.";
     }
 
-    return "Step 3 of 3: runs in the background — you can leave this page and check back anytime.";
+    if (job?.status === "completed") {
+      return "Step 3 of 3: import finished. Review created, updated, and skipped rows below.";
+    }
+
+    if (job?.status === "failed") {
+      return "Step 3 of 3: import stopped before finishing. Review the error below.";
+    }
+
+    return "Step 3 of 3: importing your CSV rows now. Keep this tab open to watch progress.";
   };
 
   const retryMappingDependencies = () => {

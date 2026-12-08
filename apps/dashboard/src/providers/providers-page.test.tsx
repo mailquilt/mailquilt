@@ -158,14 +158,14 @@ describe("providers page", () => {
     expect(
       missingFrom(postmark, ["SMTP server, connected", "30 emails a minute"])
     ).toStrictEqual([]);
-    expect(postmark.textContent).not.toContain("Default for new Campaigns");
+    expect(postmark.textContent).not.toContain("Default");
     expect(
       missingFrom(ses, [
         "Amazon SES, connected",
         "Amazon SES, eu-west-1",
         "Your SES account’s limit",
         "HTTPS, with an access key",
-        "Default for new Campaigns",
+        "Default",
       ])
     ).toStrictEqual([]);
   });
@@ -269,10 +269,10 @@ describe("providers page", () => {
     expect(made).toBe(POSTMARK.id);
     expect(
       screen.getByRole("row", { name: /^Postmark/u }).textContent
-    ).toContain("Default for new Campaigns");
+    ).toContain("Default");
     expect(
       screen.getByRole("row", { name: /^SES/u }).textContent
-    ).not.toContain("Default for new Campaigns");
+    ).not.toContain("Default");
   });
 
   it("opens a connection's Edit page without reloading the app", async () => {
@@ -516,7 +516,7 @@ describe("providers page", () => {
       screen.findByText("Postmark isn’t the default yet")
     ).resolves.toBeTruthy();
     expect(screen.getByRole("row", { name: /^SES/u }).textContent).toContain(
-      "Default for new Campaigns"
+      "Default"
     );
   });
 

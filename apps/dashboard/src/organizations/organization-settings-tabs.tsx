@@ -29,6 +29,8 @@ import {
   matchApiError,
   recentSignInMessage,
 } from "../api-errors.ts";
+import { sentenceEnd } from "../audience/format.ts";
+import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { CopyIcon, WarningCircleIcon } from "../icons/icons.tsx";
@@ -175,7 +177,7 @@ const InviteMemberDialog = ({
     <ActionDialog
       actionLabel="Send invitation"
       busy={create.isPending}
-      description={`Invite someone by email to join ${organization.name}. Invitations expire in 7 days.`}
+      description={`Invite someone by email to join ${sentenceEnd(organization.name)} Invitations expire in 7 days.`}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={emailRef}
@@ -205,32 +207,40 @@ const InviteMemberDialog = ({
         </form.Field>
         <form.Field name="role">
           {(field) => (
-            <Radio.Group
-              appearance="card"
-              onValueChange={(value) =>
-                field.handleChange(Schema.decodeUnknownSync(RoleSchema)(value))
-              }
-              value={field.state.value}
-            >
-              <Radio.Legend className="mb-1 text-sm font-medium text-kumo-strong">
+            <div className="flex flex-col gap-1.5">
+              <span
+                aria-hidden="true"
+                className="text-sm font-medium text-kumo-strong"
+              >
                 Role
-              </Radio.Legend>
-              <Radio.Item
-                description="Can view and work with contacts, lists, and campaigns."
-                label="Member"
-                value="member"
-              />
-              <Radio.Item
-                description="Can also manage provider connections, sending domains, API keys, postal address, and tracking domain."
-                label="Admin"
-                value="admin"
-              />
-              <Radio.Item
-                description="Full access including members, security log, and deleting the organization."
-                label="Owner"
-                value="owner"
-              />
-            </Radio.Group>
+              </span>
+              <Radio.Group
+                appearance="card"
+                onValueChange={(value) =>
+                  field.handleChange(
+                    Schema.decodeUnknownSync(RoleSchema)(value)
+                  )
+                }
+                value={field.state.value}
+              >
+                <Radio.Legend className="sr-only">Role</Radio.Legend>
+                <Radio.Item
+                  description="Can view and work with contacts, lists, and campaigns."
+                  label="Member"
+                  value="member"
+                />
+                <Radio.Item
+                  description="Can also manage provider connections, sending domains, API keys, postal address, and tracking domain."
+                  label="Admin"
+                  value="admin"
+                />
+                <Radio.Item
+                  description="Full access including members, security log, and deleting the organization."
+                  label="Owner"
+                  value="owner"
+                />
+              </Radio.Group>
+            </div>
           )}
         </form.Field>
         {create.isError ? (
@@ -406,11 +416,11 @@ const PendingInvitationsSection = ({
 
             return (
               <div
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
                 key={invitation.id}
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-sm font-medium break-words text-kumo-strong">
+                  <span className="text-sm font-medium wrap-anywhere text-kumo-strong">
                     {invitation.email}
                   </span>
                   <span className="text-xs break-words text-kumo-subtle">
@@ -428,6 +438,7 @@ const PendingInvitationsSection = ({
                     }
                     busy={resending}
                     busyLabel="Resending…"
+                    className="max-sm:h-9 max-sm:px-3"
                     onClick={() => {
                       if (!mutatingAny) {
                         revokeInvitation.reset();
@@ -454,6 +465,7 @@ const PendingInvitationsSection = ({
                     }
                     busy={revoking}
                     busyLabel="Revoking…"
+                    className="max-sm:h-9 max-sm:px-3"
                     onClick={() => {
                       if (!mutatingAny) {
                         resendInvitation.reset();
@@ -557,7 +569,7 @@ export const MembersTab = ({
   const members = membersQuery.data ?? [];
 
   return (
-    <div className="mt-8 flex flex-col gap-8">
+    <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2
@@ -571,7 +583,6 @@ export const MembersTab = ({
             <Button
               onClick={() => inviteDialog.setOpen(true)}
               ref={inviteButtonRef}
-              size="sm"
               type="button"
               variant="primary"
             >
@@ -600,11 +611,11 @@ export const MembersTab = ({
 
               return (
                 <div
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                  className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
                   key={member.id}
                 >
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="text-sm font-medium break-words text-kumo-strong">
+                    <span className="text-sm font-medium wrap-anywhere text-kumo-strong">
                       {displayName}{" "}
                       {isSelf ? (
                         <span className="text-xs font-normal text-kumo-subtle">
@@ -613,52 +624,56 @@ export const MembersTab = ({
                       ) : null}
                     </span>
                     {member.name === null ? null : (
-                      <span className="text-xs break-words text-kumo-subtle">
+                      <span className="text-xs wrap-anywhere text-kumo-subtle">
                         {member.email}
                       </span>
                     )}
                   </div>
                   <div className="flex items-center gap-2">
                     {isOwner ? (
-                      <label className="flex items-center gap-1.5">
-                        <span className="sr-only">Role for {displayName}</span>
-                        <select
-                          aria-busy={updateRole.isPending}
-                          aria-label={`Role for ${displayName}`}
-                          className="h-8 rounded-lg border border-kumo-line bg-kumo-control px-2.5 text-xs font-medium text-kumo-strong max-sm:text-lg pointer-coarse:text-lg"
-                          onChange={(event) => {
-                            if (updateRole.isPending) {
-                              return;
-                            }
+                      <LabeledSelect
+                        aria-busy={updateRole.isPending}
+                        aria-label={`Role for ${displayName}`}
+                        className="w-24 max-sm:h-9 max-sm:w-32 max-sm:px-3"
+                        items={ROLE_LABELS}
+                        onValueChange={(value) => {
+                          if (updateRole.isPending || value === null) {
+                            return;
+                          }
 
-                            const role = Schema.decodeUnknownSync(RoleSchema)(
-                              event.target.value
+                          const role =
+                            Schema.decodeUnknownSync(RoleSchema)(value);
+
+                          if (role !== member.role) {
+                            updateRole.mutate(
+                              { memberId: member.id, role },
+                              {
+                                onSuccess: () => {
+                                  if (isSelf && role !== "owner") {
+                                    membersHeadingRef.current?.focus();
+                                  }
+
+                                  toasts.add({
+                                    title: `Changed ${displayName} to ${ROLE_LABELS[role]}`,
+                                  });
+                                },
+                              }
                             );
-
-                            if (role !== member.role) {
-                              updateRole.mutate(
-                                { memberId: member.id, role },
-                                {
-                                  onSuccess: () => {
-                                    if (isSelf && role !== "owner") {
-                                      membersHeadingRef.current?.focus();
-                                    }
-
-                                    toasts.add({
-                                      title: `Changed ${displayName} to ${ROLE_LABELS[role]}`,
-                                    });
-                                  },
-                                }
-                              );
-                            }
-                          }}
-                          value={member.role}
-                        >
-                          <option value="owner">Owner</option>
-                          <option value="admin">Admin</option>
-                          <option value="member">Member</option>
-                        </select>
-                      </label>
+                          }
+                        }}
+                        size="sm"
+                        value={member.role}
+                      >
+                        <LabeledSelect.Option value="owner">
+                          Owner
+                        </LabeledSelect.Option>
+                        <LabeledSelect.Option value="admin">
+                          Admin
+                        </LabeledSelect.Option>
+                        <LabeledSelect.Option value="member">
+                          Member
+                        </LabeledSelect.Option>
+                      </LabeledSelect>
                     ) : (
                       <Badge variant="outline">
                         {ROLE_LABELS[member.role]}
@@ -667,6 +682,7 @@ export const MembersTab = ({
                     {isOwner ? (
                       <Button
                         aria-label={isSelf ? "Leave" : `Remove ${displayName}`}
+                        className="max-sm:h-9 max-sm:px-3 sm:min-w-17 sm:justify-center"
                         onClick={(event) => {
                           removeTriggerRef.current = event.currentTarget;
                           setMemberToRemove(member);
@@ -820,20 +836,32 @@ const CreateApiKeyDialog = ({
             />
           )}
         </form.Field>
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-medium text-kumo-strong">
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="sr-only">Scopes</legend>
+          <span
+            aria-hidden="true"
+            className="text-base font-medium text-kumo-strong"
+          >
             Scopes
-          </legend>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          </span>
+          <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 sm:gap-2">
             {API_KEY_SCOPES.map((scope) => (
-              <Checkbox
-                checked={selectedScopes.includes(scope)}
+              <div
+                className="flex items-center max-sm:min-h-10 pointer-coarse:min-h-10"
                 key={scope}
-                label={scope}
-                onCheckedChange={(checked) =>
-                  toggleScope(scope, checked === true)
-                }
-              />
+              >
+                <Checkbox
+                  checked={selectedScopes.includes(scope)}
+                  label={
+                    <span className="font-mono text-xs text-kumo-default">
+                      {scope}
+                    </span>
+                  }
+                  onCheckedChange={(checked) =>
+                    toggleScope(scope, checked === true)
+                  }
+                />
+              </div>
             ))}
           </div>
           {scopeError ? (
@@ -952,14 +980,13 @@ export const ApiKeysTab = ({
 
   if (notAllowed) {
     return (
-      <div className="mt-8">
-        <TableRegion label="API keys">
-          <EmptyState
-            description="Only organization owners and admins can view or manage API keys."
-            title="API keys are restricted"
-          />
-        </TableRegion>
-      </div>
+      <TableRegion label="API keys">
+        <EmptyState
+          description="Only organization owners and admins can view or manage API keys."
+          icon="slot"
+          title="API keys are restricted"
+        />
+      </TableRegion>
     );
   }
 
@@ -969,26 +996,24 @@ export const ApiKeysTab = ({
 
   if (keysQuery.data === undefined && (keysQuery.isError || retrying)) {
     return (
-      <div className="mt-8">
-        <TableRegion label="API keys">
-          <LoadFailed
-            onRetry={async () => {
-              setRetrying(true);
-              await keysQuery.refetch();
-              setRetrying(false);
-            }}
-            retrying={retrying || keysQuery.isFetching}
-            title="API keys didn’t load"
-          />
-        </TableRegion>
-      </div>
+      <TableRegion label="API keys">
+        <LoadFailed
+          onRetry={async () => {
+            setRetrying(true);
+            await keysQuery.refetch();
+            setRetrying(false);
+          }}
+          retrying={retrying || keysQuery.isFetching}
+          title="API keys didn’t load"
+        />
+      </TableRegion>
     );
   }
 
   const keys = keysQuery.data ?? [];
 
   return (
-    <div className="mt-8 flex flex-col gap-6">
+    <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-kumo-subtle">
           Scoped bearer tokens (600 req/min) for syncing contacts, lists, and
@@ -997,7 +1022,6 @@ export const ApiKeysTab = ({
         <Button
           onClick={() => createDialog.setOpen(true)}
           ref={createButtonRef}
-          size="sm"
           type="button"
           variant="primary"
         >
@@ -1078,7 +1102,7 @@ export const ApiKeysTab = ({
                       {apiKey.prefix}…
                     </span>
                     {apiKey.revokedAt === null ? null : (
-                      <Badge variant="destructive">Revoked</Badge>
+                      <Badge variant="secondary">Revoked</Badge>
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -1087,18 +1111,21 @@ export const ApiKeysTab = ({
                         {scope}
                       </Badge>
                     ))}
-                    <span className="text-xs text-kumo-subtle">
-                      ·{" "}
-                      {apiKey.lastUsedAt
-                        ? `Last used ${formatDateTime(apiKey.lastUsedAt)}`
-                        : "Never used"}{" "}
-                      · Created {formatDate(apiKey.createdAt)}
-                    </span>
                   </div>
+                  <span className="text-xs text-kumo-subtle">
+                    {apiKey.lastUsedAt
+                      ? `Last used ${formatDateTime(apiKey.lastUsedAt)}`
+                      : "Never used"}{" "}
+                    ·{" "}
+                    <span className="whitespace-nowrap">
+                      Created {formatDate(apiKey.createdAt)}
+                    </span>
+                  </span>
                 </div>
                 {apiKey.revokedAt === null ? (
                   <Button
                     aria-label={`Revoke ${apiKey.name}`}
+                    className="max-sm:h-9 max-sm:px-3"
                     onClick={(event) => {
                       revokeTriggerRef.current = event.currentTarget;
                       setKeyToRevoke(apiKey);
@@ -1164,14 +1191,13 @@ export const SecurityLogTab = ({
 
   if (notOwner) {
     return (
-      <div className="mt-8">
-        <TableRegion label="Security log">
-          <EmptyState
-            description="Only organization owners can view the 90-day security event log."
-            title="Security log is restricted"
-          />
-        </TableRegion>
-      </div>
+      <TableRegion label="Security log">
+        <EmptyState
+          description="Only organization owners can view the 90-day security event log."
+          icon="slot"
+          title="Security log is restricted"
+        />
+      </TableRegion>
     );
   }
 
@@ -1181,19 +1207,17 @@ export const SecurityLogTab = ({
 
   if (eventsQuery.data === undefined && (eventsQuery.isError || retrying)) {
     return (
-      <div className="mt-8">
-        <TableRegion label="Security log">
-          <LoadFailed
-            onRetry={async () => {
-              setRetrying(true);
-              await eventsQuery.refetch();
-              setRetrying(false);
-            }}
-            retrying={retrying || eventsQuery.isFetching}
-            title="Security log didn’t load"
-          />
-        </TableRegion>
-      </div>
+      <TableRegion label="Security log">
+        <LoadFailed
+          onRetry={async () => {
+            setRetrying(true);
+            await eventsQuery.refetch();
+            setRetrying(false);
+          }}
+          retrying={retrying || eventsQuery.isFetching}
+          title="Security log didn’t load"
+        />
+      </TableRegion>
     );
   }
 
@@ -1201,22 +1225,20 @@ export const SecurityLogTab = ({
 
   if (!page || page.events.length === 0) {
     return (
-      <div className="mt-8">
-        <TableRegion label="Security log">
-          <EmptyState
-            description="Sensitive actions in this organization appear here and are retained for 90 days."
-            title="No security events yet"
-          />
-        </TableRegion>
-      </div>
+      <TableRegion label="Security log">
+        <EmptyState
+          description="Sensitive actions in this organization appear here and are retained for 90 days."
+          title="No security events yet"
+        />
+      </TableRegion>
     );
   }
 
   return (
-    <div className="mt-8 flex flex-col gap-4">
+    <div className="flex flex-col gap-4">
       <p className="text-sm text-kumo-subtle">
         Append-only 90-day audit trail of sensitive actions in{" "}
-        {organization.name}.
+        {sentenceEnd(organization.name)}
       </p>
       <TableRegion
         bordered

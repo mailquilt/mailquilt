@@ -30,7 +30,11 @@ const DomainBlock = ({
 
   return (
     <span className={`flex shrink-0 ${checking ? "mq-pulse" : ""}`}>
-      <Slot />
+      <Slot
+        strokeClassName={
+          !checking && status === "blocked" ? "stroke-current" : undefined
+        }
+      />
     </span>
   );
 };
@@ -105,7 +109,9 @@ export const MarkBlock = ({ mark }: { mark: Mark }) => {
   return (
     <span
       aria-hidden="true"
-      className="block size-5 shrink-0 rounded-quilt-slot border-2 border-dashed border-(--mq-logo-slot)"
+      className={`block size-5 shrink-0 rounded-quilt-slot border-2 border-dashed ${
+        mark === "fail" ? "border-kumo-danger" : "border-(--mq-logo-slot)"
+      }`}
     />
   );
 };
