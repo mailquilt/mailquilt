@@ -17,10 +17,10 @@ Read them first. The map tells you what the project means to be. The code tells 
 
 ## What to read
 
-You don't read every file: the slice reviewers do. Read enough of each package, app or service to judge its design:
+You don't read every file: the slice reviewers do. Focus on package manifests, public entry points, `links.tsv`, `cycles.tsv`, and cross-package boundaries (typically 15–40 files total) rather than re-reading whole packages:
 
 - each one's entry points and public surface (its index or main module, its exports map or manifest)
-- every import that crosses between them, from the links and the graph
+- key imports that cross between packages or layers, from `links.tsv`
 - the code at each end of anything in this brief you suspect, before you raise it
 
 Read at least one file in each package, app or service. Write a `FILE` line for every file you read, saying what it does and what you checked in it, as any reviewer does.

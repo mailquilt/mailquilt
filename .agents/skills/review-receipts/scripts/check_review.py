@@ -10,20 +10,24 @@ Reads notes from stdin, one item per line:
     C1 Confirmed: ran it and got a TypeError
     CITE src/orders.py:42: total = order.total + fee
     C2 src/orders.py:80: retry may double charge
-    C2 Dropped: the gateway call passes an idempotency key at line 77
+    C2 Refuted: the gateway call passes an idempotency key at line 77
+    REFUTE src/orders.py:77: gateway.charge(order, idempotency_key=order.id)
 
 It fails if the hunting passes didn't run, a changed file isn't accounted for, a candidate has no outcome, a kept finding
-has no citation, or a citation doesn't match the code. Uses only the standard library.
+has no citation, a refutation has no code quote, a Drop isn't explicitly taste/uncheckable, or a citation doesn't match
+the code. Uses only the standard library.
 
     python3 check_review.py --base main < notes
 """
 
 import argparse
 import fnmatch
+import json
 import re
 import subprocess
 import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 
 # A quote can sit a little away from the cited line after edits, which is still a valid
 # citation. Further away is reported as a wrong line.
@@ -48,19 +52,24 @@ NEEDS_DISPROOF = {"Refuted"}
 
 # Files nobody reviews line by line. Their change is still expected to be noticed in the diff.
 SKIPPED_FILES = re.compile(
-    r"(^|/)(vendor|vendored|third_party|node_modules|dist|build|__snapshots__)/"
-    r"|\.(lock|min\.js|min\.css|map|snap|svg|png|jpe?g|gif|ico|pdf|woff2?|ttf)$"
-    r"|(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|go\.sum|Cargo\.lock|poetry\.lock|Gemfile\.lock|composer\.lock)$"
+    r"(^|/)(vendor|vendored|third_party|node_modules|dist|build|out|coverage|__snapshots__)/"
+    r"|\.(lock|min\.js|min\.css|map|snap|svg|png|jpe?g|gif|webp|ico|pdf|woff2?|ttf|otf|eot|mp4|mp3|zip|gz|jar|wasm)$"
+    r"|(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|go\.sum|Cargo\.lock|poetry\.lock|uv\.lock|Gemfile\.lock|composer\.lock|skills-lock\.json)$"
     r"|\.(pb|generated|gen)\.\w+$"
+    r"|(^|/)migrations/(?:.+/)?(?:[^/]*_)?snapshot\.json$"
 )
 
+# Installed library code is quoted as `<package>@<version> <path inside the package>:<line>`.
+LIB = r"(?:(?P<pkg>(?:@[\w.-]+/)?[\w.-]+)@(?P<ver>\d[\w.+-]*)\s+)?"
+
 # One pattern per kind of line in the notes.
-PASSES_LINE = re.compile(r"^PASSES\s+(?P<count>\d+)\s*(?P<how>agents|solo|trivial)?\b:?\s*(?P<reason>.*)$")
+PASSES_LINE = re.compile(r"^PASSES\s+(?P<count>\d+)\s*(?P<how>agents|solo|small|trivial)?\b:?\s*(?P<reason>.*)$")
 FILE_LINE = re.compile(r"^FILE\s+(?P<path>.+?):\s*(?P<rest>.*)$")
 CANDIDATE_LINE = re.compile(r"^(?P<id>C\d+)\s+(?P<path>[^\s:]+):(?P<line>\d+)(?:-\d+)?:\s*(?P<text>.*)$")
 OUTCOME_LINE = re.compile(r"^(?P<id>C\d+)\s+(?P<outcome>[A-Z][a-z]+):?\s*(?P<text>.*)$")
-CITE_LINE = re.compile(r"^CITE\s+(?:(?P<id>C\d+)\s+)?(?P<path>[^\s:]+):(?P<line>\d+)(?:-\d+)?:\s?(?P<quote>.*)$")
-REFUTE_LINE = re.compile(r"^REFUTE\s+(?:(?P<id>C\d+)\s+)?(?P<path>[^\s:]+):(?P<line>\d+)(?:-\d+)?:\s?(?P<quote>.*)$")
+CITE_LINE = re.compile(rf"^CITE\s+(?:(?P<id>C\d+)\s+)?{LIB}(?P<path>[^\s:]+):(?P<line>\d+)(?:-\d+)?:\s?(?P<quote>.*)$")
+REFUTE_LINE = re.compile(rf"^REFUTE\s+(?:(?P<id>C\d+)\s+)?{LIB}(?P<path>[^\s:]+):(?P<line>\d+)(?:-\d+)?:\s?(?P<quote>.*)$")
+DROP_PREFIX = re.compile(r"^(?:taste|uncheckable)\b:?\s*", re.IGNORECASE)
 
 SUSPECT_COUNT = re.compile(r"^\d+$")
 CANDIDATE_ID = re.compile(r"\bC\d+\b")
@@ -148,11 +157,37 @@ def distance(span, line):
     return 0 if first <= line <= last else min(abs(first - line), abs(last - line))
 
 
-def check_citation(path, line, quote, base):
-    """Returns (status, detail). NOT FOUND and WRONG LINE fail the check. OUTSIDE DIFF is a warning."""
+def installed_library_file(pkg, ver, inner):
+    """Locate an installed library file in node_modules (npm, pnpm) or a Python .venv, or return None."""
+    top = git("rev-parse", "--show-toplevel")
+    root = Path(top.strip()) if top else Path.cwd()
+    candidates = [root / "node_modules" / pkg]
+    candidates += sorted((root / "node_modules" / ".pnpm").glob(f"{pkg.replace('/', '+')}@{ver}*/node_modules/{pkg}"))
+    candidates += sorted(root.glob(f".venv/lib/python*/site-packages/{pkg}"))
+    for folder in candidates:
+        manifest = folder / "package.json"
+        if manifest.is_file():
+            try:
+                if json.loads(manifest.read_text(encoding="utf-8")).get("version") != ver:
+                    continue
+            except ValueError:
+                continue
+        if (folder / inner).is_file():
+            return folder / inner
+    return None
+
+
+def check_citation(path, line, quote, base, pkg=None, ver=None):
+    """Returns (status, detail). NOT FOUND and WRONG LINE fail the check. OUTSIDE DIFF and UNCHECKED are warnings."""
     if not quote.strip():
         return "NOT FOUND", "no quote given, so this citation can't be checked"
-    lines, version = read_lines(path, base)
+    if pkg and ver:
+        found = installed_library_file(pkg, ver, path)
+        if found is None:
+            return "UNCHECKED", f"library {pkg}@{ver} isn't installed here, so this quote wasn't checked"
+        lines, version = found.read_text(encoding="utf-8", errors="replace").splitlines(), "library"
+    else:
+        lines, version = read_lines(path, base)
     if lines is None:
         return "NOT FOUND", "no such file"
 
@@ -201,7 +236,8 @@ def read_notes(rows, base):
     current = None
 
     for number, raw in enumerate(rows, 1):
-        row = raw.strip()
+        # Accept markdown list items or backtick-wrapped lines without forcing rework.
+        row = raw.strip().lstrip("-* ").strip("`").strip()
         if not row:
             continue
 
@@ -213,29 +249,39 @@ def read_notes(rows, base):
                 notes.problems.append(f"NO REASON    {match['path']}: list its candidates, or say why it has none")
             notes.covered.append(match["path"])
         elif match := CITE_LINE.match(row):
-            status, detail = check_citation(match["path"], int(match["line"]), match["quote"], base)
+            place = f"{match['pkg']}@{match['ver']} {match['path']}" if match["pkg"] else match["path"]
+            status, detail = check_citation(match["path"], int(match["line"]), match["quote"], base, match["pkg"], match["ver"])
             target = match["id"] or current
             if target:
                 notes.cited.add(target)
             if status in ("NOT FOUND", "WRONG LINE"):
-                notes.problems.append(f"{status:<12} {match['path']}:{match['line']}: {detail}")
-            elif status == "OUTSIDE DIFF":
-                notes.warnings.append(f"{status:<12} {match['path']}:{match['line']}: {detail}")
+                notes.problems.append(f"{status:<12} {place}:{match['line']}: {detail}")
+            elif status in ("OUTSIDE DIFF", "UNCHECKED"):
+                notes.warnings.append(f"{status:<12} {place}:{match['line']}: {detail}")
         elif match := REFUTE_LINE.match(row):
-            status, detail = check_citation(match["path"], int(match["line"]), match["quote"], base)
+            place = f"{match['pkg']}@{match['ver']} {match['path']}" if match["pkg"] else match["path"]
+            status, detail = check_citation(match["path"], int(match["line"]), match["quote"], base, match["pkg"], match["ver"])
             target = match["id"] or current
             if target:
                 notes.refuted.add(target)
             if status in ("NOT FOUND", "WRONG LINE"):
-                notes.problems.append(f"BAD REFUTE   {match['path']}:{match['line']}: {detail}")
+                notes.problems.append(f"BAD REFUTE   {place}:{match['line']}: {detail}")
+            elif status == "UNCHECKED":
+                notes.warnings.append(f"{status:<12} {place}:{match['line']}: {detail}")
         elif match := CANDIDATE_LINE.match(row):
             notes.candidates[match["id"]] = row
             current = match["id"]
         elif (match := OUTCOME_LINE.match(row)) and match["outcome"] in OUTCOMES:
             notes.outcomes[match["id"]] = match["outcome"]
             current = match["id"]
-            if len(match["text"].strip()) < MIN_REASON_CHARS:
+            text = match["text"].strip()
+            if len(text) < MIN_REASON_CHARS:
                 notes.problems.append(f"NO EVIDENCE  {match['id']}: say what supports {match['outcome']}")
+            elif match["outcome"] == "Dropped" and not DROP_PREFIX.match(text):
+                notes.problems.append(
+                    f"BAD DROP     {match['id']}: Dropped is only for 'taste: ...' or 'uncheckable: ...'; "
+                    "to disprove a claim use Refuted with a REFUTE quote, or keep real edge-case bugs as Confirmed/Likely"
+                )
         else:
             notes.problems.append(f"BAD LINE     line {number}: {row[:80]}")
     return notes
@@ -244,13 +290,14 @@ def read_notes(rows, base):
 def check_passes(passes, candidate_count):
     """The problem with the PASSES line, if any: missing, too few passes, or a list cut down too far in the merge."""
     if passes is None:
-        return ["TOO FEW PASSES no PASSES line: run the hunt in step 2, then add PASSES 3 agents, PASSES 3 solo, or PASSES 1 trivial: <why>"]
+        return ["TOO FEW PASSES no PASSES line: run the hunt in step 2, then add PASSES 3 agents, PASSES 3 solo, PASSES 2 small, or PASSES 1 trivial: <why>"]
     if passes["how"] == "trivial":
         if len(passes["reason"].strip()) < MIN_REASON_CHARS:
             return ["NO REASON    PASSES 1 trivial: say why this change is trivial"]
         return []
-    if int(passes["count"]) < REQUIRED_PASSES or passes["how"] is None:
-        return [f"TOO FEW PASSES {passes['count']}: run all {REQUIRED_PASSES} passes in step 2, and say agents or solo"]
+    min_passes = 2 if passes["how"] == "small" else REQUIRED_PASSES
+    if int(passes["count"]) < min_passes or passes["how"] is None:
+        return [f"TOO FEW PASSES {passes['count']}: run all {min_passes} passes in step 2, and say agents, solo, or small"]
     if not SUSPECT_COUNT.match(passes["reason"].strip()):
         return ["BAD LINE     PASSES: end it with the total suspicions the passes returned, such as PASSES 3 agents 24"]
     if candidate_count < MIN_LIST_KEPT * int(passes["reason"]):

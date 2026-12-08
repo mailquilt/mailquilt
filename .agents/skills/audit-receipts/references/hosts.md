@@ -10,11 +10,21 @@ The workflow runs in any agent host and on any model. It relies on a few capabil
 | A different model family for verifying | offered in step 1, used only on a yes | a fresh agent on the same model verifies |
 | `python3` for `scripts/audit.py` | run the script | stop at step 1 and say the ledger check can't run here. Never claim a check that didn't run |
 
-## Waiting
+## Concurrency, waiting and cleanup
 
-Start every agent of a step at once, in parallel where the host allows. Then wait for all of them before the next step using the host's native wait mechanism (in-turn wait on blocking hosts, or reactive wakeup on async hosts — never busy-poll with `sleep`). If the host can't run them in parallel, run them one after another. Before going on, run `audit.py check`: its first lines, `NO RETURN`, list any slice or flow with no notes file yet.
+- **Cap concurrency on large repos.** Run agents in parallel waves (or a sliding window) of **8–12 concurrent subagents** (lower to 5–8 if requests time out or saturate the network). Launching 50–100 streaming subagents simultaneously causes timeouts, stalls, and host/network saturation.
+- **Wait natively, don't busy-poll.** Wait for each wave using the host's native wait mechanism (in-turn wait on blocking hosts, or reactive wakeup on async hosts — never busy-poll with `sleep`). On reactive-wakeup hosts, keep intermediate status notes terse (or silent while a wave is draining) so repeated wakeups don't bloat the lead's context. If the host can't run them in parallel, run them one after another.
+- **Reap finished subagents.** On hosts where subagents stay alive until explicitly terminated (`kill` / `kill_all`), terminate finished subagents after each step (Step 4, Step 5, Step 7) once their files are saved and verified, so idle subagents don't accumulate.
+- **Resume cleanly.** Before going on, run `audit.py check`: its first lines, `NO RETURN`, list any slice or flow with no notes file yet. If a run stops partway, for example at a usage limit, don't start over; resume as [step 6 of SKILL.md](../SKILL.md#6-check-the-ledger) says.
 
-If a run stops partway, for example at a usage limit, don't start over. Resume as [step 6 of SKILL.md](../SKILL.md#6-check-the-ledger) says.
+## Tiered models on large repos
+
+Running every subagent on a flagship high-reasoning model burns quota fast on large repos (>20k lines or >8 slices). When the host supports choosing a model per subagent, offer this split in Step 1 (confirming once; never switch to another vendor without approval):
+
+| Role | Recommended model tier | Why |
+| --- | --- | --- |
+| Lead, Flow reviewers (`F1`–`F8`), Hotspot readers, `SYS` reviewer, `medium+` verifiers | Strong / high-reasoning model | Flows, hotspots, and `medium+` verification find and prove nearly all `bar` and `high` defects |
+| Cold regular slices, `[tests]` slices, `low`/`nit` batch verifiers (`batch-*`), sweep agents (`SWEEP-*`) | Faster / cheaper worker model | High volume, structured reading/grep work where a fast model cuts cost 50–80% |
 
 ## Calibration across models
 

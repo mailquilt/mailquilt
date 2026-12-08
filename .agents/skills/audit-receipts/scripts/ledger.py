@@ -11,6 +11,7 @@ from quotes import Source, located
 from shared import glob_matches, read_text, slice_order
 
 SEVERITIES = ["bar", "high", "medium", "low", "nit"]
+SWEEP_SEVERITIES = {"bar", "high", "medium"}
 VERDICTS = {"Confirmed", "Likely", "Overstated", "Understated", "Refuted", "Unverified"}
 # Verdicts that let a finding stand, and those that also count it as verified.
 KEPT = {"Confirmed", "Likely", "Overstated", "Understated", "Unverified"}

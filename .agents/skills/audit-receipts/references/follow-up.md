@@ -12,7 +12,7 @@ A follow-up audits only the files changed since an earlier audit, at Quick, Stan
 
   It keeps only the files changed between the earlier audit's pinned commit and now, and lists every other file as unchanged. Files that only import a changed file aren't pulled back in. It writes `prior.tsv` with the earlier findings: ID, path, line, final severity and claim. `cycles.tsv` lists only cycles through a changed file. An earlier cycle that's still there is rechecked with its finding.
 
-  If the earlier folder has no pinned commit, or its commit isn't in history, say so and offer a full audit instead.
+  If the earlier folder has no pinned commit, or its commit isn't in history, say so and offer a full audit instead. If `--since` pulls in more than half the repo's slices (for example after a wide refactor or big wave of fixes), tell the user in Step 1 and offer narrowing paths, running Quick mode, or using a tiered-model Standard audit rather than a near-full follow-up.
 
 - **Step 2.** Copy the earlier map's bar, rules and decisions, and update what changed. Keep only the flows that pass through a changed file. Add a flow only for a new question the changes raise. A flow reviewer traces its question through the changed files, and opens unchanged files only to follow a call. It writes `FILE` lines only for files in the new scope, and so does the system reviewer in Deep mode. A note on any other file counts for nothing.
 - **Steps 3 to 6** run as usual on the new scope. New finding IDs don't continue the old ones. The old IDs appear only in `PRIOR` lines.

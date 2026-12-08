@@ -38,6 +38,7 @@ SKIPPED = [
     (re.compile(r"\.(min\.js|min\.css|map)$"), "minified or source map"),
     (re.compile(r"\.(svg|png|jpe?g|gif|webp|ico|pdf|woff2?|ttf|otf|eot|mp4|mp3|zip|gz|tgz|jar|wasm)$"), "binary or image, by its name"),
     (re.compile(r"\.(pb|generated|gen)\.\w+$|(^|/)[^/]*\.gen\.\w+$"), "generated, by its name"),
+    (re.compile(r"(^|/)migrations/(?:.+/)?(?:[^/]*_)?snapshot\.json$"), "migration snapshot"),
 ]
 
 # Lockfiles of copied code: the folders each one's entries are installed into.
@@ -80,12 +81,18 @@ def scope(args):
 
     changes = churn(args.months, root)
     hot = hotspots(included, changes)
-    # On larger repos, pack hot files into their own slices so Deep mode's three readers
-    # cover the top churn files without tripling mostly-cold slices.
-    if hot and sum(n for _, n in included) > args.max_lines * 2:
+    # On larger repos, pack hot runtime files into their own slices (so Deep mode's extra reader
+    # covers high-churn code without duplicating cold slices) and pack test files separately at
+    # 2x max_lines so test-heavy repos don't spawn dozens of low-yield slices.
+    if sum(n for _, n in included) > args.max_lines * 2:
         hot_files = sorted(f for f in included if f[0] in hot)
-        cold_files = sorted(f for f in included if f[0] not in hot)
-        slices = slice_files(hot_files, args.max_lines) + slice_files(cold_files, args.max_lines)
+        cold_code = sorted(f for f in included if f[0] not in hot and not TEST_FILE.search(f[0]))
+        test_files = sorted(f for f in included if f[0] not in hot and TEST_FILE.search(f[0]))
+        slices = (
+            pack_small_slices(slice_files(hot_files, args.max_lines), args.max_lines)
+            + slice_files(cold_code, args.max_lines)
+            + slice_files(test_files, args.max_lines * 2)
+        )
     else:
         slices = slice_files(sorted(included), args.max_lines)
 
@@ -102,6 +109,7 @@ def scope(args):
         print(row[2:])
     print(f"{len(included)} files, {total} lines, in {len(slices)} slices; {len(excluded)} excluded; {len(hot)} hotspots")
     print_slices(slices, hot)
+    print_budget(slices, hot)
     if excluded:
         print_excluded(excluded)
     print(f"links: {imports} imports between files in scope, {crossing} of them across slices")
@@ -228,10 +236,16 @@ def churn(months, cwd):
     return Counter(row for row in output.splitlines() if row)
 
 
-# Docs and tests change often and are large, so they shouldn't crowd out runtime code for hotspot passes.
+TEST_FILE = re.compile(
+    r"(^|/)(?:tests?|__tests__|browser-tests|e2e|fixtures?)/"
+    r"|(?:^|/)(?:[^/]+\.(?:test|spec)\.[^/]+|test_[^/]+\.py|[^/]+_test\.go)$",
+    re.IGNORECASE,
+)
+
+# Docs, tests, styles, and config/CI manifests change often, so they shouldn't crowd out runtime code for hotspot passes.
 NON_HOTSPOT = re.compile(
-    r"(^|/)(?:docs?|tests?|__tests__|browser-tests|e2e|fixtures?)/"
-    r"|\.(?:md|mdx|txt|rst)$"
+    r"(^|/)(?:docs?|tests?|__tests__|browser-tests|e2e|fixtures?|\.github)/"
+    r"|\.(?:md|mdx|txt|rst|css|scss|less|json|ya?ml|toml|ini|cfg)$"
     r"|(?:^|/)(?:[^/]+\.(?:test|spec)\.[^/]+|test_[^/]+\.py|[^/]+_test\.go)$",
     re.IGNORECASE,
 )
@@ -267,30 +281,73 @@ def slice_files(files, max_lines):
         # so one reviewer never gets half of one package glued to another.
         units = [split(prefix + child) for child in children]
         # The folder's own files become units too, in chunks that fit.
+        direct_chunks = []
         chunk, size = [], 0
         for path, lines in sorted(tree.get(folder, [])):
             if chunk and size + lines > max_lines:
-                units.append([chunk])
+                direct_chunks.append(chunk)
                 chunk, size = [], 0
             chunk.append((path, lines))
             size += lines
         if chunk:
-            units.append([chunk])
+            direct_chunks.append(chunk)
         # Units already split into several slices keep them; units of one slice are packed together where they fit.
         packed = [piece for unit in units if len(unit) != 1 for piece in unit]
+        single_pieces = [unit[0] for unit in units if len(unit) == 1] + direct_chunks
+        # When a non-root folder already has multi-slice children, absorb its own small direct-file chunks
+        # (such as package.json + tsconfig.json) into the smallest slice inside the same folder if they fit.
+        remaining_singles = []
+        if folder != "." and packed:
+            for piece in single_pieces:
+                piece_size = sum(n for _, n in piece)
+                is_direct = piece in direct_chunks
+                if is_direct and piece_size <= max_lines // 2:
+                    smallest = min(range(len(packed)), key=lambda i: sum(n for _, n in packed[i]))
+                    if sum(n for _, n in packed[smallest]) + piece_size <= max_lines:
+                        packed[smallest] = sorted(packed[smallest] + piece)
+                        continue
+                remaining_singles.append(piece)
+        else:
+            remaining_singles = single_pieces
         current, size = [], 0
-        for unit in (u for u in units if len(u) == 1):
-            unit_size = sum(n for _, n in unit[0])
+        for piece in remaining_singles:
+            unit_size = sum(n for _, n in piece)
             if current and size + unit_size > max_lines:
                 packed.append(current)
                 current, size = [], 0
-            current = current + unit[0]
+            current = current + piece
             size += unit_size
         if current:
             packed.append(current)
         return packed
 
     return split(".")
+
+
+def pack_small_slices(slices, max_lines):
+    """Packs small hotspot slices (under half of max_lines) together up to max_lines so tiny hot files don't
+    each get their own multi-reader pass."""
+    if len(slices) <= 1:
+        return slices
+    kept, small = [], []
+    for members in slices:
+        if sum(n for _, n in members) < max_lines // 2:
+            small.append(members)
+        else:
+            kept.append(members)
+    if len(small) <= 1:
+        return slices
+    current, size = [], 0
+    for members in small:
+        msize = sum(n for _, n in members)
+        if current and size + msize > max_lines:
+            kept.append(current)
+            current, size = [], 0
+        current = current + members
+        size += msize
+    if current:
+        kept.append(current)
+    return kept
 
 
 # ---------------------------------------------------------------- follow-up audits
@@ -346,8 +403,25 @@ def print_slices(slices, hot=()):
     for number, members in enumerate(slices, 1):
         folders = sorted({str(Path(p).parent) for p, _ in members})
         shown = ", ".join(folders[:4]) + (f" and {len(folders) - 4} more" if len(folders) > 4 else "")
-        tag = " [hotspot]" if any(p in hot for p, _ in members) else ""
+        tag = " [hotspot]" if any(p in hot for p, _ in members) else " [tests]" if members and all(TEST_FILE.search(p) for p, _ in members) else ""
         print(f"  S{number}{tag}: {len(members)} files, {sum(n for _, n in members)} lines: {shown}")
+
+
+def print_budget(slices, hot=()):
+    """Prints a rough projected subagent count per mode so large repos confirm cost knowingly in step 1."""
+    total_slices = len(slices)
+    if not total_slices:
+        return
+    hot_slices = sum(1 for members in slices if any(p in hot for p, _ in members))
+    test_slices = sum(1 for members in slices if members and all(TEST_FILE.search(p) for p, _ in members))
+    flows = 0 if total_slices <= 1 else min(8, max(3, math.ceil(total_slices / 5)))
+    est_verify = max(1, math.ceil(total_slices / 3)) + max(1, math.ceil(total_slices / 8))
+    est_sweep = max(1, math.ceil(total_slices / 10)) + 1
+    test_note = f", {test_slices} test-only" if test_slices else ""
+    print(f"estimated subagents ({total_slices} slices: {hot_slices} hotspot{test_note}; run in waves of 8-12):")
+    print(f"  quick:    ~{total_slices + est_verify} ({total_slices} slice + ~{est_verify} verify)")
+    print(f"  standard: ~{total_slices + flows + est_verify + est_sweep} ({total_slices} slice + {flows} flow + ~{est_verify} verify + ~{est_sweep} sweep/verify)")
+    print(f"  deep:     ~{total_slices + hot_slices + flows + 1 + est_verify + est_sweep} ({total_slices + hot_slices} slice/hotspot-2x + {flows} flow + 1 sys + ~{est_verify} verify + ~{est_sweep} sweep/verify)")
 
 
 def print_excluded(excluded):

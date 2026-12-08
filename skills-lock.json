@@ -1,8 +1,8 @@
 {
   "skills": {
     "ai-seo": {
-      "commit": "5b2b400eec1e7e1cec76245a715d0b0d4fd2a9c1",
-      "computedHash": "bb68811a6f0f5e2f734ae2683132d5932bdf4a1a9e109fd719fe9cf2a727a0ff",
+      "commit": "b985a4d730746020a35e0cc5b40b41ce09b296d4",
+      "computedHash": "b7e123912c0dfd0b2b6b5fd7a2e862f161eeca7152c2764cb307eb82b1750e30",
       "skillPath": "skills/ai-seo/SKILL.md",
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github"
@@ -22,8 +22,8 @@
       "sourceType": "github"
     },
     "audit-receipts": {
-      "commit": "467dbbe182ba105cd1718240e195fd70b06cf856",
-      "computedHash": "47fb6d9852f3060ef9e6db01a5b1b31d231179cb97322850f5ef51b8057e786a",
+      "commit": "a3fbaf77d27f98df57b5ac4d86498f68ad2be7b5",
+      "computedHash": "d7f0b16ec45470528c1f4ebaefd60d0185f4e92aaacb258e82ac74430c0623b1",
       "skillPath": "skills/audit-receipts/SKILL.md",
       "source": "yourcodebuddy-in/skills",
       "sourceType": "github"
@@ -197,8 +197,8 @@
       "sourceType": "github"
     },
     "review-receipts": {
-      "commit": "467dbbe182ba105cd1718240e195fd70b06cf856",
-      "computedHash": "7004bba8b82d58735f7cebd3a21e3af9dfa0270ebd3f194c64eb6274699fbc0e",
+      "commit": "a3fbaf77d27f98df57b5ac4d86498f68ad2be7b5",
+      "computedHash": "072191e3d031240eefcf7a4aebcfbfdb6b0a4002cf6c3f5173e6c016c99e9f84",
       "skillPath": "skills/review-receipts/SKILL.md",
       "source": "yourcodebuddy-in/skills",
       "sourceType": "github"
@@ -211,15 +211,15 @@
       "sourceType": "github"
     },
     "seo-audit": {
-      "commit": "7f27586ad939437a79600c5643278073cdbc089d",
-      "computedHash": "537ccf84d4a257cb1b6a9a3643fe56738632989768e1823ffe206ad1c64cd68a",
+      "commit": "b985a4d730746020a35e0cc5b40b41ce09b296d4",
+      "computedHash": "1fcd5ce59043593504eefc9c03033667891d663d8c7968fd5d7ced2d7f0d9e1b",
       "skillPath": "skills/seo-audit/SKILL.md",
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github"
     },
     "setup-matt-pocock-skills": {
-      "commit": "72188b29f453b07d5759c56e303e1542cb1cea92",
-      "computedHash": "0d2b7c2a7568994b4243ed68a3c00e21997fe961907830a8a3a22e6dfa7b1a23",
+      "commit": "9169c92c5e536f285f006f878095963b4afc675e",
+      "computedHash": "753a3b872e236163943fee66ca797cd74cd98539904da1db5e544c8c25a57f07",
       "skillPath": "skills/engineering/setup-matt-pocock-skills/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"
@@ -260,8 +260,8 @@
       "sourceType": "github"
     },
     "ultracite": {
-      "commit": "f20c7465f610bd6eaa1cc77451ac34ef6ad2d61c",
-      "computedHash": "30a634141d0b85e8d149811e80c98e045d28ddbd132217f38f461c6aaacf2951",
+      "commit": "3005ae545f33ee7431d6d54524a420ee38eb433f",
+      "computedHash": "3d6db81e34b5bb93ace2a8a39f0c58310e0be607f5fccab19ca27612c8f28e28",
       "skillPath": "skills/ultracite/SKILL.md",
       "source": "haydenbleasel/ultracite",
       "sourceType": "github"
