@@ -40,6 +40,7 @@ import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { SettingsSection } from "../layout/settings-section.tsx";
+import { cloudflareEmailTokenTemplateUrl } from "./cloudflare-links.ts";
 import type { DiscoveredSendingDomain } from "./provider-assistants.tsx";
 import {
   CloudflareTokenAssistant,
@@ -179,18 +180,18 @@ interface SavedServer {
 
 /** An SES account already saved, as the API shows it: its Region, never its access key. */
 export interface SavedSesAccount {
-  readonly name: string;
+  readonly name?: string;
   readonly from: typeof Sender.Type;
   readonly ses: typeof SesAccount.Type;
-  readonly emailsPerMinute: number | null;
+  readonly emailsPerMinute?: number | null;
 }
 
 /** A Cloudflare Email account already saved, as the API shows it: its account ID, never its API token. */
 export interface SavedCloudflareAccount {
-  readonly name: string;
+  readonly name?: string;
   readonly from: typeof Sender.Type;
   readonly cloudflare: typeof CloudflareAccount.Type;
-  readonly emailsPerMinute: number | null;
+  readonly emailsPerMinute?: number | null;
 }
 
 /** A connection the form edits: an SMTP server, an SES account or a Cloudflare Email account. */
@@ -199,14 +200,21 @@ export type SavedConnection =
   | SavedSesAccount
   | SavedCloudflareAccount;
 
+const CREDENTIALS_MESSAGE: Record<Provider, string> = {
+  cloudflare: ACCOUNT_CHANGED_MESSAGE,
+  ses: REGION_CHANGED_MESSAGE,
+  smtp: SERVER_CHANGED_MESSAGE,
+};
+
 /**
- * What to say when saving an SMTP server failed: the message every server
- * form shares when saved credentials were kept for a changed server, or
- * `otherwise`.
+ * What to say when saving a sending provider failed: the message every
+ * connection form shares when saved credentials were kept for a changed
+ * server, Region or account, or `otherwise`.
  */
 export const serverFailureMessage = (
   failure: Error | null,
-  otherwise: (failure: Error) => string
+  otherwise: (failure: Error) => string,
+  provider: Provider = "smtp"
 ) => {
   if (failure === null) {
     return;
@@ -215,15 +223,9 @@ export const serverFailureMessage = (
   return matchApiError(failure, {
     fallback: otherwise,
     overrides: {
-      CredentialsRequired: SERVER_CHANGED_MESSAGE,
+      CredentialsRequired: CREDENTIALS_MESSAGE[provider],
     },
   });
-};
-
-const CREDENTIALS_MESSAGE: Record<Provider, string> = {
-  cloudflare: ACCOUNT_CHANGED_MESSAGE,
-  ses: REGION_CHANGED_MESSAGE,
-  smtp: SERVER_CHANGED_MESSAGE,
 };
 
 /** What to say when saving a Provider Connection through `provider` failed. */
@@ -756,7 +758,16 @@ const OptionalCloudflareAssistant = ({
 }: Omit<Parameters<typeof CloudflareTokenAssistant>[0], "organizationId"> & {
   organizationId?: OrganizationId | undefined;
 }) =>
-  organizationId === undefined ? null : (
+  organizationId === undefined ? (
+    <a
+      className="self-start text-sm font-medium text-kumo-link underline decoration-kumo-line underline-offset-4 hover:text-kumo-link/80"
+      href={cloudflareEmailTokenTemplateUrl()}
+      rel="noopener noreferrer"
+      target="_blank"
+    >
+      Create a scoped API token in Cloudflare ↗
+    </a>
+  ) : (
     <CloudflareTokenAssistant
       getValues={getValues}
       onSelectAccount={onSelectAccount}
@@ -870,13 +881,15 @@ const CancelAction = ({ href }: { href?: string | undefined }) =>
   );
 
 const CloudflareBouncesPart = ({
+  named,
   nested,
   provider,
 }: {
+  named: boolean;
   nested: boolean;
   provider: Provider;
 }) => {
-  if (provider !== "cloudflare") {
+  if (!named || provider !== "cloudflare") {
     return null;
   }
 
@@ -908,6 +921,25 @@ const senderEmailForIdentity = (
 
   return `${localPart || "news"}@${identity.identity.toLowerCase()}`;
 };
+
+const SYSTEM_MAILER_PROVIDERS = [
+  {
+    description:
+      "Any provider’s SMTP settings, such as Postmark, Mailgun or your own relay.",
+    label: "SMTP server",
+    value: "smtp",
+  },
+  {
+    description: "Amazon SES with an IAM access key.",
+    label: "Amazon SES",
+    value: "ses",
+  },
+  {
+    description: "Cloudflare’s Email Sending, with an API token.",
+    label: "Cloudflare Email",
+    value: "cloudflare",
+  },
+] as const;
 
 const PROVIDERS = [
   {
@@ -1076,7 +1108,7 @@ export const ConnectionForm = ({
   };
 
   const bouncesPart = (provider: Provider) => (
-    <CloudflareBouncesPart nested={nested} provider={provider} />
+    <CloudflareBouncesPart named={named} nested={nested} provider={provider} />
   );
 
   const submit = (
@@ -1115,8 +1147,9 @@ export const ConnectionForm = ({
               form.setFieldValue("host", preset.host);
               form.setFieldValue("port", preset.port);
               form.setFieldValue("security", preset.security);
+              requireNewSignInIfServerChanged();
 
-              if (form.getFieldValue("name").trim() === "") {
+              if (named && form.getFieldValue("name").trim() === "") {
                 form.setFieldValue("name", preset.label);
                 nextApplied.name = preset.label;
               }
@@ -1130,6 +1163,7 @@ export const ConnectionForm = ({
               }
 
               if (
+                sendingRate &&
                 preset.recommendedRate !== undefined &&
                 form.getFieldValue("emailsPerMinute").trim() === ""
               ) {
@@ -1321,7 +1355,7 @@ export const ConnectionForm = ({
         >
           {(field) => <RegionField field={field} />}
         </form.Field>
-        {chooseProvider || isSes(connection) ? (
+        {named && (chooseProvider || isSes(connection)) ? (
           <form.Field
             name="configurationSetName"
             validators={{
@@ -1645,7 +1679,7 @@ export const ConnectionForm = ({
                 }}
                 value={field.state.value}
               >
-                {PROVIDERS.map((option) => (
+                {(named ? PROVIDERS : SYSTEM_MAILER_PROVIDERS).map((option) => (
                   <Radio.Item
                     description={option.description}
                     key={option.value}

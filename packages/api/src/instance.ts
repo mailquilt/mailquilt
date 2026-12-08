@@ -90,16 +90,37 @@ export const InstanceHandlers = HttpApiBuilder.group(
       .handle("updateSignUp", ({ payload }) =>
         updateSignUp(payload.signUp).pipe(asInstanceAdmin, signedIn)
       )
-      .handle("updateSystemMailer", ({ payload }) =>
-        updateSystemMailer({
+      .handle("updateSystemMailer", ({ payload }) => {
+        const from = normalizeSender(payload.from);
+
+        if (payload.provider === "cloudflare") {
+          return updateSystemMailer({
+            cloudflare: payload.cloudflare,
+            credentials: payload.credentials ?? "keep",
+            from,
+            provider: "cloudflare",
+          }).pipe(asInstanceAdmin, signedIn);
+        }
+
+        if (payload.provider === "ses") {
+          return updateSystemMailer({
+            credentials: payload.credentials ?? "keep",
+            from,
+            provider: "ses",
+            ses: payload.ses,
+          }).pipe(asInstanceAdmin, signedIn);
+        }
+
+        return updateSystemMailer({
           credentials:
             payload.credentials === undefined
               ? "keep"
               : Option.fromNullishOr(payload.credentials),
-          from: normalizeSender(payload.from),
+          from,
+          provider: "smtp",
           smtp: payload.smtp,
-        }).pipe(asInstanceAdmin, signedIn)
-      )
+        }).pipe(asInstanceAdmin, signedIn);
+      })
       .handle("update", () => checkForUpdate.pipe(asInstanceAdmin, signedIn))
       .handle("listOrganizations", () =>
         listAllOrganizations.pipe(asInstanceAdmin, signedIn)

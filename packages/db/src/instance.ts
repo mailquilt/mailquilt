@@ -1,15 +1,23 @@
 import { CredentialCipher, Instance } from "@repo/core";
-import type { SystemMailerChanges } from "@repo/core";
+import type {
+  SavedSystemMailer,
+  SystemMailerChanges,
+  SystemMailerTarget,
+} from "@repo/core";
 import {
+  CloudflareAccount,
+  CloudflareCredentials,
+  CredentialsRequired,
   normalizeSenderName,
   Sender,
+  SesCredentials,
   SetupClosed,
   SignUpPolicySchema,
   SmtpCredentials,
   SmtpServer,
-  CredentialsRequired,
+  SystemMailerSesAccount,
 } from "@repo/domain";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
@@ -27,15 +35,39 @@ const decodeSignUp = Schema.decodeUnknownEffect(SignUpPolicySchema);
 
 const decodeSender = Schema.decodeUnknownEffect(Sender);
 
-const decodeServer = Schema.decodeUnknownEffect(SmtpServer);
+const decodeSmtpServer = Schema.decodeUnknownEffect(SmtpServer);
 
-const encodeServer = Schema.encodeEffect(SmtpServer);
+const encodeSmtpServer = Schema.encodeEffect(SmtpServer);
 
-const CredentialsJson = Schema.fromJsonString(SmtpCredentials);
+const decodeSesAccount = Schema.decodeUnknownEffect(SystemMailerSesAccount);
 
-const encodeCredentials = Schema.encodeEffect(CredentialsJson);
+const encodeSesAccount = Schema.encodeEffect(SystemMailerSesAccount);
 
-const decodeCredentials = Schema.decodeEffect(CredentialsJson);
+const decodeCloudflareAccount = Schema.decodeUnknownEffect(CloudflareAccount);
+
+const encodeCloudflareAccount = Schema.encodeEffect(CloudflareAccount);
+
+const SmtpCredentialsJson = Schema.fromJsonString(SmtpCredentials);
+
+const SesCredentialsJson = Schema.fromJsonString(SesCredentials);
+
+const CloudflareCredentialsJson = Schema.fromJsonString(CloudflareCredentials);
+
+const encodeSmtpCredentials = Schema.encodeEffect(SmtpCredentialsJson);
+
+const decodeSmtpCredentials = Schema.decodeEffect(SmtpCredentialsJson);
+
+const encodeSesCredentials = Schema.encodeEffect(SesCredentialsJson);
+
+const decodeSesCredentials = Schema.decodeEffect(SesCredentialsJson);
+
+const encodeCloudflareCredentials = Schema.encodeEffect(
+  CloudflareCredentialsJson
+);
+
+const decodeCloudflareCredentials = Schema.decodeEffect(
+  CloudflareCredentialsJson
+);
 
 // WARNING: a Schema error quotes the value it failed on, here the credentials; replace it before it can reach a log.
 const withoutCredentials = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -46,30 +78,135 @@ const withoutCredentials = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.orDie
   );
 
+type NewCredentials =
+  | {
+      readonly provider: "smtp";
+      readonly credentials: Option.Option<typeof SmtpCredentials.Type>;
+    }
+  | {
+      readonly provider: "ses";
+      readonly credentials: typeof SesCredentials.Type;
+    }
+  | {
+      readonly provider: "cloudflare";
+      readonly credentials: typeof CloudflareCredentials.Type;
+    };
+
+const enteredCredentials = (changes: SystemMailerChanges) => {
+  if (changes.provider === "cloudflare") {
+    return changes.credentials === "keep"
+      ? Option.none<NewCredentials>()
+      : Option.some<NewCredentials>({
+          credentials: changes.credentials,
+          provider: "cloudflare",
+        });
+  }
+
+  if (changes.provider === "ses") {
+    return changes.credentials === "keep"
+      ? Option.none<NewCredentials>()
+      : Option.some<NewCredentials>({
+          credentials: changes.credentials,
+          provider: "ses",
+        });
+  }
+
+  return changes.credentials === "keep"
+    ? Option.none<NewCredentials>()
+    : Option.some<NewCredentials>({
+        credentials: changes.credentials,
+        provider: "smtp",
+      });
+};
+
+const settingsOf = (changes: SystemMailerChanges) =>
+  Effect.gen(function* settingsOfMailer() {
+    if (changes.provider === "cloudflare") {
+      return yield* encodeCloudflareAccount(changes.cloudflare);
+    }
+
+    if (changes.provider === "ses") {
+      return yield* encodeSesAccount(changes.ses);
+    }
+
+    return yield* encodeSmtpServer(changes.smtp);
+  }).pipe(Effect.orDie);
+
+// WARNING: credentials are encoded with `withoutCredentials`, since an encoding error would quote them.
+const credentialsJsonOf = (target: NewCredentials) =>
+  withoutCredentials(
+    Effect.gen(function* credentialsJson() {
+      if (target.provider === "cloudflare") {
+        return Option.some(
+          yield* encodeCloudflareCredentials(target.credentials)
+        );
+      }
+
+      if (target.provider === "ses") {
+        return Option.some(yield* encodeSesCredentials(target.credentials));
+      }
+
+      if (Option.isNone(target.credentials)) {
+        return Option.none<string>();
+      }
+
+      return Option.some(
+        yield* encodeSmtpCredentials(target.credentials.value)
+      );
+    })
+  );
+
 const mailerColumns = {
   fromEmail: instance.systemMailerFromEmail,
   fromName: instance.systemMailerFromName,
-  smtp: instance.systemMailerSmtp,
+  provider: instance.systemMailerProvider,
+  settings: instance.systemMailerSettings,
 };
 
 interface MailerRow {
   readonly fromEmail: string | null;
   readonly fromName: string | null;
-  readonly smtp: unknown;
+  readonly provider: string | null;
+  readonly settings: unknown;
+  readonly signsIn: boolean;
 }
 
 const savedMailer = (row: MailerRow | undefined) =>
   Effect.gen(function* savedSystemMailer() {
-    if (row?.fromEmail === null || row?.fromEmail === undefined) {
-      return Option.none();
+    if (
+      row?.fromEmail === null ||
+      row?.fromEmail === undefined ||
+      row.provider === null
+    ) {
+      return Option.none<SavedSystemMailer>();
     }
 
-    return Option.some({
-      from: yield* decodeSender({
-        email: row.fromEmail,
-        name: normalizeSenderName(row.fromName),
-      }),
-      smtp: yield* decodeServer(row.smtp),
+    const from = yield* decodeSender({
+      email: row.fromEmail,
+      name: normalizeSenderName(row.fromName),
+    });
+
+    if (row.provider === "cloudflare") {
+      return Option.some<SavedSystemMailer>({
+        cloudflare: yield* decodeCloudflareAccount(row.settings),
+        from,
+        provider: "cloudflare",
+      });
+    }
+
+    if (row.provider === "ses") {
+      return Option.some<SavedSystemMailer>({
+        from,
+        provider: "ses",
+        ses: yield* decodeSesAccount(row.settings),
+      });
+    }
+
+    return Option.some<SavedSystemMailer>({
+      from,
+      provider: "smtp",
+      signsIn: row.signsIn,
+      smtp: yield* decodeSmtpServer(row.settings),
     });
   });
 
@@ -91,43 +228,55 @@ export const InstanceLive = Layer.effect(
       .randomBytes(BETTER_AUTH_ID_BYTES)
       .pipe(Effect.map((bytes) => Base64Url.encode(bytes)));
 
-    const sealedColumns = (
-      credentials: Option.Option<typeof SmtpCredentials.Type>
-    ) =>
-      Option.match(credentials, {
-        onNone: () =>
-          Effect.succeed({
+    const sealedColumns = (target: NewCredentials) =>
+      Effect.gen(function* sealMailerCredentials() {
+        const json = yield* credentialsJsonOf(target);
+
+        if (Option.isNone(json)) {
+          return {
             systemMailerCredentials: null,
             systemMailerCredentialsKeyVersion: null,
-          }),
-        onSome: (opened) =>
-          withoutCredentials(encodeCredentials(opened)).pipe(
-            Effect.flatMap((json) =>
-              cipher.seal(Redacted.make(json), SEALED_FOR)
-            ),
-            Effect.map((sealed) => ({
-              systemMailerCredentials: sealed.value,
-              systemMailerCredentialsKeyVersion: sealed.keyVersion,
-            }))
-          ),
+          };
+        }
+
+        const sealed = yield* cipher.seal(
+          Redacted.make(json.value),
+          SEALED_FOR
+        );
+
+        return {
+          systemMailerCredentials: sealed.value,
+          systemMailerCredentialsKeyVersion: sealed.keyVersion,
+        };
       });
 
     const saveSystemMailer = (changes: SystemMailerChanges) =>
       Effect.gen(function* saveMailer() {
-        const smtp = yield* encodeServer(changes.smtp).pipe(Effect.orDie);
+        const settings = yield* settingsOf(changes);
+        const entered = enteredCredentials(changes);
 
-        const credentials =
-          changes.credentials === "keep"
-            ? {}
-            : yield* sealedColumns(changes.credentials);
+        const credentials = Option.isSome(entered)
+          ? yield* sealedColumns(entered.value)
+          : {};
 
-        const keptOnlyForTheSameServer =
-          changes.credentials === "keep"
-            ? or(
-                isNull(instance.systemMailerCredentials),
-                sql`${instance.systemMailerSmtp} = ${JSON.stringify(smtp)}::jsonb`
-              )
-            : undefined;
+        const sameSettings = sql`${instance.systemMailerSettings} = ${JSON.stringify(settings)}::jsonb`;
+
+        // WARNING: an SMTP server with no saved sign-in (or no saved mailer yet) has nothing to keep, so it may move anywhere; anything else keeps its credentials only for the same Provider and the same settings.
+        let keptOnlyForTheSameTarget: ReturnType<typeof and> | undefined;
+
+        if (changes.credentials === "keep") {
+          keptOnlyForTheSameTarget =
+            changes.provider === "smtp"
+              ? or(
+                  isNull(instance.systemMailerCredentials),
+                  and(eq(instance.systemMailerProvider, "smtp"), sameSettings)
+                )
+              : and(
+                  eq(instance.systemMailerProvider, changes.provider),
+                  isNotNull(instance.systemMailerCredentials),
+                  sameSettings
+                );
+        }
 
         const saved = yield* db
           .update(instance)
@@ -135,10 +284,11 @@ export const InstanceLive = Layer.effect(
             ...credentials,
             systemMailerFromEmail: changes.from.email,
             systemMailerFromName: normalizeSenderName(changes.from.name),
-            systemMailerSmtp: smtp,
+            systemMailerProvider: changes.provider,
+            systemMailerSettings: settings,
             updatedAt: sql`now()`,
           })
-          .where(and(eq(instance.id, true), keptOnlyForTheSameServer))
+          .where(and(eq(instance.id, true), keptOnlyForTheSameTarget))
           .returning({ id: instance.id })
           .pipe(Effect.orDie);
 
@@ -231,12 +381,7 @@ export const InstanceLive = Layer.effect(
           })
           .from(instance);
 
-        return (yield* savedMailer(row)).pipe(
-          Option.map((mailer) => ({
-            ...mailer,
-            signsIn: row?.signsIn === true,
-          }))
-        );
+        return yield* savedMailer(row);
       }).pipe(Effect.orDie),
 
       systemMailerWithCredentials: Effect.gen(
@@ -246,6 +391,7 @@ export const InstanceLive = Layer.effect(
               ...mailerColumns,
               credentials: instance.systemMailerCredentials,
               credentialsKeyVersion: instance.systemMailerCredentialsKeyVersion,
+              signsIn: sql<boolean>`${instance.systemMailerCredentials} is not null`,
             })
             .from(instance)
             .pipe(Effect.orDie);
@@ -253,31 +399,75 @@ export const InstanceLive = Layer.effect(
           const saved = yield* savedMailer(row).pipe(Effect.orDie);
 
           if (Option.isNone(saved)) {
-            return Option.none();
+            return Option.none<SystemMailerTarget>();
           }
 
-          if (
+          const openedJson =
             row?.credentials === null ||
             row?.credentials === undefined ||
             row.credentialsKeyVersion === null
-          ) {
-            return Option.some({ ...saved.value, credentials: Option.none() });
+              ? Option.none<string>()
+              : Option.some(
+                  Redacted.value(
+                    yield* cipher
+                      .open(
+                        {
+                          keyVersion: row.credentialsKeyVersion,
+                          value: row.credentials,
+                        },
+                        SEALED_FOR
+                      )
+                      .pipe(Effect.orDie)
+                  )
+                );
+
+          const mailer = saved.value;
+
+          if (mailer.provider === "cloudflare") {
+            const credentials = yield* withoutCredentials(
+              Effect.flatMap(
+                Effect.fromOption(openedJson),
+                decodeCloudflareCredentials
+              )
+            );
+
+            return Option.some<SystemMailerTarget>({
+              cloudflare: mailer.cloudflare,
+              credentials,
+              from: mailer.from,
+              provider: "cloudflare",
+            });
           }
 
-          const json = yield* cipher
-            .open(
-              { keyVersion: row.credentialsKeyVersion, value: row.credentials },
-              SEALED_FOR
-            )
-            .pipe(Effect.orDie);
+          if (mailer.provider === "ses") {
+            const credentials = yield* withoutCredentials(
+              Effect.flatMap(
+                Effect.fromOption(openedJson),
+                decodeSesCredentials
+              )
+            );
+
+            return Option.some<SystemMailerTarget>({
+              credentials,
+              from: mailer.from,
+              provider: "ses",
+              ses: mailer.ses,
+            });
+          }
 
           const credentials = yield* withoutCredentials(
-            decodeCredentials(Redacted.value(json))
+            Option.match(openedJson, {
+              onNone: () => Effect.succeedNone,
+              onSome: (json) =>
+                Effect.map(decodeSmtpCredentials(json), Option.some),
+            })
           );
 
-          return Option.some({
-            ...saved.value,
-            credentials: Option.some(credentials),
+          return Option.some<SystemMailerTarget>({
+            credentials,
+            from: mailer.from,
+            provider: "smtp",
+            smtp: mailer.smtp,
           });
         }
       ),

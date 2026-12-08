@@ -273,7 +273,9 @@ export { InstanceStatus } from "./instance-status.ts";
 
 export { UpdateCheck } from "./update-check.ts";
 
-export { SystemMailerSettings } from "./system-mailer-settings.ts";
+export { SystemMailerSesAccount } from "./system-mailer-settings.ts";
+
+export type { SystemMailerSettings } from "./system-mailer-settings.ts";
 
 export type { SignUpPolicy } from "./instance.ts";
 

@@ -170,7 +170,8 @@ export const instance = pgTable(
     signUp: text("sign_up").notNull().default("invite-only"),
     systemMailerFromName: text("system_mailer_from_name"),
     systemMailerFromEmail: text("system_mailer_from_email"),
-    systemMailerSmtp: jsonb("system_mailer_smtp"),
+    systemMailerProvider: text("system_mailer_provider"),
+    systemMailerSettings: jsonb("system_mailer_settings"),
     systemMailerCredentials: text("system_mailer_credentials"),
     systemMailerCredentialsKeyVersion: integer(
       "system_mailer_credentials_key_version"
@@ -188,11 +189,15 @@ export const instance = pgTable(
     ),
     check(
       "instance_system_mailer_check",
-      sql`(${table.systemMailerFromEmail} is null) = (${table.systemMailerSmtp} is null)`
+      sql`(${table.systemMailerFromEmail} is null) = (${table.systemMailerProvider} is null) and (${table.systemMailerFromEmail} is null) = (${table.systemMailerSettings} is null)`
+    ),
+    check(
+      "instance_system_mailer_provider_check",
+      sql`${table.systemMailerProvider} is null or ${table.systemMailerProvider} in ('smtp', 'ses', 'cloudflare')`
     ),
     check(
       "instance_system_mailer_credentials_check",
-      sql`(${table.systemMailerCredentials} is null) = (${table.systemMailerCredentialsKeyVersion} is null) and (${table.systemMailerCredentials} is null or ${table.systemMailerSmtp} is not null)`
+      sql`(${table.systemMailerCredentials} is null) = (${table.systemMailerCredentialsKeyVersion} is null) and (${table.systemMailerCredentials} is null or ${table.systemMailerSettings} is not null) and (${table.systemMailerProvider} is null or ${table.systemMailerProvider} = 'smtp' or ${table.systemMailerCredentials} is not null)`
     ),
   ]
 );

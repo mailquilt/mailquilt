@@ -1,4 +1,6 @@
 import {
+  CloudflareAccount,
+  CloudflareCredentials,
   EmailAddress,
   InstanceOrganization,
   InstanceSettings,
@@ -6,10 +8,12 @@ import {
   NewPassword,
   PersonName,
   SenderInput,
+  SesCredentials,
   SignUpPolicySchema,
   SmtpCredentials,
   SmtpServer,
   SuspensionReason,
+  SystemMailerSesAccount,
   UpdateCheck,
 } from "@repo/domain";
 import { Schema } from "effect";
@@ -27,15 +31,38 @@ import {
 } from "./errors.ts";
 import { organizationParams } from "./params.ts";
 
+const SmtpSystemMailerChanges = Schema.Struct({
+  provider: Schema.optionalKey(Schema.Literal("smtp")),
+  from: SenderInput,
+  smtp: SmtpServer,
+  credentials: Schema.optionalKey(Schema.NullOr(SmtpCredentials)),
+});
+
+const SesSystemMailerChanges = Schema.Struct({
+  provider: Schema.Literal("ses"),
+  from: SenderInput,
+  ses: SystemMailerSesAccount,
+  credentials: Schema.optionalKey(SesCredentials),
+});
+
+const CloudflareSystemMailerChanges = Schema.Struct({
+  provider: Schema.Literal("cloudflare"),
+  from: SenderInput,
+  cloudflare: CloudflareAccount,
+  credentials: Schema.optionalKey(CloudflareCredentials),
+});
+
 /**
  * The install itself. `status` is public, so the dashboard knows whether to
  * show first-run setup and whether sign-up is open. `setUp` makes the
  * instance admin, once: after it succeeds it answers `SetupClosed` (409)
  * forever. The settings endpoints answer only the instance admin. The
- * System Mailer's credentials are write-only, kept when left out and removed
- * when `null`, and only ever sent to the server they were entered for
- * (`CredentialsRequired`). Environment variables win over the saved System
- * Mailer, which then can't be changed (`SystemMailerFromEnvironment`, 409).
+ * System Mailer supports SMTP (`provider` `smtp` or omitted), Amazon SES
+ * (`ses`) and Cloudflare Email (`cloudflare`). Its credentials are write-only,
+ * kept when left out and removed when `null` for SMTP, and only ever sent to
+ * the provider and target they were entered for (`CredentialsRequired`).
+ * Environment variables win over the saved System Mailer, which then can't be
+ * changed (`SystemMailerFromEnvironment`, 409).
  */
 export class InstanceApi extends HttpApiGroup.make("instance")
   .add(
@@ -87,11 +114,11 @@ export class InstanceApi extends HttpApiGroup.make("instance")
           SystemMailerFromEnvironmentError,
           RateLimitedError,
         ],
-        payload: Schema.Struct({
-          from: SenderInput,
-          smtp: SmtpServer,
-          credentials: Schema.optionalKey(Schema.NullOr(SmtpCredentials)),
-        }),
+        payload: Schema.Union([
+          SmtpSystemMailerChanges,
+          SesSystemMailerChanges,
+          CloudflareSystemMailerChanges,
+        ]),
         success: InstanceSettings,
       }
     )

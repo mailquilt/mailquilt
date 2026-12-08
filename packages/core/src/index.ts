@@ -349,7 +349,7 @@ export {
   SystemMailerConfigFromEnv,
 } from "./system-mailer-config.ts";
 
-export type { SystemMailerSmtp } from "./system-mailer-config.ts";
+export type { SystemMailerTarget } from "./system-mailer-config.ts";
 
 export {
   asInstanceAdmin,
@@ -364,7 +364,7 @@ export {
 
 export type { InstanceAdmin } from "./instance-admin.ts";
 
-export type { SystemMailerChanges } from "./instance.ts";
+export type { SavedSystemMailer, SystemMailerChanges } from "./instance.ts";
 
 export {
   receiveSesNotification,

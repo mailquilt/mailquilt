@@ -21,6 +21,7 @@ const SETTINGS = "*/api/instance/settings";
 
 const SAVED = {
   from: { email: "accounts@example.com", name: "Example Mail" },
+  provider: "smtp",
   signsIn: true,
   smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
   source: "settings",
@@ -233,16 +234,139 @@ describe("Instance settings", () => {
     type("Username", "user");
     type("Password", "secret");
     type("From email", "accounts@example.com");
-    fireEvent.click(screen.getByRole("button", { name: "Save server" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
 
     await expect(
-      screen.findByText("Saved the account-email server")
+      screen.findByText("Saved account-email settings")
     ).resolves.toBeDefined();
     expect(saved).toStrictEqual({
       credentials: { password: "secret", username: "user" },
       from: { email: "accounts@example.com", name: null },
+      provider: "smtp",
       smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
     });
+  });
+
+  it("configures Cloudflare Email as the System Mailer without campaign bounce sections", async () => {
+    let saved: unknown;
+
+    const savedCloudflare = {
+      cloudflare: { accountId: "023e105f4ecef8ad9ca31a8372d0c353" },
+      from: { email: "accounts@example.com", name: null },
+      provider: "cloudflare",
+      source: "settings",
+    } as const;
+
+    answerSettings({ signUp: "invite-only", systemMailer: null });
+    server.use(
+      http.put(`${SETTINGS}/system-mailer`, async ({ request }) => {
+        saved = await request.json();
+
+        return HttpResponse.json({
+          signUp: "invite-only",
+          systemMailer: savedCloudflare,
+        });
+      }),
+      http.get("*/api/instance/organizations", () => HttpResponse.json([]))
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("radio", { name: /^Cloudflare Email/u })
+    );
+
+    expect(screen.queryByText("Bounces")).toBeNull();
+    expect(
+      screen.getByRole("link", {
+        name: "Create a scoped API token in Cloudflare ↗",
+      })
+    ).toBeDefined();
+
+    type("Account ID", "023e105f4ecef8ad9ca31a8372d0c353");
+    type("API token", "cf-secret-token");
+    type("From email", "accounts@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+
+    await expect(
+      screen.findByText("Saved account-email settings")
+    ).resolves.toBeDefined();
+    expect(saved).toStrictEqual({
+      cloudflare: { accountId: "023e105f4ecef8ad9ca31a8372d0c353" },
+      credentials: { apiToken: "cf-secret-token" },
+      from: { email: "accounts@example.com", name: null },
+      provider: "cloudflare",
+    });
+  });
+
+  it("edits a saved Amazon SES System Mailer without showing a configuration set field", async () => {
+    let saved: unknown;
+
+    const savedSes = {
+      from: { email: "accounts@example.com", name: "Example Mail" },
+      provider: "ses",
+      ses: { region: "eu-west-1" },
+      source: "settings",
+    } as const;
+
+    answerSettings({ signUp: "invite-only", systemMailer: savedSes });
+    server.use(
+      http.put(`${SETTINGS}/system-mailer`, async ({ request }) => {
+        saved = await request.json();
+
+        return HttpResponse.json({
+          signUp: "invite-only",
+          systemMailer: {
+            ...savedSes,
+            from: { email: "accounts@example.com", name: "Renamed" },
+          },
+        });
+      }),
+      http.get("*/api/instance/organizations", () => HttpResponse.json([]))
+    );
+    renderPage();
+
+    await expect(
+      screen.findByRole("radio", { name: /^Amazon SES/u })
+    ).resolves.toBeDefined();
+    expect(screen.queryByLabelText("Configuration set (optional)")).toBeNull();
+
+    type("From name (optional)", "Renamed");
+    fireEvent.click(
+      within(screen.getByRole("region", { name: "Account emails" })).getByRole(
+        "button",
+        { name: "Save changes" }
+      )
+    );
+
+    await expect(
+      screen.findByText("Saved account-email settings")
+    ).resolves.toBeDefined();
+    expect(saved).toStrictEqual({
+      from: { email: "accounts@example.com", name: "Renamed" },
+      provider: "ses",
+      ses: { region: "eu-west-1" },
+    });
+  });
+
+  it("shows Cloudflare Email set by environment variables, with nothing to change", async () => {
+    answerSettings({
+      signUp: "invite-only",
+      systemMailer: {
+        cloudflare: { accountId: "023e105f4ecef8ad9ca31a8372d0c353" },
+        from: { email: "accounts@example.com", name: "Example Mail" },
+        provider: "cloudflare",
+        source: "environment",
+      },
+    });
+    renderPage();
+
+    await expect(screen.findByText("SYSTEM_MAILER_*")).resolves.toBeDefined();
+    const listText = document.querySelector("dl")?.textContent ?? "";
+
+    expect(listText).toContain("ProviderCloudflare Email");
+    expect(listText).toContain("Account ID023e105f4ecef8ad9ca31a8372d0c353");
+    expect(listText).toContain("API tokenConfigured");
+    expect(screen.queryByLabelText("Account ID")).toBeNull();
   });
 
   it("shows a server set by environment variables, with nothing to change", async () => {
@@ -364,7 +488,7 @@ describe("Instance settings", () => {
     [
       "the server can't be reached",
       () => HttpResponse.error(),
-      "Mailquilt couldn’t save the server. Check your connection, then try again.",
+      "Mailquilt couldn’t save the account-email provider. Check your connection, then try again.",
     ],
   ])(
     "shows an error when saving the account-email server fails because %s",
@@ -408,7 +532,7 @@ describe("Instance settings", () => {
     fireEvent.click(submit);
 
     await expect(
-      screen.findByText("Saved the account-email server")
+      screen.findByText("Saved account-email settings")
     ).resolves.toBeDefined();
     await expect
       .poll(() => document.activeElement)
