@@ -120,6 +120,18 @@ export const newProviderConnectionId = newId("pcn").pipe(
   Effect.map((id) => ProviderConnectionIdSchema.make(id))
 );
 
+/** A guided Provider setup session's ID, `pss_…`. */
+export const ProviderSetupSessionIdSchema = Schema.String.check(
+  hasPrefix("pss")
+).pipe(Schema.brand("ProviderSetupSessionId"));
+
+export type ProviderSetupSessionId = typeof ProviderSetupSessionIdSchema.Type;
+
+/** A new Provider setup session ID. */
+export const newProviderSetupSessionId = newId("pss").pipe(
+  Effect.map((id) => ProviderSetupSessionIdSchema.make(id))
+);
+
 /** A Campaign's ID, `cmp_…`. */
 export const CampaignIdSchema = Schema.String.check(hasPrefix("cmp")).pipe(
   Schema.brand("CampaignId")

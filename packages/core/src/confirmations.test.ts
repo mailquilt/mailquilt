@@ -133,7 +133,7 @@ const baseLayers = Layer.mergeAll(
     sign: () => Effect.succeed("signed-token"),
     verify: unused,
   }),
-  Layer.succeed(CloudflareEmailProvider, { send: unused })
+  Layer.succeed(CloudflareEmailProvider, { inspect: unused, send: unused })
 );
 
 describe(sendConfirmationEmail, () => {
@@ -199,9 +199,12 @@ describe(sendConfirmationEmail, () => {
 
               return { messageId: "msg-1" };
             }),
+          verify: unused,
         });
 
         const sesLayer = Layer.succeed(SesProvider, {
+          createDomainIdentity: unused,
+          inspect: unused,
           maxSendRate: unused,
           send: unused,
         });
@@ -269,9 +272,12 @@ describe(sendConfirmationEmail, () => {
 
               return { messageId: "msg-1" };
             }),
+          verify: unused,
         });
 
         const sesLayer = Layer.succeed(SesProvider, {
+          createDomainIdentity: unused,
+          inspect: unused,
           maxSendRate: unused,
           send: unused,
         });
@@ -330,6 +336,8 @@ describe(sendConfirmationEmail, () => {
         });
 
         const sesLayer = Layer.succeed(SesProvider, {
+          createDomainIdentity: unused,
+          inspect: unused,
           maxSendRate: () => Effect.succeed(Option.some(14)),
           send: () =>
             Effect.sync(() => {
@@ -339,7 +347,10 @@ describe(sendConfirmationEmail, () => {
             }),
         });
 
-        const smtpLayer = Layer.succeed(SmtpProvider, { send: unused });
+        const smtpLayer = Layer.succeed(SmtpProvider, {
+          send: unused,
+          verify: unused,
+        });
 
         yield* sendConfirmationEmail(MESSAGE, 1).pipe(
           Effect.provide(
@@ -386,11 +397,16 @@ describe(sendConfirmationEmail, () => {
         });
 
         const sesLayer = Layer.succeed(SesProvider, {
+          createDomainIdentity: unused,
+          inspect: unused,
           maxSendRate: () => Effect.succeed(Option.some(14)),
           send: () => Effect.succeed({ messageId: "ses-confirm-42" }),
         });
 
-        const smtpLayer = Layer.succeed(SmtpProvider, { send: unused });
+        const smtpLayer = Layer.succeed(SmtpProvider, {
+          send: unused,
+          verify: unused,
+        });
 
         yield* sendConfirmationEmail(MESSAGE, 1).pipe(
           Effect.provide(

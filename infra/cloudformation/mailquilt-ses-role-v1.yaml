@@ -1,0 +1,161 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Mailquilt Amazon SES setup (Hosted IAM Role): creates a least-privilege cross-account IAM role guarded by ExternalId, an SNS topic with SES publish access, an HTTPS subscription to Mailquilt's signed notifications URL, an SES Configuration Set for bounces and complaints, and optional Route 53 DNS records.
+
+Parameters:
+  MailquiltAwsAccountId:
+    Type: String
+    AllowedPattern: "^[0-9]{12}$"
+    Description: Mailquilt's 12-digit AWS account ID trusted to assume this role.
+  ExternalId:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+    Description: Server-issued ExternalId guarding sts:AssumeRole against confused-deputy access.
+  WebhookUrl:
+    Type: String
+    NoEcho: true
+    AllowedPattern: "^https://.+/api/webhooks/ses\\?token=.+$"
+    Description: Mailquilt's signed SES notifications URL.
+  ConfigurationSetName:
+    Type: String
+    Default: mailquilt-feedback
+    AllowedPattern: "^[A-Za-z0-9_-]{1,64}$"
+    Description: Name of the Amazon SES Configuration Set that routes bounces and complaints to Mailquilt.
+  SendingDomain:
+    Type: String
+    Default: ""
+    Description: Optional sending domain to create in Amazon SES (leave blank if already verified).
+  Route53HostedZoneId:
+    Type: String
+    Default: ""
+    Description: Optional Route 53 Hosted Zone ID to automatically publish SES Easy DKIM CNAME records.
+
+Conditions:
+  CreateSesDomain: !Not [!Equals [!Ref SendingDomain, ""]]
+  CreateRoute53Records: !And
+    - !Condition CreateSesDomain
+    - !Not [!Equals [!Ref Route53HostedZoneId, ""]]
+
+Resources:
+  FeedbackTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: Mailquilt SES Feedback
+
+  FeedbackTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref FeedbackTopic
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowSesPublish
+            Effect: Allow
+            Principal:
+              Service: ses.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref FeedbackTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+
+  FeedbackSubscription:
+    Type: AWS::SNS::Subscription
+    DependsOn: FeedbackTopicPolicy
+    Properties:
+      TopicArn: !Ref FeedbackTopic
+      Protocol: https
+      Endpoint: !Ref WebhookUrl
+      RawMessageDelivery: false
+
+  ConfigurationSet:
+    Type: AWS::SES::ConfigurationSet
+    Properties:
+      Name: !Ref ConfigurationSetName
+
+  FeedbackEventDestination:
+    Type: AWS::SES::ConfigurationSetEventDestination
+    DependsOn: FeedbackTopicPolicy
+    Properties:
+      ConfigurationSetName: !Ref ConfigurationSet
+      EventDestination:
+        Name: mailquilt-bounces-and-complaints
+        Enabled: true
+        MatchingEventTypes:
+          - bounce
+          - complaint
+        SnsDestination:
+          TopicARN: !Ref FeedbackTopic
+
+  MailquiltSendingRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Least-privilege Amazon SES sending and discovery role for Mailquilt
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${MailquiltAwsAccountId}:root"
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: MailquiltSesSending
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: SesSendAndDiscover
+                Effect: Allow
+                Action:
+                  - ses:SendEmail
+                  - ses:GetAccount
+                  - ses:ListEmailIdentities
+                  - ses:GetEmailIdentity
+                  - ses:CreateEmailIdentity
+                  - ses:PutEmailIdentityMailFromAttributes
+                Resource: "*"
+
+  SesDomainIdentity:
+    Type: AWS::SES::EmailIdentity
+    Condition: CreateSesDomain
+    Properties:
+      EmailIdentity: !Ref SendingDomain
+      DkimAttributes:
+        SigningEnabled: true
+
+  Route53DkimRecords:
+    Type: AWS::Route53::RecordSetGroup
+    Condition: CreateRoute53Records
+    Properties:
+      HostedZoneId: !Ref Route53HostedZoneId
+      RecordSets:
+        - Name: !GetAtt SesDomainIdentity.DkimDNSTokenName1
+          Type: CNAME
+          TTL: "300"
+          ResourceRecords:
+            - !GetAtt SesDomainIdentity.DkimDNSTokenValue1
+        - Name: !GetAtt SesDomainIdentity.DkimDNSTokenName2
+          Type: CNAME
+          TTL: "300"
+          ResourceRecords:
+            - !GetAtt SesDomainIdentity.DkimDNSTokenValue2
+        - Name: !GetAtt SesDomainIdentity.DkimDNSTokenName3
+          Type: CNAME
+          TTL: "300"
+          ResourceRecords:
+            - !GetAtt SesDomainIdentity.DkimDNSTokenValue3
+
+Outputs:
+  RoleArn:
+    Description: Paste this Role ARN into Mailquilt to finish connecting Amazon SES.
+    Value: !GetAtt MailquiltSendingRole.Arn
+  ConfigurationSetName:
+    Description: Amazon SES Configuration Set name for automatic bounce and complaint reporting.
+    Value: !Ref ConfigurationSet
+  SnsTopicArn:
+    Description: Amazon SNS topic receiving SES bounce and complaint events.
+    Value: !Ref FeedbackTopic

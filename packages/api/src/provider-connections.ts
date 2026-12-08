@@ -2,7 +2,11 @@ import { MailquiltApi } from "@repo/contract";
 import {
   asMemberOf,
   createProviderConnection,
+  createSesDomainIdentity,
+  createSesSetupSession,
   deleteProviderConnection,
+  getSesSetupSession,
+  inspectProviderConnection,
   listProviderConnections,
   makeCampaignDefault,
   sendTestEmail,
@@ -11,6 +15,9 @@ import {
 } from "@repo/core";
 import {
   normalizeSender,
+  PROVIDER_INSPECT_LIMIT,
+  SES_IDENTITY_CREATE_LIMIT,
+  SES_SETUP_SESSION_LIMIT,
   SesNotificationsUrl,
   TEST_EMAIL_LIMIT,
 } from "@repo/domain";
@@ -51,9 +58,11 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
         if (payload.provider === "ses") {
           return createProviderConnection({
             ...basics,
-            credentials: payload.credentials,
+            credentials:
+              "credentials" in payload ? payload.credentials : undefined,
             provider: "ses",
             ses: payload.ses,
+            setupSessionId: payload.setupSessionId,
           }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
         }
 
@@ -119,6 +128,67 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
       .handle("sesNotificationsUrl", ({ params }) =>
         sesNotificationsUrl(params.providerConnectionId).pipe(
           Effect.map((url) => new SesNotificationsUrl({ url })),
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("createSesSetupSession", ({ params, payload }) =>
+        createSesSetupSession(payload).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: SES_SETUP_SESSION_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("getSesSetupSession", ({ params }) =>
+        getSesSetupSession(params.setupSessionId).pipe(
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("inspect", ({ params, payload }) => {
+        const input =
+          payload.provider === "smtp"
+            ? {
+                credentials: Option.fromUndefinedOr(payload.credentials),
+                provider: "smtp" as const,
+                smtp: payload.smtp,
+              }
+            : payload;
+
+        return inspectProviderConnection(input).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: PROVIDER_INSPECT_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        );
+      })
+      .handle("createSesDomainIdentity", ({ params, payload }) =>
+        createSesDomainIdentity(
+          params.providerConnectionId,
+          payload.domain,
+          payload.mailFromSubdomain
+        ).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: SES_IDENTITY_CREATE_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
           asMemberOf(params.organizationId, "admin"),
           signedIn
         )

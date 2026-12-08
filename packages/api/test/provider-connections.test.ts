@@ -599,14 +599,18 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
           { ...settings.account },
           { region: "eu-west-1" }
         );
-        assert.strictEqual(
-          Redacted.value(settings.credentials.accessKeyId),
-          ACCESS_KEY_ID
-        );
-        assert.strictEqual(
-          Redacted.value(settings.credentials.secretAccessKey),
-          SECRET_ACCESS_KEY
-        );
+        assert.isTrue("accessKeyId" in settings.credentials);
+
+        if ("accessKeyId" in settings.credentials) {
+          assert.strictEqual(
+            Redacted.value(settings.credentials.accessKeyId),
+            ACCESS_KEY_ID
+          );
+          assert.strictEqual(
+            Redacted.value(settings.credentials.secretAccessKey),
+            SECRET_ACCESS_KEY
+          );
+        }
       })
   );
 
@@ -673,14 +677,18 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
 
         const { settings } = yield* lastSesSend;
 
-        assert.strictEqual(
-          Redacted.value(settings.credentials.accessKeyId),
-          ACCESS_KEY_ID
-        );
-        assert.strictEqual(
-          Redacted.value(settings.credentials.secretAccessKey),
-          SECRET_ACCESS_KEY
-        );
+        assert.isTrue("accessKeyId" in settings.credentials);
+
+        if ("accessKeyId" in settings.credentials) {
+          assert.strictEqual(
+            Redacted.value(settings.credentials.accessKeyId),
+            ACCESS_KEY_ID
+          );
+          assert.strictEqual(
+            Redacted.value(settings.credentials.secretAccessKey),
+            SECRET_ACCESS_KEY
+          );
+        }
       })
   );
 
@@ -713,10 +721,14 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
         const { settings } = yield* lastSesSend;
 
         assert.strictEqual(moved.provider, "ses");
-        assert.strictEqual(
-          Redacted.value(settings.credentials.accessKeyId),
-          ACCESS_KEY_ID
-        );
+        assert.isTrue("accessKeyId" in settings.credentials);
+
+        if ("accessKeyId" in settings.credentials) {
+          assert.strictEqual(
+            Redacted.value(settings.credentials.accessKeyId),
+            ACCESS_KEY_ID
+          );
+        }
       })
   );
 

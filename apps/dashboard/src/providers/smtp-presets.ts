@@ -1,0 +1,81 @@
+import type { SmtpSecurity } from "@repo/domain";
+
+/** One well-known SMTP sending service preset for quick one-click form fill. */
+export interface SmtpPreset {
+  readonly defaultUsername?: string;
+  readonly docsUrl: string;
+  readonly host: string;
+  readonly id: string;
+  readonly label: string;
+  readonly note?: string;
+  readonly port: string;
+  readonly recommendedRate?: string;
+  readonly security: SmtpSecurity;
+}
+
+/**
+ * Curated SMTP presets that fill host, port, encryption, recommended rate, and
+ * default username in one click while still letting any field be edited.
+ */
+export const SMTP_PRESETS: readonly SmtpPreset[] = [
+  {
+    docsUrl:
+      "https://postmarkapp.com/developer/user-guide/send-email-with-smtp",
+    host: "smtp.postmarkapp.com",
+    id: "postmark",
+    label: "Postmark",
+    note: "Use your Server API token for both username and password.",
+    port: "587",
+    security: "starttls",
+  },
+  {
+    docsUrl:
+      "https://documentation.mailgun.com/docs/mailgun/user-manual/sending-messages/send-smtp",
+    host: "smtp.mailgun.org",
+    id: "mailgun",
+    label: "Mailgun",
+    note: "For EU domains, change the host to smtp.eu.mailgun.org.",
+    port: "587",
+    security: "starttls",
+  },
+  {
+    defaultUsername: "resend",
+    docsUrl: "https://resend.com/docs/send-with-smtp",
+    host: "smtp.resend.com",
+    id: "resend",
+    label: "Resend",
+    note: "Username is always resend; password is your Resend API key.",
+    port: "587",
+    security: "starttls",
+  },
+  {
+    docsUrl: "https://help.brevo.com/hc/en-us/articles/7924908994450",
+    host: "smtp-relay.brevo.com",
+    id: "brevo",
+    label: "Brevo",
+    port: "587",
+    security: "starttls",
+  },
+  {
+    defaultUsername: "apikey",
+    docsUrl:
+      "https://www.twilio.com/docs/sendgrid/for-developers/sending-email/integrating-with-the-smtp-api",
+    host: "smtp.sendgrid.net",
+    id: "sendgrid",
+    label: "SendGrid",
+    note: "Username is always apikey; password is your SendGrid API key.",
+    port: "587",
+    security: "starttls",
+  },
+  {
+    docsUrl:
+      "https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/how-to-set-up-a-multifunction-device-or-application-to-send-email-using-microsoft-365-or-office-365",
+    host: "smtp.office365.com",
+    id: "microsoft-365",
+    label: "Microsoft 365",
+    note: "Microsoft 365 caps SMTP submission at 30 emails a minute.",
+    port: "587",
+    recommendedRate: "30",
+    security: "starttls",
+  },
+];

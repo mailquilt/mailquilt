@@ -32,12 +32,14 @@
         "EVENT_RETENTION_MONTHS",
         "GITHUB_CLIENT_*",
         "GOOGLE_CLIENT_*",
+        "HOSTED_AWS_*",
         "MAILQUILT_HOSTED",
         "MAILQUILT_VERSION",
         "OTEL_*",
         "PORT",
         "PUBLIC_PAGES_URL",
         "S3_*",
+        "SES_CFN_*",
         "SYSTEM_MAILER_*",
         "TURNSTILE_*"
       ]

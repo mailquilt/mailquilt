@@ -55,6 +55,14 @@
 #                           origin from APP_URL, defaults new Lists to double
 #                           opt-in, and always blocks private networks; off by
 #                           default)
+#   SES_CFN_ROLE_TEMPLATE_URL, SES_CFN_USER_TEMPLATE_URL:
+#                           optional HTTPS URLs overriding Mailquilt's default
+#                           versioned AWS CloudFormation templates for 1-click
+#                           Amazon SES setup
+#   HOSTED_AWS_ACCOUNT_ID, HOSTED_AWS_ACCESS_KEY_ID, HOSTED_AWS_SECRET_ACCESS_KEY:
+#                           optional AWS credentials for hosted cross-account
+#                           IAM Role (sts:AssumeRole) SES setup (set all three
+#                           or none)
 
 services:
   mailquilt:
@@ -96,6 +104,11 @@ services:
       - PUBLIC_PAGES_URL=${PUBLIC_PAGES_URL:-}
       - ABUSE_EMAIL=${ABUSE_EMAIL:-}
       - MAILQUILT_HOSTED=${MAILQUILT_HOSTED:-}
+      - SES_CFN_ROLE_TEMPLATE_URL=${SES_CFN_ROLE_TEMPLATE_URL:-}
+      - SES_CFN_USER_TEMPLATE_URL=${SES_CFN_USER_TEMPLATE_URL:-}
+      - HOSTED_AWS_ACCOUNT_ID=${HOSTED_AWS_ACCOUNT_ID:-}
+      - HOSTED_AWS_ACCESS_KEY_ID=${HOSTED_AWS_ACCESS_KEY_ID:-}
+      - HOSTED_AWS_SECRET_ACCESS_KEY=${HOSTED_AWS_SECRET_ACCESS_KEY:-}
     # On stop, the app gives a batch it's sending up to 30 seconds, then hands
     # it back to the queue to retry. Docker's default 10 seconds would kill it
     # first, and the batch would wait for its heartbeat to lapse instead.

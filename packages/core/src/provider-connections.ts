@@ -5,21 +5,28 @@ import type {
   ProviderConnection,
   ProviderConnectionId,
   ProviderConnectionNotFound,
+  ProviderSetupSessionId,
   Sender,
   SesAccount,
   SesCredentials,
   SmtpCredentials,
   SmtpServer,
+  StoredSesCredentials,
 } from "@repo/domain";
 import {
+  CredentialsRequired as CredentialsRequiredError,
+  PROVIDER_INSPECT_LIMIT,
+  ProviderConnectionNotFound as ProviderConnectionNotFoundError,
   SendFailed,
+  SES_IDENTITY_CREATE_LIMIT,
+  SesSetupSessionExpired,
   TEST_EMAIL_LIMIT,
   TEST_EMAIL_SUBJECT,
   TestEmailSent,
 } from "@repo/domain";
-import { Context, Duration, Effect } from "effect";
-import type { DateTime, Option } from "effect";
+import { Context, DateTime, Duration, Effect, Option } from "effect";
 
+import { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import type { CredentialsUnreadable } from "./credentials-unreadable.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
@@ -33,6 +40,9 @@ import {
   recordSecurityEvent,
   withSecurityEventTransaction,
 } from "./security-events.ts";
+import { SesProvider } from "./ses-provider.ts";
+import { ProviderSetupSessions } from "./ses-setup-sessions.ts";
+import { SmtpProvider } from "./smtp-provider.ts";
 
 /** Where a new SMTP Provider Connection sends, and what it signs in with, if anything. */
 interface NewSmtpTarget {
@@ -41,11 +51,13 @@ interface NewSmtpTarget {
   readonly credentials: Option.Option<typeof SmtpCredentials.Type>;
 }
 
-/** Which SES account a new SES Provider Connection sends through, and its access key. */
+/** Which SES account a new SES Provider Connection sends through, and its credentials. */
 interface NewSesTarget {
   readonly provider: "ses";
   readonly ses: typeof SesAccount.Type;
-  readonly credentials: typeof SesCredentials.Type;
+  readonly credentials?: typeof StoredSesCredentials.Type | undefined;
+  readonly reservedId?: ProviderConnectionId | undefined;
+  readonly setupSessionId?: ProviderSetupSessionId | undefined;
 }
 
 /** Which Cloudflare account a new Cloudflare Email Provider Connection sends through, and its API token. */
@@ -54,6 +66,23 @@ interface NewCloudflareTarget {
   readonly cloudflare: typeof CloudflareAccount.Type;
   readonly credentials: typeof CloudflareCredentials.Type;
 }
+
+/** What a new Provider Connection is stored from inside `ProviderConnections.create`. */
+export type StoredNewProviderConnection = (
+  | NewSmtpTarget
+  | {
+      readonly provider: "ses";
+      readonly ses: typeof SesAccount.Type;
+      readonly credentials: typeof StoredSesCredentials.Type;
+      readonly reservedId?: ProviderConnectionId;
+    }
+  | NewCloudflareTarget
+) & {
+  readonly name: string;
+  readonly from: typeof Sender.Type;
+  /** Its sending rate, if it has one. */
+  readonly emailsPerMinute: Option.Option<number>;
+};
 
 /** What a new Provider Connection is made from. */
 export type NewProviderConnection = (
@@ -78,9 +107,11 @@ export type ProviderConnectionChanges = (
   | (Omit<NewSmtpTarget, "credentials"> & {
       readonly credentials: "keep" | Option.Option<typeof SmtpCredentials.Type>;
     })
-  | (Omit<NewSesTarget, "credentials"> & {
-      readonly credentials: "keep" | typeof SesCredentials.Type;
-    })
+  | {
+      readonly provider: "ses";
+      readonly ses: typeof SesAccount.Type;
+      readonly credentials: "keep" | typeof StoredSesCredentials.Type;
+    }
   | (Omit<NewCloudflareTarget, "credentials"> & {
       readonly credentials: "keep" | typeof CloudflareCredentials.Type;
     })
@@ -99,7 +130,7 @@ export class ProviderConnections extends Context.Service<
   ProviderConnections,
   {
     readonly create: (
-      connection: NewProviderConnection
+      connection: StoredNewProviderConnection
     ) => Effect.Effect<ProviderConnection, never, CurrentOrganization>;
     /** Every Provider Connection, oldest first. */
     readonly all: Effect.Effect<
@@ -165,15 +196,131 @@ const TEST_EMAIL_RULE = {
   window: Duration.minutes(TEST_EMAIL_LIMIT.minutes),
 };
 
+const PROVIDER_INSPECT_RULE = {
+  max: PROVIDER_INSPECT_LIMIT.max,
+  window: Duration.minutes(PROVIDER_INSPECT_LIMIT.minutes),
+};
+
+const SES_IDENTITY_CREATE_RULE = {
+  max: SES_IDENTITY_CREATE_LIMIT.max,
+  window: Duration.minutes(SES_IDENTITY_CREATE_LIMIT.minutes),
+};
+
+/** Candidate credentials to inspect before saving a Provider Connection. */
+export type ProviderInspectionInput =
+  | {
+      readonly provider: "ses";
+      readonly ses: typeof SesAccount.Type;
+      readonly credentials?: typeof SesCredentials.Type;
+      readonly setupSessionId?: ProviderSetupSessionId;
+    }
+  | {
+      readonly provider: "cloudflare";
+      readonly accountId?: string;
+      readonly credentials: typeof CloudflareCredentials.Type;
+    }
+  | {
+      readonly provider: "smtp";
+      readonly smtp: typeof SmtpServer.Type;
+      readonly credentials: Option.Option<typeof SmtpCredentials.Type>;
+    };
+
 /** Connects an SMTP server, an SES account or a Cloudflare Email account to the Organization this request acts in. */
 export const createProviderConnection = (connection: NewProviderConnection) =>
   Effect.gen(function* createOrganizationProviderConnection() {
     yield* checkRecentSignIn;
     const connections = yield* ProviderConnections;
+    const setupSessions = yield* ProviderSetupSessions;
+    const now = yield* DateTime.now;
 
     const { created, detail } = yield* withSecurityEventTransaction(
       Effect.gen(function* createAndRecord() {
-        const saved = yield* connections.create(connection);
+        let toSave: StoredNewProviderConnection;
+
+        if (connection.provider === "ses") {
+          const authMode = connection.ses.authMode ?? "access-key";
+
+          if (connection.setupSessionId === undefined) {
+            if (
+              authMode === "iam-role" ||
+              connection.credentials === undefined
+            ) {
+              return yield* new CredentialsRequiredError();
+            }
+
+            toSave = {
+              credentials: connection.credentials,
+              emailsPerMinute: connection.emailsPerMinute,
+              from: connection.from,
+              name: connection.name,
+              provider: "ses",
+              ses: connection.ses,
+            };
+          } else {
+            const session = yield* setupSessions.consume(
+              connection.setupSessionId,
+              now
+            );
+
+            if (session.region !== connection.ses.region) {
+              return yield* new CredentialsRequiredError();
+            }
+
+            if (authMode === "iam-role") {
+              if (
+                session.authMode !== "iam-role" ||
+                Option.isNone(session.externalId) ||
+                connection.ses.roleArn === undefined ||
+                connection.ses.roleArn === null
+              ) {
+                return yield* new CredentialsRequiredError();
+              }
+
+              toSave = {
+                credentials: {
+                  authMode: "iam-role",
+                  externalId: session.externalId.value,
+                },
+                emailsPerMinute: connection.emailsPerMinute,
+                from: connection.from,
+                name: connection.name,
+                provider: "ses",
+                reservedId: session.providerConnectionId,
+                ses: {
+                  ...connection.ses,
+                  authMode: "iam-role",
+                  configurationSetName:
+                    connection.ses.configurationSetName ??
+                    session.configurationSetName,
+                },
+              };
+            } else {
+              if (connection.credentials === undefined) {
+                return yield* new CredentialsRequiredError();
+              }
+
+              toSave = {
+                credentials: connection.credentials,
+                emailsPerMinute: connection.emailsPerMinute,
+                from: connection.from,
+                name: connection.name,
+                provider: "ses",
+                reservedId: session.providerConnectionId,
+                ses: {
+                  ...connection.ses,
+                  authMode: "access-key",
+                  configurationSetName:
+                    connection.ses.configurationSetName ??
+                    session.configurationSetName,
+                },
+              };
+            }
+          }
+        } else {
+          toSave = connection;
+        }
+
+        const saved = yield* connections.create(toSave);
         const summary = `Added provider connection "${saved.name}" (${saved.provider}).`;
         yield* recordSecurityEvent("provider_connection_created", summary);
 
@@ -211,6 +358,15 @@ export const updateProviderConnection = (
 ) =>
   Effect.gen(function* updateOrganizationProviderConnection() {
     yield* checkRecentSignIn;
+
+    if (
+      changes.provider === "ses" &&
+      changes.ses.authMode === "iam-role" &&
+      changes.credentials !== "keep"
+    ) {
+      return yield* new CredentialsRequiredError();
+    }
+
     const connections = yield* ProviderConnections;
 
     const { detail, updated } = yield* withSecurityEventTransaction(
@@ -339,4 +495,137 @@ export const sendTestEmail = (id: ProviderConnectionId, to: string) =>
     );
 
     return new TestEmailSent({ messageId: sent.messageId });
+  });
+
+/**
+ * Inspects candidate Provider Connection credentials before saving: validates
+ * credentials, reads SES quota/sandbox/identities, discovers Cloudflare
+ * accounts and sending readiness, or runs an SMTP handshake through
+ * `OutboundGuard`. Never persists credentials.
+ */
+export const inspectProviderConnection = (input: ProviderInspectionInput) =>
+  Effect.gen(function* inspectConnection() {
+    const user = yield* CurrentUser;
+
+    yield* consumeRateLimit(
+      `provider-inspect:user:${user.id}`,
+      PROVIDER_INSPECT_RULE
+    );
+
+    if (input.provider === "ses") {
+      const ses = yield* SesProvider;
+      const authMode = input.ses.authMode ?? "access-key";
+
+      if (authMode === "iam-role") {
+        if (
+          input.setupSessionId === undefined ||
+          input.ses.roleArn === undefined ||
+          input.ses.roleArn === null
+        ) {
+          return yield* new SendFailed({
+            detail: "Start guided AWS setup and enter the IAM role ARN first.",
+            reason: "auth",
+          });
+        }
+
+        const setupSessions = yield* ProviderSetupSessions;
+        const now = yield* DateTime.now;
+        const session = yield* setupSessions.get(input.setupSessionId);
+
+        if (DateTime.isLessThan(session.expiresAt, now)) {
+          return yield* new SesSetupSessionExpired();
+        }
+
+        if (
+          session.region !== input.ses.region ||
+          Option.isNone(session.externalId)
+        ) {
+          return yield* new SendFailed({
+            detail:
+              "This AWS setup session does not match the chosen Region or IAM role mode.",
+            reason: "auth",
+          });
+        }
+
+        return yield* ses.inspect({
+          account: input.ses,
+          credentials: {
+            authMode: "iam-role",
+            externalId: session.externalId.value,
+          },
+        });
+      }
+
+      if (input.credentials === undefined) {
+        return yield* new SendFailed({
+          detail: "Enter the AWS access key ID and secret access key.",
+          reason: "auth",
+        });
+      }
+
+      return yield* ses.inspect({
+        account: input.ses,
+        credentials: input.credentials,
+      });
+    }
+
+    if (input.provider === "cloudflare") {
+      const cloudflare = yield* CloudflareEmailProvider;
+
+      return yield* cloudflare.inspect(input.credentials, input.accountId);
+    }
+
+    const smtp = yield* SmtpProvider;
+
+    yield* smtp.verify({
+      credentials: input.credentials,
+      server: input.smtp,
+    });
+
+    return { ok: true as const, provider: "smtp" as const };
+  });
+
+/**
+ * Creates a new Easy DKIM domain identity in Amazon SES using an existing SES
+ * Provider Connection's stored credentials, returning the generated DKIM
+ * selectors and optional custom MAIL FROM return path.
+ */
+export const createSesDomainIdentity = (
+  id: ProviderConnectionId,
+  domain: string,
+  mailFromSubdomain?: string
+) =>
+  Effect.gen(function* createDomainIdentityInSes() {
+    const user = yield* CurrentUser;
+
+    yield* consumeRateLimit(
+      `ses-identity-create:user:${user.id}`,
+      SES_IDENTITY_CREATE_RULE
+    );
+
+    const connections = yield* ProviderConnections;
+
+    const opened = yield* connections.withCredentials(id).pipe(
+      Effect.catchTag("CredentialsUnreadable", () =>
+        Effect.fail(
+          new SendFailed({
+            detail:
+              "The provider connection's credentials couldn't be read. Re-enter them and try again.",
+            reason: "failed",
+          })
+        )
+      )
+    );
+
+    if (opened.provider !== "ses") {
+      return yield* new ProviderConnectionNotFoundError();
+    }
+
+    const ses = yield* SesProvider;
+
+    return yield* ses.createDomainIdentity(
+      { account: opened.connection.ses, credentials: opened.credentials },
+      domain,
+      mailFromSubdomain
+    );
   });

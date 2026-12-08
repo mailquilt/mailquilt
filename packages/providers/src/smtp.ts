@@ -314,6 +314,45 @@ export const smtpProviderLayer = (options: SmtpProviderOptions = {}) =>
                 ),
             })
           ),
+
+        verify: (settings) =>
+          Effect.gen(function* verify() {
+            const address = yield* guard
+              .check(settings.server.host, settings.server.port)
+              .pipe(
+                Effect.mapError((error) => {
+                  const mapped = refused(error);
+
+                  return mapped._tag === "SendDeferred"
+                    ? mapped.failed
+                    : mapped;
+                })
+              );
+
+            const transport = transportFor(settings, address, options);
+
+            yield* Effect.tryPromise({
+              catch: (error) =>
+                toSendFailed(
+                  Option.getOrElse(
+                    parseNodemailerError(error),
+                    () => UNKNOWN_ERROR
+                  )
+                ),
+              try: () => transport.verify(),
+            }).pipe(Effect.ensuring(Effect.sync(() => transport.close())));
+          }).pipe(
+            Effect.timeoutOrElse({
+              duration: Duration.seconds(SEND_TIMEOUT_SECONDS),
+              orElse: () =>
+                Effect.fail(
+                  new SendFailed({
+                    detail: `The server didn't answer within ${SEND_TIMEOUT_SECONDS} seconds.`,
+                    reason: "unreachable",
+                  })
+                ),
+            })
+          ),
       };
     })
   );

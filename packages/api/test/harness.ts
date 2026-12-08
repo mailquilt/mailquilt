@@ -13,6 +13,7 @@ import {
   PublicPagesUrl,
   PublicUrl,
   SecurityEvents,
+  sesSetupConfigLayer,
   signedTokensLayer,
   SystemMailerConfig,
   SystemMailerLive,
@@ -29,6 +30,8 @@ import type {
   QueueMessage,
   Scheduler,
   SesNotifications,
+  SesSetupConfig,
+  CloudflareDns,
   CloudflareEmailProvider,
   SesProvider,
   SmtpProvider,
@@ -38,6 +41,7 @@ import type {
 } from "@repo/core";
 import type {
   DnsZone,
+  CloudflareDnsOutbox,
   CloudflareEmailOutbox,
   InMemoryStorage,
   SesOutbox,
@@ -48,6 +52,7 @@ import {
   InMemoryStorageLive,
   InProcessQueueLive,
   QueueInbox,
+  RecordingCloudflareDnsLive,
   RecordingCloudflareEmailProviderLive,
   RecordingSesProviderLive,
   RecordingSmtpProviderLive,
@@ -113,9 +118,12 @@ type Fakes =
   | SmtpOutbox
   | SesProvider
   | SesOutbox
+  | CloudflareDns
+  | CloudflareDnsOutbox
   | CloudflareEmailProvider
   | CloudflareEmailOutbox
   | SesNotifications
+  | SesSetupConfig
   | Queue
   | QueueInbox
   | Scheduler
@@ -372,8 +380,10 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           SystemMailerOutboxLive,
           RecordingSmtpProviderLive,
           RecordingSesProviderLive,
+          RecordingCloudflareDnsLive,
           RecordingCloudflareEmailProviderLive,
           sesNotificationsFor(snsSigner),
+          sesSetupConfigLayer(),
           InProcessQueueLive,
           InMemoryStorageLive,
           ScriptedDnsLive,

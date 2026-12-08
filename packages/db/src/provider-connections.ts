@@ -4,9 +4,9 @@ import {
   ProviderConnections,
 } from "@repo/core";
 import type {
-  NewProviderConnection,
   ProviderConnectionChanges,
   ProviderConnectionWithCredentials,
+  StoredNewProviderConnection,
 } from "@repo/core";
 import type { OrganizationId } from "@repo/domain";
 import {
@@ -18,9 +18,9 @@ import {
   ProviderConnectionSchema,
   ProviderConnectionNotFound,
   SesAccount,
-  SesCredentials,
   SmtpCredentials,
   SmtpServer,
+  StoredSesCredentials,
 } from "@repo/domain";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import {
@@ -45,7 +45,7 @@ const decodeConnections = Schema.decodeUnknownEffect(
 
 const SmtpCredentialsJson = Schema.fromJsonString(SmtpCredentials);
 
-const SesCredentialsJson = Schema.fromJsonString(SesCredentials);
+const SesCredentialsJson = Schema.fromJsonString(StoredSesCredentials);
 
 const CloudflareCredentialsJson = Schema.fromJsonString(CloudflareCredentials);
 
@@ -80,7 +80,7 @@ const withoutCredentials = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.orDie
   );
 
-type Target = NewProviderConnection | ProviderConnectionChanges;
+type Target = StoredNewProviderConnection | ProviderConnectionChanges;
 
 type NewCredentials =
   | {
@@ -89,7 +89,7 @@ type NewCredentials =
     }
   | {
       readonly provider: "ses";
-      readonly credentials: typeof SesCredentials.Type;
+      readonly credentials: typeof StoredSesCredentials.Type;
     }
   | {
       readonly provider: "cloudflare";
@@ -299,9 +299,13 @@ export const ProviderConnectionsLive = Layer.effect(
 
               yield* lockDefaults(organization);
 
-              const id = yield* newProviderConnectionId.pipe(
-                Effect.provideService(SecureRandom.SecureRandom, random)
-              );
+              const id =
+                connection.provider === "ses" &&
+                connection.reservedId !== undefined
+                  ? connection.reservedId
+                  : yield* newProviderConnectionId.pipe(
+                      Effect.provideService(SecureRandom.SecureRandom, random)
+                    );
 
               const sealed = yield* sealedColumns(organization, id, connection);
 
@@ -455,7 +459,14 @@ export const ProviderConnectionsLive = Layer.effect(
               ? {}
               : { emailsPerMinute: Option.getOrNull(changes.emailsPerMinute) };
 
-          const sameServer = sql`${providerConnections.settings} = ${JSON.stringify(settings)}::jsonb`;
+          const sameServer =
+            changes.provider === "ses"
+              ? and(
+                  sql`${providerConnections.settings}->>'region' = ${changes.ses.region}`,
+                  sql`coalesce(${providerConnections.settings}->>'authMode', 'access-key') = ${changes.ses.authMode ?? "access-key"}`,
+                  sql`coalesce(${providerConnections.settings}->>'roleArn', '') = ${changes.ses.roleArn ?? ""}`
+                )
+              : sql`${providerConnections.settings} = ${JSON.stringify(settings)}::jsonb`;
 
           // WARNING: an SMTP server with no saved sign-in has nothing to keep, so it may move anywhere; anything else keeps its credentials only for the same Provider and the same settings.
           const sameServerOrNothingToKeep =

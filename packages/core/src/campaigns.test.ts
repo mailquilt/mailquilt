@@ -211,6 +211,7 @@ const commonBatchLayers = Layer.mergeAll(
     list: unused,
     remove: unused,
     saveCheck: unused,
+    update: unused,
   }),
   Layer.succeed(
     Dns.Dns,
@@ -223,7 +224,7 @@ const commonBatchLayers = Layer.mergeAll(
     sign: () => Effect.succeed("signed-token"),
     verify: unused,
   }),
-  Layer.succeed(CloudflareEmailProvider, { send: unused }),
+  Layer.succeed(CloudflareEmailProvider, { inspect: unused, send: unused }),
   Layer.succeed(Confirmations, {
     confirm: unused,
     confirmationOf: unused,
@@ -290,6 +291,7 @@ describe("campaign sending and resume reliability", () => {
                 list: unused,
                 remove: unused,
                 saveCheck: unused,
+                update: unused,
               }),
               Layer.succeed(
                 Dns.Dns,
@@ -382,8 +384,10 @@ describe("campaign sending and resume reliability", () => {
                     return Effect.fail(new ProviderConnectionNotFound());
                   },
                 }),
-                Layer.succeed(SmtpProvider, { send: unused }),
+                Layer.succeed(SmtpProvider, { send: unused, verify: unused }),
                 Layer.succeed(SesProvider, {
+                  createDomainIdentity: unused,
+                  inspect: unused,
                   maxSendRate: unused,
                   send: unused,
                 })
@@ -471,8 +475,11 @@ describe("campaign sending and resume reliability", () => {
 
                     return { messageId: "msg-1" };
                   }),
+                verify: unused,
               }),
               Layer.succeed(SesProvider, {
+                createDomainIdentity: unused,
+                inspect: unused,
                 maxSendRate: unused,
                 send: unused,
               })
@@ -561,8 +568,11 @@ describe("campaign sending and resume reliability", () => {
 
                     return { messageId: "msg-1" };
                   }),
+                verify: unused,
               }),
               Layer.succeed(SesProvider, {
+                createDomainIdentity: unused,
+                inspect: unused,
                 maxSendRate: unused,
                 send: unused,
               })
@@ -627,6 +637,7 @@ describe("campaign sending and resume reliability", () => {
             list: unused,
             remove: unused,
             saveCheck: () => Effect.succeed(domain),
+            update: unused,
           }),
           Layer.succeed(Queue, {
             enqueue: () =>
@@ -722,6 +733,7 @@ describe("campaign sending and resume reliability", () => {
                 list: unused,
                 remove: unused,
                 saveCheck: () => Effect.succeed(domain),
+                update: unused,
               }),
               Layer.succeed(ProviderConnections, {
                 all: unusedEffect,
@@ -732,8 +744,13 @@ describe("campaign sending and resume reliability", () => {
                 update: unused,
                 withCredentials: unused,
               }),
-              Layer.succeed(SmtpProvider, { send: unused }),
-              Layer.succeed(SesProvider, { maxSendRate: unused, send: unused }),
+              Layer.succeed(SmtpProvider, { send: unused, verify: unused }),
+              Layer.succeed(SesProvider, {
+                createDomainIdentity: unused,
+                inspect: unused,
+                maxSendRate: unused,
+                send: unused,
+              }),
               Layer.succeed(Campaigns, {
                 cancel: unused,
                 cancelSchedule: unused,

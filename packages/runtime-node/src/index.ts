@@ -1,3 +1,5 @@
+export { CloudflareDnsLive } from "./cloudflare-dns.ts";
+
 export { CloudflareEmailProviderLive } from "./cloudflare-email.ts";
 
 export { DnsFromEnv } from "./dns.ts";

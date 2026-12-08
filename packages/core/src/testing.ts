@@ -35,6 +35,11 @@ export {
 } from "./cloudflare-email-outbox.ts";
 
 export {
+  CloudflareDnsOutbox,
+  RecordingCloudflareDnsLive,
+} from "./cloudflare-dns-outbox.ts";
+
+export {
   RECORDING_SES_MAX_SEND_RATE,
   RecordingSesProviderLive,
   SesOutbox,

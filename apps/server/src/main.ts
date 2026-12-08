@@ -14,12 +14,14 @@ import {
   EventRetentionFromEnv,
   HibpPasswordBreachCheckerLive,
   ObservabilityFromEnv,
+  SesSetupConfigFromEnv,
   SystemMailerAfterResponding,
   SystemMailerConfigFromEnv,
   SystemMailerLive,
   UpdateCheckerFromEnv,
 } from "@repo/core";
 import {
+  CloudflareDnsLive,
   CloudflareEmailProviderLive,
   DnsFromEnv,
   EmailLinksFromEnv,
@@ -89,6 +91,7 @@ const StorageLive = StorageFromEnv.pipe(Layer.provide(FetchHttpClient.layer));
 const ConfigLive = Layer.mergeAll(
   AuthConfigFromEnv,
   CaptchaLive,
+  CloudflareDnsLive,
   CloudflareEmailProviderLive,
   DnsFromEnv,
   EmailLinksFromEnv,
@@ -96,7 +99,7 @@ const ConfigLive = Layer.mergeAll(
   PasswordBreachCheckerLive,
   ServerPortFromEnv,
   SesNotificationsLive,
-  SesProviderLive,
+  SesProviderLive.pipe(Layer.provideMerge(SesSetupConfigFromEnv)),
   SmtpProviderLive,
   StorageLive,
   SystemMailerConfigFromEnv,

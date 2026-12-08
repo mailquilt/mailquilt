@@ -750,6 +750,56 @@ export const providerConnections = pgTable(
 );
 
 /**
+ * Short-lived guided Amazon SES setup sessions (`pss_…`, ADR 0023). Reserves
+ * a `provider_connection_id` so CloudFormation's SNS subscription confirms
+ * against its permanent signed webhook URL before the connection is saved.
+ */
+export const providerSetupSessions = pgTable(
+  "provider_setup_sessions",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    providerConnectionId: text("provider_connection_id").notNull(),
+    provider: text("provider").notNull(),
+    region: text("region").notNull(),
+    authMode: text("auth_mode").notNull(),
+    configurationSetName: text("configuration_set_name").notNull(),
+    externalIdSealed: text("external_id_sealed"),
+    externalIdKeyVersion: integer("external_id_key_version"),
+    snsConfirmedAt: timestamp("sns_confirmed_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("provider_setup_sessions_organization_id_idx").on(
+      table.organizationId
+    ),
+    uniqueIndex("provider_setup_sessions_provider_connection_id_key").on(
+      table.providerConnectionId
+    ),
+    index("provider_setup_sessions_expires_at_idx").on(table.expiresAt),
+    check(
+      "provider_setup_sessions_provider_check",
+      sql`${table.provider} = 'ses'`
+    ),
+    check(
+      "provider_setup_sessions_auth_mode_check",
+      sql`${table.authMode} in ('access-key', 'iam-role')`
+    ),
+    check(
+      "provider_setup_sessions_external_id_pair_check",
+      sql`(${table.externalIdSealed} is null) = (${table.externalIdKeyVersion} is null)`
+    ),
+    check(
+      "provider_setup_sessions_iam_role_external_id_check",
+      sql`${table.authMode} <> 'iam-role' or ${table.externalIdSealed} is not null`
+    ),
+  ]
+);
+
+/**
  * When a Provider Connection may next start sending an email, so emails
  * through it keep to its sending rate however many batches send at once
  * (ADR 0018). Each email takes the slot and moves it on by one interval in
@@ -1241,7 +1291,7 @@ export const securityEvents = pgTable(
     index("security_events_actor_user_id_idx").on(table.actorUserId),
     check(
       "security_events_kind_check",
-      sql`${table.kind} in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'api_key_created', 'api_key_revoked', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_unsuspended')`
+      sql`${table.kind} in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'sending_domain_dns_published', 'api_key_created', 'api_key_revoked', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_unsuspended')`
     ),
   ]
 );

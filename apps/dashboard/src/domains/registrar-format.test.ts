@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  buildBindZoneFile,
+  dnsHostMeta,
+  formatRecordNameForHost,
+} from "./registrar-format.ts";
+
+describe("registrar-aware DNS formatting and BIND zone export", () => {
+  it("shortens record names for apex-appending hosts unless full names are requested", () => {
+    expect(
+      formatRecordNameForHost(
+        "_dmarc.acme.example",
+        "acme.example",
+        "namecheap",
+        false
+      )
+    ).toBe("_dmarc");
+    expect(
+      formatRecordNameForHost(
+        "acme.example",
+        "acme.example",
+        "cloudflare",
+        false
+      )
+    ).toBe("@");
+    expect(
+      formatRecordNameForHost(
+        "_dmarc.acme.example",
+        "acme.example",
+        "namecheap",
+        true
+      )
+    ).toBe("_dmarc.acme.example");
+    expect(
+      formatRecordNameForHost(
+        "_dmarc.acme.example",
+        "acme.example",
+        "route53",
+        false
+      )
+    ).toBe("_dmarc.acme.example");
+    expect(dnsHostMeta("cloudflare").label).toBe("Cloudflare");
+  });
+
+  it("generates an RFC 1035 BIND zone file for records with known values", () => {
+    const zone = buildBindZoneFile("acme.example", [
+      {
+        found: "",
+        group: "dkim",
+        key: "dkim-s1",
+        label: "DKIM key",
+        mark: "fail",
+        name: "s1._domainkey.acme.example",
+        type: "CNAME",
+        value: "s1.dkim.amazonses.com",
+      },
+      {
+        found: "",
+        group: "dmarc",
+        key: "dmarc",
+        label: "DMARC record",
+        mark: "fail",
+        name: "_dmarc.acme.example",
+        type: "TXT",
+        value: "v=DMARC1; p=quarantine",
+      },
+      {
+        found: "",
+        group: "spf",
+        key: "mx",
+        label: "MX record",
+        mark: "warn",
+        name: "mail.acme.example",
+        type: "MX",
+        value: "10 feedback-smtp.eu-west-1.amazonses.com",
+      },
+    ]);
+
+    expect(zone).toContain("$ORIGIN acme.example.");
+    expect(zone).toContain(
+      "s1._domainkey.acme.example. 300 IN CNAME s1.dkim.amazonses.com."
+    );
+    expect(zone).toContain(
+      '_dmarc.acme.example. 300 IN TXT "v=DMARC1; p=quarantine"'
+    );
+    expect(zone).toContain(
+      "mail.acme.example. 300 IN MX 10 feedback-smtp.eu-west-1.amazonses.com."
+    );
+  });
+});

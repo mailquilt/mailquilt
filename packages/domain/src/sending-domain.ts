@@ -46,6 +46,9 @@ export const DkimSelector = Schema.Trim.pipe(
   Schema.decodeTo(
     Schema.String.check(
       Schema.isNonEmpty({ message: "Enter a selector." }),
+      Schema.isMaxLength(MAX_DOMAIN_LENGTH, {
+        message: `Use at most ${MAX_DOMAIN_LENGTH} characters.`,
+      }),
       Schema.isPattern(DKIM_SELECTOR, {
         message: "Enter only the selector, the part before ._domainkey.",
       })
@@ -115,6 +118,20 @@ export const ReturnPathCheck = Schema.Struct({
   hasMx: Schema.Boolean,
 });
 
+const DnsHostSchema = Schema.Literals([
+  "cloudflare",
+  "route53",
+  "godaddy",
+  "namecheap",
+  "porkbun",
+  "vercel",
+  "digitalocean",
+  "hetzner",
+  "unknown",
+]);
+
+export type DnsHost = typeof DnsHostSchema.Type;
+
 /**
  * What a Sending Domain's DNS showed when it was last checked. `status` is
  * `blocked` when a DKIM selector or DMARC fails, so a Campaign can't be sent
@@ -123,6 +140,7 @@ export const ReturnPathCheck = Schema.Struct({
  */
 export const SendingDomainCheck = Schema.Struct({
   checkedAt: Schema.DateTimeUtc,
+  dnsHost: Schema.optionalKey(DnsHostSchema),
   status: Schema.Literals(["ready", "warning", "blocked"]),
   dkim: Schema.NonEmptyArray(DkimCheck),
   dmarc: DmarcCheck,
@@ -147,8 +165,8 @@ export class SendingDomain extends Schema.Class<SendingDomain>("SendingDomain")(
   }
 ) {}
 
-// WARNING: DNS names stop at 253 characters, and a check looks up `_dmarc.<domain>` and `<selector>._domainkey.<domain>`; a longer one could never be looked up, so every check, and every send from it, would fail.
-const fitsDns = ({
+/** Whether `_dmarc.<domain>` and every `<selector>._domainkey.<domain>` fit DNS's 253-character limit. */
+export const fitsSendingDomainDns = ({
   dkimSelectors,
   domain,
 }: {
@@ -169,7 +187,16 @@ export const NewSendingDomain = Schema.Struct({
   dkimSelectors: DkimSelectors,
   returnPath: Schema.optionalKey(DomainName),
 }).check(
-  Schema.makeFilter(fitsDns, {
+  Schema.makeFilter(fitsSendingDomainDns, {
     message: "This domain and its selectors are too long for DNS to look up.",
   })
 );
+
+/**
+ * Changes to a Sending Domain's DKIM selectors and return path, such as when
+ * switching Providers for the same domain.
+ */
+export const SendingDomainChanges = Schema.Struct({
+  dkimSelectors: DkimSelectors,
+  returnPath: Schema.NullOr(DomainName),
+});

@@ -1,4 +1,8 @@
-import type { SendFailed } from "@repo/domain";
+import type {
+  SendFailed,
+  SesAccountInspection,
+  SesCreatedIdentity,
+} from "@repo/domain";
 import { Context, DateTime, Effect, Layer, Option, Ref } from "effect";
 
 import type { OutgoingEmail } from "./provider-port.ts";
@@ -16,9 +20,20 @@ export interface RecordedSesSend {
 /** Until a test sets another, the sending limit the recording SES account reads as, in emails a second. */
 export const RECORDING_SES_MAX_SEND_RATE = 14;
 
+const DEFAULT_SES_INSPECTION: typeof SesAccountInspection.Type = {
+  canListIdentities: true,
+  identities: [],
+  max24HourSend: 50_000,
+  maxSendRate: RECORDING_SES_MAX_SEND_RATE,
+  productionAccessEnabled: true,
+  provider: "ses",
+  sendingEnabled: true,
+  sentLast24Hours: 0,
+};
+
 /**
  * What the recording SES Provider was asked to send, how to make its next
- * send fail, and what the account's sending limit reads as.
+ * send fail, and what the account's sending limit and inspection read as.
  */
 export class SesOutbox extends Context.Service<
   SesOutbox,
@@ -26,6 +41,10 @@ export class SesOutbox extends Context.Service<
     readonly sent: Effect.Effect<readonly RecordedSesSend[]>;
     readonly failNextSend: (
       error: SendFailed | SendDeferred
+    ) => Effect.Effect<void>;
+    readonly failNextInspect: (error: SendFailed) => Effect.Effect<void>;
+    readonly setInspection: (
+      inspection: typeof SesAccountInspection.Type
     ) => Effect.Effect<void>;
     /** Sets the account's sending limit, in emails a second; `None` as when it can't be read. */
     readonly setMaxSendRate: (
@@ -47,11 +66,39 @@ export const RecordingSesProviderLive = Layer.effectContext(
       Option.none<SendFailed | SendDeferred>()
     );
 
+    const nextInspectFailure = yield* Ref.make(Option.none<SendFailed>());
+
+    const inspection = yield* Ref.make<typeof SesAccountInspection.Type>(
+      DEFAULT_SES_INSPECTION
+    );
+
     const maxSendRate = yield* Ref.make(
       Option.some(RECORDING_SES_MAX_SEND_RATE)
     );
 
     return Context.make(SesProvider, {
+      createDomainIdentity: (_settings, domain, mailFromSubdomain) =>
+        Effect.succeed({
+          dkimSelectors: ["tok1", "tok2", "tok3"],
+          domain,
+          returnPath:
+            mailFromSubdomain === undefined
+              ? null
+              : `${mailFromSubdomain}.${domain}`,
+        } satisfies typeof SesCreatedIdentity.Type),
+      inspect: () =>
+        Effect.gen(function* inspectSes() {
+          const failure = yield* Ref.getAndSet(
+            nextInspectFailure,
+            Option.none()
+          );
+
+          if (Option.isSome(failure)) {
+            return yield* failure.value;
+          }
+
+          return yield* Ref.get(inspection);
+        }),
       maxSendRate: () => Ref.get(maxSendRate),
       send: (settings, email) =>
         Effect.gen(function* send() {
@@ -72,8 +119,11 @@ export const RecordingSesProviderLive = Layer.effectContext(
         }),
     }).pipe(
       Context.add(SesOutbox, {
+        failNextInspect: (error) =>
+          Ref.set(nextInspectFailure, Option.some(error)),
         failNextSend: (error) => Ref.set(nextFailure, Option.some(error)),
         sent: Ref.get(sent),
+        setInspection: (value) => Ref.set(inspection, value),
         setMaxSendRate: (perSecond) => Ref.set(maxSendRate, perSecond),
       })
     );

@@ -4,8 +4,7 @@ import {
   ProviderConnectionNotFound,
 } from "@repo/domain";
 import type { OrganizationId, ProviderConnectionId } from "@repo/domain";
-import { Context, DateTime, Duration, Effect, Schema } from "effect";
-import type { Option } from "effect";
+import { Context, DateTime, Duration, Effect, Option, Schema } from "effect";
 
 import { CurrentOrganization } from "./current-organization.ts";
 import { DeliveryFeedback } from "./delivery-feedback.ts";
@@ -14,6 +13,7 @@ import { InvalidSnsMessage } from "./invalid-sns-message.ts";
 import { InvalidToken } from "./invalid-token.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import { PublicUrl } from "./public-url.ts";
+import { ProviderSetupSessions } from "./ses-setup-sessions.ts";
 import { SignedTokens } from "./signed-tokens.ts";
 import type { SnsUnreachable } from "./sns-unreachable.ts";
 
@@ -153,14 +153,28 @@ export const receiveSesNotification = (
   Effect.gen(function* receiveNotification() {
     const notifications = yield* SesNotifications;
     const feedback = yield* DeliveryFeedback;
+    const setupSessions = yield* ProviderSetupSessions;
+    const now = yield* DateTime.now;
 
-    yield* requireSesConnection(target.providerConnectionId).pipe(
+    const hasActiveConnection = yield* requireSesConnection(
+      target.providerConnectionId
+    ).pipe(
       inOrganizationOf(target),
-      Effect.mapError(() => new InvalidToken())
+      Effect.as(true),
+      Effect.catchTag("ProviderConnectionNotFound", () => Effect.succeed(false))
     );
 
+    const activeSetupSession = hasActiveConnection
+      ? Option.none()
+      : yield* setupSessions
+          .findActiveForWebhook(target.providerConnectionId, now)
+          .pipe(inOrganizationOf(target));
+
+    if (!hasActiveConnection && Option.isNone(activeSetupSession)) {
+      return yield* new InvalidToken();
+    }
+
     const message = yield* notifications.read(body);
-    const now = yield* DateTime.now;
 
     const expiresAt = DateTime.addDuration(
       message.timestamp,
@@ -182,7 +196,7 @@ export const receiveSesNotification = (
         return;
       }
 
-      return yield* notifications
+      yield* notifications
         .confirmSubscription(message.subscribeUrl)
         .pipe(
           Effect.onError(() =>
@@ -191,9 +205,21 @@ export const receiveSesNotification = (
               .pipe(inOrganizationOf(target), Effect.ignore)
           )
         );
+
+      if (Option.isSome(activeSetupSession)) {
+        yield* setupSessions
+          .markSnsConfirmed(activeSetupSession.value.id, now)
+          .pipe(inOrganizationOf(target));
+      }
+
+      return;
     }
 
-    if (message.type === "Notification" && message.feedback._tag === "Some") {
+    if (
+      hasActiveConnection &&
+      message.type === "Notification" &&
+      message.feedback._tag === "Some"
+    ) {
       yield* feedback
         .record({ expiresAt, id: message.id }, message.feedback.value)
         .pipe(inOrganizationOf(target));

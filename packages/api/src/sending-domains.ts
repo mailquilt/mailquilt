@@ -5,10 +5,15 @@ import {
   checkSendingDomain,
   getSendingDomain,
   listSendingDomains,
+  publishSendingDomainToCloudflare,
   removeSendingDomain,
+  updateSendingDomain,
 } from "@repo/core";
+import { CLOUDFLARE_DNS_PUSH_LIMIT } from "@repo/domain";
+import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
+import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
 /** An Organization's Sending Domains, for its members (ADR 0007). */
@@ -35,8 +40,28 @@ export const SendingDomainsHandlers = HttpApiBuilder.group(
           signedIn
         )
       )
+      .handle("update", ({ params, payload }) =>
+        updateSendingDomain(params.sendingDomainId, payload).pipe(
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
       .handle("check", ({ params }) =>
         checkSendingDomain(params.sendingDomainId).pipe(
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("publishCloudflareDns", ({ params, payload }) =>
+        publishSendingDomainToCloudflare(params.sendingDomainId, payload).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: CLOUDFLARE_DNS_PUSH_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
           asMemberOf(params.organizationId, "admin"),
           signedIn
         )

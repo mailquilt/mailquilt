@@ -22,13 +22,13 @@ import type { ReceivedEmail } from "./mailpit.ts";
 
 const ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE";
 
-const SETTINGS: SesSettings = {
+const SETTINGS = {
   account: { region: "eu-west-1" },
   credentials: {
     accessKeyId: Redacted.make(ACCESS_KEY_ID),
     secretAccessKey: Redacted.make("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"),
   },
-};
+} satisfies SesSettings;
 
 const MESSAGE_ID =
   "0102018f2a7a6b7c-4f2d9c1e-8b3a-4c5d-9e6f-7a8b9c0d1e2f-000000";
@@ -196,6 +196,7 @@ const SesLive = sesProviderLayer.pipe(Layer.provideMerge(SesEndpointLive));
 const NAME_ADDRESS = /^(?:"?(?<name>.*?)"?\s)?<(?<address>[^>]+)>$/u;
 
 const SimpleEmail = Schema.Struct({
+  ConfigurationSetName: Schema.optionalKey(Schema.String),
   Content: Schema.Struct({
     Simple: Schema.Struct({
       Body: Schema.Struct({
@@ -649,6 +650,53 @@ layer(SesLive)("SES Provider", (test) => {
             outcome.detail.startsWith("MessageRejected: Rejected: ")
           );
         }
+      })
+  );
+
+  test.effect(
+    "attaches ConfigurationSetName when configured on the SES account",
+    () =>
+      Effect.gen(function* attachesConfigSet() {
+        const ses = yield* SesProvider;
+
+        yield* ses.send(
+          {
+            ...SETTINGS,
+            account: {
+              configurationSetName: "mailquilt-events",
+              region: "eu-west-1",
+            },
+          },
+          EMAIL
+        );
+
+        const body = yield* lastBody;
+
+        assert.strictEqual(body.ConfigurationSetName, "mailquilt-events");
+      })
+  );
+
+  test.effect(
+    "inspect degrades gracefully when ses:ListEmailIdentities is denied",
+    () =>
+      Effect.gen(function* inspectPartialPermissions() {
+        const ses = yield* SesProvider;
+        const endpoint = yield* SesEndpoint;
+
+        const inspection = yield* ses.inspect(SETTINGS);
+
+        assert.strictEqual(inspection.provider, "ses");
+        assert.isTrue(inspection.productionAccessEnabled);
+        assert.strictEqual(inspection.maxSendRate, 14);
+        assert.isTrue(inspection.canListIdentities);
+
+        yield* endpoint.answerNextWith(
+          refused(403, "AccessDeniedException", "Not authorized to GetAccount")
+        );
+
+        const denied = yield* Effect.flip(ses.inspect(SETTINGS));
+
+        assert.strictEqual(denied.reason, "auth");
       })
   );
 });

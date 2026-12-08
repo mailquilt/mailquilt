@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./ses": "./src/ses.ts",
+    "./cloudflare-dns": "./src/cloudflare-dns.ts",
     "./cloudflare-email": "./src/cloudflare-email.ts",
     "./sns": "./src/sns.ts",
     "./testing": "./test/sns.ts",

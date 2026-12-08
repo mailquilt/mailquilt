@@ -228,68 +228,96 @@ const Steps = ({
   address: ReturnType<typeof useSesNotificationsUrl>;
   connection: SesConnection;
 }) => {
-  const { region } = connection.ses;
+  const { configurationSetName, region } = connection.ses;
 
   return (
-    <ol className="flex flex-col">
-      <Step
-        number={1}
-        title={
-          <>
-            Create an SNS topic in{" "}
-            <span className="whitespace-nowrap">{region}</span>
-          </>
-        }
-      >
-        <p className={BODY}>
-          In Amazon SNS, create a Standard topic in {regionName(region)}, the
-          Region {connection.name} sends from. Any name will do, such as{" "}
-          <span className="font-medium text-kumo-default">
-            mailquilt-feedback
-          </span>
-          . Then let SES publish to it: edit the topic, and under Access policy
-          allow the service{" "}
-          <span className="font-medium text-kumo-default">
-            ses.amazonaws.com
-          </span>{" "}
-          to <span className="font-medium text-kumo-default">sns:Publish</span>,
-          as AWS’s example policy shows. Without it, SES can’t send anything to
-          the topic.
-        </p>
-        <span className="flex flex-wrap gap-x-5 gap-y-2">
-          <ConsoleLink
-            href={consoleUrl(region, "sns/v3/home?region={region}#/topics")}
-          >
-            Open SNS in {region}
-          </ConsoleLink>
-          <ConsoleLink href={SES_TOPIC_POLICY_GUIDE}>
-            AWS’s example policy
-          </ConsoleLink>
-        </span>
-      </Step>
-      <Step number={2} title="Subscribe Mailquilt to the topic">
-        <p className={BODY}>
-          On the topic, create a subscription with the HTTPS protocol and this
-          address as its endpoint, and leave raw message delivery off. Mailquilt
-          confirms it by itself. It can’t see your AWS account, though, so check
-          that SNS shows the subscription as Confirmed.
-        </p>
-        <NotificationsAddress address={address} />
-      </Step>
-      <Step last number={3} title="Send SES’s bounces and complaints to it">
-        <p className={BODY}>
-          In SES, open each verified identity you send from, such as{" "}
-          {connection.from.email.split("@")[1] ?? connection.from.email}. Under
-          Notifications, set Bounce feedback and Complaint feedback to the
-          topic.
-        </p>
-        <ConsoleLink
-          href={consoleUrl(region, "ses/home?region={region}#/identities")}
+    <div className="flex flex-col gap-8">
+      {configurationSetName === undefined ||
+      configurationSetName === null ||
+      configurationSetName === "" ? null : (
+        <section
+          aria-labelledby="bounces-config-set"
+          className="flex flex-col gap-1.5 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline"
         >
-          Open SES identities in {region}
-        </ConsoleLink>
-      </Step>
-    </ol>
+          <h2
+            className="font-display text-display-xs font-semibold text-kumo-strong"
+            id="bounces-config-set"
+          >
+            Configuration set active
+          </h2>
+          <p className="max-w-[42rem] text-sm text-pretty text-(--mq-body)">
+            Mailquilt attaches configuration set{" "}
+            <span className="font-mono text-kumo-strong">
+              {configurationSetName}
+            </span>{" "}
+            to emails sent through this connection. If you used 1-click AWS
+            CloudFormation setup when connecting, bounces and complaints already
+            route to Mailquilt automatically. Otherwise, follow the three steps
+            below.
+          </p>
+        </section>
+      )}
+      <ol className="flex flex-col">
+        <Step
+          number={1}
+          title={
+            <>
+              Create an SNS topic in{" "}
+              <span className="whitespace-nowrap">{region}</span>
+            </>
+          }
+        >
+          <p className={BODY}>
+            In Amazon SNS, create a Standard topic in {regionName(region)}, the
+            Region {connection.name} sends from. Any name will do, such as{" "}
+            <span className="font-medium text-kumo-default">
+              mailquilt-feedback
+            </span>
+            . Then let SES publish to it: edit the topic, and under Access
+            policy allow the service{" "}
+            <span className="font-medium text-kumo-default">
+              ses.amazonaws.com
+            </span>{" "}
+            to{" "}
+            <span className="font-medium text-kumo-default">sns:Publish</span>,
+            as AWS’s example policy shows. Without it, SES can’t send anything
+            to the topic.
+          </p>
+          <span className="flex flex-wrap gap-x-5 gap-y-2">
+            <ConsoleLink
+              href={consoleUrl(region, "sns/v3/home?region={region}#/topics")}
+            >
+              Open SNS in {region}
+            </ConsoleLink>
+            <ConsoleLink href={SES_TOPIC_POLICY_GUIDE}>
+              AWS’s example policy
+            </ConsoleLink>
+          </span>
+        </Step>
+        <Step number={2} title="Subscribe Mailquilt to the topic">
+          <p className={BODY}>
+            On the topic, create a subscription with the HTTPS protocol and this
+            address as its endpoint, and leave raw message delivery off.
+            Mailquilt confirms it by itself. It can’t see your AWS account,
+            though, so check that SNS shows the subscription as Confirmed.
+          </p>
+          <NotificationsAddress address={address} />
+        </Step>
+        <Step last number={3} title="Send SES’s bounces and complaints to it">
+          <p className={BODY}>
+            In SES, open each verified identity you send from, such as{" "}
+            {connection.from.email.split("@")[1] ?? connection.from.email}.
+            Under Notifications, set Bounce feedback and Complaint feedback to
+            the topic.
+          </p>
+          <ConsoleLink
+            href={consoleUrl(region, "ses/home?region={region}#/identities")}
+          >
+            Open SES identities in {region}
+          </ConsoleLink>
+        </Step>
+      </ol>
+    </div>
   );
 };
 

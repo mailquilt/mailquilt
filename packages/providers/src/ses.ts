@@ -1,7 +1,16 @@
-import { SendDeferred, SesProvider } from "@repo/core";
-import type { OutgoingEmail, SesSettings } from "@repo/core";
-import type { Sender } from "@repo/domain";
-import { SendFailed } from "@repo/domain";
+import { SendDeferred, SesProvider, SesSetupConfig } from "@repo/core";
+import type {
+  HostedAwsCredentials,
+  OutgoingEmail,
+  SesSettings,
+} from "@repo/core";
+import type {
+  Sender,
+  SesAccountInspection,
+  SesCreatedIdentity,
+  SesDiscoveredIdentity,
+} from "@repo/domain";
+import { DkimSelector, DomainName, SendFailed } from "@repo/domain";
 import { AwsV4Signer } from "aws4fetch";
 import {
   Duration,
@@ -27,6 +36,10 @@ const REQUEST_TIMEOUT = Duration.seconds(30);
 const SEND_PATH = "/v2/email/outbound-emails";
 
 const ACCOUNT_PATH = "/v2/email/account";
+
+const IDENTITIES_PATH = "/v2/email/email-identities";
+
+const MAX_INSPECTED_IDENTITIES = 10;
 
 // oxlint-disable-next-line unicorn/text-encoding-identifier-case -- SES's API documents its charset as `UTF-8`.
 const CHARSET = "UTF-8";
@@ -64,6 +77,7 @@ const content = (data: string) =>
   ({ Charset: CHARSET, Data: data }) satisfies Content;
 
 interface SendEmailRequest {
+  ConfigurationSetName?: string;
   readonly Content: {
     readonly Simple: {
       readonly Body: { Html?: Content; Text?: Content };
@@ -79,7 +93,10 @@ interface SendEmailRequest {
   ReplyToAddresses?: readonly string[];
 }
 
-const sendEmailRequest = (email: OutgoingEmail) => {
+const sendEmailRequest = (
+  email: OutgoingEmail,
+  configurationSetName?: string | null
+) => {
   const request: SendEmailRequest = {
     Content: {
       Simple: {
@@ -94,6 +111,14 @@ const sendEmailRequest = (email: OutgoingEmail) => {
     Destination: { ToAddresses: [email.to] },
     FromEmailAddress: mailbox(email.from),
   };
+
+  if (
+    configurationSetName !== undefined &&
+    configurationSetName !== null &&
+    configurationSetName !== ""
+  ) {
+    request.ConfigurationSetName = configurationSetName;
+  }
 
   if (email.html !== undefined) {
     request.Content.Simple.Body.Html = content(email.html);
@@ -113,7 +138,50 @@ const sendEmailRequest = (email: OutgoingEmail) => {
 const Sent = Schema.Struct({ MessageId: Schema.String });
 
 const Account = Schema.Struct({
-  SendQuota: Schema.Struct({ MaxSendRate: Schema.Number }),
+  ProductionAccessEnabled: Schema.optionalKey(Schema.Boolean),
+  SendQuota: Schema.Struct({
+    Max24HourSend: Schema.optionalKey(Schema.Number),
+    MaxSendRate: Schema.Number,
+    SentLast24Hours: Schema.optionalKey(Schema.Number),
+  }),
+  SendingEnabled: Schema.optionalKey(Schema.Boolean),
+});
+
+const IdentityListResponse = Schema.Struct({
+  EmailIdentities: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        IdentityName: Schema.String,
+        IdentityType: Schema.optionalKey(Schema.String),
+        SendingEnabled: Schema.optionalKey(Schema.Boolean),
+      })
+    )
+  ),
+});
+
+const IdentityDetailResponse = Schema.Struct({
+  DkimAttributes: Schema.optionalKey(
+    Schema.Struct({
+      Status: Schema.optionalKey(Schema.String),
+      Tokens: Schema.optionalKey(Schema.Array(Schema.String)),
+    })
+  ),
+  IdentityType: Schema.optionalKey(Schema.String),
+  MailFromAttributes: Schema.optionalKey(
+    Schema.Struct({
+      MailFromDomain: Schema.optionalKey(Schema.String),
+      MailFromDomainStatus: Schema.optionalKey(Schema.String),
+    })
+  ),
+  VerifiedForSendingStatus: Schema.optionalKey(Schema.Boolean),
+});
+
+const CreatedIdentityResponse = Schema.Struct({
+  DkimAttributes: Schema.optionalKey(
+    Schema.Struct({
+      Tokens: Schema.optionalKey(Schema.Array(Schema.String)),
+    })
+  ),
 });
 
 // WARNING: SES words some errors as `message` and some as `Message`; neither ever quotes the access key, so either can be shown to the member.
@@ -127,9 +195,31 @@ const decodeSent = Schema.decodeUnknownEffect(Sent);
 
 const decodeAccount = Schema.decodeUnknownEffect(Account);
 
+const decodeIdentityList = Schema.decodeUnknownOption(IdentityListResponse);
+
+const decodeIdentityDetail = Schema.decodeUnknownOption(IdentityDetailResponse);
+
+const decodeCreatedIdentity = Schema.decodeUnknownOption(
+  CreatedIdentityResponse
+);
+
+const decodeDkimSelector = Schema.decodeUnknownOption(DkimSelector);
+
+const decodeDomainName = Schema.decodeUnknownOption(DomainName);
+
 const decodeErrorBody = Schema.decodeUnknownOption(
   Schema.fromJsonString(ErrorBody)
 );
+
+const toSendFailedOnly = (error: SendFailed | SendDeferred) =>
+  error._tag === "SendDeferred" ? error.failed : error;
+
+const validSelectorsOf = (tokens: readonly string[] | undefined) =>
+  (tokens ?? []).flatMap((token) => {
+    const parsed = decodeDkimSelector(token);
+
+    return Option.isSome(parsed) ? [parsed.value] : [];
+  });
 
 const AUTH_ERRORS = new Set([
   "AccessDeniedException",
@@ -234,44 +324,253 @@ const SIGNING_FAILED = new SendFailed({
   reason: "auth",
 });
 
+const ASSUME_ROLE_UNAVAILABLE = new SendFailed({
+  detail:
+    "IAM role authentication is not configured on this Mailquilt deployment.",
+  reason: "auth",
+});
+
+const ROLE_SESSION_REFRESH_BUFFER_MS = 5 * 60 * 1000;
+
+interface CachedRoleCredentials {
+  readonly accessKeyId: string;
+  readonly expiresAtMs: number;
+  readonly secretAccessKey: string;
+  readonly sessionToken: string;
+}
+
+const xmlTag = (xml: string, tag: string) => {
+  const match = new RegExp(`<${tag}>([^<]+)</${tag}>`, "u").exec(xml);
+
+  return match?.[1]?.trim();
+};
+
+const parseAssumeRoleXml = (xml: string) => {
+  const accessKeyId = xmlTag(xml, "AccessKeyId");
+  const secretAccessKey = xmlTag(xml, "SecretAccessKey");
+  const sessionToken = xmlTag(xml, "SessionToken");
+  const expiration = xmlTag(xml, "Expiration");
+
+  if (
+    accessKeyId === undefined ||
+    secretAccessKey === undefined ||
+    sessionToken === undefined ||
+    expiration === undefined
+  ) {
+    return Option.none<CachedRoleCredentials>();
+  }
+
+  const expiresAtMs = Date.parse(expiration);
+
+  if (Number.isNaN(expiresAtMs)) {
+    return Option.none<CachedRoleCredentials>();
+  }
+
+  return Option.some({
+    accessKeyId,
+    expiresAtMs,
+    secretAccessKey,
+    sessionToken,
+  } satisfies CachedRoleCredentials);
+};
+
+interface SigningCredentials {
+  readonly accessKeyId: string;
+  readonly secretAccessKey: string;
+  readonly sessionToken?: string;
+}
+
 /**
  * Sends through Amazon SES's v2 API, each request signed with the
- * connection's access key by `aws4fetch`, which uses Web Crypto and Effect's
- * `HttpClient`. Requests go only to SES's own endpoint for the connection's
- * Region.
+ * connection's access key (or STS-assumed IAM role session credentials on
+ * hosted installs) by `aws4fetch`, which uses Web Crypto and Effect's
+ * `HttpClient`. Requests go only to AWS's own SES/STS endpoints for the
+ * connection's Region.
  */
 export const sesProviderLayer = Layer.effect(
   SesProvider,
   Effect.gen(function* sesProvider() {
     const http = yield* HttpClient.HttpClient;
+    const setupConfig = yield* Effect.serviceOption(SesSetupConfig);
+    const roleCache = new Map<string, CachedRoleCredentials>();
 
-    const request = (
-      settings: SesSettings,
-      method: "GET" | "POST",
-      path: string,
-      json?: string
+    const hostedCredentials = setupConfig.pipe(
+      Option.flatMap((config) => config.hostedAwsCredentials)
+    );
+
+    const assumeRole = (
+      region: string,
+      roleArn: string,
+      externalId: string,
+      baseCredentials: HostedAwsCredentials
     ) =>
-      Effect.gen(function* signedRequest() {
-        const url = `${endpoint(settings)}${path}`;
+      Effect.gen(function* assumeSesRole() {
+        const cacheKey = `${region}:${roleArn}:${externalId}`;
+        const cached = roleCache.get(cacheKey);
+        const nowMs = Date.now();
+
+        if (
+          cached !== undefined &&
+          cached.expiresAtMs - ROLE_SESSION_REFRESH_BUFFER_MS > nowMs
+        ) {
+          return cached;
+        }
+
+        const stsUrl = `https://sts.${region}.amazonaws.com/`;
+
+        const body = new URLSearchParams({
+          Action: "AssumeRole",
+          DurationSeconds: "3600",
+          ExternalId: externalId,
+          RoleArn: roleArn,
+          RoleSessionName: "mailquilt-ses",
+          Version: "2011-06-15",
+        }).toString();
 
         const signed = yield* Effect.tryPromise({
           catch: () => SIGNING_FAILED,
           try: () =>
             new AwsV4Signer({
-              accessKeyId: Redacted.value(settings.credentials.accessKeyId),
-              body: json ?? null,
-              headers:
-                json === undefined
-                  ? {}
-                  : { "content-type": "application/json" },
-              method,
-              region: settings.account.region,
-              secretAccessKey: Redacted.value(
-                settings.credentials.secretAccessKey
-              ),
-              service: "ses",
-              url,
+              accessKeyId: Redacted.value(baseCredentials.accessKeyId),
+              body,
+              headers: {
+                "content-type":
+                  "application/x-www-form-urlencoded; charset=utf-8",
+              },
+              method: "POST",
+              region,
+              secretAccessKey: Redacted.value(baseCredentials.secretAccessKey),
+              service: "sts",
+              url: stsUrl,
             }).sign(),
+        });
+
+        const headers = Object.fromEntries(signed.headers.entries());
+
+        const response = yield* http
+          .execute(
+            HttpClientRequest.post(stsUrl).pipe(
+              HttpClientRequest.setHeaders(headers),
+              HttpClientRequest.bodyText(
+                body,
+                "application/x-www-form-urlencoded; charset=utf-8"
+              )
+            )
+          )
+          .pipe(
+            Effect.catchTag("HttpClientError", (failure) =>
+              Effect.fail(unanswered("AWS STS", failure))
+            )
+          );
+
+        const xml = yield* response.text.pipe(Effect.orElseSucceed(() => ""));
+
+        if (response.status < 200 || response.status > 299) {
+          const message =
+            xmlTag(xml, "Message") ??
+            `AWS STS answered ${response.status} when assuming the IAM role.`;
+
+          const detail = formatFailureDetail(
+            message,
+            "Could not assume IAM role."
+          );
+
+          if (response.status === 429 || response.status >= SERVER_ERROR) {
+            return yield* new SendDeferred({
+              everyEmail: true,
+              failed: new SendFailed({ detail, reason: "failed" }),
+            });
+          }
+
+          return yield* new SendFailed({ detail, reason: "auth" });
+        }
+
+        const parsed = parseAssumeRoleXml(xml);
+
+        if (Option.isNone(parsed)) {
+          return yield* new SendFailed({
+            detail: "AWS STS returned temporary credentials we couldn't read.",
+            reason: "auth",
+          });
+        }
+
+        for (const [key, entry] of roleCache) {
+          if (entry.expiresAtMs - ROLE_SESSION_REFRESH_BUFFER_MS <= nowMs) {
+            roleCache.delete(key);
+          }
+        }
+
+        roleCache.set(cacheKey, parsed.value);
+
+        return parsed.value;
+      });
+
+    const resolveSigningCredentials = (settings: SesSettings) =>
+      Effect.gen(function* resolveCredentials() {
+        if ("accessKeyId" in settings.credentials) {
+          const direct: SigningCredentials = {
+            accessKeyId: Redacted.value(settings.credentials.accessKeyId),
+            secretAccessKey: Redacted.value(
+              settings.credentials.secretAccessKey
+            ),
+          };
+
+          return direct;
+        }
+
+        const { roleArn } = settings.account;
+
+        if (
+          Option.isNone(hostedCredentials) ||
+          roleArn === undefined ||
+          roleArn === null
+        ) {
+          return yield* ASSUME_ROLE_UNAVAILABLE;
+        }
+
+        const assumed = yield* assumeRole(
+          settings.account.region,
+          roleArn,
+          Redacted.value(settings.credentials.externalId),
+          hostedCredentials.value
+        );
+
+        return {
+          accessKeyId: assumed.accessKeyId,
+          secretAccessKey: assumed.secretAccessKey,
+          sessionToken: assumed.sessionToken,
+        };
+      });
+
+    const request = (
+      settings: SesSettings,
+      method: "GET" | "POST" | "PUT",
+      path: string,
+      json?: string
+    ) =>
+      Effect.gen(function* signedRequest() {
+        const url = `${endpoint(settings)}${path}`;
+        const creds = yield* resolveSigningCredentials(settings);
+
+        const signerOptions: ConstructorParameters<typeof AwsV4Signer>[0] = {
+          accessKeyId: creds.accessKeyId,
+          body: json ?? null,
+          headers:
+            json === undefined ? {} : { "content-type": "application/json" },
+          method,
+          region: settings.account.region,
+          secretAccessKey: creds.secretAccessKey,
+          service: "ses",
+          url,
+        };
+
+        if (creds.sessionToken !== undefined) {
+          signerOptions.sessionToken = creds.sessionToken;
+        }
+
+        const signed = yield* Effect.tryPromise({
+          catch: () => SIGNING_FAILED,
+          try: () => new AwsV4Signer(signerOptions).sign(),
         });
 
         const headers = Object.fromEntries(signed.headers.entries());
@@ -287,7 +586,234 @@ export const sesProviderLayer = Layer.effect(
         );
       });
 
+    const inspectIdentity = (
+      settings: SesSettings,
+      name: string,
+      fallbackType: string | undefined
+    ) =>
+      Effect.gen(function* readIdentity() {
+        const response = yield* request(
+          settings,
+          "GET",
+          `${IDENTITIES_PATH}/${encodeURIComponent(name)}`
+        ).pipe(
+          Effect.timeout(REQUEST_TIMEOUT),
+          Effect.orElseSucceed(() => null)
+        );
+
+        if (
+          response === null ||
+          response.status < 200 ||
+          response.status > 299
+        ) {
+          return Option.none<typeof SesDiscoveredIdentity.Type>();
+        }
+
+        const parsed = yield* response.json.pipe(
+          Effect.map(decodeIdentityDetail),
+          Effect.orElseSucceed(() => Option.none())
+        );
+
+        if (Option.isNone(parsed)) {
+          return Option.none<typeof SesDiscoveredIdentity.Type>();
+        }
+
+        const detail = parsed.value;
+        const rawType = detail.IdentityType ?? fallbackType;
+
+        if (rawType !== "DOMAIN" && rawType !== "EMAIL_ADDRESS") {
+          return Option.none<typeof SesDiscoveredIdentity.Type>();
+        }
+
+        const mailFrom = detail.MailFromAttributes?.MailFromDomain;
+
+        const mailFromDomain =
+          mailFrom === undefined
+            ? null
+            : Option.getOrNull(decodeDomainName(mailFrom));
+
+        return Option.some({
+          dkimSelectors: validSelectorsOf(detail.DkimAttributes?.Tokens),
+          dkimStatus: detail.DkimAttributes?.Status ?? null,
+          identity: name,
+          mailFromDomain,
+          mailFromStatus:
+            detail.MailFromAttributes?.MailFromDomainStatus ?? null,
+          type: rawType,
+          verified: detail.VerifiedForSendingStatus ?? false,
+        } satisfies typeof SesDiscoveredIdentity.Type);
+      });
+
     return {
+      createDomainIdentity: (settings, domain, mailFromSubdomain) =>
+        Effect.gen(function* createDomainIdentity() {
+          const response = yield* request(
+            settings,
+            "POST",
+            IDENTITIES_PATH,
+            JSON.stringify({ EmailIdentity: domain })
+          ).pipe(
+            Effect.catchTag("HttpClientError", (error) =>
+              Effect.fail(toSendFailedOnly(unanswered("SES", error)))
+            )
+          );
+
+          if (response.status < 200 || response.status > 299) {
+            return yield* refusal(response).pipe(
+              Effect.map(toSendFailedOnly),
+              Effect.flatMap(Effect.fail)
+            );
+          }
+
+          const created = yield* response.json.pipe(
+            Effect.map(decodeCreatedIdentity),
+            Effect.flatMap(Effect.fromOption),
+            Effect.mapError(
+              () =>
+                new SendFailed({
+                  detail:
+                    "SES created the domain identity, but didn't return its DKIM selectors.",
+                  reason: "failed",
+                })
+            )
+          );
+
+          const [firstSelector, ...otherSelectors] = validSelectorsOf(
+            created.DkimAttributes?.Tokens
+          );
+
+          if (firstSelector === undefined) {
+            return yield* new SendFailed({
+              detail:
+                "SES created the domain identity, but didn't return any valid DKIM selectors.",
+              reason: "failed",
+            });
+          }
+
+          let returnPath: string | null = null;
+
+          if (mailFromSubdomain !== undefined && mailFromSubdomain !== "") {
+            const candidate = `${mailFromSubdomain}.${domain}`;
+
+            const mailFromResponse = yield* request(
+              settings,
+              "PUT",
+              `${IDENTITIES_PATH}/${encodeURIComponent(domain)}/mail-from`,
+              JSON.stringify({
+                BehaviorOnMxFailure: "USE_DEFAULT_VALUE",
+                MailFromDomain: candidate,
+              })
+            ).pipe(Effect.orElseSucceed(() => null));
+
+            if (
+              mailFromResponse !== null &&
+              mailFromResponse.status >= 200 &&
+              mailFromResponse.status < 300
+            ) {
+              returnPath = Option.getOrNull(decodeDomainName(candidate));
+            }
+          }
+
+          return {
+            dkimSelectors: [firstSelector, ...otherSelectors],
+            domain,
+            returnPath,
+          } satisfies typeof SesCreatedIdentity.Type;
+        }).pipe(
+          Effect.catchTag("SendDeferred", (deferred) =>
+            Effect.fail(deferred.failed)
+          ),
+          Effect.timeout(REQUEST_TIMEOUT),
+          Effect.catchTag("TimeoutError", () => Effect.fail(TIMED_OUT))
+        ),
+
+      inspect: (settings) =>
+        Effect.gen(function* inspectAccount() {
+          const accountResponse = yield* request(
+            settings,
+            "GET",
+            ACCOUNT_PATH
+          ).pipe(
+            Effect.catchTag("HttpClientError", (error) =>
+              Effect.fail(toSendFailedOnly(unanswered("SES", error)))
+            )
+          );
+
+          if (accountResponse.status < 200 || accountResponse.status > 299) {
+            return yield* refusal(accountResponse).pipe(
+              Effect.map(toSendFailedOnly),
+              Effect.flatMap(Effect.fail)
+            );
+          }
+
+          const account = yield* accountResponse.json.pipe(
+            Effect.flatMap(decodeAccount),
+            Effect.mapError(
+              () =>
+                new SendFailed({
+                  detail:
+                    "SES answered with an account response we couldn't read.",
+                  reason: "failed",
+                })
+            )
+          );
+
+          const listResponse = yield* request(
+            settings,
+            "GET",
+            `${IDENTITIES_PATH}?PageSize=100`
+          ).pipe(Effect.orElseSucceed(() => null));
+
+          let canListIdentities = false;
+          const identities: (typeof SesDiscoveredIdentity.Type)[] = [];
+
+          if (
+            listResponse !== null &&
+            listResponse.status >= 200 &&
+            listResponse.status < 300
+          ) {
+            canListIdentities = true;
+
+            const listed = yield* listResponse.json.pipe(
+              Effect.map(decodeIdentityList),
+              Effect.orElseSucceed(() => Option.none())
+            );
+
+            const candidates = (
+              Option.isSome(listed) ? (listed.value.EmailIdentities ?? []) : []
+            ).slice(0, MAX_INSPECTED_IDENTITIES);
+
+            for (const candidate of candidates) {
+              const detail = yield* inspectIdentity(
+                settings,
+                candidate.IdentityName,
+                candidate.IdentityType
+              );
+
+              if (Option.isSome(detail)) {
+                identities.push(detail.value);
+              }
+            }
+          }
+
+          return {
+            canListIdentities,
+            identities,
+            max24HourSend: account.SendQuota.Max24HourSend ?? 0,
+            maxSendRate: account.SendQuota.MaxSendRate,
+            productionAccessEnabled: account.ProductionAccessEnabled ?? true,
+            provider: "ses" as const,
+            sendingEnabled: account.SendingEnabled ?? true,
+            sentLast24Hours: account.SendQuota.SentLast24Hours ?? 0,
+          } satisfies typeof SesAccountInspection.Type;
+        }).pipe(
+          Effect.catchTag("SendDeferred", (deferred) =>
+            Effect.fail(deferred.failed)
+          ),
+          Effect.timeout(REQUEST_TIMEOUT),
+          Effect.catchTag("TimeoutError", () => Effect.fail(TIMED_OUT))
+        ),
+
       maxSendRate: (settings) =>
         request(settings, "GET", ACCOUNT_PATH).pipe(
           Effect.flatMap((response) => {
@@ -319,7 +845,7 @@ export const sesProviderLayer = Layer.effect(
             settings,
             "POST",
             SEND_PATH,
-            sendEmailRequest(email)
+            sendEmailRequest(email, settings.account.configurationSetName)
           ).pipe(
             Effect.catchTag("HttpClientError", (error) =>
               Effect.fail(unanswered("SES", error))

@@ -24,6 +24,7 @@ import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
 import { useProviderConnections } from "../providers/providers-api.ts";
+import { CloudflareDnsDialog } from "./cloudflare-dns-dialog.tsx";
 import type { DnsRecordRow, RecordGroup } from "./dns-records.ts";
 import {
   checkedWhen,
@@ -41,6 +42,11 @@ import {
   MarkBlock,
 } from "./domain-status.tsx";
 import { useCheckSendingDomain, useSendingDomains } from "./domains-api.ts";
+import {
+  buildBindZoneFile,
+  dnsHostMeta,
+  formatRecordNameForHost,
+} from "./registrar-format.ts";
 import { DomainMenu, RemoveDomainDialog } from "./remove-domain-dialog.tsx";
 
 const BODY = "text-base text-pretty text-(--mq-body)";
@@ -161,7 +167,13 @@ const Passed = ({ record }: { record: DnsRecordRow }) => (
   </p>
 );
 
-const ToDo = ({ record }: { record: DnsRecordRow }) => {
+const ToDo = ({
+  displayName,
+  record,
+}: {
+  displayName: string;
+  record: DnsRecordRow;
+}) => {
   const box = useRef<HTMLDivElement>(null);
 
   // WARNING: a check that makes this record pass takes its copy buttons; a layout effect's cleanup runs while they're still in the page, so focus on one moves to its step's heading rather than dropping to the page.
@@ -186,7 +198,7 @@ const ToDo = ({ record }: { record: DnsRecordRow }) => {
         <dd className="font-medium text-kumo-strong">{record.type}</dd>
         <dt className="text-kumo-subtle">Name</dt>
         <dd className="min-w-0">
-          <CopyValue label={`${record.label} name`} text={record.name} />
+          <CopyValue label={`${record.label} name`} text={displayName} />
         </dd>
         <dt className="text-kumo-subtle">Value</dt>
         <dd className="min-w-0">
@@ -205,12 +217,15 @@ const Steps = ({
   domain,
   records,
   ses,
+  showFullNames,
 }: {
   domain: SendingDomain;
   records: readonly DnsRecordRow[];
   ses: ProviderConnection | undefined;
+  showFullNames: boolean;
 }) => {
   const states = stepStates(records);
+  const dnsHost = domain.check?.dnsHost;
 
   return (
     <ol className="flex flex-col">
@@ -263,7 +278,16 @@ const Steps = ({
                   record.mark === "pass" ? (
                     <Passed key={record.key} record={record} />
                   ) : (
-                    <ToDo key={record.key} record={record} />
+                    <ToDo
+                      displayName={formatRecordNameForHost(
+                        record.name,
+                        domain.domain,
+                        dnsHost,
+                        showFullNames
+                      )}
+                      key={record.key}
+                      record={record}
+                    />
                   )
                 )}
             </div>
@@ -378,6 +402,133 @@ const useDomainCheckPolling = ({
   }, [canManage, checkNow, ready, stopPolling]);
 };
 
+const DnsHelperBar = ({
+  cloudflareButton,
+  detectedHost,
+  hasKnownValues,
+  isSes,
+  onDownloadBindZone,
+  onOpenCloudflareDns,
+  onToggleFullNames,
+  showFullNames,
+}: {
+  cloudflareButton: React.RefObject<HTMLButtonElement | null>;
+  detectedHost: Parameters<typeof dnsHostMeta>[0];
+  hasKnownValues: boolean;
+  isSes: boolean;
+  onDownloadBindZone: () => void;
+  onOpenCloudflareDns: () => void;
+  onToggleFullNames: () => void;
+  showFullNames: boolean;
+}) => {
+  const hostMeta = dnsHostMeta(detectedHost);
+
+  let description = isSes
+    ? "Copy each record into your DNS host, or download a BIND zone file."
+    : "Copy each record into your DNS host, or publish DMARC to Cloudflare with a one-time token.";
+
+  if (detectedHost === "cloudflare") {
+    const scope = isSes
+      ? "Publish missing DNS records automatically with a one-time Cloudflare token, or copy the shortened names below."
+      : "Publish DMARC automatically with a one-time Cloudflare token, and copy your provider’s DKIM keys below (names are shortened for Cloudflare).";
+
+    description = showFullNames
+      ? scope.replace("shortened names", "full host names")
+      : scope;
+  } else if (hostMeta.appendsOrigin && !showFullNames) {
+    description = `Record names below are shortened for ${hostMeta.label}.`;
+  }
+
+  return (
+    <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <p className="text-sm font-medium text-kumo-strong">
+          {detectedHost !== undefined && detectedHost !== "unknown"
+            ? `DNS hosted on ${hostMeta.label}`
+            : "DNS setup helpers"}
+        </p>
+        <p className="text-sm text-pretty text-kumo-subtle">{description}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          onClick={onOpenCloudflareDns}
+          ref={cloudflareButton}
+          size="sm"
+          variant={detectedHost === "cloudflare" ? "primary" : "secondary"}
+        >
+          Add records to Cloudflare
+        </Button>
+        {hostMeta.appendsOrigin ? (
+          <Button onClick={onToggleFullNames} size="sm" variant="secondary">
+            {showFullNames
+              ? `Shorten for ${hostMeta.label}`
+              : "Show full host names"}
+          </Button>
+        ) : null}
+        {hasKnownValues ? (
+          <Button onClick={onDownloadBindZone} size="sm" variant="secondary">
+            Download BIND file
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+const checkedLineFor = ({
+  canManage,
+  checking,
+  domain,
+  firstCheckRunning,
+  now,
+  ready,
+}: {
+  canManage: boolean;
+  checking: boolean;
+  domain: SendingDomain;
+  firstCheckRunning: boolean;
+  now: DateTime.Utc;
+  ready: boolean;
+}) => {
+  if (domain.check !== null) {
+    const when = `Checked ${checkedWhen(domain.check.checkedAt, now)}.`;
+
+    if (checking) {
+      return `${when} Checking again now…`;
+    }
+
+    if (ready || !canManage) {
+      return when;
+    }
+
+    return `${when} Checks again every minute while this page is open.`;
+  }
+
+  if (!canManage) {
+    return "Not checked yet. Ask an organization admin or owner to check its records.";
+  }
+
+  return firstCheckRunning
+    ? "Mailquilt is looking up each record now."
+    : "Check now to look its records up.";
+};
+
+const ShortenHint = ({
+  detectedHost,
+  domain,
+  showFullNames,
+}: {
+  detectedHost: Parameters<typeof dnsHostMeta>[0];
+  domain: string;
+  showFullNames: boolean;
+}) =>
+  dnsHostMeta(detectedHost).appendsOrigin && !showFullNames ? null : (
+    <p className="mt-8 max-w-[42rem] text-sm text-pretty text-kumo-subtle">
+      Some DNS hosts add .{domain} to a name for you. There, enter only the part
+      before it, such as _dmarc.
+    </p>
+  );
+
 const DomainView = ({
   connections,
   domain,
@@ -389,10 +540,13 @@ const DomainView = ({
 }) => {
   const check = useCheckSendingDomain(organization.id, domain.id);
   const removing = useDialog();
+  const cloudflareDns = useDialog();
+  const cloudflareButton = useRef<HTMLButtonElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
   const now = useNow();
   const toasts = useConfirmationToast();
+  const [showFullNames, setShowFullNames] = useState(false);
 
   const records = recordsOf(domain, connections);
   const ses = sesConnectionFor(domain, connections);
@@ -401,6 +555,23 @@ const DomainView = ({
   const canManage = hasOrgRole(organization.role, "admin");
   const { isPending: checking, mutate: checkNow } = check;
   const unchecked = domain.check === null;
+  const detectedHost = domain.check?.dnsHost;
+
+  const hasKnownValues = records.some(
+    (record) => "value" in record && record.value !== undefined
+  );
+
+  const downloadBindZone = () => {
+    const content = buildBindZoneFile(domain.domain, records);
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = `${domain.domain}-mailquilt-dns.txt`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   useDomainCheckPolling({
     canManage,
@@ -415,26 +586,14 @@ const DomainView = ({
   const firstCheckRunning =
     canManage && unchecked && (checking || check.error === null);
 
-  let checkedLine =
-    "Not checked yet. Ask an organization admin or owner to check its records.";
-
-  if (canManage) {
-    checkedLine = firstCheckRunning
-      ? "Mailquilt is looking up each record now."
-      : "Check now to look its records up.";
-  }
-
-  if (domain.check !== null) {
-    const when = `Checked ${checkedWhen(domain.check.checkedAt, now)}.`;
-
-    if (checking) {
-      checkedLine = `${when} Checking again now…`;
-    } else if (ready || !canManage) {
-      checkedLine = when;
-    } else {
-      checkedLine = `${when} Checks again every minute while this page is open.`;
-    }
-  }
+  const checkedLine = checkedLineFor({
+    canManage,
+    checking,
+    domain,
+    firstCheckRunning,
+    now,
+    ready,
+  });
 
   const failing = records.filter((record) => record.mark === "fail").length;
 
@@ -509,28 +668,58 @@ const DomainView = ({
             />
           ) : null}
         </div>
-        <Steps domain={domain} records={records} ses={ses} />
-        <p className="mt-8 max-w-[42rem] text-sm text-pretty text-kumo-subtle">
-          Some DNS hosts add .{domain.domain} to a name for you. There, enter
-          only the part before it, such as _dmarc.
-        </p>
+        {canManage && !ready && !firstCheckRunning ? (
+          <DnsHelperBar
+            cloudflareButton={cloudflareButton}
+            detectedHost={detectedHost}
+            hasKnownValues={hasKnownValues}
+            isSes={ses !== undefined}
+            onDownloadBindZone={downloadBindZone}
+            onOpenCloudflareDns={() => cloudflareDns.setOpen(true)}
+            onToggleFullNames={() => setShowFullNames((current) => !current)}
+            showFullNames={showFullNames}
+          />
+        ) : null}
+        <Steps
+          domain={domain}
+          records={records}
+          ses={ses}
+          showFullNames={showFullNames}
+        />
+        <ShortenHint
+          detectedHost={detectedHost}
+          domain={domain.domain}
+          showFullNames={showFullNames}
+        />
       </div>
       {canManage ? (
-        <RemoveDomainDialog
-          domain={domain}
-          finalFocus={menuButton}
-          key={removing.key}
-          onExited={removing.handleExited}
-          onOpenChange={removing.handleOpenChange}
-          onRemoved={() =>
-            // WARNING: the page, and the ⋯ button focus would go back to, leave with the domain, so focus moves to Domains' page area.
-            navigate({ to: "/domains" }).then(() =>
-              document.querySelector<HTMLElement>("#main")?.focus()
-            )
-          }
-          open={removing.open}
-          organization={organization}
-        />
+        <>
+          <CloudflareDnsDialog
+            domain={domain}
+            finalFocus={ready ? menuButton : cloudflareButton}
+            isSes={ses !== undefined}
+            key={cloudflareDns.key}
+            onExited={cloudflareDns.handleExited}
+            onOpenChange={cloudflareDns.handleOpenChange}
+            open={cloudflareDns.open}
+            organization={organization}
+          />
+          <RemoveDomainDialog
+            domain={domain}
+            finalFocus={menuButton}
+            key={removing.key}
+            onExited={removing.handleExited}
+            onOpenChange={removing.handleOpenChange}
+            onRemoved={() =>
+              // WARNING: the page, and the ⋯ button focus would go back to, leave with the domain, so focus moves to Domains' page area.
+              navigate({ to: "/domains" }).then(() =>
+                document.querySelector<HTMLElement>("#main")?.focus()
+              )
+            }
+            open={removing.open}
+            organization={organization}
+          />
+        </>
       ) : null}
     </PageFrame>
   );
