@@ -37,6 +37,8 @@ import {
   ConnectionForm,
   serverFailureMessage,
 } from "../providers/connection-form.tsx";
+import type { ConnectionFormResult } from "../providers/connection-form.tsx";
+import { sesRegionLabel } from "../providers/ses-regions.ts";
 import {
   useInstanceOrganizations,
   useInstanceSettings,
@@ -45,6 +47,7 @@ import {
   useUpdateSignUp,
   useUpdateSystemMailer,
 } from "./instance-api.ts";
+import type { SystemMailerToSave } from "./instance-api.ts";
 
 const signUpErrorMessage = (error: Error) =>
   matchApiError(error, {
@@ -136,6 +139,19 @@ const SECURITY_NAME = {
   tls: "TLS",
 };
 
+const PROVIDER_NAME = {
+  cloudflare: "Cloudflare Email",
+  ses: "Amazon SES",
+  smtp: "SMTP server",
+} as const;
+
+const SENDER_DESCRIPTION = {
+  cloudflare:
+    "Use an address on a domain with Email Sending turned on in this Cloudflare account.",
+  ses: "Use an address or domain verified in this SES Region.",
+  smtp: "Use an address on a domain your server may send for.",
+} as const;
+
 const Setting = ({
   children,
   label,
@@ -149,19 +165,54 @@ const Setting = ({
   </>
 );
 
+const EnvironmentProviderRows = ({
+  mailer,
+}: {
+  mailer: SystemMailerSettings;
+}) => {
+  if (mailer.provider === "cloudflare") {
+    return (
+      <>
+        <Setting label="Account ID">
+          <span className="font-mono">
+            <Breakable value={mailer.cloudflare.accountId} />
+          </span>
+        </Setting>
+        <Setting label="API token">Configured</Setting>
+      </>
+    );
+  }
+
+  if (mailer.provider === "ses") {
+    return (
+      <>
+        <Setting label="Region">{sesRegionLabel(mailer.ses.region)}</Setting>
+        <Setting label="Access key">Configured</Setting>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Setting label="Server">
+        <Breakable value={`${mailer.smtp.host}:${mailer.smtp.port}`} />
+      </Setting>
+      <Setting label="Encryption">
+        {SECURITY_NAME[mailer.smtp.security]}
+      </Setting>
+      <Setting label="Sign-in">
+        {mailer.signsIn ? "Username and password" : "None"}
+      </Setting>
+    </>
+  );
+};
+
 const SetByEnvironment = ({ mailer }: { mailer: SystemMailerSettings }) => (
   <>
     <div className="rounded-lg bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline">
       <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-base sm:grid-cols-[6.5rem_minmax(0,1fr)]">
-        <Setting label="Server">
-          <Breakable value={`${mailer.smtp.host}:${mailer.smtp.port}`} />
-        </Setting>
-        <Setting label="Encryption">
-          {SECURITY_NAME[mailer.smtp.security]}
-        </Setting>
-        <Setting label="Sign-in">
-          {mailer.signsIn ? "Username and password" : "None"}
-        </Setting>
+        <Setting label="Provider">{PROVIDER_NAME[mailer.provider]}</Setting>
+        <EnvironmentProviderRows mailer={mailer} />
         <Setting label="From">
           {mailer.from.name === null ? (
             <Breakable value={mailer.from.email} />
@@ -183,19 +234,70 @@ const SetByEnvironment = ({ mailer }: { mailer: SystemMailerSettings }) => (
   </>
 );
 
-const mailerFailureMessage = (failure: Error | null) =>
-  serverFailureMessage(failure, (other) =>
-    matchApiError(other, {
-      fallback:
-        "Mailquilt couldn’t save the server. Check your connection, then try again.",
-      overrides: {
-        InstanceAdminRequired:
-          "Only the instance administrator can change the account-email server.",
-        SystemMailerFromEnvironment:
-          "Environment variables on the server now set this. Reload the page to see them.",
-      },
-    })
+const mailerFailureMessage = (
+  failure: Error | null,
+  provider: "smtp" | "ses" | "cloudflare"
+) =>
+  serverFailureMessage(
+    failure,
+    (other) =>
+      matchApiError(other, {
+        fallback:
+          "Mailquilt couldn’t save the account-email provider. Check your connection, then try again.",
+        overrides: {
+          InstanceAdminRequired:
+            "Only the instance administrator can change the account-email provider.",
+          SystemMailerFromEnvironment:
+            "Environment variables on the server now set this. Reload the page to see them.",
+        },
+      }),
+    provider
   );
+
+const systemMailerPayloadFrom = (result: ConnectionFormResult) => {
+  if (result.provider === "cloudflare") {
+    return (
+      result.credentials === undefined
+        ? {
+            cloudflare: result.cloudflare,
+            from: result.from,
+            provider: "cloudflare",
+          }
+        : {
+            cloudflare: result.cloudflare,
+            credentials: result.credentials,
+            from: result.from,
+            provider: "cloudflare",
+          }
+    ) satisfies SystemMailerToSave;
+  }
+
+  if (result.provider === "ses") {
+    const ses = { region: result.ses.region };
+
+    return (
+      "credentials" in result && result.credentials !== undefined
+        ? {
+            credentials: result.credentials,
+            from: result.from,
+            provider: "ses",
+            ses,
+          }
+        : { from: result.from, provider: "ses", ses }
+    ) satisfies SystemMailerToSave;
+  }
+
+  return (
+    result.credentials === undefined
+      ? { from: result.from, provider: "smtp", smtp: result.smtp }
+      : {
+          credentials: result.credentials,
+          from: result.from,
+          provider: "smtp",
+          smtp: result.smtp,
+        }
+  ) satisfies SystemMailerToSave;
+};
 
 const SystemMailerSection = ({
   mailer,
@@ -224,7 +326,7 @@ const SystemMailerSection = ({
   }, [saveCount]);
 
   const about =
-    "Mailquilt sends its own emails through this server, such as the link that confirms a new account’s address. Campaigns never use it.";
+    "Mailquilt sends its own emails through this provider, such as the link that confirms a new account’s address. Campaigns never use it.";
 
   if (mailer?.source === "environment") {
     return (
@@ -238,7 +340,7 @@ const SystemMailerSection = ({
     <SettingsSection about={about} title="Account emails">
       {mailer === null ? (
         <Banner
-          description="People who sign up can’t confirm their address until you add a server."
+          description="People who sign up can’t confirm their address until you configure a provider."
           icon={<WarningIcon />}
           title="Account emails aren’t being sent."
           variant="alert"
@@ -248,41 +350,36 @@ const SystemMailerSection = ({
         <ConnectionForm
           busy={update.isPending}
           busyLabel="Saving…"
+          chooseProvider
           connection={mailer ?? undefined}
-          failureMessage={() => mailerFailureMessage(update.error)}
-          key={`${mailer === null ? "new" : "saved"}-${saveCount}`}
+          failureMessage={(provider) =>
+            mailerFailureMessage(update.error, provider)
+          }
+          key={`${mailer === null ? "new" : mailer.provider}-${saveCount}`}
           named={false}
           nested
+          onProviderChange={() => update.reset()}
           onSubmit={(result) => {
-            if (result.provider !== "smtp" || update.isPending) {
+            if (update.isPending) {
               return;
             }
 
-            const server = { from: result.from, smtp: result.smtp };
+            update.mutate(systemMailerPayloadFrom(result), {
+              onSuccess: () => {
+                if (
+                  formContainerRef.current?.contains(document.activeElement)
+                ) {
+                  restoreFocusRef.current = true;
+                }
 
-            update.mutate(
-              result.credentials === undefined
-                ? server
-                : { ...server, credentials: result.credentials },
-              {
-                onSuccess: () => {
-                  if (
-                    formContainerRef.current?.contains(document.activeElement)
-                  ) {
-                    restoreFocusRef.current = true;
-                  }
-
-                  setSaveCount((count) => count + 1);
-                  toasts.add({ title: "Saved the account-email server" });
-                },
-              }
-            );
+                setSaveCount((count) => count + 1);
+                toasts.add({ title: "Saved account-email settings" });
+              },
+            });
           }}
-          senderDescription={() =>
-            "Use an address on a domain your server may send for."
-          }
+          senderDescription={(provider) => SENDER_DESCRIPTION[provider]}
           senderExample={{ email: "accounts@example.com", name: "Acme" }}
-          submitLabel={mailer === null ? "Save server" : "Save changes"}
+          submitLabel={mailer === null ? "Save provider" : "Save changes"}
         />
       </div>
     </SettingsSection>

@@ -37,7 +37,7 @@ import type {
   SmtpProvider,
   Storage,
   SystemMailer,
-  SystemMailerSmtp,
+  SystemMailerTarget,
 } from "@repo/core";
 import type {
   DnsZone,
@@ -154,7 +154,7 @@ interface TestAppOptions {
    */
   readonly systemMailer?: "outbox" | "smtp";
   /** The System Mailer set by environment variables, if any. */
-  readonly systemMailerConfig?: Option.Option<SystemMailerSmtp>;
+  readonly systemMailerConfig?: Option.Option<SystemMailerTarget>;
   /** Override for the update check result, if any. */
   readonly updateCheck?: UpdateCheck;
   /** Override for the Have I Been Pwned password breach checker, if any. */

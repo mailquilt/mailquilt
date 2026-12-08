@@ -1,0 +1,131 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e45d6a65-afbc-4d4a-8df3-157711d9d749",
+  "prevIds": ["a9974104-ef4f-499d-b38b-bdc9272ced5c"],
+  "footprints": [
+    {
+      "statementType": "rename_column",
+      "statementTarget": ["column", "public", "instance", "system_mailer_smtp"],
+      "writes": [
+        "s|col|public.instance.system_mailer_smtp",
+        "n|col|public.instance.system_mailer_smtp",
+        "s|col|public.instance.system_mailer_settings",
+        "n|col|public.instance.system_mailer_settings"
+      ],
+      "reads": ["n|tbl|public.instance", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "instance",
+        "system_mailer_provider"
+      ],
+      "writes": [
+        "s|col|public.instance.system_mailer_provider",
+        "n|col|public.instance.system_mailer_provider",
+        "e|col|public.instance.system_mailer_provider"
+      ],
+      "reads": ["n|tbl|public.instance", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "instance"],
+      "writes": [
+        "s|ck|public.instance.instance_system_mailer_provider_check",
+        "n|ck|public.instance.instance_system_mailer_provider_check",
+        "e|ck|public.instance.instance_system_mailer_provider_check",
+        "n|con|public.instance.instance_system_mailer_provider_check"
+      ],
+      "reads": [
+        "n|tbl|public.instance",
+        "n|sch|public",
+        "n|col|public.instance.system_mailer_provider"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "instance"],
+      "writes": ["s|ck|public.instance.instance_system_mailer_check"],
+      "reads": [
+        "n|tbl|public.instance",
+        "n|sch|public",
+        "n|col|public.instance.system_mailer_from_email",
+        "n|col|public.instance.system_mailer_provider",
+        "n|col|public.instance.system_mailer_settings",
+        "e|col|public.instance.system_mailer_from_email"
+      ],
+      "sqlHash": "9bad5ad2e5ee7d54"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "instance"],
+      "writes": [
+        "s|ck|public.instance.instance_system_mailer_credentials_check"
+      ],
+      "reads": [
+        "n|tbl|public.instance",
+        "n|sch|public",
+        "n|col|public.instance.system_mailer_credentials",
+        "n|col|public.instance.system_mailer_credentials_key_version",
+        "n|col|public.instance.system_mailer_settings",
+        "n|col|public.instance.system_mailer_provider",
+        "e|col|public.instance.system_mailer_credentials",
+        "e|col|public.instance.system_mailer_credentials_key_version"
+      ],
+      "sqlHash": "463491accedffff5"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "rename",
+      "key": "columns\u0000[\"public\",\"instance\",\"system_mailer_smtp\"]",
+      "set": {
+        "name": "system_mailer_settings"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instance",
+        "name": "system_mailer_provider",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instance",
+        "name": "instance_system_mailer_provider_check",
+        "value": "\"system_mailer_provider\" is null or \"system_mailer_provider\" in ('smtp', 'ses', 'cloudflare')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"instance\",\"instance_system_mailer_check\"]",
+      "set": {
+        "value": "(\"system_mailer_from_email\" is null) = (\"system_mailer_provider\" is null) and (\"system_mailer_from_email\" is null) = (\"system_mailer_settings\" is null)"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"instance\",\"instance_system_mailer_credentials_check\"]",
+      "set": {
+        "value": "(\"system_mailer_credentials\" is null) = (\"system_mailer_credentials_key_version\" is null) and (\"system_mailer_credentials\" is null or \"system_mailer_settings\" is not null) and (\"system_mailer_provider\" is null or \"system_mailer_provider\" = 'smtp' or \"system_mailer_credentials\" is not null)"
+      }
+    }
+  ]
+}

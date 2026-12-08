@@ -18,10 +18,13 @@ import {
 } from "effect";
 
 import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
+import { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import { Instance } from "./instance.ts";
 import { scrubLogText } from "./log-scrub.ts";
+import { SesProvider } from "./ses-provider.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
+import type { SystemMailerTarget } from "./system-mailer-config.ts";
 
 /** One of Mailquilt's own account emails, in plain text. */
 export interface SystemEmail {
@@ -40,12 +43,12 @@ export class SystemMailer extends Context.Service<
 >()("@repo/core/SystemMailer") {}
 
 /**
- * The System Mailer: sends through the SMTP server set by environment
- * variables, or else the one saved in the instance settings. With neither,
- * when the saved one can't be read, or when the server refuses, the email
- * isn't sent and a warning is logged; sending never fails. Warnings never
- * log the address, subject (which may carry an Organization name), or server
- * reply.
+ * The System Mailer: sends through the provider set by environment
+ * variables (SMTP, Amazon SES, or Cloudflare Email), or else the one saved
+ * in the instance settings. With neither, when the saved one can't be read,
+ * or when the provider refuses, the email isn't sent and a warning is
+ * logged; sending never fails. Warnings never log the address, subject
+ * (which may carry an Organization name), or provider reply.
  */
 export const SystemMailerLive = Layer.effect(
   SystemMailer,
@@ -53,6 +56,31 @@ export const SystemMailerLive = Layer.effect(
     const fromEnvironment = yield* SystemMailerConfig;
     const instance = yield* Instance;
     const smtp = yield* SmtpProvider;
+    const ses = yield* SesProvider;
+    const cloudflare = yield* CloudflareEmailProvider;
+
+    const sendWith = (target: SystemMailerTarget, email: SystemEmail) => {
+      const outgoing = { ...email, from: target.from };
+
+      if (target.provider === "cloudflare") {
+        return cloudflare.send(
+          { account: target.cloudflare, credentials: target.credentials },
+          outgoing
+        );
+      }
+
+      if (target.provider === "ses") {
+        return ses.send(
+          { account: target.ses, credentials: target.credentials },
+          outgoing
+        );
+      }
+
+      return smtp.send(
+        { credentials: target.credentials, server: target.smtp },
+        outgoing
+      );
+    };
 
     return {
       send: (email) =>
@@ -80,38 +108,30 @@ export const SystemMailerLive = Layer.effect(
             );
           }
 
-          yield* smtp
-            .send(
-              {
-                credentials: mailer.value.credentials,
-                server: mailer.value.smtp,
-              },
-              { ...email, from: mailer.value.from }
-            )
-            .pipe(
-              catchNonInterruptCause((cause) => {
-                const failure = Cause.findErrorOption(cause);
+          yield* sendWith(mailer.value, email).pipe(
+            catchNonInterruptCause((cause) => {
+              const failure = Cause.findErrorOption(cause);
 
-                if (Option.isSome(failure)) {
-                  const error = failure.value;
-
-                  return Effect.logWarning(
-                    "System Mailer couldn't send an account email",
-                    {
-                      reason:
-                        error._tag === "SendDeferred"
-                          ? error.failed.reason
-                          : error.reason,
-                    }
-                  );
-                }
+              if (Option.isSome(failure)) {
+                const error = failure.value;
 
                 return Effect.logWarning(
                   "System Mailer couldn't send an account email",
-                  { cause: scrubLogText(Cause.pretty(cause)) }
+                  {
+                    reason:
+                      error._tag === "SendDeferred"
+                        ? error.failed.reason
+                        : error.reason,
+                  }
                 );
-              })
-            );
+              }
+
+              return Effect.logWarning(
+                "System Mailer couldn't send an account email",
+                { cause: scrubLogText(Cause.pretty(cause)) }
+              );
+            })
+          );
         }),
     };
   })

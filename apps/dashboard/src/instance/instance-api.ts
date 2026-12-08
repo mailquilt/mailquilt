@@ -1,4 +1,6 @@
 import type {
+  CloudflareAccount,
+  CloudflareCredentials,
   EmailAddress,
   InstanceOrganization,
   InstanceSettings,
@@ -6,9 +8,11 @@ import type {
   OrganizationId,
   PersonName,
   Sender,
+  SesCredentials,
   SignUpPolicy,
   SmtpCredentials,
   SmtpServer,
+  SystemMailerSesAccount,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Redacted } from "effect";
@@ -142,19 +146,36 @@ export const useUpdateSignUp = () => {
   });
 };
 
+/** System Mailer settings to save from the instance settings page. */
+export type SystemMailerToSave =
+  | {
+      readonly provider: "smtp";
+      readonly from: typeof Sender.Type;
+      readonly smtp: typeof SmtpServer.Type;
+      readonly credentials?: typeof SmtpCredentials.Type | null;
+    }
+  | {
+      readonly provider: "ses";
+      readonly from: typeof Sender.Type;
+      readonly ses: typeof SystemMailerSesAccount.Type;
+      readonly credentials?: typeof SesCredentials.Type;
+    }
+  | {
+      readonly provider: "cloudflare";
+      readonly from: typeof Sender.Type;
+      readonly cloudflare: typeof CloudflareAccount.Type;
+      readonly credentials?: typeof CloudflareCredentials.Type;
+    };
+
 /**
  * Saves the System Mailer. Credentials left out keep the saved ones; `null`
- * removes them.
+ * removes them for SMTP.
  */
 export const useUpdateSystemMailer = () => {
   const save = useSaveSettings();
 
   return useMutation({
-    mutationFn: (mailer: {
-      readonly from: typeof Sender.Type;
-      readonly smtp: typeof SmtpServer.Type;
-      readonly credentials?: typeof SmtpCredentials.Type | null;
-    }) =>
+    mutationFn: (mailer: SystemMailerToSave) =>
       callApi((client) =>
         client.instance.updateSystemMailer({ payload: mailer })
       ),

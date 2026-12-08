@@ -1,25 +1,29 @@
 import type {
+  CloudflareAccount,
+  CloudflareCredentials,
   CredentialsRequired,
   Sender,
+  SesCredentials,
+  SetupClosed,
   SignUpPolicy,
   SmtpCredentials,
   SmtpServer,
+  SystemMailerSesAccount,
+  SystemMailerSettings,
   UserId,
-  SetupClosed,
 } from "@repo/domain";
 import {
   InstanceAdminRequired,
   InstanceSettings,
   InstanceStatus,
   SystemMailerFromEnvironment,
-  SystemMailerSettings,
 } from "@repo/domain";
 import { Context, Effect, Option } from "effect";
 
 import { CurrentUser } from "./current-user.ts";
 import { InstanceAdmin } from "./instance-admin.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
-import type { SystemMailerSmtp } from "./system-mailer-config.ts";
+import type { SystemMailerTarget } from "./system-mailer-config.ts";
 
 /** The install's first account, made by first-run setup. */
 export interface NewInstanceAdmin {
@@ -31,21 +35,103 @@ export interface NewInstanceAdmin {
 }
 
 /** A saved System Mailer, as the instance admin sees it: no credentials. */
-export interface SavedSystemMailer {
-  readonly from: typeof Sender.Type;
-  readonly smtp: typeof SmtpServer.Type;
-  readonly signsIn: boolean;
-}
+export type SavedSystemMailer =
+  | {
+      readonly provider: "smtp";
+      readonly from: typeof Sender.Type;
+      readonly smtp: typeof SmtpServer.Type;
+      readonly signsIn: boolean;
+    }
+  | {
+      readonly provider: "ses";
+      readonly from: typeof Sender.Type;
+      readonly ses: typeof SystemMailerSesAccount.Type;
+    }
+  | {
+      readonly provider: "cloudflare";
+      readonly from: typeof Sender.Type;
+      readonly cloudflare: typeof CloudflareAccount.Type;
+    };
 
 /**
  * New System Mailer settings. `credentials` is `"keep"` to keep the saved
- * ones, or the new ones, `None` for a server that needs no sign-in.
+ * ones, or the new ones (`None` for an SMTP server that needs no sign-in).
  */
-export interface SystemMailerChanges {
-  readonly from: typeof Sender.Type;
-  readonly smtp: typeof SmtpServer.Type;
-  readonly credentials: "keep" | Option.Option<typeof SmtpCredentials.Type>;
-}
+export type SystemMailerChanges =
+  | {
+      readonly provider: "smtp";
+      readonly from: typeof Sender.Type;
+      readonly smtp: typeof SmtpServer.Type;
+      readonly credentials: "keep" | Option.Option<typeof SmtpCredentials.Type>;
+    }
+  | {
+      readonly provider: "ses";
+      readonly from: typeof Sender.Type;
+      readonly ses: typeof SystemMailerSesAccount.Type;
+      readonly credentials: "keep" | typeof SesCredentials.Type;
+    }
+  | {
+      readonly provider: "cloudflare";
+      readonly from: typeof Sender.Type;
+      readonly cloudflare: typeof CloudflareAccount.Type;
+      readonly credentials: "keep" | typeof CloudflareCredentials.Type;
+    };
+
+const settingsFromTarget = (target: SystemMailerTarget) => {
+  if (target.provider === "cloudflare") {
+    return {
+      cloudflare: target.cloudflare,
+      from: target.from,
+      provider: "cloudflare" as const,
+      source: "environment" as const,
+    } satisfies SystemMailerSettings;
+  }
+
+  if (target.provider === "ses") {
+    return {
+      from: target.from,
+      provider: "ses" as const,
+      ses: target.ses,
+      source: "environment" as const,
+    } satisfies SystemMailerSettings;
+  }
+
+  return {
+    from: target.from,
+    provider: "smtp" as const,
+    signsIn: Option.isSome(target.credentials),
+    smtp: target.smtp,
+    source: "environment" as const,
+  } satisfies SystemMailerSettings;
+};
+
+const settingsFromSaved = (saved: SavedSystemMailer) => {
+  if (saved.provider === "cloudflare") {
+    return {
+      cloudflare: saved.cloudflare,
+      from: saved.from,
+      provider: "cloudflare" as const,
+      source: "settings" as const,
+    } satisfies SystemMailerSettings;
+  }
+
+  if (saved.provider === "ses") {
+    return {
+      from: saved.from,
+      provider: "ses" as const,
+      ses: saved.ses,
+      source: "settings" as const,
+    } satisfies SystemMailerSettings;
+  }
+
+  return {
+    from: saved.from,
+    provider: "smtp" as const,
+    signsIn: saved.signsIn,
+    smtp: saved.smtp,
+    source: "settings" as const,
+  } satisfies SystemMailerSettings;
+};
 
 /** Port: the install itself, its instance admin and its settings. */
 export class Instance extends Context.Service<
@@ -76,15 +162,16 @@ export class Instance extends Context.Service<
     >;
     /**
      * Saves the System Mailer. Keeping its saved credentials (`"keep"`)
-     * while the host, port or encryption changes fails with
-     * `CredentialsRequired`, checked in the same statement as the write.
+     * while the provider, server, Region, or Cloudflare account ID changes
+     * fails with `CredentialsRequired`, checked in the same statement as the
+     * write.
      */
     readonly saveSystemMailer: (
       changes: SystemMailerChanges
     ) => Effect.Effect<void, CredentialsRequired, InstanceAdmin>;
     /** The saved System Mailer with its credentials opened, for sending only. */
     readonly systemMailerWithCredentials: Effect.Effect<
-      Option.Option<SystemMailerSmtp>
+      Option.Option<SystemMailerTarget>
     >;
   }
 >()("@repo/core/Instance") {}
@@ -146,20 +233,11 @@ export const getInstanceSettings = Effect.gen(function* getInstanceSettings() {
   const fromEnvironment = yield* SystemMailerConfig;
   const status = yield* instance.status;
 
-  const systemMailer = Option.isSome(fromEnvironment)
-    ? Option.some(
-        new SystemMailerSettings({
-          from: fromEnvironment.value.from,
-          signsIn: Option.isSome(fromEnvironment.value.credentials),
-          smtp: fromEnvironment.value.smtp,
-          source: "environment",
-        })
-      )
-    : (yield* instance.systemMailer).pipe(
-        Option.map(
-          (saved) => new SystemMailerSettings({ ...saved, source: "settings" })
-        )
-      );
+  const systemMailer: Option.Option<SystemMailerSettings> = Option.isSome(
+    fromEnvironment
+  )
+    ? Option.some(settingsFromTarget(fromEnvironment.value))
+    : (yield* instance.systemMailer).pipe(Option.map(settingsFromSaved));
 
   return new InstanceSettings({
     signUp: status.signUp,

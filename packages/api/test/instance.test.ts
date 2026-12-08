@@ -1,5 +1,9 @@
 import { assert, layer } from "@effect/vitest";
-import { SmtpOutbox } from "@repo/core/testing";
+import {
+  CloudflareEmailOutbox,
+  SesOutbox,
+  SmtpOutbox,
+} from "@repo/core/testing";
 import { MAX_PASSWORD_LENGTH, SIGN_UP_CLOSED } from "@repo/domain";
 import { Effect, Option, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -366,13 +370,25 @@ layer(makeTestApp({ install: "invite-only", systemMailer: "smtp" }), {
           },
         });
 
+        if (saved.systemMailer?.provider !== "smtp") {
+          assert.fail("expected an SMTP system mailer");
+
+          return;
+        }
+
         assert.deepStrictEqual(
           {
             ...saved.systemMailer,
-            from: { ...saved.systemMailer?.from },
-            smtp: { ...saved.systemMailer?.smtp },
+            from: { ...saved.systemMailer.from },
+            smtp: { ...saved.systemMailer.smtp },
           },
-          { from: FROM, signsIn: true, smtp: SMTP, source: "settings" }
+          {
+            from: FROM,
+            provider: "smtp",
+            signsIn: true,
+            smtp: SMTP,
+            source: "settings",
+          }
         );
 
         const shown = yield* send("GET", "/api/instance/settings", {
@@ -520,9 +536,15 @@ layer(makeTestApp({ install: "invite-only", systemMailer: "smtp" }), {
           payload: { from: { email: FROM.email }, smtp: SMTP },
         });
 
-        assert.isTrue(renamed.systemMailer?.signsIn);
+        if (renamed.systemMailer?.provider !== "smtp") {
+          assert.fail("expected an SMTP system mailer");
+
+          return;
+        }
+
+        assert.isTrue(renamed.systemMailer.signsIn);
         assert.deepStrictEqual(
-          { ...renamed.systemMailer?.from },
+          { ...renamed.systemMailer.from },
           { email: FROM.email, name: null }
         );
 
@@ -548,7 +570,10 @@ layer(makeTestApp({ install: "invite-only", systemMailer: "smtp" }), {
           payload: { credentials: null, from: FROM, smtp: SMTP },
         });
 
-        assert.isFalse(removed.systemMailer?.signsIn);
+        assert.isTrue(
+          removed.systemMailer?.provider === "smtp" &&
+            !removed.systemMailer.signsIn
+        );
 
         const blankName = yield* admin.instance.updateSystemMailer({
           payload: {
@@ -558,6 +583,175 @@ layer(makeTestApp({ install: "invite-only", systemMailer: "smtp" }), {
         });
 
         assert.strictEqual(blankName.systemMailer?.from.name, null);
+      })
+  );
+
+  test.effect(
+    "supports Amazon SES and Cloudflare Email as System Mailer providers with sealed credentials and target checks",
+    () =>
+      Effect.gen(function* multiProviderSystemMailer() {
+        const admin = yield* adminClient;
+        const cookie = yield* InstanceAdminCookie;
+        const sesOutbox = yield* SesOutbox;
+        const cfOutbox = yield* CloudflareEmailOutbox;
+
+        yield* admin.instance.updateSignUp({ payload: { signUp: "open" } });
+
+        const sesKeyId = "AKIAIOSFODNN7EXAMPLE";
+        const sesSecret = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
+
+        const savedSes = yield* admin.instance.updateSystemMailer({
+          payload: {
+            credentials: {
+              accessKeyId: Redacted.make(sesKeyId),
+              secretAccessKey: Redacted.make(sesSecret),
+            },
+            from: FROM,
+            provider: "ses",
+            ses: { region: "eu-west-1" },
+          },
+        });
+
+        assert.strictEqual(savedSes.systemMailer?.provider, "ses");
+
+        if (savedSes.systemMailer?.provider !== "ses") {
+          assert.fail("expected SES system mailer");
+
+          return;
+        }
+
+        assert.deepStrictEqual(
+          { ...savedSes.systemMailer.ses },
+          { region: "eu-west-1" }
+        );
+
+        const settingsText = yield* send("GET", "/api/instance/settings", {
+          headers: { cookie },
+        }).pipe(Effect.flatMap((res) => Effect.promise(() => res.text())));
+
+        assert.notInclude(settingsText, sesKeyId);
+        assert.notInclude(settingsText, sesSecret);
+
+        const sesEmail = uniqueEmail();
+
+        yield* signUp(sesEmail);
+
+        const sesSent = (yield* sesOutbox.sent).filter(
+          (entry) => entry.email.to === sesEmail
+        );
+
+        assert.strictEqual(sesSent.length, 1);
+        assert.strictEqual(sesSent[0]?.settings.account.region, "eu-west-1");
+
+        const movedRegion = yield* admin.instance
+          .updateSystemMailer({
+            payload: {
+              from: FROM,
+              provider: "ses",
+              ses: { region: "us-east-1" },
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(movedRegion._tag, "CredentialsRequired");
+
+        const renamedSes = yield* admin.instance.updateSystemMailer({
+          payload: {
+            from: { email: FROM.email, name: "Renamed SES" },
+            provider: "ses",
+            ses: { region: "eu-west-1" },
+          },
+        });
+
+        assert.strictEqual(renamedSes.systemMailer?.from.name, "Renamed SES");
+
+        const switchedWithoutCreds = yield* admin.instance
+          .updateSystemMailer({
+            payload: {
+              cloudflare: { accountId: "023e105f4ecef8ad9ca31a8372d0c353" },
+              from: FROM,
+              provider: "cloudflare",
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(switchedWithoutCreds._tag, "CredentialsRequired");
+
+        const cfAccountId = "023e105f4ecef8ad9ca31a8372d0c353";
+        const cfToken = "cf-system-mailer-secret-token";
+
+        const savedCf = yield* admin.instance.updateSystemMailer({
+          payload: {
+            cloudflare: { accountId: cfAccountId },
+            credentials: { apiToken: Redacted.make(cfToken) },
+            from: FROM,
+            provider: "cloudflare",
+          },
+        });
+
+        assert.strictEqual(savedCf.systemMailer?.provider, "cloudflare");
+
+        if (savedCf.systemMailer?.provider !== "cloudflare") {
+          assert.fail("expected Cloudflare system mailer");
+
+          return;
+        }
+
+        assert.deepStrictEqual(
+          { ...savedCf.systemMailer.cloudflare },
+          { accountId: cfAccountId }
+        );
+
+        const cfSettingsText = yield* send("GET", "/api/instance/settings", {
+          headers: { cookie },
+        }).pipe(Effect.flatMap((res) => Effect.promise(() => res.text())));
+
+        assert.notInclude(cfSettingsText, cfToken);
+
+        const cfEmail = uniqueEmail();
+
+        yield* signUp(cfEmail);
+
+        const cfSent = (yield* cfOutbox.sent).filter(
+          (entry) => entry.email.to === cfEmail
+        );
+
+        assert.strictEqual(cfSent.length, 1);
+        assert.strictEqual(cfSent[0]?.settings.account.accountId, cfAccountId);
+
+        const movedAccount = yield* admin.instance
+          .updateSystemMailer({
+            payload: {
+              cloudflare: { accountId: "123e105f4ecef8ad9ca31a8372d0c353" },
+              from: FROM,
+              provider: "cloudflare",
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(movedAccount._tag, "CredentialsRequired");
+
+        const smtpWithoutClearingCreds = yield* admin.instance
+          .updateSystemMailer({
+            payload: { from: FROM, provider: "smtp", smtp: SMTP },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(
+          smtpWithoutClearingCreds._tag,
+          "CredentialsRequired"
+        );
+
+        const backToSmtp = yield* admin.instance.updateSystemMailer({
+          payload: {
+            credentials: null,
+            from: FROM,
+            provider: "smtp",
+            smtp: SMTP,
+          },
+        });
+
+        assert.strictEqual(backToSmtp.systemMailer?.provider, "smtp");
       })
   );
 });
@@ -576,6 +770,7 @@ layer(
     systemMailerConfig: Option.some({
       credentials: Option.none(),
       from: ENVIRONMENT_FROM,
+      provider: "smtp",
       smtp: ENVIRONMENT_SMTP,
     }),
   }),
@@ -616,3 +811,64 @@ layer(
       })
   );
 });
+
+const ENVIRONMENT_CLOUDFLARE = {
+  accountId: "023e105f4ecef8ad9ca31a8372d0c353",
+} as const;
+
+layer(
+  makeTestApp({
+    systemMailer: "smtp",
+    systemMailerConfig: Option.some({
+      cloudflare: ENVIRONMENT_CLOUDFLARE,
+      credentials: { apiToken: Redacted.make("env-cf-token") },
+      from: ENVIRONMENT_FROM,
+      provider: "cloudflare",
+    }),
+  }),
+  { timeout: "2 minutes" }
+)(
+  "an install with a Cloudflare Email System Mailer in environment variables",
+  (test) => {
+    test.effect(
+      "sends account emails through Cloudflare Email, shows it, and refuses changes",
+      () =>
+        Effect.gen(function* cloudflareFromEnvironment() {
+          const admin = yield* adminClient;
+          const cfOutbox = yield* CloudflareEmailOutbox;
+
+          const settings = yield* admin.instance.settings();
+
+          assert.strictEqual(settings.systemMailer?.source, "environment");
+          assert.strictEqual(settings.systemMailer?.provider, "cloudflare");
+
+          const refused = yield* admin.instance
+            .updateSystemMailer({
+              payload: {
+                cloudflare: ENVIRONMENT_CLOUDFLARE,
+                credentials: { apiToken: Redacted.make("other-token") },
+                from: FROM,
+                provider: "cloudflare",
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(refused._tag, "SystemMailerFromEnvironment");
+
+          const email = uniqueEmail();
+
+          yield* signUp(email);
+
+          const sent = (yield* cfOutbox.sent).filter(
+            (entry) => entry.email.to === email
+          );
+
+          assert.strictEqual(sent.length, 1);
+          assert.deepStrictEqual(
+            { ...sent[0]?.settings.account },
+            ENVIRONMENT_CLOUDFLARE
+          );
+        })
+    );
+  }
+);

@@ -46,13 +46,19 @@
 #                           S3-compatible object storage for uploaded images
 #                           (AWS S3, Cloudflare R2, MinIO). Set all required
 #                           ones or none.
-#   SYSTEM_MAILER_SMTP_HOST, SYSTEM_MAILER_SMTP_PORT,
-#   SYSTEM_MAILER_SMTP_SECURITY (tls, starttls or none),
-#   SYSTEM_MAILER_FROM_EMAIL, and optionally SYSTEM_MAILER_FROM_NAME, and
-#   SYSTEM_MAILER_SMTP_USERNAME with SYSTEM_MAILER_SMTP_PASSWORD (both or neither):
-#                           the SMTP server account emails go through. Set
-#                           all the required ones or none; with none, set it
-#                           on the instance settings page instead.
+#   SYSTEM_MAILER_FROM_EMAIL (and optionally SYSTEM_MAILER_FROM_NAME,
+#   SYSTEM_MAILER_PROVIDER = smtp | ses | cloudflare) plus one provider:
+#     SMTP:       SYSTEM_MAILER_SMTP_HOST, SYSTEM_MAILER_SMTP_PORT,
+#                 SYSTEM_MAILER_SMTP_SECURITY (tls, starttls or none), and
+#                 optionally SYSTEM_MAILER_SMTP_USERNAME with
+#                 SYSTEM_MAILER_SMTP_PASSWORD (both or neither)
+#     Amazon SES: SYSTEM_MAILER_SES_REGION, SYSTEM_MAILER_SES_ACCESS_KEY_ID,
+#                 SYSTEM_MAILER_SES_SECRET_ACCESS_KEY
+#     Cloudflare: SYSTEM_MAILER_CLOUDFLARE_ACCOUNT_ID,
+#                 SYSTEM_MAILER_CLOUDFLARE_API_TOKEN
+#                           the provider account emails go through. Set all
+#                           required variables for one provider, or none to
+#                           configure it on the instance settings page instead.
 #   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET:
 #                           optional Google OAuth credentials (set both or neither)
 #   GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET:
@@ -106,6 +112,7 @@ services:
       S3_REGION: ${S3_REGION:-}
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      SYSTEM_MAILER_PROVIDER: ${SYSTEM_MAILER_PROVIDER:-}
       SYSTEM_MAILER_SMTP_HOST: ${SYSTEM_MAILER_SMTP_HOST:-}
       SYSTEM_MAILER_SMTP_PORT: ${SYSTEM_MAILER_SMTP_PORT:-}
       SYSTEM_MAILER_SMTP_SECURITY: ${SYSTEM_MAILER_SMTP_SECURITY:-}
@@ -113,6 +120,11 @@ services:
       SYSTEM_MAILER_FROM_NAME: ${SYSTEM_MAILER_FROM_NAME:-}
       SYSTEM_MAILER_SMTP_USERNAME: ${SYSTEM_MAILER_SMTP_USERNAME:-}
       SYSTEM_MAILER_SMTP_PASSWORD: ${SYSTEM_MAILER_SMTP_PASSWORD:-}
+      SYSTEM_MAILER_SES_REGION: ${SYSTEM_MAILER_SES_REGION:-}
+      SYSTEM_MAILER_SES_ACCESS_KEY_ID: ${SYSTEM_MAILER_SES_ACCESS_KEY_ID:-}
+      SYSTEM_MAILER_SES_SECRET_ACCESS_KEY: ${SYSTEM_MAILER_SES_SECRET_ACCESS_KEY:-}
+      SYSTEM_MAILER_CLOUDFLARE_ACCOUNT_ID: ${SYSTEM_MAILER_CLOUDFLARE_ACCOUNT_ID:-}
+      SYSTEM_MAILER_CLOUDFLARE_API_TOKEN: ${SYSTEM_MAILER_CLOUDFLARE_API_TOKEN:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
