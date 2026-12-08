@@ -67,7 +67,7 @@ export const SignedOutOnly = ({ children }: { children: React.ReactNode }) => {
         <BusyButton
           busy={isRefetching}
           busyLabel="Trying again…"
-          className="w-full justify-center"
+          className="w-full justify-center max-sm:h-11"
           onClick={() => {
             void refetch();
           }}

@@ -66,7 +66,7 @@ const FooterAsTyped = ({
   postalAddress: string;
 }) => (
   <figure className="m-0 flex flex-col gap-2">
-    <figcaption className="text-sm font-medium text-kumo-subtle">
+    <figcaption className="text-xs font-medium text-kumo-subtle">
       How it ends every campaign
     </figcaption>
     <div className="flex flex-col items-center gap-1.5 rounded-xl bg-kumo-recessed px-4 py-5 text-center text-sm text-pretty break-words text-kumo-subtle">
@@ -410,6 +410,9 @@ const confirmOrganizationNameSchema = (name: string) =>
     ),
   });
 
+const TRAILING_PERIOD = /\.+$/u;
+const sentenceEnd = (name: string) => `${name.replace(TRAILING_PERIOD, "")}.`;
+
 const EMPTY_SECURITY_FILTER: SecurityEventsFilter = {};
 
 const DeleteOrganizationDialog = ({
@@ -515,25 +518,26 @@ const DeleteOrganizationSection = ({
   }
 
   return (
-    <div className="border-t border-kumo-hairline pt-2">
+    <>
       <SettingsSection
         about={`Permanently deletes ${organization.name}, its contacts, lists, campaigns, and provider connections. Requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes.`}
-        footer={
+        title="Delete organization"
+      >
+        <div className="flex flex-col gap-4 rounded-xl border border-kumo-hairline bg-kumo-elevated px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-kumo-subtle">
+            This cannot be undone. All owners are notified by email when an
+            organization is deleted.
+          </p>
           <Button
+            className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
             onClick={() => dialog.setOpen(true)}
             ref={buttonRef}
             type="button"
-            variant="destructive"
+            variant="secondary-destructive"
           >
             Delete organization
           </Button>
-        }
-        title="Delete organization"
-      >
-        <p className="text-sm text-kumo-subtle">
-          This cannot be undone. All owners are notified by email when an
-          organization is deleted.
-        </p>
+        </div>
       </SettingsSection>
       <DeleteOrganizationDialog
         finalFocus={buttonRef}
@@ -544,7 +548,7 @@ const DeleteOrganizationSection = ({
         open={dialog.open}
         organization={organization}
       />
-    </div>
+    </>
   );
 };
 
@@ -595,7 +599,7 @@ export const OrganizationSettingsPage = ({
     <PageFrame>
       <div className="mq-capped">
         <PageHeader
-          description={`These apply to everyone in ${organization.name}.`}
+          description={`These apply to everyone in ${sentenceEnd(organization.name)}`}
           title="Settings"
           titleDetail={organization.name}
         />
@@ -629,6 +633,7 @@ export const OrganizationSettingsPage = ({
         </div>
         <div
           aria-labelledby={`${tabsId}-tab-${currentTab}`}
+          className="mt-6"
           id={`${tabsId}-panel-${currentTab}`}
           role="tabpanel"
         >

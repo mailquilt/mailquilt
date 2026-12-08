@@ -485,6 +485,18 @@ describe("setup steps", () => {
     server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
       http.get("*/api/organizations", () => HttpResponse.json([ACME, BOLT])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/suppressions", () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          suppressions: [],
+          total: 0,
+        })
+      ),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
       http.get(CONTACTS, async ({ params }) => {
@@ -548,9 +560,7 @@ describe("setup steps", () => {
     );
 
     await expect(
-      screen.findByRole("list", {
-        name: "Steps to your first campaign, 5 of 5 done",
-      })
+      screen.findByRole("heading", { name: /Acme Newsletter/u })
     ).resolves.toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Switch to Bolt" }));
@@ -558,12 +568,7 @@ describe("setup steps", () => {
     await expect(
       screen.findByText("Loading your setup")
     ).resolves.toBeDefined();
-    expect(screen.queryByText("12 contacts")).toBeNull();
-    expect(
-      screen.queryByRole("list", {
-        name: "Steps to your first campaign, 5 of 5 done",
-      })
-    ).toBeNull();
+    expect(screen.queryByText("Recent campaigns")).toBeNull();
 
     Deferred.doneUnsafe(boltContactsGate, Effect.succeed(true));
 

@@ -4,6 +4,7 @@ import type { AnyFieldApi } from "@tanstack/react-form";
 import { Option, Schema } from "effect";
 
 const TEXT_SAFARI_WONT_ZOOM_INTO = "max-sm:text-lg pointer-coarse:text-lg";
+const TOUCH_FIELD_HEIGHT = "max-sm:h-11 pointer-coarse:h-11";
 
 const FieldIssue = Schema.Struct({ message: Schema.String });
 
@@ -110,7 +111,7 @@ export const FormField = ({
   if (addon !== undefined) {
     return (
       <InputGroup
-        className={className}
+        className={`${className ?? ""} ${TOUCH_FIELD_HEIGHT}`}
         description={description}
         disabled={disabled}
         error={error}
@@ -132,7 +133,7 @@ export const FormField = ({
     <Input
       {...inputProps}
       {...control}
-      className={`${className ?? ""} ${TEXT_SAFARI_WONT_ZOOM_INTO}`}
+      className={`${className ?? ""} ${TOUCH_FIELD_HEIGHT} ${TEXT_SAFARI_WONT_ZOOM_INTO}`}
       description={description}
       disabled={disabled}
       error={error}

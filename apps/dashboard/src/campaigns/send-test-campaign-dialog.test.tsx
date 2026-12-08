@@ -107,6 +107,10 @@ describe(SendTestCampaignDialog, () => {
       </QueryClientProvider>
     );
 
+    fireEvent.click(
+      await screen.findByRole("combobox", { name: /Fill merge tags as/u })
+    );
+
     const filterInput = await screen.findByLabelText(
       "Filter test contacts by email"
     );
@@ -162,6 +166,10 @@ describe(SendTestCampaignDialog, () => {
           </AccountContext>
         </Toasty>
       </QueryClientProvider>
+    );
+
+    fireEvent.click(
+      await screen.findByRole("combobox", { name: /Fill merge tags as/u })
     );
 
     const filterInput = await screen.findByLabelText<HTMLInputElement>(

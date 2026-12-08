@@ -16,8 +16,8 @@ const BAD_INPUT_SENTINEL = "__bad_input__";
 
 const BOOLEAN_OPTIONS = [
   { label: "Not set", value: BOOLEAN_UNSET },
-  { label: "Yes (true)", value: "true" },
-  { label: "No (false)", value: "false" },
+  { label: "Yes", value: "true" },
+  { label: "No", value: "false" },
 ] as const;
 
 const isBoolean = Schema.is(Schema.Boolean);
@@ -221,11 +221,17 @@ export const CustomFieldInputs = ({
   };
 
   return (
-    <fieldset className="flex flex-col gap-3">
-      <legend className="text-base font-medium text-kumo-strong">
+    <fieldset className="flex flex-col">
+      <legend className="mb-3 text-base font-medium text-kumo-strong">
         Custom fields
       </legend>
-      <div className="flex flex-col gap-3">
+      <div
+        className={
+          definitions.length > 1
+            ? "grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2"
+            : "flex flex-col gap-3"
+        }
+      >
         {definitions.map((field) => {
           const inputId = `${prefix}-${field.key}`;
           const error = ownEntry(errors, field.key);
@@ -240,7 +246,7 @@ export const CustomFieldInputs = ({
                 ref={bindContainer(field.key)}
               >
                 <label
-                  className="text-sm font-medium text-kumo-strong"
+                  className="text-base font-medium text-kumo-strong"
                   htmlFor={inputId}
                 >
                   {field.name}
@@ -249,7 +255,7 @@ export const CustomFieldInputs = ({
                   aria-describedby={errorId}
                   aria-invalid={error !== undefined || undefined}
                   aria-label={field.name}
-                  className="w-full"
+                  className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
                   id={inputId}
                   items={BOOLEAN_OPTIONS}
                   onValueChange={(next) =>
@@ -286,7 +292,7 @@ export const CustomFieldInputs = ({
               ref={bindContainer(field.key)}
             >
               <label
-                className="text-sm font-medium text-kumo-strong"
+                className="text-base font-medium text-kumo-strong"
                 htmlFor={inputId}
               >
                 {field.name}
@@ -294,7 +300,7 @@ export const CustomFieldInputs = ({
               <Input
                 aria-describedby={errorId}
                 aria-invalid={error !== undefined || undefined}
-                className="w-full max-sm:text-lg pointer-coarse:text-lg"
+                className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
                 id={inputId}
                 inputMode={field.type === "number" ? "decimal" : undefined}
                 onChange={(event) =>

@@ -1,17 +1,28 @@
-/* oxlint-disable jsx-a11y/no-interactive-element-to-noninteractive-role, jsx-a11y/no-redundant-roles, jsx-a11y/prefer-tag-over-role -- WARNING: on phones the rows restack with display: flex, which drops table semantics in Safari, so each tr and td keeps its role explicitly. */
-import { Badge, Banner, Button, LinkButton } from "@cloudflare/kumo";
+import { Badge, Banner, DropdownMenu, LinkButton } from "@cloudflare/kumo";
 import type {
   Organization,
   TemplateFormat,
   TemplateSummary,
 } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
+import {
+  createColumnHelper,
+  tableFeatures,
+  useTable,
+} from "@tanstack/react-table";
 import { useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
+import { DataTable } from "../audience/data-table.tsx";
+import type { StackedArea } from "../audience/data-table.tsx";
 import { formatCount, formatDay } from "../audience/format.ts";
-import { PlusIcon } from "../icons/icons.tsx";
+import {
+  DotsThreeIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  TrashIcon,
+} from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
@@ -24,7 +35,7 @@ import type { TemplateSearch } from "./template-search.ts";
 import { useDeleteTemplate, useTemplatePage } from "./templates-api.ts";
 
 const DESCRIPTION =
-  "Reusable email designs you can start Campaigns from. Editing a template never changes Campaigns already created from it.";
+  "Reusable email designs you can start campaigns from. Editing a template never changes campaigns already created from it.";
 
 const formatLabel = (format: TemplateFormat) => {
   if (format === "visual") {
@@ -46,6 +57,141 @@ const deleteErrorMessage = (error: Error | null) => {
       TemplateNotFound: "This template was already deleted.",
     },
   });
+};
+
+interface TemplateRow {
+  readonly onDelete: (
+    template: TemplateSummary,
+    trigger: HTMLButtonElement
+  ) => void;
+  readonly template: TemplateSummary;
+}
+
+const features = tableFeatures({});
+const helper = createColumnHelper<typeof features, TemplateRow>();
+
+const TemplateActions = ({ onDelete, template }: TemplateRow) => {
+  const menuButton = useRef<HTMLButtonElement>(null);
+
+  return (
+    <span className="flex items-center justify-end gap-1 max-sm:justify-between">
+      <LinkButton
+        aria-label={`Use ${template.name} in campaign`}
+        href={`/campaigns/new?templateId=${template.id}`}
+        variant="secondary"
+      >
+        Use in campaign
+      </LinkButton>
+      <DropdownMenu>
+        <DropdownMenu.Trigger
+          className="mq-press flex size-9 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+          ref={menuButton}
+          render={
+            <button aria-label={`More for ${template.name}`} type="button" />
+          }
+        >
+          <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="end" className="min-w-40 rounded-xl">
+          <DropdownMenu.Item
+            href={`/templates/${template.id}`}
+            icon={PencilSimpleIcon}
+          >
+            Edit
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
+            icon={TrashIcon}
+            onClick={() => {
+              if (menuButton.current !== null) {
+                onDelete(template, menuButton.current);
+              }
+            }}
+            variant="danger"
+          >
+            Delete
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu>
+    </span>
+  );
+};
+
+const COLUMNS = helper.columns([
+  helper.accessor((row) => row.template.name, {
+    cell: ({ row }) => (
+      <Link
+        className="font-medium wrap-anywhere text-kumo-strong hover:underline"
+        params={{ templateId: row.original.template.id }}
+        to="/templates/$templateId"
+      >
+        {row.original.template.name}
+      </Link>
+    ),
+    header: "Template",
+    id: "name",
+  }),
+  helper.accessor((row) => row.template.format, {
+    cell: ({ getValue }) => (
+      <Badge variant="outline">{formatLabel(getValue())}</Badge>
+    ),
+    header: "Editor",
+    id: "editor",
+  }),
+  helper.accessor((row) => row.template.subject, {
+    cell: ({ getValue }) => (
+      <span className="block max-w-xs truncate text-kumo-subtle">
+        {getValue() ?? "—"}
+      </span>
+    ),
+    header: "Default subject",
+    id: "subject",
+  }),
+  helper.accessor((row) => row.template.updatedAt, {
+    cell: ({ getValue }) => (
+      <span className="text-kumo-subtle">{formatDay(getValue())}</span>
+    ),
+    header: "Updated",
+    id: "updated",
+  }),
+  helper.display({
+    cell: ({ row }) => <TemplateActions {...row.original} />,
+    header: () => <span className="sr-only">Actions</span>,
+    id: "actions",
+  }),
+]);
+
+const COLUMN_CLASSES = {
+  actions: "whitespace-nowrap sm:w-px",
+  editor: "whitespace-nowrap",
+  name: "sm:min-w-[14rem]",
+  subject: "max-md:hidden",
+  updated: "whitespace-nowrap max-sm:text-sm",
+};
+
+const AREAS = {
+  actions: "foot",
+  editor: "side",
+  name: "main",
+  subject: "hide",
+  updated: "sub",
+} satisfies Record<string, StackedArea>;
+
+const TemplatesTable = ({ rows }: { rows: readonly TemplateRow[] }) => {
+  const table = useTable({
+    columns: COLUMNS,
+    data: rows,
+    features,
+    getRowId: (row) => row.template.id,
+  });
+
+  return (
+    <DataTable
+      areas={AREAS}
+      columnClassNames={COLUMN_CLASSES}
+      label="Templates"
+      table={table}
+    />
+  );
 };
 
 const DeleteTemplateDialog = ({
@@ -115,9 +261,9 @@ const DeleteTemplateDialog = ({
 };
 
 /**
- * An Organization's Templates list (Direction A): bordered table matching
- * Campaigns and Lists, with quick actions to start a Campaign from a Template,
- * edit, or delete it.
+ * An Organization's Templates list: bordered `DataTable` matching Campaigns
+ * and Lists, with quick action to start a Campaign and a row menu for Edit
+ * and Delete.
  */
 export const TemplatesPage = ({
   onSearch,
@@ -143,6 +289,13 @@ export const TemplatesPage = ({
     setDeleting(template);
     deleteDialog.setOpen(true);
   };
+
+  const templates = page.data?.templates;
+
+  const rows = (templates ?? []).map((template) => ({
+    onDelete: openDelete,
+    template,
+  }));
 
   const count = page.data?.total;
 
@@ -176,7 +329,7 @@ export const TemplatesPage = ({
       <TableRegion bordered label="Templates">
         <EmptyState
           actions={newButton}
-          description="Design reusable emails in the visual Mailquilt editor, MJML, or raw HTML. Creating a Campaign from a template copies its content so later edits never touch past Campaigns."
+          description="Design reusable emails in the visual Mailquilt editor, MJML, or raw HTML. Creating a campaign from a template copies its content so later edits never touch past campaigns."
           title="No templates yet"
         />
       </TableRegion>
@@ -202,92 +355,7 @@ export const TemplatesPage = ({
         }
         label="Templates"
       >
-        <table className="w-full border-collapse text-left text-sm">
-          <thead className="max-sm:hidden">
-            <tr className="border-b border-kumo-line text-xs font-medium text-kumo-subtle">
-              <th className="py-2.5 pr-4 pl-5">Template</th>
-              <th className="px-4 py-2.5">Editor</th>
-              <th className="hidden px-4 py-2.5 md:table-cell">
-                Default subject
-              </th>
-              <th className="hidden px-4 py-2.5 sm:table-cell">Updated</th>
-              <th className="py-2.5 pr-5 pl-4 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-kumo-line">
-            {page.data.templates.map((template) => (
-              <tr
-                className="max-sm:flex max-sm:flex-col max-sm:gap-2 max-sm:px-4 max-sm:py-3.5"
-                key={template.id}
-                role="row"
-              >
-                <td
-                  className="py-3 pr-4 pl-5 font-medium text-kumo-strong max-sm:p-0"
-                  role="cell"
-                >
-                  <Link
-                    className="hover:underline"
-                    params={{ templateId: template.id }}
-                    to="/templates/$templateId"
-                  >
-                    {template.name}
-                  </Link>
-                </td>
-                <td className="px-4 py-3 max-sm:p-0" role="cell">
-                  <Badge variant="outline">
-                    {formatLabel(template.format)}
-                  </Badge>
-                </td>
-                <td
-                  className="hidden max-w-xs truncate px-4 py-3 text-kumo-subtle md:table-cell"
-                  role="cell"
-                >
-                  {template.subject ?? "—"}
-                </td>
-                <td
-                  className="hidden px-4 py-3 text-kumo-subtle sm:table-cell"
-                  role="cell"
-                >
-                  {formatDay(template.updatedAt)}
-                </td>
-                <td
-                  aria-label={`Actions for ${template.name}`}
-                  className="py-3 pr-5 pl-4 text-right max-sm:p-0 max-sm:text-left"
-                  role="cell"
-                >
-                  <div className="inline-flex flex-wrap items-center gap-2">
-                    <LinkButton
-                      aria-label={`Use ${template.name} in campaign`}
-                      href={`/campaigns/new?templateId=${template.id}`}
-                      size="sm"
-                      variant="secondary"
-                    >
-                      Use in campaign
-                    </LinkButton>
-                    <LinkButton
-                      aria-label={`Edit ${template.name}`}
-                      href={`/templates/${template.id}`}
-                      size="sm"
-                      variant="ghost"
-                    >
-                      Edit
-                    </LinkButton>
-                    <Button
-                      aria-label={`Delete ${template.name}`}
-                      onClick={(event) =>
-                        openDelete(template, event.currentTarget)
-                      }
-                      size="sm"
-                      variant="ghost"
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <TemplatesTable rows={rows} />
       </TableRegion>
     );
   }

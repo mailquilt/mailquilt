@@ -152,6 +152,16 @@ export const OrganizationSwitcher = () => {
           layout="dialog"
           onCreated={(created) => {
             creating.setOpen(false);
+
+            if (isMobile) {
+              setOpenMobile(false);
+              requestAnimationFrame(() =>
+                document
+                  .querySelector<HTMLElement>("#main")
+                  ?.focus({ preventScroll: true })
+              );
+            }
+
             toasts.add({
               description: "You’re working in it now.",
               title: `Created ${created.name}`,

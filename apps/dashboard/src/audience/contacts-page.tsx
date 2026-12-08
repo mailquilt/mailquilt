@@ -1,4 +1,10 @@
-import { Button, Checkbox, Input, LinkButton } from "@cloudflare/kumo";
+import {
+  Button,
+  Checkbox,
+  DropdownMenu,
+  Input,
+  LinkButton,
+} from "@cloudflare/kumo";
 import { MAX_CONTACT_SEARCH_LENGTH } from "@repo/domain";
 import type {
   Contact,
@@ -19,10 +25,19 @@ import {
 import type { RowSelectionState } from "@tanstack/react-table";
 import { Array as Arr } from "effect";
 import type { DateTime } from "effect";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { loadingFirstTime } from "../api.ts";
 import {
+  DotsThreeIcon,
+  FileArrowUpIcon,
   MagnifyingGlassIcon,
   PencilSimpleIcon,
   PlusIcon,
@@ -91,15 +106,28 @@ const withoutCursors = (next: ContactSearch) => {
 const COLUMN_CLASSES = {
   actions: "w-10 text-right",
   added: "whitespace-nowrap sm:max-md:hidden",
-  email: "max-w-[26rem] truncate whitespace-nowrap sm:max-xl:max-w-[16rem]",
+  email:
+    "max-w-[26rem] truncate whitespace-nowrap max-sm:max-w-none max-sm:overflow-visible max-sm:whitespace-normal max-sm:break-words sm:max-xl:max-w-[16rem]",
   joined: "whitespace-nowrap",
   lists: "whitespace-nowrap",
   select: "w-9",
   status: "whitespace-nowrap",
 };
 
+const EMAIL_BREAK_POINT = /(?<=[@.])/u;
+
+const emailBreakParts = (email: string) => {
+  const parts = email.split(EMAIL_BREAK_POINT);
+
+  if (parts.length > 1 && parts.at(-2)?.endsWith(".")) {
+    parts.splice(-2, 2, `${parts.at(-2)}${parts.at(-1)}`);
+  }
+
+  return parts;
+};
+
 const AREAS = {
-  actions: "foot",
+  actions: "action",
   added: "side",
   email: "main",
   joined: "side",
@@ -142,11 +170,21 @@ const selectColumn = helper.display({
 });
 
 const emailColumn = helper.accessor("email", {
-  cell: ({ getValue }) => (
-    <span className="font-medium text-kumo-strong" title={getValue()}>
-      {getValue()}
-    </span>
-  ),
+  cell: ({ getValue }) => {
+    const email = getValue();
+    const parts = emailBreakParts(email);
+
+    return (
+      <span className="font-medium text-kumo-strong" title={email}>
+        {parts.map((part, index) => (
+          <Fragment key={`${index}-${part}`}>
+            {part}
+            {index < parts.length - 1 ? <wbr /> : null}
+          </Fragment>
+        ))}
+      </span>
+    );
+  },
   header: "Email",
 });
 
@@ -565,7 +603,11 @@ const NoContacts = ({
         actions={
           <>
             {add}
-            <LinkButton href="/contacts/import" variant="secondary">
+            <LinkButton
+              href="/contacts/import"
+              icon={FileArrowUpIcon}
+              variant="secondary"
+            >
               Import CSV
             </LinkButton>
           </>
@@ -722,7 +764,7 @@ const ContactsTable = ({
         />
       )}
       {search.fieldKey === undefined ? null : (
-        <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-kumo-line bg-kumo-elevated pr-1.5 pl-3 text-sm text-kumo-strong">
+        <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-kumo-line bg-kumo-elevated pr-1.5 pl-3 text-base text-kumo-strong max-sm:justify-between">
           <span>
             {formatFieldFilterChip(
               customFields,
@@ -760,7 +802,7 @@ const ContactsTable = ({
       )}
       {customFields.length === 0 ? null : (
         <button
-          className="mq-press inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-(--mq-logo-slot) px-3 text-sm text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          className="mq-press inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-(--mq-logo-slot) px-3 text-base text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
           onClick={() => filteringField.setOpen(true)}
           ref={filterFieldButton}
           type="button"
@@ -966,38 +1008,60 @@ const ContactsHeaderActions = ({
   onExport: () => void;
   page: Exclude<ContactPageResult, null>;
   shownSearch: ContactSearch;
-}) => (
-  <>
-    <LinkButton href="/contacts/fields" variant="secondary">
-      Custom fields
-    </LinkButton>
-    {page.total > 0 ? (
-      <Button
-        disabled={isPlaceholderData}
-        onClick={onExport}
-        ref={exportButton}
-        variant="secondary"
-      >
-        Export CSV
-      </Button>
-    ) : null}
-    {headerAddsContact(lists, page, shownSearch) ? (
-      <>
-        <LinkButton href="/contacts/import" variant="secondary">
-          Import CSV
-        </LinkButton>
-        <Button
-          icon={PlusIcon}
-          onClick={onAddContact}
-          ref={addContactButton}
-          variant="primary"
+}) => {
+  const showsPrimaryActions = headerAddsContact(lists, page, shownSearch);
+
+  if (!showsPrimaryActions && page.total === 0) {
+    return (
+      <LinkButton href="/contacts/fields" variant="secondary">
+        Custom fields
+      </LinkButton>
+    );
+  }
+
+  return (
+    <>
+      {showsPrimaryActions ? (
+        <>
+          <LinkButton
+            href="/contacts/import"
+            icon={FileArrowUpIcon}
+            variant="secondary"
+          >
+            Import CSV
+          </LinkButton>
+          <Button
+            icon={PlusIcon}
+            onClick={onAddContact}
+            ref={addContactButton}
+            variant="primary"
+          >
+            Add contact
+          </Button>
+        </>
+      ) : null}
+      <DropdownMenu>
+        <DropdownMenu.Trigger
+          className="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:flex-none"
+          ref={exportButton}
+          render={<button aria-label="More contact actions" type="button" />}
         >
-          Add contact
-        </Button>
-      </>
-    ) : null}
-  </>
-);
+          <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
+          <DropdownMenu.Item href="/contacts/fields">
+            Custom fields
+          </DropdownMenu.Item>
+          {page.total > 0 ? (
+            <DropdownMenu.Item disabled={isPlaceholderData} onClick={onExport}>
+              Export CSV
+            </DropdownMenu.Item>
+          ) : null}
+        </DropdownMenu.Content>
+      </DropdownMenu>
+    </>
+  );
+};
 
 /**
  * Everyone in the Organization, as a table. Supports email search, List and

@@ -9,7 +9,13 @@ const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
   cancelled: "Cancelled",
 };
 
-const InSlot = ({ children }: { children?: React.ReactNode }) => (
+const InSlot = ({
+  children,
+  strokeClassName = "stroke-(--mq-logo-slot)",
+}: {
+  children?: React.ReactNode;
+  strokeClassName?: string;
+}) => (
   <svg
     aria-hidden="true"
     className="size-3 shrink-0"
@@ -17,7 +23,7 @@ const InSlot = ({ children }: { children?: React.ReactNode }) => (
     viewBox="0 0 12 12"
   >
     <rect
-      className="stroke-(--mq-logo-slot)"
+      className={strokeClassName}
       fill="none"
       height="10.5"
       rx="1.5"
@@ -32,7 +38,9 @@ const InSlot = ({ children }: { children?: React.ReactNode }) => (
 );
 
 /** The logo's dashed slot at 12px, drawn as an SVG dash, since a CSS dashed border draws solid at that size: a piece still missing. */
-export const Slot = () => <InSlot />;
+export const Slot = ({ strokeClassName }: { strokeClassName?: string }) => (
+  <InSlot strokeClassName={strokeClassName} />
+);
 
 const Placed = () => (
   <InSlot>

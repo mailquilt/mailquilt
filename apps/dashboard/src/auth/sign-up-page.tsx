@@ -48,13 +48,16 @@ export const SignUpPage = ({
       <SignUpForm
         onSignedUp={(email) =>
           navigate({
-            state: { verificationEmail: email },
+            state: {
+              verificationEmail: email,
+              verificationInvited: invitedSignUp,
+            },
             to: "/check-your-inbox",
           })
         }
         turnstileSiteKey={turnstileSiteKey}
       />
-      <p className="mt-7 text-base text-kumo-subtle">
+      <p className="mt-6 text-center text-sm text-kumo-subtle">
         Already have an account?{" "}
         <Link className="font-medium" href="/sign-in">
           Sign in

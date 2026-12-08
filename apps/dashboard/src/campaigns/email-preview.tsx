@@ -125,7 +125,7 @@ export const EmailPreview = ({
 
   const iframe = (
     <iframe
-      className={`block w-full ${bare ? "" : "rounded"} ${dark ? "mq-preview-frame-dark" : "bg-white"} ${className}`}
+      className={`block w-full ${dark ? "mq-preview-frame-dark" : "bg-white"} ${className}`}
       onLoad={(event) => {
         const loaded = event.currentTarget;
 
@@ -154,7 +154,7 @@ export const EmailPreview = ({
   }
 
   return (
-    <div className="rounded-xl bg-kumo-recessed p-2 ring ring-kumo-hairline">
+    <div className="overflow-hidden rounded-xl border border-kumo-line bg-white">
       {iframe}
     </div>
   );

@@ -204,6 +204,7 @@ export const noListsPage = (preferences: ContactPreferences) =>
 /** For a link that was cut short, changed, or no longer names anyone. */
 export const brokenPreferencesLinkPage = () =>
   page({
+    block: "empty",
     body: h(
       "p",
       null,

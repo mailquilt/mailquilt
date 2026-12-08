@@ -10,7 +10,11 @@ export const NotFound = () => (
     <AuthHeading description="The link may be out of date, or the address mistyped.">
       There’s no page here
     </AuthHeading>
-    <LinkButton className="w-full justify-center" href="/" variant="primary">
+    <LinkButton
+      className="w-full justify-center max-sm:h-11"
+      href="/"
+      variant="primary"
+    >
       Go to Mailquilt
     </LinkButton>
   </AuthLayout>

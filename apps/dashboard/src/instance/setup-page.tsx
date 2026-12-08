@@ -77,7 +77,7 @@ export const SetupPage = () => {
             variant="alert"
           />
           <Button
-            className="w-full justify-center"
+            className="w-full justify-center max-sm:h-11"
             onClick={() => goToSignIn({ justSetUp: false })}
             variant="primary"
           >

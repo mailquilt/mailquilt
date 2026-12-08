@@ -79,7 +79,7 @@ describe("dashboard vite build and CSP parity", () => {
       '[data-theme="mailquilt"] [role="switch"]:not([data-checked], :focus-visible)'
     );
     expect(css).toMatch(
-      /\[role="switch"\]:not\(\[data-checked\], :focus-visible\)\s*\{\s*--tw-ring-color:\s*var\(--mq-patch-grey\);/u
+      /\[role="switch"\]:not\(\[data-checked\], :focus-visible\)\s*\{\s*--tw-ring-color:\s*var\(--mq-control-border\);/u
     );
     expect(css).not.toMatch(
       /\[role="switch"\]:not\(\[data-checked\]\)\s*\{\s*--color-kumo-interact:/u

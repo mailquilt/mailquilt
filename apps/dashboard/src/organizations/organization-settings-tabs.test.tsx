@@ -517,15 +517,26 @@ describe("Organization settings tabs (Direction A)", () => {
 
     const roleSelect = await screen.findByLabelText("Role for Ada Lovelace");
 
+    const chooseRole = async (name: string) => {
+      fireEvent.click(roleSelect);
+
+      const option = await screen.findByRole("option", { name });
+
+      // WARNING: Base UI's Select picks an option on pointer release, which happy-dom only sends when asked.
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.pointerUp(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+    };
+
     roleSelect.focus();
-    fireEvent.change(roleSelect, { target: { value: "admin" } });
+    await chooseRole("Admin");
 
     await expect(
       screen.findByText("An organization must keep at least one owner.")
     ).resolves.toBeDefined();
 
     failLastOwner = false;
-    fireEvent.change(roleSelect, { target: { value: "admin" } });
+    await chooseRole("Admin");
 
     await expect(
       screen.findByText("Changed Ada Lovelace to Admin")

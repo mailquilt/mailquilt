@@ -5,7 +5,7 @@ import { page } from "../public-pages/shell.ts";
 /** Server-rendered `/abuse` page with instructions for reporting email abuse. */
 export const renderAbusePage = (abuseEmail: string | null) =>
   page({
-    block: "full",
+    align: "left",
     body: h(
       "div",
       { className: "mq-legal" },
@@ -49,81 +49,84 @@ export const renderAbusePage = (abuseEmail: string | null) =>
         "To stop receiving emails immediately, use the unsubscribe link at the bottom of the email you received."
       )
     ),
+    sender: "Mailquilt",
     title: "Report abuse",
   });
 
 /** Server-rendered `/legal/terms` page (Terms of Service). */
 export const renderTermsPage = () =>
   page({
-    block: "full",
+    align: "left",
     body: h(
       "div",
       { className: "mq-legal" },
       h(
         "p",
         null,
-        "By using this Mailquilt service, you agree to these Terms of Service and our Acceptable Use Policy."
+        "By using this Mailquilt service, you agree to these terms of service and our acceptable use policy."
       ),
-      h("h2", null, "Accounts and Organizations"),
+      h("h2", null, "Accounts and organizations"),
       h(
         "p",
         null,
-        "You are responsible for maintaining the security of your account, your Provider Connection credentials, and all messages sent by members of your Organization."
+        "You are responsible for maintaining the security of your account, your provider connection credentials, and all messages sent by members of your organization."
       ),
-      h("h2", null, "Sending and Suspension"),
+      h("h2", null, "Sending and suspension"),
       h(
         "p",
         null,
-        "You must obtain verifiable permission from every recipient before sending marketing email, include a working unsubscribe link and accurate postal address in every Campaign, and honor opt-outs and suppressions promptly. We may suspend an Organization immediately if it sends unsolicited email, phishing, or malware, or otherwise violates our Acceptable Use Policy."
+        "You must obtain verifiable permission from every recipient before sending marketing email, include a working unsubscribe link and accurate postal address in every campaign, and honor opt-outs and suppressions promptly. We may suspend an organization immediately if it sends unsolicited email, phishing, or malware, or otherwise violates our acceptable use policy."
       ),
-      h("h2", null, "Service Availability"),
+      h("h2", null, "Service availability"),
       h(
         "p",
         null,
-        "This service is provided on an as-is basis. Email delivery is performed through the Provider Connections you configure."
+        "This service is provided on an as-is basis. Email delivery is performed through the provider connections you configure."
       )
     ),
-    title: "Terms of Service",
+    sender: "Mailquilt",
+    title: "Terms of service",
   });
 
 /** Server-rendered `/legal/privacy` page (Privacy Policy). */
 export const renderPrivacyPage = () =>
   page({
-    block: "full",
+    align: "left",
     body: h(
       "div",
       { className: "mq-legal" },
       h(
         "p",
         null,
-        "This Privacy Policy describes how this Mailquilt installation handles account data, Contact records, and public page visits."
+        "This privacy policy describes how this Mailquilt installation handles account data, contact records, and public page visits."
       ),
-      h("h2", null, "Public Pages"),
+      h("h2", null, "Public pages"),
       h(
         "p",
         null,
         "Public unsubscribe, preference center, double opt-in confirmation, signup, legal, and abuse pages do not set tracking cookies."
       ),
-      h("h2", null, "Contact and Delivery Data"),
+      h("h2", null, "Contact and delivery data"),
       h(
         "p",
         null,
-        "Organizations using Mailquilt store Contact email addresses, Subscriptions, Opt-outs, Suppressions, and delivery events to send requested email and honor consent choices. Raw delivery events are retained only for the installation’s configured retention window."
+        "Organizations using Mailquilt store contact email addresses, subscriptions, opt-outs, suppressions, and delivery events to send requested email and honor consent choices. Raw delivery events are retained only for the installation’s configured retention window."
       ),
       h("h2", null, "Security"),
       h(
         "p",
         null,
-        "Provider Connection credentials and sensitive tokens are encrypted at rest and never written to application logs."
+        "Provider connection credentials and sensitive tokens are encrypted at rest and never written to application logs."
       )
     ),
-    title: "Privacy Policy",
+    sender: "Mailquilt",
+    title: "Privacy policy",
   });
 
 /** Server-rendered `/legal/acceptable-use` page (Acceptable Use Policy). */
 export const renderAcceptableUsePage = () =>
   page({
-    block: "full",
+    align: "left",
     body: h(
       "div",
       { className: "mq-legal" },
@@ -132,7 +135,7 @@ export const renderAcceptableUsePage = () =>
         null,
         "Mailquilt may only be used to send lawful, permission-based email. Organizations that violate this policy may be suspended without notice."
       ),
-      h("h2", null, "Prohibited Uses"),
+      h("h2", null, "Prohibited uses"),
       h(
         "ul",
         null,
@@ -149,7 +152,7 @@ export const renderAcceptableUsePage = () =>
         h(
           "li",
           null,
-          "Circumventing unsubscribe requests, Opt-outs, or bounce and complaint Suppressions."
+          "Circumventing unsubscribe requests, opt-outs, or bounce and complaint suppressions."
         ),
         h(
           "li",
@@ -157,7 +160,7 @@ export const renderAcceptableUsePage = () =>
           "Using public pages or outbound connections to probe or attack third-party or internal networks."
         )
       ),
-      h("h2", null, "Reporting Violations"),
+      h("h2", null, "Reporting violations"),
       h(
         "p",
         null,
@@ -166,5 +169,6 @@ export const renderAcceptableUsePage = () =>
         " page."
       )
     ),
-    title: "Acceptable Use Policy",
+    sender: "Mailquilt",
+    title: "Acceptable use policy",
   });

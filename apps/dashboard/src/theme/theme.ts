@@ -30,6 +30,11 @@ export const themeScript = `{const apply=()=>{let saved=null;try{saved=localStor
 
 const listeners = new Set<() => void>();
 
+/** Re-applies the active theme mode to `<html>` after client shell remounts (e.g. unmatched 404 routes). */
+export const syncTheme = () => {
+  applyTheme(STORAGE_KEY);
+};
+
 /** The theme chosen in this browser; `system` when none is saved. */
 export const readThemePreference = () => {
   try {

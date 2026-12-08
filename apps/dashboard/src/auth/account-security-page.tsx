@@ -796,9 +796,20 @@ const TwoFactorTab = () => {
           ) : null}
           <SettingsSection
             about="Your account requires a 6-digit authenticator code or backup code whenever you sign in."
-            footer={
-              <div className="flex flex-wrap items-center gap-2">
+            title="Two-factor authentication"
+          >
+            <div className="flex flex-col gap-4 rounded-xl border border-kumo-hairline bg-kumo-elevated px-4 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline">Enabled</Badge>
+                  <span className="text-sm font-medium text-kumo-strong">
+                    Authenticator app active
+                  </span>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 border-t border-kumo-hairline pt-3.5 max-sm:flex-col max-sm:items-stretch">
                 <Button
+                  className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
                   onClick={() => regenDialog.setOpen(true)}
                   ref={regenButtonRef}
                   type="button"
@@ -807,22 +818,15 @@ const TwoFactorTab = () => {
                   Regenerate backup codes
                 </Button>
                 <Button
+                  className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
                   onClick={() => disableDialog.setOpen(true)}
                   ref={disableButtonRef}
                   type="button"
-                  variant="destructive"
+                  variant="secondary-destructive"
                 >
                   Disable two-factor
                 </Button>
               </div>
-            }
-            title="Two-factor authentication"
-          >
-            <div className="flex items-center gap-2">
-              <Badge variant="outline">Enabled</Badge>
-              <span className="text-sm text-kumo-subtle">
-                Authenticator app active
-              </span>
             </div>
           </SettingsSection>
           <RegenerateCodesDialog
@@ -1031,7 +1035,6 @@ const SessionsTab = () => {
             busy={revokeOthers.isPending}
             busyLabel="Revoking…"
             onClick={handleRevokeOthers}
-            size="sm"
             type="button"
             variant="secondary"
           >
@@ -1063,14 +1066,9 @@ const SessionsTab = () => {
                 key={session.id}
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-medium break-words text-kumo-strong">
-                      {describeUserAgent(session.userAgent)}
-                    </span>
-                    {isCurrent ? (
-                      <Badge variant="outline">This device</Badge>
-                    ) : null}
-                  </div>
+                  <span className="text-sm font-medium break-words text-kumo-strong">
+                    {describeUserAgent(session.userAgent)}
+                  </span>
                   <span className="text-xs break-words text-kumo-subtle">
                     {[
                       session.ipAddress ?? "Unknown IP",
@@ -1095,6 +1093,7 @@ const SessionsTab = () => {
                     }
                     busy={revoking}
                     busyLabel="Revoking…"
+                    className="max-sm:h-9 max-sm:px-3"
                     onClick={() => handleRevokeOne(session.token)}
                     size="sm"
                     type="button"

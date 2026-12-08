@@ -15,10 +15,14 @@ const CheckYourInbox = () => {
     <SignedOutOnly>
       <CheckInbox
         email={state.verificationEmail}
+        invited={state.verificationInvited === true}
         onSent={(email) =>
           navigate({
             replace: true,
-            state: { verificationEmail: email },
+            state: {
+              verificationEmail: email,
+              verificationInvited: state.verificationInvited === true,
+            },
             to: "/check-your-inbox",
           })
         }

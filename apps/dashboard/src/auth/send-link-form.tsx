@@ -67,7 +67,7 @@ export const SendLinkForm = ({
       <BusyButton
         busy={send.isPending}
         busyLabel="Sending…"
-        className="w-full justify-center"
+        className="w-full justify-center max-sm:h-11"
         type="submit"
         variant="primary"
       >

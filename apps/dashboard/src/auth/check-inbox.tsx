@@ -101,7 +101,7 @@ const ResendLink = ({ email }: { email: string }) => {
       <BusyButton
         busy={send.isPending}
         busyLabel="Sending…"
-        className="w-full justify-center"
+        className="w-full justify-center max-sm:h-11"
         disabled={waiting}
         onClick={() =>
           send.mutate(email, {
@@ -135,7 +135,7 @@ const Sent = ({ email }: { email: string }) => {
     <div className="flex flex-col gap-3">
       {inbox ? (
         <LinkButton
-          className="w-full justify-center"
+          className="w-full justify-center max-sm:h-11"
           href={inbox.url(email)}
           rel="noopener noreferrer"
           target="_blank"
@@ -156,9 +156,11 @@ const Sent = ({ email }: { email: string }) => {
  */
 export const CheckInbox = ({
   email,
+  invited = false,
   onSent,
 }: {
   email: string | undefined;
+  invited?: boolean;
   onSent: (email: string) => void;
 }) => (
   <>
@@ -181,9 +183,12 @@ export const CheckInbox = ({
       Check your inbox
     </AuthHeading>
     {email ? <Sent email={email} /> : <SendLinkForm onSent={onSent} />}
-    <p className="mt-8 border-t border-dashed border-(--mq-seam) pt-5 text-base text-kumo-subtle">
+    <p className="mt-8 border-t border-kumo-hairline pt-5 text-base text-kumo-subtle">
       Not there after a minute? Check your spam and promotions folders, or{" "}
-      <Link className="font-medium" href="/sign-up">
+      <Link
+        className="font-medium"
+        href={invited ? "/sign-up?invited=1" : "/sign-up"}
+      >
         use a different address
       </Link>
       .

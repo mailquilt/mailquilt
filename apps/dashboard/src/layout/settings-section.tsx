@@ -35,7 +35,7 @@ export const SettingsSection = ({
       <div className="flex min-w-0 flex-col gap-5">
         {children}
         {footer === undefined ? null : (
-          <div className="flex justify-end">{footer}</div>
+          <div className="mq-form-end">{footer}</div>
         )}
       </div>
     </section>

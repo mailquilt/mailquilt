@@ -16,9 +16,22 @@ const renderBanner = () =>
     </QueryClientProvider>
   );
 
+const selfHostedInstance = () =>
+  http.get("*/api/instance", () =>
+    HttpResponse.json({
+      hosted: false,
+      magicLinkEnabled: false,
+      setUp: true,
+      signUp: "invite-only",
+      socialProviders: { github: false, google: false },
+      turnstileSiteKey: null,
+    })
+  );
+
 describe("Update available banner", () => {
   it("shows the update notice with release link and moves focus to #main on dismiss", async () => {
     server.use(
+      selfHostedInstance(),
       http.get("*/api/instance/update", () =>
         HttpResponse.json({
           currentVersion: "v0.13.2",
@@ -31,7 +44,9 @@ describe("Update available banner", () => {
 
     renderBanner();
 
-    await expect(screen.findByText("Update available")).resolves.toBeDefined();
+    await expect(
+      screen.findByText("Update available · v0.14.0")
+    ).resolves.toBeDefined();
     const link = screen.getByRole("link", { name: "Release notes" });
 
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
@@ -46,14 +61,44 @@ describe("Update available banner", () => {
     dismissButton.focus();
     fireEvent.click(dismissButton);
 
-    expect(screen.queryByText("Update available")).toBeNull();
+    expect(screen.queryByText("Update available · v0.14.0")).toBeNull();
     expect(document.activeElement?.id).toBe("main");
+  });
+
+  it("hides the update notice on hosted installs", async () => {
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          hosted: true,
+          magicLinkEnabled: true,
+          setUp: true,
+          signUp: "open",
+          socialProviders: { github: false, google: false },
+          turnstileSiteKey: null,
+        })
+      ),
+      http.get("*/api/instance/update", () =>
+        HttpResponse.json({
+          currentVersion: "v0.13.2",
+          latestVersion: "v0.14.0",
+          releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.14.0",
+          updateAvailable: true,
+        })
+      )
+    );
+
+    renderBanner();
+
+    await expect
+      .poll(() => screen.queryByText("Update available · v0.14.0"))
+      .toBeNull();
   });
 
   it("keeps a dismissed version hidden across remounts and reappears for a newer version", async () => {
     let latestVersion = "v0.14.0";
 
     server.use(
+      selfHostedInstance(),
       http.get("*/api/instance/update", () =>
         HttpResponse.json({
           currentVersion: "v0.13.2",
@@ -77,7 +122,9 @@ describe("Update available banner", () => {
 
     cleanup();
     renderBanner();
-    await expect.poll(() => screen.queryByText("Update available")).toBeNull();
+    await expect
+      .poll(() => screen.queryByText("Update available · v0.14.0"))
+      .toBeNull();
 
     latestVersion = "v0.15.0";
     cleanup();

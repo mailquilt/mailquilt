@@ -357,6 +357,7 @@ export const Frame = ({
   children,
   loading = false,
   navigation,
+  notice = null,
   organization = null,
   switcher = null,
 }: {
@@ -364,6 +365,7 @@ export const Frame = ({
   children: React.ReactNode;
   loading?: boolean;
   navigation: React.ReactNode;
+  notice?: React.ReactNode;
   organization?: Organization | null;
   switcher?: React.ReactNode;
 }) => (
@@ -381,7 +383,10 @@ export const Frame = ({
         <div className="pb-3 empty:hidden">{switcher}</div>
         {navigation}
       </Sidebar.Content>
-      <Sidebar.Footer className="mq-frame-foot">{account}</Sidebar.Footer>
+      <Sidebar.Footer className="mq-frame-foot">
+        {notice}
+        {account}
+      </Sidebar.Footer>
     </Sidebar>
     <PageWrap>
       <FrameBar loading={loading} organization={organization} />

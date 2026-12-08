@@ -1,4 +1,4 @@
-import { Banner, Button, LinkButton } from "@cloudflare/kumo";
+import { Banner, Button, DropdownMenu, LinkButton } from "@cloudflare/kumo";
 import type {
   Campaign,
   CampaignId,
@@ -23,7 +23,7 @@ import {
 import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { useLists } from "../audience/audience-api.ts";
-import { formatCount } from "../audience/format.ts";
+import { formatCount, sentenceEnd } from "../audience/format.ts";
 import {
   blockedBy,
   checkedWhen,
@@ -36,6 +36,7 @@ import { DomainStatusLabel } from "../domains/domain-status.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
 import {
   CalendarIcon,
+  DotsThreeIcon,
   PaperPlaneTiltIcon,
   PauseIcon,
   PencilSimpleIcon,
@@ -275,7 +276,7 @@ const Missing = ({ children }: { children: React.ReactNode }) => (
 );
 
 const Facts = ({ rows }: { rows: FactRows }) => (
-  <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-3 text-base max-sm:grid-cols-1 max-sm:gap-y-2.5">
+  <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-3 rounded-xl border border-kumo-hairline bg-kumo-elevated/40 px-5 py-4 text-base max-sm:grid-cols-1 max-sm:gap-y-2.5 max-sm:px-4">
     {rows.map(([term, value]) => (
       <div
         className="contents max-sm:flex max-sm:flex-col max-sm:gap-0.5"
@@ -610,7 +611,7 @@ const ProblemBanner = ({
         description={
           startedOnSchedule
             ? `${when}, at the time it was scheduled for.`
-            : `${when}, from another tab or by someone else in ${organization.name}. It wasn’t sent again.`
+            : `${when}, from another tab or by someone else in ${sentenceEnd(organization.name)} It wasn’t sent again.`
         }
         title={
           campaign.status === "sent"
@@ -637,8 +638,8 @@ const ProblemBanner = ({
     },
     domain: {
       description: canManage
-        ? `It’s from ${campaign.from.email}, and Campaigns are sent only from a domain whose DNS records Mailquilt has checked. Add ${domainOf(campaign.from.email)}, then add the records it shows.`
-        : `It’s from ${campaign.from.email}, and Campaigns are sent only from a domain whose DNS records Mailquilt has checked. Ask an organization admin or owner to add ${domainOf(campaign.from.email)} and verify its DNS records.`,
+        ? `It’s from ${campaign.from.email}, and campaigns are sent only from a domain whose DNS records Mailquilt has checked. Add ${domainOf(campaign.from.email)}, then add the records it shows.`
+        : `It’s from ${campaign.from.email}, and campaigns are sent only from a domain whose DNS records Mailquilt has checked. Ask an organization admin or owner to add ${domainOf(campaign.from.email)} and verify its DNS records.`,
       title: `Add ${domainOf(campaign.from.email)} before sending`,
     },
     "domain-held": {
@@ -1042,6 +1043,9 @@ const movedOnMessage = (now: Campaign | null | undefined, tried: string) => {
   };
 };
 
+const sectionsClass = (unsent: boolean) =>
+  unsent ? "flex flex-col" : "flex flex-col border-t border-kumo-hairline pt-6";
+
 const CampaignView = ({
   campaign,
   connections,
@@ -1359,16 +1363,7 @@ const CampaignView = ({
   } else if (draft) {
     actions = (
       <>
-        {sendTestButton}
         <EditLink href={editHref} variant="secondary" />
-        <Button
-          icon={CalendarIcon}
-          onClick={openSchedule}
-          ref={scheduleButton}
-          variant="secondary"
-        >
-          Schedule
-        </Button>
         <Button
           icon={PaperPlaneTiltIcon}
           onClick={() => {
@@ -1380,6 +1375,33 @@ const CampaignView = ({
         >
           Send now
         </Button>
+        <DropdownMenu>
+          <DropdownMenu.Trigger
+            className="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:flex-none"
+            ref={scheduleButton}
+            render={<button aria-label="More campaign actions" type="button" />}
+          >
+            <DotsThreeIcon
+              aria-hidden="true"
+              className="size-5"
+              weight="bold"
+            />
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
+            <DropdownMenu.Item icon={CalendarIcon} onClick={openSchedule}>
+              Schedule
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              icon={PaperPlaneTiltIcon}
+              onClick={() => {
+                returnFocus.current = scheduleButton.current;
+                testing.setOpen(true);
+              }}
+            >
+              Send test
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu>
       </>
     );
   }
@@ -1421,7 +1443,7 @@ const CampaignView = ({
             problem={problem}
           />
         </div>
-        <div className="flex flex-col">
+        <div className={sectionsClass(unsent)}>
           <SettingsSection
             about={aboutTheAudience(campaign)}
             title={

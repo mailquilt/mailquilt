@@ -46,7 +46,8 @@ import { ListChecklists, ReachLine } from "./list-choice.tsx";
 
 const KIB = 1024;
 
-const FIELD = "w-full max-sm:h-11 pointer-coarse:h-11";
+const FIELD =
+  "w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
 
 const CampaignFormValues = Schema.Struct({
   excludedListIds: Schema.Array(ListIdSchema),
@@ -618,7 +619,7 @@ export const CampaignForm = ({
             />
           ) : null}
 
-          <div className="divide-y divide-kumo-hairline border-y border-kumo-hairline">
+          <div className="divide-y divide-kumo-hairline rounded-xl border border-kumo-hairline bg-kumo-base px-4">
             <form.Field name="trackOpens">
               {(field) => (
                 <div className="flex items-start justify-between gap-6 py-4">

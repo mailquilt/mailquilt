@@ -7,6 +7,7 @@ import { Schema } from "effect";
 import { matchApiError } from "../api-errors.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { WarningCircleIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import type { useCreateOrganization } from "./organizations.tsx";
 
@@ -56,6 +57,7 @@ export const CreateOrganizationForm = ({
     >
       {create.isError ? (
         <Banner
+          icon={<WarningCircleIcon weight="regular" />}
           role="alert"
           title={matchApiError(create.error, {
             fallback:
@@ -85,7 +87,7 @@ export const CreateOrganizationForm = ({
             <BusyButton
               busy={create.isPending}
               busyLabel="Creating…"
-              className="w-full justify-center sm:w-auto"
+              className="w-full justify-center max-sm:h-11 sm:w-auto"
               type="submit"
               variant="primary"
             >

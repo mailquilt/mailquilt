@@ -88,4 +88,21 @@ describe("public signup pages", () => {
     );
     assert.isTrue(embed.includes('data-sitekey="0x4AAAAAAA"'));
   });
+
+  it("ties validation errors directly to the email input", () => {
+    const html = signupFormPage({
+      action: "/subscribe/acme-dispatch",
+      challenge: { fieldName: "website", kind: "honeypot" },
+      email: "bad",
+      error: "Enter an email address like name@example.com.",
+      form: sampleForm(),
+    });
+
+    assert.isTrue(html.includes('aria-invalid="true"'));
+    assert.isTrue(html.includes('aria-describedby="signup-email-error"'));
+    assert.isTrue(html.includes('id="signup-email-error"'));
+    assert.isTrue(
+      html.includes("Enter an email address like name@example.com.")
+    );
+  });
 });

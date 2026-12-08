@@ -97,17 +97,21 @@ export const RemoveDomainDialog = ({
 
 /** A domain's ⋯ menu, with Remove domain: on its row in Domains and on its page. */
 export const DomainMenu = ({
+  bordered = false,
   domain,
   onRemove,
   triggerRef,
 }: {
+  bordered?: boolean;
   domain: SendingDomain;
   onRemove: () => void;
   triggerRef: React.RefObject<HTMLButtonElement | null>;
 }) => (
   <DropdownMenu>
     <DropdownMenu.Trigger
-      className="mq-press flex size-9 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+      className={`mq-press flex size-9 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint ${
+        bordered ? "border border-kumo-line bg-kumo-control" : ""
+      }`}
       render={
         <button
           aria-label={`More for ${domain.domain}`}

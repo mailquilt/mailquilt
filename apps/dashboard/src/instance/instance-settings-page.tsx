@@ -4,6 +4,7 @@ import {
   Button,
   LayerCard,
   Link,
+  LinkButton,
   Radio,
 } from "@cloudflare/kumo";
 import { SignUpPolicySchema, SuspensionReason } from "@repo/domain";
@@ -406,10 +407,15 @@ const SuspendOrganizationDialog = ({
 
 const organizationStatusDetail = (org: InstanceOrganization) => {
   if (org.suspendedAt !== null) {
-    return `Reason: ${org.suspendedReason ?? "Suspended by admin"} · Sending blocked`;
+    const reason = (org.suspendedReason ?? "Suspended by admin").replace(
+      /\.+$/u,
+      ""
+    );
+
+    return `Reason: ${reason} · Sending blocked`;
   }
 
-  return org.trackingDomain ? `Active · ${org.trackingDomain}` : "Active";
+  return org.trackingDomain;
 };
 
 const InstanceOrganizationsSection = () => {
@@ -484,14 +490,14 @@ const InstanceOrganizationsSection = () => {
                         {org.name}
                       </span>
                       {suspended ? (
-                        <Badge variant="destructive">Suspended</Badge>
-                      ) : (
-                        <Badge variant="outline">Active</Badge>
-                      )}
+                        <Badge variant="error">Suspended</Badge>
+                      ) : null}
                     </div>
-                    <span className="text-xs break-words text-kumo-subtle">
-                      {organizationStatusDetail(org)}
-                    </span>
+                    {organizationStatusDetail(org) === null ? null : (
+                      <span className="text-xs break-words text-kumo-subtle">
+                        {organizationStatusDetail(org)}
+                      </span>
+                    )}
                   </div>
                   {suspended ? (
                     <BusyButton
@@ -502,6 +508,7 @@ const InstanceOrganizationsSection = () => {
                       }
                       busy={unsuspending}
                       busyLabel="Unsuspending…"
+                      className="max-sm:h-9 max-sm:px-3"
                       onClick={() => {
                         if (!unsuspend.isPending) {
                           unsuspend.mutate(org.id, {
@@ -521,6 +528,7 @@ const InstanceOrganizationsSection = () => {
                   ) : (
                     <Button
                       aria-label={`Suspend ${org.name}`}
+                      className="max-sm:h-9 max-sm:px-3"
                       onClick={(event) => {
                         suspendTriggerRef.current = event.currentTarget;
                         setTarget(org);
@@ -609,15 +617,30 @@ export const InstanceSettingsPage = () => {
 
   const notAdmin = isApiErrorTag(settings.error, "InstanceAdminRequired");
 
+  if (notAdmin) {
+    return (
+      <PageFrame>
+        <div className="mq-capped flex min-h-[55vh] flex-col items-center justify-center">
+          <EmptyState
+            actions={
+              <LinkButton href="/" variant="secondary">
+                Go to Home
+              </LinkButton>
+            }
+            description="Only the person who runs this Mailquilt can see or change its settings."
+            icon="slot"
+            title="Instance settings"
+          />
+        </div>
+      </PageFrame>
+    );
+  }
+
   return (
     <PageFrame>
       <div className="mq-capped">
         <PageHeader
-          description={
-            notAdmin
-              ? "Only the person who runs this Mailquilt can see or change its settings."
-              : "These apply to everyone on this Mailquilt. Only you can see them, as its admin."
-          }
+          description="These apply to everyone on this Mailquilt. Only you can see them, as its admin."
           title="Instance settings"
           titleDetail={
             settings.data ? (
@@ -625,9 +648,7 @@ export const InstanceSettingsPage = () => {
             ) : undefined
           }
         />
-        {settings.data === undefined &&
-        (settings.isError || retrying) &&
-        !notAdmin ? (
+        {settings.data === undefined && (settings.isError || retrying) ? (
           <TableRegion label="Instance settings">
             <LoadFailed
               onRetry={async () => {

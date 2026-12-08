@@ -182,14 +182,16 @@ const ConnectionActions = ({
   };
 
   return (
-    <span className="flex items-center justify-end gap-1">
+    <span className="flex items-center justify-end gap-1 max-sm:justify-between">
       <Button
+        className="max-sm:h-9 max-sm:px-3"
         icon={PaperPlaneTiltIcon}
         onClick={() => {
           setTestIntro(undefined);
           testing.setOpen(true);
         }}
         ref={testButton}
+        size="sm"
         variant="secondary"
       >
         Send test
@@ -276,12 +278,10 @@ const ConnectionBadges = ({
   }
 
   return (
-    <span className="mt-1.5 flex flex-wrap gap-1.5">
-      {isDefault ? (
-        <Badge variant="secondary">Default for new Campaigns</Badge>
-      ) : null}
+    <>
+      {isDefault ? <Badge variant="secondary">Default</Badge> : null}
       {inBeta ? <Badge variant="outline">Beta</Badge> : null}
-    </span>
+    </>
   );
 };
 
@@ -290,7 +290,7 @@ const helper = createColumnHelper<typeof features, ConnectionRow>();
 const COLUMNS = helper.columns([
   helper.accessor((row) => row.connection.name, {
     cell: ({ row }) => (
-      <span className="flex items-center gap-3 py-2">
+      <span className="flex items-center gap-3 py-2 max-sm:py-0">
         <span
           aria-hidden="true"
           className="flex size-8 shrink-0 items-center justify-center rounded-md bg-(--mq-block-ink) text-kumo-inverse max-sm:hidden"
@@ -298,8 +298,11 @@ const COLUMNS = helper.columns([
           <EnvelopeSimpleIcon className="size-4" />
         </span>
         <span className="min-w-0">
-          <span className="block font-medium wrap-anywhere text-kumo-strong">
-            {row.original.connection.name}
+          <span className="flex flex-wrap items-center gap-1.5">
+            <span className="font-medium wrap-anywhere text-kumo-strong">
+              {row.original.connection.name}
+            </span>
+            <ConnectionBadges connection={row.original.connection} />
           </span>
           <span className="block text-sm text-kumo-subtle">
             {PROVIDER_NAME[row.original.connection.provider]}, connected{" "}
@@ -307,7 +310,6 @@ const COLUMNS = helper.columns([
               {formatDay(row.original.connection.createdAt)}
             </span>
           </span>
-          <ConnectionBadges connection={row.original.connection} />
         </span>
       </span>
     ),
@@ -321,8 +323,10 @@ const COLUMNS = helper.columns([
       return from.name === null ? (
         <Breakable value={from.email} />
       ) : (
-        <span className="block py-2">
-          {from.name}
+        <span className="block py-2 max-sm:py-0">
+          <span className="text-sm font-medium text-kumo-strong sm:font-normal">
+            {from.name}
+          </span>
           <span className="block text-sm text-kumo-subtle">
             <Breakable value={from.email} />
           </span>

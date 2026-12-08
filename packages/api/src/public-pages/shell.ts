@@ -20,21 +20,22 @@ export const THEME_SCRIPT_HASH =
 const STYLES = `
 body { margin: 0; min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; padding: 0 24px; background: var(--color-kumo-base); color: var(--text-color-kumo-strong); font-family: var(--font-sans); text-align: center; }
 .mq-public { width: 100%; max-width: 28rem; margin: 0 auto; padding-top: 64px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
-.mq-public-block { width: 88px; height: 88px; color: var(--mq-block-ink); }
-.mq-public-block-row { width: auto; }
+.mq-public-block { width: 56px; height: 56px; color: var(--mq-block-ink); }
+.mq-public-block-row { width: 136px; height: 40px; }
 .mq-public-sender { margin: 0; font-family: var(--font-display); font-weight: 500; font-size: var(--text-lg); letter-spacing: -0.02em; color: var(--text-color-kumo-subtle); overflow-wrap: anywhere; }
 .mq-public h1 { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: var(--text-display-md); line-height: var(--text-display-md--line-height); letter-spacing: -0.035em; text-wrap: balance; overflow-wrap: anywhere; }
 .mq-public p { margin: 0; color: var(--mq-body); font-size: var(--text-lg); line-height: var(--text-lg--line-height); overflow-wrap: anywhere; }
 .mq-public-email { display: inline-block; max-width: 100%; color: var(--text-color-kumo-strong); font-weight: 500; }
 .mq-public form { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 12px; margin: 6px 0 0; }
 .mq-public .mq-public-more { margin-top: 18px; }
-.mq-public-action { width: 100%; max-width: 20rem; justify-content: center; }
-.mq-public-footer { margin-top: auto; padding: 32px 0 28px; font-size: var(--text-sm); color: var(--text-color-kumo-subtle); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; }
-.mq-public-footer a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.mq-public-action { width: 100%; max-width: 20rem; min-height: 2.75rem; font-size: var(--text-lg); justify-content: center; }
+.mq-public-left { max-width: 36rem; align-items: flex-start; text-align: left; }
+.mq-public-footer { margin-top: auto; padding: 32px 0 28px; font-size: var(--text-sm); color: var(--text-color-kumo-subtle); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 14px; }
+.mq-public-footer a { display: inline-flex; min-height: 24px; align-items: center; color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .mq-public-footer a:hover { color: var(--text-color-kumo-strong); }
 .mq-legal { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 14px; }
-.mq-legal h2 { margin: 12px 0 0; font-family: var(--font-display); font-weight: 600; font-size: var(--text-lg); color: var(--text-color-kumo-strong); }
-.mq-legal ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; color: var(--mq-body); font-size: var(--text-base); line-height: var(--text-base--line-height); }
+.mq-legal h2 { margin: 12px 0 0; font-family: var(--font-display); font-weight: 600; font-size: 1.125rem; line-height: 1.35; color: var(--text-color-kumo-strong); }
+.mq-legal ul { margin: 0; padding-left: 20px; list-style: disc; display: flex; flex-direction: column; gap: 8px; color: var(--mq-body); font-size: var(--text-lg); line-height: var(--text-lg--line-height); }
 .mq-legal a { color: var(--text-color-kumo-strong); text-decoration: underline; text-underline-offset: 2px; }
 .mq-quilt { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 100%; }
 .mq-quilt-block { width: 40px; height: 40px; color: var(--mq-block-ink); }
@@ -47,15 +48,19 @@ body { margin: 0; min-height: 100vh; min-height: 100svh; display: flex; flex-dir
 .mq-public .mq-list-name { color: var(--text-color-kumo-strong); font-weight: 500; overflow-wrap: anywhere; }
 .mq-public .mq-list-status { color: var(--text-color-kumo-subtle); font-size: var(--text-sm); line-height: var(--text-sm--line-height); }
 .mq-public .mq-lists form { width: auto; margin: 0; }
-.mq-notice { width: 100%; display: flex; gap: 10px; align-items: flex-start; text-align: left; border-radius: 10px; padding: 12px 14px; background: var(--color-kumo-recessed); }
+.mq-public .mq-lists button { min-width: 7rem; justify-content: center; }
+.mq-notice { width: 100%; display: flex; gap: 10px; align-items: flex-start; text-align: left; border-radius: 10px; padding: 12px 14px; background: var(--color-kumo-tint); }
 .mq-public .mq-notice p { color: var(--text-color-kumo-strong); font-size: var(--text-base); line-height: var(--text-base--line-height); }
 .mq-notice svg { flex: none; width: 20px; height: 20px; color: var(--mq-block-ink); }
 .mq-signup-field { width: 100%; max-width: 20rem; display: flex; flex-direction: column; gap: 6px; text-align: left; }
 .mq-signup-label { font-size: var(--text-sm); font-weight: 500; color: var(--text-color-kumo-strong); }
-.mq-signup-input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--color-kumo-line); background: var(--color-kumo-base); color: var(--text-color-kumo-strong); font: inherit; font-size: var(--text-base); }
-.mq-signup-input:focus-visible { outline: 2px solid var(--mq-block-ink); outline-offset: 2px; }
+.mq-signup-input { width: 100%; height: 2.75rem; box-sizing: border-box; padding: 0 12px; border-radius: 8px; border: 1px solid var(--mq-control-border, var(--color-kumo-line)); background: var(--color-kumo-base); color: var(--text-color-kumo-strong); font: inherit; font-size: var(--text-lg); }
+.mq-signup-input:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--mq-focus-border, var(--mq-block-ink)), 0 0 0 3px var(--mq-focus-halo, rgb(17 17 19 / 0.08)); }
+.mq-signup-input-error { border-color: var(--text-color-kumo-danger, var(--mq-danger-button)); }
+.mq-public .mq-signup-error { margin: 0; font-size: var(--text-sm); line-height: var(--text-sm--line-height); color: var(--text-color-kumo-danger, var(--mq-danger-button)); }
 .mq-signup-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
-@media (min-width: 768px) { .mq-public { padding-top: 120px; } .mq-public h1 { font-size: var(--text-display-lg); line-height: var(--text-display-lg--line-height); } .mq-public-block { width: 104px; height: 104px; } }
+@media (max-width: 639px) { .mq-public-footer > span { flex-basis: 100%; } }
+@media (min-width: 768px) { .mq-public { padding-top: 120px; } .mq-public h1 { font-size: var(--text-display-lg); line-height: var(--text-display-lg--line-height); } .mq-public-block { width: 64px; height: 64px; } .mq-public-block-row { width: 136px; height: 40px; } }
 `;
 
 /**
@@ -143,20 +148,20 @@ export const Block = ({
     {
       "aria-hidden": true,
       className: `${className} mq-public-block-row`,
-      viewBox: "0 0 108 72",
+      viewBox: "0 0 136 40",
     },
-    ...[0, 38, 76].map((x) =>
+    ...[0, 48, 96].map((x) =>
       h("rect", {
         ...dashed,
-        height: 26,
+        height: 34,
         key: x,
-        opacity: 0.55,
-        rx: 3,
-        strokeDasharray: "4 3",
-        strokeWidth: 2,
-        width: 26,
+        opacity: 0.6,
+        rx: 5,
+        strokeDasharray: "6 5",
+        strokeWidth: 2.5,
+        width: 34,
         x: x + 3,
-        y: 23,
+        y: 3,
       })
     )
   );
@@ -190,6 +195,7 @@ export const PostButton = ({
  * the top, the sender and title, and the body.
  */
 export const page = ({
+  align = "center",
   block,
   body,
   extraHead,
@@ -198,6 +204,7 @@ export const page = ({
   tabTitle,
   title,
 }: {
+  readonly align?: "center" | "left";
   readonly block?: BlockKind;
   readonly body: ReactNode;
   /** Optional raw `<head>` tags (e.g. Cloudflare Turnstile widget script). */
@@ -226,7 +233,10 @@ export const page = ({
         null,
         h(
           "main",
-          { className: "mq-public" },
+          {
+            className:
+              align === "left" ? "mq-public mq-public-left" : "mq-public",
+          },
           block === undefined ? lead : h(Block, { kind: block }),
           sender === undefined
             ? null
@@ -241,7 +251,7 @@ export const page = ({
           h("a", { href: "/abuse" }, "Report abuse"),
           h("a", { href: "/legal/terms" }, "Terms"),
           h("a", { href: "/legal/privacy" }, "Privacy"),
-          h("a", { href: "/legal/acceptable-use" }, "Acceptable Use")
+          h("a", { href: "/legal/acceptable-use" }, "Acceptable use")
         )
       )
     ),

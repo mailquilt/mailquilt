@@ -208,7 +208,8 @@ const COLUMNS = helper.columns([
           {startedButNotSent(campaign)
             ? `${sentOfTotal(campaign)} sent`
             : listSummary(row.original.listNames)}
-          , <span className={date.tone}>{date.line}</span>
+          ,{" "}
+          <span className={`${date.tone} whitespace-nowrap`}>{date.line}</span>
         </span>
       );
     },

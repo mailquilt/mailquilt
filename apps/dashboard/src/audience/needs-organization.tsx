@@ -1,8 +1,8 @@
 import { LinkButton } from "@cloudflare/kumo";
 
-import { PageFrame } from "../layout/page-frame.tsx";
+import { EmptyState } from "../layout/empty-state.tsx";
 
-/** In place of an audience page before the person has an Organization. */
+/** In place of an organization page before the person has an Organization. */
 export const NeedsOrganization = ({
   description = "Contacts and lists belong to an organization. Name yours on Home first.",
   title,
@@ -10,17 +10,16 @@ export const NeedsOrganization = ({
   description?: string;
   title: string;
 }) => (
-  <PageFrame>
-    <div className="mq-capped">
-      <div className="flex max-w-[34rem] flex-col gap-3">
-        <h1 className="font-display text-display font-semibold text-kumo-strong">
-          {title}
-        </h1>
-        <p className="text-base text-(--mq-body)">{description}</p>
-      </div>
-      <LinkButton className="mt-6" href="/" variant="primary">
-        Go to Home
-      </LinkButton>
-    </div>
-  </PageFrame>
+  <div className="mq-page-body flex min-h-full flex-1 flex-col items-center justify-center pt-8 pb-20">
+    <EmptyState
+      actions={
+        <LinkButton href="/" variant="primary">
+          Go to Home
+        </LinkButton>
+      }
+      description={description}
+      icon="slot"
+      title={title}
+    />
+  </div>
 );

@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, LayerCard } from "@cloudflare/kumo";
+import { Badge, Banner, Button, DropdownMenu } from "@cloudflare/kumo";
 import {
   ContactFieldKey,
   ContactFieldName,
@@ -12,6 +12,11 @@ import type {
   Organization,
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
+import {
+  createColumnHelper,
+  tableFeatures,
+  useTable,
+} from "@tanstack/react-table";
 import { Schema } from "effect";
 import { useId, useRef, useState } from "react";
 
@@ -19,12 +24,18 @@ import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
-import { PlusIcon, TrashIcon } from "../icons/icons.tsx";
+import {
+  DotsThreeIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  TrashIcon,
+} from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
+import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
   useContactFields,
@@ -32,6 +43,8 @@ import {
   useDeleteContactField,
   useUpdateContactField,
 } from "./audience-api.ts";
+import { DataTable } from "./data-table.tsx";
+import type { StackedArea } from "./data-table.tsx";
 import { formatCount } from "./format.ts";
 import { LabeledSelect } from "./labeled-select.tsx";
 
@@ -250,7 +263,7 @@ const AddFieldDialog = ({
           {(field) => (
             <FormField
               autoComplete="off"
-              className="w-full font-mono text-xs"
+              className="w-full font-mono"
               description="Lowercase letters, numbers, and underscores. Used in merge tags like {{ first_name }}."
               field={field}
               label="Field key"
@@ -261,23 +274,20 @@ const AddFieldDialog = ({
         </form.Field>
         <form.Field name="type">
           {(field) => (
-            <div className="flex flex-col gap-1">
-              <span className="text-sm font-medium text-kumo-strong">Type</span>
-              <LabeledSelect
-                aria-label="Field type"
-                className="w-full"
-                items={FIELD_TYPE_OPTIONS}
-                onValueChange={(next) => {
-                  const chosen = FIELD_TYPES.find((item) => item === next);
+            <LabeledSelect
+              className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+              items={FIELD_TYPE_OPTIONS}
+              label="Field type"
+              onValueChange={(next) => {
+                const chosen = FIELD_TYPES.find((item) => item === next);
 
-                  if (chosen !== undefined) {
-                    clearCreateError();
-                    field.handleChange(chosen);
-                  }
-                }}
-                value={field.state.value}
-              />
-            </div>
+                if (chosen !== undefined) {
+                  clearCreateError();
+                  field.handleChange(chosen);
+                }
+              }}
+              value={field.state.value}
+            />
           )}
         </form.Field>
       </form>
@@ -490,6 +500,125 @@ const DeleteFieldDialog = ({
   );
 };
 
+interface FieldRow {
+  readonly field: ContactField;
+  readonly onDelete: (field: ContactField, trigger: HTMLButtonElement) => void;
+  readonly onEdit: (field: ContactField, trigger: HTMLButtonElement) => void;
+}
+
+const fieldTableFeatures = tableFeatures({});
+
+const fieldColumnHelper = createColumnHelper<
+  typeof fieldTableFeatures,
+  FieldRow
+>();
+
+const FieldActions = ({ field, onDelete, onEdit }: FieldRow) => {
+  const menuButton = useRef<HTMLButtonElement>(null);
+
+  return (
+    <span className="flex justify-end">
+      <DropdownMenu>
+        <DropdownMenu.Trigger
+          className="mq-press flex size-9 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+          ref={menuButton}
+          render={
+            <button aria-label={`More for ${field.name}`} type="button" />
+          }
+        >
+          <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="end" className="min-w-36 rounded-xl">
+          <DropdownMenu.Item
+            icon={PencilSimpleIcon}
+            onClick={() => {
+              if (menuButton.current !== null) {
+                onEdit(field, menuButton.current);
+              }
+            }}
+          >
+            Edit
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
+            icon={TrashIcon}
+            onClick={() => {
+              if (menuButton.current !== null) {
+                onDelete(field, menuButton.current);
+              }
+            }}
+            variant="danger"
+          >
+            Delete
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu>
+    </span>
+  );
+};
+
+const FIELD_COLUMNS = fieldColumnHelper.columns([
+  fieldColumnHelper.accessor((row) => row.field.name, {
+    cell: ({ getValue }) => (
+      <span className="font-medium break-words text-kumo-strong">
+        {getValue()}
+      </span>
+    ),
+    header: "Field",
+    id: "name",
+  }),
+  fieldColumnHelper.accessor((row) => row.field.key, {
+    cell: ({ getValue }) => (
+      <span className="font-mono text-xs text-kumo-subtle">{`{{ ${getValue()} }}`}</span>
+    ),
+    header: "Merge tag",
+    id: "key",
+  }),
+  fieldColumnHelper.accessor((row) => row.field.type, {
+    cell: ({ getValue }) => (
+      <Badge variant="outline">{FIELD_TYPE_LABELS[getValue()]}</Badge>
+    ),
+    header: "Type",
+    id: "type",
+  }),
+  fieldColumnHelper.display({
+    cell: ({ row }) => <FieldActions {...row.original} />,
+    header: () => <span className="sr-only">Actions</span>,
+    id: "actions",
+  }),
+]);
+
+const FIELD_COLUMN_CLASSES = {
+  actions: "w-12 text-right",
+  key: "whitespace-nowrap",
+  name: "sm:min-w-[12rem]",
+  type: "whitespace-nowrap",
+};
+
+const FIELD_AREAS = {
+  actions: "action",
+  key: "sub",
+  name: "main",
+  type: "side",
+} satisfies Record<string, StackedArea>;
+
+const FieldsTable = ({ rows }: { rows: readonly FieldRow[] }) => {
+  const table = useTable({
+    columns: FIELD_COLUMNS,
+    data: rows,
+    features: fieldTableFeatures,
+    getRowId: (row) => row.field.id,
+  });
+
+  return (
+    <DataTable
+      areas={FIELD_AREAS}
+      columnClassNames={FIELD_COLUMN_CLASSES}
+      label="Custom fields"
+      table={table}
+    />
+  );
+};
+
 /**
  * Manages the Organization's typed Contact custom fields (up to
  * `MAX_CONTACT_FIELDS`): lists definitions with their merge tags and types,
@@ -516,30 +645,46 @@ export const CustomFieldsPage = ({
   const editTriggerRef = useRef<HTMLButtonElement | null>(null);
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
 
+  const fields = fieldsQuery.data;
+
+  const fieldRows = (fields ?? []).map((field) => ({
+    field,
+    onDelete: (target: ContactField, trigger: HTMLButtonElement) => {
+      deleteTriggerRef.current = trigger;
+      setDeletedField(false);
+      setDeletingField(target);
+      deleting.setOpen(true);
+    },
+    onEdit: (target: ContactField, trigger: HTMLButtonElement) => {
+      editTriggerRef.current = trigger;
+      setEditingField(target);
+      editing.setOpen(true);
+    },
+  }));
+
   if (loadingFirstTime(fieldsQuery)) {
     return <PageAreaLoading label="Loading custom fields" />;
   }
 
-  const fields = fieldsQuery.data;
   const count = fields?.length ?? 0;
   const atLimit = count >= MAX_CONTACT_FIELDS;
 
   const body = () => {
     if (fields === undefined) {
       return (
-        <LayerCard className="overflow-hidden">
+        <TableRegion bordered label="Custom fields">
           <LoadFailed
             onRetry={() => fieldsQuery.refetch()}
             retrying={fieldsQuery.isFetching}
             title="Your custom fields didn’t load"
           />
-        </LayerCard>
+        </TableRegion>
       );
     }
 
     if (fields.length === 0) {
       return (
-        <LayerCard className="overflow-hidden">
+        <TableRegion bordered label="Custom fields">
           <EmptyState
             actions={
               <Button
@@ -554,94 +699,47 @@ export const CustomFieldsPage = ({
             description="Create typed attributes like First name, Plan, or Renewal date to import from CSV, filter contacts, and personalize campaigns."
             title="No custom fields yet"
           />
-        </LayerCard>
+        </TableRegion>
       );
     }
 
     return (
-      <LayerCard className="overflow-hidden">
-        <ul className="divide-y divide-kumo-hairline">
-          {fields.map((field) => (
-            <li
-              className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
-              key={field.id}
-            >
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-sm font-medium break-words text-kumo-strong">
-                  {field.name}
-                </span>
-                <span className="font-mono text-xs text-kumo-subtle">
-                  {`{{ ${field.key} }}`}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Badge variant="outline">{FIELD_TYPE_LABELS[field.type]}</Badge>
-                <Button
-                  aria-label={`Edit ${field.name}`}
-                  onClick={(event) => {
-                    editTriggerRef.current = event.currentTarget;
-                    setEditingField(field);
-                    editing.setOpen(true);
-                  }}
-                  size="sm"
-                  type="button"
-                  variant="secondary"
-                >
-                  Edit
-                </Button>
-                <Button
-                  aria-label={`Delete ${field.name}`}
-                  icon={TrashIcon}
-                  onClick={(event) => {
-                    deleteTriggerRef.current = event.currentTarget;
-                    setDeletedField(false);
-                    setDeletingField(field);
-                    deleting.setOpen(true);
-                  }}
-                  size="sm"
-                  type="button"
-                  variant="secondary"
-                />
-              </div>
-            </li>
-          ))}
-        </ul>
-      </LayerCard>
+      <TableRegion bordered label="Custom fields">
+        <FieldsTable rows={fieldRows} />
+      </TableRegion>
     );
   };
 
   return (
     <PageFrame>
-      <div className="mq-capped">
-        <PageHeader
-          actions={
-            fields !== undefined && fields.length > 0 ? (
-              <Button
-                disabled={atLimit}
-                icon={PlusIcon}
-                onClick={() => adding.setOpen(true)}
-                ref={addButton}
-                variant="primary"
-              >
-                Add field
-              </Button>
-            ) : undefined
-          }
-          crumbs={[{ href: "/contacts", label: "Contacts" }]}
-          description={
-            fields === undefined
-              ? "Typed attributes you can import, filter by, and insert into campaigns with merge tags."
-              : `Typed attributes you can import, filter by, and insert into campaigns with merge tags. ${formatCount(fields.length)} of ${formatCount(MAX_CONTACT_FIELDS)} used.`
-          }
-          title="Custom fields"
-          titleDetail={
-            fields !== undefined && fields.length > 0
-              ? formatCount(fields.length)
-              : undefined
-          }
-        />
-        {body()}
-      </div>
+      <PageHeader
+        actions={
+          fields !== undefined && fields.length > 0 ? (
+            <Button
+              disabled={atLimit}
+              icon={PlusIcon}
+              onClick={() => adding.setOpen(true)}
+              ref={addButton}
+              variant="primary"
+            >
+              Add field
+            </Button>
+          ) : undefined
+        }
+        crumbs={[{ href: "/contacts", label: "Contacts" }]}
+        description={
+          fields === undefined
+            ? "Typed attributes you can import, filter by, and insert into campaigns with merge tags."
+            : `Typed attributes you can import, filter by, and insert into campaigns with merge tags. ${formatCount(fields.length)} of ${formatCount(MAX_CONTACT_FIELDS)} used.`
+        }
+        title="Custom fields"
+        titleDetail={
+          fields !== undefined && fields.length > 0
+            ? formatCount(fields.length)
+            : undefined
+        }
+      />
+      {body()}
       <AddFieldDialog
         finalFocus={addButton}
         key={adding.key}

@@ -320,9 +320,9 @@ export const ExportContactsDialog = ({
         onSubmit={handleSubmit}
       >
         <Banner
-          description="Exports require a sign-in within the last 10 minutes, are recorded in the security log, and notify Organization owners by email."
+          description="Exports require a sign-in within the last 10 minutes, are recorded in the security log, and notify organization owners by email."
           title="Security notice"
-          variant="default"
+          variant="secondary"
         />
         {error?.kind === "recent-sign-in" ? (
           <Banner

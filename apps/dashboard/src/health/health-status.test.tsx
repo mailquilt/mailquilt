@@ -9,8 +9,8 @@ import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { HealthStatus } from "./health-status.tsx";
 
-const API_TITLE = "Can’t reach the Mailquilt API";
-const DATABASE_TITLE = "Mailquilt can’t reach its database";
+const API_TITLE = "Can’t reach Mailquilt";
+const DATABASE_TITLE = "Mailquilt is temporarily unavailable";
 const RECHECK_MS = 10_000;
 
 const healthy = () =>

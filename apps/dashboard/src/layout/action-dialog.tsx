@@ -289,7 +289,7 @@ export const ActionDialog = ({
               aria-hidden="true"
               className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
             />
-            <Drawer.Content className="flex min-h-0 flex-col overflow-y-auto px-4 pt-3.5 pb-2">
+            <Drawer.Content className="flex min-h-0 flex-col overflow-y-auto px-4 pt-3.5 pb-4">
               <Drawer.Title className="font-display text-display-sm font-semibold text-balance break-words text-kumo-strong">
                 {title}
               </Drawer.Title>
@@ -300,9 +300,9 @@ export const ActionDialog = ({
                 {children}
               </div>
             </Drawer.Content>
-            <div className="flex flex-col gap-2 px-4 pt-3 pb-sheet-bottom">
+            <div className="flex flex-col gap-2 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom">
               <Button
-                className="max-sm:w-full max-sm:justify-center"
+                className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
                 form={formId}
                 loading={busy}
                 type="submit"
@@ -314,7 +314,7 @@ export const ActionDialog = ({
                 disabled={busy}
                 render={
                   <Button
-                    className="max-sm:w-full max-sm:justify-center"
+                    className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
                     variant="secondary"
                   />
                 }

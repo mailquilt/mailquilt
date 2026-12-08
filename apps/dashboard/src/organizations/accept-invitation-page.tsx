@@ -1,5 +1,5 @@
-import { Banner, Link } from "@cloudflare/kumo";
-import { useQueryClient } from "@tanstack/react-query";
+import { Banner, LinkButton } from "@cloudflare/kumo";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { DateTime } from "effect";
 
@@ -59,15 +59,27 @@ export const AcceptInvitationPage = ({
   const preview = useInvitationPreview(token);
   const accept = useAcceptInvitation();
 
+  const signOut = useMutation({
+    mutationFn: () => authClient.signOut(),
+    onSuccess: () => {
+      accept.reset();
+      void session.refetch();
+    },
+  });
+
   if (!token) {
     return (
       <AuthLayout>
         <AuthHeading description="This invitation link is missing its token. Ask an organization owner to send a fresh invite.">
           Invitation not found
         </AuthHeading>
-        <Link className="font-medium" href="/">
+        <LinkButton
+          className="w-full justify-center max-sm:h-11"
+          href="/"
+          variant="primary"
+        >
           Go to Mailquilt
-        </Link>
+        </LinkButton>
       </AuthLayout>
     );
   }
@@ -75,7 +87,7 @@ export const AcceptInvitationPage = ({
   if (preview.isPending || session.isPending) {
     return (
       <AuthLayout>
-        <div className="flex flex-col items-center gap-3 py-6">
+        <div className="mq-loader flex flex-col items-center gap-3 py-6">
           <PatchLoader />
           <p className="text-sm text-kumo-subtle">Checking invitation…</p>
         </div>
@@ -98,13 +110,18 @@ export const AcceptInvitationPage = ({
           {expired ? "Invitation expired" : "Couldn’t load invitation"}
         </AuthHeading>
         {expired ? (
-          <Link className="font-medium" href="/">
+          <LinkButton
+            className="w-full justify-center max-sm:h-11"
+            href="/"
+            variant="primary"
+          >
             Go to Mailquilt
-          </Link>
+          </LinkButton>
         ) : (
           <BusyButton
             busy={preview.isFetching}
             busyLabel="Trying again…"
+            className="w-full justify-center max-sm:h-11"
             onClick={() => {
               void preview.refetch();
 
@@ -161,31 +178,47 @@ export const AcceptInvitationPage = ({
               variant="error"
             />
           ) : null}
-          <BusyButton
-            busy={accept.isPending}
-            busyLabel="Joining…"
-            className="w-full justify-center"
-            onClick={() => {
-              if (accept.isPending) {
-                return;
-              }
+          <div className="flex flex-col gap-2.5">
+            <BusyButton
+              busy={accept.isPending}
+              busyLabel="Joining…"
+              className="w-full justify-center max-sm:h-11"
+              onClick={() => {
+                if (accept.isPending || signOut.isPending) {
+                  return;
+                }
 
-              accept.mutate(token, {
-                onSuccess: (joined) => {
-                  rememberOrganization(joined.id);
-                  queryClient.invalidateQueries({
-                    queryKey: ["organizations"],
-                  });
-                  toasts.add({ title: `Joined ${joined.name}` });
-                  navigate({ to: "/" });
-                },
-              });
-            }}
-            type="button"
-            variant="primary"
-          >
-            Accept invitation
-          </BusyButton>
+                accept.mutate(token, {
+                  onSuccess: (joined) => {
+                    rememberOrganization(joined.id);
+                    queryClient.invalidateQueries({
+                      queryKey: ["organizations"],
+                    });
+                    toasts.add({ title: `Joined ${joined.name}` });
+                    navigate({ to: "/" });
+                  },
+                });
+              }}
+              type="button"
+              variant="primary"
+            >
+              Accept invitation
+            </BusyButton>
+            <BusyButton
+              busy={signOut.isPending}
+              busyLabel="Signing out…"
+              className="w-full justify-center max-sm:h-11"
+              onClick={() => {
+                if (!accept.isPending && !signOut.isPending) {
+                  signOut.mutate();
+                }
+              }}
+              type="button"
+              variant="secondary"
+            >
+              Use a different account
+            </BusyButton>
+          </div>
         </div>
       ) : (
         <div className="flex flex-col gap-4">
@@ -193,16 +226,21 @@ export const AcceptInvitationPage = ({
             Sign in or create an account with the email address this invitation
             was sent to, then return to this link to join.
           </p>
-          <div className="flex flex-wrap items-center gap-3">
-            <Link className="font-medium" href="/sign-in">
+          <div className="flex flex-col gap-2.5">
+            <LinkButton
+              className="w-full justify-center max-sm:h-11"
+              href="/sign-in"
+              variant="primary"
+            >
               Sign in
-            </Link>
-            <span aria-hidden="true" className="text-kumo-subtle">
-              ·
-            </span>
-            <Link className="font-medium" href="/sign-up?invited=1">
+            </LinkButton>
+            <LinkButton
+              className="w-full justify-center max-sm:h-11"
+              href="/sign-up?invited=1"
+              variant="secondary"
+            >
               Create an account
-            </Link>
+            </LinkButton>
           </div>
         </div>
       )}

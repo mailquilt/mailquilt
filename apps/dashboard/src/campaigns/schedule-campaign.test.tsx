@@ -58,7 +58,10 @@ const renderPage = () =>
 const statusLine = () => document.querySelector("header p")?.textContent ?? "";
 
 const openSchedule = async () => {
-  fireEvent.click(await screen.findByRole("button", { name: "Schedule" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "More campaign actions" })
+  );
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Schedule" }));
 
   return screen.findByRole("dialog", { name: "Schedule this campaign" });
 };
@@ -269,7 +272,12 @@ describe("scheduling a campaign", () => {
         "It was set for 9:00 on Monday, Nov 30 in New York. It’s a draft again, and nothing was sent."
       )
     ).toBeDefined();
-    expect(screen.getByRole("button", { name: "Schedule" })).toBeDefined();
+    fireEvent.click(
+      screen.getByRole("button", { name: "More campaign actions" })
+    );
+    await expect(
+      screen.findByRole("menuitem", { name: "Schedule" })
+    ).resolves.toBeDefined();
   });
 
   it("moves a schedule, starting from the time it has", async () => {
@@ -656,8 +664,13 @@ describe("scheduling a campaign", () => {
         "No one would have got it then, so it went back to being a draft. 3 contacts would get it now: schedule it again, or send it now."
       )
     ).resolves.toBeDefined();
-    expect(screen.getByRole("button", { name: "Schedule" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Send now" })).toBeDefined();
+    fireEvent.click(
+      screen.getByRole("button", { name: "More campaign actions" })
+    );
+    await expect(
+      screen.findByRole("menuitem", { name: "Schedule" })
+    ).resolves.toBeDefined();
   });
 
   it("surfaces OrganizationSuspended when scheduling is refused for a suspended Organization", async () => {

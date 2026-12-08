@@ -83,10 +83,12 @@ export const SlotArt = ({ size = 48 }: { size?: number }) => (
 export const EmptyState = ({
   actions,
   description,
+  icon = "empty",
   title,
 }: {
   actions?: React.ReactNode;
   description: string;
+  icon?: "empty" | "slot";
   title: string;
 }) => (
   <div className="mq-state">
@@ -97,7 +99,7 @@ export const EmptyState = ({
         )
       }
       description={description}
-      icon={<EmptyArt />}
+      icon={icon === "slot" ? <SlotArt /> : <EmptyArt />}
       title={title}
     />
   </div>

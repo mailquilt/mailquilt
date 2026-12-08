@@ -1,4 +1,4 @@
-import { Banner, Checkbox } from "@cloudflare/kumo";
+import { Banner, Checkbox, Input } from "@cloudflare/kumo";
 import { ContactEmail, ListIdSchema } from "@repo/domain";
 import type { ContactField, List, ListId, Organization } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
@@ -18,7 +18,7 @@ import {
   parseCustomFieldDrafts,
 } from "./contact-field-inputs.tsx";
 import type { CustomFieldInputsHandle } from "./contact-field-inputs.tsx";
-import { formatCount, wrappableAddress } from "./format.ts";
+import { formatCount, sentenceEnd, wrappableAddress } from "./format.ts";
 import {
   addContactListsDescription,
   addedContactListsDescription,
@@ -27,6 +27,8 @@ import {
 const NO_CUSTOM_FIELDS: readonly ContactField[] = [];
 
 const MAX_LISTS_FOR_NEW_CONTACT = 100;
+
+const LIST_FILTER_THRESHOLD = 5;
 
 const FieldIssue = Schema.Struct({ message: Schema.String });
 
@@ -105,6 +107,7 @@ export const AddContactDialog = ({
   const emailField = useRef<HTMLInputElement>(null);
   const customFieldInputs = useRef<CustomFieldInputsHandle>(null);
   const [submissionAttempt, setSubmissionAttempt] = useState(0);
+  const [listFilter, setListFilter] = useState("");
 
   const [fieldDrafts, setFieldDrafts] = useState<Record<string, string>>(() =>
     draftsFromFields(customFields)
@@ -120,6 +123,7 @@ export const AddContactDialog = ({
     setWasOpen(true);
     setFieldDrafts(draftsFromFields(customFields));
     setFieldErrors({});
+    setListFilter("");
     setSubmissionAttempt(0);
   } else if (!open && wasOpen) {
     setWasOpen(false);
@@ -231,7 +235,7 @@ export const AddContactDialog = ({
     <ActionDialog
       actionLabel="Add contact"
       busy={create.isPending}
-      description={`Only add people who agreed to get email from ${organization.name}.`}
+      description={`Only add people who agreed to get email from ${sentenceEnd(organization.name)}`}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={emailField}
@@ -283,6 +287,15 @@ export const AddContactDialog = ({
                 )
               );
 
+              const query = listFilter.trim().toLowerCase();
+
+              const visibleLists =
+                query === ""
+                  ? lists
+                  : lists.filter((list) =>
+                      list.name.toLowerCase().includes(query)
+                    );
+
               return (
                 <fieldset className="flex flex-col">
                   <legend className="text-base font-medium text-kumo-strong">
@@ -294,58 +307,80 @@ export const AddContactDialog = ({
                       ? ` Choose up to ${formatCount(MAX_LISTS_FOR_NEW_CONTACT)} lists.`
                       : ""}
                   </p>
+                  {lists.length > LIST_FILTER_THRESHOLD ? (
+                    <Input
+                      aria-label="Filter lists"
+                      className="mb-2 w-full max-sm:text-lg pointer-coarse:text-lg"
+                      onChange={(event) => setListFilter(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                        }
+                      }}
+                      placeholder="Filter lists…"
+                      size="sm"
+                      type="search"
+                      value={listFilter}
+                    />
+                  ) : null}
                   {listError === undefined ? null : (
                     <p className="mb-2 text-sm text-kumo-danger" role="alert">
                       {listError}
                     </p>
                   )}
-                  <ul className="-mx-1 flex max-h-56 flex-col overflow-y-auto px-1 wrap-anywhere">
-                    {lists.map((list) => {
-                      const isChecked = field.state.value.includes(list.id);
+                  <ul className="-mx-1 flex max-h-44 flex-col overflow-y-auto px-1 wrap-anywhere">
+                    {visibleLists.length === 0 ? (
+                      <li className="border-y border-kumo-hairline py-3 text-sm text-kumo-subtle">
+                        No lists match “{listFilter.trim()}”.
+                      </li>
+                    ) : (
+                      visibleLists.map((list) => {
+                        const isChecked = field.state.value.includes(list.id);
 
-                      const atLimit =
-                        !isChecked &&
-                        field.state.value.length >= MAX_LISTS_FOR_NEW_CONTACT;
+                        const atLimit =
+                          !isChecked &&
+                          field.state.value.length >= MAX_LISTS_FOR_NEW_CONTACT;
 
-                      return (
-                        <li
-                          className="flex min-h-11 shrink-0 items-center gap-3 border-b border-kumo-hairline py-2 first:border-t"
-                          key={list.id}
-                        >
-                          <Checkbox
-                            checked={isChecked}
-                            disabled={atLimit}
-                            label={list.name}
-                            onCheckedChange={(checked) => {
-                              if (checked) {
-                                if (
-                                  isChecked ||
-                                  field.state.value.length >=
-                                    MAX_LISTS_FOR_NEW_CONTACT
-                                ) {
-                                  return;
+                        return (
+                          <li
+                            className="flex min-h-11 shrink-0 items-center gap-3 border-b border-kumo-hairline py-2 first:border-t"
+                            key={list.id}
+                          >
+                            <Checkbox
+                              checked={isChecked}
+                              disabled={atLimit}
+                              label={list.name}
+                              onCheckedChange={(checked) => {
+                                if (checked) {
+                                  if (
+                                    isChecked ||
+                                    field.state.value.length >=
+                                      MAX_LISTS_FOR_NEW_CONTACT
+                                  ) {
+                                    return;
+                                  }
+
+                                  field.handleChange([
+                                    ...field.state.value,
+                                    list.id,
+                                  ]);
+                                } else {
+                                  field.handleChange(
+                                    field.state.value.filter(
+                                      (id) => id !== list.id
+                                    )
+                                  );
                                 }
-
-                                field.handleChange([
-                                  ...field.state.value,
-                                  list.id,
-                                ]);
-                              } else {
-                                field.handleChange(
-                                  field.state.value.filter(
-                                    (id) => id !== list.id
-                                  )
-                                );
-                              }
-                            }}
-                          />
-                          <span className="ml-auto shrink-0 text-sm text-kumo-subtle tabular-nums">
-                            {formatCount(list.subscriptions.subscribed)}{" "}
-                            subscribed
-                          </span>
-                        </li>
-                      );
-                    })}
+                              }}
+                            />
+                            <span className="ml-auto shrink-0 text-sm text-kumo-subtle tabular-nums">
+                              {formatCount(list.subscriptions.subscribed)}{" "}
+                              subscribed
+                            </span>
+                          </li>
+                        );
+                      })
+                    )}
                   </ul>
                 </fieldset>
               );

@@ -158,7 +158,7 @@ describe("Account security page", () => {
     await authClient.$store.atoms.session?.get().refetch();
     renderPage({ activeTab: "sessions" });
 
-    await expect(screen.findByText("This device")).resolves.toBeDefined();
+    await expect(screen.findByText("Current session")).resolves.toBeDefined();
     expect(screen.getByText("macOS · Safari")).toBeDefined();
     expect(screen.getByText("iOS · Mobile Safari")).toBeDefined();
 

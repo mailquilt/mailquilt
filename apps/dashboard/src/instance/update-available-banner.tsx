@@ -1,8 +1,7 @@
-import { Banner, Button, LinkButton } from "@cloudflare/kumo";
 import { useRef, useState } from "react";
 
 import { ArrowSquareOutIcon, XIcon } from "../icons/icons.tsx";
-import { useUpdateCheck } from "./instance-api.ts";
+import { useInstanceStatus, useUpdateCheck } from "./instance-api.ts";
 
 const DISMISSED_VERSION_KEY = "mailquilt.dismissedUpdateVersion";
 
@@ -25,13 +24,16 @@ const writeDismissedVersion = (version: string) => {
 };
 
 /**
- * Dismissible notice in the app shell for instance admins when `/api/instance/update`
- * reports a newer Mailquilt release (#40). Remembers dismissal per version.
+ * Compact, dismissible update notice in the sidebar footer for self-hosted
+ * instance admins when `/api/instance/update` reports a newer Mailquilt
+ * release (#40). Hidden on hosted installs and remembers dismissal per version.
  */
 export const UpdateAvailableBanner = () => {
-  const update = useUpdateCheck(true);
+  const status = useInstanceStatus();
+  const isSelfHosted = status.data?.hosted !== true;
+  const update = useUpdateCheck(isSelfHosted);
 
-  const bannerRef = useRef<HTMLDivElement>(null);
+  const noticeRef = useRef<HTMLElement>(null);
 
   const [dismissedVersion, setDismissedVersion] = useState<string | null>(
     readDismissedVersion
@@ -40,6 +42,7 @@ export const UpdateAvailableBanner = () => {
   const { data } = update;
 
   if (
+    !isSelfHosted ||
     !data ||
     !data.updateAvailable ||
     !data.latestVersion ||
@@ -50,70 +53,52 @@ export const UpdateAvailableBanner = () => {
 
   const latest = data.latestVersion;
 
-  const currentPart = data.currentVersion
-    ? ` (you’re running ${data.currentVersion})`
-    : "";
-
   return (
-    <div
-      className="mx-auto w-full max-w-[96rem] px-(--gutter) pt-4"
-      ref={bannerRef}
+    <aside
+      aria-label="Update available"
+      className="mq-frame-notice flex flex-col gap-1.5 rounded-lg border border-(--mq-frame-line) bg-(--mq-frame-hover) px-2.5 py-2 text-xs text-kumo-default"
+      ref={noticeRef}
     >
-      <Banner variant="default">
-        <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <p className="leading-snug font-medium">Update available</p>
-            <p className="text-sm leading-snug break-words text-kumo-subtle">
-              Mailquilt {latest} is available{currentPart}. Pull the new release
-              or set{" "}
-              <code className="font-mono break-all">
-                DISABLE_UPDATE_CHECK=true
-              </code>{" "}
-              to hide update checks.
-            </p>
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {data.releaseUrl ? (
-              <LinkButton
-                href={data.releaseUrl}
-                rel="noopener noreferrer"
-                size="sm"
-                target="_blank"
-                variant="secondary"
-              >
-                Release notes
-                <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
-              </LinkButton>
-            ) : null}
-            <Button
-              aria-label={`Dismiss update notice for ${latest}`}
-              onClick={() => {
-                if (
-                  bannerRef.current &&
-                  document.activeElement instanceof Node &&
-                  bannerRef.current.contains(document.activeElement)
-                ) {
-                  const target =
-                    document.querySelector<HTMLElement>("#main") ??
-                    document.querySelector<HTMLElement>("main") ??
-                    document.querySelector<HTMLElement>("h1");
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate font-medium text-kumo-strong">
+          Update available · {latest}
+        </span>
+        <button
+          aria-label={`Dismiss update notice for ${latest}`}
+          className="inline-flex size-6 shrink-0 items-center justify-center rounded text-kumo-subtle hover:bg-white/10 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+          onClick={() => {
+            if (
+              noticeRef.current &&
+              document.activeElement instanceof Node &&
+              noticeRef.current.contains(document.activeElement)
+            ) {
+              const target =
+                document.querySelector<HTMLElement>("#main") ??
+                document.querySelector<HTMLElement>("main") ??
+                document.querySelector<HTMLElement>("h1");
 
-                  target?.focus({ preventScroll: true });
-                }
+              target?.focus({ preventScroll: true });
+            }
 
-                writeDismissedVersion(latest);
-                setDismissedVersion(latest);
-              }}
-              size="sm"
-              type="button"
-              variant="secondary"
-            >
-              <XIcon aria-hidden="true" className="size-3.5" />
-              Dismiss
-            </Button>
-          </div>
-        </div>
-      </Banner>
-    </div>
+            writeDismissedVersion(latest);
+            setDismissedVersion(latest);
+          }}
+          type="button"
+        >
+          <XIcon aria-hidden="true" className="size-3.5" />
+        </button>
+      </div>
+      {data.releaseUrl ? (
+        <a
+          className="inline-flex w-fit items-center gap-1 text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+          href={data.releaseUrl}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          Release notes
+          <ArrowSquareOutIcon aria-hidden="true" className="size-3" />
+        </a>
+      ) : null}
+    </aside>
   );
 };

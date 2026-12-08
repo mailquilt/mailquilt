@@ -65,6 +65,8 @@ declare module "@tanstack/react-router" {
      * state, not the URL, so it never reaches server logs.
      */
     verificationEmail?: string;
+    /** Preserves invited sign-up origin across `/check-your-inbox` so "use a different address" returns to `/sign-up?invited=1`. */
+    verificationInvited?: boolean;
     /** Set on the way from first-run setup, to Instance settings (which then welcomes the new instance admin) or, when its sign-in failed, to sign-in. */
     justSetUp?: boolean;
   }

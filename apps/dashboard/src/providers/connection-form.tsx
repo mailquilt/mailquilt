@@ -116,7 +116,8 @@ const ACCOUNT_CHANGED_MESSAGE =
 
 const RATE_MESSAGE = `Enter a whole number of emails from ${MIN_EMAILS_PER_MINUTE} to ${MAX_EMAILS_PER_MINUTE.toLocaleString("en")} a minute.`;
 
-const FIELD = "w-full max-sm:h-11 pointer-coarse:h-11";
+const FIELD =
+  "w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
 
 /** What the form hands back: the connection to save, its credentials left out to keep the saved ones. */
 export type ConnectionFormResult = ConnectionToSave;

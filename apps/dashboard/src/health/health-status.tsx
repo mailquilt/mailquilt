@@ -18,13 +18,13 @@ const healthQuery = queryOptions({
 const PROBLEMS = {
   api: {
     description:
-      "Nothing loads or saves until it’s back. This clears by itself once it answers.",
-    title: "Can’t reach the Mailquilt API",
+      "Nothing loads or saves until it’s back. This clears by itself once it reconnects.",
+    title: "Can’t reach Mailquilt",
   },
   database: {
     description:
-      "Signing in and saving won’t work until Postgres answers at DATABASE_URL. This clears by itself once it does.",
-    title: "Mailquilt can’t reach its database",
+      "Signing in and saving won’t work until service recovers. This clears by itself once it does.",
+    title: "Mailquilt is temporarily unavailable",
   },
 } as const;
 
