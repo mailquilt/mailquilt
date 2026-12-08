@@ -12,6 +12,7 @@ from ledger import (
     ID,
     KEPT,
     SEVERITIES,
+    SWEEP_SEVERITIES,
     VERDICTS,
     VERIFIED,
     build,
@@ -84,15 +85,15 @@ READERS = {"a": "as listed", "b": "reversed", "c": "largest file first"}
 def missing_returns(ledger):
     """Slices, slice readers and flows with no notes file yet: what a stopped run starts again.
 
-    A slice has one reviewer, or readers a, b and c on a hotspot slice in Deep mode. A slice with a reader a also
-    needs its reader b, since readers come in pairs when the user asks for two.
+    A slice has one reviewer, or readers a and b on a hotspot slice in Deep mode (three readers a, b and c
+    when reader c was requested). A slice with a reader a or b also needs its pair.
     """
     problems = []
     hot = {r["slice"] for r in ledger["rows"] if r["slice"] != "excluded" and r["note"] == "hot"}
     for name in sorted(set(files_by_slice(ledger["rows"])) | set(ledger["flows"]), key=slice_order):
-        if ledger["mode"] == "deep" and name in hot:
+        if f"{name}-c" in ledger["returned"]:
             readers = "abc"
-        elif f"{name}-a" in ledger["returned"] or f"{name}-b" in ledger["returned"]:
+        elif (ledger["mode"] == "deep" and name in hot) or f"{name}-a" in ledger["returned"] or f"{name}-b" in ledger["returned"]:
             readers = "ab"
         else:
             if name not in ledger["returned"]:
@@ -321,13 +322,18 @@ def lesson_problems(ledger):
     return problems
 
 
+def counts_for_sweep(ledger, fid):
+    """A finding requires a sweep if it's verified and at medium or above."""
+    return ledger["verdicts"].get(fid, ("",))[0] in VERIFIED and final_severity(ledger, fid) in SWEEP_SEVERITIES
+
+
 def unswept(ledger):
-    """Every verified finding at low or above, other than the sweep's own, says what was searched for more of its cause."""
+    """Every verified finding at medium or above, other than the sweep's own, says what was searched for more of its cause."""
     swept = {primary(ledger, f) for f in ledger["swept"] if f in ledger["finds"]}
     problems = []
     for fid in sorted(ledger["finds"], key=finding_order):
         # Findings with a P ID (P1-, P2-) come from the sweep agents.
-        if re.match(r"P\d*-", fid) or fid in ledger["dups"] or not counts_for_lesson(ledger, fid) or fid in swept:
+        if re.match(r"P\d*-", fid) or fid in ledger["dups"] or not counts_for_sweep(ledger, fid) or fid in swept:
             continue
         problems.append(f"NOT SWEPT    {fid}: search the repo for more of its cause and add SWEPT {fid}: <what you searched> -> <what it found>")
     for fid, (text, where) in sorted(ledger["swept"].items()):

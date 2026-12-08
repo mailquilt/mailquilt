@@ -6,9 +6,9 @@ Lessons are written in Standard and Deep mode, after the ledger check passes, so
 
 ## Hand the sweep to fresh agents
 
-This section is for the lead. Before grouping findings into lessons, have the repo swept for more of each verified finding's cause.
+This section is for the lead. Before grouping findings into lessons, have the repo swept for more of each verified `medium` and above finding's cause (sweeping `low` findings has negligible ROI on large repos; pass `--include-low` if the user specifically asks to sweep `low` findings too).
 
-Don't do the sweep yourself. By now your context holds the whole audit, and a lead sweeping at the end of it settles for the first search. Run `python3 <skill-dir>/scripts/audit.py sweep-plan <audit-dir> --write-inputs` to batch unswept verified findings (about 40 each, keeping each slice's or flow's findings together) into `inputs/SWEEP-<n>.txt`, then hand each batch to a fresh agent that raised none of the findings, all started at once:
+Don't do the sweep yourself. By now your context holds the whole audit, and a lead sweeping at the end of it settles for the first search. Run `python3 <skill-dir>/scripts/audit.py sweep-plan <audit-dir> --write-inputs` to batch unswept verified findings at `medium` and above (about 40 each, keeping each slice's or flow's findings together) into `inputs/SWEEP-<n>.txt`, then hand each batch to a fresh agent that raised none of the findings, in parallel waves (8–12 concurrent):
 
 ```text
 You're sweeping a codebase audit of <repo path> at commit <commit> for more of each verified finding's cause.
@@ -18,7 +18,7 @@ Write the SWEPT lines and the new findings' FIND, CITE, FIX and LIKE lines, with
 Don't verify the new findings or write lessons. Return only how many lines you wrote.
 ```
 
-When they're done, verify the new findings as any finding is, into `verify/SWEEP.txt`, and run the check again. In Standard and Deep, the check reports a finding with no `SWEPT` line as `NOT SWEPT`, so no finding's cause goes unsearched.
+When they're done, verify the new findings as any finding is, into `verify/SWEEP.txt` (or `verify-plan` groups), and run the check again. In Standard and Deep, the check reports any verified finding at `medium` or above with no `SWEPT` line as `NOT SWEPT`, so no serious finding's cause goes unsearched.
 
 ## Sweep for more of each pattern
 

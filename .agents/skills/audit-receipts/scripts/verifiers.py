@@ -6,15 +6,17 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from ledger import VERIFIED, build, files_by_slice, final_severity, owner, primary, read_ledger, read_scope
+from ledger import SWEEP_SEVERITIES, VERIFIED, build, files_by_slice, final_severity, owner, primary, read_ledger, read_scope
 from shared import finding_order, slice_order
 
 # Share of each slice's files whose notes a verifier checks against the file.
 SPOT_SHARE = 0.05
 MIN_SPOTS = 2
 
-# Findings below medium are batched; large audits shard batches so one verifier isn't overloaded.
+# Findings at medium+ are packed into balanced verifier groups (~15 findings each) so large repos don't spawn
+# dozens of 1-3 finding verifiers; findings below medium are sharded into low/nit batches (~40 each).
 BATCHED = {"low", "nit"}
+DEFAULT_VERIFY_SIZE = 15
 DEFAULT_BATCH_SIZE = 40
 DEFAULT_DEDUPE_WINDOW = 10
 
@@ -42,10 +44,70 @@ def spots(args):
     return 0
 
 
+def _owner_kind(name):
+    """Groups slice owners with slices, flow owners with flows, and system/sweep/lead together when packing verifiers."""
+    if re.match(r"^S\d+$", name):
+        return "slice"
+    if re.match(r"^F\d+$", name):
+        return "flow"
+    return "other"
+
+
+def pack_medium_groups(own, spot_files, verify_size):
+    """Packs neighboring medium+ owners into balanced verifier groups up to verify_size findings.
+
+    A group holding one owner keeps that owner's name (such as S1 or F2). Combined groups are named verify-1,
+    verify-2, ...; oversized single owners (> 2 * verify_size) are sharded as <name>-1, <name>-2, ...
+    """
+    raw_groups = []
+    cur_owners, cur_fids, cur_spots, cur_kind = [], [], [], None
+
+    def flush():
+        nonlocal cur_owners, cur_fids, cur_spots, cur_kind
+        if cur_fids:
+            raw_groups.append((cur_owners, cur_fids, cur_spots))
+        cur_owners, cur_fids, cur_spots, cur_kind = [], [], [], None
+
+    for name in sorted(own, key=slice_order):
+        fids = own[name]
+        spots_list = sorted(spot_files.get(name, ()))
+        if len(fids) > verify_size * 2:
+            flush()
+            chunks = [fids[i:i + verify_size] for i in range(0, len(fids), verify_size)]
+            spot_buckets = [[] for _ in chunks]
+            for idx, path in enumerate(spots_list):
+                spot_buckets[idx % len(chunks)].append(path)
+            for idx, (chunk, sp) in enumerate(zip(chunks, spot_buckets), 1):
+                raw_groups.append(([f"{name}-{idx}"], chunk, sp))
+            continue
+        kind = _owner_kind(name)
+        if cur_fids and (kind != cur_kind or len(cur_fids) + len(fids) > verify_size):
+            flush()
+        cur_kind = kind
+        cur_owners.append(name)
+        cur_fids.extend(fids)
+        cur_spots.extend(spots_list)
+    flush()
+
+    named = []
+    packed_idx = 0
+    for owners, fids, spots_list in raw_groups:
+        if len(owners) == 1:
+            gname = owners[0]
+            label = gname
+        else:
+            packed_idx += 1
+            gname = f"verify-{packed_idx}"
+            label = f"{gname} ({' '.join(owners)})"
+        named.append((gname, label, fids, spots_list))
+    return named
+
+
 def verify_plan(args):
-    """Prints which findings and spot checks each verifier gets: one verifier per slice or flow for findings at
+    """Prints which findings and spot checks each verifier gets: balanced verifier groups for findings at
     medium and above, and sharded batches for low and nit findings and the spot checks of slices with no verifier."""
     folder = Path(args.dir)
+    verify_size = max(1, getattr(args, "verify_size", DEFAULT_VERIFY_SIZE))
     batch_size = max(1, getattr(args, "batch_size", DEFAULT_BATCH_SIZE))
     write_inputs = getattr(args, "write_inputs", False)
     ledger, problems, _ = build(folder)
@@ -57,15 +119,13 @@ def verify_plan(args):
     own, batch, done = findings_to_verify(ledger)
     spot_files = spots_to_check(ledger)
     batch_spots = []
+    for name in sorted(set(spot_files) - set(own), key=slice_order):
+        batch_spots += sorted(spot_files[name])
     groups = []
-    for name in sorted(set(own) | set(spot_files), key=slice_order):
-        spots_list = sorted(spot_files[name])
+    for gname, label, fids, spots_list in pack_medium_groups(own, spot_files, verify_size):
         spots_text = f"; spot checks {' '.join(spots_list)}" if spots_list else ""
-        if own[name]:
-            print(f"{name}: one verifier for {len(own[name])} at medium or above: {' '.join(own[name])}{spots_text}")
-            groups.append((name, own[name], spots_list))
-        else:
-            batch_spots += spots_list
+        print(f"{label}: one verifier for {len(fids)} at medium or above: {' '.join(fids)}{spots_text}")
+        groups.append((gname, fids, spots_list))
     if batch or batch_spots:
         if len(batch) <= batch_size:
             spots_text = f"; spot checks {' '.join(batch_spots)}" if batch_spots else ""
@@ -126,17 +186,19 @@ def write_verifier_inputs(folder, groups, rows=None):
 
 
 def sweep_plan(args):
-    """Groups unswept verified findings (low and above, excluding P- sweep findings) into parallel sweep batches."""
+    """Groups unswept verified findings (medium and above by default, or low+ with --include-low) into parallel sweep batches."""
     folder = Path(args.dir)
     batch_size = max(1, getattr(args, "batch_size", DEFAULT_BATCH_SIZE))
     write_inputs = getattr(args, "write_inputs", False)
+    include_low = getattr(args, "include_low", False)
+    allowed = SWEEP_SEVERITIES | ({"low"} if include_low else set())
     ledger, _, _ = build(folder)
     swept = {primary(ledger, f) for f in ledger["swept"] if f in ledger["finds"]}
     by_owner = defaultdict(list)
     for fid in sorted(ledger["finds"], key=finding_order):
         if re.match(r"P\d*-", fid) or fid in ledger["dups"] or fid in swept:
             continue
-        if ledger["verdicts"].get(fid, ("",))[0] not in VERIFIED or final_severity(ledger, fid) == "nit":
+        if ledger["verdicts"].get(fid, ("",))[0] not in VERIFIED or final_severity(ledger, fid) not in allowed:
             continue
         by_owner[owner(ledger["finds"][fid]["where"]) or "lead"].append(fid)
     # Keep each slice's or flow's findings together where they fit in a batch.

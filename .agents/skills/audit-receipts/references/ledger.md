@@ -22,11 +22,11 @@ Everything else in the audit folder is for agents to read, and the check ignores
 | `map.md` | you | the system, the bar, rules, decisions, and flows as `- F<n>.` items |
 | `lead.txt` | you | `MODE`, `BAR`, `TOOL`, `GAP`, your `T-` findings, `DUP`, `SCORE`, `DECISION`, `ROUTE`, `LESSON`, `NOLESSON`, `PRIOR`, `SUMMARY` |
 | `notes/<S3>.txt`, `notes/<F2>.txt` | each slice and flow reviewer | `FILE`, `FIND`, `CITE`, `FIX`, `BARPOINT` |
-| `notes/<S3>-a.txt`, `-b`, `-c` | the three readers of a hotspot slice in Deep mode, or readers a and b of any slice when the user asked for two readers | the same |
+| `notes/<S3>-a.txt`, `-b` (`-c`) | the two readers of a hotspot slice in Deep mode (plus optional reader c if asked), or readers a and b of any slice when the user asked for two readers | the same |
 | `notes/SYS.txt` | the system reviewer, in Deep mode | the same |
-| `notes/SWEEP-<n>.txt` | each sweep agent | `SWEPT` for each verified finding; `FIND`, `CITE`, `FIX`; and `LIKE <P1-n> <id>` for the finding each repeats |
+| `notes/SWEEP-<n>.txt` | each sweep agent | `SWEPT` for each verified finding at `medium` and above; `FIND`, `CITE`, `FIX`; and `LIKE <P1-n> <id>` for the finding each repeats |
 | `verify/SWEEP.txt` | the sweep findings' verifier | verdicts |
-| `inputs/<group>.txt` | `audit.py verify-plan --write-inputs` (or you) | what one verifier checks, for each group `verify-plan` prints: the `FIND`, `CITE`, `FIX` and `BARPOINT` lines, copied, and the spot files' `FILE` lines |
+| `inputs/<group>.txt` | `audit.py verify-plan --write-inputs` (or you) | what one verifier checks, for each packed group `verify-plan` prints (`verify-<n>`, solo slice/flow name, or `batch-<n>`): the `FIND`, `CITE`, `FIX` and `BARPOINT` lines, copied, and the spot files' `FILE` lines |
 | `verify/<group>.txt`, `verify/recheck-<n>.txt` | each verifier | `VERDICT`, `PROOF`, `SEVERITY`, `REFUTE`, `BARPOINT`, `SPOT` |
 
 A recheck's verdict replaces the earlier one, with its `SEVERITY`, `PROOF`, `REFUTE` and `BARPOINT` lines. So a recheck that leaves a finding at the bar writes its own `BARPOINT`. The highest recheck number wins.
