@@ -1,7 +1,11 @@
 import { CloudflareEmailProvider, SendDeferred } from "@repo/core";
 import type { CloudflareEmailSettings, OutgoingEmail } from "@repo/core";
-import type { Sender } from "@repo/domain";
-import { SendFailed } from "@repo/domain";
+import type {
+  CloudflareAccountSummary,
+  CloudflareInspection,
+  Sender,
+} from "@repo/domain";
+import { CloudflareAccountId, SendFailed } from "@repo/domain";
 import { Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import type { HttpClientResponse } from "effect/http";
@@ -15,6 +19,15 @@ const PROVIDER = "Cloudflare";
 
 const sendUrl = (settings: CloudflareEmailSettings) =>
   `https://api.cloudflare.com/client/v4/accounts/${settings.account.accountId}/email/sending/send`;
+
+const ACCOUNTS_URL =
+  "https://api.cloudflare.com/client/v4/accounts?per_page=50";
+
+const TOKEN_VERIFY_URL =
+  "https://api.cloudflare.com/client/v4/user/tokens/verify";
+
+const limitsUrl = (accountId: string) =>
+  `https://api.cloudflare.com/client/v4/accounts/${accountId}/email/sending/limits`;
 
 const LINE_BREAKS = /[\r\n]+/gu;
 
@@ -78,9 +91,33 @@ const Refusal = Schema.Struct({
 
 const decodeSent = Schema.decodeUnknownOption(Sent);
 
+const AccountsResponse = Schema.Struct({
+  result: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      name: Schema.String,
+    })
+  ),
+});
+
+const TokenVerifyResponse = Schema.Struct({
+  result: Schema.Struct({
+    status: Schema.String,
+  }),
+});
+
+const decodeAccounts = Schema.decodeUnknownOption(AccountsResponse);
+
+const decodeTokenVerify = Schema.decodeUnknownOption(TokenVerifyResponse);
+
+const decodeAccountId = Schema.decodeUnknownOption(CloudflareAccountId);
+
 const decodeRefusal = Schema.decodeUnknownOption(
   Schema.fromJsonString(Refusal)
 );
+
+const toSendFailedOnly = (error: SendFailed | SendDeferred) =>
+  error._tag === "SendDeferred" ? error.failed : error;
 
 // WARNING: Free plans send only to addresses verified in the account; that refuses one recipient, not the connection, so the rest of the batch still goes to the verified ones.
 const RECIPIENT_PLAN_RESTRICTED = 10_208;
@@ -172,7 +209,133 @@ export const cloudflareEmailProviderLayer = Layer.effect(
   Effect.gen(function* cloudflareEmailProvider() {
     const http = yield* HttpClient.HttpClient;
 
+    const get = (apiToken: string, url: string) =>
+      http
+        .execute(
+          HttpClientRequest.get(url).pipe(
+            HttpClientRequest.bearerToken(apiToken)
+          )
+        )
+        .pipe(
+          Effect.catchTag("HttpClientError", (failure) =>
+            Effect.fail(toSendFailedOnly(unanswered(PROVIDER, failure)))
+          )
+        );
+
     return {
+      inspect: (credentials, providedAccountId) =>
+        Effect.gen(function* inspectCloudflare() {
+          const apiToken = Redacted.value(credentials.apiToken);
+
+          if (!HEADER_SAFE_TOKEN.test(apiToken)) {
+            return yield* INVALID_TOKEN;
+          }
+
+          let accounts: (typeof CloudflareAccountSummary.Type)[] = [];
+          let accountLookupAllowed = true;
+          let selectedAccountId: string | null = providedAccountId ?? null;
+
+          if (selectedAccountId === null) {
+            const accountsResponse = yield* get(apiToken, ACCOUNTS_URL);
+
+            if (
+              accountsResponse.status >= 200 &&
+              accountsResponse.status < 300
+            ) {
+              const parsed = yield* accountsResponse.json.pipe(
+                Effect.map(decodeAccounts),
+                Effect.orElseSucceed(() => Option.none())
+              );
+
+              if (Option.isSome(parsed)) {
+                accounts = parsed.value.result.flatMap((entry) => {
+                  const id = decodeAccountId(entry.id);
+
+                  return Option.isSome(id)
+                    ? [{ id: id.value, name: entry.name }]
+                    : [];
+                });
+              }
+
+              if (accounts.length === 1 && accounts[0] !== undefined) {
+                selectedAccountId = accounts[0].id;
+              } else if (accounts.length > 1) {
+                return {
+                  accountLookupAllowed: true,
+                  accounts,
+                  provider: "cloudflare" as const,
+                  selectedAccountId: null,
+                  sendingReady: false,
+                } satisfies typeof CloudflareInspection.Type;
+              } else {
+                accountLookupAllowed = false;
+              }
+            } else {
+              const verifyResponse = yield* get(
+                apiToken,
+                TOKEN_VERIFY_URL
+              ).pipe(Effect.orElseSucceed(() => null));
+
+              const active =
+                verifyResponse !== null &&
+                verifyResponse.status >= 200 &&
+                verifyResponse.status < 300 &&
+                Option.match(
+                  yield* verifyResponse.json.pipe(
+                    Effect.map(decodeTokenVerify),
+                    Effect.orElseSucceed(() => Option.none())
+                  ),
+                  {
+                    onNone: () => false,
+                    onSome: (body) => body.result.status === "active",
+                  }
+                );
+
+              if (!active) {
+                return yield* refusal(accountsResponse).pipe(
+                  Effect.map(toSendFailedOnly),
+                  Effect.flatMap(Effect.fail)
+                );
+              }
+
+              accountLookupAllowed = false;
+            }
+          }
+
+          if (selectedAccountId === null) {
+            return {
+              accountLookupAllowed,
+              accounts,
+              provider: "cloudflare" as const,
+              selectedAccountId: null,
+              sendingReady: false,
+            } satisfies typeof CloudflareInspection.Type;
+          }
+
+          const limitsResponse = yield* get(
+            apiToken,
+            limitsUrl(selectedAccountId)
+          );
+
+          if (limitsResponse.status < 200 || limitsResponse.status > 299) {
+            return yield* refusal(limitsResponse).pipe(
+              Effect.map(toSendFailedOnly),
+              Effect.flatMap(Effect.fail)
+            );
+          }
+
+          return {
+            accountLookupAllowed,
+            accounts,
+            provider: "cloudflare" as const,
+            selectedAccountId,
+            sendingReady: true,
+          } satisfies typeof CloudflareInspection.Type;
+        }).pipe(
+          Effect.timeout(REQUEST_TIMEOUT),
+          Effect.catchTag("TimeoutError", () => Effect.fail(TIMED_OUT))
+        ),
+
       send: (settings, email) =>
         Effect.gen(function* send() {
           const apiToken = Redacted.value(settings.credentials.apiToken);

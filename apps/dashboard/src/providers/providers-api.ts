@@ -4,6 +4,7 @@ import type {
   OrganizationId,
   ProviderConnection,
   ProviderConnectionId,
+  ProviderSetupSessionId,
   Sender,
   SesAccount,
   SesCredentials,
@@ -42,6 +43,7 @@ export type ConnectionToSave =
     })
   | (Extract<ConnectionSettings, { readonly provider: "ses" }> & {
       readonly credentials?: typeof SesCredentials.Type;
+      readonly setupSessionId?: ProviderSetupSessionId;
     })
   | (Extract<ConnectionSettings, { readonly provider: "cloudflare" }> & {
       readonly credentials?: typeof CloudflareCredentials.Type;
@@ -98,6 +100,23 @@ const useChangeConnections = (organizationId: OrganizationId) => {
   };
 };
 
+interface SesRoleAccountPayload {
+  readonly authMode: "iam-role";
+  configurationSetName?: string | null;
+  readonly region: string;
+  readonly roleArn: string;
+}
+
+interface SesAccessKeyConnectionPayload {
+  readonly credentials: typeof SesCredentials.Type;
+  readonly emailsPerMinute: number | null;
+  readonly from: typeof Sender.Type;
+  readonly name: string;
+  readonly provider: "ses";
+  readonly ses: typeof SesAccount.Type;
+  setupSessionId?: ProviderSetupSessionId;
+}
+
 // WARNING: SES always needs its access key and Cloudflare Email its API token, and a new SMTP server without a sign-in leaves `credentials` out rather than sending `null`, which create refuses.
 const newConnectionPayload = (connection: ConnectionToSave) => {
   if (connection.provider === "cloudflare") {
@@ -107,9 +126,50 @@ const newConnectionPayload = (connection: ConnectionToSave) => {
   }
 
   if (connection.provider === "ses") {
-    return connection.credentials === undefined
-      ? undefined
-      : { ...connection, credentials: connection.credentials };
+    if (
+      connection.ses.authMode === "iam-role" &&
+      connection.ses.roleArn !== undefined &&
+      connection.ses.roleArn !== null &&
+      connection.setupSessionId !== undefined
+    ) {
+      const ses: SesRoleAccountPayload = {
+        authMode: "iam-role",
+        region: connection.ses.region,
+        roleArn: connection.ses.roleArn,
+      };
+
+      if (connection.ses.configurationSetName !== undefined) {
+        ses.configurationSetName = connection.ses.configurationSetName;
+      }
+
+      return {
+        emailsPerMinute: connection.emailsPerMinute,
+        from: connection.from,
+        name: connection.name,
+        provider: "ses" as const,
+        ses,
+        setupSessionId: connection.setupSessionId,
+      };
+    }
+
+    if (connection.credentials === undefined) {
+      return;
+    }
+
+    const payload: SesAccessKeyConnectionPayload = {
+      credentials: connection.credentials,
+      emailsPerMinute: connection.emailsPerMinute,
+      from: connection.from,
+      name: connection.name,
+      provider: "ses",
+      ses: connection.ses,
+    };
+
+    if (connection.setupSessionId !== undefined) {
+      payload.setupSessionId = connection.setupSessionId;
+    }
+
+    return payload;
   }
 
   const { credentials, ...settings } = connection;
@@ -213,6 +273,85 @@ export const useMakeCampaignDefault = (organizationId: OrganizationId) => {
       ),
   });
 };
+
+/** Candidate credentials to inspect before saving a Provider Connection. */
+export type InspectConnectionInput =
+  | {
+      readonly credentials?: typeof SesCredentials.Type;
+      readonly provider: "ses";
+      readonly ses: typeof SesAccount.Type;
+      readonly setupSessionId?: ProviderSetupSessionId;
+    }
+  | {
+      readonly accountId?: string;
+      readonly credentials: typeof CloudflareCredentials.Type;
+      readonly provider: "cloudflare";
+    }
+  | {
+      readonly credentials?: typeof SmtpCredentials.Type;
+      readonly provider: "smtp";
+      readonly smtp: typeof SmtpServer.Type;
+    };
+
+/** Inspects candidate Provider Connection credentials before saving. */
+export const useInspectProviderConnection = (organizationId: OrganizationId) =>
+  useMutation({
+    mutationFn: (payload: InspectConnectionInput) =>
+      callApi((client) =>
+        client.providerConnections.inspect({
+          params: { organizationId },
+          payload,
+        })
+      ),
+  });
+
+/** Starts a guided 1-click AWS CloudFormation SES setup session. */
+export const useCreateSesSetupSession = (organizationId: OrganizationId) =>
+  useMutation({
+    mutationFn: (payload: {
+      readonly configurationSetName?: string;
+      readonly domain?: string;
+      readonly region: string;
+    }) =>
+      callApi((client) =>
+        client.providerConnections.createSesSetupSession({
+          params: { organizationId },
+          payload,
+        })
+      ),
+  });
+
+const SETUP_SESSION_POLL_MS = 3000;
+
+/** Polls a guided AWS SES setup session until SNS confirms its webhook subscription. */
+export const useSesSetupSession = (
+  organizationId: OrganizationId,
+  setupSessionId: ProviderSetupSessionId | undefined,
+  { poll = false }: { readonly poll?: boolean } = {}
+) =>
+  useQuery({
+    enabled: setupSessionId !== undefined,
+    queryFn: ({ signal }) =>
+      setupSessionId === undefined
+        ? Promise.reject(new Error("Missing setup session ID"))
+        : callApi(
+            (client) =>
+              client.providerConnections.getSesSetupSession({
+                params: { organizationId, setupSessionId },
+              }),
+            signal
+          ),
+    queryKey: [
+      ...connectionsKey(organizationId),
+      "ses-setup-session",
+      setupSessionId ?? "",
+    ],
+    refetchInterval: (query) =>
+      poll && query.state.data?.snsConfirmedAt === null
+        ? SETUP_SESSION_POLL_MS
+        : false,
+    retry: false,
+  });
 
 /** Sends a test email through a connection. */
 export const useSendTestEmail = (

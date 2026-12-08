@@ -317,6 +317,7 @@ describe("checking a Sending Domain's DNS", () => {
           record: "v=DMARC1; p=quarantine",
           status: "pass",
         },
+        dnsHost: "unknown",
         returnPath: {
           aligned: true,
           hasMx: true,

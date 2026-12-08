@@ -224,7 +224,7 @@ const MAX_REGION_LENGTH = 30;
 
 const AWS_REGION = /^[a-z]{2}(?:-[a-z]+)+-\d{1,2}$/u;
 
-const SesRegion = Schema.Trim.check(
+export const SesRegion = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter the AWS Region." }),
   Schema.isMaxLength(MAX_REGION_LENGTH, {
     message: `Use at most ${MAX_REGION_LENGTH} characters.`,
@@ -234,8 +234,55 @@ const SesRegion = Schema.Trim.check(
   })
 );
 
+const MAX_ROLE_ARN_LENGTH = 600;
+
+const AWS_ROLE_ARN =
+  /^arn:aws(?:-us-gov)?:iam::\d{12}:role\/[\w+=,.@/-]{1,512}$/u;
+
+/** An AWS IAM Role ARN assumed via STS `AssumeRole` on hosted installs. */
+export const AwsRoleArn = Schema.Trim.check(
+  Schema.isNonEmpty({ message: "Enter the IAM role ARN." }),
+  Schema.isMaxLength(MAX_ROLE_ARN_LENGTH, {
+    message: `Use at most ${MAX_ROLE_ARN_LENGTH} characters.`,
+  }),
+  Schema.isPattern(AWS_ROLE_ARN, {
+    message:
+      "Enter an IAM role ARN like arn:aws:iam::123456789012:role/mailquilt.",
+  })
+);
+
+/** How Mailquilt authenticates to an Amazon SES account. */
+export const SesAuthModeSchema = Schema.Literals(["access-key", "iam-role"]);
+
+export type SesAuthMode = typeof SesAuthModeSchema.Type;
+
+const MAX_CONFIGURATION_SET_LENGTH = 64;
+
+const SES_CONFIGURATION_SET_NAME = /^[A-Za-z0-9_-]+$/u;
+
+/**
+ * An Amazon SES Configuration Set name, used to route bounce and complaint
+ * events to SNS without wiring each verified identity by hand.
+ */
+export const SesConfigurationSetName = Schema.Trim.check(
+  Schema.isNonEmpty({ message: "Enter a configuration set name." }),
+  Schema.isMaxLength(MAX_CONFIGURATION_SET_LENGTH, {
+    message: `Use at most ${MAX_CONFIGURATION_SET_LENGTH} characters.`,
+  }),
+  Schema.isPattern(SES_CONFIGURATION_SET_NAME, {
+    message: "Use only letters, numbers, hyphens and underscores.",
+  })
+);
+
 /** Which SES account an SES Provider Connection sends through. Holds no credentials. */
-export const SesAccount = Schema.Struct({ region: SesRegion });
+export const SesAccount = Schema.Struct({
+  authMode: Schema.optionalKey(SesAuthModeSchema),
+  configurationSetName: Schema.optionalKey(
+    Schema.NullOr(SesConfigurationSetName)
+  ),
+  region: SesRegion,
+  roleArn: Schema.optionalKey(Schema.NullOr(AwsRoleArn)),
+});
 
 /**
  * The IAM access key an SES Provider Connection signs its requests with.
@@ -245,6 +292,17 @@ export const SesCredentials = Schema.Struct({
   accessKeyId: AccessKeyPart("Enter the access key ID."),
   secretAccessKey: AccessKeyPart("Enter the secret access key."),
 });
+
+const SesRoleCredentials = Schema.Struct({
+  authMode: Schema.Literal("iam-role"),
+  externalId: AccessKeyPart("ExternalId is required."),
+});
+
+/** Any credentials sealed in Postgres for an Amazon SES Provider Connection. */
+export const StoredSesCredentials = Schema.Union([
+  SesCredentials,
+  SesRoleCredentials,
+]);
 
 const CLOUDFLARE_ACCOUNT_ID = /^[\da-f]{32}$/u;
 

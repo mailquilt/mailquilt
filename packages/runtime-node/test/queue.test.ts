@@ -11,6 +11,7 @@ import {
   Organizations,
   ProcessContactImport,
   ProviderConnections,
+  ProviderSetupSessions,
   PublicPagesUrl,
   PublicUrl,
   Queue,
@@ -661,7 +662,10 @@ const workerPorts = (overrides?: {
     overrides?.securityEvents ??
       Layer.mock(SecurityEvents, {
         pruneOlderThan: () => Effect.succeed(0),
-      })
+      }),
+    Layer.mock(ProviderSetupSessions, {
+      pruneExpired: () => Effect.succeed(0),
+    })
   );
 
 type RecordedHandler = WorkHandler<object, void>;

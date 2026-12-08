@@ -55,9 +55,13 @@ const securityOf = (connection: ProviderConnection, signIn: string) => {
     return "HTTPS, with an API token";
   }
 
-  return connection.provider === "ses"
-    ? "HTTPS, with an access key"
-    : `${ENCRYPTION_NAME[connection.smtp.security]}, ${signIn}`;
+  if (connection.provider === "ses") {
+    return connection.ses.authMode === "iam-role"
+      ? "HTTPS, with an IAM role"
+      : "HTTPS, with an access key";
+  }
+
+  return `${ENCRYPTION_NAME[connection.smtp.security]}, ${signIn}`;
 };
 
 const focusOnMount = (element: HTMLElement | null) => element?.focus();

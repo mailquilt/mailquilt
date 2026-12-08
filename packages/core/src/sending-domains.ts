@@ -2,11 +2,17 @@ import type {
   NewSendingDomain,
   SendingDomain,
   SendingDomainAlreadyExists,
+  SendingDomainChanges,
   SendingDomainCheck,
   SendingDomainId,
   SendingDomainNotFound,
 } from "@repo/domain";
-import { SendingDomainNotReady, SendingDomainRequired } from "@repo/domain";
+import {
+  fitsSendingDomainDns,
+  SendingDomainNameTooLong,
+  SendingDomainNotReady,
+  SendingDomainRequired,
+} from "@repo/domain";
 import { Context, Effect, Option } from "effect";
 
 import type { CurrentOrganization } from "./current-organization.ts";
@@ -43,6 +49,15 @@ export class SendingDomains extends Context.Service<
     ) => Effect.Effect<
       Option.Option<SendingDomain>,
       never,
+      CurrentOrganization
+    >;
+    /** Replaces a Sending Domain's DKIM selectors and return path, clearing its last check. */
+    readonly update: (
+      id: SendingDomainId,
+      changes: typeof SendingDomainChanges.Type
+    ) => Effect.Effect<
+      SendingDomain,
+      SendingDomainNotFound,
       CurrentOrganization
     >;
     readonly remove: (
@@ -83,6 +98,27 @@ export const getSendingDomain = (id: SendingDomainId) =>
     const domains = yield* SendingDomains;
 
     return yield* domains.get(id);
+  });
+
+/** Updates a Sending Domain's DKIM selectors and return path, clearing its last check. */
+export const updateSendingDomain = (
+  id: SendingDomainId,
+  changes: typeof SendingDomainChanges.Type
+) =>
+  Effect.gen(function* updateOrganizationDomain() {
+    const domains = yield* SendingDomains;
+    const existing = yield* domains.get(id);
+
+    if (
+      !fitsSendingDomainDns({
+        dkimSelectors: changes.dkimSelectors,
+        domain: existing.domain,
+      })
+    ) {
+      return yield* new SendingDomainNameTooLong();
+    }
+
+    return yield* domains.update(id, changes);
   });
 
 /** Removes a Sending Domain; Campaigns from it can't be sent until it's added again. */

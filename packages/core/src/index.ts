@@ -118,6 +118,7 @@ export {
   listSendingDomains,
   removeSendingDomain,
   SendingDomains,
+  updateSendingDomain,
 } from "./sending-domains.ts";
 
 export { dnsWithDevRecords } from "./dev-dns-records.ts";
@@ -257,6 +258,16 @@ export { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 
 export type { CloudflareEmailSettings } from "./cloudflare-email-provider.ts";
 
+export {
+  CloudflareDns,
+  publishSendingDomainToCloudflare,
+} from "./cloudflare-dns.ts";
+
+export type {
+  CloudflareDnsZone,
+  ExistingCloudflareDnsRecord,
+} from "./cloudflare-dns.ts";
+
 export { SesProvider } from "./ses-provider.ts";
 
 export type { SesSettings } from "./ses-provider.ts";
@@ -267,7 +278,9 @@ export type { SmtpSettings } from "./smtp-provider.ts";
 
 export {
   createProviderConnection,
+  createSesDomainIdentity,
   deleteProviderConnection,
+  inspectProviderConnection,
   makeCampaignDefault,
   listProviderConnections,
   ProviderConnections,
@@ -276,9 +289,26 @@ export {
 } from "./provider-connections.ts";
 
 export type {
-  NewProviderConnection,
   ProviderConnectionChanges,
+  StoredNewProviderConnection,
 } from "./provider-connections.ts";
+
+export {
+  SesSetupConfig,
+  SesSetupConfigFromEnv,
+  sesSetupConfigLayer,
+} from "./ses-setup-config.ts";
+
+export type { HostedAwsCredentials } from "./ses-setup-config.ts";
+
+export {
+  createSesSetupSession,
+  getSesSetupSession,
+  ProviderSetupSessions,
+  pruneExpiredSetupSessions,
+} from "./ses-setup-sessions.ts";
+
+export type { StoredSetupSession } from "./ses-setup-sessions.ts";
 
 export { RateLimiter } from "./rate-limiter.ts";
 

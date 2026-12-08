@@ -1,15 +1,24 @@
 import {
+  AwsRoleArn,
   CloudflareAccount,
+  CloudflareAccountId,
   CloudflareCredentials,
+  DomainName,
   EmailsPerMinute,
   MailAddress,
   ProviderConnectionSchema,
   ProviderConnectionIdSchema,
   ProviderConnectionName,
+  ProviderInspectionResult,
+  ProviderSetupSessionIdSchema,
   SenderInput,
   SesAccount,
+  SesConfigurationSetName,
+  SesCreatedIdentity,
   SesCredentials,
   SesNotificationsUrl,
+  SesRegion,
+  SesSetupSession,
   SmtpCredentials,
   SmtpServer,
   TestEmailSent,
@@ -26,6 +35,8 @@ import {
   RateLimitedError,
   RecentSignInRequiredError,
   SendFailedError,
+  SesSetupSessionExpiredError,
+  SesSetupSessionNotFoundError,
   SignInRequiredError,
 } from "./errors.ts";
 import { organizationParams } from "./params.ts";
@@ -43,12 +54,34 @@ const NewSmtpConnection = Schema.Struct({
   credentials: Schema.optionalKey(SmtpCredentials),
 });
 
-const NewSesConnection = Schema.Struct({
+const SesRoleAccount = Schema.Struct({
+  authMode: Schema.Literal("iam-role"),
+  configurationSetName: Schema.optionalKey(
+    Schema.NullOr(SesConfigurationSetName)
+  ),
+  region: SesRegion,
+  roleArn: AwsRoleArn,
+});
+
+const NewSesAccessKeyConnection = Schema.Struct({
   provider: Schema.Literal("ses"),
   ...connectionBasics,
   ses: SesAccount,
   credentials: SesCredentials,
+  setupSessionId: Schema.optionalKey(ProviderSetupSessionIdSchema),
 });
+
+const NewSesRoleConnection = Schema.Struct({
+  provider: Schema.Literal("ses"),
+  ...connectionBasics,
+  ses: SesRoleAccount,
+  setupSessionId: ProviderSetupSessionIdSchema,
+});
+
+const NewSesConnection = Schema.Union([
+  NewSesAccessKeyConnection,
+  NewSesRoleConnection,
+]);
 
 const NewCloudflareConnection = Schema.Struct({
   provider: Schema.Literal("cloudflare"),
@@ -78,9 +111,41 @@ const CloudflareConnectionChanges = Schema.Struct({
   credentials: Schema.optionalKey(CloudflareCredentials),
 });
 
+const InspectSesConnection = Schema.Struct({
+  credentials: Schema.optionalKey(SesCredentials),
+  provider: Schema.Literal("ses"),
+  ses: SesAccount,
+  setupSessionId: Schema.optionalKey(ProviderSetupSessionIdSchema),
+});
+
+const InspectCloudflareConnection = Schema.Struct({
+  accountId: Schema.optionalKey(CloudflareAccountId),
+  credentials: CloudflareCredentials,
+  provider: Schema.Literal("cloudflare"),
+});
+
+const InspectSmtpConnection = Schema.Struct({
+  credentials: Schema.optionalKey(SmtpCredentials),
+  provider: Schema.Literal("smtp"),
+  smtp: SmtpServer,
+});
+
+const MailFromSubdomain = Schema.Trim.check(
+  Schema.isNonEmpty({ message: "Enter a subdomain." }),
+  Schema.isMaxLength(63, { message: "Use at most 63 characters." }),
+  Schema.isPattern(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/iu, {
+    message: "Enter a single subdomain label like mail.",
+  })
+);
+
 const connectionParams = {
   ...organizationParams,
   providerConnectionId: ProviderConnectionIdSchema,
+};
+
+const setupSessionParams = {
+  ...organizationParams,
+  setupSessionId: ProviderSetupSessionIdSchema,
 };
 
 /**
@@ -139,6 +204,9 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           OrganizationNotFoundError,
           InsufficientRoleError,
           RecentSignInRequiredError,
+          CredentialsRequiredError,
+          SesSetupSessionNotFoundError,
+          SesSetupSessionExpiredError,
           RateLimitedError,
         ],
         params: organizationParams,
@@ -225,6 +293,90 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         ],
         params: connectionParams,
         success: SesNotificationsUrl,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "createSesSetupSession",
+      "/organizations/:organizationId/ses-setup-sessions",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: Schema.Struct({
+          configurationSetName: Schema.optionalKey(SesConfigurationSetName),
+          domain: Schema.optionalKey(DomainName),
+          region: SesRegion,
+        }),
+        success: SesSetupSession.pipe(HttpApiSchema.status(201)),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "getSesSetupSession",
+      "/organizations/:organizationId/ses-setup-sessions/:setupSessionId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          SesSetupSessionNotFoundError,
+          RateLimitedError,
+        ],
+        params: setupSessionParams,
+        success: SesSetupSession,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "inspect",
+      "/organizations/:organizationId/provider-connections/inspect",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          SesSetupSessionNotFoundError,
+          SesSetupSessionExpiredError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: Schema.Union([
+          InspectSesConnection,
+          InspectCloudflareConnection,
+          InspectSmtpConnection,
+        ]),
+        success: ProviderInspectionResult,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "createSesDomainIdentity",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/ses-identities",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          ProviderConnectionNotFoundError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        payload: Schema.Struct({
+          domain: DomainName,
+          mailFromSubdomain: Schema.optionalKey(MailFromSubdomain),
+        }),
+        success: SesCreatedIdentity.pipe(HttpApiSchema.status(201)),
       }
     )
   )

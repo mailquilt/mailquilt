@@ -129,7 +129,11 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.updatePostalAddress",
   "organizations.updateTrackingDomain",
   "providerConnections.create",
+  "providerConnections.createSesDomainIdentity",
+  "providerConnections.createSesSetupSession",
   "providerConnections.delete",
+  "providerConnections.getSesSetupSession",
+  "providerConnections.inspect",
   "providerConnections.list",
   "providerConnections.makeCampaignDefault",
   "providerConnections.sendTestEmail",
@@ -140,7 +144,9 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "sendingDomains.create",
   "sendingDomains.get",
   "sendingDomains.list",
+  "sendingDomains.publishCloudflareDns",
   "sendingDomains.remove",
+  "sendingDomains.update",
 ]);
 
 const appendDescription = (existing: string | undefined, note: string) =>

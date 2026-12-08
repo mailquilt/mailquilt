@@ -14,6 +14,7 @@ import type {
   MemberId,
   OrganizationId,
   ProviderConnectionId,
+  ProviderSetupSessionId,
   SendingDomainId,
   SuppressionId,
   TemplateId,
@@ -49,6 +50,7 @@ interface MatrixTarget {
   readonly organizationId: OrganizationId;
   readonly providerConnectionId: ProviderConnectionId;
   readonly sendingDomainId: SendingDomainId;
+  readonly setupSessionId: ProviderSetupSessionId;
   readonly suppressionId: SuppressionId;
   readonly templateId: TemplateId;
 }
@@ -620,6 +622,26 @@ const ENDPOINT_AUTH_MATRIX = {
         payload: SAMPLE_SMTP,
       }),
   },
+  "POST /api/organizations/:organizationId/provider-connections/inspect": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.providerConnections.inspect({
+        params: { organizationId },
+        payload: {
+          provider: "smtp",
+          smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+        },
+      }),
+  },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-identities":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.createSesDomainIdentity({
+          params: { organizationId, providerConnectionId },
+          payload: { domain: "matrix.example" },
+        }),
+    },
   "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/test-emails":
     {
       access: "session-only",
@@ -645,6 +667,41 @@ const ENDPOINT_AUTH_MATRIX = {
           params: { organizationId, sendingDomainId },
         }),
     },
+  "POST /api/organizations/:organizationId/sending-domains/:sendingDomainId/cloudflare-dns":
+    {
+      access: "session-only",
+      call: (client, { organizationId, sendingDomainId }) =>
+        client.sendingDomains.publishCloudflareDns({
+          params: { organizationId, sendingDomainId },
+          payload: {
+            apiToken: Redacted.make("cf-test-token"),
+            mode: "preview",
+          },
+        }),
+    },
+  "POST /api/organizations/:organizationId/ses-setup-sessions": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.providerConnections.createSesSetupSession({
+        params: { organizationId },
+        payload: { region: "eu-west-1" },
+      }),
+  },
+  "GET /api/organizations/:organizationId/ses-setup-sessions/:setupSessionId": {
+    access: "session-only",
+    call: (client, { organizationId, setupSessionId }) =>
+      client.providerConnections.getSesSetupSession({
+        params: { organizationId, setupSessionId },
+      }),
+  },
+  "PUT /api/organizations/:organizationId/sending-domains/:sendingDomainId": {
+    access: "session-only",
+    call: (client, { organizationId, sendingDomainId }) =>
+      client.sendingDomains.update({
+        params: { organizationId, sendingDomainId },
+        payload: { dkimSelectors: ["s1"], returnPath: null },
+      }),
+  },
   "POST /api/organizations/:organizationId/suppressions": {
     access: "api-key",
     call: (client, { organizationId }) =>
@@ -912,6 +969,12 @@ layer(TestApp, { timeout: "2 minutes" })(
             payload: { dkimSelectors: ["s1"], domain: "acme.example" },
           });
 
+          const setupSession =
+            yield* owner.providerConnections.createSesSetupSession({
+              params,
+              payload: { region: "eu-west-1" },
+            });
+
           yield* owner.suppressions.add({
             params,
             payload: { emails: [uniqueEmail()] },
@@ -1007,6 +1070,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             organizationId,
             providerConnectionId: connection.id,
             sendingDomainId: sendingDomain.id,
+            setupSessionId: setupSession.id,
             suppressionId: suppression?.id ?? assert.fail(),
             templateId: template.id,
           };

@@ -77,6 +77,8 @@ One `RateLimiter` port is used everywhere, including by Better Auth through its 
 | IP | Password-reset request and token redemption (`/request-password-reset`, `/reset-password`) | 5 per minute | Built |
 | IP | Two-factor endpoints | 3 per 10 seconds | Built |
 | User | Test emails through a Provider Connection or Campaign | 10 per 10 minutes | Built |
+| User | Pre-save Provider credential inspection (`inspect`) | 20 per 10 minutes | Built |
+| User | Guided SES setup sessions, SES domain identity creation, and ephemeral Cloudflare DNS pushes | 10 per 10 minutes each | Built |
 | Email address | Password reset request, magic link, verification email | 3 per hour | Built |
 | IP | Public signup form | 10 per minute | Built |
 | API key | Public API | 600 per minute | Built |

@@ -208,6 +208,9 @@ const API_ENDPOINT_AUTH = {
   "GET /api/organizations/:organizationId/sending-domains/:sendingDomainId": {
     access: "session-only",
   },
+  "GET /api/organizations/:organizationId/ses-setup-sessions/:setupSessionId": {
+    access: "session-only",
+  },
   "GET /api/organizations/:organizationId/suppressions": {
     access: "api-key",
     scopes: ["suppressions:read"],
@@ -300,6 +303,11 @@ const API_ENDPOINT_AUTH = {
   "POST /api/organizations/:organizationId/provider-connections": {
     access: "session-only",
   },
+  "POST /api/organizations/:organizationId/provider-connections/inspect": {
+    access: "session-only",
+  },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-identities":
+    { access: "session-only" },
   "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/test-emails":
     { access: "session-only" },
   "POST /api/organizations/:organizationId/sending-domains": {
@@ -307,6 +315,11 @@ const API_ENDPOINT_AUTH = {
   },
   "POST /api/organizations/:organizationId/sending-domains/:sendingDomainId/check":
     { access: "session-only" },
+  "POST /api/organizations/:organizationId/sending-domains/:sendingDomainId/cloudflare-dns":
+    { access: "session-only" },
+  "POST /api/organizations/:organizationId/ses-setup-sessions": {
+    access: "session-only",
+  },
   "POST /api/organizations/:organizationId/suppressions": {
     access: "api-key",
     scopes: ["suppressions:write"],
@@ -355,6 +368,9 @@ const API_ENDPOINT_AUTH = {
     { access: "session-only" },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/campaign-default":
     { access: "session-only" },
+  "PUT /api/organizations/:organizationId/sending-domains/:sendingDomainId": {
+    access: "session-only",
+  },
   "PUT /api/organizations/:organizationId/templates/:templateId": {
     access: "api-key",
     scopes: ["campaigns:write"],

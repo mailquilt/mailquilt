@@ -8,6 +8,7 @@ import type {
   EventRetention,
   Organizations,
   ProviderConnections,
+  ProviderSetupSessions,
   PublicPagesUrl,
   PublicUrl,
   QueueMessage,
@@ -25,6 +26,7 @@ import {
   maintainDeliveryEventPartitions,
   pruneAbandonedContactImports,
   pruneExpiredSecurityEvents,
+  pruneExpiredSetupSessions,
   Queue,
   QUEUE_RETRIES,
   QUEUE_RETRY_DELAY_SECONDS,
@@ -369,6 +371,7 @@ type WorkerPorts =
   | EventRetention
   | Organizations
   | ProviderConnections
+  | ProviderSetupSessions
   | PublicPagesUrl
   | PublicUrl
   | Queue
@@ -517,6 +520,12 @@ export const runMaintenanceJob = (jobId: string) =>
       pruneAbandonedContactImports
     );
 
+    const setupSessionsFailure = yield* runMaintenanceTask(
+      "pruneExpiredSetupSessions",
+      jobId,
+      pruneExpiredSetupSessions
+    );
+
     if (Option.isSome(partitionsFailure)) {
       return yield* Effect.failCause(partitionsFailure.value);
     }
@@ -527,6 +536,10 @@ export const runMaintenanceJob = (jobId: string) =>
 
     if (Option.isSome(abandonedImportsFailure)) {
       return yield* Effect.failCause(abandonedImportsFailure.value);
+    }
+
+    if (Option.isSome(setupSessionsFailure)) {
+      return yield* Effect.failCause(setupSessionsFailure.value);
     }
   });
 

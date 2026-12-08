@@ -8,6 +8,7 @@ import {
   Select,
 } from "@cloudflare/kumo";
 import {
+  AwsRoleArn,
   CloudflareAccountId,
   MailAddress,
   MAX_CREDENTIAL_LENGTH,
@@ -15,20 +16,23 @@ import {
   MIN_EMAILS_PER_MINUTE,
   ProviderConnectionName,
   SenderNameInput,
+  SesConfigurationSetName,
   SmtpHost,
   SmtpSecuritySchema,
 } from "@repo/domain";
 import type {
   CloudflareAccount,
+  OrganizationId,
   Sender,
   SesAccount,
+  SesSetupSession,
   SmtpSecurity,
   SmtpServer,
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
 import { Redacted, Schema } from "effect";
-import { useId } from "react";
+import { useId, useRef, useState } from "react";
 
 import { matchApiError, recentSignInMessage } from "../api-errors.ts";
 import { PasswordField } from "../auth/password-field.tsx";
@@ -36,6 +40,14 @@ import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { SettingsSection } from "../layout/settings-section.tsx";
+import type { DiscoveredSendingDomain } from "./provider-assistants.tsx";
+import {
+  CloudflareTokenAssistant,
+  SesGuidedSetupCard,
+  SesVerifyAndDiscover,
+  SmtpPresetStrip,
+  SmtpVerifyControl,
+} from "./provider-assistants.tsx";
 import type { ConnectionToSave } from "./providers-api.ts";
 import { SES_REGIONS, sesRegionLabel } from "./ses-regions.ts";
 
@@ -57,6 +69,8 @@ const ConnectionFormValues = Schema.Struct({
   username: Schema.String,
   password: Schema.String,
   region: Schema.String,
+  configurationSetName: Schema.String,
+  roleArn: Schema.String,
   accessKey: AccessKeySchema,
   accessKeyId: Schema.String,
   secretAccessKey: Schema.String,
@@ -155,7 +169,7 @@ const accessKeyIssue = (value: string, missing: string) => {
 };
 
 /** An SMTP server already saved, as the API shows it: without its credentials, only whether it has them. */
-export interface SavedServer {
+interface SavedServer {
   readonly name?: string;
   readonly from: typeof Sender.Type;
   readonly smtp: typeof SmtpServer.Type;
@@ -231,6 +245,10 @@ export const connectionFailureMessage = (
       ProviderConnectionNotFound:
         "This connection no longer exists. Someone may have deleted it.",
       RecentSignInRequired: recentSignInMessage("Saving a provider connection"),
+      SesSetupSessionExpired:
+        "This AWS setup session expired. Start a new one and try again.",
+      SesSetupSessionNotFound:
+        "This AWS setup session wasn’t found. Start a new one and try again.",
     },
   });
 };
@@ -246,6 +264,10 @@ const CHECKS = {
 };
 
 const isAccountId = Schema.is(CloudflareAccountId);
+
+const isConfigurationSetName = Schema.is(SesConfigurationSetName);
+
+const isRoleArn = Schema.is(AwsRoleArn);
 
 const isSes = (
   connection: SavedConnection | undefined
@@ -284,15 +306,36 @@ const rateTextOf = (connection?: SavedConnection) =>
     ? ""
     : String(connection.emailsPerMinute);
 
+const sesDefaultsFor = (connection?: SavedConnection) => {
+  if (!isSes(connection)) {
+    return {
+      accessKey: "new" as const,
+      configurationSetName: "",
+      region: "",
+      roleArn: "",
+    };
+  }
+
+  return {
+    accessKey: "keep" as const,
+    configurationSetName: connection.ses.configurationSetName ?? "",
+    region: connection.ses.region,
+    roleArn: connection.ses.roleArn ?? "",
+  };
+};
+
 const defaultsFor = (connection?: SavedConnection) => {
   const server = isServer(connection) ? connection : undefined;
+  const sesDefaults = sesDefaultsFor(connection);
+  const cloudflare = isCloudflare(connection) ? connection : undefined;
 
   const values: typeof ConnectionFormValues.Encoded = {
-    accessKey: isSes(connection) ? "keep" : "new",
+    accessKey: sesDefaults.accessKey,
     accessKeyId: "",
-    accountId: isCloudflare(connection) ? connection.cloudflare.accountId : "",
+    accountId: cloudflare?.cloudflare.accountId ?? "",
     apiToken: "",
-    apiTokenChoice: isCloudflare(connection) ? "keep" : "new",
+    apiTokenChoice: cloudflare === undefined ? "new" : "keep",
+    configurationSetName: sesDefaults.configurationSetName,
     emailsPerMinute: rateTextOf(connection),
     fromEmail: connection?.from.email ?? "",
     fromName: connection?.from.name ?? "",
@@ -301,7 +344,8 @@ const defaultsFor = (connection?: SavedConnection) => {
     password: "",
     port: String(server?.smtp.port ?? USUAL_PORT.starttls),
     provider: providerOf(connection),
-    region: isSes(connection) ? connection.ses.region : "",
+    region: sesDefaults.region,
+    roleArn: sesDefaults.roleArn,
     secretAccessKey: "",
     security: server?.smtp.security ?? "starttls",
     signIn: signInFor(server),
@@ -311,7 +355,111 @@ const defaultsFor = (connection?: SavedConnection) => {
   return values;
 };
 
-const resultFrom = (value: typeof ConnectionFormValues.Type) => {
+interface SesRoleAccount {
+  readonly authMode: "iam-role";
+  configurationSetName?: string;
+  readonly region: string;
+  readonly roleArn: string;
+}
+
+interface SesAccessKeyAccount {
+  configurationSetName?: string;
+  readonly region: string;
+}
+
+interface SesAccessKeyResult {
+  credentials?: {
+    readonly accessKeyId: Redacted.Redacted<string>;
+    readonly secretAccessKey: Redacted.Redacted<string>;
+  };
+  readonly emailsPerMinute: number | null;
+  readonly from: { readonly email: string; readonly name: string | null };
+  readonly name: string;
+  readonly provider: "ses";
+  readonly ses: SesAccessKeyAccount;
+  setupSessionId?: SesSetupSession["id"];
+}
+
+interface SesRoleResult {
+  readonly emailsPerMinute: number | null;
+  readonly from: { readonly email: string; readonly name: string | null };
+  readonly name: string;
+  readonly provider: "ses";
+  readonly ses: SesRoleAccount;
+  setupSessionId?: SesSetupSession["id"];
+}
+
+const sesResultFrom = (
+  basics: {
+    readonly emailsPerMinute: number | null;
+    readonly from: { readonly email: string; readonly name: string | null };
+    readonly name: string;
+  },
+  value: typeof ConnectionFormValues.Type,
+  setupSession?: SesSetupSession,
+  existingRoleMode = false
+) => {
+  const configSet = value.configurationSetName.trim();
+  const roleArn = value.roleArn.trim();
+
+  if (
+    (setupSession?.authMode === "iam-role" || existingRoleMode) &&
+    roleArn !== ""
+  ) {
+    const ses: SesRoleAccount = {
+      authMode: "iam-role",
+      region: value.region,
+      roleArn,
+    };
+
+    if (configSet !== "") {
+      ses.configurationSetName = configSet;
+    }
+
+    const result: SesRoleResult = {
+      ...basics,
+      provider: "ses",
+      ses,
+    };
+
+    if (setupSession !== undefined) {
+      result.setupSessionId = setupSession.id;
+    }
+
+    return result satisfies ConnectionFormResult;
+  }
+
+  const ses: SesAccessKeyAccount = { region: value.region };
+
+  if (configSet !== "") {
+    ses.configurationSetName = configSet;
+  }
+
+  const account: SesAccessKeyResult = {
+    ...basics,
+    provider: "ses",
+    ses,
+  };
+
+  if (setupSession !== undefined) {
+    account.setupSessionId = setupSession.id;
+  }
+
+  if (value.accessKey !== "keep") {
+    account.credentials = {
+      accessKeyId: Redacted.make(value.accessKeyId.trim()),
+      secretAccessKey: Redacted.make(value.secretAccessKey.trim()),
+    };
+  }
+
+  return account satisfies ConnectionFormResult;
+};
+
+const resultFrom = (
+  value: typeof ConnectionFormValues.Type,
+  setupSession?: SesSetupSession,
+  existingRoleMode = false
+) => {
   const from = { email: value.fromEmail, name: value.fromName };
 
   const emailsPerMinute =
@@ -339,23 +487,7 @@ const resultFrom = (value: typeof ConnectionFormValues.Type) => {
   }
 
   if (value.provider === "ses") {
-    const account = {
-      ...basics,
-      provider: "ses" as const,
-      ses: { region: value.region },
-    };
-
-    if (value.accessKey === "keep") {
-      return account satisfies ConnectionFormResult;
-    }
-
-    return {
-      ...account,
-      credentials: {
-        accessKeyId: Redacted.make(value.accessKeyId.trim()),
-        secretAccessKey: Redacted.make(value.secretAccessKey.trim()),
-      },
-    } satisfies ConnectionFormResult;
+    return sesResultFrom(basics, value, setupSession, existingRoleMode);
   }
 
   const server = {
@@ -563,6 +695,220 @@ const RegionField = ({ field }: { field: AnyFieldApi }) => {
   );
 };
 
+const OptionalSmtpVerify = ({
+  getValues,
+  organizationId,
+  resetKey,
+}: {
+  getValues: Parameters<typeof SmtpVerifyControl>[0]["getValues"];
+  organizationId?: OrganizationId | undefined;
+  resetKey: string;
+}) =>
+  organizationId === undefined ? null : (
+    <SmtpVerifyControl
+      getValues={getValues}
+      organizationId={organizationId}
+      resetKey={resetKey}
+    />
+  );
+
+const OptionalSesGuidedSetup = ({
+  getValues,
+  onSessionReady,
+  organizationId,
+  setupSession,
+}: Omit<Parameters<typeof SesGuidedSetupCard>[0], "organizationId"> & {
+  organizationId?: OrganizationId | undefined;
+}) =>
+  organizationId === undefined ? null : (
+    <SesGuidedSetupCard
+      getValues={getValues}
+      onSessionReady={onSessionReady}
+      organizationId={organizationId}
+      setupSession={setupSession}
+    />
+  );
+
+const OptionalSesVerify = ({
+  getValues,
+  onPickIdentity,
+  organizationId,
+  resetKey,
+  setupSession,
+}: Omit<Parameters<typeof SesVerifyAndDiscover>[0], "organizationId"> & {
+  organizationId?: OrganizationId | undefined;
+}) =>
+  organizationId === undefined ? null : (
+    <SesVerifyAndDiscover
+      getValues={getValues}
+      onPickIdentity={onPickIdentity}
+      organizationId={organizationId}
+      resetKey={resetKey}
+      setupSession={setupSession}
+    />
+  );
+
+const OptionalCloudflareAssistant = ({
+  getValues,
+  onSelectAccount,
+  organizationId,
+  resetKey,
+}: Omit<Parameters<typeof CloudflareTokenAssistant>[0], "organizationId"> & {
+  organizationId?: OrganizationId | undefined;
+}) =>
+  organizationId === undefined ? null : (
+    <CloudflareTokenAssistant
+      getValues={getValues}
+      onSelectAccount={onSelectAccount}
+      organizationId={organizationId}
+      resetKey={resetKey}
+    />
+  );
+
+const AutoAddDomainOption = ({
+  checked,
+  discoveredDomain,
+  fromEmail,
+  onCheckedChange,
+}: {
+  checked: boolean;
+  discoveredDomain?: DiscoveredSendingDomain | undefined;
+  fromEmail: string;
+  onCheckedChange?: ((checked: boolean) => void) | undefined;
+}) => {
+  if (discoveredDomain === undefined || onCheckedChange === undefined) {
+    return null;
+  }
+
+  const email = fromEmail.trim().toLowerCase();
+  const atIndex = email.lastIndexOf("@");
+
+  if (atIndex === -1 || email.slice(atIndex + 1) !== discoveredDomain.domain) {
+    return null;
+  }
+
+  return (
+    <div className="rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
+      <Checkbox
+        checked={checked}
+        label={`Also add ${discoveredDomain.domain} to Domains with its ${discoveredDomain.dkimSelectors.length} discovered DKIM ${discoveredDomain.dkimSelectors.length === 1 ? "selector" : "selectors"}`}
+        onCheckedChange={(value) => onCheckedChange(Boolean(value))}
+      />
+    </div>
+  );
+};
+
+interface PresetAppliedValues {
+  emailsPerMinute?: string;
+  name?: string;
+  username?: string;
+}
+
+const clearUntouchedPresetValues = (
+  applied: PresetAppliedValues,
+  getField: (name: "emailsPerMinute" | "name" | "username") => string,
+  setField: (
+    name: "emailsPerMinute" | "name" | "username",
+    value: string
+  ) => void
+) => {
+  if (applied.name !== undefined && getField("name") === applied.name) {
+    setField("name", "");
+  }
+
+  if (
+    applied.username !== undefined &&
+    getField("username") === applied.username
+  ) {
+    setField("username", "");
+  }
+
+  if (
+    applied.emailsPerMinute !== undefined &&
+    getField("emailsPerMinute") === applied.emailsPerMinute
+  ) {
+    setField("emailsPerMinute", "");
+  }
+};
+
+const sesCredentialPartCopy = (isRole: boolean) =>
+  isRole
+    ? {
+        about:
+          "Cross-account IAM role Mailquilt assumes with STS to send email (ses:SendEmail) and read your sending limit (ses:GetAccount).",
+        title: "IAM role",
+      }
+    : {
+        about:
+          "From an IAM user or role that may send email (ses:SendEmail) and read your sending limit (ses:GetAccount). Stored encrypted. Mailquilt never shows it again, not even to you.",
+        title: "Access key",
+      };
+
+const formFlagsFor = (
+  connection: SavedConnection | undefined,
+  chooseProvider: boolean,
+  organizationId: OrganizationId | undefined
+) => {
+  const savedServer = isServer(connection) ? connection : undefined;
+
+  const existingSesRole =
+    isSes(connection) && connection.ses.authMode === "iam-role";
+
+  return {
+    assistantOrgId: chooseProvider ? organizationId : undefined,
+    existingSesRole,
+    saved: savedServer?.signsIn ?? false,
+    savedServer,
+  };
+};
+
+const CancelAction = ({ href }: { href?: string | undefined }) =>
+  href === undefined ? null : (
+    <LinkButton href={href} variant="secondary">
+      Cancel
+    </LinkButton>
+  );
+
+const CloudflareBouncesPart = ({
+  nested,
+  provider,
+}: {
+  nested: boolean;
+  provider: Provider;
+}) => {
+  if (provider !== "cloudflare") {
+    return null;
+  }
+
+  return (
+    <Part about={BOUNCES_ABOUT} nested={nested} title="Bounces">
+      <p className="text-sm leading-5 text-pretty text-kumo-subtle">
+        Cloudflare keeps them and sends Mailquilt no bounce reports. For a while
+        after an address bounces, Cloudflare won’t send to it, and Mailquilt
+        records those emails as failed. To stop Campaigns to an address for
+        good, Suppress it on the Suppressions page.
+      </p>
+    </Part>
+  );
+};
+
+const senderEmailForIdentity = (
+  currentFromEmail: string,
+  identity: { readonly identity: string; readonly type: string }
+) => {
+  if (identity.type === "EMAIL_ADDRESS") {
+    return identity.identity;
+  }
+
+  const current = currentFromEmail.trim();
+
+  const localPart = current.includes("@")
+    ? current.slice(0, current.indexOf("@"))
+    : "news";
+
+  return `${localPart || "news"}@${identity.identity.toLowerCase()}`;
+};
+
 const PROVIDERS = [
   {
     description:
@@ -602,21 +948,28 @@ const PROVIDERS = [
  * rules the API uses.
  */
 export const ConnectionForm = ({
+  autoAddDomain = true,
   busy,
   busyLabel,
   cancelHref,
   chooseProvider = false,
   connection,
+  discoveredDomain,
   failureMessage,
   named = true,
   nested = false,
+  onAutoAddDomainChange,
+  onDiscoveredDomain,
   onProviderChange,
   onSubmit,
+  organizationId,
   senderDescription,
   senderExample,
   sendingRate = false,
   submitLabel,
 }: {
+  /** Whether to also add a discovered Sending Domain when connecting. */
+  autoAddDomain?: boolean;
   busy: boolean;
   /** The submit button's label while saving, such as "Connecting…". */
   busyLabel: string;
@@ -625,15 +978,23 @@ export const ConnectionForm = ({
   /** Whether it asks which Provider the connection is, as connecting one does. */
   chooseProvider?: boolean;
   connection?: SavedConnection;
+  /** Discovered Sending Domain ready to add alongside the connection. */
+  discoveredDomain?: DiscoveredSendingDomain | undefined;
   /** What to say when saving failed, for the Provider chosen; nothing when it didn't. */
   failureMessage: (provider: Provider) => string | undefined;
   /** Whether the server has a name of its own, as a Provider Connection does. */
   named?: boolean;
   /** Whether the form sits inside a page section, so its own sections are subsections. */
   nested?: boolean;
+  /** Toggles whether the discovered Sending Domain is added automatically. */
+  onAutoAddDomainChange?: (checked: boolean) => void;
+  /** Called when SES discovery finds DKIM selectors and return path for a chosen domain. */
+  onDiscoveredDomain?: (domain: DiscoveredSendingDomain | undefined) => void;
   /** Called when the person chooses another Provider. */
   onProviderChange?: () => void;
   onSubmit: (result: ConnectionFormResult) => void;
+  /** Organization ID for live credential inspection and guided AWS setup sessions. */
+  organizationId?: OrganizationId;
   /** Who email sent through it is from, said for the Provider chosen. */
   senderDescription: (provider: Provider) => string;
   /** A made-up sender, shown in the empty sender fields. */
@@ -642,14 +1003,27 @@ export const ConnectionForm = ({
   sendingRate?: boolean;
   submitLabel: string;
 }) => {
-  const savedServer = isServer(connection) ? connection : undefined;
-  const saved = savedServer?.signsIn ?? false;
+  const { assistantOrgId, existingSesRole, saved, savedServer } = formFlagsFor(
+    connection,
+    chooseProvider,
+    organizationId
+  );
+
+  const [activePresetId, setActivePresetId] = useState<string>();
+  const [setupSession, setSetupSession] = useState<SesSetupSession>();
+  const presetApplied = useRef<PresetAppliedValues>({});
 
   const form = useForm({
     defaultValues: defaultsFor(connection),
     onSubmit: ({ value }) => {
       if (!busy) {
-        onSubmit(resultFrom(Schema.decodeSync(ConnectionFormValues)(value)));
+        onSubmit(
+          resultFrom(
+            Schema.decodeSync(ConnectionFormValues)(value),
+            setupSession,
+            existingSesRole
+          )
+        );
       }
     },
   });
@@ -694,24 +1068,16 @@ export const ConnectionForm = ({
     }
   };
 
-  const serverListeners = { onChange: requireNewSignInIfServerChanged };
-
-  const bouncesPart = (provider: Provider) => {
-    if (provider !== "cloudflare") {
-      return null;
-    }
-
-    return (
-      <Part about={BOUNCES_ABOUT} nested={nested} title="Bounces">
-        <p className="text-sm leading-5 text-pretty text-kumo-subtle">
-          Cloudflare keeps them and sends Mailquilt no bounce reports. For a
-          while after an address bounces, Cloudflare won’t send to it, and
-          Mailquilt records those emails as failed. To stop Campaigns to an
-          address for good, Suppress it on the Suppressions page.
-        </p>
-      </Part>
-    );
+  const serverListeners = {
+    onChange: () => {
+      requireNewSignInIfServerChanged();
+      setActivePresetId(undefined);
+    },
   };
+
+  const bouncesPart = (provider: Provider) => (
+    <CloudflareBouncesPart nested={nested} provider={provider} />
+  );
 
   const submit = (
     <Button aria-busy={busy} type="submit" variant="primary">
@@ -734,6 +1100,48 @@ export const ConnectionForm = ({
         nested={nested}
         title="Server"
       >
+        {chooseProvider ? (
+          <SmtpPresetStrip
+            activePresetId={activePresetId}
+            onSelect={(preset) => {
+              clearUntouchedPresetValues(
+                presetApplied.current,
+                (name) => form.getFieldValue(name),
+                (name, value) => form.setFieldValue(name, value)
+              );
+
+              const nextApplied: PresetAppliedValues = {};
+
+              form.setFieldValue("host", preset.host);
+              form.setFieldValue("port", preset.port);
+              form.setFieldValue("security", preset.security);
+
+              if (form.getFieldValue("name").trim() === "") {
+                form.setFieldValue("name", preset.label);
+                nextApplied.name = preset.label;
+              }
+
+              if (
+                preset.defaultUsername !== undefined &&
+                form.getFieldValue("username").trim() === ""
+              ) {
+                form.setFieldValue("username", preset.defaultUsername);
+                nextApplied.username = preset.defaultUsername;
+              }
+
+              if (
+                preset.recommendedRate !== undefined &&
+                form.getFieldValue("emailsPerMinute").trim() === ""
+              ) {
+                form.setFieldValue("emailsPerMinute", preset.recommendedRate);
+                nextApplied.emailsPerMinute = preset.recommendedRate;
+              }
+
+              presetApplied.current = nextApplied;
+              setActivePresetId(preset.id);
+            }}
+          />
+        ) : null}
         <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] items-start gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
           <form.Field
             listeners={serverListeners}
@@ -864,9 +1272,32 @@ export const ConnectionForm = ({
             ) : null
           }
         </form.Subscribe>
+        <form.Subscribe
+          selector={(state) =>
+            `${state.values.host}|${state.values.port}|${state.values.security}|${state.values.signIn}|${state.values.username}|${state.values.password}`
+          }
+        >
+          {(smtpKey) => (
+            <OptionalSmtpVerify
+              getValues={() => ({
+                host: form.getFieldValue("host"),
+                password: form.getFieldValue("password"),
+                port: form.getFieldValue("port"),
+                security: form.getFieldValue("security"),
+                signIn: form.getFieldValue("signIn"),
+                username: form.getFieldValue("username"),
+              })}
+              organizationId={assistantOrgId}
+              resetKey={smtpKey}
+            />
+          )}
+        </form.Subscribe>
       </Part>
     </>
   );
+
+  const isSesRole = setupSession?.authMode === "iam-role" || existingSesRole;
+  const sesCredentialCopy = sesCredentialPartCopy(isSesRole);
 
   const sesSections = (
     <>
@@ -876,7 +1307,12 @@ export const ConnectionForm = ({
         title="Account"
       >
         <form.Field
-          listeners={{ onChange: requireNewKeyIfRegionChanged }}
+          listeners={{
+            onChange: () => {
+              requireNewKeyIfRegionChanged();
+              setSetupSession(undefined);
+            },
+          }}
           name="region"
           validators={{
             onSubmit: ({ value }) =>
@@ -885,71 +1321,181 @@ export const ConnectionForm = ({
         >
           {(field) => <RegionField field={field} />}
         </form.Field>
-      </Part>
-      <Part
-        about="From an IAM user that may send email (ses:SendEmail) and read your sending limit (ses:GetAccount). Stored encrypted. Mailquilt never shows it again, not even to you."
-        nested={nested}
-        title="Access key"
-      >
-        {isSes(connection) ? (
+        {chooseProvider || isSes(connection) ? (
           <form.Field
-            name="accessKey"
+            name="configurationSetName"
             validators={{
-              onSubmit: ({ fieldApi, value }) =>
-                value === "keep" && regionChanged(fieldApi.form.state.values)
-                  ? issue(REGION_CHANGED_MESSAGE)
-                  : undefined,
+              onSubmit: ({ value }) => {
+                const trimmed = value.trim();
+
+                if (trimmed === "") {
+                  return;
+                }
+
+                return isConfigurationSetName(trimmed)
+                  ? undefined
+                  : issue(
+                      "Use only letters, numbers, hyphens and underscores (up to 64 characters)."
+                    );
+              },
             }}
           >
             {(field) => (
-              <SavedSecretChoice field={field} legend="Saved access key" />
+              <FormField
+                autoCapitalize="none"
+                autoComplete="off"
+                className={FIELD}
+                description="Routes SES bounces and complaints to Mailquilt automatically when set up with CloudFormation."
+                field={field}
+                label="Configuration set (optional)"
+                placeholder="mailquilt-feedback"
+                size="base"
+                spellCheck={false}
+              />
             )}
           </form.Field>
         ) : null}
-        <form.Subscribe selector={(state) => state.values.accessKey}>
-          {(accessKey) =>
-            accessKey === "new" ? (
-              <div className="grid items-start gap-5">
-                <form.Field
-                  name="accessKeyId"
-                  validators={{
-                    onSubmit: ({ value }) =>
-                      accessKeyIssue(value, "Enter the access key ID."),
-                  }}
-                >
-                  {(field) => (
-                    <FormField
-                      autoCapitalize="none"
-                      autoComplete="off"
-                      className={FIELD}
-                      field={field}
-                      label="Access key ID"
-                      placeholder="AKIA…"
-                      size="base"
-                      spellCheck={false}
-                    />
-                  )}
-                </form.Field>
-                <form.Field
-                  name="secretAccessKey"
-                  validators={{
-                    onSubmit: ({ value }) =>
-                      accessKeyIssue(value, "Enter the secret access key."),
-                  }}
-                >
-                  {(field) => (
-                    <PasswordField
-                      autoComplete="new-password"
-                      className={FIELD}
-                      field={field}
-                      label="Secret access key"
-                      size="base"
-                    />
-                  )}
-                </form.Field>
-              </div>
-            ) : null
+      </Part>
+      <Part
+        about={sesCredentialCopy.about}
+        nested={nested}
+        title={sesCredentialCopy.title}
+      >
+        <OptionalSesGuidedSetup
+          getValues={() => ({
+            configurationSetName: form.getFieldValue("configurationSetName"),
+            fromEmail: form.getFieldValue("fromEmail"),
+            region: form.getFieldValue("region"),
+          })}
+          onSessionReady={(session) => {
+            setSetupSession(session);
+            form.setFieldValue(
+              "configurationSetName",
+              session.configurationSetName
+            );
+          }}
+          organizationId={assistantOrgId}
+          setupSession={setupSession}
+        />
+        {isSesRole ? (
+          <form.Field
+            name="roleArn"
+            validators={{
+              onSubmit: ({ value }) =>
+                isRoleArn(value.trim())
+                  ? undefined
+                  : issue(
+                      "Enter an IAM role ARN like arn:aws:iam::123456789012:role/mailquilt."
+                    ),
+            }}
+          >
+            {(field) => (
+              <FormField
+                autoCapitalize="none"
+                autoComplete="off"
+                className={`${FIELD} font-mono`}
+                description="Copy the RoleArn value from the CloudFormation stack Outputs tab."
+                field={field}
+                label="IAM role ARN"
+                placeholder="arn:aws:iam::123456789012:role/mailquilt-ses"
+                size="base"
+                spellCheck={false}
+              />
+            )}
+          </form.Field>
+        ) : (
+          <>
+            {isSes(connection) ? (
+              <form.Field
+                name="accessKey"
+                validators={{
+                  onSubmit: ({ fieldApi, value }) =>
+                    value === "keep" &&
+                    regionChanged(fieldApi.form.state.values)
+                      ? issue(REGION_CHANGED_MESSAGE)
+                      : undefined,
+                }}
+              >
+                {(field) => (
+                  <SavedSecretChoice field={field} legend="Saved access key" />
+                )}
+              </form.Field>
+            ) : null}
+            <form.Subscribe selector={(state) => state.values.accessKey}>
+              {(accessKey) =>
+                accessKey === "new" ? (
+                  <div className="grid items-start gap-5">
+                    <form.Field
+                      name="accessKeyId"
+                      validators={{
+                        onSubmit: ({ value }) =>
+                          accessKeyIssue(value, "Enter the access key ID."),
+                      }}
+                    >
+                      {(field) => (
+                        <FormField
+                          autoCapitalize="none"
+                          autoComplete="off"
+                          className={FIELD}
+                          field={field}
+                          label="Access key ID"
+                          placeholder="AKIA…"
+                          size="base"
+                          spellCheck={false}
+                        />
+                      )}
+                    </form.Field>
+                    <form.Field
+                      name="secretAccessKey"
+                      validators={{
+                        onSubmit: ({ value }) =>
+                          accessKeyIssue(value, "Enter the secret access key."),
+                      }}
+                    >
+                      {(field) => (
+                        <PasswordField
+                          autoComplete="new-password"
+                          className={FIELD}
+                          field={field}
+                          label="Secret access key"
+                          size="base"
+                        />
+                      )}
+                    </form.Field>
+                  </div>
+                ) : null
+              }
+            </form.Subscribe>
+          </>
+        )}
+        <form.Subscribe
+          selector={(state) =>
+            `${state.values.region}|${state.values.accessKeyId}|${state.values.secretAccessKey}|${state.values.roleArn}|${setupSession?.id ?? ""}`
           }
+        >
+          {(sesKey) => (
+            <OptionalSesVerify
+              getValues={() => ({
+                accessKeyId: form.getFieldValue("accessKeyId"),
+                region: form.getFieldValue("region"),
+                roleArn: form.getFieldValue("roleArn"),
+                secretAccessKey: form.getFieldValue("secretAccessKey"),
+              })}
+              onPickIdentity={(identity, discovered) => {
+                form.setFieldValue(
+                  "fromEmail",
+                  senderEmailForIdentity(
+                    form.getFieldValue("fromEmail"),
+                    identity
+                  )
+                );
+                onDiscoveredDomain?.(discovered);
+              }}
+              organizationId={assistantOrgId}
+              resetKey={sesKey}
+              setupSession={setupSession}
+            />
+          )}
         </form.Subscribe>
       </Part>
     </>
@@ -1012,23 +1558,44 @@ export const ConnectionForm = ({
         <form.Subscribe selector={(state) => state.values.apiTokenChoice}>
           {(choice) =>
             choice === "new" ? (
-              <form.Field
-                name="apiToken"
-                validators={{
-                  onSubmit: ({ value }) =>
-                    accessKeyIssue(value, "Enter the API token."),
-                }}
-              >
-                {(field) => (
-                  <PasswordField
-                    autoComplete="new-password"
-                    className={FIELD}
-                    field={field}
-                    label="API token"
-                    size="base"
-                  />
-                )}
-              </form.Field>
+              <div className="flex flex-col gap-4">
+                <form.Field
+                  name="apiToken"
+                  validators={{
+                    onSubmit: ({ value }) =>
+                      accessKeyIssue(value, "Enter the API token."),
+                  }}
+                >
+                  {(field) => (
+                    <PasswordField
+                      autoComplete="new-password"
+                      className={FIELD}
+                      field={field}
+                      label="API token"
+                      size="base"
+                    />
+                  )}
+                </form.Field>
+                <form.Subscribe
+                  selector={(state) =>
+                    `${state.values.accountId}|${state.values.apiToken}`
+                  }
+                >
+                  {(cfKey) => (
+                    <OptionalCloudflareAssistant
+                      getValues={() => ({
+                        accountId: form.getFieldValue("accountId"),
+                        apiToken: form.getFieldValue("apiToken"),
+                      })}
+                      onSelectAccount={(accountId) =>
+                        form.setFieldValue("accountId", accountId)
+                      }
+                      organizationId={assistantOrgId}
+                      resetKey={cfKey}
+                    />
+                  )}
+                </form.Subscribe>
+              </div>
             ) : null
           }
         </form.Subscribe>
@@ -1065,6 +1632,14 @@ export const ConnectionForm = ({
                   const provider =
                     Schema.decodeUnknownSync(ProviderSchema)(value);
 
+                  clearUntouchedPresetValues(
+                    presetApplied.current,
+                    (name) => form.getFieldValue(name),
+                    (name, nextValue) => form.setFieldValue(name, nextValue)
+                  );
+                  presetApplied.current = {};
+                  setActivePresetId(undefined);
+                  setSetupSession(undefined);
                   field.handleChange(provider);
                   onProviderChange?.();
                 }}
@@ -1178,6 +1753,16 @@ export const ConnectionForm = ({
                 />
               )}
             </form.Field>
+            <form.Subscribe selector={(state) => state.values.fromEmail}>
+              {(fromEmail) => (
+                <AutoAddDomainOption
+                  checked={autoAddDomain}
+                  discoveredDomain={discoveredDomain}
+                  fromEmail={fromEmail}
+                  onCheckedChange={onAutoAddDomainChange}
+                />
+              )}
+            </form.Subscribe>
             {failure(provider)}
             {nested ? (
               <div className="flex justify-end">{submit}</div>
@@ -1199,11 +1784,7 @@ export const ConnectionForm = ({
                     )
                   }
                 </form.Subscribe>
-                {cancelHref === undefined ? null : (
-                  <LinkButton href={cancelHref} variant="secondary">
-                    Cancel
-                  </LinkButton>
-                )}
+                <CancelAction href={cancelHref} />
                 {submit}
               </div>
             )}

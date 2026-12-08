@@ -1,6 +1,7 @@
 import type {
   DkimCheck,
   DmarcCheck,
+  DnsHost,
   ReturnPathCheck,
   SendingDomainCheck,
   SpfCheck,
@@ -325,8 +326,73 @@ const returnPathCheckOf = (
   } satisfies typeof ReturnPathCheck.Type;
 };
 
+const MAX_NS_WALK_LABELS = 5;
+
+const TRAILING_DOT = /\.$/u;
+
+const NS_HOST_PATTERNS: readonly {
+  readonly host: DnsHost;
+  readonly pattern: RegExp;
+}[] = [
+  { host: "cloudflare", pattern: /\.ns\.cloudflare\.com$/u },
+  { host: "route53", pattern: /\.awsdns-\d+\.[a-z]+$/u },
+  { host: "godaddy", pattern: /\.domaincontrol\.com$/u },
+  {
+    host: "namecheap",
+    pattern: /\.(?:registrar-servers|namecheaphosting)\.com$/u,
+  },
+  { host: "porkbun", pattern: /\.porkbun\.com$/u },
+  { host: "vercel", pattern: /\.vercel-dns\.com$/u },
+  { host: "digitalocean", pattern: /\.digitalocean\.com$/u },
+  { host: "hetzner", pattern: /\.hetzner\.(?:com|de)$/u },
+];
+
+/** Classifies a Sending Domain's DNS host from its authoritative `NS` host names. */
+export const classifyDnsHost = (nameservers: readonly string[]) => {
+  for (const raw of nameservers) {
+    const normalized = raw.trim().toLowerCase().replace(TRAILING_DOT, "");
+
+    for (const entry of NS_HOST_PATTERNS) {
+      if (entry.pattern.test(normalized)) {
+        return entry.host;
+      }
+    }
+  }
+
+  return "unknown" as const;
+};
+
+const nsCandidateNames = (domain: string) => {
+  const labels = domain.split(".");
+  const maxSteps = Math.min(Math.max(labels.length - 1, 1), MAX_NS_WALK_LABELS);
+
+  return Array.from({ length: maxSteps }, (_, offset) =>
+    labels.slice(offset).join(".")
+  );
+};
+
+const detectDnsHost = (domain: string) =>
+  Effect.gen(function* detectHost() {
+    const dns = yield* Dns.Dns;
+
+    for (const candidate of nsCandidateNames(domain)) {
+      const records = yield* dns
+        .resolve(candidate, "NS")
+        .pipe(Effect.orElseSucceed(() => []));
+
+      if (records.length > 0) {
+        return classifyDnsHost(records.map((record) => record.host));
+      }
+    }
+
+    return "unknown" as const;
+  });
+
 const sendingDomainStatusOf = (
-  check: Omit<typeof SendingDomainCheck.Type, "checkedAt" | "status">
+  check: Omit<
+    typeof SendingDomainCheck.Type,
+    "checkedAt" | "dnsHost" | "status"
+  >
 ) => {
   if (
     check.dkim.some((selector) => selector.status === "fail") ||
@@ -354,12 +420,13 @@ export const checkSendingDomainDns = (domain: SendingDomainToCheck) =>
     const spfName = domain.returnPath ?? domain.domain;
 
     // WARNING: lookups run one at a time, as some networks drop DNS queries sent at once over UDP and each lost one waits out its timeout.
-    const { dkim, dmarc, spf, hasMx } = yield* Effect.all({
+    const { dkim, dmarc, dnsHost, spf, hasMx } = yield* Effect.all({
       dkim: Effect.all([
         checkDkim(domain.domain, firstSelector),
         ...otherSelectors.map((selector) => checkDkim(domain.domain, selector)),
       ]),
       dmarc: checkDmarc(domain.domain),
+      dnsHost: detectDnsHost(domain.domain),
       hasMx:
         domain.returnPath === null
           ? Effect.succeed(false)
@@ -379,6 +446,7 @@ export const checkSendingDomainDns = (domain: SendingDomainToCheck) =>
     return {
       ...results,
       checkedAt: yield* DateTime.now,
+      dnsHost,
       status: sendingDomainStatusOf(results),
     } satisfies typeof SendingDomainCheck.Type;
   });

@@ -2,9 +2,9 @@ import type {
   CloudflareConnection,
   CloudflareCredentials,
   SesConnection,
-  SesCredentials,
   SmtpConnection,
   SmtpCredentials,
+  StoredSesCredentials,
 } from "@repo/domain";
 import { Effect, Option } from "effect";
 
@@ -27,7 +27,7 @@ export type ProviderConnectionWithCredentials =
   | {
       readonly provider: "ses";
       readonly connection: SesConnection;
-      readonly credentials: typeof SesCredentials.Type;
+      readonly credentials: typeof StoredSesCredentials.Type;
     }
   | {
       readonly provider: "cloudflare";

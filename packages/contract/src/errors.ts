@@ -40,9 +40,12 @@ import {
   ScheduleInPast,
   SendFailed,
   SendingDomainAlreadyExists,
+  SendingDomainNameTooLong,
   SendingDomainNotFound,
   SendingDomainNotReady,
   SendingDomainRequired,
+  SesSetupSessionExpired,
+  SesSetupSessionNotFound,
   SetupClosed,
   SignInRequired,
   SignupFormSlugRequired,
@@ -195,6 +198,16 @@ export const ProviderConnectionNotFoundError = ProviderConnectionNotFound.pipe(
   HttpApiSchema.status(404)
 );
 
+/** No guided SES setup session with this ID exists in the Organization. */
+export const SesSetupSessionNotFoundError = SesSetupSessionNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** The guided SES setup session expired or was already used to save a connection. */
+export const SesSetupSessionExpiredError = SesSetupSessionExpired.pipe(
+  HttpApiSchema.status(409)
+);
+
 export const SendFailedError = SendFailed.pipe(HttpApiSchema.status(502));
 
 export const RateLimitedError = RateLimited.pipe(HttpApiSchema.status(429));
@@ -245,6 +258,11 @@ export const SendingDomainNotFoundError = SendingDomainNotFound.pipe(
 
 export const SendingDomainAlreadyExistsError = SendingDomainAlreadyExists.pipe(
   HttpApiSchema.status(409)
+);
+
+/** The domain and its DKIM selectors exceed DNS's 253-character name limit. */
+export const SendingDomainNameTooLongError = SendingDomainNameTooLong.pipe(
+  HttpApiSchema.status(400)
 );
 
 /** A Campaign is sent only from a domain the Organization added as a Sending Domain. */

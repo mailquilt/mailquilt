@@ -231,11 +231,13 @@ export {
   newSubscriptionId,
   newSuppressionId,
   newProviderConnectionId,
+  newProviderSetupSessionId,
   newSecurityEventId,
   newSendingDomainId,
   newTemplateId,
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
+  ProviderSetupSessionIdSchema,
   SecurityEventIdSchema,
   SendingDomainIdSchema,
   SuppressionIdSchema,
@@ -255,6 +257,7 @@ export type {
   MemberId,
   OrganizationId,
   ProviderConnectionId,
+  ProviderSetupSessionId,
   SecurityEventId,
   SendingDomainId,
   SuppressionId,
@@ -345,6 +348,7 @@ export type { Role } from "./organization.ts";
 export { ProviderConnectionNotFound } from "./provider-connection-not-found.ts";
 
 export {
+  AwsRoleArn,
   CloudflareAccount,
   CloudflareAccountId,
   CloudflareCredentials,
@@ -360,17 +364,43 @@ export {
   SenderInput,
   SenderNameInput,
   SesAccount,
+  SesAuthModeSchema,
+  SesConfigurationSetName,
   SesCredentials,
+  SesRegion,
   SmtpCredentials,
   SmtpHost,
   SmtpPort,
   SmtpSecuritySchema,
   SmtpServer,
+  StoredSesCredentials,
 } from "./provider-connection.ts";
 
-export type { SmtpSecurity } from "./provider-connection.ts";
+export type { SesAuthMode, SmtpSecurity } from "./provider-connection.ts";
+
+export {
+  DEFAULT_SES_CONFIGURATION_SET,
+  SES_SETUP_SESSION_LIMIT,
+  SES_SETUP_SESSION_TTL_HOURS,
+  SesSetupSession,
+} from "./provider-setup-session.ts";
+
+export { SesSetupSessionExpired } from "./ses-setup-session-expired.ts";
+
+export { SesSetupSessionNotFound } from "./ses-setup-session-not-found.ts";
 
 export { ProviderConnectionSchema } from "./provider-connection-schema.ts";
+
+export {
+  CloudflareAccountSummary,
+  CloudflareInspection,
+  PROVIDER_INSPECT_LIMIT,
+  ProviderInspectionResult,
+  SES_IDENTITY_CREATE_LIMIT,
+  SesAccountInspection,
+  SesCreatedIdentity,
+  SesDiscoveredIdentity,
+} from "./provider-inspection.ts";
 
 export type { ProviderConnection } from "./provider-connection-schema.ts";
 
@@ -404,15 +434,32 @@ export {
   DkimSelector,
   DmarcCheck,
   DomainName,
+  fitsSendingDomainDns,
   MAX_DKIM_SELECTORS,
   NewSendingDomain,
   ReturnPathCheck,
   SendingDomain,
+  SendingDomainChanges,
   SendingDomainCheck,
   SpfCheck,
 } from "./sending-domain.ts";
 
+export type { DnsHost } from "./sending-domain.ts";
+
+export {
+  CLOUDFLARE_DNS_PUSH_LIMIT,
+  CloudflareDnsApplied,
+  CloudflareDnsPreview,
+  CloudflareDnsRecordInput,
+  CloudflareDnsResult,
+  PlannedDnsAction,
+} from "./cloudflare-dns.ts";
+
+export type { CloudflareDnsRecordType } from "./cloudflare-dns.ts";
+
 export { SendingDomainAlreadyExists } from "./sending-domain-already-exists.ts";
+
+export { SendingDomainNameTooLong } from "./sending-domain-name-too-long.ts";
 
 export { SendingDomainNotFound } from "./sending-domain-not-found.ts";
 

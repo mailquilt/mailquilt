@@ -14,6 +14,7 @@ import type {
   MemberId,
   OrganizationId,
   ProviderConnectionId,
+  ProviderSetupSessionId,
   Role,
   SendingDomainId,
   SuppressionId,
@@ -26,7 +27,7 @@ import {
   RoleSchema,
   SIGN_UP_CLOSED,
 } from "@repo/domain";
-import { DateTime, Effect, Schema, Stream } from "effect";
+import { DateTime, Effect, Redacted, Schema, Stream } from "effect";
 import { HttpApi } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -105,6 +106,7 @@ interface RoleTarget {
   readonly memberId: MemberId;
   readonly providerConnectionId: ProviderConnectionId;
   readonly sendingDomainId: SendingDomainId;
+  readonly setupSessionId: ProviderSetupSessionId;
   readonly suppressionId: SuppressionId;
   readonly templateId: TemplateId;
 }
@@ -488,6 +490,41 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "admin",
   },
+  "POST /api/organizations/:organizationId/provider-connections/inspect": {
+    call: (client, { organizationId }) =>
+      client.providerConnections.inspect({
+        params: { organizationId },
+        payload: {
+          provider: "smtp",
+          smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+        },
+      }),
+    role: "admin",
+  },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-identities":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.createSesDomainIdentity({
+          params: { organizationId, providerConnectionId },
+          payload: { domain: "role-ses.example" },
+        }),
+      role: "admin",
+    },
+  "POST /api/organizations/:organizationId/ses-setup-sessions": {
+    call: (client, { organizationId }) =>
+      client.providerConnections.createSesSetupSession({
+        params: { organizationId },
+        payload: { region: "eu-west-1" },
+      }),
+    role: "admin",
+  },
+  "GET /api/organizations/:organizationId/ses-setup-sessions/:setupSessionId": {
+    call: (client, { organizationId, setupSessionId }) =>
+      client.providerConnections.getSesSetupSession({
+        params: { organizationId, setupSessionId },
+      }),
+    role: "admin",
+  },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId":
     {
       call: (client, { organizationId, providerConnectionId }) =>
@@ -555,6 +592,26 @@ const TENANT_ENDPOINT_ROLES = {
       call: (client, { organizationId, sendingDomainId }) =>
         client.sendingDomains.check({
           params: { organizationId, sendingDomainId },
+        }),
+      role: "admin",
+    },
+  "PUT /api/organizations/:organizationId/sending-domains/:sendingDomainId": {
+    call: (client, { organizationId, sendingDomainId }) =>
+      client.sendingDomains.update({
+        params: { organizationId, sendingDomainId },
+        payload: { dkimSelectors: ["s1"], returnPath: null },
+      }),
+    role: "admin",
+  },
+  "POST /api/organizations/:organizationId/sending-domains/:sendingDomainId/cloudflare-dns":
+    {
+      call: (client, { organizationId, sendingDomainId }) =>
+        client.sendingDomains.publishCloudflareDns({
+          params: { organizationId, sendingDomainId },
+          payload: {
+            apiToken: Redacted.make("cf-role-token"),
+            mode: "preview",
+          },
         }),
       role: "admin",
     },
@@ -1288,6 +1345,12 @@ layer(TestApp, { timeout: "2 minutes" })(
             payload: { dkimSelectors: ["s1"], domain: "acme.example" },
           });
 
+          const setupSession =
+            yield* owner.providerConnections.createSesSetupSession({
+              params,
+              payload: { region: "eu-west-1" },
+            });
+
           yield* owner.suppressions.add({
             params,
             payload: { emails: [uniqueEmail()] },
@@ -1349,6 +1412,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             organizationId,
             providerConnectionId: connection.id,
             sendingDomainId: sendingDomain.id,
+            setupSessionId: setupSession.id,
             suppressionId: suppression?.id ?? assert.fail(),
             templateId: template.id,
           };

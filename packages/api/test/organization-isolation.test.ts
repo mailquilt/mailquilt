@@ -20,6 +20,7 @@ import type {
   MemberId,
   OrganizationId,
   ProviderConnectionId,
+  ProviderSetupSessionId,
   SendingDomainId,
   SuppressionId,
   TemplateId,
@@ -49,6 +50,7 @@ interface Target {
   readonly memberId: MemberId;
   readonly providerConnectionId: ProviderConnectionId;
   readonly sendingDomainId: SendingDomainId;
+  readonly setupSessionId: ProviderSetupSessionId;
   readonly suppressionId: SuppressionId;
   readonly templateId: TemplateId;
 }
@@ -420,6 +422,38 @@ const TENANT_ENDPOINTS = {
       params: { organizationId },
       payload: intruderConnection,
     }),
+  "POST /api/organizations/:organizationId/provider-connections/inspect": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.providerConnections.inspect({
+      params: { organizationId },
+      payload: {
+        provider: "smtp",
+        smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+      },
+    }),
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-identities":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.createSesDomainIdentity({
+        params: { organizationId, providerConnectionId },
+        payload: { domain: "intruder.example" },
+      }),
+  "POST /api/organizations/:organizationId/ses-setup-sessions": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.providerConnections.createSesSetupSession({
+      params: { organizationId },
+      payload: { region: "eu-west-1" },
+    }),
+  "GET /api/organizations/:organizationId/ses-setup-sessions/:setupSessionId": (
+    client: Client,
+    { organizationId, setupSessionId }: Target
+  ) =>
+    client.providerConnections.getSesSetupSession({
+      params: { organizationId, setupSessionId },
+    }),
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId":
     (client: Client, { organizationId, providerConnectionId }: Target) =>
       client.providerConnections.update({
@@ -468,6 +502,23 @@ const TENANT_ENDPOINTS = {
     (client: Client, { organizationId, sendingDomainId }: Target) =>
       client.sendingDomains.check({
         params: { organizationId, sendingDomainId },
+      }),
+  "PUT /api/organizations/:organizationId/sending-domains/:sendingDomainId": (
+    client: Client,
+    { organizationId, sendingDomainId }: Target
+  ) =>
+    client.sendingDomains.update({
+      params: { organizationId, sendingDomainId },
+      payload: { dkimSelectors: ["intruder"], returnPath: null },
+    }),
+  "POST /api/organizations/:organizationId/sending-domains/:sendingDomainId/cloudflare-dns":
+    (client: Client, { organizationId, sendingDomainId }: Target) =>
+      client.sendingDomains.publishCloudflareDns({
+        params: { organizationId, sendingDomainId },
+        payload: {
+          apiToken: Redacted.make("cf-intruder-token"),
+          mode: "preview",
+        },
       }),
   "DELETE /api/organizations/:organizationId/sending-domains/:sendingDomainId":
     (client: Client, { organizationId, sendingDomainId }: Target) =>
@@ -631,6 +682,13 @@ const ownedData = (owner: Client) =>
       payload: { dkimSelectors: ["s1"], domain: "acme.example" },
     });
 
+    const setupSession = yield* owner.providerConnections.createSesSetupSession(
+      {
+        params,
+        payload: { region: "eu-west-1" },
+      }
+    );
+
     yield* owner.suppressions.add({
       params,
       payload: { emails: [`suppressed-${readers}@example.com`] },
@@ -680,6 +738,7 @@ const ownedData = (owner: Client) =>
       organizationId: organization.id,
       providerConnectionId: connection.id,
       sendingDomainId: sendingDomain.id,
+      setupSessionId: setupSession.id,
       suppressionId: suppressions.suppressions[0]?.id ?? assert.fail(),
       templateId: template.id,
     } satisfies Target;

@@ -1,4 +1,5 @@
 import type {
+  CloudflareDnsRecordInput,
   NewSendingDomain,
   OrganizationId,
   SendingDomain,
@@ -6,6 +7,7 @@ import type {
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Array as Arr, Effect, Order } from "effect";
+import type { Redacted } from "effect";
 
 import { callApi, retryUnlessSignedOut } from "../api.ts";
 
@@ -102,6 +104,37 @@ export const useCheckSendingDomain = (
       changeDomains((domains) =>
         domains.map((domain) => (domain.id === checked.id ? checked : domain))
       ),
+  });
+};
+
+/** Previews or applies ephemeral non-destructive Cloudflare DNS records for a Sending Domain. */
+export const usePublishCloudflareDns = (
+  organizationId: OrganizationId,
+  sendingDomainId: SendingDomainId
+) => {
+  const changeDomains = useChangeDomains(organizationId);
+
+  return useMutation({
+    mutationFn: (payload: {
+      readonly apiToken: Redacted.Redacted<string>;
+      readonly mode: "preview" | "apply";
+      readonly records?: readonly (typeof CloudflareDnsRecordInput.Type)[];
+    }) =>
+      callApi((client) =>
+        client.sendingDomains.publishCloudflareDns({
+          params: { organizationId, sendingDomainId },
+          payload,
+        })
+      ),
+    onSuccess: (result) => {
+      if (result.mode === "apply") {
+        changeDomains((domains) =>
+          domains.map((domain) =>
+            domain.id === result.domain.id ? result.domain : domain
+          )
+        );
+      }
+    },
   });
 };
 

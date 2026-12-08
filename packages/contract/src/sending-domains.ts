@@ -1,6 +1,10 @@
 import {
+  CloudflareCredentials,
+  CloudflareDnsRecordInput,
+  CloudflareDnsResult,
   NewSendingDomain,
   SendingDomain,
+  SendingDomainChanges,
   SendingDomainIdSchema,
 } from "@repo/domain";
 import { Schema } from "effect";
@@ -11,7 +15,9 @@ import {
   InsufficientRoleError,
   OrganizationNotFoundError,
   RateLimitedError,
+  SendFailedError,
   SendingDomainAlreadyExistsError,
+  SendingDomainNameTooLongError,
   SendingDomainNotFoundError,
   SignInRequiredError,
 } from "./errors.ts";
@@ -79,6 +85,25 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
     )
   )
   .add(
+    HttpApiEndpoint.put(
+      "update",
+      "/organizations/:organizationId/sending-domains/:sendingDomainId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          SendingDomainNameTooLongError,
+          SendingDomainNotFoundError,
+          RateLimitedError,
+        ],
+        params: sendingDomainParams,
+        payload: SendingDomainChanges,
+        success: SendingDomain,
+      }
+    )
+  )
+  .add(
     HttpApiEndpoint.post(
       "check",
       "/organizations/:organizationId/sending-domains/:sendingDomainId/check",
@@ -93,6 +118,33 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
         ],
         params: sendingDomainParams,
         success: SendingDomain,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "publishCloudflareDns",
+      "/organizations/:organizationId/sending-domains/:sendingDomainId/cloudflare-dns",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          SendingDomainNotFoundError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        params: sendingDomainParams,
+        payload: Schema.Struct({
+          apiToken: CloudflareCredentials.fields.apiToken,
+          mode: Schema.Literals(["preview", "apply"]),
+          records: Schema.optionalKey(
+            Schema.Array(CloudflareDnsRecordInput).check(
+              Schema.isMaxLength(12, { message: "Send at most 12 records." })
+            )
+          ),
+        }),
+        success: CloudflareDnsResult,
       }
     )
   )

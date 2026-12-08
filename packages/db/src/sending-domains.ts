@@ -139,6 +139,24 @@ export const SendingDomainsLive = Layer.effect(
           );
         }),
 
+      update: (id, changes) =>
+        Effect.gen(function* updateSendingDomain() {
+          const organization = yield* currentOrganizationId;
+
+          return yield* onlySendingDomain(
+            yield* db
+              .update(sendingDomains)
+              .set({
+                dkimSelectors: [...changes.dkimSelectors],
+                lastCheck: null,
+                returnPath: changes.returnPath,
+              })
+              .where(inOrganization(organization, id))
+              .returning()
+              .pipe(Effect.orDie)
+          );
+        }),
+
       remove: (id) =>
         Effect.gen(function* removeSendingDomain() {
           const organization = yield* currentOrganizationId;

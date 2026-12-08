@@ -5,23 +5,34 @@ import type {
   ProviderConnectionId,
 } from "@repo/domain";
 import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 
+import { isApiErrorTag } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
+import { useAddSendingDomain } from "../domains/domains-api.ts";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
 import {
   ConnectionForm,
   connectionFailureMessage,
 } from "./connection-form.tsx";
+import type { DiscoveredSendingDomain } from "./provider-assistants.tsx";
 import {
   useCreateConnection,
   useProviderConnections,
   useUpdateConnection,
 } from "./providers-api.ts";
+
+interface AutoAddDomainPayload {
+  readonly dkimSelectors: readonly [string, ...string[]];
+  readonly domain: string;
+  returnPath?: string;
+}
 
 const SENDER_DESCRIPTION = {
   cloudflare:
@@ -82,7 +93,14 @@ export const ConnectPage = ({
   organization: Organization;
 }) => {
   const create = useCreateConnection(organization.id);
+  const addDomain = useAddSendingDomain(organization.id);
+  const toasts = useConfirmationToast();
   const navigate = useNavigate();
+
+  const [discoveredDomain, setDiscoveredDomain] =
+    useState<DiscoveredSendingDomain>();
+
+  const [autoAddDomain, setAutoAddDomain] = useState(true);
 
   if (!hasOrgRole(organization.role, "admin")) {
     return (
@@ -97,32 +115,77 @@ export const ConnectPage = ({
 
   return (
     <FormPage
-      description="You’ll send yourself a test email next, to check it works."
+      description="Verify credentials, import domain settings automatically when available, and send a test email."
       title="Connect a provider"
     >
       <ConnectionForm
-        busy={create.isPending}
+        autoAddDomain={autoAddDomain}
+        busy={create.isPending || addDomain.isPending}
         busyLabel="Connecting…"
         cancelHref="/providers"
         chooseProvider
+        discoveredDomain={discoveredDomain}
         failureMessage={(provider) =>
           connectionFailureMessage(create.error, provider)
         }
+        onAutoAddDomainChange={setAutoAddDomain}
+        onDiscoveredDomain={setDiscoveredDomain}
         onProviderChange={() => {
+          setDiscoveredDomain(undefined);
+
           if (!create.isPending) {
             create.reset();
           }
         }}
+        organizationId={organization.id}
         senderDescription={senderDescription}
         senderExample={SENDER_EXAMPLE}
         sendingRate
         onSubmit={(connection) =>
           create.mutate(connection, {
             onSuccess: (created) => {
-              navigate({
-                search: { connected: created.id },
-                to: "/providers",
-              });
+              const finish = () =>
+                navigate({
+                  search: { connected: created.id },
+                  to: "/providers",
+                });
+
+              const fromDomain = created.from.email
+                .slice(created.from.email.lastIndexOf("@") + 1)
+                .toLowerCase();
+
+              if (
+                discoveredDomain !== undefined &&
+                autoAddDomain &&
+                discoveredDomain.domain === fromDomain
+              ) {
+                const payload: AutoAddDomainPayload = {
+                  dkimSelectors: discoveredDomain.dkimSelectors,
+                  domain: discoveredDomain.domain,
+                };
+
+                if (discoveredDomain.returnPath !== null) {
+                  payload.returnPath = discoveredDomain.returnPath;
+                }
+
+                addDomain.mutate(payload, {
+                  onError: (error) => {
+                    if (!isApiErrorTag(error, "SendingDomainAlreadyExists")) {
+                      toasts.add({
+                        description: `${created.name} was connected, but ${discoveredDomain.domain} couldn’t be added to Domains automatically. Add it from the Domains page.`,
+                        title: "Domain not added",
+                      });
+                    }
+
+                    finish();
+                  },
+                  onSuccess: () => finish(),
+                });
+
+                return;
+              }
+
+              finish();
             },
           })
         }
@@ -134,7 +197,9 @@ export const ConnectPage = ({
 
 const editDescription = (connection: ProviderConnection | undefined) => {
   if (connection?.provider === "ses") {
-    return "Changing the Region asks for the access key again.";
+    return connection.ses.authMode === "iam-role"
+      ? "Change this connection’s display name, sender, configuration set, or sending rate."
+      : "Changing the Region asks for the access key again.";
   }
 
   if (connection?.provider === "cloudflare") {

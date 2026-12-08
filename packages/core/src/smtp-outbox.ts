@@ -25,6 +25,7 @@ export class SmtpOutbox extends Context.Service<
     readonly failNextSend: (
       error: SendFailed | SendDeferred
     ) => Effect.Effect<void>;
+    readonly failNextVerify: (error: SendFailed) => Effect.Effect<void>;
     readonly afterNextSend: (
       effect: Effect.Effect<void>
     ) => Effect.Effect<void>;
@@ -43,6 +44,8 @@ export const RecordingSmtpProviderLive = Layer.effectContext(
     const nextFailure = yield* Ref.make(
       Option.none<SendFailed | SendDeferred>()
     );
+
+    const nextVerifyFailure = yield* Ref.make(Option.none<SendFailed>());
 
     const afterNext = yield* Ref.make(Option.none<Effect.Effect<void>>());
 
@@ -70,10 +73,23 @@ export const RecordingSmtpProviderLive = Layer.effectContext(
 
           return { messageId: `<${all.length}@smtp.test>` };
         }),
+      verify: () =>
+        Effect.gen(function* verify() {
+          const failure = yield* Ref.getAndSet(
+            nextVerifyFailure,
+            Option.none()
+          );
+
+          if (Option.isSome(failure)) {
+            return yield* failure.value;
+          }
+        }),
     }).pipe(
       Context.add(SmtpOutbox, {
         afterNextSend: (effect) => Ref.set(afterNext, Option.some(effect)),
         failNextSend: (error) => Ref.set(nextFailure, Option.some(error)),
+        failNextVerify: (error) =>
+          Ref.set(nextVerifyFailure, Option.some(error)),
         sent: Ref.get(sent),
       })
     );
