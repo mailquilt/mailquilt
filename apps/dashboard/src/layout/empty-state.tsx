@@ -165,11 +165,13 @@ export const EmptyState = ({
  */
 export const LoadFailed = ({
   description = "Mailquilt couldn’t reach its server. Check your connection, then try again.",
+  headingLevel = "h2",
   onRetry,
   retrying,
   title,
 }: {
   description?: string;
+  headingLevel?: "h1" | "h2";
   onRetry: () => void;
   retrying: boolean;
   title: string;
@@ -189,29 +191,40 @@ export const LoadFailed = ({
     };
   }, []);
 
+  const contents = (
+    <div className="mq-state-actions">
+      <BusyButton
+        busy={retrying}
+        busyLabel="Trying again…"
+        onClick={onRetry}
+        type="button"
+        variant="secondary"
+      >
+        Try again
+      </BusyButton>
+    </div>
+  );
+
   return (
     <div className="mq-state" ref={state}>
       <p className="sr-only" role="alert">
         {title}. {description}
       </p>
-      <Empty
-        contents={
-          <div className="mq-state-actions">
-            <BusyButton
-              busy={retrying}
-              busyLabel="Trying again…"
-              onClick={onRetry}
-              type="button"
-              variant="secondary"
-            >
-              Try again
-            </BusyButton>
-          </div>
-        }
-        description={description}
-        icon={<SlotArt />}
-        title={title}
-      />
+      {headingLevel === "h1" ? (
+        <PageLevelEmpty
+          contents={contents}
+          description={description}
+          icon={<SlotArt />}
+          title={title}
+        />
+      ) : (
+        <Empty
+          contents={contents}
+          description={description}
+          icon={<SlotArt />}
+          title={title}
+        />
+      )}
     </div>
   );
 };

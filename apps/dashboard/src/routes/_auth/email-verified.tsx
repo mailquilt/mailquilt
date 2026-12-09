@@ -17,12 +17,14 @@ const decodeVerifiedSearch = Schema.decodeUnknownSync(
   })
 );
 
+const VERIFIED_SIGN_IN_SEARCH = { verified: 1 } as const;
+
 const IntoTheAppOrLinkExpired = () => {
   const { error } = Route.useSearch();
   const navigate = useNavigate();
 
   if (!error) {
-    return <Redirect replace to="/" />;
+    return <Redirect replace search={VERIFIED_SIGN_IN_SEARCH} to="/sign-in" />;
   }
 
   return (

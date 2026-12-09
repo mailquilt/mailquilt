@@ -27,10 +27,8 @@ const CheckYourInboxStandIn = () => {
 };
 
 const renderSignUp = ({
-  invited = false,
   signUp,
 }: {
-  readonly invited?: boolean;
   readonly signUp: "invite-only" | "open";
 }) => {
   server.use(
@@ -61,12 +59,12 @@ const renderSignUp = ({
 
   const router = createRouter({
     history: createMemoryHistory({
-      initialEntries: [invited ? "/sign-up?invited=1" : "/sign-up"],
+      initialEntries: ["/sign-up"],
     }),
     routeTree: root.addChildren([
       signedOut.addChildren([
         createRoute({
-          component: () => <SignUpPage invited={invited} />,
+          component: SignUpPage,
           getParentRoute: () => signedOut,
           path: "/sign-up",
         }),
@@ -109,8 +107,8 @@ const fillAndSubmit = (email = "ada@example.com") => {
 };
 
 describe("sign-up page", () => {
-  it("shows sign-up closed for uninvited visitors on an invite-only install", async () => {
-    renderSignUp({ invited: false, signUp: "invite-only" });
+  it("shows sign-up closed on an invite-only install", async () => {
+    renderSignUp({ signUp: "invite-only" });
 
     await expect(
       screen.findByRole("heading", { name: "Sign-up is closed" })
@@ -118,60 +116,25 @@ describe("sign-up page", () => {
     expect(screen.queryByLabelText("Email")).toBeNull();
   });
 
-  it("lets an invited visitor create an account on an invite-only install", async () => {
+  it("shows the standard sign-up copy and proceeds to check-your-inbox on an open install", async () => {
     server.use(
       http.post("*/api/auth/sign-up/email", () =>
         HttpResponse.json({ token: null, user: {} })
       )
     );
 
-    renderSignUp({ invited: true, signUp: "invite-only" });
-
-    await expect(
-      screen.findByRole("heading", { name: "Create your account" })
-    ).resolves.toBeDefined();
-    expect(
-      screen.getByText("Use the email address your invitation was sent to.")
-    ).toBeDefined();
-
-    fillAndSubmit("invited@example.com");
-
-    await expect(
-      screen.findByText("Check your inbox: invited@example.com")
-    ).resolves.toBeDefined();
-  });
-
-  it("shows the sign-up closed error when an uninvited email submits via the invited flow", async () => {
-    server.use(
-      http.post("*/api/auth/sign-up/email", () =>
-        HttpResponse.json(
-          {
-            code: "SIGN_UP_CLOSED",
-            message: "Sign-up is invite-only on this Mailquilt.",
-          },
-          { status: 403 }
-        )
-      )
-    );
-
-    renderSignUp({ invited: true, signUp: "invite-only" });
-    await screen.findByLabelText("Email");
-    fillAndSubmit("stranger@example.com");
-
-    await expect(
-      screen.findByText(
-        "Sign-up has just closed on this Mailquilt. Ask the person who runs it to give you access."
-      )
-    ).resolves.toBeDefined();
-  });
-
-  it("shows the standard sign-up copy on an open install", async () => {
-    renderSignUp({ invited: false, signUp: "open" });
+    renderSignUp({ signUp: "open" });
 
     await expect(
       screen.findByText(
         "It takes a minute. You’ll confirm your email address to finish."
       )
+    ).resolves.toBeDefined();
+
+    fillAndSubmit("ada@example.com");
+
+    await expect(
+      screen.findByText("Check your inbox: ada@example.com")
     ).resolves.toBeDefined();
   });
 });

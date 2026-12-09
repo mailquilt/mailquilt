@@ -14,6 +14,10 @@ export {
   SIGN_UP_CLOSED,
 } from "./account.ts";
 
+export { AccountAlreadyExists } from "./account-already-exists.ts";
+
+export { CaptchaFailed } from "./captcha-failed.ts";
+
 export { PasswordCompromised } from "./password-compromised.ts";
 
 export { AddedToList, MAX_CONTACTS_ADDED_AT_ONCE } from "./added-to-list.ts";
@@ -341,11 +345,14 @@ export { LastOwnerRequired } from "./last-owner-required.ts";
 export {
   INVITATION_LIFETIME_DAYS,
   INVITATION_SEND_LIMIT,
+  INVITATION_SIGN_UP_LIMIT,
   Invitation,
   InvitationEmail,
 } from "./invitation.ts";
 
 export { InvitationPreview } from "./invitation-preview.ts";
+
+export { PendingInvitation } from "./pending-invitation.ts";
 
 export { InvitationAlreadyExists } from "./invitation-already-exists.ts";
 

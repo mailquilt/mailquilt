@@ -1,10 +1,19 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { server } from "../test-setup.ts";
 import { OrganizationSwitcher } from "./organization-switcher.tsx";
 import { ACME, BOLT, renderWithOrganizations } from "./test-organizations.tsx";
+
+const PENDING_BOLT_INVITATION = {
+  createdAt: "2026-12-09T10:00:00.000Z",
+  expiresAt: "2026-12-16T10:00:00.000Z",
+  id: "inv_01h455vb4pex5vsknk084sn02r",
+  organizationId: BOLT.id,
+  organizationName: BOLT.name,
+  role: "admin",
+} as const;
 
 const openNewOrganization = async () => {
   fireEvent.click(
@@ -18,6 +27,12 @@ const openNewOrganization = async () => {
 };
 
 describe("organization switcher", () => {
+  beforeEach(() => {
+    server.use(
+      http.get("*/api/invitations/pending", () => HttpResponse.json([]))
+    );
+  });
+
   afterEach(() => {
     sessionStorage.clear();
     localStorage.clear();
@@ -49,6 +64,47 @@ describe("organization switcher", () => {
 
     await expect(
       screen.findByRole("button", { name: "Organization: Bolt Weekly, Owner" })
+    ).resolves.toBeDefined();
+  });
+
+  it("shows pending invitations in the switcher menu and joins on click", async () => {
+    let organizations: readonly (typeof ACME | typeof BOLT)[] = [ACME];
+
+    let pending: readonly (typeof PENDING_BOLT_INVITATION)[] = [
+      PENDING_BOLT_INVITATION,
+    ];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json(organizations)),
+      http.get("*/api/invitations/pending", () => HttpResponse.json(pending)),
+      http.post(
+        `*/api/invitations/pending/${PENDING_BOLT_INVITATION.id}/accept`,
+        () => {
+          organizations = [ACME, BOLT];
+          pending = [];
+
+          return HttpResponse.json(BOLT);
+        }
+      )
+    );
+
+    renderWithOrganizations(<OrganizationSwitcher />);
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Organization: Acme Newsletter, Owner, 1 pending invitation",
+      })
+    );
+
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /Bolt Weekly/u })
+    );
+
+    await expect(
+      screen.findByRole("button", { name: "Organization: Bolt Weekly, Owner" })
+    ).resolves.toBeDefined();
+    await expect(
+      screen.findByText("Joined Bolt Weekly")
     ).resolves.toBeDefined();
   });
 

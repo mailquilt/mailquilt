@@ -18,6 +18,12 @@ export const INVITATION_LIFETIME_DAYS = 7;
 export const INVITATION_SEND_LIMIT = { max: 10, minutes: 10 } as const;
 
 /**
+ * How many new-account invitation acceptances one client IP may attempt in a
+ * fixed window (matches email/password sign-in).
+ */
+export const INVITATION_SIGN_UP_LIMIT = { max: 5, minutes: 1 } as const;
+
+/**
  * The email address of a person invited to an Organization. Trimmed and checked
  * against the same account email rules as sign-up, so an invited person can
  * always create an account and sign in.

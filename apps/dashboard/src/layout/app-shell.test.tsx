@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { authClient } from "../auth/auth-client.ts";
 import {
@@ -41,6 +41,7 @@ const ORGANIZATION = "*/api/organizations/:organizationId";
 
 const signedIn = [
   http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+  http.get("*/api/invitations/pending", () => HttpResponse.json([])),
   http.get("*/api/organizations", () => HttpResponse.json([ACME])),
 ];
 
@@ -123,6 +124,12 @@ const loadedMenuButton = async () => {
 };
 
 describe("app shell", () => {
+  beforeEach(() => {
+    server.use(
+      http.get("*/api/invitations/pending", () => HttpResponse.json([]))
+    );
+  });
+
   afterEach(() => {
     window.happyDOM?.setViewport({ height: 768, width: 1024 });
   });

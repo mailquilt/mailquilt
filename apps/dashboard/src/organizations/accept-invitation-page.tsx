@@ -1,24 +1,78 @@
-import { Banner, LinkButton } from "@cloudflare/kumo";
+import { Banner, Button, LinkButton } from "@cloudflare/kumo";
+import {
+  MAX_PASSWORD_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  NewPassword,
+  PersonName,
+} from "@repo/domain";
+import { useForm } from "@tanstack/react-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { DateTime } from "effect";
+import { DateTime, Schema } from "effect";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
-import { authClient, useRetryableSession } from "../auth/auth-client.ts";
-import { WarningCircleIcon } from "../icons/icons.tsx";
+import {
+  authClient,
+  PASSWORD_COMPROMISED_MESSAGE,
+  UNREACHABLE_MESSAGE,
+  useRetryableSession,
+} from "../auth/auth-client.ts";
+import { PasswordField } from "../auth/password-field.tsx";
+import { SocialButtons } from "../auth/social-buttons.tsx";
+import type { SocialProvidersCapability } from "../auth/social-buttons.tsx";
+import { TurnstileWidget } from "../auth/turnstile-widget.tsx";
+import { FormField } from "../forms/form-field.tsx";
+import { submitForm } from "../forms/submit-form.ts";
+import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
+import { useInstanceStatus } from "../instance/instance-api.ts";
 import { AuthHeading, AuthLayout } from "../layout/auth-layout.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
-import { PatchLoader } from "../layout/empty-state.tsx";
-import { PageLoadFailed } from "../layout/page-states.tsx";
+import { PageLoadFailed, PageLoading } from "../layout/page-states.tsx";
+import { Redirect } from "../layout/redirect.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
-import { useAcceptInvitation, useInvitationPreview } from "./members-api.ts";
+import {
+  useAcceptInvitation,
+  useAcceptInvitationWithNewAccount,
+  useInvitationPreview,
+} from "./members-api.ts";
+import {
+  clearPendingInvitationToken,
+  readPendingInvitationToken,
+  savePendingInvitationToken,
+} from "./pending-invitation-token.ts";
 import { ROLE_LABELS } from "./roles.tsx";
+
+const InviteNewAccount = Schema.Struct({
+  name: PersonName,
+  password: NewPassword,
+});
+
+const TURNSTILE_REQUIRED_MESSAGE =
+  "Complete the verification challenge and try again.";
 
 const formatExpiry = (dt: DateTime.Utc) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
     DateTime.toDateUtc(dt)
   );
+
+const formatInviteHeadingDescription = (
+  invitation: {
+    readonly expiresAt: DateTime.Utc;
+    readonly role: keyof typeof ROLE_LABELS;
+  },
+  showCreateAccountHint: boolean
+) => {
+  const roleLabel = ROLE_LABELS[invitation.role];
+  const expiry = formatExpiry(invitation.expiresAt);
+
+  if (showCreateAccountHint) {
+    return `You’ve been invited as ${roleLabel}. Create your account below—it uses the email address this link was sent to. Expires ${expiry}.`;
+  }
+
+  return `You’ve been invited as ${roleLabel}. Expires ${expiry}.`;
+};
 
 const rememberOrganization = (organizationId: string) => {
   try {
@@ -43,10 +97,335 @@ const acceptErrorMessage = (error: Error) =>
     },
   });
 
+const newAccountErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback: UNREACHABLE_MESSAGE,
+    overrides: {
+      CaptchaFailed: TURNSTILE_REQUIRED_MESSAGE,
+      InvitationNotFound: "This invitation link has expired or been revoked.",
+      PasswordCompromised: PASSWORD_COMPROMISED_MESSAGE,
+      RateLimited: "Too many attempts. Try again later.",
+    },
+  });
+
+const InviteSignUpSection = ({
+  acceptNewAccount,
+  accountAlreadyExists,
+  onGoToSignIn,
+  onSubmitNewAccount,
+  socialProviders,
+  token,
+  turnstileSiteKey,
+}: {
+  readonly acceptNewAccount: ReturnType<
+    typeof useAcceptInvitationWithNewAccount
+  >;
+  readonly accountAlreadyExists: boolean;
+  readonly onGoToSignIn: () => void;
+  readonly onSubmitNewAccount: (input: {
+    readonly name: string;
+    readonly password: string;
+    readonly turnstileToken: string | null;
+    readonly onErrorReset: () => void;
+  }) => void;
+  readonly socialProviders: SocialProvidersCapability | undefined;
+  readonly token: string;
+  readonly turnstileSiteKey: string | null | undefined;
+}) => {
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileError, setTurnstileError] = useState<string | null>(null);
+  const [resetSignal, setResetSignal] = useState(0);
+  const existingAccountButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (accountAlreadyExists) {
+      existingAccountButtonRef.current?.focus();
+    }
+  }, [accountAlreadyExists]);
+
+  const handleToken = useCallback((nextToken: string | null) => {
+    setTurnstileToken(nextToken);
+
+    if (nextToken !== null) {
+      setTurnstileError(null);
+    }
+  }, []);
+
+  const requireTurnstile = useCallback(() => {
+    setTurnstileError(TURNSTILE_REQUIRED_MESSAGE);
+  }, []);
+
+  const resetTurnstile = useCallback(() => {
+    setTurnstileToken(null);
+    setResetSignal((count) => count + 1);
+  }, []);
+
+  const form = useForm({
+    defaultValues: { name: "", password: "" },
+    onSubmit: ({ value }) => {
+      if (acceptNewAccount.isPending) {
+        return;
+      }
+
+      if (turnstileSiteKey && !turnstileToken) {
+        requireTurnstile();
+
+        return;
+      }
+
+      onSubmitNewAccount({
+        name: value.name,
+        onErrorReset: () => {
+          if (turnstileSiteKey) {
+            resetTurnstile();
+          }
+        },
+        password: value.password,
+        turnstileToken,
+      });
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(InviteNewAccount) },
+  });
+
+  if (accountAlreadyExists) {
+    return (
+      <div className="flex flex-col gap-4">
+        <Banner
+          description="Sign in with your existing account to accept this invitation—you’ll come right back here."
+          icon={<WarningIcon />}
+          role="alert"
+          title="An account already exists for this email address."
+          variant="alert"
+        />
+        <Button
+          className="w-full justify-center max-sm:h-11"
+          onClick={onGoToSignIn}
+          ref={existingAccountButtonRef}
+          type="button"
+          variant="primary"
+        >
+          Sign in to accept
+        </Button>
+      </div>
+    );
+  }
+
+  const hasSocial =
+    socialProviders !== undefined &&
+    (socialProviders.google || socialProviders.github);
+
+  const problem = acceptNewAccount.isError
+    ? newAccountErrorMessage(acceptNewAccount.error)
+    : null;
+
+  return (
+    <div className="flex flex-col gap-5">
+      {hasSocial ? (
+        <SocialButtons
+          callbackURL="/invitations/accept"
+          dividerLabel="or create with password"
+          errorCallbackURL="/sign-in?next=%2Finvitations%2Faccept"
+          onRequireTurnstile={requireTurnstile}
+          onResetTurnstile={resetTurnstile}
+          onStart={() => {
+            savePendingInvitationToken(token);
+          }}
+          providers={socialProviders}
+          turnstileSiteKey={turnstileSiteKey}
+          turnstileToken={turnstileToken}
+        />
+      ) : null}
+      <form
+        className="flex flex-col gap-5"
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        {problem ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={problem}
+            variant="error"
+          />
+        ) : null}
+        <form.Field name="name">
+          {(field) => (
+            <FormField
+              autoComplete="name"
+              field={field}
+              label="Your name"
+              required
+            />
+          )}
+        </form.Field>
+        <form.Field name="password">
+          {(field) => (
+            <PasswordField
+              autoComplete="new-password"
+              description={`${MIN_PASSWORD_LENGTH} to ${MAX_PASSWORD_LENGTH} characters.`}
+              field={field}
+            />
+          )}
+        </form.Field>
+        <TurnstileWidget
+          error={turnstileError}
+          onToken={handleToken}
+          resetSignal={resetSignal}
+          siteKey={turnstileSiteKey}
+        />
+        <BusyButton
+          busy={acceptNewAccount.isPending}
+          busyLabel="Creating account and joining…"
+          className="mt-1 w-full justify-center max-sm:h-11"
+          type="submit"
+          variant="primary"
+        >
+          Create account and join
+        </BusyButton>
+      </form>
+      <p className="text-center text-sm text-kumo-subtle">
+        Already have an account?{" "}
+        <button
+          className="inline-flex min-h-6 cursor-pointer items-center justify-center rounded-sm font-medium text-kumo-strong underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+          onClick={onGoToSignIn}
+          type="button"
+        >
+          Sign in to accept
+        </button>
+      </p>
+    </div>
+  );
+};
+
+const MissingInvitationToken = ({
+  loadingSession,
+  signedIn,
+}: {
+  readonly loadingSession: boolean;
+  readonly signedIn: boolean;
+}) => {
+  if (loadingSession) {
+    return <PageLoading />;
+  }
+
+  if (signedIn) {
+    return <Redirect replace to="/" />;
+  }
+
+  return (
+    <AuthLayout>
+      <AuthHeading description="This invitation link is missing its token. Ask an organization owner to send a new invitation.">
+        Invitation not found
+      </AuthHeading>
+      <LinkButton
+        className="w-full justify-center max-sm:h-11"
+        href="/"
+        variant="primary"
+      >
+        Go to Mailquilt
+      </LinkButton>
+    </AuthLayout>
+  );
+};
+
+const InvitationExpired = () => (
+  <AuthLayout>
+    <AuthHeading description="This invitation link has expired, was already accepted, or has been revoked. Ask an organization owner for a new one.">
+      Invitation expired
+    </AuthHeading>
+    <LinkButton
+      className="w-full justify-center max-sm:h-11"
+      href="/"
+      variant="primary"
+    >
+      Go to Mailquilt
+    </LinkButton>
+  </AuthLayout>
+);
+
+const SIGN_OUT_FAILED_MESSAGE =
+  "Couldn’t sign out. Check your connection, then try again.";
+
+const signedInActionError = (
+  accept: ReturnType<typeof useAcceptInvitation>,
+  signOutFailed: boolean
+) => {
+  if (accept.isError) {
+    return acceptErrorMessage(accept.error);
+  }
+
+  if (signOutFailed) {
+    return SIGN_OUT_FAILED_MESSAGE;
+  }
+
+  return null;
+};
+
+const SignedInInviteActions = ({
+  accept,
+  email,
+  onAccept,
+  onSignOut,
+  signOutFailed,
+  signOutPending,
+}: {
+  readonly accept: ReturnType<typeof useAcceptInvitation>;
+  readonly email: string;
+  readonly onAccept: () => void;
+  readonly onSignOut: () => void;
+  readonly signOutFailed: boolean;
+  readonly signOutPending: boolean;
+}) => {
+  const problem = signedInActionError(accept, signOutFailed);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-sm text-kumo-subtle">
+        Signed in as{" "}
+        <strong className="font-medium wrap-anywhere text-kumo-strong">
+          {email}
+        </strong>
+        .
+      </p>
+      {problem ? (
+        <Banner
+          icon={<WarningCircleIcon />}
+          role="alert"
+          title={problem}
+          variant="error"
+        />
+      ) : null}
+      <div className="flex flex-col gap-2.5">
+        <BusyButton
+          busy={accept.isPending}
+          busyLabel="Joining…"
+          className="w-full justify-center max-sm:h-11"
+          onClick={onAccept}
+          type="button"
+          variant="primary"
+        >
+          Accept invitation
+        </BusyButton>
+        <BusyButton
+          busy={signOutPending}
+          busyLabel="Signing out…"
+          className="w-full justify-center max-sm:h-11"
+          onClick={onSignOut}
+          type="button"
+          variant="secondary"
+        >
+          Use a different account
+        </BusyButton>
+      </div>
+    </div>
+  );
+};
+
 /**
  * Public/signed-in invitation acceptance page (`/invitations/accept?token=…`).
- * Previews the Organization name and role from the signed token, then lets a
- * signed-in person accept (or points a signed-out person to sign in / sign up).
+ * Previews the Organization name and role from the signed token. A signed-out
+ * person can create a verified account and join in one step (or sign in and
+ * return automatically); a signed-in person accepts with one click.
  */
 export const AcceptInvitationPage = ({
   token,
@@ -57,89 +436,85 @@ export const AcceptInvitationPage = ({
   const queryClient = useQueryClient();
   const toasts = useConfirmationToast();
   const session = useRetryableSession();
-  const preview = useInvitationPreview(token);
+  const instanceStatus = useInstanceStatus();
+
+  const effectiveToken = useMemo(
+    () => token ?? readPendingInvitationToken() ?? undefined,
+    [token]
+  );
+
+  const preview = useInvitationPreview(effectiveToken);
   const accept = useAcceptInvitation();
+  const acceptNewAccount = useAcceptInvitationWithNewAccount();
+
+  const previewExpired =
+    failedWithoutRealData(preview) &&
+    isApiErrorTag(preview.error, "InvitationNotFound");
+
+  useEffect(() => {
+    if (previewExpired) {
+      clearPendingInvitationToken();
+    }
+  }, [previewExpired]);
 
   const signOut = useMutation({
-    mutationFn: () => authClient.signOut(),
+    mutationFn: async () => {
+      const { error } = await authClient.signOut();
+
+      if (error) {
+        throw new Error(error.message ?? "Sign-out failed");
+      }
+    },
     onSuccess: () => {
       if (!accept.isPending) {
         accept.reset();
       }
 
       void session.refetch();
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>("main")
+          ?.focus({ preventScroll: true })
+      );
     },
   });
 
-  if (!token) {
+  if (!effectiveToken) {
     return (
-      <AuthLayout>
-        <AuthHeading description="This invitation link is missing its token. Ask an organization owner to send a fresh invite.">
-          Invitation not found
-        </AuthHeading>
-        <LinkButton
-          className="w-full justify-center max-sm:h-11"
-          href="/"
-          variant="primary"
-        >
-          Go to Mailquilt
-        </LinkButton>
-      </AuthLayout>
+      <MissingInvitationToken
+        loadingSession={session.isLoadingFirstTime}
+        signedIn={session.data !== null}
+      />
     );
   }
 
-  if (loadingFirstTime(preview) || session.isLoadingFirstTime) {
-    return (
-      <AuthLayout>
-        <div className="mq-loader flex flex-col items-center gap-3 py-6">
-          <PatchLoader />
-          <p className="text-sm text-kumo-subtle">Checking invitation…</p>
-        </div>
-      </AuthLayout>
-    );
+  if (
+    acceptNewAccount.isSuccess ||
+    loadingFirstTime(preview) ||
+    session.isLoadingFirstTime ||
+    (session.data === null && loadingFirstTime(instanceStatus))
+  ) {
+    return <PageLoading />;
   }
 
   if (failedWithoutRealData(preview) || preview.data === undefined) {
-    const expired = isApiErrorTag(preview.error, "InvitationNotFound");
+    if (isApiErrorTag(preview.error, "InvitationNotFound")) {
+      return <InvitationExpired />;
+    }
 
     return (
-      <AuthLayout>
-        <AuthHeading
-          description={
-            expired
-              ? "This invitation link has expired, was already accepted, or has been revoked. Ask an organization owner for a new one."
-              : "Mailquilt couldn’t check this invitation. Check your connection, then try again."
-          }
-        >
-          {expired ? "Invitation expired" : "Couldn’t load invitation"}
-        </AuthHeading>
-        {expired ? (
-          <LinkButton
-            className="w-full justify-center max-sm:h-11"
-            href="/"
-            variant="primary"
-          >
-            Go to Mailquilt
-          </LinkButton>
-        ) : (
-          <BusyButton
-            busy={preview.isFetching || session.isRetrying}
-            busyLabel="Trying again…"
-            className="w-full justify-center max-sm:h-11"
-            onClick={() => {
-              void preview.refetch();
+      <PageLoadFailed
+        description="Mailquilt couldn’t check this invitation. Check your connection, then try again."
+        onRetry={() => {
+          void preview.refetch();
 
-              if (session.isFailed) {
-                session.retry();
-              }
-            }}
-            type="button"
-            variant="primary"
-          >
-            Try again
-          </BusyButton>
-        )}
-      </AuthLayout>
+          if (session.isFailed) {
+            session.retry();
+          }
+        }}
+        retrying={preview.isFetching || session.isRetrying}
+        title="Couldn’t load invitation"
+      />
     );
   }
 
@@ -154,97 +529,139 @@ export const AcceptInvitationPage = ({
     );
   }
 
+  if (session.data === null && failedWithoutRealData(instanceStatus)) {
+    return (
+      <PageLoadFailed
+        description="Check your connection, then try again."
+        onRetry={() => {
+          void instanceStatus.refetch();
+        }}
+        retrying={instanceStatus.isFetching}
+        title="Mailquilt couldn’t load sign-up settings"
+      />
+    );
+  }
+
   const invitation = preview.data;
+
+  const goToSignIn = () => {
+    savePendingInvitationToken(effectiveToken);
+    void navigate({
+      search: { next: "/invitations/accept" },
+      to: "/sign-in",
+    });
+  };
+
+  const submitNewAccount = ({
+    name,
+    onErrorReset,
+    password,
+    turnstileToken,
+  }: {
+    readonly name: string;
+    readonly onErrorReset: () => void;
+    readonly password: string;
+    readonly turnstileToken: string | null;
+  }) => {
+    acceptNewAccount.mutate(
+      {
+        name,
+        password,
+        token: effectiveToken,
+        turnstileToken,
+      },
+      {
+        onError: (error) => {
+          if (isApiErrorTag(error, "InvitationNotFound")) {
+            clearPendingInvitationToken();
+          }
+
+          onErrorReset();
+        },
+        onSuccess: ({ organization, signedIn }) => {
+          clearPendingInvitationToken();
+          rememberOrganization(organization.id);
+          void queryClient.invalidateQueries({ queryKey: ["organizations"] });
+          void queryClient.invalidateQueries({
+            queryKey: ["invitations", "pending"],
+          });
+          toasts.add({ title: `Joined ${organization.name}` });
+          void navigate({ to: signedIn ? "/" : "/sign-in" });
+        },
+      }
+    );
+  };
+
+  const accountAlreadyExists =
+    acceptNewAccount.isError &&
+    isApiErrorTag(acceptNewAccount.error, "AccountAlreadyExists");
+
+  const headingDescription = formatInviteHeadingDescription(
+    invitation,
+    !session.data && !accountAlreadyExists
+  );
 
   return (
     <AuthLayout>
-      <AuthHeading
-        description={`You’ve been invited to join ${invitation.organizationName} as ${ROLE_LABELS[invitation.role]}. This link expires on ${formatExpiry(invitation.expiresAt)}.`}
-      >
+      <AuthHeading description={headingDescription}>
         Join {invitation.organizationName}
       </AuthHeading>
       {session.data ? (
-        <div className="flex flex-col gap-4">
-          <p className="text-sm text-kumo-subtle">
-            Signed in as{" "}
-            <strong className="font-medium text-kumo-strong">
-              {session.data.user.email}
-            </strong>
-            .
-          </p>
-          {accept.isError ? (
-            <Banner
-              icon={<WarningCircleIcon />}
-              role="alert"
-              title={acceptErrorMessage(accept.error)}
-              variant="error"
-            />
-          ) : null}
-          <div className="flex flex-col gap-2.5">
-            <BusyButton
-              busy={accept.isPending}
-              busyLabel="Joining…"
-              className="w-full justify-center max-sm:h-11"
-              onClick={() => {
-                if (accept.isPending || signOut.isPending) {
-                  return;
-                }
+        <SignedInInviteActions
+          accept={accept}
+          email={session.data.user.email}
+          onAccept={() => {
+            if (accept.isPending || signOut.isPending) {
+              return;
+            }
 
-                accept.mutate(token, {
-                  onSuccess: (joined) => {
-                    rememberOrganization(joined.id);
-                    void queryClient.invalidateQueries({
-                      queryKey: ["organizations"],
-                    });
-                    toasts.add({ title: `Joined ${joined.name}` });
-                    navigate({ to: "/" });
-                  },
-                });
-              }}
-              type="button"
-              variant="primary"
-            >
-              Accept invitation
-            </BusyButton>
-            <BusyButton
-              busy={signOut.isPending}
-              busyLabel="Signing out…"
-              className="w-full justify-center max-sm:h-11"
-              onClick={() => {
-                if (!accept.isPending && !signOut.isPending) {
-                  signOut.mutate();
+            if (signOut.isError) {
+              signOut.reset();
+            }
+
+            accept.mutate(effectiveToken, {
+              onError: (error) => {
+                if (isApiErrorTag(error, "InvitationNotFound")) {
+                  clearPendingInvitationToken();
                 }
-              }}
-              type="button"
-              variant="secondary"
-            >
-              Use a different account
-            </BusyButton>
-          </div>
-        </div>
+              },
+              onSuccess: (joined) => {
+                clearPendingInvitationToken();
+                rememberOrganization(joined.id);
+                void queryClient.invalidateQueries({
+                  queryKey: ["organizations"],
+                });
+                void queryClient.invalidateQueries({
+                  queryKey: ["invitations", "pending"],
+                });
+                toasts.add({ title: `Joined ${joined.name}` });
+                void navigate({ to: "/" });
+              },
+            });
+          }}
+          onSignOut={() => {
+            if (!accept.isPending && !signOut.isPending) {
+              if (accept.isError) {
+                accept.reset();
+              }
+
+              savePendingInvitationToken(effectiveToken);
+              signOut.mutate();
+            }
+          }}
+          signOutFailed={signOut.isError}
+          signOutPending={signOut.isPending}
+        />
       ) : (
-        <div className="flex flex-col gap-4">
-          <p className="text-sm text-kumo-subtle">
-            Sign in or create an account with the email address this invitation
-            was sent to, then return to this link to join.
-          </p>
-          <div className="flex flex-col gap-2.5">
-            <LinkButton
-              className="w-full justify-center max-sm:h-11"
-              href="/sign-in"
-              variant="primary"
-            >
-              Sign in
-            </LinkButton>
-            <LinkButton
-              className="w-full justify-center max-sm:h-11"
-              href="/sign-up?invited=1"
-              variant="secondary"
-            >
-              Create an account
-            </LinkButton>
-          </div>
-        </div>
+        <InviteSignUpSection
+          acceptNewAccount={acceptNewAccount}
+          accountAlreadyExists={accountAlreadyExists}
+          onGoToSignIn={goToSignIn}
+          onSubmitNewAccount={submitNewAccount}
+          socialProviders={instanceStatus.data?.socialProviders}
+          token={effectiveToken}
+          turnstileSiteKey={instanceStatus.data?.turnstileSiteKey}
+        />
       )}
     </AuthLayout>
   );

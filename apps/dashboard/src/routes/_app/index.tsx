@@ -1,11 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
 import { HomeOverview } from "../../home/home-overview.tsx";
 import { SetupSteps, useSetupProgress } from "../../home/setup-steps.tsx";
+import { LoadFailed } from "../../layout/empty-state.tsx";
 import { PageFrame } from "../../layout/page-frame.tsx";
 import { PageAreaLoading } from "../../layout/page-states.tsx";
 import { useAccount } from "../../layout/session-gates.tsx";
+import { usePendingInvitations } from "../../organizations/members-api.ts";
 import { useOrganizations } from "../../organizations/organizations.tsx";
+import { PendingInvitationsHome } from "../../organizations/pending-invitations-section.tsx";
 
 const firstName = (name: string) => name.trim().split(/\s+/u)[0] ?? name;
 
@@ -13,9 +17,46 @@ const Home = () => {
   const account = useAccount();
   const { active } = useOrganizations();
   const progress = useSetupProgress();
+  const pendingInvitations = usePendingInvitations();
 
-  if (progress === undefined) {
+  if (
+    progress === undefined ||
+    (active === null && loadingFirstTime(pendingInvitations))
+  ) {
     return <PageAreaLoading label="Loading your setup" />;
+  }
+
+  if (active === null && failedWithoutRealData(pendingInvitations)) {
+    return (
+      <PageFrame>
+        <div className="mx-auto max-w-[40rem] pt-12">
+          <LoadFailed
+            description="Check your connection, then try again."
+            headingLevel="h1"
+            onRetry={() => {
+              void pendingInvitations.refetch();
+            }}
+            retrying={pendingInvitations.isFetching}
+            title="Mailquilt couldn’t check for pending invitations"
+          />
+        </div>
+      </PageFrame>
+    );
+  }
+
+  if (
+    active === null &&
+    pendingInvitations.data !== undefined &&
+    pendingInvitations.data.length > 0
+  ) {
+    return (
+      <PageFrame>
+        <PendingInvitationsHome
+          firstName={firstName(account.name)}
+          invitations={pendingInvitations.data}
+        />
+      </PageFrame>
+    );
   }
 
   if (progress.doneCount >= 5 && active !== null) {

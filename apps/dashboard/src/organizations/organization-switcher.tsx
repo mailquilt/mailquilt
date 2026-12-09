@@ -1,10 +1,15 @@
 import { DropdownMenu, useSidebar } from "@cloudflare/kumo";
 import { useId, useRef } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { CaretUpDownIcon, GearSixIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
-import { useConfirmationToast } from "../layout/toast.tsx";
+import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import { CreateOrganizationForm } from "./create-organization-form.tsx";
+import {
+  useAcceptPendingInvitation,
+  usePendingInvitations,
+} from "./members-api.ts";
 import { NewPatchSlot, OrganizationPatch } from "./organization-patch.tsx";
 import { useCreateOrganization, useOrganizations } from "./organizations.tsx";
 import { ROLE_LABELS } from "./roles.tsx";
@@ -22,12 +27,22 @@ export const OrganizationSwitcher = () => {
   const { active, organizations, switchTo } = useOrganizations();
   const { isMobile, setOpenMobile, state } = useSidebar();
   const toasts = useConfirmationToast();
+
+  const problemToasts = useProblemToast(
+    "pending-invitation-accept",
+    active?.id ?? null
+  );
+
   const creating = useDialog();
   const create = useCreateOrganization();
+  const pendingInvitations = usePendingInvitations();
+  const acceptPending = useAcceptPendingInvitation();
   const formId = useId();
   const switcherButton = useRef<HTMLButtonElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const besideCollapsedSidebar = !isMobile && state === "collapsed";
+  const pending = pendingInvitations.data ?? [];
+  const pendingCount = pending.length;
 
   return (
     <>
@@ -35,7 +50,11 @@ export const OrganizationSwitcher = () => {
         <DropdownMenu>
           <DropdownMenu.Trigger
             ref={switcherButton}
-            aria-label={`Organization: ${active.name}, ${ROLE_LABELS[active.role]}`}
+            aria-label={
+              pendingCount > 0
+                ? `Organization: ${active.name}, ${ROLE_LABELS[active.role]}, ${pendingCount} pending ${pendingCount === 1 ? "invitation" : "invitations"}`
+                : `Organization: ${active.name}, ${ROLE_LABELS[active.role]}`
+            }
             className="mq-frame-button"
           >
             <OrganizationPatch className="size-6" organizationId={active.id} />
@@ -45,6 +64,15 @@ export const OrganizationSwitcher = () => {
               </span>
               <span className="truncate text-xs text-kumo-subtle">
                 {ROLE_LABELS[active.role]}
+                {pendingCount > 0 ? (
+                  <>
+                    ,{" "}
+                    <span className="font-medium text-(--mq-accent-text)">
+                      {pendingCount}{" "}
+                      {pendingCount === 1 ? "invitation" : "invitations"}
+                    </span>
+                  </>
+                ) : null}
               </span>
             </span>
             <CaretUpDownIcon
@@ -102,6 +130,87 @@ export const OrganizationSwitcher = () => {
                 ))}
               </DropdownMenu.RadioGroup>
             </DropdownMenu.Group>
+            {pendingCount > 0 ? (
+              <>
+                <DropdownMenu.Separator />
+                <DropdownMenu.Group>
+                  <DropdownMenu.Label className="flex items-center justify-between pt-1 pb-1 font-medium text-kumo-subtle">
+                    <span>Pending invitations</span>
+                    <span className="rounded-full bg-kumo-tint px-1.5 py-0.5 text-xs leading-none font-semibold text-kumo-strong">
+                      {pendingCount}
+                    </span>
+                  </DropdownMenu.Label>
+                  {pending.map((invitation) => (
+                    <DropdownMenu.Item
+                      aria-label={`Accept invitation to ${invitation.organizationName}, ${ROLE_LABELS[invitation.role]}`}
+                      className={MENU_ROW}
+                      disabled={acceptPending.isPending}
+                      key={invitation.id}
+                      onClick={() => {
+                        if (acceptPending.isPending) {
+                          return;
+                        }
+
+                        acceptPending.mutate(invitation.id, {
+                          onError: (error) => {
+                            problemToasts.show({
+                              description: matchApiError(error, {
+                                fallback:
+                                  "Check your connection, then try again.",
+                                overrides: {
+                                  InvitationNotFound:
+                                    "This invitation has expired or been revoked.",
+                                  MemberAlreadyExists:
+                                    "You’re already a member of this organization.",
+                                },
+                              }),
+                              title: `Couldn’t join ${invitation.organizationName}`,
+                            });
+                          },
+                          onSuccess: (joined) => {
+                            problemToasts.clear();
+                            switchTo(joined.id);
+
+                            if (isMobile) {
+                              setOpenMobile(false);
+                              requestAnimationFrame(() =>
+                                document
+                                  .querySelector<HTMLElement>("#main")
+                                  ?.focus({ preventScroll: true })
+                              );
+                            }
+
+                            toasts.add({
+                              description: "You’re working in it now.",
+                              title: `Joined ${joined.name}`,
+                            });
+                          },
+                        });
+                      }}
+                    >
+                      <OrganizationPatch
+                        className="size-6"
+                        organizationId={invitation.organizationId}
+                      />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="leading-4.5 font-medium break-words text-kumo-strong">
+                          {invitation.organizationName}
+                        </span>
+                        <span className="text-xs leading-4 text-kumo-subtle">
+                          {ROLE_LABELS[invitation.role]}
+                        </span>
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="shrink-0 text-xs font-medium text-(--mq-accent-text)"
+                      >
+                        Accept
+                      </span>
+                    </DropdownMenu.Item>
+                  ))}
+                </DropdownMenu.Group>
+              </>
+            ) : null}
             <DropdownMenu.Separator />
             <DropdownMenu.Item
               className={MENU_ROW}

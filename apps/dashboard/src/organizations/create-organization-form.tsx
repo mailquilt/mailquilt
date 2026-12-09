@@ -27,12 +27,14 @@ export const CreateOrganizationForm = ({
   id,
   layout,
   onCreated,
+  submitVariant = "primary",
 }: {
   create: ReturnType<typeof useCreateOrganization>;
   fieldRef?: React.Ref<HTMLInputElement>;
   id?: string;
   layout: "step" | "dialog";
   onCreated?: (created: Organization) => void;
+  submitVariant?: "primary" | "secondary";
 }) => {
   const form = useForm({
     defaultValues: { name: "" },
@@ -89,7 +91,7 @@ export const CreateOrganizationForm = ({
               busyLabel="Creating…"
               className="w-full justify-center max-sm:h-11 sm:w-auto"
               type="submit"
-              variant="primary"
+              variant={submitVariant}
             >
               Create organization
             </BusyButton>

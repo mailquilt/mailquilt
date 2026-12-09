@@ -204,6 +204,10 @@ const ENDPOINT_AUTH_MATRIX = {
     access: "session-only",
     call: (client) => client.instance.update(),
   },
+  "GET /api/invitations/pending": {
+    access: "session-only",
+    call: (client) => client.invitations.listPending(),
+  },
   "GET /api/invitations/preview": {
     access: "public",
     call: (client) =>
@@ -433,6 +437,22 @@ const ENDPOINT_AUTH_MATRIX = {
     access: "session-only",
     call: (client) =>
       client.invitations.accept({ payload: { token: "invalid-token" } }),
+  },
+  "POST /api/invitations/accept-new-account": {
+    access: "public",
+    call: (client) =>
+      client.invitations.acceptNewAccount({
+        payload: {
+          name: "Matrix Invitee",
+          password: Redacted.make("matrix-invite-password-123"),
+          token: "invalid-token",
+        },
+      }),
+  },
+  "POST /api/invitations/pending/:invitationId/accept": {
+    access: "session-only",
+    call: (client, { invitationId }) =>
+      client.invitations.acceptPending({ params: { invitationId } }),
   },
   "POST /api/organizations": {
     access: "session-only",

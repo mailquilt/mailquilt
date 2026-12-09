@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ACME_DOMAIN, ACME_DOMAIN_HELD } from "../domains/test-domains.ts";
 import { SignedInApp } from "../layout/signed-in-app.tsx";
@@ -98,6 +98,12 @@ const SwitchToBoltButton = () => {
 };
 
 describe("setup steps", () => {
+  beforeEach(() => {
+    server.use(
+      http.get("*/api/invitations/pending", () => HttpResponse.json([]))
+    );
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });

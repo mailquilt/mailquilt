@@ -10,16 +10,24 @@ import { useEffect } from "react";
  */
 export const Redirect = ({
   replace = true,
+  search,
   to,
 }: {
   readonly replace?: boolean;
+  readonly search?: NavigateOptions["search"];
   readonly to: NonNullable<NavigateOptions["to"]>;
 }) => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    void navigate({ replace, to });
-  }, [navigate, replace, to]);
+    if (search === undefined) {
+      void navigate({ replace, to });
+
+      return;
+    }
+
+    void navigate({ replace, search, to });
+  }, [navigate, replace, search, to]);
 
   return null;
 };

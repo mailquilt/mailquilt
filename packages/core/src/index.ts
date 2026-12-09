@@ -192,13 +192,17 @@ export {
 
 export {
   acceptInvitation,
+  acceptInvitationWithNewAccount,
+  acceptPendingInvitation,
   hasPendingInvitationForEmail,
   Invitations,
   inviteMember,
   listInvitations,
+  listPendingInvitations,
   previewInvitation,
   resendInvitation,
   revokeInvitation,
+  verifyInvitationForSignUp,
 } from "./invitations.ts";
 
 export {

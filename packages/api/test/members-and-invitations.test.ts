@@ -22,11 +22,13 @@ import type {
 } from "@repo/domain";
 import {
   INVITATION_SEND_LIMIT,
+  INVITATION_SIGN_UP_LIMIT,
   InvitationIdSchema,
   invitationEmailSubject,
   MAGIC_LINK_EMAIL_SUBJECT,
   RoleSchema,
   SIGN_UP_CLOSED,
+  VERIFICATION_EMAIL_SUBJECT,
 } from "@repo/domain";
 import { DateTime, Effect, Redacted, Schema, Stream } from "effect";
 import { HttpApi } from "effect/http-api";
@@ -36,6 +38,7 @@ import { TestClock } from "effect/testing";
 import {
   clientWithCookie,
   invitationDetailsFor as invitationTokenFor,
+  mockedHibpChecker,
   send,
   sessionCookie,
   signedInClient,
@@ -1773,5 +1776,543 @@ layer(makeTestApp({ install: "invite-only" }), { timeout: "2 minutes" })(
           assert.strictEqual(afterRevoke.status, 403);
         })
     );
+
+    test.effect(
+      "creates a verified account, joins the organization, and issues a session cookie in one step without sending a verification email",
+      () =>
+        Effect.gen(function* oneStepInviteSignUp() {
+          const outbox = yield* SystemMailerOutbox;
+
+          const adminCookie = sessionCookie(
+            yield* signIn(
+              INSTANCE_ADMIN.email,
+              INSTANCE_ADMIN.password,
+              uniqueIp()
+            )
+          );
+
+          const adminClient = yield* clientWithCookie(adminCookie);
+
+          const organization = yield* adminClient.organizations.create({
+            payload: { name: "One Step Studio" },
+          });
+
+          const inviteeEmail = uniqueEmail();
+          const inviteePassword = "fresh-invite-password-9876";
+
+          yield* adminClient.invitations.create({
+            params: { organizationId: organization.id },
+            payload: { email: inviteeEmail, role: "admin" },
+          });
+
+          const { token } = yield* invitationTokenFor(inviteeEmail);
+          const beforeCount = (yield* outbox.sent).length;
+
+          const response = yield* send(
+            "POST",
+            "/api/invitations/accept-new-account",
+            {
+              body: {
+                name: "Priya Nair",
+                password: inviteePassword,
+                token,
+              },
+              headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+            }
+          );
+
+          assert.strictEqual(response.status, 201);
+          assert.strictEqual(response.headers.get("cache-control"), "no-store");
+          assert.strictEqual(
+            response.headers.get("referrer-policy"),
+            "no-referrer"
+          );
+
+          const joined = yield* Effect.promise(() => response.json()).pipe(
+            Effect.flatMap(
+              Schema.decodeUnknownEffect(
+                Schema.Struct({
+                  id: Schema.String,
+                  name: Schema.String,
+                  role: RoleSchema,
+                })
+              )
+            )
+          );
+
+          assert.strictEqual(joined.id, organization.id);
+          assert.strictEqual(joined.name, "One Step Studio");
+          assert.strictEqual(joined.role, "admin");
+
+          const newCookie = sessionCookie(response);
+          const newUserClient = yield* clientWithCookie(newCookie);
+          const orgs = yield* newUserClient.organizations.list();
+
+          assert.strictEqual(orgs.length, 1);
+          assert.strictEqual(orgs[0]?.id, organization.id);
+          assert.strictEqual(orgs[0]?.role, "admin");
+
+          const sessionResponse = yield* send("GET", "/api/auth/get-session", {
+            headers: { cookie: newCookie },
+          });
+
+          assert.strictEqual(sessionResponse.status, 200);
+
+          const sessionBody = yield* Effect.promise(() =>
+            sessionResponse.json()
+          ).pipe(
+            Effect.flatMap(
+              Schema.decodeUnknownEffect(
+                Schema.Struct({
+                  user: Schema.Struct({
+                    email: Schema.String,
+                    emailVerified: Schema.Boolean,
+                    name: Schema.String,
+                  }),
+                })
+              )
+            )
+          );
+
+          assert.strictEqual(
+            sessionBody.user.email,
+            inviteeEmail.toLowerCase()
+          );
+          assert.strictEqual(sessionBody.user.emailVerified, true);
+          assert.strictEqual(sessionBody.user.name, "Priya Nair");
+
+          const sentAfter = (yield* outbox.sent).slice(beforeCount);
+
+          assert.strictEqual(
+            sentAfter.some(
+              (email) =>
+                email.to.toLowerCase() === inviteeEmail.toLowerCase() &&
+                email.subject === VERIFICATION_EMAIL_SUBJECT
+            ),
+            false
+          );
+
+          const reuse = yield* send(
+            "POST",
+            "/api/invitations/accept-new-account",
+            {
+              body: {
+                name: "Replay Attempt",
+                password: "another-valid-password-123",
+                token,
+              },
+              headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+            }
+          );
+
+          assert.strictEqual(reuse.status, 404);
+        })
+    );
+
+    test.effect(
+      "refuses accept-new-account with 409 when a verified account already exists without modifying it or consuming the invite, while replacing an unproven unverified placeholder",
+      () =>
+        Effect.gen(function* existingAndPlaceholderAccounts() {
+          const adminCookie = sessionCookie(
+            yield* signIn(
+              INSTANCE_ADMIN.email,
+              INSTANCE_ADMIN.password,
+              uniqueIp()
+            )
+          );
+
+          const adminClient = yield* clientWithCookie(adminCookie);
+
+          const organization = yield* adminClient.organizations.create({
+            payload: { name: "Existing Account Check" },
+          });
+
+          const existingEmail = uniqueEmail();
+
+          yield* adminClient.invitations.create({
+            params: { organizationId: organization.id },
+            payload: { email: existingEmail, role: "member" },
+          });
+
+          const existingUser = yield* signUpVerified(existingEmail);
+
+          const { token: existingToken } =
+            yield* invitationTokenFor(existingEmail);
+
+          const conflictResponse = yield* send(
+            "POST",
+            "/api/invitations/accept-new-account",
+            {
+              body: {
+                name: "Hijack Name",
+                password: "different-password-9999",
+                token: existingToken,
+              },
+              headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+            }
+          );
+
+          assert.strictEqual(conflictResponse.status, 409);
+          assert.deepStrictEqual(
+            yield* Effect.promise(() => conflictResponse.json()),
+            { _tag: "AccountAlreadyExists" }
+          );
+
+          const originalSignIn = yield* signIn(
+            existingEmail,
+            "correct horse battery staple",
+            uniqueIp()
+          );
+
+          assert.strictEqual(originalSignIn.status, 200);
+
+          const originalSession = yield* send("GET", "/api/auth/get-session", {
+            headers: { cookie: sessionCookie(originalSignIn) },
+          });
+
+          const originalSessionBody = yield* Effect.promise(() =>
+            originalSession.json()
+          ).pipe(
+            Effect.flatMap(
+              Schema.decodeUnknownEffect(
+                Schema.Struct({
+                  user: Schema.Struct({ name: Schema.String }),
+                })
+              )
+            )
+          );
+
+          assert.notStrictEqual(originalSessionBody.user.name, "Hijack Name");
+
+          const accepted = yield* existingUser.invitations.accept({
+            payload: { token: existingToken },
+          });
+
+          assert.strictEqual(accepted.id, organization.id);
+
+          const guardedEmail = uniqueEmail();
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* adminClient.invitations.create({
+            params: { organizationId: organization.id },
+            payload: { email: guardedEmail, role: "member" },
+          });
+
+          const unverifiedGuarded = yield* signUp(guardedEmail);
+          assert.strictEqual(unverifiedGuarded.status, 200);
+
+          yield* sql`
+            update users
+            set instance_admin = true
+            where lower(email) = lower(${guardedEmail})
+          `;
+
+          const { token: guardedToken } =
+            yield* invitationTokenFor(guardedEmail);
+
+          const guardedConflict = yield* send(
+            "POST",
+            "/api/invitations/accept-new-account",
+            {
+              body: {
+                name: "Should Not Replace",
+                password: "fresh-guarded-password-999",
+                token: guardedToken,
+              },
+              headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+            }
+          );
+
+          assert.strictEqual(guardedConflict.status, 409);
+
+          const placeholderEmail = uniqueEmail();
+          yield* adminClient.invitations.create({
+            params: { organizationId: organization.id },
+            payload: { email: placeholderEmail, role: "member" },
+          });
+
+          const unverifiedSignUp = yield* signUp(placeholderEmail);
+          assert.strictEqual(unverifiedSignUp.status, 200);
+
+          const { token: placeholderToken } =
+            yield* invitationTokenFor(placeholderEmail);
+
+          const replaced = yield* send(
+            "POST",
+            "/api/invitations/accept-new-account",
+            {
+              body: {
+                name: "Claimed Name",
+                password: "fresh-claimed-password-999",
+                token: placeholderToken,
+              },
+              headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+            }
+          );
+
+          assert.strictEqual(replaced.status, 201);
+          const claimedCookie = sessionCookie(replaced);
+          const claimedClient = yield* clientWithCookie(claimedCookie);
+          const claimedOrgs = yield* claimedClient.organizations.list();
+          assert.strictEqual(claimedOrgs.length, 1);
+          assert.strictEqual(claimedOrgs[0]?.id, organization.id);
+        })
+    );
+
+    test.effect(
+      "lists and accepts pending invitations for a signed-in verified user while hiding other users' invitations with 404",
+      () =>
+        Effect.gen(function* pendingInboxFlow() {
+          const adminCookie = sessionCookie(
+            yield* signIn(
+              INSTANCE_ADMIN.email,
+              INSTANCE_ADMIN.password,
+              uniqueIp()
+            )
+          );
+
+          const adminClient = yield* clientWithCookie(adminCookie);
+
+          const orgA = yield* adminClient.organizations.create({
+            payload: { name: "Pending Org Alpha" },
+          });
+
+          const orgB = yield* adminClient.organizations.create({
+            payload: { name: "Pending Org Beta" },
+          });
+
+          const inviteeEmail = uniqueEmail();
+          const bystanderEmail = uniqueEmail();
+
+          const invA = yield* adminClient.invitations.create({
+            params: { organizationId: orgA.id },
+            payload: { email: inviteeEmail, role: "admin" },
+          });
+
+          const { token: tokenA } = yield* invitationTokenFor(inviteeEmail);
+
+          const invB = yield* adminClient.invitations.create({
+            params: { organizationId: orgB.id },
+            payload: { email: inviteeEmail, role: "member" },
+          });
+
+          yield* adminClient.invitations.create({
+            params: { organizationId: orgA.id },
+            payload: { email: bystanderEmail, role: "member" },
+          });
+
+          const invitee = yield* signUpVerified(inviteeEmail);
+          const bystander = yield* signUpVerified(bystanderEmail);
+
+          const inviteePending = yield* invitee.invitations.listPending();
+          assert.strictEqual(inviteePending.length, 2);
+          assert.deepStrictEqual(
+            inviteePending.map((item) => item.id).toSorted(),
+            [invA.id, invB.id].toSorted()
+          );
+
+          const bystanderPending = yield* bystander.invitations.listPending();
+          assert.strictEqual(bystanderPending.length, 1);
+          assert.notStrictEqual(bystanderPending[0]?.id, invA.id);
+
+          const crossUserError = yield* bystander.invitations
+            .acceptPending({ params: { invitationId: invA.id } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(crossUserError._tag, "InvitationNotFound");
+
+          const joinedA = yield* invitee.invitations.acceptPending({
+            params: { invitationId: invA.id },
+          });
+
+          assert.strictEqual(joinedA.id, orgA.id);
+          assert.strictEqual(joinedA.role, "admin");
+
+          const remaining = yield* invitee.invitations.listPending();
+          assert.strictEqual(remaining.length, 1);
+          assert.strictEqual(remaining[0]?.id, invB.id);
+
+          const staleAcceptA = yield* invitee.invitations
+            .accept({ payload: { token: tokenA } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(staleAcceptA._tag, "InvitationNotFound");
+
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql`
+            update users
+            set email_verified = false
+            where lower(email) = lower(${inviteeEmail})
+          `;
+
+          assert.deepStrictEqual(yield* invitee.invitations.listPending(), []);
+
+          const unverifiedAcceptB = yield* invitee.invitations
+            .acceptPending({ params: { invitationId: invB.id } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(unverifiedAcceptB._tag, "InvitationNotFound");
+
+          yield* sql`
+            update users
+            set email_verified = true
+            where lower(email) = lower(${inviteeEmail})
+          `;
+
+          yield* adminClient.invitations.revoke({
+            params: { invitationId: invB.id, organizationId: orgB.id },
+          });
+
+          assert.deepStrictEqual(yield* invitee.invitations.listPending(), []);
+        })
+    );
+
+    test.effect(
+      "rate limits accept-new-account per IP and returns Retry-After",
+      () =>
+        Effect.gen(function* rateLimitAcceptNewAccount() {
+          const ip = uniqueIp();
+
+          for (
+            let attempt = 0;
+            attempt < INVITATION_SIGN_UP_LIMIT.max;
+            attempt += 1
+          ) {
+            const response = yield* send(
+              "POST",
+              "/api/invitations/accept-new-account",
+              {
+                body: {
+                  name: "Rate Limit Check",
+                  password: "valid-password-12345",
+                  token: "invalid-token",
+                },
+                headers: { [TRUSTED_IP_HEADER]: ip },
+              }
+            );
+
+            assert.strictEqual(response.status, 404);
+          }
+
+          const limited = yield* send(
+            "POST",
+            "/api/invitations/accept-new-account",
+            {
+              body: {
+                name: "Rate Limit Check",
+                password: "valid-password-12345",
+                token: "invalid-token",
+              },
+              headers: { [TRUSTED_IP_HEADER]: ip },
+            }
+          );
+
+          assert.strictEqual(limited.status, 429);
+          assert.isNotNull(limited.headers.get("retry-after"));
+        })
+    );
   }
 );
+
+const LEAKED_INVITE_PASSWORD = "leaked-invite-password-12345";
+
+layer(
+  makeTestApp({
+    install: "invite-only",
+    passwordBreachChecker: mockedHibpChecker(LEAKED_INVITE_PASSWORD),
+  }),
+  { timeout: "2 minutes" }
+)("Invite one-step sign-up password breach check", (test) => {
+  test.effect(
+    "refuses a compromised password during accept-new-account without consuming the invitation",
+    () =>
+      Effect.gen(function* compromisedInvitePassword() {
+        const adminCookie = sessionCookie(
+          yield* signIn(
+            INSTANCE_ADMIN.email,
+            INSTANCE_ADMIN.password,
+            uniqueIp()
+          )
+        );
+
+        const adminClient = yield* clientWithCookie(adminCookie);
+
+        const organization = yield* adminClient.organizations.create({
+          payload: { name: "Breach Guard Org" },
+        });
+
+        const inviteeEmail = uniqueEmail();
+
+        yield* adminClient.invitations.create({
+          params: { organizationId: organization.id },
+          payload: { email: inviteeEmail, role: "member" },
+        });
+
+        const { token } = yield* invitationTokenFor(inviteeEmail);
+
+        const refused = yield* send(
+          "POST",
+          "/api/invitations/accept-new-account",
+          {
+            body: {
+              name: "Priya Nair",
+              password: LEAKED_INVITE_PASSWORD,
+              token,
+            },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(refused.status, 400);
+        assert.deepStrictEqual(yield* Effect.promise(() => refused.json()), {
+          _tag: "PasswordCompromised",
+        });
+
+        const succeeded = yield* send(
+          "POST",
+          "/api/invitations/accept-new-account",
+          {
+            body: {
+              name: "Priya Nair",
+              password: "unique-unbreached-password-9876",
+              token,
+            },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(succeeded.status, 201);
+
+        const existingOrg = yield* adminClient.organizations.create({
+          payload: { name: "Breach Order Org" },
+        });
+
+        yield* adminClient.invitations.create({
+          params: { organizationId: existingOrg.id },
+          payload: { email: inviteeEmail, role: "member" },
+        });
+
+        const { token: secondToken } = yield* invitationTokenFor(inviteeEmail);
+
+        const existingBeforeBreach = yield* send(
+          "POST",
+          "/api/invitations/accept-new-account",
+          {
+            body: {
+              name: "Priya Nair",
+              password: LEAKED_INVITE_PASSWORD,
+              token: secondToken,
+            },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(existingBeforeBreach.status, 409);
+        assert.deepStrictEqual(
+          yield* Effect.promise(() => existingBeforeBreach.json()),
+          { _tag: "AccountAlreadyExists" }
+        );
+      })
+  );
+});
