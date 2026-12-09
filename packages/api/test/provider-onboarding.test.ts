@@ -179,7 +179,7 @@ layer(TestApp, { timeout: 60_000 })(
                 ),
               },
               provider: "ses",
-              ses: { region: "eu-west-1" },
+              ses: { authMode: "access-key", region: "eu-west-1" },
             },
           });
 
@@ -315,7 +315,7 @@ layer(TestApp, { timeout: 60_000 })(
               from: { email: "news@stack.example", name: "CloudStack" },
               name: "SES Production",
               provider: "ses",
-              ses: { region: "eu-west-1" },
+              ses: { authMode: "access-key", region: "eu-west-1" },
               setupSessionId: session.id,
             },
           });
@@ -344,6 +344,7 @@ layer(TestApp, { timeout: 60_000 })(
               name: "SES Guided Renamed",
               provider: "ses",
               ses: {
+                authMode: "access-key",
                 configurationSetName: "custom-feedback",
                 region: "eu-west-1",
               },
@@ -359,7 +360,7 @@ layer(TestApp, { timeout: 60_000 })(
                 from: { email: "hello@acme.example" },
                 name: "SES Moved",
                 provider: "ses",
-                ses: { region: "us-east-1" },
+                ses: { authMode: "access-key", region: "us-east-1" },
               },
             })
             .pipe(Effect.flip);
@@ -388,7 +389,7 @@ layer(TestApp, { timeout: 60_000 })(
               from: { email: "hello@quiltco.example" },
               name: "SES",
               provider: "ses",
-              ses: { region: "us-east-1" },
+              ses: { authMode: "access-key", region: "us-east-1" },
             },
           });
 
@@ -597,7 +598,10 @@ layer(TestApp, { timeout: 60_000 })(
             from: { email: "news@identity-limit.example" },
             name: "SES Identity Limit",
             provider: "ses" as const,
-            ses: { region: "eu-west-1" as const },
+            ses: {
+              authMode: "access-key" as const,
+              region: "eu-west-1" as const,
+            },
           };
 
           const firstConnection = yield* clientA.providerConnections.create({

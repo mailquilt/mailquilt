@@ -13,6 +13,7 @@ import {
   sesNotificationsUrl,
   updateProviderConnection,
 } from "@repo/core";
+import type { SesAccount } from "@repo/domain";
 import {
   normalizeSender,
   PROVIDER_INSPECT_LIMIT,
@@ -26,6 +27,28 @@ import { HttpApiBuilder } from "effect/http-api";
 
 import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
 import { signedIn } from "./auth/signed-in.ts";
+
+const normalizeSesAccount = (
+  ses:
+    | {
+        readonly authMode: "access-key";
+        readonly configurationSetName?: string | null;
+        readonly region: string;
+        readonly roleArn?: null;
+      }
+    | {
+        readonly authMode: "iam-role";
+        readonly configurationSetName?: string | null;
+        readonly region: string;
+        readonly roleArn: string;
+      }
+) =>
+  ({
+    authMode: ses.authMode,
+    configurationSetName: ses.configurationSetName ?? null,
+    region: ses.region,
+    roleArn: ses.authMode === "iam-role" ? ses.roleArn : null,
+  }) satisfies typeof SesAccount.Type;
 
 /** An Organization's Provider Connections, for its members (ADR 0007). */
 export const ProviderConnectionsHandlers = HttpApiBuilder.group(
@@ -58,10 +81,9 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
         if (payload.provider === "ses") {
           return createProviderConnection({
             ...basics,
-            credentials:
-              "credentials" in payload ? payload.credentials : undefined,
+            credentials: payload.credentials,
             provider: "ses",
-            ses: payload.ses,
+            ses: normalizeSesAccount(payload.ses),
             setupSessionId: payload.setupSessionId,
           }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
         }
@@ -97,7 +119,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             ...basics,
             credentials: payload.credentials ?? "keep",
             provider: "ses",
-            ses: payload.ses,
+            ses: normalizeSesAccount(payload.ses),
           }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
         }
 
@@ -153,16 +175,37 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
         )
       )
       .handle("inspect", ({ params, payload }) => {
-        const input =
-          payload.provider === "smtp"
-            ? {
-                credentials: Option.fromUndefinedOr(payload.credentials),
-                provider: "smtp" as const,
-                smtp: payload.smtp,
-              }
-            : payload;
+        const inspectWithInput = () => {
+          if (payload.provider === "smtp") {
+            return inspectProviderConnection({
+              credentials: Option.fromUndefinedOr(payload.credentials),
+              provider: "smtp",
+              smtp: payload.smtp,
+            });
+          }
 
-        return inspectProviderConnection(input).pipe(
+          if (payload.provider === "cloudflare") {
+            return inspectProviderConnection(payload);
+          }
+
+          const ses = normalizeSesAccount(payload.ses);
+
+          return inspectProviderConnection(
+            payload.credentials === undefined
+              ? {
+                  provider: "ses",
+                  ses,
+                  setupSessionId: payload.setupSessionId,
+                }
+              : {
+                  credentials: payload.credentials,
+                  provider: "ses",
+                  ses,
+                }
+          );
+        };
+
+        return inspectWithInput().pipe(
           Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
             attachRateLimitHeaders({
               limit: PROVIDER_INSPECT_LIMIT.max,

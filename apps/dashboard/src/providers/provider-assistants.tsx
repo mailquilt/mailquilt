@@ -646,7 +646,7 @@ export const SesVerifyAndDiscover = ({
           secretAccessKey: Redacted.make(values.secretAccessKey.trim()),
         },
         provider: "ses",
-        ses: { region: values.region },
+        ses: { authMode: "access-key", region: values.region },
       },
       {
         onSuccess: (result) => {

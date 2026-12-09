@@ -10,7 +10,7 @@ import {
   SendFailed,
   TEST_EMAIL_SUBJECT,
 } from "@repo/domain";
-import { Array as Arr, Effect, Option, Redacted, Schema } from "effect";
+import { Array as Arr, Effect, Option, pipe, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { clientWithCookie, send, signedInPerson } from "./accounts.ts";
@@ -72,7 +72,7 @@ const SES = {
   from: FROM,
   name: "SES",
   provider: "ses",
-  ses: { region: "eu-west-1" },
+  ses: { authMode: "access-key", region: "eu-west-1" },
 } as const;
 
 const CLOUDFLARE_ACCOUNT_ID = "023e105f4ecef8ad9ca31a8372d0c353";
@@ -561,7 +561,12 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
         assert.strictEqual(created.provider, "ses");
         assert.deepStrictEqual(
           created.provider === "ses" ? { ...created.ses } : undefined,
-          { region: "eu-west-1" }
+          {
+            authMode: "access-key",
+            configurationSetName: null,
+            region: "eu-west-1",
+            roleArn: null,
+          }
         );
         assert.isNull(created.emailsPerMinute);
         assert.deepStrictEqual(
@@ -597,7 +602,12 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
         assert.include(email.text, "(Amazon SES, eu-west-1)");
         assert.deepStrictEqual(
           { ...settings.account },
-          { region: "eu-west-1" }
+          {
+            authMode: "access-key",
+            configurationSetName: null,
+            region: "eu-west-1",
+            roleArn: null,
+          }
         );
         assert.isTrue("accessKeyId" in settings.credentials);
 
@@ -646,7 +656,10 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
           [
             {
               id: created.id,
-              payload: { ...withoutKey, ses: { region: "us-east-1" } },
+              payload: {
+                ...withoutKey,
+                ses: { authMode: "access-key" as const, region: "us-east-1" },
+              },
             },
             { id: created.id, payload: WITHOUT_CREDENTIALS },
             { id: noSignIn.id, payload: withoutKey },
@@ -750,8 +763,14 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
         const statuses = yield* Effect.forEach(
           [
             withoutKey,
-            { ...sesPayload, ses: { region: "attacker.example/" } },
-            { ...sesPayload, ses: { region: "eu-west-1" } },
+            {
+              ...sesPayload,
+              ses: { authMode: "access-key", region: "attacker.example/" },
+            },
+            {
+              ...sesPayload,
+              ses: { authMode: "access-key", region: "eu-west-1" },
+            },
           ],
           (body) =>
             send(
@@ -1172,6 +1191,250 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
           assert.isTrue(Object.hasOwn(item.from, "name"));
           assert.strictEqual(item.from.name, null);
         }
+      })
+  );
+
+  test.effect(
+    "normalizes legacy SES JSONB rows lacking authMode, configurationSetName, and roleArn into explicit API response fields",
+    () =>
+      Effect.gen(function* legacySesJsonbNormalization() {
+        const { client, cookie, params } = yield* owner;
+        const sql = yield* SqlClient.SqlClient;
+
+        const created = yield* client.providerConnections.create({
+          params,
+          payload: SES,
+        });
+
+        yield* sql`
+          update provider_connections
+          set settings = jsonb_build_object('region', 'eu-west-1')
+          where id = ${created.id}
+        `;
+
+        const listed = yield* send(
+          "GET",
+          `/api/organizations/${params.organizationId}/provider-connections`,
+          { headers: { cookie } }
+        );
+
+        assert.strictEqual(listed.status, 200);
+
+        const raw = yield* Effect.promise(() => listed.json());
+
+        const decodeRawSesList = Schema.decodeUnknownSync(
+          Schema.Array(
+            Schema.Struct({
+              id: Schema.String,
+              provider: Schema.Literal("ses"),
+              ses: Schema.Record(Schema.String, Schema.Unknown),
+            })
+          )
+        );
+
+        const [item] = decodeRawSesList(raw);
+
+        assert.isDefined(item);
+
+        if (item !== undefined) {
+          assert.isTrue(Object.hasOwn(item.ses, "authMode"));
+          assert.isTrue(Object.hasOwn(item.ses, "configurationSetName"));
+          assert.isTrue(Object.hasOwn(item.ses, "region"));
+          assert.isTrue(Object.hasOwn(item.ses, "roleArn"));
+          assert.deepStrictEqual(item.ses, {
+            authMode: "access-key",
+            configurationSetName: null,
+            region: "eu-west-1",
+            roleArn: null,
+          });
+        }
+      })
+  );
+
+  test.effect(
+    "rejects invalid SES authMode request combinations at contract decoding time on create, update, and inspect",
+    () =>
+      Effect.gen(function* rejectsInvalidSesAuthModePayloads() {
+        const { client, cookie, params } = yield* owner;
+        const basePath = `/api/organizations/${params.organizationId}/provider-connections`;
+        const validRoleArn = "arn:aws:iam::999988887777:role/mailquilt-ses";
+        const validSetupSessionId = "pss_01h455vb4pex5vsknk084sn02q";
+
+        const rawCredentials = {
+          accessKeyId: "TEST_SES_KEY_CONTRACT_1",
+          secretAccessKey: "test-ses-secret-contract-1",
+        };
+
+        const baseCreate = {
+          from: FROM,
+          name: "SES Invalid",
+          provider: "ses",
+        };
+
+        const invalidCreates = [
+          {
+            ...baseCreate,
+            credentials: rawCredentials,
+            ses: { region: "eu-west-1" },
+          },
+          {
+            ...baseCreate,
+            ses: { authMode: "iam-role", region: "eu-west-1" },
+            setupSessionId: validSetupSessionId,
+          },
+          {
+            ...baseCreate,
+            ses: {
+              authMode: "iam-role",
+              region: "eu-west-1",
+              roleArn: validRoleArn,
+            },
+          },
+          {
+            ...baseCreate,
+            credentials: rawCredentials,
+            ses: {
+              authMode: "iam-role",
+              region: "eu-west-1",
+              roleArn: validRoleArn,
+            },
+            setupSessionId: validSetupSessionId,
+          },
+          {
+            ...baseCreate,
+            credentials: rawCredentials,
+            ses: {
+              authMode: "access-key",
+              region: "eu-west-1",
+              roleArn: validRoleArn,
+            },
+          },
+          {
+            ...baseCreate,
+            ses: { authMode: "access-key", region: "eu-west-1" },
+          },
+        ];
+
+        const createStatuses = yield* pipe(
+          invalidCreates,
+          Effect.forEach((body) =>
+            send("POST", basePath, { body, headers: { cookie } }).pipe(
+              Effect.map((response) => response.status)
+            )
+          )
+        );
+
+        assert.deepStrictEqual(createStatuses, [400, 400, 400, 400, 400, 400]);
+
+        const created = yield* client.providerConnections.create({
+          params,
+          payload: SES,
+        });
+
+        const invalidUpdates = [
+          {
+            ...baseCreate,
+            ses: { region: "eu-west-1" },
+          },
+          {
+            ...baseCreate,
+            ses: { authMode: "iam-role", region: "eu-west-1" },
+          },
+          {
+            ...baseCreate,
+            credentials: rawCredentials,
+            ses: {
+              authMode: "iam-role",
+              region: "eu-west-1",
+              roleArn: validRoleArn,
+            },
+          },
+          {
+            ...baseCreate,
+            ses: {
+              authMode: "access-key",
+              region: "eu-west-1",
+              roleArn: validRoleArn,
+            },
+          },
+        ];
+
+        const updateStatuses = yield* pipe(
+          invalidUpdates,
+          Effect.forEach((body) =>
+            send("PUT", `${basePath}/${created.id}`, {
+              body,
+              headers: { cookie },
+            }).pipe(Effect.map((response) => response.status))
+          )
+        );
+
+        assert.deepStrictEqual(updateStatuses, [400, 400, 400, 400]);
+
+        const invalidInspects = [
+          {
+            credentials: rawCredentials,
+            provider: "ses",
+            ses: { region: "eu-west-1" },
+          },
+          {
+            provider: "ses",
+            ses: { authMode: "iam-role", region: "eu-west-1" },
+            setupSessionId: validSetupSessionId,
+          },
+          {
+            provider: "ses",
+            ses: {
+              authMode: "iam-role",
+              region: "eu-west-1",
+              roleArn: validRoleArn,
+            },
+          },
+          {
+            credentials: rawCredentials,
+            provider: "ses",
+            ses: {
+              authMode: "iam-role",
+              region: "eu-west-1",
+              roleArn: validRoleArn,
+            },
+            setupSessionId: validSetupSessionId,
+          },
+          {
+            credentials: rawCredentials,
+            provider: "ses",
+            ses: {
+              authMode: "access-key",
+              region: "eu-west-1",
+              roleArn: validRoleArn,
+            },
+          },
+          {
+            provider: "ses",
+            ses: { authMode: "access-key", region: "eu-west-1" },
+          },
+          {
+            credentials: rawCredentials,
+            provider: "ses",
+            ses: { authMode: "access-key", region: "eu-west-1" },
+            setupSessionId: validSetupSessionId,
+          },
+        ];
+
+        const inspectStatuses = yield* pipe(
+          invalidInspects,
+          Effect.forEach((body) =>
+            send("POST", `${basePath}/inspect`, {
+              body,
+              headers: { cookie },
+            }).pipe(Effect.map((response) => response.status))
+          )
+        );
+
+        assert.deepStrictEqual(
+          inspectStatuses,
+          [400, 400, 400, 400, 400, 400, 400]
+        );
       })
   );
 });

@@ -12,7 +12,6 @@ import {
   ProviderInspectionResult,
   ProviderSetupSessionIdSchema,
   SenderInput,
-  SesAccount,
   SesConfigurationSetName,
   SesCreatedIdentity,
   SesCredentials,
@@ -54,7 +53,16 @@ const NewSmtpConnection = Schema.Struct({
   credentials: Schema.optionalKey(SmtpCredentials),
 });
 
-const SesRoleAccount = Schema.Struct({
+const SesAccessKeyAccountInput = Schema.Struct({
+  authMode: Schema.Literal("access-key"),
+  configurationSetName: Schema.optionalKey(
+    Schema.NullOr(SesConfigurationSetName)
+  ),
+  region: SesRegion,
+  roleArn: Schema.optionalKey(Schema.Null),
+});
+
+const SesRoleAccountInput = Schema.Struct({
   authMode: Schema.Literal("iam-role"),
   configurationSetName: Schema.optionalKey(
     Schema.NullOr(SesConfigurationSetName)
@@ -66,7 +74,7 @@ const SesRoleAccount = Schema.Struct({
 const NewSesAccessKeyConnection = Schema.Struct({
   provider: Schema.Literal("ses"),
   ...connectionBasics,
-  ses: SesAccount,
+  ses: SesAccessKeyAccountInput,
   credentials: SesCredentials,
   setupSessionId: Schema.optionalKey(ProviderSetupSessionIdSchema),
 });
@@ -74,7 +82,8 @@ const NewSesAccessKeyConnection = Schema.Struct({
 const NewSesRoleConnection = Schema.Struct({
   provider: Schema.Literal("ses"),
   ...connectionBasics,
-  ses: SesRoleAccount,
+  ses: SesRoleAccountInput,
+  credentials: Schema.optionalKey(Schema.Never),
   setupSessionId: ProviderSetupSessionIdSchema,
 });
 
@@ -97,12 +106,24 @@ const SmtpConnectionChanges = Schema.Struct({
   credentials: Schema.optionalKey(Schema.NullOr(SmtpCredentials)),
 });
 
-const SesConnectionChanges = Schema.Struct({
+const SesAccessKeyConnectionChanges = Schema.Struct({
   provider: Schema.Literal("ses"),
   ...connectionBasics,
-  ses: SesAccount,
+  ses: SesAccessKeyAccountInput,
   credentials: Schema.optionalKey(SesCredentials),
 });
+
+const SesRoleConnectionChanges = Schema.Struct({
+  provider: Schema.Literal("ses"),
+  ...connectionBasics,
+  ses: SesRoleAccountInput,
+  credentials: Schema.optionalKey(Schema.Never),
+});
+
+const SesConnectionChanges = Schema.Union([
+  SesAccessKeyConnectionChanges,
+  SesRoleConnectionChanges,
+]);
 
 const CloudflareConnectionChanges = Schema.Struct({
   provider: Schema.Literal("cloudflare"),
@@ -111,12 +132,24 @@ const CloudflareConnectionChanges = Schema.Struct({
   credentials: Schema.optionalKey(CloudflareCredentials),
 });
 
-const InspectSesConnection = Schema.Struct({
-  credentials: Schema.optionalKey(SesCredentials),
+const InspectSesAccessKeyConnection = Schema.Struct({
+  credentials: SesCredentials,
   provider: Schema.Literal("ses"),
-  ses: SesAccount,
-  setupSessionId: Schema.optionalKey(ProviderSetupSessionIdSchema),
+  ses: SesAccessKeyAccountInput,
+  setupSessionId: Schema.optionalKey(Schema.Never),
 });
+
+const InspectSesRoleConnection = Schema.Struct({
+  credentials: Schema.optionalKey(Schema.Never),
+  provider: Schema.Literal("ses"),
+  ses: SesRoleAccountInput,
+  setupSessionId: ProviderSetupSessionIdSchema,
+});
+
+const InspectSesConnection = Schema.Union([
+  InspectSesAccessKeyConnection,
+  InspectSesRoleConnection,
+]);
 
 const InspectCloudflareConnection = Schema.Struct({
   accountId: Schema.optionalKey(CloudflareAccountId),

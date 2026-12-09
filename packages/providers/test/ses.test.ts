@@ -24,7 +24,12 @@ import type { ReceivedEmail } from "./mailpit.ts";
 const ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE";
 
 const SETTINGS = {
-  account: { region: "eu-west-1" },
+  account: {
+    authMode: "access-key",
+    configurationSetName: null,
+    region: "eu-west-1",
+    roleArn: null,
+  },
   credentials: {
     accessKeyId: Redacted.make(ACCESS_KEY_ID),
     secretAccessKey: Redacted.make("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"),
@@ -483,7 +488,7 @@ layer(SesLive)("SES Provider", (test) => {
         const outcome = yield* Effect.flip(
           ses.send(
             {
-              account: { region: "eu-west-1" },
+              account: SETTINGS.account,
               credentials: {
                 accessKeyId: Redacted.make(invalidKey),
                 secretAccessKey: SETTINGS.credentials.secretAccessKey,
@@ -673,8 +678,8 @@ layer(SesLive)("SES Provider", (test) => {
           {
             ...SETTINGS,
             account: {
+              ...SETTINGS.account,
               configurationSetName: "mailquilt-events",
-              region: "eu-west-1",
             },
           },
           EMAIL
@@ -817,6 +822,7 @@ const roleSettings = (roleArn: string) =>
   ({
     account: {
       authMode: "iam-role",
+      configurationSetName: null,
       region: "eu-west-1",
       roleArn,
     },

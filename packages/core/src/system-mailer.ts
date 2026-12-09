@@ -71,7 +71,15 @@ export const SystemMailerLive = Layer.effect(
 
       if (target.provider === "ses") {
         return ses.send(
-          { account: target.ses, credentials: target.credentials },
+          {
+            account: {
+              authMode: "access-key",
+              configurationSetName: null,
+              region: target.ses.region,
+              roleArn: null,
+            },
+            credentials: target.credentials,
+          },
           outgoing
         );
       }

@@ -33,7 +33,12 @@ const SES = {
   id: "pcn_01h455vb4pex5vsknk084sn02r",
   name: "SES",
   provider: "ses",
-  ses: { region: "eu-west-1" },
+  ses: {
+    authMode: "access-key",
+    configurationSetName: null,
+    region: "eu-west-1",
+    roleArn: null,
+  },
 };
 
 const SES_IAM_ROLE = {
@@ -210,7 +215,7 @@ describe("connecting and editing an SMTP server", () => {
       from: { email: "news@acme.example", name: null },
       name: "SES",
       provider: "ses",
-      ses: { region: "eu-west-1" },
+      ses: { authMode: "access-key", region: "eu-west-1" },
     });
   });
 
@@ -394,7 +399,7 @@ describe("connecting and editing an SMTP server", () => {
       from: { email: "news@acme.example", name: null },
       name: "SES (Ireland)",
       provider: "ses",
-      ses: { region: "eu-west-1" },
+      ses: { authMode: "access-key", region: "eu-west-1" },
     });
   });
 

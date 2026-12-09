@@ -21,7 +21,12 @@ const SES = {
   id: "pcn_01h455vb4pex5vsknk084sn02r",
   name: "SES (Ireland)",
   provider: "ses",
-  ses: { region: "eu-west-1" },
+  ses: {
+    authMode: "access-key",
+    configurationSetName: null,
+    region: "eu-west-1",
+    roleArn: null,
+  },
 };
 
 const POSTMARK = {
@@ -119,7 +124,9 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () =>
-        HttpResponse.json([{ ...SES, ses: { region: "us-gov-west-1" } }])
+        HttpResponse.json([
+          { ...SES, ses: { ...SES.ses, region: "us-gov-west-1" } },
+        ])
       ),
       http.get(ADDRESS_URL, () => HttpResponse.json({ url: ADDRESS }))
     );

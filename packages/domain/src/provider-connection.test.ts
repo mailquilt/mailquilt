@@ -3,11 +3,14 @@ import { Option, Redacted, Schema } from "effect";
 
 import {
   CloudflareCredentials,
+  SesAccount,
   SesCredentials,
   SmtpHost,
 } from "./provider-connection.ts";
 
 const decodeSes = Schema.decodeUnknownOption(SesCredentials);
+
+const decodeSesAccount = Schema.decodeUnknownOption(SesAccount);
 
 const decodeCloudflare = Schema.decodeUnknownOption(CloudflareCredentials);
 
@@ -113,5 +116,29 @@ describe(SmtpHost, () => {
       Option.isNone(decodeSmtpHost(host)),
       `expected SmtpHost ${JSON.stringify(host)} to be rejected`
     );
+  });
+});
+
+describe("SesAccount response schema", () => {
+  it("requires explicit authMode, configurationSetName, region, and roleArn keys", () => {
+    const complete = {
+      authMode: "access-key",
+      configurationSetName: null,
+      region: "eu-west-1",
+      roleArn: null,
+    };
+
+    assert.isTrue(Option.isSome(decodeSesAccount(complete)));
+
+    const { authMode: _omittedAuth, ...withoutAuthMode } = complete;
+
+    const { configurationSetName: _omittedConfig, ...withoutConfigSet } =
+      complete;
+
+    const { roleArn: _omittedRole, ...withoutRoleArn } = complete;
+
+    assert.isTrue(Option.isNone(decodeSesAccount(withoutAuthMode)));
+    assert.isTrue(Option.isNone(decodeSesAccount(withoutConfigSet)));
+    assert.isTrue(Option.isNone(decodeSesAccount(withoutRoleArn)));
   });
 });

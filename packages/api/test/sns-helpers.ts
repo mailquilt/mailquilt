@@ -18,7 +18,7 @@ export const SES_ACCOUNT = {
   from: { email: "hello@acme.example" },
   name: "Amazon SES",
   provider: "ses",
-  ses: { region: "eu-west-1" },
+  ses: { authMode: "access-key", region: "eu-west-1" },
 } as const;
 
 let snsMessages = 0;
