@@ -17,9 +17,11 @@ import {
 } from "@repo/domain";
 import { Context, Effect, Option, Schema } from "effect";
 
-import { createCampaign } from "./campaigns.ts";
+import { createCampaignWithOrigin } from "./campaigns.ts";
+import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 import { plainTextOf } from "./plain-text.ts";
+import { captureTelemetry } from "./telemetry-port.ts";
 
 /** Which page of Templates to list (ADR 0008). */
 export interface TemplateFilter {
@@ -152,8 +154,16 @@ export const createTemplate = (draft: typeof TemplateDraft.Type) =>
   Effect.gen(function* createOrganizationTemplate() {
     const input = yield* normalizeTemplateDraft(draft);
     const templates = yield* Templates;
+    const organizationId = yield* currentOrganizationId;
+    const created = yield* templates.create(input);
 
-    return yield* templates.create(input);
+    yield* captureTelemetry({
+      event: "template_created",
+      organizationId,
+      properties: { format: created.format },
+    });
+
+    return created;
   });
 
 /** Returns one Template in the current Organization. */
@@ -205,9 +215,12 @@ export const createCampaignFromTemplate = (
       });
     }
 
-    return yield* createCampaign({
-      ...draft,
-      html: template.html,
-      subject,
-    });
+    return yield* createCampaignWithOrigin(
+      {
+        ...draft,
+        html: template.html,
+        subject,
+      },
+      { fromTemplate: true, templateFormat: template.format }
+    );
   });

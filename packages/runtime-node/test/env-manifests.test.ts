@@ -7,8 +7,11 @@ import { Schema } from "effect";
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 
 const COMPOSE_EXCLUDED_VARS = new Set([
+  "CI",
   "DEV_DNS_RECORDS",
+  "DO_NOT_TRACK",
   "MAILQUILT_VERSION",
+  "NODE_ENV",
   "PORT",
 ]);
 
@@ -394,10 +397,13 @@ describe("server environment variable manifests", () => {
     for (const expected of [
       "APP_URL",
       "DEV_DNS_RECORDS",
+      "DISABLE_TELEMETRY",
       "GITHUB_CLIENT_ID",
       "GOOGLE_CLIENT_ID",
       "MAILQUILT_HOSTED",
       "OTEL_SDK_DISABLED",
+      "POSTHOG_API_KEY",
+      "POSTHOG_HOST",
       "PUBLIC_PAGES_URL",
       "S3_ENDPOINT",
       "SYSTEM_MAILER_SMTP_HOST",

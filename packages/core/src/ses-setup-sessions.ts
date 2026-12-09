@@ -19,6 +19,7 @@ import { PublicUrl } from "./public-url.ts";
 import { consumeRateLimit } from "./rate-limiter.ts";
 import { SesSetupConfig } from "./ses-setup-config.ts";
 import { SignedTokens } from "./signed-tokens.ts";
+import { captureTelemetry } from "./telemetry-port.ts";
 
 /** What `ProviderSetupSessions.create` persists for one guided SES setup session. */
 export interface NewProviderSetupSession {
@@ -236,6 +237,12 @@ export const createSesSetupSession = (input: {
       organizationId,
       stored.providerConnectionId
     );
+
+    yield* captureTelemetry({
+      event: "ses_setup_session_started",
+      organizationId,
+      properties: { auth_mode: stored.authMode },
+    });
 
     return toPublicSession(stored, webhookUrl, config, input.domain);
   });

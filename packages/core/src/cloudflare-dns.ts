@@ -12,12 +12,14 @@ import { CLOUDFLARE_DNS_PUSH_LIMIT, SendFailed } from "@repo/domain";
 import { Context, Duration, Effect } from "effect";
 import type { Redacted } from "effect";
 
+import { currentOrganizationId } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import { consumeRateLimit } from "./rate-limiter.ts";
 import { recordSecurityEvent } from "./security-events.ts";
 import { checkSendingDomainDns } from "./sending-domain-check.ts";
 import { SendingDomains } from "./sending-domains.ts";
+import { captureTelemetry } from "./telemetry-port.ts";
 
 /** One existing Cloudflare DNS record returned when inspecting a zone before writing. */
 export interface ExistingCloudflareDnsRecord {
@@ -378,29 +380,52 @@ export const publishSendingDomainToCloudflare = (
       } satisfies typeof CloudflareDnsPreview.Type;
     }
 
+    const organizationId = yield* currentOrganizationId;
     let appliedCount = 0;
     let skippedCount = 0;
 
-    for (const action of actions) {
-      if (action.action !== "create") {
-        skippedCount += 1;
-        continue;
+    yield* Effect.gen(function* applyDnsActions() {
+      for (const action of actions) {
+        if (action.action !== "create") {
+          skippedCount += 1;
+          continue;
+        }
+
+        const record: CreateRecordInput = {
+          content: action.content,
+          name: action.name,
+          type: action.type,
+        };
+
+        if (action.priority !== null) {
+          record.priority = action.priority;
+        }
+
+        yield* cloudflareDns.createRecord(input.apiToken, zone.id, record);
+
+        appliedCount += 1;
       }
+    }).pipe(
+      Effect.tapError(() =>
+        captureTelemetry({
+          event: "sending_domain_dns_published",
+          organizationId,
+          properties: {
+            record_count: appliedCount,
+            succeeded: false,
+          },
+        })
+      )
+    );
 
-      const record: CreateRecordInput = {
-        content: action.content,
-        name: action.name,
-        type: action.type,
-      };
-
-      if (action.priority !== null) {
-        record.priority = action.priority;
-      }
-
-      yield* cloudflareDns.createRecord(input.apiToken, zone.id, record);
-
-      appliedCount += 1;
-    }
+    yield* captureTelemetry({
+      event: "sending_domain_dns_published",
+      organizationId,
+      properties: {
+        record_count: appliedCount,
+        succeeded: true,
+      },
+    });
 
     if (appliedCount > 0) {
       yield* recordSecurityEvent(

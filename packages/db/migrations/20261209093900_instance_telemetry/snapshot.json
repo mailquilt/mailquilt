@@ -1,0 +1,63 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "44695b1b-8f4f-4839-9f99-ebe7d128f798",
+  "prevIds": ["9a8c7ac8-27fc-4d4a-aa97-920fb572725a"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "instance", "telemetry_id"],
+      "writes": [
+        "s|col|public.instance.telemetry_id",
+        "n|col|public.instance.telemetry_id",
+        "e|col|public.instance.telemetry_id"
+      ],
+      "reads": ["n|tbl|public.instance", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "instance", "telemetry_enabled"],
+      "writes": [
+        "s|col|public.instance.telemetry_enabled",
+        "n|col|public.instance.telemetry_enabled",
+        "e|col|public.instance.telemetry_enabled"
+      ],
+      "reads": ["n|tbl|public.instance", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instance",
+        "name": "telemetry_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instance",
+        "name": "telemetry_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

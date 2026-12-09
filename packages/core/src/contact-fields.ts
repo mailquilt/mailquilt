@@ -8,7 +8,9 @@ import type {
 } from "@repo/domain";
 import { Context, Effect } from "effect";
 
+import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
+import { captureTelemetry } from "./telemetry-port.ts";
 
 /** Input for creating a new Contact custom field definition. */
 export interface NewContactField {
@@ -59,8 +61,16 @@ export const listContactFields = Effect.gen(
 export const createContactField = (field: NewContactField) =>
   Effect.gen(function* createOrganizationContactField() {
     const contactFields = yield* ContactFields;
+    const organizationId = yield* currentOrganizationId;
+    const created = yield* contactFields.create(field);
 
-    return yield* contactFields.create(field);
+    yield* captureTelemetry({
+      event: "contact_field_created",
+      organizationId,
+      properties: { field_type: created.type },
+    });
+
+    return created;
   });
 
 /** Returns one Contact custom field definition in the Organization. */

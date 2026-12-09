@@ -30,6 +30,7 @@ import {
   withSecurityEventTransaction,
 } from "./security-events.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
+import { bucketCount, Telemetry } from "./telemetry-port.ts";
 
 /** How many Contacts are read per cursor-paged database batch during CSV export. */
 export const CONTACT_EXPORT_BATCH_SIZE = 500;
@@ -247,6 +248,8 @@ export const exportContacts = (filter: ContactExportFilter) =>
       CONTACT_EXPORT_BATCH_SIZE
     );
 
+    const telemetry = yield* Effect.serviceOption(Telemetry);
+
     const recordExportAudit = (exportedCount: number) => {
       const summary = exportEventSummary(exportedCount, normalizedFilter);
 
@@ -257,6 +260,17 @@ export const exportContacts = (filter: ContactExportFilter) =>
           notifyOrganizationOwners({
             action: "Contacts exported",
             detail: summary,
+          })
+        ),
+        Effect.andThen(
+          Option.match(telemetry, {
+            onNone: () => Effect.void,
+            onSome: (port) =>
+              port.capture({
+                event: "contacts_exported",
+                organizationId: organization.id,
+                properties: { count_bucket: bucketCount(exportedCount) },
+              }),
           })
         )
       );

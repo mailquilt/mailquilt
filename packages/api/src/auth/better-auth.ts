@@ -5,6 +5,7 @@ import type {
   Organizations,
   RateLimitDecision,
   SystemMailer,
+  TelemetryCaptureInput,
 } from "@repo/core";
 import {
   Captcha,
@@ -18,6 +19,7 @@ import {
   sendMagicLinkEmail,
   sendPasswordResetEmail,
   setUpAndSignUp,
+  Telemetry,
   TURNSTILE_RESPONSE_FIELD,
 } from "@repo/core";
 import {
@@ -355,6 +357,7 @@ export const makeAuth: Effect.Effect<
   const rateLimiter = yield* RateLimiter;
   const breachChecker = yield* PasswordBreachChecker;
   const securityEvents = yield* SecurityEvents;
+  const telemetry = yield* Effect.serviceOption(Telemetry);
 
   const context = yield* Effect.context<
     | Captcha
@@ -370,6 +373,12 @@ export const makeAuth: Effect.Effect<
 
   const runPromise = Effect.runPromiseWith(context);
   const runFork = Effect.runForkWith(context);
+
+  const captureAuthTelemetry = (input: TelemetryCaptureInput) => {
+    if (Option.isSome(telemetry) && telemetry.value.enabled) {
+      runFork(telemetry.value.capture(input));
+    }
+  };
 
   const logBetterAuth = (
     level: keyof typeof LOG_SEVERITY,
@@ -824,6 +833,10 @@ export const makeAuth: Effect.Effect<
             summary: "Enabled two-factor sign-in.",
           })
         );
+        captureAuthTelemetry({
+          event: "two_factor_toggled",
+          properties: { enabled: true },
+        });
       }
 
       return;
@@ -943,6 +956,10 @@ export const makeAuth: Effect.Effect<
         }),
       ])
     );
+    captureAuthTelemetry({
+      event: "two_factor_toggled",
+      properties: { enabled: false },
+    });
   };
 
   const handleBackupCodesAfter = async (
@@ -1090,6 +1107,36 @@ export const makeAuth: Effect.Effect<
     databaseHooks: {
       user: {
         create: {
+          after: async (user, ctx) => {
+            if (Option.isNone(telemetry) || !telemetry.value.enabled) {
+              return;
+            }
+
+            const path = ctx?.path ?? "";
+
+            let authMethod: "password" | "magic_link" | "google" | "github" =
+              "password";
+
+            if (path.includes("magic-link")) {
+              authMethod = "magic_link";
+            } else if (path === "/callback/google") {
+              authMethod = "google";
+            } else if (path === "/callback/github") {
+              authMethod = "github";
+            }
+
+            const viaInvitation = await runPromise(
+              hasPendingInvitationForEmail(user.email)
+            ).catch(() => false);
+
+            captureAuthTelemetry({
+              event: "account_signed_up",
+              properties: {
+                auth_method: authMethod,
+                via_invitation: viaInvitation,
+              },
+            });
+          },
           before: async (user, ctx) => {
             const path = ctx?.path ?? "";
 

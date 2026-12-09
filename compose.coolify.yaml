@@ -29,7 +29,14 @@
 #   OTEL_SERVICE_NAME       optional OpenTelemetry service.name (mailquilt by default)
 #   OTEL_SDK_DISABLED       true disables OTLP trace and log export even when
 #                           OTEL_EXPORTER_OTLP_ENDPOINT is set
-#   DISABLE_UPDATE_CHECK    true turns off the GitHub release update check (no usage telemetry)
+#   DISABLE_UPDATE_CHECK    true turns off the GitHub release update check
+#   DISABLE_TELEMETRY       true turns off anonymous server-side usage telemetry
+#                           (also honors DO_NOT_TRACK=1; see docs/telemetry.md)
+#   POSTHOG_API_KEY         optional PostHog write-only project API key
+#                           (required on MAILQUILT_HOSTED=true to isolate hosted
+#                           analytics; overrides the default self-hosted key)
+#   POSTHOG_HOST            optional https:// PostHog ingestion base URL
+#                           (https://us.i.posthog.com by default)
 #   S3_ENDPOINT, S3_BUCKET, S3_REGION (us-east-1 by default),
 #   S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY:
 #                           S3-compatible object storage for uploaded images
@@ -84,6 +91,9 @@ services:
       - OTEL_SERVICE_NAME=${OTEL_SERVICE_NAME:-}
       - OTEL_SDK_DISABLED=${OTEL_SDK_DISABLED:-}
       - DISABLE_UPDATE_CHECK=${DISABLE_UPDATE_CHECK:-}
+      - DISABLE_TELEMETRY=${DISABLE_TELEMETRY:-}
+      - POSTHOG_API_KEY=${POSTHOG_API_KEY:-}
+      - POSTHOG_HOST=${POSTHOG_HOST:-}
       - S3_ENDPOINT=${S3_ENDPOINT:-}
       - S3_BUCKET=${S3_BUCKET:-}
       - S3_REGION=${S3_REGION:-}

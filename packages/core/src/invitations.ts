@@ -19,6 +19,7 @@ import {
 } from "@repo/domain";
 import { Context, DateTime, Duration, Effect, Schema } from "effect";
 
+import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
 import { requireOrganizationNotSuspended } from "./organizations.ts";
@@ -32,6 +33,7 @@ import {
 } from "./security-events.ts";
 import { SignedTokens } from "./signed-tokens.ts";
 import { sendInvitationEmail } from "./system-mailer.ts";
+import { captureTelemetry } from "./telemetry-port.ts";
 
 const decodeInvitationId = Schema.decodeUnknownEffect(InvitationIdSchema);
 
@@ -182,6 +184,14 @@ export const inviteMember = (email: string, role: Role) =>
       detail,
     });
 
+    const organizationId = yield* currentOrganizationId;
+
+    yield* captureTelemetry({
+      event: "member_invited",
+      organizationId,
+      properties: { role: invitation.role },
+    });
+
     return invitation;
   });
 
@@ -271,7 +281,15 @@ export const acceptInvitation = (token: string) =>
     const invitationId = yield* verifyInvitationToken(token);
     const invitations = yield* Invitations;
 
-    return yield* invitations.accept(invitationId, user.id);
+    const organization = yield* invitations.accept(invitationId, user.id);
+
+    yield* captureTelemetry({
+      event: "member_joined",
+      organizationId: organization.id,
+      properties: { role: organization.role },
+    });
+
+    return organization;
   });
 
 /** Whether `email` has a pending, unexpired invitation (allows sign-up on invite-only installs). */

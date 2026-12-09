@@ -21,7 +21,10 @@ import { Digest, SecureRandom } from "effect/crypto";
 import { Base64Url, Hex } from "effect/encoding";
 
 import { CurrentMembership } from "./current-membership.ts";
-import { CurrentOrganization } from "./current-organization.ts";
+import {
+  CurrentOrganization,
+  currentOrganizationId,
+} from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
 import { consumeRateLimit } from "./rate-limiter.ts";
 import type { RateLimitInfo } from "./rate-limiter.ts";
@@ -31,6 +34,7 @@ import {
   recordSecurityEvent,
   withSecurityEventTransaction,
 } from "./security-events.ts";
+import { captureTelemetry } from "./telemetry-port.ts";
 import { encodeUtf8 } from "./utf8.ts";
 
 const API_KEY_SECRET_BYTES = 32;
@@ -150,6 +154,17 @@ export const createApiKey = (input: {
     yield* notifyOrganizationOwners({
       action: "API key created",
       detail,
+    });
+
+    const organizationId = yield* currentOrganizationId;
+
+    yield* captureTelemetry({
+      event: "api_key_created",
+      organizationId,
+      properties: {
+        scope_count: apiKey.scopes.length,
+        scopes: apiKey.scopes,
+      },
     });
 
     return new CreatedApiKey({ apiKey, token });

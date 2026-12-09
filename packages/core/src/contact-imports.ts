@@ -11,7 +11,7 @@ import type {
   ListId,
   ListNotFound,
 } from "@repo/domain";
-import { Cause, Context, DateTime, Effect } from "effect";
+import { Cause, Context, DateTime, Effect, Option } from "effect";
 import type { Stream } from "effect";
 
 import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
@@ -21,6 +21,12 @@ import type { CurrentOrganization } from "./current-organization.ts";
 import { ProcessContactImport } from "./process-contact-import.ts";
 import { asQueuedFor, Queue, QUEUE_RETRIES } from "./queue.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
+import {
+  bucketCount,
+  bucketDurationMs,
+  captureTelemetry,
+  whenTelemetryEnabled,
+} from "./telemetry-port.ts";
 
 /** Number of CSV data rows staged or imported per set-based database batch. */
 export const CONTACT_IMPORT_BATCH_SIZE = 500;
@@ -256,6 +262,46 @@ export const processContactImport = (
         );
 
         if (!result.hasMore) {
+          yield* whenTelemetryEnabled(
+            Effect.gen(function* recordContactImportCompleted() {
+              const completed = yield* contactImports
+                .get(message.importId)
+                .pipe(Effect.option);
+
+              if (
+                Option.isSome(completed) &&
+                completed.value.status === "completed"
+              ) {
+                const info = completed.value;
+                const startedAtMs = DateTime.toEpochMillis(info.createdAt);
+
+                const completedAtMs = DateTime.toEpochMillis(
+                  info.completedAt ?? (yield* DateTime.now)
+                );
+
+                yield* captureTelemetry({
+                  dedupKey: info.id,
+                  event: "contact_import_completed",
+                  organizationId: message.organizationId,
+                  properties: {
+                    duration_bucket: bucketDurationMs(
+                      Math.max(0, completedAtMs - startedAtMs)
+                    ),
+                    had_skipped_rows: info.skippedCount > 0,
+                    imported_bucket: bucketCount(
+                      info.createdCount + info.updatedCount
+                    ),
+                    mapped_custom_field_count: Object.keys(
+                      info.mapping?.fields ?? {}
+                    ).length,
+                    skipped_bucket: bucketCount(info.skippedCount),
+                    target_list_count: info.listIds.length,
+                  },
+                });
+              }
+            })
+          );
+
           return;
         }
       }

@@ -287,7 +287,6 @@ Shop owners pay Klaviyo and Omnisend per contact for this, so it fits the one-fl
 - Paid subscriptions, referral programs, ad network
 - D1 or any database other than Postgres ([ADR 0001](docs/adr/0001-postgres-only.md))
 - Cloudflare Workers deployment ([ADR 0022](docs/adr/0022-mailquilt-runs-on-docker-and-postgres-only.md))
-- Usage telemetry from self-hosted installs
 
 ## Later
 

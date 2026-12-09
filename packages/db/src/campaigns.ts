@@ -410,7 +410,19 @@ export const CampaignsLive = Layer.effect(
             inArray(campaigns.status, ["sending", "paused"]),
             sql`${campaigns.recipientsSent} + ${campaigns.recipientsFailed} >= ${campaigns.recipientsTotal}`
           )
-        );
+        )
+        .returning({
+          provider: sql<string | null>`(
+            select pc.provider
+            from ${providerConnections} pc
+            where pc.organization_id = ${campaigns.organizationId}
+              and pc.id = ${campaigns.providerConnectionId}
+          )`,
+          recipientsFailed: campaigns.recipientsFailed,
+          recipientsSent: campaigns.recipientsSent,
+          sendingStartedAt: campaigns.sendingStartedAt,
+          sentAt: campaigns.sentAt,
+        });
 
     // WARNING: moving to the status it's already in answers with the Campaign, so a second click, or two members at once, aren't refused. One whose every email was recorded is done though not yet marked sent, so it's marked sent and refused rather than paused or cancelled.
     const moveSending = (
@@ -1052,7 +1064,7 @@ export const CampaignsLive = Layer.effect(
               and exists (select 1 from cut_off)
           `);
 
-          yield* finishIfDone(organization, id);
+          const [finished] = yield* finishIfDone(organization, id);
 
           // WARNING: a recipient another delivery put back in the queue after this one read the batch is unfinished too; counting only claims would let this delivery succeed and leave them queued with no delivery left to send them.
           const { rows } = yield* db.execute<{
@@ -1067,7 +1079,38 @@ export const CampaignsLive = Layer.effect(
             ) as "unsettled"
           `);
 
-          return { unsettled: rows[0]?.unsettled === true };
+          let finishedProvider: "smtp" | "ses" | "cloudflare" | null = null;
+
+          if (
+            finished?.provider === "smtp" ||
+            finished?.provider === "ses" ||
+            finished?.provider === "cloudflare"
+          ) {
+            finishedProvider = finished.provider;
+          }
+
+          const completed =
+            finished === undefined
+              ? undefined
+              : {
+                  durationMs:
+                    finished.sendingStartedAt !== null &&
+                    finished.sentAt !== null
+                      ? Math.max(
+                          0,
+                          finished.sentAt.getTime() -
+                            finished.sendingStartedAt.getTime()
+                        )
+                      : 0,
+                  failed: finished.recipientsFailed,
+                  provider: finishedProvider,
+                  sent: finished.recipientsSent,
+                };
+
+          return {
+            completed,
+            unsettled: rows[0]?.unsettled === true,
+          };
         }).pipe(Effect.orDie),
 
       startSending: (id, batchSize, checked, enqueue, scheduledAt) =>
