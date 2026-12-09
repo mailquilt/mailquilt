@@ -190,25 +190,29 @@ export const useCreateOrganization = () => {
     mutationFn: (name: string) =>
       callApi((client) => client.organizations.create({ payload: { name } })),
     onSuccess: async (created) => {
-      await updateQueryData<readonly Organization[]>(
-        queryClient,
-        queryKey,
-        (organizations = []) =>
-          organizations.some((organization) => organization.id === created.id)
-            ? organizations.map((organization) =>
-                organization.id === created.id ? created : organization
-              )
-            : [...organizations, created]
-      );
       // WARNING: record that the new Organization has no Provider Connections or Sending Domains before choosing it, or Home swaps to its loader and loses the setup step's focus move.
-      queryClient.setQueryData<readonly ProviderConnection[]>(
-        connectionsKey(created.id),
-        []
-      );
-      queryClient.setQueryData<readonly SendingDomain[]>(
-        sendingDomainsKey(created.id),
-        []
-      );
+      await Promise.all([
+        updateQueryData<readonly Organization[]>(
+          queryClient,
+          queryKey,
+          (organizations = []) =>
+            organizations.some((organization) => organization.id === created.id)
+              ? organizations.map((organization) =>
+                  organization.id === created.id ? created : organization
+                )
+              : [...organizations, created]
+        ),
+        updateQueryData<readonly ProviderConnection[]>(
+          queryClient,
+          connectionsKey(created.id),
+          []
+        ),
+        updateQueryData<readonly SendingDomain[]>(
+          queryClient,
+          sendingDomainsKey(created.id),
+          []
+        ),
+      ]);
       choose(created.id);
       // WARNING: don't await the reload, or the dialog stays busy, and can't be closed, after the Organization already exists.
       void queryClient.invalidateQueries({ queryKey });

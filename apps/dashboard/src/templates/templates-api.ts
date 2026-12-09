@@ -18,7 +18,7 @@ import {
 import { Effect, Stream } from "effect";
 
 import { matchApiError } from "../api-errors.ts";
-import { callApi } from "../api.ts";
+import { callApi, updateQueryData } from "../api.ts";
 import { notifySignInRequired } from "../auth/auth-client.ts";
 import type { TemplateSearch } from "./template-search.ts";
 
@@ -90,12 +90,15 @@ export const useCreateTemplate = (organizationId: OrganizationId) => {
       callApi((client) =>
         client.templates.create({ params: { organizationId }, payload })
       ),
-    onSuccess: (created: Template) => {
-      queryClient.setQueryData(
+    onSuccess: async (created: Template) => {
+      await updateQueryData(
+        queryClient,
         templateKey(organizationId, created.id),
         created
       );
-      queryClient.invalidateQueries({ queryKey: pagesKey(organizationId) });
+      void queryClient.invalidateQueries({
+        queryKey: pagesKey(organizationId),
+      });
     },
   });
 };
@@ -115,12 +118,15 @@ export const useUpdateTemplate = (
           payload,
         })
       ),
-    onSuccess: (updated: Template) => {
-      queryClient.setQueryData(
+    onSuccess: async (updated: Template) => {
+      await updateQueryData(
+        queryClient,
         templateKey(organizationId, updated.id),
         updated
       );
-      queryClient.invalidateQueries({ queryKey: pagesKey(organizationId) });
+      void queryClient.invalidateQueries({
+        queryKey: pagesKey(organizationId),
+      });
     },
   });
 };
@@ -138,7 +144,9 @@ export const useDeleteTemplate = (organizationId: OrganizationId) => {
       queryClient.removeQueries({
         queryKey: templateKey(organizationId, templateId),
       });
-      queryClient.invalidateQueries({ queryKey: pagesKey(organizationId) });
+      void queryClient.invalidateQueries({
+        queryKey: pagesKey(organizationId),
+      });
     },
   });
 };

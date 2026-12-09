@@ -12,6 +12,7 @@ import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { EditCampaignPage, NewCampaignPage } from "./campaign-form-pages.tsx";
 import {
@@ -668,5 +669,52 @@ describe("writing and editing a campaign", () => {
       screen.queryByText("Mailquilt couldn’t count who it goes to.")
     ).toBeNull();
     expect(callsAtLimit).toBeLessThanOrEqual(MAX_CAMPAIGN_LISTS);
+  });
+
+  it("removes cached Campaign preview entries when saving edits to a draft", async () => {
+    const queryClient = createTestQueryClient();
+
+    const previewPrefix = [
+      "organizations",
+      organization.id,
+      "campaigns",
+      "one",
+      DRAFT.id,
+      "preview",
+    ] as const;
+
+    queryClient.setQueryData([...previewPrefix, {}], {
+      html: "<p>Stale preview</p>",
+      subject: DRAFT.subject,
+      text: "Stale preview",
+    });
+
+    const updated = { ...DRAFT, subject: "Updated subject" };
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.put(CAMPAIGN, () => HttpResponse.json(updated))
+    );
+
+    const router = renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />,
+      { queryClient }
+    );
+
+    await screen.findByDisplayValue(DRAFT.subject);
+    type("Subject", updated.subject);
+    submit("Save changes");
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/campaigns/${DRAFT.id}`)
+    );
+
+    expect(
+      queryClient.getQueriesData({ queryKey: previewPrefix })
+    ).toStrictEqual([]);
   });
 });

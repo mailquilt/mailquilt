@@ -23,7 +23,7 @@ import {
 } from "@tanstack/react-query";
 import { Effect, Stream } from "effect";
 
-import { callApi, isTerminalClientError } from "../api.ts";
+import { callApi, isTerminalClientError, updateQueryData } from "../api.ts";
 import type { ContactSearch } from "./contact-search.ts";
 import type { SuppressionSearch } from "./suppression-search.ts";
 
@@ -186,18 +186,22 @@ export const useUpdateList = (
           payload,
         })
       ),
-    onSuccess: (updated) => {
-      queryClient.setQueryData<List | null>(
-        listKey(organizationId, listId),
-        updated
-      );
-      queryClient.setQueryData<readonly List[]>(
-        listsKey(organizationId),
-        (cached) =>
-          cached === undefined
-            ? cached
-            : cached.map((item) => (item.id === updated.id ? updated : item))
-      );
+    onSuccess: async (updated) => {
+      await Promise.all([
+        updateQueryData<List | null>(
+          queryClient,
+          listKey(organizationId, listId),
+          updated
+        ),
+        updateQueryData<readonly List[]>(
+          queryClient,
+          listsKey(organizationId),
+          (cached) =>
+            cached === undefined
+              ? cached
+              : cached.map((item) => (item.id === updated.id ? updated : item))
+        ),
+      ]);
 
       void queryClient.invalidateQueries({
         queryKey: listsKey(organizationId),
@@ -235,8 +239,9 @@ export const useUpdateSignupForm = (
           payload,
         })
       ),
-    onSuccess: (updated) => {
-      queryClient.setQueryData<SignupForm | null>(
+    onSuccess: async (updated) => {
+      await updateQueryData<SignupForm | null>(
+        queryClient,
         signupFormKey(organizationId, listId),
         updated
       );
@@ -262,10 +267,11 @@ export const useContactFields = (organizationId: OrganizationId) =>
 const useRefreshContactFields = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
 
-  return () =>
-    queryClient.invalidateQueries({
+  return () => {
+    void queryClient.invalidateQueries({
       queryKey: contactFieldsKey(organizationId),
     });
+  };
 };
 
 /** Creates a custom field definition on the Organization. */
@@ -318,13 +324,14 @@ export const useDeleteContactField = (organizationId: OrganizationId) => {
           .remove({ params: { contactFieldId, organizationId } })
           .pipe(Effect.catchTag("ContactFieldNotFound", () => Effect.void))
       ),
-    onSuccess: (_data, contactFieldId) => {
-      queryClient.setQueryData<readonly ContactField[]>(
+    onSuccess: async (_data, contactFieldId) => {
+      await updateQueryData<readonly ContactField[]>(
+        queryClient,
         contactFieldsKey(organizationId),
         (cached) => cached?.filter((field) => field.id !== contactFieldId)
       );
 
-      return queryClient.invalidateQueries({
+      void queryClient.invalidateQueries({
         queryKey: audienceKey(organizationId),
       });
     },
@@ -334,8 +341,11 @@ export const useDeleteContactField = (organizationId: OrganizationId) => {
 const useRefreshAudience = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
 
-  return () =>
-    queryClient.invalidateQueries({ queryKey: audienceKey(organizationId) });
+  return () => {
+    void queryClient.invalidateQueries({
+      queryKey: audienceKey(organizationId),
+    });
+  };
 };
 
 /** Adds a Contact, subscribed to the chosen Lists, with optional custom field values. */
@@ -416,12 +426,12 @@ export const useStartContactImport = (organizationId: OrganizationId) => {
               : { mapping },
         })
       ),
-    onSuccess: (started) => {
-      queryClient.setQueryData(
+    onSuccess: (started) =>
+      updateQueryData(
+        queryClient,
         [...contactImportsKey(organizationId), started.id],
         started
-      );
-    },
+      ),
   });
 };
 
@@ -583,10 +593,11 @@ export const useSuppressBatch = (organizationId: OrganizationId) =>
 export const useRefreshSuppressions = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
 
-  return () =>
-    queryClient.invalidateQueries({
+  return () => {
+    void queryClient.invalidateQueries({
       queryKey: suppressionsKey(organizationId),
     });
+  };
 };
 
 /** Suppresses addresses typed or pasted in, up to 250. */

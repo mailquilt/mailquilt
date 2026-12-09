@@ -191,7 +191,7 @@ export const AcceptInvitationPage = ({
                 accept.mutate(token, {
                   onSuccess: (joined) => {
                     rememberOrganization(joined.id);
-                    queryClient.invalidateQueries({
+                    void queryClient.invalidateQueries({
                       queryKey: ["organizations"],
                     });
                     toasts.add({ title: `Joined ${joined.name}` });
