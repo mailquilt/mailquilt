@@ -36,7 +36,13 @@ export const useAccount = () => {
  * signed in to the app. A successful sign-in, or a verification finished in
  * another tab, lands here as soon as the session arrives.
  */
-export const SignedOutOnly = ({ children }: { children: React.ReactNode }) => {
+export const SignedOutOnly = ({
+  children,
+  redirectTo = "/",
+}: {
+  children: React.ReactNode;
+  readonly redirectTo?: "/" | "/invitations/accept";
+}) => {
   const {
     data: session,
     isFailed,
@@ -53,7 +59,7 @@ export const SignedOutOnly = ({ children }: { children: React.ReactNode }) => {
   }
 
   if (session) {
-    return <Redirect replace to="/" />;
+    return <Redirect replace to={redirectTo} />;
   }
 
   if (!settledSignedOut) {

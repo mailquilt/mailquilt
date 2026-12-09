@@ -473,6 +473,7 @@ html[data-theme="mailquilt"]:has(.mq-frame-wrapper) {
 .mq-frame,
 .mq-frame-bar,
 .mq-frame-wrapper [data-sidebar-backdrop] + nav {
+  --mq-accent-text: #f2744a;
   --mq-logo-ink: #f0f6fc;
   --mq-logo-grey: #8b949e;
   --mq-logo-slot: #6e7681;

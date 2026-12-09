@@ -84,8 +84,10 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "instance.updateSystemMailer",
   "instance.updateTelemetry",
   "invitations.accept",
+  "invitations.acceptPending",
   "invitations.create",
   "invitations.list",
+  "invitations.listPending",
   "invitations.resend",
   "invitations.revoke",
   "members.list",
@@ -122,6 +124,7 @@ const EXPECTED_PUBLIC_OPERATIONS = [
   "health",
   "instance.setUp",
   "instance.status",
+  "invitations.acceptNewAccount",
   "invitations.preview",
 ];
 

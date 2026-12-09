@@ -156,11 +156,9 @@ const Sent = ({ email }: { email: string }) => {
  */
 export const CheckInbox = ({
   email,
-  invited = false,
   onSent,
 }: {
   email: string | undefined;
-  invited?: boolean;
   onSent: (email: string) => void;
 }) => (
   <>
@@ -185,10 +183,7 @@ export const CheckInbox = ({
     {email ? <Sent email={email} /> : <SendLinkForm onSent={onSent} />}
     <p className="mt-8 border-t border-kumo-hairline pt-5 text-base text-kumo-subtle">
       Not there after a minute? Check your spam and promotions folders, or{" "}
-      <Link
-        className="font-medium"
-        href={invited ? "/sign-up?invited=1" : "/sign-up"}
-      >
+      <Link className="font-medium" href="/sign-up">
         use a different address
       </Link>
       .

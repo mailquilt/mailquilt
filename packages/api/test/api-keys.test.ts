@@ -128,6 +128,7 @@ const API_ENDPOINT_AUTH = {
   "GET /api/instance/organizations": { access: "session-only" },
   "GET /api/instance/settings": { access: "session-only" },
   "GET /api/instance/update": { access: "session-only" },
+  "GET /api/invitations/pending": { access: "session-only" },
   "GET /api/invitations/preview": { access: "public" },
   "GET /api/organizations": { access: "session-only" },
   "GET /api/organizations/:organizationId": { access: "session-only" },
@@ -242,6 +243,10 @@ const API_ENDPOINT_AUTH = {
   },
   "POST /api/instance/setup": { access: "public" },
   "POST /api/invitations/accept": { access: "session-only" },
+  "POST /api/invitations/accept-new-account": { access: "public" },
+  "POST /api/invitations/pending/:invitationId/accept": {
+    access: "session-only",
+  },
   "POST /api/organizations": { access: "session-only" },
   "POST /api/organizations/:organizationId/api-keys": {
     access: "session-only",

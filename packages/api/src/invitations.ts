@@ -1,22 +1,57 @@
-import { MailquiltApi } from "@repo/contract";
+import { MailquiltApi, TURNSTILE_TOKEN_HEADER } from "@repo/contract";
 import {
   acceptInvitation,
+  acceptInvitationWithNewAccount,
+  acceptPendingInvitation,
   asMemberOf,
   inviteMember,
   listInvitations,
+  listPendingInvitations,
   previewInvitation,
   resendInvitation,
   revokeInvitation,
+  verifyInvitationForSignUp,
 } from "@repo/core";
-import { INVITATION_SEND_LIMIT } from "@repo/domain";
-import { Effect } from "effect";
-import { HttpEffect, HttpServerResponse } from "effect/http";
+import { INVITATION_SEND_LIMIT, INVITATION_SIGN_UP_LIMIT } from "@repo/domain";
+import { hashPassword } from "better-auth/crypto";
+import { Effect, Option, Redacted } from "effect";
+import {
+  Cookies,
+  HttpEffect,
+  HttpServerRequest,
+  HttpServerResponse,
+} from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
+import { CLIENT_IP_HEADER, makeAuth } from "./auth/better-auth.ts";
+import { AuthConfig } from "./auth/config.ts";
 import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
 import { signedIn } from "./auth/signed-in.ts";
+import { clientIpFromHeaderOrPeer } from "./client-ip.ts";
 
-/** Invitations to join an Organization: owner management plus token preview and accept. */
+const NO_STORE_HEADERS = {
+  "cache-control": "no-store",
+  "referrer-policy": "no-referrer",
+} as const;
+
+const sessionHeadersForRequest = (
+  request: HttpServerRequest.HttpServerRequest,
+  clientIp: Option.Option<string>
+) => {
+  const headers = new Headers();
+
+  if (request.headers["user-agent"] !== undefined) {
+    headers.set("user-agent", request.headers["user-agent"]);
+  }
+
+  if (Option.isSome(clientIp)) {
+    headers.set(CLIENT_IP_HEADER, clientIp.value);
+  }
+
+  return headers;
+};
+
+/** Invitations to join an Organization: owner management, token preview/accept, one-step invite sign-up, and signed-in pending inbox. */
 export const InvitationsHandlers = HttpApiBuilder.group(
   MailquiltApi,
   "invitations",
@@ -65,14 +100,85 @@ export const InvitationsHandlers = HttpApiBuilder.group(
       .handle("preview", ({ query }) =>
         HttpEffect.appendPreResponseHandler((_request, response) =>
           Effect.succeed(
-            HttpServerResponse.setHeaders(response, {
-              "cache-control": "no-store",
-              "referrer-policy": "no-referrer",
-            })
+            HttpServerResponse.setHeaders(response, NO_STORE_HEADERS)
           )
         ).pipe(Effect.andThen(previewInvitation(query.token)))
       )
       .handle("accept", ({ payload }) =>
         acceptInvitation(payload.token).pipe(signedIn)
+      )
+      .handle("acceptNewAccount", ({ payload }) =>
+        HttpEffect.appendPreResponseHandler((_request, response) =>
+          Effect.succeed(
+            HttpServerResponse.setHeaders(response, NO_STORE_HEADERS)
+          )
+        ).pipe(
+          Effect.andThen(
+            Effect.gen(function* acceptInvitationNewAccountHandler() {
+              const request = yield* HttpServerRequest.HttpServerRequest;
+              const authConfig = yield* AuthConfig;
+
+              const clientIp = clientIpFromHeaderOrPeer(
+                request,
+                authConfig.clientIpHeader
+              );
+
+              const headerToken = request.headers[TURNSTILE_TOKEN_HEADER] ?? "";
+              const bodyToken = payload.turnstileToken ?? "";
+              const turnstileToken = headerToken.trim() || bodyToken.trim();
+              const password = Redacted.value(payload.password);
+
+              const invitationId = yield* verifyInvitationForSignUp({
+                clientIp: Option.getOrNull(clientIp),
+                password,
+                token: payload.token,
+                turnstileToken,
+              }).pipe(
+                Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+                  attachRateLimitHeaders({
+                    limit: INVITATION_SIGN_UP_LIMIT.max,
+                    remaining: 0,
+                    resetSeconds: retryAfterSeconds,
+                    retryAfterSeconds,
+                  })
+                )
+              );
+
+              const passwordHash = yield* Effect.promise(() =>
+                hashPassword(password)
+              );
+
+              const accepted = yield* acceptInvitationWithNewAccount({
+                invitationId,
+                name: payload.name,
+                passwordHash,
+              });
+
+              const auth = yield* makeAuth;
+
+              const setCookieHeaders = yield* Effect.promise(() =>
+                auth.issueSessionCookies({
+                  email: accepted.email,
+                  headers: sessionHeadersForRequest(request, clientIp),
+                  password,
+                })
+              );
+
+              const cookies = Cookies.fromSetCookie(setCookieHeaders);
+
+              yield* HttpEffect.appendPreResponseHandler((_req, response) =>
+                Effect.succeed(
+                  HttpServerResponse.mergeCookies(response, cookies)
+                )
+              );
+
+              return accepted.organization;
+            })
+          )
+        )
+      )
+      .handle("listPending", () => listPendingInvitations.pipe(signedIn))
+      .handle("acceptPending", ({ params }) =>
+        acceptPendingInvitation(params.invitationId).pipe(signedIn)
       )
 );

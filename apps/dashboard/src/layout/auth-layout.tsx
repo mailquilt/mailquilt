@@ -46,7 +46,10 @@ export const AuthLayout = ({ children }: { children: React.ReactNode }) => (
             <MailquiltLogo className="h-7 w-auto" />
           </Link>
         </header>
-        <main className="flex flex-1 items-start pt-12 pb-12 lg:items-center">
+        <main
+          className="flex flex-1 items-start pt-12 pb-12 focus:outline-none lg:items-center"
+          tabIndex={-1}
+        >
           <div className="w-full">
             <CrashPlaceContext value="auth">{children}</CrashPlaceContext>
           </div>
@@ -82,7 +85,7 @@ export const AuthHeading = ({
   description?: React.ReactNode;
 }) => (
   <div className="mb-8 flex flex-col gap-3">
-    <h1 className="font-display text-display-lg font-semibold text-balance text-kumo-strong max-sm:text-display-md">
+    <h1 className="font-display text-display-lg font-semibold text-balance break-words text-kumo-strong max-sm:text-display-md">
       {children}
     </h1>
     {description ? (

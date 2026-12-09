@@ -981,6 +981,59 @@ layer(
         );
 
         assert.strictEqual(allowedPasswordReset.status, 200);
+
+        const rejectedInviteSignUp = yield* send(
+          "POST",
+          "/api/invitations/accept-new-account",
+          {
+            body: {
+              name: "Invited Person",
+              password: "strong-invite-password-123",
+              token: "invalid-token",
+            },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(rejectedInviteSignUp.status, 403);
+        assert.deepStrictEqual(
+          yield* Effect.promise(() => rejectedInviteSignUp.json()),
+          { _tag: "CaptchaFailed" }
+        );
+
+        const allowedInviteSignUp = yield* send(
+          "POST",
+          "/api/invitations/accept-new-account",
+          {
+            body: {
+              name: "Invited Person",
+              password: "strong-invite-password-123",
+              token: "invalid-token",
+            },
+            headers: {
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+              "x-turnstile-token": VALID_TURNSTILE_TOKEN,
+            },
+          }
+        );
+
+        assert.strictEqual(allowedInviteSignUp.status, 404);
+
+        const allowedInviteSignUpBodyToken = yield* send(
+          "POST",
+          "/api/invitations/accept-new-account",
+          {
+            body: {
+              name: "Invited Person",
+              password: "strong-invite-password-123",
+              token: "invalid-token",
+              turnstileToken: VALID_TURNSTILE_TOKEN,
+            },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(allowedInviteSignUpBodyToken.status, 404);
       })
   );
 });

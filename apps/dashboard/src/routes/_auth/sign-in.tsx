@@ -7,22 +7,28 @@ import { droppedIfInvalid } from "../../search-in-url.ts";
 
 const SignInSearch = Schema.Struct({
   error: Schema.optionalKey(droppedIfInvalid(SignInCallbackErrorSchema)),
+  next: Schema.optionalKey(
+    droppedIfInvalid(Schema.Literal("/invitations/accept"))
+  ),
   twoFactorRedirect: Schema.optionalKey(
     droppedIfInvalid(Schema.Literals(["true", true]))
   ),
+  verified: Schema.optionalKey(droppedIfInvalid(Schema.Literals(["1", 1]))),
 });
 
 const decodeSignInSearch = Schema.decodeUnknownSync(SignInSearch);
 
 const SignInRoute = () => {
-  const { error, twoFactorRedirect } = Route.useSearch();
+  const { error, next, twoFactorRedirect, verified } = Route.useSearch();
 
   return (
     <SignInPage
       callbackError={error}
+      next={next}
       twoFactorRedirect={
         twoFactorRedirect === true || twoFactorRedirect === "true"
       }
+      verified={verified === 1 || verified === "1"}
     />
   );
 };

@@ -1,4 +1,5 @@
 import type {
+  AccountAlreadyExists,
   InsufficientRole,
   Invitation,
   InvitationAlreadyExists,
@@ -8,21 +9,28 @@ import type {
   MemberAlreadyExists,
   Organization,
   OrganizationNotFound,
+  PendingInvitation,
   Role,
   UserId,
 } from "@repo/domain";
 import {
+  CaptchaFailed,
   INVITATION_LIFETIME_DAYS,
   INVITATION_SEND_LIMIT,
+  INVITATION_SIGN_UP_LIMIT,
   InvitationIdSchema,
   InvitationNotFound,
+  PasswordCompromised,
 } from "@repo/domain";
 import { Context, DateTime, Duration, Effect, Schema } from "effect";
 
+import { Captcha } from "./captcha.ts";
 import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
+import { DeploymentMode } from "./deployment-mode.ts";
 import { requireOrganizationNotSuspended } from "./organizations.ts";
+import { PasswordBreachChecker } from "./password-breach-check.ts";
 import { PublicUrl } from "./public-url.ts";
 import { consumeRateLimit } from "./rate-limiter.ts";
 import { checkRecentSignIn } from "./recent-sign-in.ts";
@@ -40,6 +48,11 @@ const decodeInvitationId = Schema.decodeUnknownEffect(InvitationIdSchema);
 const INVITATION_SEND_RULE = {
   max: INVITATION_SEND_LIMIT.max,
   window: Duration.minutes(INVITATION_SEND_LIMIT.minutes),
+};
+
+const INVITATION_SIGN_UP_RULE = {
+  max: INVITATION_SIGN_UP_LIMIT.max,
+  window: Duration.minutes(INVITATION_SIGN_UP_LIMIT.minutes),
 };
 
 /** Port: invitations to join an Organization. */
@@ -105,6 +118,32 @@ export class Invitations extends Context.Service<
       Organization,
       InvitationNotFound | InvitationEmailMismatch | MemberAlreadyExists
     >;
+    /** Checks that an invitation is pending and its email is claimable by a new account (before HIBP or password hashing). */
+    readonly verifyForNewAccount: (
+      invitationId: InvitationId
+    ) => Effect.Effect<void, InvitationNotFound | AccountAlreadyExists>;
+    /** Atomically creates a verified account for the invited email, joins the Organization, and marks the invitation accepted. */
+    readonly acceptWithNewAccount: (input: {
+      readonly invitationId: InvitationId;
+      readonly name: string;
+      readonly passwordHash: string;
+    }) => Effect.Effect<
+      {
+        readonly email: string;
+        readonly organization: Organization;
+        readonly userId: UserId;
+      },
+      InvitationNotFound | AccountAlreadyExists
+    >;
+    /** Pending, unexpired invitations addressed to `userId`'s verified email for Organizations they haven't joined yet. */
+    readonly listPendingForUser: (
+      userId: UserId
+    ) => Effect.Effect<readonly PendingInvitation[]>;
+    /** Accepts a pending, unexpired invitation addressed to `userId`'s verified email. */
+    readonly acceptPendingForUser: (
+      invitationId: InvitationId,
+      userId: UserId
+    ) => Effect.Effect<Organization, InvitationNotFound | MemberAlreadyExists>;
     /** Whether `email` has at least one pending, unexpired invitation to any Organization. */
     readonly hasPendingForEmail: (email: string) => Effect.Effect<boolean>;
   }
@@ -282,6 +321,109 @@ export const acceptInvitation = (token: string) =>
     const invitations = yield* Invitations;
 
     const organization = yield* invitations.accept(invitationId, user.id);
+
+    yield* captureTelemetry({
+      event: "member_joined",
+      organizationId: organization.id,
+      properties: { role: organization.role },
+    });
+
+    return organization;
+  });
+
+/** Validates rate limit, hosted captcha, invitation token, pending status, and password breach status before hashing. */
+export const verifyInvitationForSignUp = (input: {
+  readonly clientIp: string | null;
+  readonly password: string;
+  readonly token: string;
+  readonly turnstileToken: string;
+}) =>
+  Effect.gen(function* verifyForSignUp() {
+    const ipKey = input.clientIp?.trim() || "unknown";
+
+    yield* consumeRateLimit(
+      `invitation:accept-new-account:ip:${ipKey}`,
+      INVITATION_SIGN_UP_RULE
+    );
+
+    const { hosted } = yield* DeploymentMode;
+
+    if (hosted) {
+      const captcha = yield* Captcha;
+
+      const verified = yield* captcha.verify({
+        honeypot: "",
+        remoteIp: input.clientIp,
+        token: input.turnstileToken,
+      });
+
+      if (!verified) {
+        return yield* new CaptchaFailed();
+      }
+    }
+
+    const invitationId = yield* verifyInvitationToken(input.token);
+    const invitations = yield* Invitations;
+
+    yield* invitations.verifyForNewAccount(invitationId);
+
+    const breachChecker = yield* PasswordBreachChecker;
+
+    if (yield* breachChecker.isCompromised(input.password)) {
+      return yield* new PasswordCompromised();
+    }
+
+    return invitationId;
+  });
+
+/** Creates a verified account bound to the invitation's email and joins its Organization atomically. */
+export const acceptInvitationWithNewAccount = (input: {
+  readonly invitationId: InvitationId;
+  readonly name: string;
+  readonly passwordHash: string;
+}) =>
+  Effect.gen(function* acceptWithNewAccount() {
+    const invitations = yield* Invitations;
+
+    const accepted = yield* invitations.acceptWithNewAccount(input);
+
+    yield* captureTelemetry({
+      event: "account_signed_up",
+      properties: {
+        auth_method: "password",
+        via_invitation: true,
+      },
+    });
+
+    yield* captureTelemetry({
+      event: "member_joined",
+      organizationId: accepted.organization.id,
+      properties: { role: accepted.organization.role },
+    });
+
+    return accepted;
+  });
+
+/** Pending invitations addressed to the signed-in user's verified email. */
+export const listPendingInvitations = Effect.gen(
+  function* listUserPendingInvitations() {
+    const user = yield* CurrentUser;
+    const invitations = yield* Invitations;
+
+    return yield* invitations.listPendingForUser(user.id);
+  }
+);
+
+/** Accepts one of the signed-in user's pending invitations by ID. */
+export const acceptPendingInvitation = (invitationId: InvitationId) =>
+  Effect.gen(function* acceptUserPendingInvitation() {
+    const user = yield* CurrentUser;
+    const invitations = yield* Invitations;
+
+    const organization = yield* invitations.acceptPendingForUser(
+      invitationId,
+      user.id
+    );
 
     yield* captureTelemetry({
       event: "member_joined",

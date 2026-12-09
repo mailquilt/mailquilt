@@ -221,6 +221,15 @@ const isRecentSession = (createdAt: Date, now: DateTime.Utc) => {
   return !DateTime.isLessThan(freshUntil, now);
 };
 
+const requiresHostedCaptchaBefore = (
+  path: string,
+  skipInternalSignInChecks: boolean
+) =>
+  (path === "/sign-in/email" && !skipInternalSignInChecks) ||
+  path === "/sign-in/magic-link" ||
+  path === "/sign-in/social" ||
+  path === "/request-password-reset";
+
 const clientIpFromHeaders = (headers: Headers | undefined) =>
   headers?.get(CLIENT_IP_HEADER) ?? null;
 
@@ -329,6 +338,12 @@ interface MailquiltAuth {
     } | null>;
   };
   readonly handler: (request: Request) => Promise<Response>;
+  /** Issues Better Auth session Set-Cookie headers for a newly created invited account whose captcha and rate limit were already checked. */
+  readonly issueSessionCookies: (input: {
+    readonly email: string;
+    readonly headers: Headers;
+    readonly password: string;
+  }) => Promise<readonly string[]>;
 }
 
 /**
@@ -612,12 +627,24 @@ export const makeAuth: Effect.Effect<
       twoFactorCookie.attributes
     );
 
-    const hasCallbackUrl =
-      Schema.is(Schema.Struct({ callbackURL: Schema.String }))(ctx.query) &&
-      ctx.query.callbackURL.length > 0;
+    const callbackUrl = Schema.is(
+      Schema.Struct({ callbackURL: Schema.String })
+    )(ctx.query)
+      ? ctx.query.callbackURL
+      : "";
+
+    const hasCallbackUrl = callbackUrl.length > 0;
 
     if (alwaysRedirect || hasCallbackUrl) {
-      throw ctx.redirect(`${config.appUrl}/sign-in?twoFactorRedirect=true`);
+      const inviteReturn =
+        callbackUrl === "/invitations/accept" ||
+        callbackUrl === `${config.appUrl}/invitations/accept`;
+
+      const redirectUrl = inviteReturn
+        ? `${config.appUrl}/sign-in?twoFactorRedirect=true&next=%2Finvitations%2Faccept`
+        : `${config.appUrl}/sign-in?twoFactorRedirect=true`;
+
+      throw ctx.redirect(redirectUrl);
     }
 
     return ctx.json({
@@ -1080,418 +1107,453 @@ export const makeAuth: Effect.Effect<
     }
   };
 
-  return betterAuth({
-    account: { modelName: "accounts" },
-    advanced: {
-      cookiePrefix: "mailquilt",
-      database: { validateSchema: false },
-      // WARNING: Better Auth turns both checks off by default when NODE_ENV is "test" or TEST is set, so they're pinned on for every run and every install.
-      disableCSRFCheck: false,
-      disableOriginCheck: false,
-      defaultCookieAttributes: {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: true,
+  const handleSignInEmailBefore = async (
+    ctx: AfterAuthContext,
+    email: string,
+    skipInternalSignInChecks: boolean
+  ) => {
+    if (!skipInternalSignInChecks) {
+      const decision = await runPromise(
+        consumeForEmail("sign-in-account", email, SIGN_IN_PER_ACCOUNT_ANY_IP)
+      );
+
+      assertRateLimitAllowed(decision);
+    }
+
+    return stripTrustDeviceCookieOnSignIn(ctx);
+  };
+
+  const buildBetterAuth = (skipInternalSignInChecks: boolean) =>
+    betterAuth({
+      account: { modelName: "accounts" },
+      advanced: {
+        cookiePrefix: "mailquilt",
+        database: { validateSchema: false },
+        // WARNING: Better Auth turns both checks off by default when NODE_ENV is "test" or TEST is set, so they're pinned on for every run and every install.
+        disableCSRFCheck: false,
+        disableOriginCheck: false,
+        defaultCookieAttributes: {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: true,
+        },
+        ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
+        useSecureCookies: true,
       },
-      ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
-      useSecureCookies: true,
-    },
-    appName: "Mailquilt",
-    baseURL: config.appUrl,
-    basePath: AUTH_BASE_PATH,
-    database: {
-      db: kyselyOnSqlClient(sql, runPromise),
-      transaction: true,
-      type: "postgres",
-    },
-    databaseHooks: {
-      user: {
-        create: {
-          after: async (user, ctx) => {
-            if (Option.isNone(telemetry) || !telemetry.value.enabled) {
-              return;
-            }
+      appName: "Mailquilt",
+      baseURL: config.appUrl,
+      basePath: AUTH_BASE_PATH,
+      database: {
+        db: kyselyOnSqlClient(sql, runPromise),
+        transaction: true,
+        type: "postgres",
+      },
+      databaseHooks: {
+        user: {
+          create: {
+            after: async (user, ctx) => {
+              if (Option.isNone(telemetry) || !telemetry.value.enabled) {
+                return;
+              }
 
-            const path = ctx?.path ?? "";
+              const path = ctx?.path ?? "";
 
-            let authMethod: "password" | "magic_link" | "google" | "github" =
-              "password";
+              let authMethod: "password" | "magic_link" | "google" | "github" =
+                "password";
 
-            if (path.includes("magic-link")) {
-              authMethod = "magic_link";
-            } else if (path === "/callback/google") {
-              authMethod = "google";
-            } else if (path === "/callback/github") {
-              authMethod = "github";
-            }
+              if (path.includes("magic-link")) {
+                authMethod = "magic_link";
+              } else if (path === "/callback/google") {
+                authMethod = "google";
+              } else if (path === "/callback/github") {
+                authMethod = "github";
+              }
 
-            const viaInvitation = await runPromise(
-              hasPendingInvitationForEmail(user.email)
-            ).catch(() => false);
+              const viaInvitation = await runPromise(
+                hasPendingInvitationForEmail(user.email)
+              ).catch(() => false);
 
-            captureAuthTelemetry({
-              event: "account_signed_up",
-              properties: {
-                auth_method: authMethod,
-                via_invitation: viaInvitation,
-              },
-            });
-          },
-          before: async (user, ctx) => {
-            const path = ctx?.path ?? "";
-
-            const isOAuthCreation =
-              path.startsWith("/callback/") || path === "/sign-in/social";
-
-            if (isOAuthCreation && user.emailVerified !== true) {
-              throw new APIError("FORBIDDEN", {
-                code: "EMAIL_NOT_VERIFIED",
-                message:
-                  "Your social provider account must have a verified email address.",
+              captureAuthTelemetry({
+                event: "account_signed_up",
+                properties: {
+                  auth_method: authMethod,
+                  via_invitation: viaInvitation,
+                },
               });
-            }
+            },
+            before: async (user, ctx) => {
+              const path = ctx?.path ?? "";
 
-            assertValidEmailAddress(user.email);
+              const isOAuthCreation =
+                path.startsWith("/callback/") || path === "/sign-in/social";
 
-            if (path === "/sign-up/email") {
-              const name = parseSignUpPersonName(user.name);
+              if (isOAuthCreation && user.emailVerified !== true) {
+                throw new APIError("FORBIDDEN", {
+                  code: "EMAIL_NOT_VERIFIED",
+                  message:
+                    "Your social provider account must have a verified email address.",
+                });
+              }
+
+              assertValidEmailAddress(user.email);
+
+              if (path === "/sign-up/email") {
+                const name = parseSignUpPersonName(user.name);
+                await checkNewAccountAllowed(user.email);
+
+                return {
+                  data: {
+                    ...user,
+                    name,
+                  },
+                };
+              }
+
               await checkNewAccountAllowed(user.email);
 
               return {
                 data: {
                   ...user,
-                  name,
+                  name: truncatePersonName(user.name),
                 },
               };
-            }
-
-            await checkNewAccountAllowed(user.email);
-
-            return {
-              data: {
-                ...user,
-                name: truncatePersonName(user.name),
-              },
-            };
+            },
           },
         },
       },
-    },
-    disabledPaths: DISABLED_AUTH_PATHS,
-    emailAndPassword: {
-      enabled: true,
-      maxPasswordLength: MAX_PASSWORD_LENGTH,
-      minPasswordLength: MIN_PASSWORD_LENGTH,
-      onPasswordReset: async ({ user }) => {
-        await revokeTrustedDevicesForUser(user.id);
+      disabledPaths: DISABLED_AUTH_PATHS,
+      emailAndPassword: {
+        enabled: true,
+        maxPasswordLength: MAX_PASSWORD_LENGTH,
+        minPasswordLength: MIN_PASSWORD_LENGTH,
+        onPasswordReset: async ({ user }) => {
+          await revokeTrustedDevicesForUser(user.id);
+        },
+        requireEmailVerification: true,
+        revokeSessionsOnPasswordReset: true,
+        sendResetPassword: ({ url, user }) =>
+          runPromise(sendPasswordResetEmail(user.email, url)),
       },
-      requireEmailVerification: true,
-      revokeSessionsOnPasswordReset: true,
-      sendResetPassword: ({ url, user }) =>
-        runPromise(sendPasswordResetEmail(user.email, url)),
-    },
-    hooks: {
-      after: createAuthMiddleware(async (ctx) => {
-        const ipAddress = clientIpFromHeaders(ctx.headers);
+      hooks: {
+        after: createAuthMiddleware(async (ctx) => {
+          const ipAddress = clientIpFromHeaders(ctx.headers);
 
-        if (ctx.path === "/magic-link/verify") {
-          return handleMagicLinkAfter(ctx, ipAddress);
-        }
-
-        if (ctx.path === "/verify-email") {
-          return handleVerifyEmailAfter(ctx, ipAddress);
-        }
-
-        if (ctx.path.startsWith("/callback/")) {
-          return handleSocialSignInAfter(ctx, ipAddress, true);
-        }
-
-        if (ctx.path === "/sign-in/social") {
-          return handleSocialSignInAfter(ctx, ipAddress, false);
-        }
-
-        if (
-          ctx.path === "/two-factor/verify-totp" ||
-          ctx.path === "/two-factor/verify-backup-code"
-        ) {
-          await handleTwoFactorVerifyAfter(ctx, ipAddress);
-
-          return;
-        }
-
-        if (ctx.path === "/two-factor/disable") {
-          await handleTwoFactorDisableAfter(ctx, ipAddress);
-
-          return;
-        }
-
-        if (
-          ctx.path === "/revoke-other-sessions" ||
-          ctx.path === "/revoke-sessions"
-        ) {
-          await handleRevokeSessionsAfter(ctx);
-
-          return;
-        }
-
-        if (ctx.path === "/two-factor/generate-backup-codes") {
-          await handleBackupCodesAfter(ctx, ipAddress);
-        }
-      }),
-      before: createAuthMiddleware(async (ctx) => {
-        if (ctx.path === "/magic-link/verify") {
-          return defaultMagicLinkErrorCallback(ctx);
-        }
-
-        if (ctx.path === "/two-factor/enable") {
-          await assertUserHasPasswordForTwoFactor(ctx);
-
-          return;
-        }
-
-        if (TWO_FACTOR_VERIFY_PATHS.has(ctx.path)) {
-          return stripTrustDeviceFromBody(ctx);
-        }
-
-        if (
-          ctx.path === "/two-factor/disable" ||
-          ctx.path === "/two-factor/generate-backup-codes"
-        ) {
-          await assertRecentSignInForTwoFactor(ctx);
-
-          return;
-        }
-
-        if (ctx.path === "/sign-up/email") {
-          await verifyHostedCaptcha(ctx);
-          const email = Schema.decodeUnknownOption(EmailBody)(ctx.body);
-
-          if (Option.isNone(email)) {
-            throw new APIError("BAD_REQUEST", {
-              code: "INVALID_EMAIL",
-              message: `Enter a valid email address of at most ${MAX_EMAIL_LENGTH} characters.`,
-            });
+          if (ctx.path === "/magic-link/verify") {
+            return handleMagicLinkAfter(ctx, ipAddress);
           }
 
-          assertValidEmailAddress(email.value.email);
-
-          const name = Schema.decodeUnknownOption(SignUpNameBody)(ctx.body);
-
-          if (Option.isNone(name)) {
-            throw new APIError("BAD_REQUEST", {
-              code: "INVALID_NAME",
-              message: `Enter a name of at most ${MAX_PERSON_NAME_LENGTH} characters.`,
-            });
+          if (ctx.path === "/verify-email") {
+            return handleVerifyEmailAfter(ctx, ipAddress);
           }
 
-          const trimmedName = parseSignUpPersonName(name.value.name);
-
-          const password = Schema.decodeUnknownOption(SignUpPasswordBody)(
-            ctx.body
-          );
-
-          if (Option.isNone(password)) {
-            throw new APIError("BAD_REQUEST", {
-              code: "INVALID_PASSWORD",
-              message: "Invalid password",
-            });
+          if (ctx.path.startsWith("/callback/")) {
+            return handleSocialSignInAfter(ctx, ipAddress, true);
           }
 
-          assertSignUpPasswordLength(password.value.password);
-          await checkPasswordNotCompromised(password.value.password);
-          await checkNewAccountAllowed(email.value.email);
-          await revokeUnprovenUnverifiedUser(email.value.email);
+          if (ctx.path === "/sign-in/social") {
+            return handleSocialSignInAfter(ctx, ipAddress, false);
+          }
 
-          return {
-            context: {
-              body: {
-                ...ctx.body,
-                name: trimmedName,
-              },
-            },
-          };
-        }
-
-        if (ctx.path === "/reset-password") {
-          await checkResetPasswordBefore(ctx);
-
-          return;
-        }
-
-        if (
-          ctx.path === "/sign-in/email" ||
-          ctx.path === "/sign-in/magic-link" ||
-          ctx.path === "/sign-in/social" ||
-          ctx.path === "/request-password-reset"
-        ) {
-          await verifyHostedCaptcha(ctx);
-        }
-
-        const emailBody = Schema.decodeUnknownOption(EmailBody)(ctx.body);
-
-        if (Option.isNone(emailBody)) {
-          return;
-        }
-
-        if (ctx.path === "/sign-in/email") {
-          const decision = await runPromise(
-            consumeForEmail(
-              "sign-in-account",
-              emailBody.value.email,
-              SIGN_IN_PER_ACCOUNT_ANY_IP
-            )
-          );
-
-          assertRateLimitAllowed(decision);
-
-          return stripTrustDeviceCookieOnSignIn(ctx);
-        }
-
-        if (ctx.path === "/sign-in/magic-link") {
-          const decision = await runPromise(
-            consumeForEmail(
-              "magic-link-email",
-              emailBody.value.email,
-              EMAIL_LINK_PER_ADDRESS
-            )
-          );
-
-          assertRateLimitAllowed(decision);
-          assertValidEmailAddress(emailBody.value.email);
-
-          return;
-        }
-
-        if (ctx.path === "/request-password-reset") {
-          const decision = await runPromise(
-            consumeForEmail(
-              "password-reset-email",
-              emailBody.value.email,
-              EMAIL_LINK_PER_ADDRESS
-            )
-          );
-
-          assertRateLimitAllowed(decision);
-
-          return;
-        }
-
-        if (ctx.path === "/send-verification-email") {
-          const decision = await runPromise(
-            consumeForEmail(
-              "verification-email",
-              emailBody.value.email,
-              EMAIL_LINK_PER_ADDRESS
-            )
-          );
-
-          assertRateLimitAllowed(decision);
-        }
-      }),
-    },
-    emailVerification: {
-      autoSignInAfterVerification: false,
-      sendOnSignUp: true,
-      sendVerificationEmail: ({ user, url }) =>
-        runPromise(sendEmailVerification(user.email, url)),
-    },
-    // WARNING: Better Auth logs email addresses below error level, logs its errors whole, quoting rows the database refused, and quotes request values in its messages (#149). Our logs must never hold them.
-    logger: {
-      level: "error",
-      log: (level, message, ...args) => {
-        logBetterAuth(level, message, ...args);
-      },
-    },
-    onAPIError: {
-      errorURL: `${config.appUrl}/sign-in`,
-      onError: (error) => {
-        const message = isAPIError(error)
-          ? error.message || String(error.status)
-          : logMessage(error);
-
-        logBetterAuth("error", message, error);
-      },
-    },
-    plugins: [
-      magicLink({
-        sendMagicLink: async ({ email, url }) => {
-          const exists = await runPromise(userExistsByEmail(email));
-
-          if (exists) {
-            await runPromise(sendMagicLinkEmail(email, url));
+          if (
+            ctx.path === "/two-factor/verify-totp" ||
+            ctx.path === "/two-factor/verify-backup-code"
+          ) {
+            await handleTwoFactorVerifyAfter(ctx, ipAddress);
 
             return;
           }
 
-          const status = await runPromise(setUpAndSignUp);
+          if (ctx.path === "/two-factor/disable") {
+            await handleTwoFactorDisableAfter(ctx, ipAddress);
 
-          if (!status.setUp) {
             return;
           }
 
           if (
-            status.signUp === "open" ||
-            (await runPromise(hasPendingInvitationForEmail(email)))
+            ctx.path === "/revoke-other-sessions" ||
+            ctx.path === "/revoke-sessions"
           ) {
-            await runPromise(sendMagicLinkEmail(email, url));
+            await handleRevokeSessionsAfter(ctx);
+
+            return;
           }
+
+          if (ctx.path === "/two-factor/generate-backup-codes") {
+            await handleBackupCodesAfter(ctx, ipAddress);
+          }
+        }),
+        before: createAuthMiddleware(async (ctx) => {
+          if (ctx.path === "/magic-link/verify") {
+            return defaultMagicLinkErrorCallback(ctx);
+          }
+
+          if (ctx.path === "/two-factor/enable") {
+            await assertUserHasPasswordForTwoFactor(ctx);
+
+            return;
+          }
+
+          if (TWO_FACTOR_VERIFY_PATHS.has(ctx.path)) {
+            return stripTrustDeviceFromBody(ctx);
+          }
+
+          if (
+            ctx.path === "/two-factor/disable" ||
+            ctx.path === "/two-factor/generate-backup-codes"
+          ) {
+            await assertRecentSignInForTwoFactor(ctx);
+
+            return;
+          }
+
+          if (ctx.path === "/sign-up/email") {
+            await verifyHostedCaptcha(ctx);
+            const email = Schema.decodeUnknownOption(EmailBody)(ctx.body);
+
+            if (Option.isNone(email)) {
+              throw new APIError("BAD_REQUEST", {
+                code: "INVALID_EMAIL",
+                message: `Enter a valid email address of at most ${MAX_EMAIL_LENGTH} characters.`,
+              });
+            }
+
+            assertValidEmailAddress(email.value.email);
+
+            const name = Schema.decodeUnknownOption(SignUpNameBody)(ctx.body);
+
+            if (Option.isNone(name)) {
+              throw new APIError("BAD_REQUEST", {
+                code: "INVALID_NAME",
+                message: `Enter a name of at most ${MAX_PERSON_NAME_LENGTH} characters.`,
+              });
+            }
+
+            const trimmedName = parseSignUpPersonName(name.value.name);
+
+            const password = Schema.decodeUnknownOption(SignUpPasswordBody)(
+              ctx.body
+            );
+
+            if (Option.isNone(password)) {
+              throw new APIError("BAD_REQUEST", {
+                code: "INVALID_PASSWORD",
+                message: "Invalid password",
+              });
+            }
+
+            assertSignUpPasswordLength(password.value.password);
+            await checkPasswordNotCompromised(password.value.password);
+            await checkNewAccountAllowed(email.value.email);
+            await revokeUnprovenUnverifiedUser(email.value.email);
+
+            return {
+              context: {
+                body: {
+                  ...ctx.body,
+                  name: trimmedName,
+                },
+              },
+            };
+          }
+
+          if (ctx.path === "/reset-password") {
+            await checkResetPasswordBefore(ctx);
+
+            return;
+          }
+
+          if (requiresHostedCaptchaBefore(ctx.path, skipInternalSignInChecks)) {
+            await verifyHostedCaptcha(ctx);
+          }
+
+          const emailBody = Schema.decodeUnknownOption(EmailBody)(ctx.body);
+
+          if (Option.isNone(emailBody)) {
+            return;
+          }
+
+          if (ctx.path === "/sign-in/email") {
+            return handleSignInEmailBefore(
+              ctx,
+              emailBody.value.email,
+              skipInternalSignInChecks
+            );
+          }
+
+          if (ctx.path === "/sign-in/magic-link") {
+            const decision = await runPromise(
+              consumeForEmail(
+                "magic-link-email",
+                emailBody.value.email,
+                EMAIL_LINK_PER_ADDRESS
+              )
+            );
+
+            assertRateLimitAllowed(decision);
+            assertValidEmailAddress(emailBody.value.email);
+
+            return;
+          }
+
+          if (ctx.path === "/request-password-reset") {
+            const decision = await runPromise(
+              consumeForEmail(
+                "password-reset-email",
+                emailBody.value.email,
+                EMAIL_LINK_PER_ADDRESS
+              )
+            );
+
+            assertRateLimitAllowed(decision);
+
+            return;
+          }
+
+          if (ctx.path === "/send-verification-email") {
+            const decision = await runPromise(
+              consumeForEmail(
+                "verification-email",
+                emailBody.value.email,
+                EMAIL_LINK_PER_ADDRESS
+              )
+            );
+
+            assertRateLimitAllowed(decision);
+          }
+        }),
+      },
+      emailVerification: {
+        autoSignInAfterVerification: false,
+        sendOnSignUp: true,
+        sendVerificationEmail: ({ user, url }) =>
+          runPromise(sendEmailVerification(user.email, url)),
+      },
+      // WARNING: Better Auth logs email addresses below error level, logs its errors whole, quoting rows the database refused, and quotes request values in its messages (#149). Our logs must never hold them.
+      logger: {
+        level: "error",
+        log: (level, message, ...args) => {
+          logBetterAuth(level, message, ...args);
         },
-        storeToken: "hashed",
-      }),
-      twoFactor({
-        accountLockout: {
-          durationSeconds: 900,
-          enabled: true,
-          maxFailedAttempts: 10,
+      },
+      onAPIError: {
+        errorURL: `${config.appUrl}/sign-in`,
+        onError: (error) => {
+          const message = isAPIError(error)
+            ? error.message || String(error.status)
+            : logMessage(error);
+
+          logBetterAuth("error", message, error);
         },
-        backupCodeOptions: { storeBackupCodes: "encrypted" },
-        issuer: "Mailquilt",
-        schema: { twoFactor: { modelName: "two_factors" } },
-        skipVerificationOnEnable: false,
-      }),
-      emailSignInAuditPlugin,
-    ],
-    rateLimit: {
-      customRules: {
-        "/request-password-reset": PASSWORD_RESET_PER_IP,
-        "/reset-password": PASSWORD_RESET_PER_IP,
-        "/reset-password/*": PASSWORD_RESET_PER_IP,
-        "/sign-in/email": SIGN_IN_PER_IP,
-        "/sign-in/magic-link": MAGIC_LINK_SIGN_IN_PER_IP,
       },
-      customStorage: {
-        consume: (key, rule) =>
-          runPromise(
-            rateLimiter.consume(normalizeBetterAuthRateLimitKey(key), {
-              max: rule.max,
-              window: Duration.seconds(rule.window),
-            })
-          ).then((decision) =>
-            decision.allowed
-              ? { allowed: true, retryAfter: null }
-              : {
-                  allowed: false,
-                  retryAfter: retryAfterSeconds(decision.retryAfter),
-                }
-          ),
+      plugins: [
+        magicLink({
+          sendMagicLink: async ({ email, url }) => {
+            const exists = await runPromise(userExistsByEmail(email));
+
+            if (exists) {
+              await runPromise(sendMagicLinkEmail(email, url));
+
+              return;
+            }
+
+            const status = await runPromise(setUpAndSignUp);
+
+            if (!status.setUp) {
+              return;
+            }
+
+            if (
+              status.signUp === "open" ||
+              (await runPromise(hasPendingInvitationForEmail(email)))
+            ) {
+              await runPromise(sendMagicLinkEmail(email, url));
+            }
+          },
+          storeToken: "hashed",
+        }),
+        twoFactor({
+          accountLockout: {
+            durationSeconds: 900,
+            enabled: true,
+            maxFailedAttempts: 10,
+          },
+          backupCodeOptions: { storeBackupCodes: "encrypted" },
+          issuer: "Mailquilt",
+          schema: { twoFactor: { modelName: "two_factors" } },
+          skipVerificationOnEnable: false,
+        }),
+        emailSignInAuditPlugin,
+      ],
+      rateLimit: {
+        customRules: {
+          "/request-password-reset": PASSWORD_RESET_PER_IP,
+          "/reset-password": PASSWORD_RESET_PER_IP,
+          "/reset-password/*": PASSWORD_RESET_PER_IP,
+          "/sign-in/email": SIGN_IN_PER_IP,
+          "/sign-in/magic-link": MAGIC_LINK_SIGN_IN_PER_IP,
+        },
+        customStorage: {
+          consume: (key, rule) => {
+            if (skipInternalSignInChecks) {
+              return Promise.resolve({ allowed: true, retryAfter: null });
+            }
+
+            return runPromise(
+              rateLimiter.consume(normalizeBetterAuthRateLimitKey(key), {
+                max: rule.max,
+                window: Duration.seconds(rule.window),
+              })
+            ).then((decision) =>
+              decision.allowed
+                ? { allowed: true, retryAfter: null }
+                : {
+                    allowed: false,
+                    retryAfter: retryAfterSeconds(decision.retryAfter),
+                  }
+            );
+          },
+        },
+        enabled: true,
       },
-      enabled: true,
-    },
-    secret: Redacted.value(config.secret),
-    session: {
-      // WARNING: Better Auth's 24-hour freshAge default blocks /list-sessions on 7-day sessions; Mailquilt enforces 10-minute re-confirmation explicitly via checkRecentSignIn.
-      freshAge: 0,
-      modelName: "sessions",
-    },
-    socialProviders,
-    telemetry: { enabled: false },
-    trustedOrigins: [new URL(config.appUrl).origin],
-    user: {
-      additionalFields: {
-        instanceAdmin: { defaultValue: false, input: false, type: "boolean" },
+      secret: Redacted.value(config.secret),
+      session: {
+        // WARNING: Better Auth's 24-hour freshAge default blocks /list-sessions on 7-day sessions; Mailquilt enforces 10-minute re-confirmation explicitly via checkRecentSignIn.
+        freshAge: 0,
+        modelName: "sessions",
       },
-      modelName: "users",
+      socialProviders,
+      telemetry: { enabled: false },
+      trustedOrigins: [new URL(config.appUrl).origin],
+      user: {
+        additionalFields: {
+          instanceAdmin: { defaultValue: false, input: false, type: "boolean" },
+        },
+        modelName: "users",
+      },
+      verification: { modelName: "verifications" },
+    });
+
+  const auth = buildBetterAuth(false);
+
+  return {
+    api: auth.api,
+    handler: auth.handler,
+    issueSessionCookies: async ({ email, headers, password }) => {
+      const internalAuth = buildBetterAuth(true);
+
+      const response = await internalAuth.api.signInEmail({
+        asResponse: true,
+        body: { email, password },
+        headers,
+      });
+
+      if (!response.ok) {
+        throw new Error(
+          `Could not issue session after invite sign-up (${response.status})`
+        );
+      }
+
+      return response.headers.getSetCookie();
     },
-    verification: { modelName: "verifications" },
-  });
+  };
 });

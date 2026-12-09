@@ -1,8 +1,10 @@
 import {
+  AccountAlreadyExists,
   ApiKeyNotFound,
   CampaignNotDraft,
   CampaignNotFound,
   CampaignNotSending,
+  CaptchaFailed,
   ContactAlreadyExists,
   ContactFieldAlreadyExists,
   ContactFieldLimitReached,
@@ -120,6 +122,14 @@ export const InvitationNotFoundError = InvitationNotFound.pipe(
 export const InvitationAlreadyExistsError = InvitationAlreadyExists.pipe(
   HttpApiSchema.status(409)
 );
+
+/** An account already exists for the invited email address; the person should sign in to accept. */
+export const AccountAlreadyExistsError = AccountAlreadyExists.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** The submission failed its Turnstile or honeypot verification check. */
+export const CaptchaFailedError = CaptchaFailed.pipe(HttpApiSchema.status(403));
 
 /** The signed-in user's email address doesn't match the invitation's recipient. */
 export const InvitationEmailMismatchError = InvitationEmailMismatch.pipe(

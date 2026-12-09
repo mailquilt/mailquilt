@@ -11,7 +11,7 @@ import {
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { authClient } from "../auth/auth-client.ts";
 import {
@@ -207,6 +207,12 @@ const SignInWithLocation = () => {
 };
 
 describe("signed-in app loading", () => {
+  beforeEach(() => {
+    server.use(
+      http.get("*/api/invitations/pending", () => HttpResponse.json([]))
+    );
+  });
+
   afterEach(() => {
     localStorage.clear();
     sessionStorage.clear();

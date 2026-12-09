@@ -19,11 +19,24 @@ import { RouterLink } from "../layout/router-link.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { AcceptInvitationPage } from "./accept-invitation-page.tsx";
+import {
+  readPendingInvitationToken,
+  savePendingInvitationToken,
+} from "./pending-invitation-token.ts";
 
-const SignUpStandIn = () => {
+const INSTANCE_STATUS = {
+  hosted: false,
+  magicLinkEnabled: true,
+  setUp: true,
+  signUp: "invite-only",
+  socialProviders: { github: false, google: false },
+  turnstileSiteKey: null,
+} as const;
+
+const SignInStandIn = () => {
   const { href } = useLocation();
 
-  return <div>Sign up landed: {href}</div>;
+  return <div>Sign in landed: {href}</div>;
 };
 
 const renderInvite = (token: string | undefined) => {
@@ -43,9 +56,9 @@ const renderInvite = (token: string | undefined) => {
         path: "/",
       }),
       createRoute({
-        component: SignUpStandIn,
+        component: SignInStandIn,
         getParentRoute: () => root,
-        path: "/sign-up",
+        path: "/sign-in",
       }),
     ]),
   });
@@ -64,7 +77,8 @@ const renderInvite = (token: string | undefined) => {
 describe("Accept invitation page", () => {
   it("shows missing token message when no token is present", async () => {
     server.use(
-      http.get("*/api/auth/get-session", () => HttpResponse.json(null))
+      http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
+      http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS))
     );
     renderInvite(undefined);
 
@@ -88,6 +102,7 @@ describe("Accept invitation page", () => {
           },
         })
       ),
+      http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
       http.get("*/api/invitations/preview", () =>
         HttpResponse.json({
           expiresAt: "2026-12-11T10:00:00.000Z",
@@ -124,49 +139,158 @@ describe("Accept invitation page", () => {
     expect(acceptedToken).toBe("signed-invite-token");
   });
 
-  it("links a signed-out invitee to /sign-up?invited=1 without putting the token in the URL", async () => {
+  it("lets a signed-out invitee create an account and join in one step", async () => {
+    let signedIn = false;
+
+    interface AcceptNewAccountBody {
+      readonly name: string;
+      readonly password: string;
+      readonly token: string;
+    }
+
+    let payloadReceived: AcceptNewAccountBody | null = null;
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        signedIn
+          ? HttpResponse.json({
+              session: { id: "s", token: "t" },
+              user: {
+                email: "priya@fernhillcoffee.com",
+                id: "u",
+                instanceAdmin: false,
+                name: "Priya Nair",
+              },
+            })
+          : HttpResponse.json(null)
+      ),
+      http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
+      http.get("*/api/invitations/preview", () =>
+        HttpResponse.json({
+          expiresAt: "2026-12-11T10:00:00.000Z",
+          organizationName: "Fernhill Coffee",
+          role: "admin",
+        })
+      ),
+      http.post("*/api/invitations/accept-new-account", async ({ request }) => {
+        // SAFETY: acceptNewAccount sends JSON matching the contract payload.
+        payloadReceived = (await request.json()) as AcceptNewAccountBody;
+        signedIn = true;
+
+        return HttpResponse.json(
+          {
+            id: "org_01h455vb4pex5vsknk084sn02q",
+            name: "Fernhill Coffee",
+            postalAddress: null,
+            role: "admin",
+            suspendedAt: null,
+            suspendedReason: null,
+            trackingDomain: null,
+          },
+          { status: 201 }
+        );
+      })
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderInvite("signed-invite-token");
+
+    fireEvent.change(await screen.findByLabelText("Your name"), {
+      target: { value: "Priya Nair" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "strong-invite-password-987" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create account and join" })
+    );
+
+    await expect(screen.findByText("Home landed")).resolves.toBeDefined();
+    expect(payloadReceived).toStrictEqual({
+      name: "Priya Nair",
+      password: "strong-invite-password-987",
+      token: "signed-invite-token",
+    });
+  });
+
+  it("hands off to /sign-in?next=/invitations/accept without putting the token in the URL when an account already exists", async () => {
     server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
+      http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
       http.get("*/api/invitations/preview", () =>
         HttpResponse.json({
           expiresAt: "2026-12-11T10:00:00.000Z",
           organizationName: "Fernhill Coffee",
           role: "member",
         })
+      ),
+      http.post("*/api/invitations/accept-new-account", () =>
+        HttpResponse.json({ _tag: "AccountAlreadyExists" }, { status: 409 })
       )
     );
 
     await authClient.$store.atoms.session?.get().refetch();
     renderInvite("signed-invite-token");
 
-    const createAccountLink = await screen.findByRole("link", {
-      name: "Create an account",
+    fireEvent.change(await screen.findByLabelText("Your name"), {
+      target: { value: "Priya Nair" },
     });
-
-    expect(createAccountLink.getAttribute("href")).toBe("/sign-up?invited=1");
-
-    fireEvent.click(createAccountLink);
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "strong-invite-password-987" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create account and join" })
+    );
 
     await expect(
-      screen.findByText("Sign up landed: /sign-up?invited=1")
+      screen.findByText("An account already exists for this email address.")
     ).resolves.toBeDefined();
+
+    const signInButton = screen.getByRole("button", {
+      name: "Sign in to accept",
+    });
+
+    expect(document.activeElement).toBe(signInButton);
+    expect(screen.queryByText(/Create your account below/u)).toBeNull();
+
+    fireEvent.click(signInButton);
+
+    await expect(
+      screen.findByText("Sign in landed: /sign-in?next=%2Finvitations%2Faccept")
+    ).resolves.toBeDefined();
+    expect(readPendingInvitationToken()).toBe("signed-invite-token");
   });
 
-  it("shows a retry error state instead of signed-out links when the session check fails", async () => {
+  it("redirects a signed-in user to / when no invitation token is in the URL or sessionStorage", async () => {
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { id: "s", token: "t" },
+          user: {
+            email: "alex@fernhillcoffee.com",
+            id: "u",
+            instanceAdmin: false,
+            name: "Alex",
+          },
+        })
+      ),
+      http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS))
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderInvite(undefined);
+
+    await expect(screen.findByText("Home landed")).resolves.toBeDefined();
+  });
+
+  it("shows a retry error state when install status fails for a signed-out invitee", async () => {
     let available = false;
 
     server.use(
-      http.get("*/api/auth/get-session", () =>
+      http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
+      http.get("*/api/instance", () =>
         available
-          ? HttpResponse.json({
-              session: { id: "s", token: "t" },
-              user: {
-                email: "alex@fernhillcoffee.com",
-                id: "u",
-                instanceAdmin: false,
-                name: "Alex",
-              },
-            })
+          ? HttpResponse.json(INSTANCE_STATUS)
           : HttpResponse.json({ message: "Unavailable" }, { status: 503 })
       ),
       http.get("*/api/invitations/preview", () =>
@@ -184,9 +308,109 @@ describe("Accept invitation page", () => {
     const retry = await screen.findByRole("button", { name: "Try again" });
 
     expect(
+      screen.getByText("Mailquilt couldn’t load sign-up settings")
+    ).toBeDefined();
+    expect(screen.queryByLabelText("Your name")).toBeNull();
+
+    available = true;
+    fireEvent.click(retry);
+
+    await expect(screen.findByLabelText("Your name")).resolves.toBeDefined();
+  });
+
+  it("reads the remembered token after returning from sign-in without a token query param", async () => {
+    savePendingInvitationToken("remembered-invite-token");
+    let acceptedToken: unknown;
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { id: "s", token: "t" },
+          user: {
+            email: "alex@fernhillcoffee.com",
+            id: "u",
+            instanceAdmin: false,
+            name: "Alex",
+          },
+        })
+      ),
+      http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
+      http.get("*/api/invitations/preview", ({ request }) => {
+        const url = new URL(request.url);
+        expect(url.searchParams.get("token")).toBe("remembered-invite-token");
+
+        return HttpResponse.json({
+          expiresAt: "2026-12-11T10:00:00.000Z",
+          organizationName: "Fernhill Coffee",
+          role: "admin",
+        });
+      }),
+      http.post("*/api/invitations/accept", async ({ request }) => {
+        // SAFETY: acceptInvitation sends the invitation token as JSON.
+        acceptedToken = ((await request.json()) as { token: string }).token;
+
+        return HttpResponse.json({
+          id: "org_01h455vb4pex5vsknk084sn02q",
+          name: "Fernhill Coffee",
+          postalAddress: null,
+          role: "admin",
+          suspendedAt: null,
+          suspendedReason: null,
+          trackingDomain: null,
+        });
+      })
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderInvite(undefined);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Accept invitation" })
+    );
+
+    await expect(screen.findByText("Home landed")).resolves.toBeDefined();
+    expect(acceptedToken).toBe("remembered-invite-token");
+    expect(readPendingInvitationToken()).toBeNull();
+  });
+
+  it("shows a retry error state instead of signed-out form when the session check fails", async () => {
+    let available = false;
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        available
+          ? HttpResponse.json({
+              session: { id: "s", token: "t" },
+              user: {
+                email: "alex@fernhillcoffee.com",
+                id: "u",
+                instanceAdmin: false,
+                name: "Alex",
+              },
+            })
+          : HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      ),
+      http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
+      http.get("*/api/invitations/preview", () =>
+        HttpResponse.json({
+          expiresAt: "2026-12-11T10:00:00.000Z",
+          organizationName: "Fernhill Coffee",
+          role: "admin",
+        })
+      )
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderInvite("signed-invite-token");
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+
+    expect(
       screen.getByText("Mailquilt couldn’t check your session")
     ).toBeDefined();
-    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Create account and join" })
+    ).toBeNull();
 
     available = true;
     fireEvent.click(retry);
@@ -209,6 +433,7 @@ describe("Accept invitation page", () => {
           },
         })
       ),
+      http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
       http.get("*/api/invitations/preview", () =>
         HttpResponse.json({
           expiresAt: "2026-12-11T10:00:00.000Z",
@@ -258,6 +483,7 @@ describe("Accept invitation page", () => {
           },
         });
       }),
+      http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
       http.get("*/api/invitations/preview", () =>
         HttpResponse.json({
           expiresAt: "2026-12-11T10:00:00.000Z",
@@ -281,7 +507,7 @@ describe("Accept invitation page", () => {
         active: document.activeElement === retry,
         busy: retry.getAttribute("aria-busy"),
         label: retry.textContent,
-        loader: screen.queryByText("Checking invitation…"),
+        loader: screen.queryByRole("status", { name: "Loading" }),
       }))
       .toStrictEqual({
         active: true,
@@ -294,6 +520,46 @@ describe("Accept invitation page", () => {
 
     await expect(
       screen.findByRole("button", { name: "Accept invitation" })
+    ).resolves.toBeDefined();
+  });
+
+  it("shows an error alert when signing out to switch accounts fails", async () => {
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { id: "s", token: "t" },
+          user: {
+            email: "alex@fernhillcoffee.com",
+            id: "u",
+            instanceAdmin: false,
+            name: "Alex",
+          },
+        })
+      ),
+      http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
+      http.get("*/api/invitations/preview", () =>
+        HttpResponse.json({
+          expiresAt: "2026-12-11T10:00:00.000Z",
+          organizationName: "Fernhill Coffee",
+          role: "admin",
+        })
+      ),
+      http.post("*/api/auth/sign-out", () =>
+        HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      )
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderInvite("signed-invite-token");
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Use a different account" })
+    );
+
+    await expect(
+      screen.findByText(
+        "Couldn’t sign out. Check your connection, then try again."
+      )
     ).resolves.toBeDefined();
   });
 });

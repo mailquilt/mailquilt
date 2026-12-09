@@ -7,6 +7,7 @@ import type {
   SignupFormSlugTaken,
 } from "@repo/domain";
 import {
+  CaptchaFailed,
   ContactEmail,
   RateLimited,
   SignupForm,
@@ -15,7 +16,6 @@ import {
 } from "@repo/domain";
 import { Context, Duration, Effect, Option, Schema } from "effect";
 
-import { CaptchaFailed } from "./captcha-failed.ts";
 import { Captcha } from "./captcha.ts";
 import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";

@@ -21,37 +21,27 @@ const SignUpClosed = () => (
 );
 
 /**
- * Sign-up while the install lets anyone make an account, or when an invited
- * visitor arrives from an invitation link on an invite-only install; otherwise
- * a page that says sign-up is closed and points to sign-in instead.
+ * Sign-up while the install lets anyone make an account; otherwise a page
+ * that says sign-up is closed and points to sign-in instead. Invited visitors
+ * create their account directly on the invitation acceptance page.
  */
-export const SignUpPage = ({
-  invited = false,
-}: {
-  readonly invited?: boolean;
-}) => {
+export const SignUpPage = () => {
   const navigate = useNavigate();
   const { signUp, turnstileSiteKey } = useInstanceStatusOfGate();
-  const invitedSignUp = signUp === "invite-only" && invited;
 
-  if (signUp !== "open" && !invitedSignUp) {
+  if (signUp !== "open") {
     return <SignUpClosed />;
   }
 
-  const description = invitedSignUp
-    ? "Use the email address your invitation was sent to."
-    : "It takes a minute. You’ll confirm your email address to finish.";
-
   return (
     <SignedOutOnly>
-      <AuthHeading description={description}>Create your account</AuthHeading>
+      <AuthHeading description="It takes a minute. You’ll confirm your email address to finish.">
+        Create your account
+      </AuthHeading>
       <SignUpForm
         onSignedUp={(email) =>
           navigate({
-            state: {
-              verificationEmail: email,
-              verificationInvited: invitedSignUp,
-            },
+            state: { verificationEmail: email },
             to: "/check-your-inbox",
           })
         }

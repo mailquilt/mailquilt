@@ -2,13 +2,17 @@ import type {
   InvitationId,
   Member,
   MemberId,
+  Organization,
   OrganizationId,
+  PendingInvitation,
   Role,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Effect } from "effect";
+import { Effect, Redacted } from "effect";
 
-import { callApi } from "../api.ts";
+import { isApiErrorTag } from "../api-errors.ts";
+import { callApi, updateQueryData } from "../api.ts";
+import { refreshSession } from "../auth/auth-client.ts";
 import { useAccount } from "../layout/session-gates.tsx";
 import { organizationsQueryKey } from "./organizations.tsx";
 
@@ -194,8 +198,101 @@ export const useInvitationPreview = (token: string | undefined) =>
     queryKey: ["invitations", "preview", token ?? ""] as const,
   });
 
+const pendingInvitationsKey = (accountId: string) =>
+  ["invitations", "pending", accountId] as const;
+
 export const useAcceptInvitation = () =>
   useMutation({
     mutationFn: (token: string) =>
       callApi((client) => client.invitations.accept({ payload: { token } })),
   });
+
+export const useAcceptInvitationWithNewAccount = () =>
+  useMutation({
+    mutationFn: async (input: {
+      readonly name: string;
+      readonly password: string;
+      readonly token: string;
+      readonly turnstileToken?: string | null | undefined;
+    }) => {
+      const organization = await callApi((client) =>
+        client.invitations.acceptNewAccount({
+          payload:
+            input.turnstileToken && input.turnstileToken.length > 0
+              ? {
+                  name: input.name,
+                  password: Redacted.make(input.password),
+                  token: input.token,
+                  turnstileToken: input.turnstileToken,
+                }
+              : {
+                  name: input.name,
+                  password: Redacted.make(input.password),
+                  token: input.token,
+                },
+        })
+      );
+
+      const refreshed = await refreshSession();
+
+      return {
+        organization,
+        signedIn: refreshed.ok && refreshed.hasSession,
+      };
+    },
+  });
+
+export const usePendingInvitations = () => {
+  const account = useAccount();
+
+  return useQuery({
+    queryFn: ({ signal }) =>
+      callApi((client) => client.invitations.listPending(), signal),
+    queryKey: pendingInvitationsKey(account.id),
+  });
+};
+
+export const useAcceptPendingInvitation = () => {
+  const queryClient = useQueryClient();
+  const account = useAccount();
+
+  return useMutation({
+    mutationFn: (invitationId: InvitationId) =>
+      callApi((client) =>
+        client.invitations.acceptPending({ params: { invitationId } })
+      ),
+    onError: (error) => {
+      if (isApiErrorTag(error, "InvitationNotFound")) {
+        void queryClient.invalidateQueries({
+          queryKey: pendingInvitationsKey(account.id),
+        });
+      }
+    },
+    onSuccess: async (joined, invitationId) => {
+      await Promise.all([
+        updateQueryData<readonly Organization[]>(
+          queryClient,
+          organizationsQueryKey(account.id),
+          (organizations = []) =>
+            organizations.some((org) => org.id === joined.id)
+              ? organizations.map((org) =>
+                  org.id === joined.id ? joined : org
+                )
+              : [...organizations, joined]
+        ),
+        updateQueryData<readonly PendingInvitation[]>(
+          queryClient,
+          pendingInvitationsKey(account.id),
+          (invitations = []) =>
+            invitations.filter((invitation) => invitation.id !== invitationId)
+        ),
+      ]);
+      void queryClient.invalidateQueries({
+        queryKey: organizationsQueryKey(account.id),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: pendingInvitationsKey(account.id),
+      });
+    },
+  });
+};

@@ -32,11 +32,13 @@ export const callApi = <A, E>(
 const RETRIES = 3;
 
 const TERMINAL_CLIENT_ERROR_TAGS = new Set([
+  "AccountAlreadyExists",
   "ApiKeyNotFound",
   "BadRequest",
   "CampaignNotDraft",
   "CampaignNotFound",
   "CampaignNotSending",
+  "CaptchaFailed",
   "Conflict",
   "ContactAlreadyExists",
   "ContactFieldAlreadyExists",
