@@ -1,17 +1,16 @@
 import { currentOrganizationId, currentUserId, Members } from "@repo/core";
 import {
-  InsufficientRole,
   LastOwnerRequired,
   Member,
   MemberNotFound,
-  OrganizationNotFound,
   RoleSchema,
 } from "@repo/domain";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
 
 import { Database } from "./database.ts";
-import { members, organizations, users } from "./schema.ts";
+import { requireActingRole } from "./require-acting-role.ts";
+import { members, users } from "./schema.ts";
 
 const decodeMember = Schema.decodeUnknownEffect(Member);
 
@@ -56,28 +55,6 @@ export const MembersLive = Layer.effect(
           Effect.orDie
         );
 
-    const requireActingOwner = (organizationId: string, actorUserId: string) =>
-      Effect.gen(function* verifyActingOwner() {
-        const [actor] = yield* db
-          .select({ role: members.role })
-          .from(members)
-          .where(
-            and(
-              eq(members.organizationId, organizationId),
-              eq(members.userId, actorUserId)
-            )
-          )
-          .pipe(Effect.orDie);
-
-        if (actor === undefined) {
-          return yield* new OrganizationNotFound();
-        }
-
-        if (actor.role !== "owner") {
-          return yield* new InsufficientRole({ required: "owner" });
-        }
-      });
-
     return {
       list: Effect.gen(function* listOrganizationMembers() {
         const organizationId = yield* currentOrganizationId;
@@ -107,14 +84,13 @@ export const MembersLive = Layer.effect(
           yield* db
             .transaction(() =>
               Effect.gen(function* removeInsideTransaction() {
-                yield* db
-                  .select({ id: organizations.id })
-                  .from(organizations)
-                  .where(eq(organizations.id, organizationId))
-                  .for("no key update")
-                  .pipe(Effect.orDie);
-
-                yield* requireActingOwner(organizationId, actorId);
+                yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "owner",
+                  "no key update"
+                );
 
                 const [target] = yield* db
                   .select({ id: members.id, role: members.role })
@@ -160,14 +136,13 @@ export const MembersLive = Layer.effect(
           return yield* db
             .transaction(() =>
               Effect.gen(function* updateInsideTransaction() {
-                yield* db
-                  .select({ id: organizations.id })
-                  .from(organizations)
-                  .where(eq(organizations.id, organizationId))
-                  .for("no key update")
-                  .pipe(Effect.orDie);
-
-                yield* requireActingOwner(organizationId, actorId);
+                yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "owner",
+                  "no key update"
+                );
 
                 const [target] = yield* db
                   .select({ id: members.id, role: members.role })

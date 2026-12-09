@@ -2,6 +2,7 @@ import { PgClient } from "@effect/sql-pg";
 import { assert, layer } from "@effect/vitest";
 import {
   addSendingDomain,
+  ApiKeys,
   asInstanceAdmin,
   asMemberOf,
   asSignedIn,
@@ -18,6 +19,7 @@ import {
   scheduleCampaign,
   Scheduler,
   sendCampaign,
+  SendingDomains,
   Sessions,
   SignupForms,
   updateCampaign,
@@ -45,6 +47,7 @@ import { Dns } from "effect/net";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
+import { ApiKeysLive } from "../src/api-keys.ts";
 import { CampaignsLive } from "../src/campaigns.ts";
 import { DatabaseLive } from "../src/database.ts";
 import { InstanceLive } from "../src/instance.ts";
@@ -68,6 +71,25 @@ const OTHER_ORG_ID = OrganizationIdSchema.make(
 );
 
 const MEMBER_ID = MemberIdSchema.make("mem_01h455vb4pex5vsknk084sn02r");
+
+const assertFailureTag = <A, E extends { readonly _tag: string }, R>(
+  effect: Effect.Effect<A, E, R>,
+  expectedTag: string,
+  expectedRequired?: "owner" | "admin"
+) =>
+  Effect.gen(function* checkFailure() {
+    const outcome = yield* Effect.result(effect);
+
+    assert.strictEqual(outcome._tag, "Failure");
+
+    if (outcome._tag === "Failure") {
+      assert.strictEqual(outcome.failure._tag, expectedTag);
+
+      if (expectedRequired !== undefined && "required" in outcome.failure) {
+        assert.strictEqual(outcome.failure.required, expectedRequired);
+      }
+    }
+  });
 
 const setupDatabase = Effect.gen(function* setupLockingDatabase() {
   const url = yield* emptyDatabase;
@@ -126,6 +148,10 @@ const setupDatabase = Effect.gen(function* setupLockingDatabase() {
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     OrganizationsLive.pipe(
+      Layer.provide(database),
+      Layer.provide(SecureRandom.layerWebCrypto)
+    ),
+    ApiKeysLive.pipe(
       Layer.provide(database),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
@@ -973,6 +999,562 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               Effect.provide(env)
             );
           });
+        })
+    );
+
+    test.effect(
+      "rejects privileged repository mutations with InsufficientRole or OrganizationNotFound when the actor is demoted or removed after asMemberOf",
+      () =>
+        Effect.gen(function* rejectsDemotedOrRemovedActor() {
+          const { repos } = yield* setupDatabase;
+          const secondOwnerId = UserIdSchema.make("usr_lock_owner_2");
+
+          yield* Effect.gen(function* runChecks() {
+            const sql = yield* SqlClient.SqlClient;
+            const invitations = yield* Invitations;
+            const apiKeys = yield* ApiKeys;
+            const connections = yield* ProviderConnections;
+            const organizations = yield* Organizations;
+            const sendingDomains = yield* SendingDomains;
+
+            yield* sql`
+              insert into users (id, name, email, instance_admin)
+              values (${secondOwnerId}, 'Second Owner', 'owner2@example.com', false)
+            `;
+            yield* sql`
+              insert into members (id, organization_id, user_id, role)
+              values ('mem_01h455vb4pex5vsknk084sn09a', ${ORG_ID}, ${secondOwnerId}, 'owner')
+            `;
+
+            const expiresAt = DateTime.add(
+              yield* TestClock.withLive(DateTime.now),
+              { days: 7 }
+            );
+
+            const seededInvite = yield* invitations.create({
+              email: "pending@example.com",
+              expiresAt,
+              invitedBy: OWNER_ID,
+              role: "member",
+            });
+
+            const seededApiKey = yield* apiKeys.create({
+              createdByUserId: OWNER_ID,
+              name: "Seeded key",
+              prefix: "mq_seeded12",
+              scopes: ["contacts:read"],
+              tokenHash: "a".repeat(64),
+            });
+
+            const smtpA = yield* connections.create({
+              credentials: Option.none(),
+              emailsPerMinute: Option.none(),
+              from: { email: "a@example.com", name: "Acme" },
+              name: "SMTP A",
+              provider: "smtp",
+              smtp: { host: "smtp.a.example", port: 587, security: "starttls" },
+            });
+
+            const smtpB = yield* connections.create({
+              credentials: Option.none(),
+              emailsPerMinute: Option.none(),
+              from: { email: "b@example.com", name: "Acme" },
+              name: "SMTP B",
+              provider: "smtp",
+              smtp: { host: "smtp.b.example", port: 587, security: "starttls" },
+            });
+
+            const seededDomain = yield* sendingDomains.create({
+              dkimSelectors: ["s1"],
+              domain: "seeded.example",
+            });
+
+            yield* sql`
+              update members
+              set role = 'admin'
+              where organization_id = ${ORG_ID} and user_id = ${OWNER_ID}
+            `;
+
+            yield* assertFailureTag(
+              invitations.create({
+                email: "backdoor-owner@example.com",
+                expiresAt,
+                invitedBy: OWNER_ID,
+                role: "owner",
+              }),
+              "InsufficientRole",
+              "owner"
+            );
+            yield* assertFailureTag(
+              invitations.resend({
+                expiresAt,
+                invitationId: seededInvite.invitation.id,
+                invitedBy: OWNER_ID,
+              }),
+              "InsufficientRole",
+              "owner"
+            );
+            yield* assertFailureTag(
+              invitations.revoke(seededInvite.invitation.id),
+              "InsufficientRole",
+              "owner"
+            );
+
+            yield* sql`
+              update members
+              set role = 'member'
+              where organization_id = ${ORG_ID} and user_id = ${OWNER_ID}
+            `;
+
+            yield* assertFailureTag(
+              apiKeys.create({
+                createdByUserId: OWNER_ID,
+                name: "Backdoor key",
+                prefix: "mq_backdoor",
+                scopes: ["contacts:write"],
+                tokenHash: "b".repeat(64),
+              }),
+              "InsufficientRole",
+              "admin"
+            );
+            yield* assertFailureTag(
+              apiKeys.revoke(seededApiKey.id),
+              "InsufficientRole",
+              "admin"
+            );
+            yield* assertFailureTag(
+              connections.create({
+                credentials: Option.none(),
+                emailsPerMinute: Option.none(),
+                from: { email: "evil@example.com", name: "Evil" },
+                name: "Backdoor SMTP",
+                provider: "smtp",
+                smtp: {
+                  host: "smtp.evil.example",
+                  port: 587,
+                  security: "starttls",
+                },
+              }),
+              "InsufficientRole",
+              "admin"
+            );
+            yield* assertFailureTag(
+              connections.update(smtpA.id, {
+                credentials: "keep",
+                emailsPerMinute: "keep",
+                from: { email: "hijack@example.com", name: "Hijack" },
+                name: "Hijacked SMTP",
+                provider: "smtp",
+                smtp: {
+                  host: "smtp.a.example",
+                  port: 587,
+                  security: "starttls",
+                },
+              }),
+              "InsufficientRole",
+              "admin"
+            );
+            yield* assertFailureTag(
+              connections.makeCampaignDefault(smtpB.id),
+              "InsufficientRole",
+              "admin"
+            );
+            yield* assertFailureTag(
+              connections.remove(smtpB.id),
+              "InsufficientRole",
+              "admin"
+            );
+            yield* assertFailureTag(
+              organizations.updateTrackingDomain("hijack.example"),
+              "InsufficientRole",
+              "admin"
+            );
+            yield* assertFailureTag(
+              sendingDomains.create({
+                dkimSelectors: ["s1"],
+                domain: "evil.example",
+              }),
+              "InsufficientRole",
+              "admin"
+            );
+            yield* assertFailureTag(
+              sendingDomains.update(seededDomain.id, {
+                dkimSelectors: ["s2"],
+                returnPath: null,
+              }),
+              "InsufficientRole",
+              "admin"
+            );
+            yield* assertFailureTag(
+              sendingDomains.remove(seededDomain.id),
+              "InsufficientRole",
+              "admin"
+            );
+
+            yield* sql`
+              delete from members
+              where organization_id = ${ORG_ID} and user_id = ${OWNER_ID}
+            `;
+
+            yield* assertFailureTag(
+              invitations.create({
+                email: "owner@example.com",
+                expiresAt,
+                invitedBy: OWNER_ID,
+                role: "owner",
+              }),
+              "OrganizationNotFound"
+            );
+            yield* assertFailureTag(
+              invitations.revoke(seededInvite.invitation.id),
+              "OrganizationNotFound"
+            );
+            yield* assertFailureTag(
+              apiKeys.create({
+                createdByUserId: OWNER_ID,
+                name: "Removed actor key",
+                prefix: "mq_removed1",
+                scopes: ["contacts:read"],
+                tokenHash: "c".repeat(64),
+              }),
+              "OrganizationNotFound"
+            );
+            yield* assertFailureTag(
+              apiKeys.revoke(seededApiKey.id),
+              "OrganizationNotFound"
+            );
+            yield* assertFailureTag(
+              connections.create({
+                credentials: Option.none(),
+                emailsPerMinute: Option.none(),
+                from: { email: "removed@example.com", name: "Removed" },
+                name: "Removed SMTP",
+                provider: "smtp",
+                smtp: {
+                  host: "smtp.removed.example",
+                  port: 587,
+                  security: "starttls",
+                },
+              }),
+              "OrganizationNotFound"
+            );
+            yield* assertFailureTag(
+              connections.update(smtpA.id, {
+                credentials: "keep",
+                emailsPerMinute: "keep",
+                from: { email: "removed@example.com", name: "Removed" },
+                name: "Removed SMTP",
+                provider: "smtp",
+                smtp: {
+                  host: "smtp.a.example",
+                  port: 587,
+                  security: "starttls",
+                },
+              }),
+              "OrganizationNotFound"
+            );
+            yield* assertFailureTag(
+              organizations.updateTrackingDomain("removed.example"),
+              "OrganizationNotFound"
+            );
+            yield* assertFailureTag(
+              sendingDomains.create({
+                dkimSelectors: ["s1"],
+                domain: "removed.example",
+              }),
+              "OrganizationNotFound"
+            );
+            yield* assertFailureTag(
+              sendingDomains.remove(seededDomain.id),
+              "OrganizationNotFound"
+            );
+
+            const [inviteCount] = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count
+              from invitations
+              where organization_id = ${ORG_ID} and revoked_at is null
+            `;
+
+            const [keyCount] = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count
+              from api_keys
+              where organization_id = ${ORG_ID} and revoked_at is null
+            `;
+
+            const [connCount] = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count
+              from provider_connections
+              where organization_id = ${ORG_ID}
+            `;
+
+            const [domainCount] = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count
+              from sending_domains
+              where organization_id = ${ORG_ID}
+            `;
+
+            const [orgRow] = yield* sql<{
+              readonly tracking_domain: string | null;
+            }>`
+              select tracking_domain from organizations where id = ${ORG_ID}
+            `;
+
+            assert.strictEqual(inviteCount?.count, 1);
+            assert.strictEqual(keyCount?.count, 1);
+            assert.strictEqual(connCount?.count, 2);
+            assert.strictEqual(domainCount?.count, 1);
+            assert.isNull(orgRow?.tracking_domain);
+          }).pipe(
+            asMemberOf(ORG_ID, "owner"),
+            asSignedIn(),
+            Effect.provide(repos)
+          );
+        })
+    );
+
+    test.effect(
+      "serializes concurrent role demotion/removal against in-flight privileged mutations without deadlock",
+      () =>
+        Effect.gen(function* serializesRoleRevocationAndPrivilegedMutations() {
+          const { url } = yield* setupDatabase;
+          const secondOwnerId = UserIdSchema.make("usr_lock_owner_2");
+          const connA = PgClient.layer({ url: Redacted.make(url) });
+          const connB = PgClient.layer({ url: Redacted.make(url) });
+          const observerConn = PgClient.layer({ url: Redacted.make(url) });
+
+          const makeDbLayer = (pg: typeof connB) => {
+            const database = DatabaseLive.pipe(Layer.provideMerge(pg));
+
+            const sessions = Layer.succeed(Sessions, {
+              currentUser: Effect.succeed(
+                Option.some({
+                  email: "owner@example.com",
+                  id: OWNER_ID,
+                  ipAddress: Option.none(),
+                  signedInAt: DateTime.makeUnsafe("2026-12-05T10:00:00Z"),
+                })
+              ),
+            });
+
+            return Layer.mergeAll(
+              pg,
+              sessions,
+              OrganizationsLive.pipe(
+                Layer.provide(database),
+                Layer.provide(SecureRandom.layerWebCrypto)
+              ),
+              InvitationsLive.pipe(
+                Layer.provide(database),
+                Layer.provide(SecureRandom.layerWebCrypto)
+              ),
+              ApiKeysLive.pipe(
+                Layer.provide(database),
+                Layer.provide(SecureRandom.layerWebCrypto)
+              ),
+              RateLimiterLive.pipe(Layer.provide(database))
+            );
+          };
+
+          const reposB = makeDbLayer(connB);
+
+          yield* Effect.gen(function* seedSecondOwner() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              insert into users (id, name, email, instance_admin)
+              values (${secondOwnerId}, 'Second Owner', 'owner2@example.com', false)
+            `;
+            yield* sql`
+              insert into members (id, organization_id, user_id, role)
+              values ('mem_01h455vb4pex5vsknk084sn09b', ${ORG_ID}, ${secondOwnerId}, 'owner')
+            `;
+          }).pipe(Effect.provide(connA));
+
+          const waitForBlockedLock = Effect.gen(function* pollBlockedLock() {
+            const sql = yield* SqlClient.SqlClient;
+
+            for (let attempt = 0; attempt < 50; attempt += 1) {
+              const [row] = yield* sql<{ readonly waiting: number }>`
+                select count(*)::int as waiting
+                from pg_stat_activity
+                where datname = current_database()
+                  and wait_event_type = 'Lock'
+                  and state = 'active'
+              `;
+
+              if ((row?.waiting ?? 0) > 0) {
+                return true;
+              }
+
+              yield* TestClock.withLive(Effect.sleep("10 millis"));
+            }
+
+            return false;
+          }).pipe(Effect.provide(observerConn));
+
+          const demotionLocked = yield* Deferred.make<undefined>();
+          const releaseDemotion = yield* Deferred.make<undefined>();
+
+          const demoteFiber = yield* Effect.gen(function* holdDemotionLock() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql.withTransaction(
+              Effect.gen(function* tx() {
+                yield* sql`
+                  select id from organizations where id = ${ORG_ID} for no key update
+                `;
+                yield* sql`
+                  update members
+                  set role = 'member'
+                  where organization_id = ${ORG_ID} and user_id = ${OWNER_ID}
+                `;
+                yield* Deferred.succeed(demotionLocked, undefined);
+                yield* Deferred.await(releaseDemotion);
+              })
+            );
+          }).pipe(Effect.provide(connA), Effect.orDie, Effect.forkChild);
+
+          yield* Deferred.await(demotionLocked);
+
+          const expiresAt = DateTime.add(
+            yield* TestClock.withLive(DateTime.now),
+            { days: 7 }
+          );
+
+          const inviteFiber = yield* Effect.gen(
+            function* inFlightPrivilegedInvite() {
+              const invitations = yield* Invitations;
+
+              return yield* invitations
+                .create({
+                  email: "backdoor@example.com",
+                  expiresAt,
+                  invitedBy: OWNER_ID,
+                  role: "owner",
+                })
+                .pipe(Effect.result);
+            }
+          ).pipe(
+            asMemberOf(ORG_ID, "owner"),
+            asSignedIn(),
+            Effect.provide(reposB),
+            Effect.forkChild
+          );
+
+          const inviteBlocked = yield* waitForBlockedLock.pipe(
+            Effect.ensuring(
+              Deferred.succeed(releaseDemotion, undefined).pipe(
+                Effect.andThen(Fiber.join(demoteFiber))
+              )
+            )
+          );
+
+          const inviteOutcome = yield* Fiber.join(inviteFiber);
+
+          assert.isTrue(inviteBlocked);
+          assert.strictEqual(inviteOutcome._tag, "Failure");
+
+          if (inviteOutcome._tag === "Failure") {
+            assert.strictEqual(inviteOutcome.failure._tag, "InsufficientRole");
+          }
+
+          yield* Effect.gen(function* restoreOwnerForRemovalRace() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              update members
+              set role = 'owner'
+              where organization_id = ${ORG_ID} and user_id = ${OWNER_ID}
+            `;
+          }).pipe(Effect.provide(connA));
+
+          const removalLocked = yield* Deferred.make<undefined>();
+          const releaseRemoval = yield* Deferred.make<undefined>();
+
+          const removeFiber = yield* Effect.gen(function* holdRemovalLock() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql.withTransaction(
+              Effect.gen(function* tx() {
+                yield* sql`
+                  select id from organizations where id = ${ORG_ID} for no key update
+                `;
+                yield* sql`
+                  delete from members
+                  where organization_id = ${ORG_ID} and user_id = ${OWNER_ID}
+                `;
+                yield* Deferred.succeed(removalLocked, undefined);
+                yield* Deferred.await(releaseRemoval);
+              })
+            );
+          }).pipe(Effect.provide(connA), Effect.orDie, Effect.forkChild);
+
+          yield* Deferred.await(removalLocked);
+
+          const apiKeyFiber = yield* Effect.gen(
+            function* inFlightPrivilegedApiKey() {
+              const apiKeys = yield* ApiKeys;
+
+              return yield* apiKeys
+                .create({
+                  createdByUserId: OWNER_ID,
+                  name: "Race key",
+                  prefix: "mq_racekey1",
+                  scopes: ["contacts:write"],
+                  tokenHash: "d".repeat(64),
+                })
+                .pipe(Effect.result);
+            }
+          ).pipe(
+            asMemberOf(ORG_ID, "owner"),
+            asSignedIn(),
+            Effect.provide(reposB),
+            Effect.forkChild
+          );
+
+          const apiKeyBlocked = yield* waitForBlockedLock.pipe(
+            Effect.ensuring(
+              Deferred.succeed(releaseRemoval, undefined).pipe(
+                Effect.andThen(Fiber.join(removeFiber))
+              )
+            )
+          );
+
+          const apiKeyOutcome = yield* Fiber.join(apiKeyFiber);
+
+          assert.isTrue(apiKeyBlocked);
+          assert.strictEqual(apiKeyOutcome._tag, "Failure");
+
+          if (apiKeyOutcome._tag === "Failure") {
+            assert.strictEqual(
+              apiKeyOutcome.failure._tag,
+              "OrganizationNotFound"
+            );
+          }
+
+          const counts = yield* Effect.gen(function* checkNoWritesCommitted() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const [inviteCount] = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count
+              from invitations
+              where organization_id = ${ORG_ID}
+            `;
+
+            const [keyCount] = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count
+              from api_keys
+              where organization_id = ${ORG_ID}
+            `;
+
+            return {
+              invitations: inviteCount?.count ?? -1,
+              keys: keyCount?.count ?? -1,
+            };
+          }).pipe(Effect.provide(observerConn));
+
+          assert.strictEqual(counts.invitations, 0);
+          assert.strictEqual(counts.keys, 0);
         })
     );
   }

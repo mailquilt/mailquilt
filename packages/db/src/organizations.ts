@@ -6,7 +6,6 @@ import {
 } from "@repo/core";
 import {
   InstanceOrganization,
-  InsufficientRole,
   newMemberId,
   newOrganizationId,
   Organization,
@@ -20,6 +19,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
 import { isUniqueConstraintViolation } from "./pg-errors.ts";
+import { requireActingRole } from "./require-acting-role.ts";
 import { campaigns, images, members, organizations, users } from "./schema.ts";
 
 const decodeOrganization = Schema.decodeUnknownEffect(Organization);
@@ -164,40 +164,55 @@ export const OrganizationsLive = Layer.effect(
       updateTrackingDomain: (trackingDomain) =>
         Effect.gen(function* updateTrackingDomain() {
           const organizationId = yield* currentOrganizationId;
-          const role = yield* currentRole;
+          const actorId = yield* currentUserId;
 
-          const [row] = yield* db
-            .update(organizations)
-            .set({ trackingDomain, updatedAt: sql`now()` })
-            .where(eq(organizations.id, organizationId))
-            .returning({
-              id: organizations.id,
-              name: organizations.name,
-              postalAddress: organizations.postalAddress,
-              suspendedAt: organizations.suspendedAt,
-              suspendedReason: organizations.suspendedReason,
-              trackingDomain: organizations.trackingDomain,
-            })
-            .pipe(
-              Effect.catch((error) =>
-                isUniqueConstraintViolation(
-                  error,
-                  "organizations_tracking_domain_unique"
-                )
-                  ? Effect.fail(new TrackingDomainUnavailable())
-                  : Effect.die(error)
-              )
-            );
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateTrackingDomainInsideTransaction() {
+                // WARNING: take `no key update` directly because the UPDATE below also acquires `no key update`, preventing a `share` -> `no key update` upgrade deadlock.
+                const { role } = yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
 
-          if (row === undefined) {
-            return yield* new OrganizationNotFound();
-          }
+                const [row] = yield* db
+                  .update(organizations)
+                  .set({ trackingDomain, updatedAt: sql`now()` })
+                  .where(eq(organizations.id, organizationId))
+                  .returning({
+                    id: organizations.id,
+                    name: organizations.name,
+                    postalAddress: organizations.postalAddress,
+                    suspendedAt: organizations.suspendedAt,
+                    suspendedReason: organizations.suspendedReason,
+                    trackingDomain: organizations.trackingDomain,
+                  })
+                  .pipe(
+                    Effect.catch((error) =>
+                      isUniqueConstraintViolation(
+                        error,
+                        "organizations_tracking_domain_unique"
+                      )
+                        ? Effect.fail(new TrackingDomainUnavailable())
+                        : Effect.die(error)
+                    )
+                  );
 
-          return yield* decodeOrganization({
-            ...row,
-            role,
-            suspendedAt: toNullableUtc(row.suspendedAt),
-          }).pipe(Effect.orDie);
+                if (row === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                return yield* decodeOrganization({
+                  ...row,
+                  role,
+                  suspendedAt: toNullableUtc(row.suspendedAt),
+                }).pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
       trackingDomain: Effect.gen(function* currentOrganizationTrackingDomain() {
@@ -470,38 +485,13 @@ export const OrganizationsLive = Layer.effect(
         return yield* db
           .transaction(() =>
             Effect.gen(function* removeInsideTransaction() {
-              const [organization] = yield* db
-                .select({
-                  id: organizations.id,
-                  name: organizations.name,
-                })
-                .from(organizations)
-                .where(eq(organizations.id, organizationId))
-                .for("update")
-                .pipe(Effect.orDie);
-
-              if (organization === undefined) {
-                return yield* new OrganizationNotFound();
-              }
-
-              const [actorMember] = yield* db
-                .select({ role: members.role })
-                .from(members)
-                .where(
-                  and(
-                    eq(members.organizationId, organizationId),
-                    eq(members.userId, actorId)
-                  )
-                )
-                .pipe(Effect.orDie);
-
-              if (actorMember === undefined) {
-                return yield* new OrganizationNotFound();
-              }
-
-              if (actorMember.role !== "owner") {
-                return yield* new InsufficientRole({ required: "owner" });
-              }
+              const { organizationName } = yield* requireActingRole(
+                db,
+                organizationId,
+                actorId,
+                "owner",
+                "update"
+              );
 
               const owners = yield* db
                 .select({ email: users.email })
@@ -529,7 +519,7 @@ export const OrganizationsLive = Layer.effect(
 
               return {
                 imageKeys: deletedImages.map((row) => row.storageKey),
-                organizationName: organization.name,
+                organizationName,
                 ownerEmails: owners.map((row) => row.email),
               };
             })

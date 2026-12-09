@@ -1,5 +1,7 @@
 import type {
+  InsufficientRole,
   NewSendingDomain,
+  OrganizationNotFound,
   SendingDomain,
   SendingDomainAlreadyExists,
   SendingDomainChanges,
@@ -16,6 +18,7 @@ import {
 import { Context, Effect, Option } from "effect";
 
 import type { CurrentOrganization } from "./current-organization.ts";
+import type { CurrentUser } from "./current-user.ts";
 import { checkSendingDomainDns } from "./sending-domain-check.ts";
 
 /** Port: the Sending Domains of the Organization the work acts in. */
@@ -28,13 +31,13 @@ export class SendingDomains extends Context.Service<
       never,
       CurrentOrganization
     >;
-    /** Adds a Sending Domain, not checked yet. Fails if the Organization already has its domain. */
+    /** Adds a Sending Domain, not checked yet, rechecking acting admin/owner under lock. Fails if the Organization already has its domain. */
     readonly create: (
       domain: typeof NewSendingDomain.Type
     ) => Effect.Effect<
       SendingDomain,
-      SendingDomainAlreadyExists,
-      CurrentOrganization
+      SendingDomainAlreadyExists | OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
     >;
     readonly get: (
       id: SendingDomainId
@@ -51,18 +54,22 @@ export class SendingDomains extends Context.Service<
       never,
       CurrentOrganization
     >;
-    /** Replaces a Sending Domain's DKIM selectors and return path, clearing its last check. */
+    /** Replaces a Sending Domain's DKIM selectors and return path, clearing its last check, rechecking acting admin/owner under lock. */
     readonly update: (
       id: SendingDomainId,
       changes: typeof SendingDomainChanges.Type
     ) => Effect.Effect<
       SendingDomain,
-      SendingDomainNotFound,
-      CurrentOrganization
+      SendingDomainNotFound | OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
     >;
     readonly remove: (
       id: SendingDomainId
-    ) => Effect.Effect<void, SendingDomainNotFound, CurrentOrganization>;
+    ) => Effect.Effect<
+      void,
+      SendingDomainNotFound | OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
     /** Keeps what a check of its DNS found, replacing the last one's. */
     readonly saveCheck: (
       id: SendingDomainId,

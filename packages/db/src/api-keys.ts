@@ -1,4 +1,4 @@
-import { ApiKeys, currentOrganizationId } from "@repo/core";
+import { ApiKeys, currentOrganizationId, currentUserId } from "@repo/core";
 import {
   ApiKey,
   ApiKeyIdSchema,
@@ -12,6 +12,7 @@ import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
+import { requireActingRole } from "./require-acting-role.ts";
 import { apiKeys } from "./schema.ts";
 
 const decodeApiKey = Schema.decodeUnknownEffect(ApiKey);
@@ -70,31 +71,48 @@ export const ApiKeysLive = Layer.effect(
       create: ({ createdByUserId, name, prefix, scopes, tokenHash }) =>
         Effect.gen(function* createOrganizationApiKey() {
           const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
           const id = yield* withRandom(newApiKeyId);
           const now = DateTime.toDateUtc(yield* DateTime.now);
 
-          const [created] = yield* db
-            .insert(apiKeys)
-            .values({
-              createdAt: now,
-              createdByUserId,
-              id,
-              name,
-              organizationId,
-              prefix,
-              scopes: [...scopes],
-              tokenHash,
-            })
-            .returning(apiKeyColumns)
-            .pipe(Effect.orDie);
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* createInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "share"
+                );
 
-          if (created === undefined) {
-            return yield* Effect.die(
-              new Error("Created API key was not returned")
-            );
-          }
+                const [created] = yield* db
+                  .insert(apiKeys)
+                  .values({
+                    createdAt: now,
+                    createdByUserId,
+                    id,
+                    name,
+                    organizationId,
+                    prefix,
+                    scopes: [...scopes],
+                    tokenHash,
+                  })
+                  .returning(apiKeyColumns)
+                  .pipe(Effect.orDie);
 
-          return yield* decodeApiKey(toApiKey(created)).pipe(Effect.orDie);
+                if (created === undefined) {
+                  return yield* Effect.die(
+                    new Error("Created API key was not returned")
+                  );
+                }
+
+                return yield* decodeApiKey(toApiKey(created)).pipe(
+                  Effect.orDie
+                );
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
       findActiveByHash: (tokenHash) =>
@@ -137,26 +155,43 @@ export const ApiKeysLive = Layer.effect(
       revoke: (id) =>
         Effect.gen(function* revokeOrganizationApiKey() {
           const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
           const now = DateTime.toDateUtc(yield* DateTime.now);
 
-          const [revoked] = yield* db
-            .update(apiKeys)
-            .set({ revokedAt: now })
-            .where(
-              and(
-                eq(apiKeys.organizationId, organizationId),
-                eq(apiKeys.id, id),
-                isNull(apiKeys.revokedAt)
-              )
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* revokeInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "share"
+                );
+
+                const [revoked] = yield* db
+                  .update(apiKeys)
+                  .set({ revokedAt: now })
+                  .where(
+                    and(
+                      eq(apiKeys.organizationId, organizationId),
+                      eq(apiKeys.id, id),
+                      isNull(apiKeys.revokedAt)
+                    )
+                  )
+                  .returning(apiKeyColumns)
+                  .pipe(Effect.orDie);
+
+                if (revoked === undefined) {
+                  return yield* new ApiKeyNotFound();
+                }
+
+                return yield* decodeApiKey(toApiKey(revoked)).pipe(
+                  Effect.orDie
+                );
+              })
             )
-            .returning(apiKeyColumns)
-            .pipe(Effect.orDie);
-
-          if (revoked === undefined) {
-            return yield* new ApiKeyNotFound();
-          }
-
-          return yield* decodeApiKey(toApiKey(revoked)).pipe(Effect.orDie);
+            .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
       touchLastUsed: (id, at) => {

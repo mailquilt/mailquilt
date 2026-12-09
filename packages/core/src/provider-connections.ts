@@ -2,6 +2,8 @@ import type {
   CloudflareAccount,
   CloudflareCredentials,
   CredentialsRequired,
+  InsufficientRole,
+  OrganizationNotFound,
   ProviderConnection,
   ProviderConnectionId,
   ProviderConnectionNotFound,
@@ -133,7 +135,11 @@ export class ProviderConnections extends Context.Service<
   {
     readonly create: (
       connection: StoredNewProviderConnection
-    ) => Effect.Effect<ProviderConnection, never, CurrentOrganization>;
+    ) => Effect.Effect<
+      ProviderConnection,
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
     /** Every Provider Connection, oldest first. */
     readonly all: Effect.Effect<
       readonly ProviderConnection[],
@@ -141,35 +147,43 @@ export class ProviderConnections extends Context.Service<
       CurrentOrganization
     >;
     /**
-     * Changes a connection. Keeping its saved credentials (`"keep"`) while
-     * its Provider, or where it sends (an SMTP server's host, port or
-     * encryption, an SES account's Region, a Cloudflare account's ID),
-     * changes fails with
-     * `CredentialsRequired`, checked in the same statement as the write, so
-     * a concurrent change can't slip between the check and the write.
+     * Changes a connection, rechecking acting admin/owner under lock. Keeping
+     * its saved credentials (`"keep"`) while its Provider, or where it sends
+     * (an SMTP server's host, port or encryption, an SES account's Region, a
+     * Cloudflare account's ID), changes fails with `CredentialsRequired`,
+     * checked in the same statement as the write, so a concurrent change can't
+     * slip between the check and the write.
      */
     readonly update: (
       id: ProviderConnectionId,
       changes: ProviderConnectionChanges
     ) => Effect.Effect<
       ProviderConnection,
-      ProviderConnectionNotFound | CredentialsRequired,
-      CurrentOrganization
+      | ProviderConnectionNotFound
+      | CredentialsRequired
+      | OrganizationNotFound
+      | InsufficientRole,
+      CurrentOrganization | CurrentUser
     >;
     readonly remove: (
       id: ProviderConnectionId
-    ) => Effect.Effect<void, ProviderConnectionNotFound, CurrentOrganization>;
+    ) => Effect.Effect<
+      void,
+      ProviderConnectionNotFound | OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
     /**
      * Makes a connection the one a new Campaign starts with, in place of
-     * any other, reporting whether the default actually changed.
+     * any other, rechecking acting admin/owner under lock and reporting
+     * whether the default actually changed.
      */
     readonly makeCampaignDefault: (id: ProviderConnectionId) => Effect.Effect<
       {
         readonly changed: boolean;
         readonly connection: ProviderConnection;
       },
-      ProviderConnectionNotFound,
-      CurrentOrganization
+      ProviderConnectionNotFound | OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
     >;
     readonly withCredentials: (
       id: ProviderConnectionId
