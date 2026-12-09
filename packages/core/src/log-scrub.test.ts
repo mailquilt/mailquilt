@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import { scrubLogText } from "./log-scrub.ts";
+import { scrubLogText, scrubUrl } from "./log-scrub.ts";
 
 describe(scrubLogText, () => {
   it("redacts URL credentials, bearer tokens, API keys, AWS credentials, token query params, and email addresses", () => {
@@ -142,5 +142,97 @@ describe(scrubLogText, () => {
       assert.strictEqual(scrubbed, expected);
       assert.isFalse(scrubbed.includes(secret), `should redact ${secret}`);
     }
+  });
+
+  it("preserves closing parentheses in ResponseError messages and strips query, hash, and semicolon parameters in scrubUrl", () => {
+    assert.strictEqual(
+      scrubLogText(
+        "ResponseError (500 GET /api/auth/reset-password/reset_500_tok_888)"
+      ),
+      "ResponseError (500 GET /api/auth/reset-password/[redacted])"
+    );
+    assert.strictEqual(
+      scrubLogText("ResponseError (500 GET /unsubscribe;token=1.semi.secret)"),
+      "ResponseError (500 GET /unsubscribe;token=[redacted])"
+    );
+    assert.strictEqual(
+      scrubUrl(
+        "https://mail.example.com/api/auth/reset-password/reset_tok_123;callbackURL=/reset?bob@example.com#top"
+      ),
+      "https://mail.example.com/api/auth/reset-password/[redacted]"
+    );
+    assert.strictEqual(
+      scrubUrl("/unsubscribe;token=1.semi.secret"),
+      "/unsubscribe"
+    );
+  });
+
+  it("redacts email addresses preceded by URL, query, or quote delimiters after more than 64 contiguous characters", () => {
+    const longSegment = "a".repeat(65);
+
+    const cases = [
+      {
+        input:
+          "GET /api/organizations/org_01h455vb4pex5vsknk084sn02q/contacts/contact@example.com",
+        leaked: ["contact@example.com"],
+      },
+      {
+        input:
+          "https://mail.example.com/api/organizations/org_01h455vb4pex5vsknk084sn02q?email=alice@example.com",
+        leaked: ["alice@example.com"],
+      },
+      {
+        input:
+          "https://mail.example.com/api/organizations/org_01h455vb4pex5vsknk084sn02q?from=alice@example.com&to=bob@example.com",
+        leaked: ["alice@example.com", "bob@example.com"],
+      },
+      {
+        input: `https://mail.example.com/${longSegment}?alice@example.com`,
+        leaked: ["alice@example.com"],
+      },
+      {
+        input: `${longSegment}=alice@example.com`,
+        leaked: ["alice@example.com"],
+      },
+      {
+        input: `${longSegment}'o'brien@example.com'`,
+        leaked: ["o'brien@example.com", "o'brien", "example.com"],
+      },
+      {
+        input: `https://mail.example.com/${longSegment}#alice@example.com`,
+        leaked: ["alice@example.com"],
+      },
+      {
+        input: `https://mail.example.com/${longSegment};alice@example.com`,
+        leaked: ["alice@example.com"],
+      },
+      {
+        input:
+          "https://user:pass@mail.example.com/api/organizations/org_01h455vb4pex5vsknk084sn02q/contacts/contact@example.com",
+        leaked: ["user:pass", "contact@example.com"],
+      },
+    ];
+
+    for (const { input, leaked } of cases) {
+      const scrubbed = scrubLogText(input);
+
+      assert.isTrue(
+        scrubbed.includes("[redacted-email]"),
+        `should redact email in ${input}`
+      );
+
+      for (const secret of leaked) {
+        assert.isFalse(
+          scrubbed.includes(secret),
+          `should redact ${secret} in ${input}`
+        );
+      }
+    }
+
+    assert.isTrue(
+      scrubLogText(
+        "https://user:pass@mail.example.com/api/organizations/org_01h455vb4pex5vsknk084sn02q/contacts/contact@example.com"
+      ).startsWith("https://[redacted]@mail.example.com/")
+    );
   });
 });

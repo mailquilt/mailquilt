@@ -24,28 +24,33 @@ export const dnsHostMeta = (host: DnsHost | undefined) =>
   HOST_META[host ?? "unknown"];
 
 /**
- * Formats a record's DNS name for the detected host: strips `.<domain>` (using
- * `@` for the apex) when the host appends the origin automatically, unless
- * `showFull` is enabled.
+ * Formats a record's DNS name for the detected host: strips `.<zoneApex>`
+ * (using `@` for the apex) when the host appends the origin automatically
+ * and the zone apex is known, unless `showFull` is enabled.
  */
 export const formatRecordNameForHost = (
   fqdn: string,
-  domain: string,
+  zoneApex: string | null | undefined,
   host: DnsHost | undefined,
   showFull: boolean
 ) => {
-  if (showFull || !dnsHostMeta(host).appendsOrigin) {
+  if (
+    showFull ||
+    zoneApex === null ||
+    zoneApex === undefined ||
+    !dnsHostMeta(host).appendsOrigin
+  ) {
     return fqdn;
   }
 
   const normalizedName = fqdn.toLowerCase();
-  const normalizedDomain = domain.toLowerCase();
+  const normalizedZone = zoneApex.toLowerCase();
 
-  if (normalizedName === normalizedDomain) {
+  if (normalizedName === normalizedZone) {
     return "@";
   }
 
-  const suffix = `.${normalizedDomain}`;
+  const suffix = `.${normalizedZone}`;
 
   return normalizedName.endsWith(suffix) ? fqdn.slice(0, -suffix.length) : fqdn;
 };

@@ -16,6 +16,7 @@ import { SendFailed } from "@repo/domain";
 import { Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { NetAddress } from "effect/net";
 import { createTransport } from "nodemailer";
+import type { SMTPTransportOptions } from "nodemailer";
 
 import { formatFailureDetail } from "./failure-detail.ts";
 
@@ -209,12 +210,59 @@ const tlsOptions = (host: string, options: SmtpProviderOptions) => {
   return tls;
 };
 
+const AUTH_SUCCESS_REPLY = /^2\d\d(?:\s|-|$)/u;
+
+type CustomAuthHandler = NonNullable<
+  SMTPTransportOptions["customAuth"]
+>[string];
+
+// WARNING: Nodemailer skips login() when a server omits AUTH unless forceAuth is set, and falls back to PLAIN when no supported password mechanism is advertised; intercepting PLAIN lets us fail before transmitting credentials.
+const plainAuth = async (ctx: Parameters<CustomAuthHandler>[0]) => {
+  if (!ctx.authMethods.includes("PLAIN")) {
+    ctx.reject(
+      new Error(
+        "The SMTP server doesn't advertise a supported authentication method."
+      )
+    );
+
+    return;
+  }
+
+  const { pass, user } = ctx.auth.credentials;
+
+  if (!user || !pass) {
+    ctx.reject(new Error('Missing credentials for "PLAIN"'));
+
+    return;
+  }
+
+  const token = Buffer.from(`\u0000${user}\u0000${pass}`, "utf-8").toString(
+    "base64"
+  );
+
+  let response = await ctx.sendCommand(`AUTH PLAIN ${token}`);
+
+  if (response.response.startsWith("334")) {
+    response = await ctx.sendCommand("");
+  }
+
+  if (AUTH_SUCCESS_REPLY.test(response.response)) {
+    ctx.resolve();
+
+    return;
+  }
+
+  ctx.reject(new Error("Invalid login"));
+};
+
 const transportFor = (
   { credentials, server }: SmtpSettings,
   address: NetAddress.InetAddress,
   options: SmtpProviderOptions
-) =>
-  createTransport({
+) => {
+  const hasCredentials = Option.isSome(credentials);
+
+  const transportOptions: SMTPTransportOptions = {
     auth: credentials.pipe(
       Option.map(({ password, username }) => ({
         pass: Redacted.value(password),
@@ -223,6 +271,7 @@ const transportFor = (
       Option.getOrUndefined
     ),
     connectionTimeout: Duration.toMillis(CONNECTION_TIMEOUT),
+    forceAuth: hasCredentials,
     greetingTimeout: Duration.toMillis(
       options.greetingTimeout ?? GREETING_TIMEOUT
     ),
@@ -235,7 +284,14 @@ const transportFor = (
     secure: server.security === "tls",
     socketTimeout: Duration.toMillis(SOCKET_TIMEOUT),
     tls: tlsOptions(server.host, options),
-  });
+  };
+
+  if (hasCredentials) {
+    transportOptions.customAuth = { PLAIN: plainAuth };
+  }
+
+  return createTransport(transportOptions);
+};
 
 const messageFor = (email: OutgoingEmail) => {
   const message: Parameters<ReturnType<typeof createTransport>["sendMail"]>[0] =

@@ -12,14 +12,17 @@ import type {
 } from "@repo/domain";
 import {
   INVITATION_LIFETIME_DAYS,
+  INVITATION_SEND_LIMIT,
   InvitationIdSchema,
   InvitationNotFound,
 } from "@repo/domain";
-import { Context, DateTime, Effect, Schema } from "effect";
+import { Context, DateTime, Duration, Effect, Schema } from "effect";
 
 import type { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
+import { requireOrganizationNotSuspended } from "./organizations.ts";
 import { PublicUrl } from "./public-url.ts";
+import { consumeRateLimit } from "./rate-limiter.ts";
 import { checkRecentSignIn } from "./recent-sign-in.ts";
 import {
   notifyOrganizationOwners,
@@ -30,6 +33,11 @@ import { SignedTokens } from "./signed-tokens.ts";
 import { sendInvitationEmail } from "./system-mailer.ts";
 
 const decodeInvitationId = Schema.decodeUnknownEffect(InvitationIdSchema);
+
+const INVITATION_SEND_RULE = {
+  max: INVITATION_SEND_LIMIT.max,
+  window: Duration.minutes(INVITATION_SEND_LIMIT.minutes),
+};
 
 /** Port: invitations to join an Organization. */
 export class Invitations extends Context.Service<
@@ -114,8 +122,10 @@ export const listInvitations = Effect.gen(
 /** Invites a person by email with `role` and sends their link through the System Mailer. */
 export const inviteMember = (email: string, role: Role) =>
   Effect.gen(function* inviteOrganizationMember() {
+    yield* requireOrganizationNotSuspended;
     yield* checkRecentSignIn;
     const user = yield* CurrentUser;
+    yield* consumeRateLimit(`invitation:user:${user.id}`, INVITATION_SEND_RULE);
     const invitations = yield* Invitations;
     const tokens = yield* SignedTokens;
     const publicUrl = yield* PublicUrl;
@@ -167,8 +177,10 @@ export const inviteMember = (email: string, role: Role) =>
 /** Atomically replaces a pending invitation with a fresh link and sends it through the System Mailer. */
 export const resendInvitation = (invitationId: InvitationId) =>
   Effect.gen(function* resendOrganizationInvitation() {
+    yield* requireOrganizationNotSuspended;
     yield* checkRecentSignIn;
     const user = yield* CurrentUser;
+    yield* consumeRateLimit(`invitation:user:${user.id}`, INVITATION_SEND_RULE);
     const invitations = yield* Invitations;
     const tokens = yield* SignedTokens;
     const publicUrl = yield* PublicUrl;

@@ -64,6 +64,18 @@ const makeRecordingHttpClient = () => {
   return { client, requests };
 };
 
+const runTracedGet = (url: string) =>
+  Effect.gen(function* run() {
+    const router = yield* HttpRouter.HttpRouter;
+
+    return yield* HttpMiddleware.tracer(router.asHttpEffect()).pipe(
+      Effect.provideService(
+        HttpServerRequest.HttpServerRequest,
+        HttpServerRequest.fromClientRequest(HttpClientRequest.get(url))
+      )
+    );
+  });
+
 describe("observability", () => {
   it.effect("parses OTLP endpoint and rejects invalid URLs", () =>
     Effect.gen(function* endpointParsing() {
@@ -304,7 +316,7 @@ describe("observability", () => {
   );
 
   it.effect(
-    "redacts URL query parameter values in exported OTLP HTTP server spans",
+    "strips query and semicolon parameters and scrubs path tokens and 5xx ResponseErrors in exported OTLP HTTP server spans",
     () =>
       Effect.gen(function* redactedHttpSpans() {
         const { client, requests } = makeRecordingHttpClient();
@@ -314,27 +326,35 @@ describe("observability", () => {
           OTEL_SERVICE_NAME: "mailquilt-test",
         };
 
-        const serverRequest = HttpServerRequest.fromClientRequest(
-          HttpClientRequest.get(
+        const responses = yield* Effect.all([
+          runTracedGet(
             "https://app.example.test/webhooks/ses?token=SECRET_TOKEN&search=alice@example.com&code=OAUTH_CODE&state=OAUTH_STATE"
-          )
-        );
-
-        const response = yield* Effect.gen(function* run() {
-          const router = yield* HttpRouter.HttpRouter;
-
-          return yield* HttpMiddleware.tracer(router.asHttpEffect()).pipe(
-            Effect.provideService(
-              HttpServerRequest.HttpServerRequest,
-              serverRequest
-            )
-          );
-        }).pipe(
+          ),
+          runTracedGet("https://app.example.test/webhooks/ses?bob@example.com"),
+          runTracedGet(
+            "https://app.example.test/unsubscribe;token=1.semi.secret"
+          ),
+          runTracedGet(
+            "https://app.example.test/api/auth/reset-password/reset_500_tok_888"
+          ),
+        ]).pipe(
           Effect.provide(
-            HttpRouter.add(
-              "GET",
-              "/webhooks/ses",
-              Effect.succeed(HttpServerResponse.empty({ status: 204 }))
+            Layer.mergeAll(
+              HttpRouter.add(
+                "GET",
+                "/webhooks/ses",
+                Effect.succeed(HttpServerResponse.empty({ status: 204 }))
+              ),
+              HttpRouter.add(
+                "GET",
+                "/unsubscribe",
+                Effect.succeed(HttpServerResponse.empty({ status: 200 }))
+              ),
+              HttpRouter.add(
+                "GET",
+                "/api/auth/reset-password/:token",
+                Effect.succeed(HttpServerResponse.empty({ status: 500 }))
+              )
             ).pipe(Layer.provideMerge(HttpRouter.layer))
           ),
           Effect.provide(
@@ -347,7 +367,10 @@ describe("observability", () => {
           )
         );
 
-        assert.strictEqual(response.status, 204);
+        assert.deepStrictEqual(
+          responses.map((response) => response.status),
+          [204, 204, 200, 500]
+        );
 
         const traceRequests = requests.filter(
           (request) => request.url === "https://otlp.example.test/v1/traces"
@@ -360,17 +383,22 @@ describe("observability", () => {
           .join("\n");
 
         assert.include(exportedPayload, "/webhooks/ses");
+        assert.include(exportedPayload, "/unsubscribe");
         assert.include(
           exportedPayload,
-          "token=REDACTED&search=REDACTED&code=REDACTED&state=REDACTED"
+          "ResponseError (500 GET /api/auth/reset-password/[redacted])"
         );
+        assert.notInclude(exportedPayload, '"url.query"');
 
         for (const secret of [
           "SECRET_TOKEN",
           "alice@example.com",
           "alice%40example.com",
+          "bob@example.com",
           "OAUTH_CODE",
           "OAUTH_STATE",
+          "1.semi.secret",
+          "reset_500_tok_888",
         ]) {
           assert.notInclude(exportedPayload, secret);
         }

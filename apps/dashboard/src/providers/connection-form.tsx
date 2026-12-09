@@ -25,6 +25,7 @@ import type {
   OrganizationId,
   Sender,
   SesAccount,
+  SesAuthMode,
   SesSetupSession,
   SmtpSecurity,
   SmtpServer,
@@ -126,6 +127,9 @@ const SERVER_CHANGED_MESSAGE =
 const REGION_CHANGED_MESSAGE =
   "You changed the Region, so enter the access key again. Mailquilt only sends it to the account it was entered for.";
 
+const SES_ROLE_CHANGED_MESSAGE =
+  "Region and IAM role ARN can’t be changed on an IAM role connection. Connect a new SES provider to use another Region or IAM role.";
+
 const ACCOUNT_CHANGED_MESSAGE =
   "You changed the account ID, so enter its API token again. Mailquilt only sends it to the account it was entered for.";
 
@@ -206,6 +210,11 @@ const CREDENTIALS_MESSAGE: Record<Provider, string> = {
   smtp: SERVER_CHANGED_MESSAGE,
 };
 
+const credentialsMessageFor = (provider: Provider, authMode?: SesAuthMode) =>
+  provider === "ses" && authMode === "iam-role"
+    ? SES_ROLE_CHANGED_MESSAGE
+    : CREDENTIALS_MESSAGE[provider];
+
 /**
  * What to say when saving a sending provider failed: the message every
  * connection form shares when saved credentials were kept for a changed
@@ -231,7 +240,8 @@ export const serverFailureMessage = (
 /** What to say when saving a Provider Connection through `provider` failed. */
 export const connectionFailureMessage = (
   failure: Error | null,
-  provider: Provider
+  provider: Provider,
+  authMode?: SesAuthMode
 ) => {
   if (failure === null) {
     return;
@@ -241,7 +251,7 @@ export const connectionFailureMessage = (
     fallback:
       "Mailquilt couldn’t save the connection. Check your connection, then try again.",
     overrides: {
-      CredentialsRequired: CREDENTIALS_MESSAGE[provider],
+      CredentialsRequired: credentialsMessageFor(provider, authMode),
       InsufficientRole:
         "Only an organization owner or admin can manage provider connections.",
       ProviderConnectionNotFound:
@@ -666,7 +676,31 @@ const SavedSecretChoice = ({
   );
 };
 
-const RegionField = ({ field }: { field: AnyFieldApi }) => {
+const regionDescription = (disabled: boolean) =>
+  disabled
+    ? "Can’t be changed on an existing IAM role connection. Connect a new SES provider to use another Region."
+    : "Where your SES account and its verified senders are.";
+
+const roleArnDescription = (locked: boolean) =>
+  locked
+    ? "Can’t be changed on an existing IAM role connection. Connect a new SES provider to use another IAM role."
+    : "Copy the RoleArn value from the CloudFormation stack Outputs tab.";
+
+const sesAuthModeFor = (
+  setupSession: SesSetupSession | undefined,
+  existingSesRole: boolean
+) =>
+  (setupSession?.authMode === "iam-role" || existingSesRole
+    ? "iam-role"
+    : "access-key") satisfies SesAuthMode;
+
+const RegionField = ({
+  disabled = false,
+  field,
+}: {
+  disabled?: boolean;
+  field: AnyFieldApi;
+}) => {
   const { error } = useFieldError(field);
   const region = String(field.state.value);
 
@@ -674,14 +708,17 @@ const RegionField = ({ field }: { field: AnyFieldApi }) => {
     <Select
       className={`${FIELD} min-w-0`}
       description={
-        error === undefined
-          ? "Where your SES account and its verified senders are."
-          : undefined
+        error === undefined ? regionDescription(disabled) : undefined
       }
+      disabled={disabled}
       error={error}
       label="Region"
       name={field.name}
-      onValueChange={(value) => field.handleChange(String(value ?? ""))}
+      onValueChange={(value) => {
+        if (!disabled) {
+          field.handleChange(String(value ?? ""));
+        }
+      }}
       placeholder="Choose a Region"
       renderValue={() =>
         region === "" ? "Choose a Region" : sesRegionLabel(region)
@@ -1013,7 +1050,10 @@ export const ConnectionForm = ({
   /** Discovered Sending Domain ready to add alongside the connection. */
   discoveredDomain?: DiscoveredSendingDomain | undefined;
   /** What to say when saving failed, for the Provider chosen; nothing when it didn't. */
-  failureMessage: (provider: Provider) => string | undefined;
+  failureMessage: (
+    provider: Provider,
+    authMode?: SesAuthMode
+  ) => string | undefined;
   /** Whether the server has a name of its own, as a Provider Connection does. */
   named?: boolean;
   /** Whether the form sits inside a page section, so its own sections are subsections. */
@@ -1093,12 +1133,18 @@ export const ConnectionForm = ({
 
   const requireNewKeyIfRegionChanged = () => {
     if (
-      form.getFieldValue("accessKey") === "keep" &&
-      regionChanged(form.state.values)
+      existingSesRole ||
+      form.getFieldValue("accessKey") !== "keep" ||
+      !regionChanged(form.state.values)
     ) {
-      form.setFieldValue("accessKey", "new");
+      return;
     }
+
+    form.setFieldValue("accessKey", "new");
   };
+
+  const sesAuthMode = sesAuthModeFor(setupSession, existingSesRole);
+  const isSesRole = sesAuthMode === "iam-role";
 
   const serverListeners = {
     onChange: () => {
@@ -1118,7 +1164,10 @@ export const ConnectionForm = ({
   );
 
   const failure = (provider: Provider) => {
-    const message = failureMessage(provider);
+    const message = failureMessage(
+      provider,
+      provider === "ses" ? sesAuthMode : undefined
+    );
 
     return message === undefined ? null : (
       <Banner role="alert" title={message} variant="error" />
@@ -1330,7 +1379,6 @@ export const ConnectionForm = ({
     </>
   );
 
-  const isSesRole = setupSession?.authMode === "iam-role" || existingSesRole;
   const sesCredentialCopy = sesCredentialPartCopy(isSesRole);
 
   const sesSections = (
@@ -1353,7 +1401,7 @@ export const ConnectionForm = ({
               value === "" ? issue("Choose a Region.") : undefined,
           }}
         >
-          {(field) => <RegionField field={field} />}
+          {(field) => <RegionField disabled={existingSesRole} field={field} />}
         </form.Field>
         {named && (chooseProvider || isSes(connection)) ? (
           <form.Field
@@ -1428,7 +1476,8 @@ export const ConnectionForm = ({
                 autoCapitalize="none"
                 autoComplete="off"
                 className={`${FIELD} font-mono`}
-                description="Copy the RoleArn value from the CloudFormation stack Outputs tab."
+                description={roleArnDescription(existingSesRole)}
+                disabled={existingSesRole}
                 field={field}
                 label="IAM role ARN"
                 placeholder="arn:aws:iam::123456789012:role/mailquilt-ses"

@@ -10,17 +10,19 @@ import {
   DASHBOARD_CSP,
   SecurityHeadersMiddleware,
 } from "@repo/api";
-import { PublicPagesUrl, PublicUrl } from "@repo/core";
-import { Effect, Exit, Layer, Logger, Schema } from "effect";
+import { ObservabilityFromEnv, PublicPagesUrl, PublicUrl } from "@repo/core";
+import { ConfigProvider, Effect, Exit, Layer, Logger, Schema } from "effect";
 import {
   HttpClient,
   HttpClientResponse,
   HttpRouter,
   HttpServer,
+  HttpServerRequest,
   HttpServerRespondable,
   HttpServerResponse,
 } from "effect/http";
 import { OtlpSerialization, OtlpTracer } from "effect/observability";
+import { TestConsole } from "effect/testing";
 
 import {
   makeDashboardLive,
@@ -114,6 +116,59 @@ const makeRecordingOtlpTracer = () => {
 
   return { layer, payloads };
 };
+
+const makeRecordingObservability = () => {
+  const tracePayloads: string[] = [];
+  const logPayloads: string[] = [];
+
+  const client = HttpClient.make((request) =>
+    Effect.sync(() => {
+      if (request.body._tag === "Uint8Array") {
+        const body = textDecoder.decode(request.body.body);
+
+        if (request.url.endsWith("/v1/traces")) {
+          tracePayloads.push(body);
+        } else if (request.url.endsWith("/v1/logs")) {
+          logPayloads.push(body);
+        }
+      }
+
+      return HttpClientResponse.fromWeb(
+        request,
+        new Response("{}", {
+          headers: { "content-type": "application/json" },
+          status: 200,
+        })
+      );
+    })
+  );
+
+  const env = {
+    OTEL_EXPORTER_OTLP_ENDPOINT: "https://otlp.example.test",
+    OTEL_SERVICE_NAME: "mailquilt-test",
+  };
+
+  const layer = ObservabilityFromEnv.pipe(
+    Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
+    Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+    Layer.provideMerge(TestConsole.layer)
+  );
+
+  return { layer, logPayloads, tracePayloads };
+};
+
+const respondOrForce500 = (
+  successResponse: HttpServerResponse.HttpServerResponse
+) =>
+  Effect.gen(function* handleRoute() {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+
+    if (request.headers["x-force-500"] === "1") {
+      return HttpServerResponse.empty({ status: 500 });
+    }
+
+    return successResponse;
+  });
 
 class UpstreamGatewayError extends Error {
   readonly responseBody: string;
@@ -518,6 +573,257 @@ describe(scrubbedHttpLogger, () => {
       );
 
       assert.strictEqual(notFoundSpan.status.code, 0);
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it("scrubs password-reset path tokens, semicolon tokens, valueless query strings, and 5xx ResponseErrors from exported OTLP HTTP spans", async () => {
+    const {
+      layer: observabilityLayer,
+      logPayloads,
+      tracePayloads,
+    } = makeRecordingObservability();
+
+    const app = HttpRouter.toWebHandler(
+      Layer.mergeAll(
+        HttpRouter.add(
+          "GET",
+          "/api/auth/reset-password/:token",
+          respondOrForce500(HttpServerResponse.empty({ status: 302 }))
+        ),
+        HttpRouter.add(
+          "GET",
+          "/unsubscribe",
+          respondOrForce500(HttpServerResponse.text("ok", { status: 200 }))
+        ),
+        HttpRouter.add(
+          "POST",
+          "/api/webhooks/ses",
+          respondOrForce500(HttpServerResponse.empty({ status: 204 }))
+        ),
+        HttpRouter.add(
+          "GET",
+          "/ok",
+          respondOrForce500(HttpServerResponse.text("ok", { status: 200 }))
+        ),
+        SecurityHeadersMiddleware,
+        observabilityLayer
+      ).pipe(Layer.provide(HttpServer.layerServices)),
+      { disableLogger: true, middleware: scrubbedHttpLogger }
+    );
+
+    try {
+      const requests = [
+        {
+          expectedFull:
+            "https://mail.example.com/api/auth/reset-password/[redacted]",
+          expectedPath: "/api/auth/reset-password/[redacted]",
+          expectedStatus: 302,
+          request: new Request(
+            "https://mail.example.com/api/auth/reset-password/reset_secret_tok_999",
+            { headers: { host: "mail.example.com" } }
+          ),
+        },
+        {
+          expectedFull:
+            "https://mail.example.com/API/Auth/Reset-Password/[redacted]/",
+          expectedPath: "/API/Auth/Reset-Password/[redacted]/",
+          expectedStatus: 302,
+          request: new Request(
+            "https://mail.example.com/API/Auth/Reset-Password/Reset_Upper_Tok_456/",
+            { headers: { host: "mail.example.com" } }
+          ),
+        },
+        {
+          expectedFull: "https://mail.example.com/unsubscribe",
+          expectedPath: "/unsubscribe",
+          expectedStatus: 200,
+          request: new Request(
+            "https://mail.example.com/unsubscribe;token=1.semi.secret",
+            { headers: { host: "mail.example.com" } }
+          ),
+        },
+        {
+          expectedFull: "https://mail.example.com/api/webhooks/ses",
+          expectedPath: "/api/webhooks/ses",
+          expectedStatus: 204,
+          request: new Request(
+            "https://mail.example.com/api/webhooks/ses;token=1.webhook.secret",
+            { headers: { host: "mail.example.com" }, method: "POST" }
+          ),
+        },
+        {
+          expectedFull: "https://mail.example.com/ok",
+          expectedPath: "/ok",
+          expectedStatus: 200,
+          request: new Request("https://mail.example.com/ok?bob@example.com", {
+            headers: { host: "mail.example.com" },
+          }),
+        },
+        {
+          expectedFull: "https://mail.example.com/ok",
+          expectedPath: "/ok",
+          expectedStatus: 200,
+          request: new Request(
+            "https://mail.example.com/ok?alice%40example.com",
+            { headers: { host: "mail.example.com" } }
+          ),
+        },
+        {
+          expectedErrorMessage:
+            "ResponseError (500 GET /api/auth/reset-password/[redacted])",
+          expectedFull:
+            "https://mail.example.com/api/auth/reset-password/[redacted]",
+          expectedPath: "/api/auth/reset-password/[redacted]",
+          expectedStatus: 500,
+          request: new Request(
+            "https://mail.example.com/api/auth/reset-password/reset_500_tok_888",
+            { headers: { host: "mail.example.com", "x-force-500": "1" } }
+          ),
+        },
+        {
+          expectedErrorMessage: "ResponseError (500 GET /unsubscribe)",
+          expectedFull: "https://mail.example.com/unsubscribe",
+          expectedPath: "/unsubscribe",
+          expectedStatus: 500,
+          request: new Request(
+            "https://mail.example.com/unsubscribe;token=1.semi.500",
+            { headers: { host: "mail.example.com", "x-force-500": "1" } }
+          ),
+        },
+        {
+          expectedErrorMessage: "ResponseError (500 POST /api/webhooks/ses)",
+          expectedFull: "https://mail.example.com/api/webhooks/ses",
+          expectedPath: "/api/webhooks/ses",
+          expectedStatus: 500,
+          request: new Request(
+            "https://mail.example.com/api/webhooks/ses;token=1.webhook.500",
+            {
+              headers: { host: "mail.example.com", "x-force-500": "1" },
+              method: "POST",
+            }
+          ),
+        },
+        {
+          expectedErrorMessage: "ResponseError (500 GET /ok)",
+          expectedFull: "https://mail.example.com/ok",
+          expectedPath: "/ok",
+          expectedStatus: 500,
+          request: new Request(
+            "https://mail.example.com/ok?charlie@example.com",
+            { headers: { host: "mail.example.com", "x-force-500": "1" } }
+          ),
+        },
+      ];
+
+      const responses = await Promise.all(
+        requests.map(async (entry) => ({
+          expectedStatus: entry.expectedStatus,
+          response: await app.handler(entry.request),
+        }))
+      );
+
+      for (const { expectedStatus, response } of responses) {
+        assert.strictEqual(response.status, expectedStatus);
+      }
+
+      await app.dispose();
+
+      assert.isAtLeast(tracePayloads.length, 1);
+
+      const rawExport = [...tracePayloads, ...logPayloads].join("\n");
+
+      for (const secret of [
+        "reset_secret_tok_999",
+        "Reset_Upper_Tok_456",
+        "1.semi.secret",
+        "1.webhook.secret",
+        "bob@example.com",
+        "alice%40example.com",
+        "alice@example.com",
+        "reset_500_tok_888",
+        "1.semi.500",
+        "1.webhook.500",
+        "charlie@example.com",
+        ";token=",
+      ]) {
+        assert.notInclude(rawExport, secret);
+      }
+
+      const spans = tracePayloads.flatMap((payload) =>
+        decodeOtlpTracePayload(payload).resourceSpans.flatMap((resourceSpan) =>
+          resourceSpan.scopeSpans.flatMap((scopeSpan) => scopeSpan.spans)
+        )
+      );
+
+      assert.strictEqual(spans.length, requests.length);
+
+      const getStringAttr = (span: (typeof spans)[number], key: string) =>
+        span.attributes.find((attribute) => attribute.key === key)?.value
+          .stringValue;
+
+      for (const span of spans) {
+        assert.isUndefined(getStringAttr(span, "url.query"));
+      }
+
+      assert.deepStrictEqual(
+        spans.map((span) => getStringAttr(span, "url.path") ?? "").toSorted(),
+        requests.map((entry) => entry.expectedPath).toSorted()
+      );
+
+      assert.deepStrictEqual(
+        spans.map((span) => getStringAttr(span, "url.full") ?? "").toSorted(),
+        requests.map((entry) => entry.expectedFull).toSorted()
+      );
+
+      const resetSpan = spans.find(
+        (span) =>
+          getStringAttr(span, "url.path") ===
+          "/api/auth/reset-password/[redacted]"
+      );
+
+      assert.isDefined(resetSpan);
+      assert.strictEqual(
+        getStringAttr(resetSpan, "http.route"),
+        "/api/auth/reset-password/:token"
+      );
+
+      const errorSpans = spans.filter((span) => span.status.code === 2);
+
+      const expectedErrorMessages = requests.flatMap((entry) =>
+        entry.expectedErrorMessage === undefined
+          ? []
+          : [entry.expectedErrorMessage]
+      );
+
+      assert.strictEqual(errorSpans.length, expectedErrorMessages.length);
+      assert.deepStrictEqual(
+        errorSpans.map((span) => span.status.message ?? "").toSorted(),
+        expectedErrorMessages.toSorted()
+      );
+
+      for (const span of errorSpans) {
+        const expectedMessage = span.status.message ?? "";
+
+        const exception = span.events.find(
+          (event) => event.name === "exception"
+        );
+
+        assert.isDefined(exception);
+        assert.strictEqual(
+          exception.attributes.find(
+            (attribute) => attribute.key === "exception.message"
+          )?.value.stringValue,
+          expectedMessage
+        );
+        assert.include(
+          exception.attributes.find(
+            (attribute) => attribute.key === "exception.stacktrace"
+          )?.value.stringValue ?? "",
+          expectedMessage
+        );
+      }
     } finally {
       await app.dispose();
     }
