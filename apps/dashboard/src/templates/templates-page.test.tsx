@@ -21,6 +21,7 @@ import {
   BOLT,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { EditTemplatePage, NewTemplatePage } from "./template-editor-page.tsx";
 import type { TemplateSearch } from "./template-search.ts";
@@ -944,5 +945,86 @@ describe("templates dashboard UI", () => {
     await expect(
       screen.findByText(`Starting from “${HTML_TEMPLATE.name}”`)
     ).resolves.toBeDefined();
+  });
+
+  it("keeps a fresher saved Template in cache when an earlier background refetch resolves afterwards", async () => {
+    const queryClient = createTestQueryClient();
+
+    const templateCacheKey = [
+      "organizations",
+      organization.id,
+      "templates",
+      "one",
+      TEMPLATE_ID,
+    ] as const;
+
+    const staleGetStarted = Deferred.makeUnsafe<boolean>();
+    const releaseStaleGet = Deferred.makeUnsafe<boolean>();
+    let gets = 0;
+
+    try {
+      server.use(
+        organizationsHandler,
+        http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, async () => {
+          gets += 1;
+
+          if (gets === 1) {
+            return HttpResponse.json(HTML_TEMPLATE);
+          }
+
+          Deferred.doneUnsafe(staleGetStarted, Effect.succeed(true));
+          await Effect.runPromise(Deferred.await(releaseStaleGet));
+
+          return HttpResponse.json(HTML_TEMPLATE);
+        }),
+        http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+          HttpResponse.json([])
+        ),
+        http.put(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
+          HttpResponse.json({
+            ...HTML_TEMPLATE,
+            name: "Updated Dispatch",
+          })
+        )
+      );
+
+      renderWithOrganizations(
+        <EditTemplatePage
+          organization={organization}
+          templateId={TEMPLATE_ID}
+        />,
+        { queryClient }
+      );
+
+      const nameInput = await screen.findByDisplayValue(HTML_TEMPLATE.name);
+
+      const staleRefetch = queryClient.refetchQueries({
+        queryKey: templateCacheKey,
+      });
+
+      await Effect.runPromise(Deferred.await(staleGetStarted));
+
+      fireEvent.change(nameInput, { target: { value: "Updated Dispatch" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+
+      await expect
+        .poll(
+          () =>
+            queryClient.getQueryData<{ readonly name: string }>(
+              templateCacheKey
+            )?.name
+        )
+        .toBe("Updated Dispatch");
+
+      Deferred.doneUnsafe(releaseStaleGet, Effect.succeed(true));
+      await staleRefetch;
+
+      expect(
+        queryClient.getQueryData<{ readonly name: string }>(templateCacheKey)
+          ?.name
+      ).toBe("Updated Dispatch");
+    } finally {
+      Deferred.doneUnsafe(releaseStaleGet, Effect.succeed(true));
+    }
   });
 });

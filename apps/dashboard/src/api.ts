@@ -190,6 +190,6 @@ export const updateQueryData = async <T>(
   queryKey: readonly unknown[],
   updater: Updater<T | undefined, T | undefined>
 ) => {
-  await queryClient.cancelQueries({ queryKey });
+  await queryClient.cancelQueries({ exact: true, queryKey });
   queryClient.setQueryData<T>(queryKey, updater);
 };

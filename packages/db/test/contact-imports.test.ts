@@ -914,5 +914,260 @@ layer(PostgresLive, { timeout: "2 minutes" })(
       // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates a fresh migrated Postgres database, stages CSV rows, and verifies cleanup on overall ceiling timeout.
       30_000
     );
+
+    test.effect(
+      "deletes staged contact_import_rows in bounded batches outside the completion transaction when processNextBatch completes an import",
+      () =>
+        Effect.gen(function* verifyBatchedCompletionCleanup() {
+          const { observerPg, repos } = yield* setupContactImportsDatabase;
+
+          const finalBatchImportId = ContactImportIdSchema.make(
+            "imp_01h455vb4pex5vsknk084sn0a1"
+          );
+
+          const emptyTailImportId = ContactImportIdSchema.make(
+            "imp_01h455vb4pex5vsknk084sn0a2"
+          );
+
+          const retryCleanupImportId = ContactImportIdSchema.make(
+            "imp_01h455vb4pex5vsknk084sn0a3"
+          );
+
+          yield* Effect.gen(function* installTriggerAndSeedImports() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql.unsafe(`
+              create table test_staged_delete_batches (
+                seq serial primary key,
+                deleted_count int not null,
+                xid text not null
+              )
+            `);
+            yield* sql.unsafe(`
+              create function test_record_staged_delete_batch()
+              returns trigger
+              language plpgsql
+              as $$
+              declare
+                batch_count int;
+              begin
+                select count(*)::int into batch_count from old_rows;
+                if batch_count > 0 then
+                  insert into test_staged_delete_batches (deleted_count, xid)
+                  values (batch_count, pg_current_xact_id()::text);
+                end if;
+                return null;
+              end;
+              $$
+            `);
+            yield* sql.unsafe(`
+              create trigger test_contact_import_rows_delete_batches
+              after delete on contact_import_rows
+              referencing old table as old_rows
+              for each statement
+              execute function test_record_staged_delete_batch()
+            `);
+
+            yield* sql`
+              insert into contact_imports (
+                id,
+                organization_id,
+                filename,
+                status,
+                headers,
+                sample_rows,
+                list_ids,
+                mapping,
+                total_rows,
+                processed_rows,
+                staged_at,
+                started_at,
+                completed_at
+              )
+              values
+                (
+                  ${finalBatchImportId},
+                  ${ORG_ID},
+                  'final-batch.csv',
+                  'processing',
+                  '["email"]'::jsonb,
+                  '[]'::jsonb,
+                  '[]'::jsonb,
+                  '{"emailColumn":0,"fields":{}}'::jsonb,
+                  5500,
+                  5495,
+                  now(),
+                  now(),
+                  null
+                ),
+                (
+                  ${emptyTailImportId},
+                  ${ORG_ID},
+                  'empty-tail.csv',
+                  'processing',
+                  '["email"]'::jsonb,
+                  '[]'::jsonb,
+                  '[]'::jsonb,
+                  '{"emailColumn":0,"fields":{}}'::jsonb,
+                  5500,
+                  5500,
+                  now(),
+                  now(),
+                  null
+                ),
+                (
+                  ${retryCleanupImportId},
+                  ${ORG_ID},
+                  'retry-cleanup.csv',
+                  'completed',
+                  '["email"]'::jsonb,
+                  '[]'::jsonb,
+                  '[]'::jsonb,
+                  '{"emailColumn":0,"fields":{}}'::jsonb,
+                  5500,
+                  5500,
+                  now(),
+                  now(),
+                  now()
+                )
+            `;
+
+            yield* sql`
+              insert into contact_import_rows (organization_id, import_id, row_number, values)
+              select
+                ${ORG_ID},
+                ${finalBatchImportId},
+                g,
+                jsonb_build_array('final' || g || '@example.com')
+              from generate_series(1, 5500) as g
+            `;
+
+            yield* sql`
+              insert into contact_import_rows (organization_id, import_id, row_number, values)
+              select
+                ${ORG_ID},
+                ${emptyTailImportId},
+                g,
+                jsonb_build_array('tail' || g || '@example.com')
+              from generate_series(1, 5500) as g
+            `;
+
+            yield* sql`
+              insert into contact_import_rows (organization_id, import_id, row_number, values)
+              select
+                ${ORG_ID},
+                ${retryCleanupImportId},
+                g,
+                jsonb_build_array('retry' || g || '@example.com')
+              from generate_series(1, 5500) as g
+            `;
+          }).pipe(Effect.provide(observerPg));
+
+          const readBatchesAndReset = Effect.gen(function* readBatches() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const batches = yield* sql<{
+              readonly deleted_count: number;
+              readonly xid: string;
+            }>`
+              select deleted_count, xid
+              from test_staged_delete_batches
+              order by seq asc
+            `;
+
+            yield* sql`truncate table test_staged_delete_batches`;
+
+            return batches;
+          }).pipe(Effect.provide(observerPg));
+
+          const finalResult = yield* Effect.gen(function* runFinalBatch() {
+            const contactImports = yield* ContactImports;
+
+            return yield* contactImports.processNextBatch(
+              finalBatchImportId,
+              CONTACT_IMPORT_BATCH_SIZE,
+              () => Effect.void
+            );
+          }).pipe(runAsOrgOwner, Effect.provide(repos));
+
+          assert.isFalse(finalResult.hasMore);
+
+          const finalBatches = yield* readBatchesAndReset;
+
+          assert.deepStrictEqual(
+            finalBatches.map((row) => row.deleted_count),
+            [5000, 500]
+          );
+          assert.strictEqual(
+            new Set(finalBatches.map((row) => row.xid)).size,
+            2
+          );
+
+          const tailResult = yield* Effect.gen(function* runEmptyTail() {
+            const contactImports = yield* ContactImports;
+
+            return yield* contactImports.processNextBatch(
+              emptyTailImportId,
+              CONTACT_IMPORT_BATCH_SIZE,
+              () => Effect.void
+            );
+          }).pipe(runAsOrgOwner, Effect.provide(repos));
+
+          assert.isFalse(tailResult.hasMore);
+
+          const tailBatches = yield* readBatchesAndReset;
+
+          assert.deepStrictEqual(
+            tailBatches.map((row) => row.deleted_count),
+            [5000, 500]
+          );
+          assert.strictEqual(
+            new Set(tailBatches.map((row) => row.xid)).size,
+            2
+          );
+
+          const retryResult = yield* Effect.gen(function* runRetryCleanup() {
+            const contactImports = yield* ContactImports;
+
+            return yield* contactImports.processNextBatch(
+              retryCleanupImportId,
+              CONTACT_IMPORT_BATCH_SIZE,
+              () => Effect.void
+            );
+          }).pipe(runAsOrgOwner, Effect.provide(repos));
+
+          assert.isFalse(retryResult.hasMore);
+
+          const retryBatches = yield* readBatchesAndReset;
+
+          assert.deepStrictEqual(
+            retryBatches.map((row) => row.deleted_count),
+            [5000, 500]
+          );
+
+          const [afterState] = yield* Effect.gen(function* inspectFinalState() {
+            const sql = yield* SqlClient.SqlClient;
+
+            return yield* sql<{
+              readonly completed_imports: number;
+              readonly created_contacts: number;
+              readonly remaining_rows: number;
+            }>`
+              select
+                (select count(*)::int from contact_imports where organization_id = ${ORG_ID} and status = 'completed') as completed_imports,
+                (select count(*)::int from contacts where organization_id = ${ORG_ID}) as created_contacts,
+                (select count(*)::int from contact_import_rows where organization_id = ${ORG_ID}) as remaining_rows
+            `;
+          }).pipe(Effect.provide(observerPg));
+
+          assert.deepStrictEqual(afterState, {
+            completed_imports: 3,
+            created_contacts: 5,
+            remaining_rows: 0,
+          });
+        }),
+      // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates a fresh migrated Postgres database, stages 16,500 rows across three imports, and verifies bounded multi-batch deletion.
+      30_000
+    );
   }
 );

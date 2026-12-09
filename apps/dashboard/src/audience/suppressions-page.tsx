@@ -76,11 +76,13 @@ interface SuppressionRow {
   readonly suppression: Suppression;
   readonly organization: Organization;
   readonly onRemoved: (email: string) => void;
+  readonly removedFocus: React.RefObject<HTMLElement | null>;
 }
 
 const RemoveAction = ({
   onRemoved,
   organization,
+  removedFocus,
   suppression,
 }: SuppressionRow) => {
   const removing = useDialog();
@@ -105,6 +107,7 @@ const RemoveAction = ({
         onRemoved={onRemoved}
         open={removing.open}
         organization={organization}
+        removedFocus={removedFocus}
         suppression={suppression}
       />
     </span>
@@ -323,6 +326,7 @@ export const SuppressionsPage = ({
           rows={shown.suppressions.map((suppression) => ({
             onRemoved,
             organization,
+            removedFocus: removedAnnouncementRef,
             suppression,
           }))}
         />

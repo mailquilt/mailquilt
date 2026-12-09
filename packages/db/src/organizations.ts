@@ -4,6 +4,7 @@ import {
   currentUserId,
   Organizations,
 } from "@repo/core";
+import type { OrganizationId } from "@repo/domain";
 import {
   InstanceOrganization,
   newMemberId,
@@ -14,13 +15,39 @@ import {
   TrackingDomainUnavailable,
 } from "@repo/domain";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
 import { isUniqueConstraintViolation } from "./pg-errors.ts";
 import { requireActingRole } from "./require-acting-role.ts";
-import { campaigns, images, members, organizations, users } from "./schema.ts";
+import {
+  campaigns,
+  campaignTotals,
+  contactImports,
+  members,
+  organizations,
+  users,
+} from "./schema.ts";
+
+const ORGANIZATION_DELETE_BATCH_SIZE = 5000;
+
+const ORGANIZATION_PARENT_CHUNK_SIZE = 500;
+
+const deleteInBatches = (
+  deleteBatch: () => Effect.Effect<number>,
+  batchSize = ORGANIZATION_DELETE_BATCH_SIZE
+) =>
+  Effect.gen(function* drainDeleteBatches() {
+    for (;;) {
+      const deleted = yield* deleteBatch();
+
+      if (deleted < batchSize) {
+        return;
+      }
+    }
+  });
 
 const decodeOrganization = Schema.decodeUnknownEffect(Organization);
 
@@ -43,6 +70,420 @@ export const OrganizationsLive = Layer.effect(
     const random = yield* SecureRandom.SecureRandom;
 
     const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
+
+    const executeBatchDelete = (query: SQL) =>
+      db.execute<{ readonly deleted: number }>(query).pipe(
+        Effect.map(({ rows }) => rows[0]?.deleted ?? 0),
+        Effect.orDie
+      );
+
+    const deleteCampaignData = (organizationId: OrganizationId) =>
+      Effect.gen(function* removeCampaignData() {
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select occurred_at, id
+              from delivery_events
+              where organization_id = ${organizationId}
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from delivery_events as de
+              using doomed as d
+              where de.occurred_at = d.occurred_at
+                and de.id = d.id
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        for (;;) {
+          const batch = yield* db
+            .select({ id: campaigns.id })
+            .from(campaigns)
+            .where(eq(campaigns.organizationId, organizationId))
+            .orderBy(asc(campaigns.id))
+            .limit(ORGANIZATION_PARENT_CHUNK_SIZE)
+            .pipe(Effect.orDie);
+
+          if (batch.length === 0) {
+            return;
+          }
+
+          const campaignIds = batch.map((row) => row.id);
+
+          const campaignIdList = sql.join(
+            campaignIds.map((id) => sql`${id}`),
+            sql`, `
+          );
+
+          yield* deleteInBatches(() =>
+            executeBatchDelete(sql`
+              with doomed as (
+                select campaign_id, contact_id
+                from campaign_recipients
+                where campaign_id in (${campaignIdList})
+                  and organization_id = ${organizationId}
+                order by campaign_id asc, contact_id asc
+                limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+              ),
+              removed as (
+                delete from campaign_recipients as cr
+                using doomed as d
+                where cr.campaign_id = d.campaign_id
+                  and cr.contact_id = d.contact_id
+                returning 1
+              )
+              select count(*)::int as deleted from removed
+            `)
+          );
+
+          yield* deleteInBatches(() =>
+            executeBatchDelete(sql`
+              with doomed as (
+                select campaign_id, list_id
+                from campaign_lists
+                where campaign_id in (${campaignIdList})
+                  and organization_id = ${organizationId}
+                order by campaign_id asc, list_id asc
+                limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+              ),
+              removed as (
+                delete from campaign_lists as cl
+                using doomed as d
+                where cl.campaign_id = d.campaign_id
+                  and cl.list_id = d.list_id
+                returning 1
+              )
+              select count(*)::int as deleted from removed
+            `)
+          );
+
+          yield* db
+            .delete(campaignTotals)
+            .where(
+              and(
+                eq(campaignTotals.organizationId, organizationId),
+                inArray(campaignTotals.campaignId, campaignIds)
+              )
+            )
+            .pipe(Effect.orDie);
+
+          yield* db
+            .delete(campaigns)
+            .where(
+              and(
+                eq(campaigns.organizationId, organizationId),
+                inArray(campaigns.id, campaignIds)
+              )
+            )
+            .pipe(Effect.orDie);
+
+          if (batch.length < ORGANIZATION_PARENT_CHUNK_SIZE) {
+            return;
+          }
+        }
+      });
+
+    const deleteContactImportData = (organizationId: OrganizationId) =>
+      Effect.gen(function* removeContactImportData() {
+        for (;;) {
+          const batch = yield* db
+            .select({ id: contactImports.id })
+            .from(contactImports)
+            .where(eq(contactImports.organizationId, organizationId))
+            .orderBy(asc(contactImports.id))
+            .limit(ORGANIZATION_PARENT_CHUNK_SIZE)
+            .pipe(Effect.orDie);
+
+          if (batch.length === 0) {
+            return;
+          }
+
+          const importIds = batch.map((row) => row.id);
+
+          const importIdList = sql.join(
+            importIds.map((id) => sql`${id}`),
+            sql`, `
+          );
+
+          yield* deleteInBatches(() =>
+            executeBatchDelete(sql`
+              with doomed as (
+                select import_id, row_number
+                from contact_import_rows
+                where import_id in (${importIdList})
+                  and organization_id = ${organizationId}
+                order by import_id asc, row_number asc
+                limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+              ),
+              removed as (
+                delete from contact_import_rows as r
+                using doomed as d
+                where r.import_id = d.import_id
+                  and r.row_number = d.row_number
+                returning 1
+              )
+              select count(*)::int as deleted from removed
+            `)
+          );
+
+          yield* deleteInBatches(() =>
+            executeBatchDelete(sql`
+              with doomed as (
+                select import_id, row_number
+                from contact_import_skipped_rows
+                where import_id in (${importIdList})
+                  and organization_id = ${organizationId}
+                order by import_id asc, row_number asc
+                limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+              ),
+              removed as (
+                delete from contact_import_skipped_rows as r
+                using doomed as d
+                where r.import_id = d.import_id
+                  and r.row_number = d.row_number
+                returning 1
+              )
+              select count(*)::int as deleted from removed
+            `)
+          );
+
+          yield* db
+            .delete(contactImports)
+            .where(
+              and(
+                eq(contactImports.organizationId, organizationId),
+                inArray(contactImports.id, importIds)
+              )
+            )
+            .pipe(Effect.orDie);
+
+          if (batch.length < ORGANIZATION_PARENT_CHUNK_SIZE) {
+            return;
+          }
+        }
+      });
+
+    const deleteContactData = (organizationId: OrganizationId) =>
+      Effect.gen(function* removeContactData() {
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select contact_id, field_id
+              from contact_field_values
+              where organization_id = ${organizationId}
+              order by contact_id asc, field_id asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from contact_field_values as cfv
+              using doomed as d
+              where cfv.contact_id = d.contact_id
+                and cfv.field_id = d.field_id
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select id
+              from subscriptions
+              where organization_id = ${organizationId}
+              order by contact_id asc, id asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from subscriptions
+              where id in (select id from doomed)
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select provider_message_id
+              from confirmation_deliveries
+              where organization_id = ${organizationId}
+              order by provider_message_id asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from confirmation_deliveries
+              where organization_id = ${organizationId}
+                and provider_message_id in (select provider_message_id from doomed)
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select id
+              from contacts
+              where organization_id = ${organizationId}
+              order by id asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from contacts
+              where organization_id = ${organizationId}
+                and id in (select id from doomed)
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+      });
+
+    const deleteTenantSupportData = (organizationId: OrganizationId) =>
+      Effect.gen(function* removeSupportData() {
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select id
+              from suppressions
+              where organization_id = ${organizationId}
+              order by id asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from suppressions
+              where id in (select id from doomed)
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select id
+              from security_events
+              where organization_id = ${organizationId}
+              order by id asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from security_events
+              where id in (select id from doomed)
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select message_id
+              from sns_messages
+              where organization_id = ${organizationId}
+              order by message_id asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from sns_messages
+              where organization_id = ${organizationId}
+                and message_id in (select message_id from doomed)
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select id
+              from templates
+              where organization_id = ${organizationId}
+              order by id asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from templates
+              where id in (select id from doomed)
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select id
+              from provider_setup_sessions
+              where organization_id = ${organizationId}
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from provider_setup_sessions
+              where id in (select id from doomed)
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select id
+              from invitations
+              where organization_id = ${organizationId}
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from invitations
+              where id in (select id from doomed)
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+      });
+
+    const deleteOrganizationImages = (organizationId: OrganizationId) =>
+      Effect.gen(function* removeImages() {
+        const imageKeys: string[] = [];
+
+        for (;;) {
+          const { rows } = yield* db
+            .execute<{ readonly storage_key: string }>(sql`
+              with doomed as (
+                select id
+                from images
+                where organization_id = ${organizationId}
+                order by id asc
+                limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+              )
+              delete from images
+              where id in (select id from doomed)
+              returning storage_key
+            `)
+            .pipe(Effect.orDie);
+
+          for (const row of rows) {
+            imageKeys.push(row.storage_key);
+          }
+
+          if (rows.length < ORGANIZATION_DELETE_BATCH_SIZE) {
+            return imageKeys;
+          }
+        }
+      });
 
     return {
       create: (owner, name) =>
@@ -506,11 +947,12 @@ export const OrganizationsLive = Layer.effect(
                 .orderBy(asc(members.createdAt), asc(members.id))
                 .pipe(Effect.orDie);
 
-              const deletedImages = yield* db
-                .delete(images)
-                .where(eq(images.organizationId, organizationId))
-                .returning({ storageKey: images.storageKey })
-                .pipe(Effect.orDie);
+              // WARNING: delete high-volume child tables in bounded batches inside the locked transaction so each SQL statement stays well under statement_timeout while keeping authorization, image-key capture, and rollback atomic; `members` must remain until `DELETE FROM organizations` so `members_ensure_organization_has_owner` sees the Organization removed.
+              yield* deleteCampaignData(organizationId);
+              yield* deleteContactImportData(organizationId);
+              yield* deleteContactData(organizationId);
+              yield* deleteTenantSupportData(organizationId);
+              const imageKeys = yield* deleteOrganizationImages(organizationId);
 
               yield* db
                 .delete(organizations)
@@ -518,7 +960,7 @@ export const OrganizationsLive = Layer.effect(
                 .pipe(Effect.orDie);
 
               return {
-                imageKeys: deletedImages.map((row) => row.storageKey),
+                imageKeys,
                 organizationName,
                 ownerEmails: owners.map((row) => row.email),
               };

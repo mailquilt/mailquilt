@@ -17,7 +17,7 @@ import {
 } from "@tanstack/react-query";
 import { Array as Arr, DateTime, Effect, Order } from "effect";
 
-import { callApi, isTerminalClientError } from "../api.ts";
+import { callApi, isTerminalClientError, updateQueryData } from "../api.ts";
 import type { CampaignSearch } from "./campaign-search.ts";
 
 /** How often a Campaign that is sending is asked for again, until it's sent. */
@@ -226,10 +226,9 @@ const useKeepCampaign = (organizationId: OrganizationId) => {
   return async (campaign: Campaign) => {
     const key = campaignKey(organizationId, campaign.id);
 
-    await queryClient.cancelQueries({ exact: true, queryKey: key });
-    queryClient.setQueryData(key, campaign);
+    await updateQueryData(queryClient, key, campaign);
 
-    void queryClient.invalidateQueries({
+    queryClient.removeQueries({
       queryKey: [...key, "preview"],
     });
     void queryClient.invalidateQueries({

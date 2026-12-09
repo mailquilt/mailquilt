@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Array as Arr, Effect, Order } from "effect";
 import type { Redacted } from "effect";
 
-import { callApi, retryUnlessSignedOut } from "../api.ts";
+import { callApi, retryUnlessSignedOut, updateQueryData } from "../api.ts";
 
 /** Where the Organization's Sending Domains are kept in the query cache. Creating an Organization seeds it with an empty list. */
 export const sendingDomainsKey = (organizationId: OrganizationId) =>
@@ -58,11 +58,13 @@ const useChangeDomains = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
   const queryKey = sendingDomainsKey(organizationId);
 
-  return (
+  return async (
     change: (domains: readonly SendingDomain[]) => readonly SendingDomain[]
   ) => {
-    queryClient.setQueryData<readonly SendingDomain[]>(queryKey, (cached) =>
-      cached === undefined ? cached : change(cached)
+    await updateQueryData<readonly SendingDomain[]>(
+      queryClient,
+      queryKey,
+      (cached) => (cached === undefined ? cached : change(cached))
     );
 
     void queryClient.invalidateQueries({ queryKey });
@@ -126,9 +128,9 @@ export const usePublishCloudflareDns = (
           payload,
         })
       ),
-    onSuccess: (result) => {
+    onSuccess: async (result) => {
       if (result.mode === "apply") {
-        changeDomains((domains) =>
+        await changeDomains((domains) =>
           domains.map((domain) =>
             domain.id === result.domain.id ? result.domain : domain
           )

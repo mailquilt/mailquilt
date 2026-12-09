@@ -105,11 +105,18 @@ export const renderInAppRouter = (
  * and the tab's Organization. Returns the router, so a test can see where a
  * link went.
  */
-export const renderWithOrganizations = (ui: React.ReactNode) =>
+export const renderWithOrganizations = (
+  ui: React.ReactNode,
+  options?: {
+    readonly initialEntries?: string[];
+    readonly queryClient?: QueryClient;
+  }
+) =>
   renderInAppRouter(
     <AccountContext value={ADA}>
       <TestOrganizationsProvider>
         <Sidebar.Provider>{ui}</Sidebar.Provider>
       </TestOrganizationsProvider>
-    </AccountContext>
+    </AccountContext>,
+    options
   );
