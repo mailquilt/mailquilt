@@ -356,6 +356,65 @@ describe("checking a Sending Domain's DNS", () => {
     })
   );
 
+  it.effect(
+    "is ready when one DKIM selector publishes an active key and the others publish standby empty keys",
+    () =>
+      Effect.gen(function* standbyRotationKeys() {
+        const check = yield* checkSendingDomainDns({
+          ...ACME,
+          dkimSelectors: ["s1", "s2", "s3"],
+        }).pipe(
+          Effect.provide(
+            zone({
+              "_dmarc.acme.example": [txt("v=DMARC1; p=reject")],
+              "acme.example": [txt("v=spf1 -all")],
+              "s1._domainkey.acme.example": [txt("p=")],
+              "s2._domainkey.acme.example": [txt(`p=${PUBLISHED}`)],
+              "s3._domainkey.acme.example": [txt("p=")],
+            })
+          )
+        );
+
+        assert.strictEqual(check.status, "ready");
+        assert.strictEqual(check.dkim.length, 3);
+        assert.isTrue(
+          check.dkim.every(
+            (selector) =>
+              selector.status === "pass" && selector.problem === null
+          )
+        );
+      })
+  );
+
+  it.effect(
+    "is blocked when every DKIM selector publishes only an empty key",
+    () =>
+      Effect.gen(function* allRevokedSelectors() {
+        const check = yield* checkSendingDomainDns({
+          ...ACME,
+          dkimSelectors: ["s1", "s2"],
+        }).pipe(
+          Effect.provide(
+            zone({
+              "_dmarc.acme.example": [txt("v=DMARC1; p=reject")],
+              "acme.example": [txt("v=spf1 -all")],
+              "s1._domainkey.acme.example": [txt("p=")],
+              "s2._domainkey.acme.example": [txt("p=")],
+            })
+          )
+        );
+
+        assert.strictEqual(check.status, "blocked");
+        assert.strictEqual(check.dkim.length, 2);
+        assert.isTrue(
+          check.dkim.every(
+            (selector) =>
+              selector.status === "fail" && selector.problem === "revoked"
+          )
+        );
+      })
+  );
+
   it.effect("is blocked when no DMARC record is found up the tree", () =>
     Effect.gen(function* missingDmarc() {
       const check = yield* checkSendingDomainDns({
