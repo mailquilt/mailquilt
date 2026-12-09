@@ -6,6 +6,7 @@ import {
   Link,
   LinkButton,
   Radio,
+  Switch,
 } from "@cloudflare/kumo";
 import { SignUpPolicySchema, SuspensionReason } from "@repo/domain";
 import type {
@@ -47,8 +48,10 @@ import {
   useUnsuspendOrganization,
   useUpdateSignUp,
   useUpdateSystemMailer,
+  useUpdateTelemetry,
 } from "./instance-api.ts";
 import type { SystemMailerToSave } from "./instance-api.ts";
+import { TelemetryDocsLink } from "./telemetry-docs-link.tsx";
 
 const signUpErrorMessage = (error: Error) =>
   matchApiError(error, {
@@ -670,6 +673,116 @@ const InstanceOrganizationsSection = () => {
   );
 };
 
+const telemetryErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t save usage telemetry. Check your connection, then try again.",
+    overrides: {
+      InstanceAdminRequired:
+        "Only the instance administrator can change usage telemetry.",
+      TelemetryDisabledByEnvironment:
+        "Environment variables on the server now disable telemetry. Reload the page to see them.",
+    },
+  });
+
+const TelemetrySection = ({
+  telemetry,
+}: {
+  telemetry: InstanceSettings["telemetry"];
+}) => {
+  const update = useUpdateTelemetry();
+  const toasts = useConfirmationToast();
+  const [pendingValue, setPendingValue] = useState<boolean | null>(null);
+  const checked = pendingValue ?? telemetry.enabled;
+  const switchId = useId();
+  const labelId = useId();
+  const descId = useId();
+
+  const about =
+    "Anonymous server-side counts, feature usage, and provider types help prioritize what Mailquilt builds next.";
+
+  if (telemetry.source === "environment") {
+    return (
+      <SettingsSection about={about} title="Usage telemetry">
+        <div className="rounded-lg bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline">
+          <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-base sm:grid-cols-[6.5rem_minmax(0,1fr)]">
+            <Setting label="Status">Disabled</Setting>
+          </dl>
+        </div>
+        <p className="-mt-2 text-sm leading-5 text-pretty text-kumo-subtle">
+          Disabled by <code className="mq-inline-mono">DISABLE_TELEMETRY</code>{" "}
+          or <code className="mq-inline-mono">DO_NOT_TRACK</code> environment
+          variables on the server. Change them there and restart Mailquilt.
+        </p>
+      </SettingsSection>
+    );
+  }
+
+  return (
+    <SettingsSection about={about} title="Usage telemetry">
+      <div className="flex flex-col gap-4">
+        <div className="flex items-start justify-between gap-6">
+          <div className="flex min-w-0 flex-col gap-1">
+            <label
+              className="cursor-pointer text-base font-medium text-kumo-strong"
+              htmlFor={switchId}
+              id={labelId}
+            >
+              Send anonymous usage telemetry
+            </label>
+            <p className="text-sm leading-5 text-pretty text-kumo-subtle">
+              <span id={descId}>
+                No browser scripts, cookies, email addresses, domains, or
+                message content.
+              </span>{" "}
+              <TelemetryDocsLink />
+            </p>
+          </div>
+          <div className="shrink-0 pt-0.5">
+            <Switch
+              aria-busy={update.isPending}
+              aria-describedby={descId}
+              aria-labelledby={labelId}
+              checked={checked}
+              className="relative after:absolute after:-inset-x-2 after:-inset-y-2.5"
+              id={switchId}
+              onCheckedChange={(next) => {
+                if (update.isPending) {
+                  return;
+                }
+
+                if (update.isError) {
+                  update.reset();
+                }
+
+                setPendingValue(next);
+                update.mutate(next, {
+                  onSettled: () => setPendingValue(null),
+                  onSuccess: (_, saved) => {
+                    toasts.add({
+                      title: saved
+                        ? "Usage telemetry turned on"
+                        : "Usage telemetry turned off",
+                    });
+                  },
+                });
+              }}
+            />
+          </div>
+        </div>
+        {update.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={telemetryErrorMessage(update.error)}
+            variant="error"
+          />
+        ) : null}
+      </div>
+    </SettingsSection>
+  );
+};
+
 const Settings = ({ settings }: { settings: InstanceSettings }) => {
   const { state } = useLocation();
 
@@ -694,6 +807,7 @@ const Settings = ({ settings }: { settings: InstanceSettings }) => {
       <div>
         <SignUpSection current={settings.signUp} />
         <SystemMailerSection mailer={settings.systemMailer} />
+        <TelemetrySection telemetry={settings.telemetry} />
         <InstanceOrganizationsSection />
       </div>
     </>

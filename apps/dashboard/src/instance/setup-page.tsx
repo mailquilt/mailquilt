@@ -1,6 +1,6 @@
-import { Banner, Button } from "@cloudflare/kumo";
+import { Banner, Button, Checkbox } from "@cloudflare/kumo";
 import { Navigate, useNavigate } from "@tanstack/react-router";
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import {
@@ -13,6 +13,7 @@ import { WarningIcon } from "../icons/icons.tsx";
 import { AuthHeading } from "../layout/auth-layout.tsx";
 import { useMarkSetUp, useSetUpInstance } from "./instance-api.ts";
 import { useInstanceStatusOfGate } from "./setup-gate.tsx";
+import { TelemetryDocsLink } from "./telemetry-docs-link.tsx";
 
 /**
  * First-run setup, for whoever reaches a fresh install first: it makes the
@@ -28,9 +29,11 @@ export const SetupPage = () => {
   const navigate = useNavigate();
   const status = useInstanceStatusOfGate();
 
+  const [telemetryEnabled, setTelemetryEnabled] = useState(true);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileError, setTurnstileError] = useState<string | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
+  const telemetryDescId = useId();
 
   const handleToken = useCallback((token: string | null) => {
     setTurnstileToken(token);
@@ -88,12 +91,32 @@ export const SetupPage = () => {
         <>
           <NewAccountForm
             afterFields={
-              <TurnstileWidget
-                error={turnstileError}
-                onToken={handleToken}
-                resetSignal={resetSignal}
-                siteKey={status.turnstileSiteKey}
-              />
+              <>
+                {status.hosted ? null : (
+                  <div className="flex flex-col gap-1.5 pt-1">
+                    <Checkbox
+                      aria-describedby={telemetryDescId}
+                      checked={telemetryEnabled}
+                      label="Send anonymous usage telemetry"
+                      onCheckedChange={setTelemetryEnabled}
+                    />
+                    <p className="pl-6 text-sm leading-5 text-pretty text-kumo-subtle">
+                      <span id={telemetryDescId}>
+                        Server-side counts, feature usage, and provider types—no
+                        emails, domains, or message content. Change anytime in
+                        Instance settings.
+                      </span>{" "}
+                      <TelemetryDocsLink />
+                    </p>
+                  </div>
+                )}
+                <TurnstileWidget
+                  error={turnstileError}
+                  onToken={handleToken}
+                  resetSignal={resetSignal}
+                  siteKey={status.turnstileSiteKey}
+                />
+              </>
             }
             busy={setUp.isPending}
             busyLabel="Creating admin account…"
@@ -107,7 +130,13 @@ export const SetupPage = () => {
               }
 
               setUp.mutate(
-                { ...account, turnstileToken },
+                {
+                  ...account,
+                  telemetryEnabled: status.hosted
+                    ? undefined
+                    : telemetryEnabled,
+                  turnstileToken,
+                },
                 {
                   onError: () => {
                     if (status.turnstileSiteKey) {

@@ -227,7 +227,65 @@ describe("first-run setup", () => {
       email: "grace@example.com",
       name: "Grace",
       password: "an instance admin's password",
+      telemetryEnabled: true,
     });
+  });
+
+  it("lets a self-hoster opt out of anonymous telemetry during setup and hides the checkbox in hosted mode", async () => {
+    let madeAdmin: unknown;
+    answerStatus({ setUp: false, signUp: "invite-only" });
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
+      http.post("*/api/instance/setup", async ({ request }) => {
+        madeAdmin = await request.json();
+
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post("*/api/auth/sign-in/email", () =>
+        HttpResponse.json(
+          { code: "INVALID", message: "try again" },
+          { status: 401 }
+        )
+      )
+    );
+
+    renderAt("/setup");
+
+    const checkbox = await screen.findByRole("checkbox", {
+      name: "Send anonymous usage telemetry",
+    });
+
+    expect(checkbox.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByText("Send anonymous usage telemetry"));
+    expect(checkbox.getAttribute("aria-checked")).toBe("false");
+    fillAndSubmit();
+
+    await expect(
+      screen.findByRole("heading", { name: "Sign in" })
+    ).resolves.toBeDefined();
+    expect(madeAdmin).toStrictEqual({
+      email: "grace@example.com",
+      name: "Grace",
+      password: "an instance admin's password",
+      telemetryEnabled: false,
+    });
+
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          ...statusPayload({
+            setUp: false,
+            signUp: "open",
+          }),
+          hosted: true,
+        })
+      )
+    );
+    renderAt("/setup");
+    await screen.findByLabelText("Your name");
+    expect(
+      screen.queryByRole("checkbox", { name: "Send anonymous usage telemetry" })
+    ).toBeNull();
   });
 
   it("isn't sent back to setup by a status answer that left before setup finished", async () => {
