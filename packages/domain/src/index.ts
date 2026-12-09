@@ -71,6 +71,8 @@ export { CampaignNotSending } from "./campaign-not-sending.ts";
 
 export { CampaignNotFound } from "./campaign-not-found.ts";
 
+export { CampaignOverview } from "./campaign-overview.ts";
+
 export { CampaignPage } from "./campaign-page.ts";
 
 export {

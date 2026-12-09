@@ -26,6 +26,7 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   ["campaigns.create", ["campaigns:write"]],
   ["campaigns.get", ["campaigns:read"]],
   ["campaigns.list", ["campaigns:read"]],
+  ["campaigns.overview", ["campaigns:read"]],
   ["campaigns.pause", ["campaigns:write"]],
   ["campaigns.preview", ["campaigns:read", "contacts:read"]],
   ["campaigns.report", ["campaigns:read"]],

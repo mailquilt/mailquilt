@@ -10,8 +10,7 @@ import type { ContactSearch } from "../audience/contact-search.ts";
 import { formatCount } from "../audience/format.ts";
 import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
 import type { StepState } from "../brand/quilt-block.tsx";
-import type { CampaignSearch } from "../campaigns/campaign-search.ts";
-import { useCampaignPage } from "../campaigns/campaigns-api.ts";
+import { useCampaignOverview } from "../campaigns/campaigns-api.ts";
 import { useSendingDomains } from "../domains/domains-api.ts";
 import { PlusIcon } from "../icons/icons.tsx";
 import { LoadFailed } from "../layout/empty-state.tsx";
@@ -506,7 +505,6 @@ const NO_ORGANIZATION = OrganizationIdSchema.make(
 );
 
 const EMPTY_CONTACT_SEARCH: ContactSearch = {};
-const EMPTY_CAMPAIGN_SEARCH: CampaignSearch = {};
 
 const retryFailedQueries = (
   queries: readonly {
@@ -537,11 +535,6 @@ const waitingForData = (query: {
   readonly isPending: boolean;
   readonly isPlaceholderData: boolean;
 }) => loadingFirstTime(query) || query.isPlaceholderData;
-
-const hasActiveCampaign = (campaigns: readonly { readonly status: string }[]) =>
-  campaigns.some(
-    (campaign) => campaign.status !== "draft" && campaign.status !== "cancelled"
-  );
 
 /**
  * How many setup steps are done, the first connected provider's name, and
@@ -576,9 +569,8 @@ export const useSetupProgress = () => {
     checkAudienceAndCampaigns
   );
 
-  const campaigns = useCampaignPage(
+  const campaignOverview = useCampaignOverview(
     organizationId,
-    EMPTY_CAMPAIGN_SEARCH,
     checkAudienceAndCampaigns
   );
 
@@ -609,19 +601,19 @@ export const useSetupProgress = () => {
     };
   }
 
-  if (waitingForData(contacts) || waitingForData(campaigns)) {
+  if (waitingForData(contacts) || waitingForData(campaignOverview)) {
     return;
   }
 
   if (
     contacts.data === undefined ||
     contacts.data === null ||
-    campaigns.data === undefined
+    campaignOverview.data === undefined
   ) {
     return {
       connectedProvider: first.name,
       doneCount: 3,
-      failed: retryFailedQueries([contacts, campaigns]),
+      failed: retryFailedQueries([contacts, campaignOverview]),
       readyDomain: ready.domain,
     };
   }
@@ -636,7 +628,7 @@ export const useSetupProgress = () => {
     };
   }
 
-  const sentCampaign = hasActiveCampaign(campaigns.data.campaigns);
+  const sentCampaign = campaignOverview.data.hasActiveCampaign;
 
   return {
     connectedProvider: first.name,

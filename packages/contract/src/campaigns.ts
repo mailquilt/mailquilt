@@ -3,6 +3,7 @@ import {
   CampaignDraft,
   CampaignIdSchema,
   CampaignLists,
+  CampaignOverview,
   CampaignPage,
   CampaignPreview,
   CampaignPreviewRequest,
@@ -104,6 +105,22 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
       payload: CampaignDraft,
       success: Campaign.pipe(HttpApiSchema.status(201)),
     })
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "overview",
+      "/organizations/:organizationId/campaigns/overview",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: CampaignOverview,
+      }
+    )
   )
   .add(
     HttpApiEndpoint.get(

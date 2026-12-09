@@ -18,6 +18,7 @@ export {
   countRecipients,
   createCampaign,
   getCampaign,
+  getCampaignOverview,
   getCampaignReport,
   handleQueueMessage,
   listCampaigns,

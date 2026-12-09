@@ -642,6 +642,11 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "member",
   },
+  "GET /api/organizations/:organizationId/campaigns/overview": {
+    call: (client, { organizationId }) =>
+      client.campaigns.overview({ params: { organizationId } }),
+    role: "member",
+  },
   "GET /api/organizations/:organizationId/campaigns/recipient-count": {
     call: (client, { listId, organizationId }) =>
       client.campaigns.countRecipients({

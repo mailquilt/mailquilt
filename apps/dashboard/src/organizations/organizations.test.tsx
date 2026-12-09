@@ -43,6 +43,15 @@ const DEFAULT_HANDLERS = [
       total: 0,
     })
   ),
+  http.get("*/api/organizations/:organizationId/campaigns/overview", () =>
+    HttpResponse.json({
+      delivered: { campaigns: 0, sent: 0, total: 0 },
+      drafts: 0,
+      hasActiveCampaign: false,
+      nextScheduled: null,
+      total: 0,
+    })
+  ),
   http.get("*/api/organizations/:organizationId/sending-domains", () =>
     HttpResponse.json([])
   ),

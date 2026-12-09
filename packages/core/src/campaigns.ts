@@ -4,6 +4,7 @@ import type {
   CampaignLists,
   CampaignId,
   CampaignNotFound,
+  CampaignOverview,
   CampaignPage,
   CampaignPreviewRequest,
   CampaignReport,
@@ -182,6 +183,12 @@ export class Campaigns extends Context.Service<
     readonly page: (
       filter: CampaignFilter
     ) => Effect.Effect<CampaignPage, never, CurrentOrganization>;
+    /** Organization-wide Campaign summary for the Home overview and onboarding progress. */
+    readonly overview: () => Effect.Effect<
+      CampaignOverview,
+      never,
+      CurrentOrganization
+    >;
     /**
      * Moves a draft to `sending`, or with `scheduledAt`, a Campaign
      * scheduled for that instant, only if `fromEmail`, `trackOpens`, and
@@ -456,6 +463,14 @@ export const listCampaigns = (filter: CampaignFilter) =>
     const campaigns = yield* Campaigns;
 
     return yield* campaigns.page(filter);
+  });
+
+/** Organization-wide Campaign summary for the Home overview and onboarding progress. */
+export const getCampaignOverview = () =>
+  Effect.gen(function* getOrganizationCampaignOverview() {
+    const campaigns = yield* Campaigns;
+
+    return yield* campaigns.overview();
   });
 
 const PREVIEW_DEFAULT_EMAIL = "preview@example.com";

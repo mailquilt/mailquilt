@@ -12,6 +12,7 @@ import {
   CampaignNotDraft,
   CampaignNotFound,
   CampaignNotSending,
+  CampaignOverview,
   CampaignPage,
   CampaignReport,
   ContactIdSchema,
@@ -50,7 +51,22 @@ const decodeCampaign = Schema.decodeUnknownEffect(Campaign);
 
 const decodePage = Schema.decodeUnknownEffect(CampaignPage);
 
+const decodeOverview = Schema.decodeUnknownEffect(CampaignOverview);
+
 const decodeReport = Schema.decodeUnknownEffect(CampaignReport);
+
+const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+
+const parseBigIntCount = (value: bigint | number | string) => {
+  const parsed = BigInt(value);
+
+  return parsed >= 0n && parsed <= MAX_SAFE_BIGINT
+    ? Number(parsed)
+    : Number.NaN;
+};
+
+const toUtcDateTime = (value: Date | string) =>
+  DateTime.fromDateUnsafe(value instanceof Date ? value : new Date(value));
 
 const summaryColumns = {
   createdAt: campaigns.createdAt,
@@ -565,6 +581,98 @@ export const CampaignsLive = Layer.effect(
             sent,
             softBounced: row.softBounced ?? 0,
             unsubscribed: row.unsubscribed ?? 0,
+          }).pipe(Effect.orDie);
+        }),
+
+      overview: () =>
+        Effect.gen(function* campaignOverview() {
+          const organization = yield* currentOrganizationId;
+
+          const { rows } = yield* db
+            .execute<{
+              readonly deliveredCampaigns: number | string;
+              readonly deliveredSent: number | string;
+              readonly deliveredTotal: number | string;
+              readonly drafts: number | string;
+              readonly hasActiveCampaign: boolean;
+              readonly nextScheduledAt: Date | string | null;
+              readonly nextScheduledId: string | null;
+              readonly nextScheduledMissed: string | null;
+              readonly nextScheduledSubject: string | null;
+              readonly nextScheduledTimeZone: string | null;
+              readonly total: number | string;
+            }>(sql`
+              with totals as (
+                select
+                  count(*) as total,
+                  count(*) filter (where status = 'draft') as drafts,
+                  coalesce(bool_or(status not in ('draft', 'cancelled')), false) as has_active_campaign,
+                  count(*) filter (where status in ('sent', 'sending', 'paused', 'cancelled')) as delivered_campaigns,
+                  coalesce(sum(recipients_sent) filter (where status in ('sent', 'sending', 'paused', 'cancelled')), 0) as delivered_sent,
+                  coalesce(sum(recipients_total) filter (where status in ('sent', 'sending', 'paused', 'cancelled')), 0) as delivered_total
+                from ${campaigns}
+                where organization_id = ${organization}
+              ),
+              next_scheduled as (
+                select
+                  id,
+                  subject,
+                  scheduled_at,
+                  schedule_time_zone,
+                  schedule_missed
+                from ${campaigns}
+                where organization_id = ${organization}
+                  and status = 'scheduled'
+                  and scheduled_at is not null
+                order by scheduled_at asc, id asc
+                limit 1
+              )
+              select
+                t.total as "total",
+                t.drafts as "drafts",
+                t.has_active_campaign as "hasActiveCampaign",
+                t.delivered_campaigns as "deliveredCampaigns",
+                t.delivered_sent as "deliveredSent",
+                t.delivered_total as "deliveredTotal",
+                n.id as "nextScheduledId",
+                n.subject as "nextScheduledSubject",
+                n.scheduled_at as "nextScheduledAt",
+                n.schedule_time_zone as "nextScheduledTimeZone",
+                n.schedule_missed as "nextScheduledMissed"
+              from totals t
+              left join next_scheduled n on true
+            `)
+            .pipe(Effect.orDie);
+
+          const [row] = rows;
+
+          const nextScheduled =
+            row?.nextScheduledId !== null &&
+            row?.nextScheduledId !== undefined &&
+            row.nextScheduledAt !== null &&
+            row.nextScheduledSubject !== null &&
+            row.nextScheduledTimeZone !== null
+              ? {
+                  id: row.nextScheduledId,
+                  schedule: {
+                    at: toUtcDateTime(row.nextScheduledAt),
+                    missed: row.nextScheduledMissed,
+                    timeZone: row.nextScheduledTimeZone,
+                  },
+                  subject: row.nextScheduledSubject,
+                }
+              : null;
+
+          return yield* decodeOverview({
+            delivered: {
+              campaigns: parseBigIntCount(row?.deliveredCampaigns ?? 0),
+              sent: parseBigIntCount(row?.deliveredSent ?? 0),
+              total: parseBigIntCount(row?.deliveredTotal ?? 0),
+            },
+            drafts: parseBigIntCount(row?.drafts ?? 0),
+            hasActiveCampaign: row?.hasActiveCampaign === true,
+            nextScheduled,
+            total: parseBigIntCount(row?.total ?? 0),
           }).pipe(Effect.orDie);
         }),
 

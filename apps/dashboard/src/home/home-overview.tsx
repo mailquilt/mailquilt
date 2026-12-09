@@ -1,5 +1,6 @@
 import { Badge, Banner, LayerCard, LinkButton } from "@cloudflare/kumo";
 import type {
+  CampaignOverview,
   CampaignSummary,
   List,
   Organization,
@@ -7,7 +8,7 @@ import type {
   SendingDomain,
 } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
-import { Array as Arr, DateTime, Order } from "effect";
+import { Array as Arr, Order } from "effect";
 
 import {
   useContactPage,
@@ -20,7 +21,10 @@ import type { SuppressionSearch } from "../audience/suppression-search.ts";
 import { formatSince, formatTime } from "../campaigns/campaign-dates.ts";
 import type { CampaignSearch } from "../campaigns/campaign-search.ts";
 import { CampaignBlock } from "../campaigns/campaign-status.tsx";
-import { useCampaignPage } from "../campaigns/campaigns-api.ts";
+import {
+  useCampaignOverview,
+  useCampaignPage,
+} from "../campaigns/campaigns-api.ts";
 import {
   blockedBy,
   recordsOf,
@@ -64,27 +68,6 @@ const rateSummary = (connection: ProviderConnection) =>
   connection.emailsPerMinute === null
     ? connection.from.email
     : `${formatCount(connection.emailsPerMinute)} / min · ${connection.from.email}`;
-
-const nextScheduledOf = (campaigns: readonly CampaignSummary[]) => {
-  let earliest: CampaignSummary | undefined;
-
-  for (const campaign of campaigns) {
-    if (campaign.status !== "scheduled" || campaign.schedule === null) {
-      continue;
-    }
-
-    if (
-      earliest === undefined ||
-      earliest.schedule === null ||
-      DateTime.toEpochMillis(campaign.schedule.at) <
-        DateTime.toEpochMillis(earliest.schedule.at)
-    ) {
-      earliest = campaign;
-    }
-  }
-
-  return earliest;
-};
 
 const listTailOf = (
   campaign: CampaignSummary,
@@ -164,10 +147,10 @@ const campaignSubline = (
 };
 
 const scheduleSummary = (
-  nextScheduled: CampaignSummary | undefined,
+  nextScheduled: CampaignOverview["nextScheduled"],
   draftCount: number
 ) => {
-  if (nextScheduled !== undefined && nextScheduled.schedule !== null) {
+  if (nextScheduled !== null) {
     return {
       detail: `${formatTime(nextScheduled.schedule.at)} · ${nextScheduled.subject}`,
       label: "Next scheduled",
@@ -188,24 +171,6 @@ const domainSummary = (blockedCount: number, totalCount: number) => {
   }
 
   return totalCount === 0 ? "No domains added" : "All domains passing";
-};
-
-const deliveryTotalsOf = (campaigns: readonly CampaignSummary[]) => {
-  let count = 0;
-  let sent = 0;
-  let failed = 0;
-
-  for (const campaign of campaigns) {
-    if (!isDeliveredCampaign(campaign)) {
-      continue;
-    }
-
-    count += 1;
-    sent += campaign.recipients.sent;
-    failed += campaign.recipients.failed;
-  }
-
-  return { count, failed, sent };
 };
 
 const DomainAlertBanner = ({
@@ -500,6 +465,116 @@ const SendingSetupCard = ({
   );
 };
 
+const EMPTY_DELIVERED = {
+  campaigns: 0,
+  sent: 0,
+  total: 0,
+} as const;
+
+const deliveredDetailOf = (delivered: CampaignOverview["delivered"]) =>
+  delivered.campaigns === 0
+    ? "No sends yet"
+    : `${deliveryRate(delivered.sent, delivered.total)} across ${plural(delivered.campaigns, "campaign", "campaigns")}`;
+
+const audienceDetailOf = (listCount: number, suppressedTotal: number) =>
+  suppressedTotal > 0
+    ? `${plural(listCount, "list", "lists")} · ${formatCount(suppressedTotal)} suppressed`
+    : plural(listCount, "list", "lists");
+
+const domainHealthOf = (domains: readonly SendingDomain[]) => {
+  const blocked: SendingDomain[] = [];
+  let readyCount = 0;
+
+  for (const domain of domains) {
+    const status = statusOf(domain);
+
+    if (status === "blocked") {
+      blocked.push(domain);
+    } else if (status === "ready" || status === "warning") {
+      readyCount += 1;
+    }
+  }
+
+  return { blocked, readyCount };
+};
+
+const isWaitingForQuery = (query: {
+  readonly data: unknown;
+  readonly isPending: boolean;
+  readonly isPlaceholderData: boolean;
+}) => (query.isPending && query.data === undefined) || query.isPlaceholderData;
+
+const isFailedQuery = (query: {
+  readonly data: unknown;
+  readonly isError: boolean;
+}) => query.isError && query.data === undefined;
+
+const retryErroredQueries = (
+  queries: readonly {
+    readonly isError: boolean;
+    readonly refetch: () => Promise<object>;
+  }[]
+) => {
+  for (const query of queries) {
+    if (query.isError) {
+      void query.refetch();
+    }
+  }
+};
+
+const overviewDataOf = ({
+  campaignOverview,
+  campaigns,
+  connections,
+  contactsTotal,
+  domains,
+  lists,
+  suppressedTotal,
+}: {
+  readonly campaignOverview: CampaignOverview | undefined;
+  readonly campaigns:
+    | {
+        readonly campaigns: readonly CampaignSummary[];
+        readonly total: number;
+      }
+    | undefined;
+  readonly connections: readonly ProviderConnection[];
+  readonly contactsTotal: number;
+  readonly domains: readonly SendingDomain[];
+  readonly lists: readonly List[];
+  readonly suppressedTotal: number;
+}) => {
+  const campaignList = campaigns?.campaigns ?? [];
+
+  const campaignTotal =
+    campaignOverview?.total ?? campaigns?.total ?? campaignList.length;
+
+  const delivered = campaignOverview?.delivered ?? EMPTY_DELIVERED;
+  const nextScheduled = campaignOverview?.nextScheduled ?? null;
+  const draftCount = campaignOverview?.drafts ?? 0;
+  const { blocked: blockedDomains, readyCount } = domainHealthOf(domains);
+
+  return {
+    audienceDetail: audienceDetailOf(lists.length, suppressedTotal),
+    blockedDomains,
+    campaignTotal,
+    connections,
+    contactTotal: contactsTotal,
+    delivered,
+    deliveredDetail: deliveredDetailOf(delivered),
+    domainDetail: domainSummary(blockedDomains.length, domains.length),
+    domains,
+    listNames: new Map(lists.map((list) => [list.id, list.name])),
+    lists,
+    providerNames: new Map(
+      connections.map((connection) => [connection.id, connection.name])
+    ),
+    readyCount,
+    recentCampaigns: campaignList.slice(0, MAX_RECENT_CAMPAIGNS),
+    schedule: scheduleSummary(nextScheduled, draftCount),
+  };
+};
+
 /**
  * Post-onboarding Home dashboard shown once all five setup steps are complete:
  * unified 4-metric overview strip, conditional DNS alert banner, recent
@@ -515,6 +590,7 @@ export const HomeOverview = ({
 }) => {
   const contacts = useContactPage(organization.id, EMPTY_CONTACT_SEARCH);
   const campaigns = useCampaignPage(organization.id, EMPTY_CAMPAIGN_SEARCH);
+  const campaignOverview = useCampaignOverview(organization.id);
   const listsQuery = useLists(organization.id);
 
   const suppressions = useSuppressionPage(
@@ -528,19 +604,15 @@ export const HomeOverview = ({
   const queries = [
     contacts,
     campaigns,
+    campaignOverview,
     listsQuery,
     suppressions,
     connectionsQuery,
     domainsQuery,
   ] as const;
 
-  const loadingFirstTime = queries.some(
-    (query) => query.isPending && query.data === undefined
-  );
-
-  const failedWithoutData = queries.some(
-    (query) => query.isError && query.data === undefined
-  );
+  const loadingFirstTime = queries.some(isWaitingForQuery);
+  const failedWithoutData = queries.some(isFailedQuery);
 
   if (loadingFirstTime) {
     return <PageAreaLoading label="Loading your overview" />;
@@ -555,13 +627,7 @@ export const HomeOverview = ({
           titleDetail="Overview"
         />
         <LoadFailed
-          onRetry={() => {
-            for (const query of queries) {
-              if (query.isError) {
-                void query.refetch();
-              }
-            }
-          }}
+          onRetry={() => retryErroredQueries(queries)}
           retrying={queries.some((query) => query.isFetching)}
           title="Your overview didn’t load"
         />
@@ -569,51 +635,31 @@ export const HomeOverview = ({
     );
   }
 
-  const contactTotal = contacts.data?.total ?? 0;
-  const campaignList = campaigns.data?.campaigns ?? [];
-  const campaignTotal = campaigns.data?.total ?? campaignList.length;
-  const lists = listsQuery.data ?? [];
-  const suppressedTotal = suppressions.data?.total ?? 0;
-  const connections = connectionsQuery.data ?? [];
-  const domains = domainsQuery.data ?? [];
-
-  const delivered = deliveryTotalsOf(campaignList);
-  const nextScheduled = nextScheduledOf(campaignList);
-
-  const draftCount = campaignList.filter(
-    (campaign) => campaign.status === "draft"
-  ).length;
-
-  const readyCount = domains.filter((domain) => {
-    const status = statusOf(domain);
-
-    return status === "ready" || status === "warning";
-  }).length;
-
-  const blockedDomains = domains.filter(
-    (domain) => statusOf(domain) === "blocked"
-  );
-
-  const listNames = new Map(lists.map((list) => [list.id, list.name]));
-
-  const providerNames = new Map(
-    connections.map((connection) => [connection.id, connection.name])
-  );
-
-  const recentCampaigns = campaignList.slice(0, MAX_RECENT_CAMPAIGNS);
-
-  const audienceDetail =
-    suppressedTotal > 0
-      ? `${plural(lists.length, "list", "lists")} · ${formatCount(suppressedTotal)} suppressed`
-      : plural(lists.length, "list", "lists");
-
-  const deliveredDetail =
-    delivered.count === 0
-      ? "No sends yet"
-      : `${deliveryRate(delivered.sent, delivered.sent + delivered.failed)} across ${plural(delivered.count, "campaign", "campaigns")}`;
-
-  const schedule = scheduleSummary(nextScheduled, draftCount);
-  const domainDetail = domainSummary(blockedDomains.length, domains.length);
+  const {
+    audienceDetail,
+    blockedDomains,
+    campaignTotal,
+    connections,
+    contactTotal,
+    delivered,
+    deliveredDetail,
+    domainDetail,
+    domains,
+    listNames,
+    lists,
+    providerNames,
+    readyCount,
+    recentCampaigns,
+    schedule,
+  } = overviewDataOf({
+    campaignOverview: campaignOverview.data,
+    campaigns: campaigns.data,
+    connections: connectionsQuery.data ?? [],
+    contactsTotal: contacts.data?.total ?? 0,
+    domains: domainsQuery.data ?? [],
+    lists: listsQuery.data ?? [],
+    suppressedTotal: suppressions.data?.total ?? 0,
+  });
 
   return (
     <PageFrame>

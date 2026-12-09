@@ -120,6 +120,10 @@ const TENANT_ENDPOINTS = {
         providerConnectionId,
       },
     }),
+  "GET /api/organizations/:organizationId/campaigns/overview": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.campaigns.overview({ params: { organizationId } }),
   "GET /api/organizations/:organizationId/campaigns/recipient-count": (
     client: Client,
     { listId, organizationId }: Target

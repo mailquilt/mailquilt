@@ -29,6 +29,9 @@ const campaignsKey = (organizationId: OrganizationId) =>
 const pagesKey = (organizationId: OrganizationId) =>
   [...campaignsKey(organizationId), "pages"] as const;
 
+const overviewKey = (organizationId: OrganizationId) =>
+  [...campaignsKey(organizationId), "overview"] as const;
+
 const campaignKey = (organizationId: OrganizationId, campaignId: CampaignId) =>
   [...campaignsKey(organizationId), "one", campaignId] as const;
 
@@ -81,6 +84,24 @@ export const useCampaignPage = (
     staleTime: options?.staleTime ?? 0,
   });
 };
+
+/**
+ * Organization-wide Campaign summary for the Home overview and onboarding
+ * progress, aggregated across every Campaign in the Organization.
+ */
+export const useCampaignOverview = (
+  organizationId: OrganizationId,
+  enabled = true
+) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) => client.campaigns.overview({ params: { organizationId } }),
+        signal
+      ),
+    queryKey: overviewKey(organizationId),
+  });
 
 const SCHEDULED_POLL_MAX_MS = 60 * 60 * 1000;
 
@@ -214,15 +235,21 @@ const useKeepCampaign = (organizationId: OrganizationId) => {
     void queryClient.invalidateQueries({
       queryKey: pagesKey(organizationId),
     });
+    void queryClient.invalidateQueries({
+      queryKey: overviewKey(organizationId),
+    });
   };
 };
 
-/** Asks again for the pages of Campaigns, such as once one has been sent. */
+/** Asks again for the pages of Campaigns and their overview, such as once one has been sent. */
 export const useRefreshCampaignPages = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
 
   return () =>
-    queryClient.invalidateQueries({ queryKey: pagesKey(organizationId) });
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: pagesKey(organizationId) }),
+      queryClient.invalidateQueries({ queryKey: overviewKey(organizationId) }),
+    ]);
 };
 
 /** Saves a new draft. */

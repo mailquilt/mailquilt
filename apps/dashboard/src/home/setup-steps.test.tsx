@@ -23,6 +23,9 @@ const CONTACTS = "*/api/organizations/:organizationId/contacts";
 
 const CAMPAIGNS = "*/api/organizations/:organizationId/campaigns";
 
+const CAMPAIGN_OVERVIEW =
+  "*/api/organizations/:organizationId/campaigns/overview";
+
 const NO_DOMAINS = http.get(DOMAINS, () => HttpResponse.json([]));
 
 const NO_CONTACTS = http.get(CONTACTS, () =>
@@ -41,6 +44,16 @@ const NO_CAMPAIGNS = http.get(CAMPAIGNS, () =>
     next: null,
     previous: null,
     start: 0,
+    total: 0,
+  })
+);
+
+const NO_CAMPAIGN_OVERVIEW = http.get(CAMPAIGN_OVERVIEW, () =>
+  HttpResponse.json({
+    delivered: { campaigns: 0, sent: 0, total: 0 },
+    drafts: 0,
+    hasActiveCampaign: false,
+    nextScheduled: null,
     total: 0,
   })
 );
@@ -177,7 +190,8 @@ describe("setup steps", () => {
       }),
       NO_DOMAINS,
       NO_CONTACTS,
-      NO_CAMPAIGNS
+      NO_CAMPAIGNS,
+      NO_CAMPAIGN_OVERVIEW
     );
 
     renderWithOrganizations(<SignedInHome />);
@@ -238,7 +252,8 @@ describe("setup steps", () => {
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.get(DOMAINS, () => HttpResponse.json(domains)),
       NO_CONTACTS,
-      NO_CAMPAIGNS
+      NO_CAMPAIGNS,
+      NO_CAMPAIGN_OVERVIEW
     );
 
     renderWithOrganizations(<SetupSteps />);
@@ -273,7 +288,7 @@ describe("setup steps", () => {
 
   it("leads to importing contacts and creating a campaign once the domain is ready", async () => {
     let contactTotal = 0;
-    let campaigns: readonly object[] = [];
+    let hasActiveCampaign = false;
 
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
@@ -288,13 +303,15 @@ describe("setup steps", () => {
           total: contactTotal,
         })
       ),
-      http.get(CAMPAIGNS, () =>
+      http.get(CAMPAIGN_OVERVIEW, () =>
         HttpResponse.json({
-          campaigns,
-          next: null,
-          previous: null,
-          start: 0,
-          total: campaigns.length,
+          delivered: hasActiveCampaign
+            ? { campaigns: 1, sent: 12, total: 12 }
+            : { campaigns: 0, sent: 0, total: 0 },
+          drafts: 0,
+          hasActiveCampaign,
+          nextScheduled: null,
+          total: hasActiveCampaign ? 1 : 0,
         })
       )
     );
@@ -329,25 +346,7 @@ describe("setup steps", () => {
     expect(campaignLink.getAttribute("href")).toBe("/campaigns/new");
     cleanup();
 
-    campaigns = [
-      {
-        createdAt: "2026-11-22T09:00:00.000Z",
-        excludedListIds: [],
-        from: { email: "news@acme.example", name: null },
-        id: "cmp_01h455vb4pex5vsknk084sn02q",
-        listIds: ["lst_01h455vb4pex5vsknk084sn02q"],
-        providerConnectionId: POSTMARK.id,
-        recipients: { failed: 0, sent: 12, total: 12 },
-        replyTo: null,
-        schedule: null,
-        sendingStartedAt: "2026-11-22T09:05:00.000Z",
-        sentAt: "2026-11-22T09:06:00.000Z",
-        status: "sent",
-        subject: "November issue",
-        trackClicks: false,
-        trackOpens: false,
-      },
-    ];
+    hasActiveCampaign = true;
     renderWithOrganizations(<SetupSteps />);
 
     await expect(
@@ -390,32 +389,14 @@ describe("setup steps", () => {
           total: 5,
         })
       ),
-      http.get(CAMPAIGNS, () => {
+      http.get(CAMPAIGN_OVERVIEW, () => {
         campaignRequests += 1;
 
         return HttpResponse.json({
-          campaigns: [
-            {
-              createdAt: "2026-11-22T09:00:00.000Z",
-              excludedListIds: [],
-              from: { email: "news@acme.example", name: null },
-              id: "cmp_01h455vb4pex5vsknk084sn02q",
-              listIds: ["lst_01h455vb4pex5vsknk084sn02q"],
-              providerConnectionId: POSTMARK.id,
-              recipients: { failed: 0, sent: 1, total: 5 },
-              replyTo: null,
-              schedule: null,
-              sendingStartedAt: "2026-11-22T09:05:00.000Z",
-              sentAt: null,
-              status: "cancelled",
-              subject: "Cancelled issue",
-              trackClicks: false,
-              trackOpens: false,
-            },
-          ],
-          next: null,
-          previous: null,
-          start: 0,
+          delivered: { campaigns: 1, sent: 1, total: 5 },
+          drafts: 0,
+          hasActiveCampaign: false,
+          nextScheduled: null,
           total: 1,
         });
       })
@@ -432,32 +413,14 @@ describe("setup steps", () => {
 
     campaignRequests = 0;
     server.use(
-      http.get(CAMPAIGNS, () => {
+      http.get(CAMPAIGN_OVERVIEW, () => {
         campaignRequests += 1;
 
         return HttpResponse.json({
-          campaigns: [
-            {
-              createdAt: "2026-11-22T09:00:00.000Z",
-              excludedListIds: [],
-              from: { email: "news@acme.example", name: null },
-              id: "cmp_01h455vb4pex5vsknk084sn02q",
-              listIds: ["lst_01h455vb4pex5vsknk084sn02q"],
-              providerConnectionId: POSTMARK.id,
-              recipients: { failed: 0, sent: 1, total: 5 },
-              replyTo: null,
-              schedule: null,
-              sendingStartedAt: "2026-11-22T09:05:00.000Z",
-              sentAt: null,
-              status: "sending",
-              subject: "Sending issue",
-              trackClicks: false,
-              trackOpens: false,
-            },
-          ],
-          next: null,
-          previous: null,
-          start: 0,
+          delivered: { campaigns: 1, sent: 1, total: 5 },
+          drafts: 0,
+          hasActiveCampaign: true,
+          nextScheduled: null,
           total: 1,
         });
       })
@@ -520,6 +483,25 @@ describe("setup steps", () => {
           total: 12,
         });
       }),
+      http.get(CAMPAIGN_OVERVIEW, ({ params }) =>
+        HttpResponse.json(
+          params.organizationId === ACME.id
+            ? {
+                delivered: { campaigns: 1, sent: 12, total: 12 },
+                drafts: 0,
+                hasActiveCampaign: true,
+                nextScheduled: null,
+                total: 1,
+              }
+            : {
+                delivered: { campaigns: 0, sent: 0, total: 0 },
+                drafts: 0,
+                hasActiveCampaign: false,
+                nextScheduled: null,
+                total: 0,
+              }
+        )
+      ),
       http.get(CAMPAIGNS, ({ params }) =>
         HttpResponse.json({
           campaigns:
@@ -577,5 +559,81 @@ describe("setup steps", () => {
         name: "Steps to your first campaign, 3 of 5 done",
       })
     ).resolves.toBeDefined();
+  });
+
+  it("keeps step 5 done and renders HomeOverview when the only sent Campaign is older than 50 newer drafts", async () => {
+    const fiftyDrafts = Array.from({ length: 50 }, (_, index) => ({
+      createdAt: "2026-12-08T09:00:00.000Z",
+      excludedListIds: [],
+      from: { email: "news@acme.example", name: null },
+      id: `cmp_01h455vb4pex5vsknk084sn${String(index).padStart(3, "0")}`,
+      listIds: ["lst_01h455vb4pex5vsknk084sn02q"],
+      providerConnectionId: POSTMARK.id,
+      recipients: { failed: 0, sent: 0, total: 0 },
+      replyTo: null,
+      schedule: null,
+      sendingStartedAt: null,
+      sentAt: null,
+      status: "draft",
+      subject: `Draft ${index + 1}`,
+      trackClicks: false,
+      trackOpens: false,
+    }));
+
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/suppressions", () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          suppressions: [],
+          total: 0,
+        })
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      http.get(CONTACTS, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 12,
+        })
+      ),
+      http.get(CAMPAIGNS, () =>
+        HttpResponse.json({
+          campaigns: fiftyDrafts,
+          next: fiftyDrafts.at(-1)?.id ?? null,
+          previous: null,
+          start: 0,
+          total: 51,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/campaigns/overview", () =>
+        HttpResponse.json({
+          delivered: { campaigns: 1, sent: 12, total: 12 },
+          drafts: 50,
+          hasActiveCampaign: true,
+          nextScheduled: null,
+          total: 51,
+        })
+      )
+    );
+
+    renderWithOrganizations(<SignedInHome />);
+
+    await expect(
+      screen.findByRole("heading", { name: /Acme Newsletter/u })
+    ).resolves.toBeDefined();
+    expect(screen.getByText("Recent campaigns")).toBeDefined();
+    expect(
+      screen.queryByRole("list", { name: /^Steps to your first campaign/u })
+    ).toBeNull();
   });
 });
