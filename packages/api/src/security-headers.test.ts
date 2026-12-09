@@ -18,6 +18,8 @@ import {
   DASHBOARD_THEME_SCRIPT_HASH,
   DEFAULT_REFERRER_POLICY,
   extractNormalizedPathname,
+  extractRequestPathname,
+  hasUnsafeRequest,
   hasUnsafeRequestTarget,
   HSTS_HEADER,
   SecurityHeadersMiddleware,
@@ -680,4 +682,59 @@ describe("SecurityHeadersMiddleware through HttpRouter", () => {
         })
       )
   );
+
+  it("handles Node HTTP server originalUrl with synthetic origin prefix without flagging origin-form targets", () => {
+    const base = HttpServerRequest.fromWeb(
+      new Request("https://app.mailquilt.test/health")
+    );
+
+    const makeNodeLikeRequest = (fields: {
+      readonly originalUrl: string;
+      readonly sourceUrl: string;
+      readonly url: string;
+    }) =>
+      // SAFETY: inherits all HttpServerRequest methods from `base` and overrides only the URL/source descriptors that @effect/platform-node populates from IncomingMessage.
+      Object.create(base, {
+        originalUrl: { value: fields.originalUrl },
+        source: { value: { url: fields.sourceUrl } },
+        url: { value: fields.url },
+      }) as HttpServerRequest.HttpServerRequest;
+
+    const nodeHealthRequest = makeNodeLikeRequest({
+      originalUrl: "http://127.0.0.1:3000/health",
+      sourceUrl: "/health",
+      url: "/health",
+    });
+
+    assert.isFalse(hasUnsafeRequest(nodeHealthRequest));
+    assert.strictEqual(extractRequestPathname(nodeHealthRequest), "/health");
+
+    const nodePrefixedAssetRequest = makeNodeLikeRequest({
+      originalUrl: "http://127.0.0.1:3000/assets/app.js",
+      sourceUrl: "/assets/app.js",
+      url: "/app.js",
+    });
+
+    assert.isFalse(hasUnsafeRequest(nodePrefixedAssetRequest));
+    assert.strictEqual(
+      extractRequestPathname(nodePrefixedAssetRequest),
+      "/assets/app.js"
+    );
+
+    const nodeUnsafePrefixedRequest = makeNodeLikeRequest({
+      originalUrl: "http://127.0.0.1:3000/assets/..%2findex.html",
+      sourceUrl: "/assets/..%2findex.html",
+      url: "/index.html",
+    });
+
+    assert.isTrue(hasUnsafeRequest(nodeUnsafePrefixedRequest));
+
+    const nodeAbsoluteFormRequest = makeNodeLikeRequest({
+      originalUrl: "http://a:99999?a=/api/auth/get-session",
+      sourceUrl: "http://a:99999?a=/api/auth/get-session",
+      url: "http://a:99999?a=/api/auth/get-session",
+    });
+
+    assert.isTrue(hasUnsafeRequest(nodeAbsoluteFormRequest));
+  });
 });

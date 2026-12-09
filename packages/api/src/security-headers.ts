@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 import {
   Headers as HttpHeaders,
   HttpEffect,
@@ -151,15 +151,39 @@ export const hasUnsafeRequestTarget = (url: string) => {
   return false;
 };
 
+const NodeIncomingMessageUrl = Schema.Struct({
+  url: Schema.String,
+});
+
+const decodeNodeIncomingMessageUrl = Schema.decodeUnknownOption(
+  NodeIncomingMessageUrl
+);
+
+const rawNodeSourceUrl = (request: HttpServerRequest.HttpServerRequest) => {
+  if (typeof Request !== "undefined" && request.source instanceof Request) {
+    return null;
+  }
+
+  const parsed = decodeNodeIncomingMessageUrl(request.source);
+
+  return Option.isSome(parsed) ? parsed.value.url : null;
+};
+
 const requestTargetFromOriginalUrl = (
   request: HttpServerRequest.HttpServerRequest
 ) => {
+  const sourceUrl = rawNodeSourceUrl(request);
+
+  if (sourceUrl !== null) {
+    return sourceUrl === request.url ? null : sourceUrl;
+  }
+
   if (request.originalUrl === request.url) {
     return null;
   }
 
   const candidate =
-    typeof Request !== "undefined" && request.source instanceof Request
+    request.url.startsWith("/") && HTTP_ORIGIN_PREFIX.test(request.originalUrl)
       ? request.originalUrl.replace(HTTP_ORIGIN_PREFIX, "") || "/"
       : request.originalUrl;
 
