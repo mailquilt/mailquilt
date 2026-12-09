@@ -1,4 +1,4 @@
-export { scrubLogText } from "./log-scrub.ts";
+export { scrubLogText, scrubUrl } from "./log-scrub.ts";
 
 export { parseOptionalBooleanFlag } from "./env-flags.ts";
 
