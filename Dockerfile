@@ -13,6 +13,8 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store,sharing=lock
   pnpm install --frozen-lockfile --filter "dashboard..." --filter "server..."
 RUN pnpm --filter dashboard build
 RUN pnpm --filter server build
+# Strip sourcemaps before copying into the runtime image; local builds keep them.
+RUN find /app/apps/server/dist /app/apps/dashboard/dist/client -type f -name '*.map' -exec rm -f {} +
 
 FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
 ARG MAILQUILT_VERSION=dev
@@ -25,7 +27,7 @@ WORKDIR /app
 ENV NODE_ENV=production PORT=3000 MAILQUILT_VERSION=${MAILQUILT_VERSION}
 COPY --from=build /app/apps/server/dist ./apps/server/dist
 COPY --from=build /app/packages/db/migrations ./packages/db/migrations
-COPY --from=build /app/apps/dashboard/dist ./apps/dashboard/dist
+COPY --from=build /app/apps/dashboard/dist/client ./apps/dashboard/dist/client
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 \
