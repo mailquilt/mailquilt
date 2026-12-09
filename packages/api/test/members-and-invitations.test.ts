@@ -961,6 +961,16 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.deepStrictEqual(yield* owner.invitations.list({ params }), []);
 
+          const revokedEvents = yield* owner.securityEvents.list({
+            params,
+            query: { kind: "invitation_revoked" },
+          });
+
+          assert.strictEqual(
+            revokedEvents.events[0]?.summary,
+            `Revoked invitation to ${email}.`
+          );
+
           const publicClient = yield* ApiClient;
 
           const previewError = yield* publicClient.invitations
@@ -1349,6 +1359,16 @@ layer(TestApp, { timeout: "2 minutes" })(
             .pipe(Effect.flip);
 
           assert.strictEqual(afterRemoval._tag, "OrganizationNotFound");
+
+          const removedEvents = yield* second.client.securityEvents.list({
+            params,
+            query: { kind: "member_removed" },
+          });
+
+          assert.strictEqual(
+            removedEvents.events[0]?.summary,
+            `Removed member ${ownerMember.email}.`
+          );
         })
     );
 

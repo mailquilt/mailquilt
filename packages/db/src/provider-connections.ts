@@ -42,6 +42,10 @@ import { providerConnections, sendSlots } from "./schema.ts";
 
 const decodeConnection = Schema.decodeUnknownEffect(ProviderConnectionSchema);
 
+const decodeProvider = Schema.decodeUnknownEffect(
+  Schema.Literals(["cloudflare", "ses", "smtp"])
+);
+
 const StoredSesAccountJson = Schema.toCodecJson(
   Schema.Struct({
     ...SesAccount.fields,
@@ -440,7 +444,7 @@ export const ProviderConnectionsLive = Layer.effect(
           const organization = yield* currentOrganizationId;
           const actorId = yield* currentUserId;
 
-          yield* db
+          return yield* db
             .transaction(() =>
               Effect.gen(function* removeConnection() {
                 yield* requireActingRole(
@@ -451,15 +455,25 @@ export const ProviderConnectionsLive = Layer.effect(
                   "no key update"
                 );
 
-                const removed = yield* db
+                const [removed] = yield* db
                   .delete(providerConnections)
                   .where(inOrganization(organization, id))
-                  .returning({ id: providerConnections.id })
+                  .returning({
+                    id: providerConnections.id,
+                    name: providerConnections.name,
+                    provider: providerConnections.provider,
+                  })
                   .pipe(Effect.orDie);
 
-                if (removed.length === 0) {
+                if (removed === undefined) {
                   return yield* new ProviderConnectionNotFound();
                 }
+
+                const provider = yield* decodeProvider(removed.provider).pipe(
+                  Effect.orDie
+                );
+
+                return { name: removed.name, provider };
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));

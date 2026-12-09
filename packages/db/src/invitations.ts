@@ -860,7 +860,7 @@ export const InvitationsLive = Layer.effect(
           const actorId = yield* currentUserId;
           const now = DateTime.toDateUtc(yield* DateTime.now);
 
-          yield* db
+          return yield* db
             .transaction(() =>
               Effect.gen(function* revokeInsideTransaction() {
                 yield* requireActingRole(
@@ -871,7 +871,7 @@ export const InvitationsLive = Layer.effect(
                   "share"
                 );
 
-                const updated = yield* db
+                const [updated] = yield* db
                   .update(invitations)
                   .set({ revokedAt: now })
                   .where(
@@ -883,12 +883,17 @@ export const InvitationsLive = Layer.effect(
                       gt(invitations.expiresAt, now)
                     )
                   )
-                  .returning({ id: invitations.id })
+                  .returning({
+                    email: invitations.email,
+                    id: invitations.id,
+                  })
                   .pipe(Effect.orDie);
 
-                if (updated.length === 0) {
+                if (updated === undefined) {
                   return yield* new InvitationNotFound();
                 }
+
+                return { email: updated.email };
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
