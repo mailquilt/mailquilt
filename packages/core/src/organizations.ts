@@ -253,6 +253,8 @@ export const updateTrackingDomain = (trackingDomain: string | null) =>
     return yield* organizations.updateTrackingDomain(normalized);
   });
 
+const ORGANIZATION_IMAGE_DELETE_CONCURRENCY = 8;
+
 /**
  * Deletes the current Organization and all of its tenant data, alerts all
  * owners via the System Mailer, and then removes its uploaded image objects
@@ -279,18 +281,21 @@ export const deleteOrganization = Effect.gen(
       });
     }
 
-    for (const key of imageKeys) {
-      yield* storage.delete(key).pipe(
-        Effect.catchTag("StorageError", (error) =>
-          Effect.logWarning(
-            "Failed to delete organization image from storage",
-            {
-              detail: scrubLogText(error.detail),
-              reason: error.reason,
-            }
+    yield* Effect.forEach(
+      imageKeys,
+      (key) =>
+        storage.delete(key).pipe(
+          Effect.catchTag("StorageError", (error) =>
+            Effect.logWarning(
+              "Failed to delete organization image from storage",
+              {
+                detail: scrubLogText(error.detail),
+                reason: error.reason,
+              }
+            )
           )
-        )
-      );
-    }
+        ),
+      { concurrency: ORGANIZATION_IMAGE_DELETE_CONCURRENCY, discard: true }
+    );
   }
 );

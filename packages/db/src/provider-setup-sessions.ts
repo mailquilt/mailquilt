@@ -14,7 +14,7 @@ import {
   SesSetupSessionExpired,
   SesSetupSessionNotFound,
 } from "@repo/domain";
-import { and, eq, gt, lt, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
@@ -23,6 +23,8 @@ import { Database } from "./database.ts";
 import { providerSetupSessions } from "./schema.ts";
 
 const EXTERNAL_ID_BYTES = 24;
+
+const PRUNE_BATCH_SIZE = 5000;
 
 const decodeSessionId = Schema.decodeUnknownEffect(
   ProviderSetupSessionIdSchema
@@ -236,14 +238,37 @@ export const ProviderSetupSessionsLive = Layer.effect(
 
       pruneExpired: (now) =>
         Effect.gen(function* pruneSessions() {
-          const deleted = yield* db
-            .delete(providerSetupSessions)
-            .where(lt(providerSetupSessions.expiresAt, DateTime.toDateUtc(now)))
-            .returning({ id: providerSetupSessions.id })
-            .pipe(Effect.orDie);
+          const cutoffDate = DateTime.toDateUtc(now);
+          let totalDeleted = 0;
 
-          return deleted.length;
-        }),
+          for (;;) {
+            const { rows } = yield* db.execute<{
+              readonly deleted: number;
+            }>(sql`
+              with doomed as (
+                select id
+                from provider_setup_sessions
+                where expires_at < ${cutoffDate}
+                order by expires_at asc, id asc
+                limit ${PRUNE_BATCH_SIZE}
+                for update skip locked
+              ),
+              removed as (
+                delete from provider_setup_sessions
+                where id in (select id from doomed)
+                returning 1
+              )
+              select count(*)::int as deleted from removed
+            `);
+
+            const deleted = rows[0]?.deleted ?? 0;
+            totalDeleted += deleted;
+
+            if (deleted < PRUNE_BATCH_SIZE) {
+              return totalDeleted;
+            }
+          }
+        }).pipe(Effect.orDie),
     };
   })
 );
