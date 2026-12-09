@@ -618,12 +618,14 @@ export const SignInForm = ({
   initialError,
   initialTwoFactor = false,
   magicLinkEnabled = false,
+  onTwoFactorChange,
   socialProviders,
   turnstileSiteKey = null,
 }: {
   readonly initialError?: SignInCallbackError | undefined;
   readonly initialTwoFactor?: boolean;
   readonly magicLinkEnabled?: boolean;
+  readonly onTwoFactorChange?: ((active: boolean) => void) | undefined;
   readonly socialProviders?: SocialProvidersCapability | undefined;
   readonly turnstileSiteKey?: string | null | undefined;
 }) => {
@@ -695,14 +697,28 @@ export const SignInForm = ({
   }, []);
 
   const signIn = useMutation({
-    mutationFn: (input: {
+    mutationFn: async (input: {
       readonly credentials: typeof Credentials.Type;
       readonly token: string | null;
-    }) =>
-      authClient.signIn.email({
+    }) => {
+      const result = await authClient.signIn.email({
         ...input.credentials,
-        fetchOptions: turnstileFetchOptions(input.token),
-      }),
+        fetchOptions: {
+          ...turnstileFetchOptions(input.token),
+          disableSignal: true,
+        },
+      });
+
+      if (!result.error && !isTwoFactorRedirect(result.data)) {
+        const refreshed = await refreshSession();
+
+        if (!refreshed.ok) {
+          throw new Error("Could not refresh session");
+        }
+      }
+
+      return result;
+    },
     onError: () => {
       if (turnstileSiteKey) {
         resetTurnstile();
@@ -723,6 +739,7 @@ export const SignInForm = ({
 
       if (isTwoFactorRedirect(result.data)) {
         switchMode("two-factor");
+        onTwoFactorChange?.(true);
       }
     },
   });
@@ -747,7 +764,14 @@ export const SignInForm = ({
   });
 
   if (mode === "two-factor") {
-    return <TwoFactorStep onBack={() => switchMode("password")} />;
+    return (
+      <TwoFactorStep
+        onBack={() => {
+          switchMode("password");
+          onTwoFactorChange?.(false);
+        }}
+      />
+    );
   }
 
   const hasSocial =

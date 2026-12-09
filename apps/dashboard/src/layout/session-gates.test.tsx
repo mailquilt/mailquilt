@@ -13,7 +13,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -191,6 +191,74 @@ describe("session gates", () => {
       target: { value: "correct horse battery staple" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await expect(screen.findByText("Home for Ada")).resolves.toBeDefined();
+  });
+
+  it("keeps the two-factor verification step mounted after email and password sign-in and across background session refetches", async () => {
+    let signedIn = false;
+    let sessionChecks = 0;
+
+    server.use(
+      http.get("*/api/auth/get-session", () => {
+        sessionChecks += 1;
+
+        return HttpResponse.json(signedIn ? SESSION : null);
+      }),
+      http.post("*/api/auth/sign-in/email", () =>
+        HttpResponse.json({ twoFactorRedirect: true })
+      ),
+      http.post("*/api/auth/two-factor/verify-totp", () => {
+        signedIn = true;
+
+        return HttpResponse.json({ token: "session-token" });
+      })
+    );
+
+    renderAt("/sign-in");
+    fireEvent.change(await screen.findByLabelText("Email"), {
+      target: { value: "ada@example.com" },
+    });
+    const sessionChecksBeforeSignIn = sessionChecks;
+
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "correct horse battery staple" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    const codeField = await screen.findByLabelText("Verification code");
+
+    // WARNING: Better Auth schedules its post-mutation $sessionSignal on a 10ms timer; wait past it to prove the 2FA form stays mounted.
+    await delay(50);
+
+    expect({
+      emailField: screen.queryByLabelText("Email"),
+      sameCodeField: screen.getByLabelText("Verification code") === codeField,
+      sessionChecks,
+    }).toStrictEqual({
+      emailField: null,
+      sameCodeField: true,
+      sessionChecks: sessionChecksBeforeSignIn,
+    });
+
+    fireEvent.change(codeField, { target: { value: "123" } });
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    await expect.poll(() => sessionChecks).toBe(sessionChecksBeforeSignIn + 1);
+    await expect
+      .poll(() => authClient.$store.atoms.session?.get().isRefetching)
+      .toBe(false);
+
+    expect({
+      preservedValue: screen.getByDisplayValue("123") === codeField,
+      sameCodeField: screen.getByLabelText("Verification code") === codeField,
+    }).toStrictEqual({
+      preservedValue: true,
+      sameCodeField: true,
+    });
+
+    fireEvent.change(codeField, { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
 
     await expect(screen.findByText("Home for Ada")).resolves.toBeDefined();
   });
