@@ -49,7 +49,7 @@ const invalidLinkCopy = (
   }
 
   return {
-    description: `It may have already been used or copied only in part. ${nextStep}`,
+    description: `This password reset link may have expired after one hour, already been used, or been copied only in part. ${nextStep}`,
     heading: "This link doesn’t work",
   };
 };
@@ -71,35 +71,50 @@ export const ResetPasswordPage = ({
 }) => {
   const { magicLinkEnabled } = useInstanceStatusOfGate();
 
-  const [capturedToken, setCapturedToken] = useState<string | null>(() => {
-    if (initialError !== undefined || !initialToken) {
-      return null;
-    }
+  const normalizedInitialToken =
+    initialError === undefined && initialToken !== undefined
+      ? initialToken.trim() || null
+      : null;
 
-    const trimmed = initialToken.trim();
+  const [capturedToken, setCapturedToken] = useState<string | null>(
+    normalizedInitialToken
+  );
 
-    return trimmed.length > 0 ? trimmed : null;
-  });
-
-  if (initialError === undefined && initialToken !== undefined) {
-    const trimmed = initialToken.trim();
-
-    if (trimmed.length > 0 && capturedToken !== trimmed) {
-      setCapturedToken(trimmed);
-    }
-  }
+  const [seenSearch, setSeenSearch] = useState<{
+    readonly error: ResetPasswordLinkError | undefined;
+    readonly token: string | null;
+  }>({ error: initialError, token: normalizedInitialToken });
 
   const [phase, setPhase] = useState<ResetPhase>(() => {
     if (initialError !== undefined) {
       return { error: initialError, kind: "link-error" };
     }
 
-    if (capturedToken === null) {
+    if (normalizedInitialToken === null) {
       return { error: "INVALID_TOKEN", kind: "link-error" };
     }
 
     return { kind: "form" };
   });
+
+  const [syncVersion, setSyncVersion] = useState(0);
+
+  if (initialError !== undefined && initialError !== seenSearch.error) {
+    setSeenSearch({ error: initialError, token: null });
+    setCapturedToken(null);
+    setPhase({ error: initialError, kind: "link-error" });
+    setSyncVersion((version) => version + 1);
+  } else if (
+    initialError === undefined &&
+    normalizedInitialToken !== null &&
+    (normalizedInitialToken !== seenSearch.token ||
+      seenSearch.error !== undefined)
+  ) {
+    setSeenSearch({ error: undefined, token: normalizedInitialToken });
+    setCapturedToken(normalizedInitialToken);
+    setPhase({ kind: "form" });
+    setSyncVersion((version) => version + 1);
+  }
 
   const statusOutputRef = useRef<HTMLOutputElement>(null);
   const focusStatusOnChangeRef = useRef(false);
@@ -156,6 +171,19 @@ export const ResetPasswordPage = ({
     },
   });
 
+  const { isPending: resetPending, reset: resetMutation } = resetPassword;
+  const lastSyncVersionRef = useRef(syncVersion);
+
+  useEffect(() => {
+    if (lastSyncVersionRef.current !== syncVersion) {
+      lastSyncVersionRef.current = syncVersion;
+
+      if (!resetPending) {
+        resetMutation();
+      }
+    }
+  }, [resetMutation, resetPending, syncVersion]);
+
   const form = useForm({
     defaultValues: { password: "" },
     onSubmit: ({ value }) => {
@@ -181,7 +209,7 @@ export const ResetPasswordPage = ({
               ref={statusOutputRef}
               tabIndex={-1}
             >
-              Your new password is saved and your other sessions have been
+              Your new password is saved and your existing sessions have been
               signed out. Sign in with your new password to continue.
             </output>
           }
@@ -252,6 +280,7 @@ export const ResetPasswordPage = ({
     problem = (
       <Banner
         icon={<WarningCircleIcon />}
+        key={resetPassword.submittedAt}
         role="alert"
         title={authErrorMessage(error)}
         variant="error"
@@ -261,6 +290,7 @@ export const ResetPasswordPage = ({
     problem = (
       <Banner
         icon={<WarningCircleIcon />}
+        key={resetPassword.submittedAt}
         role="alert"
         title={UNREACHABLE_MESSAGE}
         variant="error"
@@ -270,7 +300,7 @@ export const ResetPasswordPage = ({
 
   return (
     <>
-      <AuthHeading description="Saving a new password signs out your other sessions.">
+      <AuthHeading description="Saving a new password signs out all existing sessions.">
         Choose a new password
       </AuthHeading>
       <form
@@ -300,7 +330,10 @@ export const ResetPasswordPage = ({
         </BusyButton>
       </form>
       <p className="mt-6 text-center text-sm text-kumo-subtle">
-        <Link className="font-medium" href="/sign-in">
+        <Link
+          className="inline-flex min-h-6 items-center font-medium transition-none"
+          href="/sign-in"
+        >
           Back to sign in
         </Link>
       </p>

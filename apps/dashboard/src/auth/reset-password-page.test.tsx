@@ -317,4 +317,63 @@ describe("reset-password page", () => {
     ).resolves.toBeDefined();
     expect(document.activeElement).toBe(screen.getByRole("status"));
   });
+
+  it("transitions to a self-contained invalid/expired state when resetPassword returns INVALID_TOKEN", async () => {
+    server.use(
+      http.post("*/api/auth/reset-password", () =>
+        HttpResponse.json(
+          { code: "INVALID_TOKEN", message: "Invalid token" },
+          { status: 400 }
+        )
+      )
+    );
+
+    renderResetPassword({
+      initialUrl: "/reset-password?token=tok-invalid-midway",
+      magicLinkEnabled: true,
+    });
+
+    fireEvent.change(await screen.findByLabelText("New password"), {
+      target: { value: "correct horse battery staple" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
+
+    await expect(
+      screen.findByRole("heading", { name: "This link doesn’t work" })
+    ).resolves.toBeDefined();
+    expect(screen.getByRole("status").textContent).toMatch(
+      /This password reset link may have expired after one hour/u
+    );
+    expect(document.activeElement).toBe(screen.getByRole("status"));
+  });
+
+  it("syncs phase and token when search parameters change while mounted", async () => {
+    const { router } = renderResetPassword({
+      initialUrl: "/reset-password?error=EXPIRED_TOKEN",
+      magicLinkEnabled: true,
+    });
+
+    await expect(
+      screen.findByRole("heading", { name: "This link has expired" })
+    ).resolves.toBeDefined();
+
+    await router.navigate({
+      search: { token: "fresh-mounted-token" },
+      to: "/reset-password",
+    });
+
+    await expect(
+      screen.findByRole("heading", { name: "Choose a new password" })
+    ).resolves.toBeDefined();
+    await expect.poll(() => router.state.location.href).toBe("/reset-password");
+
+    await router.navigate({
+      search: { error: "EXPIRED_TOKEN" },
+      to: "/reset-password",
+    });
+
+    await expect(
+      screen.findByRole("heading", { name: "This link has expired" })
+    ).resolves.toBeDefined();
+  });
 });

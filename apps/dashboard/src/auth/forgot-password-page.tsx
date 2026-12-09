@@ -182,6 +182,7 @@ const ForgotPasswordForm = ({
     problem = (
       <Banner
         icon={<WarningCircleIcon />}
+        key={requestReset.submittedAt}
         role="alert"
         title={authErrorMessage(error)}
         variant="error"
@@ -191,6 +192,7 @@ const ForgotPasswordForm = ({
     problem = (
       <Banner
         icon={<WarningCircleIcon />}
+        key={requestReset.submittedAt}
         role="alert"
         title={UNREACHABLE_MESSAGE}
         variant="error"
@@ -238,7 +240,10 @@ const ForgotPasswordForm = ({
         </BusyButton>
       </form>
       <p className="mt-6 text-center text-sm text-kumo-subtle">
-        <Link className="font-medium" href="/sign-in">
+        <Link
+          className="inline-flex min-h-6 items-center font-medium transition-none"
+          href="/sign-in"
+        >
           Back to sign in
         </Link>
       </p>

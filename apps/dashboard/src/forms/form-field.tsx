@@ -22,12 +22,28 @@ type InputProps = Omit<
   | "value"
 >;
 
+const withLabelAction = (
+  fieldControl: React.ReactNode,
+  labelAction?: React.ReactNode
+) =>
+  labelAction === undefined ? (
+    fieldControl
+  ) : (
+    <div className="relative">
+      {fieldControl}
+      <div className="absolute -top-0.5 right-0 flex items-center">
+        {labelAction}
+      </div>
+    </div>
+  );
+
 /**
  * A text field bound to a TanStack form field, drawn with Kumo's own field
  * parts. Its first error replaces the description under it, is tied to the
  * input through `aria-describedby`, and is announced each time the form is
  * submitted, even when it says the same thing as last time. `addon` sits at
- * the end of the input, such as a button to show a password. With `rows`,
+ * the end of the input, such as a button to show a password, and `labelAction`
+ * places an inline action at the right end of the label row. With `rows`,
  * it's a text area of that many lines, for text that runs over several,
  * and `areaRef` reaches it.
  */
@@ -89,7 +105,7 @@ export const FormField = ({
   };
 
   if (rows !== undefined) {
-    return (
+    return withLabelAction(
       <InputArea
         aria-invalid={invalid}
         autoComplete={inputProps.autoComplete}
@@ -106,12 +122,13 @@ export const FormField = ({
         required={required}
         rows={rows}
         value={String(field.state.value)}
-      />
+      />,
+      labelAction
     );
   }
 
   if (addon !== undefined) {
-    const group = (
+    return withLabelAction(
       <InputGroup
         className={`${className ?? ""} ${TOUCH_FIELD_HEIGHT}`}
         description={description}
@@ -127,24 +144,12 @@ export const FormField = ({
           className={TEXT_SAFARI_WONT_ZOOM_INTO}
         />
         <InputGroup.Addon align="end">{addon}</InputGroup.Addon>
-      </InputGroup>
-    );
-
-    if (labelAction === undefined) {
-      return group;
-    }
-
-    return (
-      <div className="relative">
-        {group}
-        <div className="absolute -top-0.5 right-0 flex items-center">
-          {labelAction}
-        </div>
-      </div>
+      </InputGroup>,
+      labelAction
     );
   }
 
-  return (
+  return withLabelAction(
     <Input
       {...inputProps}
       {...control}
@@ -155,6 +160,7 @@ export const FormField = ({
       label={label}
       required={required}
       size={size}
-    />
+    />,
+    labelAction
   );
 };
