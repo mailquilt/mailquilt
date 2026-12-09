@@ -1,0 +1,40 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "9a8c7ac8-27fc-4d4a-aa97-920fb572725a",
+  "prevIds": ["e2259f28-b693-45e6-b824-aa0289973101"],
+  "footprints": [
+    {
+      "statementType": "recreate_fk",
+      "statementTarget": ["table", "public", "campaign_lists"],
+      "writes": [
+        "s|fk|public.campaign_lists.campaign_lists_list_fkey",
+        "n|fk|public.campaign_lists.campaign_lists_list_fkey",
+        "e|fk|public.campaign_lists.campaign_lists_list_fkey",
+        "n|con|public.campaign_lists.campaign_lists_list_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_lists",
+        "n|sch|public",
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.campaign_lists.organization_id",
+        "n|col|public.campaign_lists.list_id",
+        "n|col|public.lists.organization_id",
+        "n|col|public.lists.id",
+        "e|uniqueness|public.lists.id.organization_id"
+      ],
+      "sqlHash": "01bf191b8597845c"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "fks\u0000[\"public\",\"campaign_lists\",\"campaign_lists_list_fkey\"]",
+      "set": {
+        "onDelete": "NO ACTION"
+      }
+    }
+  ]
+}

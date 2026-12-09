@@ -934,11 +934,12 @@ export const campaignLists = pgTable(
       foreignColumns: [campaigns.organizationId, campaigns.id],
       name: "campaign_lists_campaign_fkey",
     }).onDelete("cascade"),
+    // WARNING: the migration makes this `deferrable initially deferred`, which Drizzle can't declare; a regenerated migration would drop deferrability and break `DELETE FROM organizations` cascades.
     foreignKey({
       columns: [table.organizationId, table.listId],
       foreignColumns: [lists.organizationId, lists.id],
       name: "campaign_lists_list_fkey",
-    }).onDelete("cascade"),
+    }).onDelete("no action"),
   ]
 );
 
