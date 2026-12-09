@@ -193,6 +193,7 @@ describe("hosted SES IAM role account guard in provider connections", () => {
             provider: "ses",
             ses: {
               authMode: "iam-role",
+              configurationSetName: null,
               region: "eu-west-1",
               roleArn,
             },
@@ -228,6 +229,7 @@ describe("hosted SES IAM role account guard in provider connections", () => {
           provider: "ses",
           ses: {
             authMode: "iam-role",
+            configurationSetName: null,
             region: "eu-west-1",
             roleArn: CUSTOMER_ROLE_ARN,
           },
@@ -261,6 +263,7 @@ describe("hosted SES IAM role account guard in provider connections", () => {
             provider: "ses",
             ses: {
               authMode: "iam-role",
+              configurationSetName: null,
               region: "eu-west-1",
               roleArn,
             },
@@ -296,6 +299,7 @@ describe("hosted SES IAM role account guard in provider connections", () => {
           provider: "ses",
           ses: {
             authMode: "iam-role",
+            configurationSetName: null,
             region: "eu-west-1",
             roleArn: CUSTOMER_ROLE_ARN,
           },

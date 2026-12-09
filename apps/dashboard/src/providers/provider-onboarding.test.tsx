@@ -58,7 +58,12 @@ const CREATED_SES = {
   id: "pcn_01h455vb4pex5vsknk084sn02r",
   name: "SES",
   provider: "ses",
-  ses: { region: "eu-west-2" },
+  ses: {
+    authMode: "access-key",
+    configurationSetName: null,
+    region: "eu-west-2",
+    roleArn: null,
+  },
 };
 
 const CREATED_SES_ROLE = {

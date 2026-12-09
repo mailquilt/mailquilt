@@ -19,6 +19,7 @@ export const ACME_DOMAIN = {
       record: "v=DMARC1; p=reject",
       status: "pass",
     },
+    dnsHost: "unknown",
     dnsZoneApex: null,
     returnPath: null,
     spf: {

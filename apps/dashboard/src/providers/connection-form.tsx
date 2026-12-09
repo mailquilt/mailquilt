@@ -29,6 +29,7 @@ import type {
   SesSetupSession,
   SmtpSecurity,
   SmtpServer,
+  SystemMailerSesAccount,
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
@@ -186,7 +187,7 @@ interface SavedServer {
 export interface SavedSesAccount {
   readonly name?: string;
   readonly from: typeof Sender.Type;
-  readonly ses: typeof SesAccount.Type;
+  readonly ses: typeof SesAccount.Type | typeof SystemMailerSesAccount.Type;
   readonly emailsPerMinute?: number | null;
 }
 
@@ -330,9 +331,12 @@ const sesDefaultsFor = (connection?: SavedConnection) => {
 
   return {
     accessKey: "keep" as const,
-    configurationSetName: connection.ses.configurationSetName ?? "",
+    configurationSetName:
+      "configurationSetName" in connection.ses
+        ? (connection.ses.configurationSetName ?? "")
+        : "",
     region: connection.ses.region,
-    roleArn: connection.ses.roleArn ?? "",
+    roleArn: "roleArn" in connection.ses ? (connection.ses.roleArn ?? "") : "",
   };
 };
 
@@ -375,6 +379,7 @@ interface SesRoleAccount {
 }
 
 interface SesAccessKeyAccount {
+  readonly authMode: "access-key";
   configurationSetName?: string;
   readonly region: string;
 }
@@ -441,7 +446,10 @@ const sesResultFrom = (
     return result satisfies ConnectionFormResult;
   }
 
-  const ses: SesAccessKeyAccount = { region: value.region };
+  const ses: SesAccessKeyAccount = {
+    authMode: "access-key",
+    region: value.region,
+  };
 
   if (configSet !== "") {
     ses.configurationSetName = configSet;
@@ -902,7 +910,9 @@ const formFlagsFor = (
   const savedServer = isServer(connection) ? connection : undefined;
 
   const existingSesRole =
-    isSes(connection) && connection.ses.authMode === "iam-role";
+    isSes(connection) &&
+    "authMode" in connection.ses &&
+    connection.ses.authMode === "iam-role";
 
   return {
     assistantOrgId: chooseProvider ? organizationId : undefined,

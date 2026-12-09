@@ -30,6 +30,7 @@ import {
   Effect,
   Layer,
   Option,
+  pipe,
   Redacted,
   Schema,
 } from "effect";
@@ -41,9 +42,23 @@ import { providerConnections, sendSlots } from "./schema.ts";
 
 const decodeConnection = Schema.decodeUnknownEffect(ProviderConnectionSchema);
 
-const decodeConnections = Schema.decodeUnknownEffect(
-  Schema.Array(ProviderConnectionSchema)
+const StoredSesAccountJson = Schema.toCodecJson(
+  Schema.Struct({
+    ...SesAccount.fields,
+    authMode: SesAccount.fields.authMode.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed("access-key" as const))
+    ),
+    configurationSetName: SesAccount.fields.configurationSetName.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed(null))
+    ),
+    roleArn: SesAccount.fields.roleArn.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed(null))
+    ),
+  })
 );
+
+const decodeStoredSesAccountJson =
+  Schema.decodeUnknownEffect(StoredSesAccountJson);
 
 const SmtpCredentialsJson = Schema.fromJsonString(SmtpCredentials);
 
@@ -202,32 +217,38 @@ const connectionColumns = {
   signsIn: sql<boolean>`${providerConnections.credentials} is not null`,
 };
 
-const toConnection = (row: ConnectionRow) => {
-  const basics = {
-    createdAt: DateTime.fromDateUnsafe(row.createdAt),
-    defaultForCampaigns: row.defaultForCampaigns,
-    emailsPerMinute: row.emailsPerMinute,
-    from: {
-      email: row.fromEmail,
-      name: normalizeSenderName(row.fromName),
-    },
-    id: row.id,
-    name: row.name,
-    provider: row.provider,
-  };
+const toConnection = (row: ConnectionRow) =>
+  Effect.gen(function* toDomainConnection() {
+    const basics = {
+      createdAt: DateTime.fromDateUnsafe(row.createdAt),
+      defaultForCampaigns: row.defaultForCampaigns,
+      emailsPerMinute: row.emailsPerMinute,
+      from: {
+        email: row.fromEmail,
+        name: normalizeSenderName(row.fromName),
+      },
+      id: row.id,
+      name: row.name,
+      provider: row.provider,
+    };
 
-  if (row.provider === "cloudflare") {
-    return { ...basics, cloudflare: row.settings };
-  }
+    if (row.provider === "cloudflare") {
+      return yield* decodeConnection({ ...basics, cloudflare: row.settings });
+    }
 
-  return row.provider === "ses"
-    ? { ...basics, ses: row.settings }
-    : {
+    if (row.provider === "ses") {
+      return yield* decodeConnection({
         ...basics,
-        signsIn: row.signsIn,
-        smtp: row.settings,
-      };
-};
+        ses: yield* decodeStoredSesAccountJson(row.settings),
+      });
+    }
+
+    return yield* decodeConnection({
+      ...basics,
+      signsIn: row.signsIn,
+      smtp: row.settings,
+    });
+  }).pipe(Effect.orDie);
 
 /**
  * An Organization's Provider Connections in Postgres. Credentials are sealed
@@ -283,7 +304,7 @@ export const ProviderConnectionsLive = Layer.effect(
             asc(providerConnections.id)
           );
 
-        return yield* decodeConnections(rows.map(toConnection));
+        return yield* pipe(rows, Effect.forEach(toConnection));
       }).pipe(Effect.orDie),
 
       create: (connection) =>
@@ -345,9 +366,7 @@ export const ProviderConnectionsLive = Layer.effect(
                   );
                 }
 
-                return yield* decodeConnection(toConnection(created)).pipe(
-                  Effect.orDie
-                );
+                return yield* toConnection(created);
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
@@ -381,9 +400,7 @@ export const ProviderConnectionsLive = Layer.effect(
                 }
 
                 if (existing.defaultForCampaigns) {
-                  const connection = yield* decodeConnection(
-                    toConnection(existing)
-                  ).pipe(Effect.orDie);
+                  const connection = yield* toConnection(existing);
 
                   return { changed: false, connection };
                 }
@@ -410,9 +427,7 @@ export const ProviderConnectionsLive = Layer.effect(
                   return yield* new ProviderConnectionNotFound();
                 }
 
-                const connection = yield* decodeConnection(
-                  toConnection(made)
-                ).pipe(Effect.orDie);
+                const connection = yield* toConnection(made);
 
                 return { changed: true, connection };
               })
@@ -510,7 +525,7 @@ export const ProviderConnectionsLive = Layer.effect(
                   changes.provider === "ses"
                     ? and(
                         sql`${providerConnections.settings}->>'region' = ${changes.ses.region}`,
-                        sql`coalesce(${providerConnections.settings}->>'authMode', 'access-key') = ${changes.ses.authMode ?? "access-key"}`,
+                        sql`coalesce(${providerConnections.settings}->>'authMode', 'access-key') = ${changes.ses.authMode}`,
                         sql`coalesce(${providerConnections.settings}->>'roleArn', '') = ${changes.ses.roleArn ?? ""}`
                       )
                     : sql`${providerConnections.settings} = ${JSON.stringify(settings)}::jsonb`;
@@ -562,9 +577,7 @@ export const ProviderConnectionsLive = Layer.effect(
                     : new CredentialsRequired();
                 }
 
-                return yield* decodeConnection(toConnection(updated)).pipe(
-                  Effect.orDie
-                );
+                return yield* toConnection(updated);
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
@@ -593,9 +606,7 @@ export const ProviderConnectionsLive = Layer.effect(
             return yield* new ProviderConnectionNotFound();
           }
 
-          const connection = yield* decodeConnection(toConnection(row)).pipe(
-            Effect.orDie
-          );
+          const connection = yield* toConnection(row);
 
           const json =
             row.credentials === null || row.credentialsKeyVersion === null

@@ -150,7 +150,7 @@ const setupDatabase = Effect.gen(function* setupSendingDomainsDatabase() {
 
 describe("decoding stored SendingDomainCheck JSONB payloads", () => {
   it.effect(
-    "defaults pre-existing rows without dnsZoneApex to null and keeps the key on encode",
+    "defaults pre-existing rows without dnsHost or dnsZoneApex and keeps explicit keys on encode",
     () =>
       Effect.gen(function* preExistingRow() {
         const legacyRow = {
@@ -170,7 +170,6 @@ describe("decoding stored SendingDomainCheck JSONB payloads", () => {
             record: null,
             status: "fail",
           },
-          dnsHost: "cloudflare",
           returnPath: null,
           spf: {
             name: "news.example.com",
@@ -183,7 +182,7 @@ describe("decoding stored SendingDomainCheck JSONB payloads", () => {
 
         const decoded = yield* decodeSendingDomainCheckJson(legacyRow);
 
-        assert.strictEqual(decoded.dnsHost, "cloudflare");
+        assert.strictEqual(decoded.dnsHost, "unknown");
         assert.strictEqual(decoded.dnsZoneApex, null);
         assert.deepStrictEqual(
           decoded.checkedAt,
@@ -191,8 +190,10 @@ describe("decoding stored SendingDomainCheck JSONB payloads", () => {
         );
 
         const encoded = yield* encodeApiCheck(decoded);
+        const serialized = JSON.stringify(encoded);
 
-        assert.include(JSON.stringify(encoded), '"dnsZoneApex":null');
+        assert.include(serialized, '"dnsHost":"unknown"');
+        assert.include(serialized, '"dnsZoneApex":null');
       })
   );
 
@@ -336,6 +337,17 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               afterEqual.check?.checkedAt,
               sameInstant.checkedAt
             );
+
+            yield* sql`
+              update sending_domains
+              set last_check = last_check - 'dnsHost' - 'dnsZoneApex'
+              where id = ${created.id}
+            `;
+
+            const normalizedLegacy = yield* domains.get(created.id);
+
+            assert.strictEqual(normalizedLegacy.check?.dnsHost, "unknown");
+            assert.isNull(normalizedLegacy.check?.dnsZoneApex);
           }).pipe(
             asMemberOf(ORG_ID, "owner"),
             asSignedIn(),

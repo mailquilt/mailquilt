@@ -285,12 +285,10 @@ export const SesConfigurationSetName = Schema.Trim.check(
 
 /** Which SES account an SES Provider Connection sends through. Holds no credentials. */
 export const SesAccount = Schema.Struct({
-  authMode: Schema.optionalKey(SesAuthModeSchema),
-  configurationSetName: Schema.optionalKey(
-    Schema.NullOr(SesConfigurationSetName)
-  ),
+  authMode: SesAuthModeSchema,
+  configurationSetName: Schema.NullOr(SesConfigurationSetName),
   region: SesRegion,
-  roleArn: Schema.optionalKey(Schema.NullOr(AwsRoleArn)),
+  roleArn: Schema.NullOr(AwsRoleArn),
 });
 
 /**

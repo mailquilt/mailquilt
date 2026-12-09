@@ -538,7 +538,6 @@ export const sesProviderLayer = Layer.effect(
         if (
           Option.isNone(hostedCredentials) ||
           Option.isNone(hostedAccountId) ||
-          roleArn === undefined ||
           roleArn === null
         ) {
           return yield* ASSUME_ROLE_UNAVAILABLE;

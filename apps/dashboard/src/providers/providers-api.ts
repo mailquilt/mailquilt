@@ -6,7 +6,6 @@ import type {
   ProviderConnectionId,
   ProviderSetupSessionId,
   Sender,
-  SesAccount,
   SesCredentials,
   SmtpCredentials,
   SmtpServer,
@@ -20,32 +19,49 @@ import { callApi, retryUnlessSignedOut } from "../api.ts";
 export const connectionsKey = (organizationId: OrganizationId) =>
   ["organizations", organizationId, "provider-connections"] as const;
 
-type ConnectionSettings = {
+interface SesAccessKeyAccountPayload {
+  readonly authMode: "access-key";
+  configurationSetName?: string | null;
+  readonly region: string;
+}
+
+interface SesRoleAccountPayload {
+  readonly authMode: "iam-role";
+  configurationSetName?: string | null;
+  readonly region: string;
+  readonly roleArn: string;
+}
+
+interface ConnectionBasics {
   readonly name: string;
   readonly from: typeof Sender.Type;
   readonly emailsPerMinute: number | null;
-} & (
-  | { readonly provider: "smtp"; readonly smtp: typeof SmtpServer.Type }
-  | { readonly provider: "ses"; readonly ses: typeof SesAccount.Type }
-  | {
-      readonly provider: "cloudflare";
-      readonly cloudflare: typeof CloudflareAccount.Type;
-    }
-);
+}
 
 /**
  * A connection to save: its settings and credentials. Left out, the saved
  * credentials are kept; `null` removes an SMTP server's.
  */
 export type ConnectionToSave =
-  | (Extract<ConnectionSettings, { readonly provider: "smtp" }> & {
+  | (ConnectionBasics & {
+      readonly provider: "smtp";
+      readonly smtp: typeof SmtpServer.Type;
       readonly credentials?: typeof SmtpCredentials.Type | null;
     })
-  | (Extract<ConnectionSettings, { readonly provider: "ses" }> & {
+  | (ConnectionBasics & {
+      readonly provider: "ses";
+      readonly ses: SesAccessKeyAccountPayload;
       readonly credentials?: typeof SesCredentials.Type;
       readonly setupSessionId?: ProviderSetupSessionId;
     })
-  | (Extract<ConnectionSettings, { readonly provider: "cloudflare" }> & {
+  | (ConnectionBasics & {
+      readonly provider: "ses";
+      readonly ses: SesRoleAccountPayload;
+      readonly setupSessionId?: ProviderSetupSessionId;
+    })
+  | (ConnectionBasics & {
+      readonly provider: "cloudflare";
+      readonly cloudflare: typeof CloudflareAccount.Type;
       readonly credentials?: typeof CloudflareCredentials.Type;
     });
 
@@ -100,20 +116,13 @@ const useChangeConnections = (organizationId: OrganizationId) => {
   };
 };
 
-interface SesRoleAccountPayload {
-  readonly authMode: "iam-role";
-  configurationSetName?: string | null;
-  readonly region: string;
-  readonly roleArn: string;
-}
-
 interface SesAccessKeyConnectionPayload {
   readonly credentials: typeof SesCredentials.Type;
   readonly emailsPerMinute: number | null;
   readonly from: typeof Sender.Type;
   readonly name: string;
   readonly provider: "ses";
-  readonly ses: typeof SesAccount.Type;
+  readonly ses: SesAccessKeyAccountPayload;
   setupSessionId?: ProviderSetupSessionId;
 }
 
@@ -126,12 +135,11 @@ const newConnectionPayload = (connection: ConnectionToSave) => {
   }
 
   if (connection.provider === "ses") {
-    if (
-      connection.ses.authMode === "iam-role" &&
-      connection.ses.roleArn !== undefined &&
-      connection.ses.roleArn !== null &&
-      connection.setupSessionId !== undefined
-    ) {
+    if (connection.ses.authMode === "iam-role") {
+      if (connection.setupSessionId === undefined) {
+        return;
+      }
+
       const ses: SesRoleAccountPayload = {
         authMode: "iam-role",
         region: connection.ses.region,
@@ -152,7 +160,10 @@ const newConnectionPayload = (connection: ConnectionToSave) => {
       };
     }
 
-    if (connection.credentials === undefined) {
+    if (
+      !("credentials" in connection) ||
+      connection.credentials === undefined
+    ) {
       return;
     }
 
@@ -177,6 +188,34 @@ const newConnectionPayload = (connection: ConnectionToSave) => {
   return credentials === undefined || credentials === null
     ? settings
     : { ...settings, credentials };
+};
+
+const updateConnectionPayload = (connection: ConnectionToSave) => {
+  if (connection.provider !== "ses") {
+    return connection;
+  }
+
+  if (connection.ses.authMode === "iam-role") {
+    return {
+      emailsPerMinute: connection.emailsPerMinute,
+      from: connection.from,
+      name: connection.name,
+      provider: "ses" as const,
+      ses: connection.ses,
+    };
+  }
+
+  const base = {
+    emailsPerMinute: connection.emailsPerMinute,
+    from: connection.from,
+    name: connection.name,
+    provider: "ses" as const,
+    ses: connection.ses,
+  };
+
+  return "credentials" in connection && connection.credentials !== undefined
+    ? { ...base, credentials: connection.credentials }
+    : base;
 };
 
 /** Connects an SMTP server, an SES account or a Cloudflare Email account, with its credentials. */
@@ -215,7 +254,7 @@ export const useUpdateConnection = (
       callApi((client) =>
         client.providerConnections.update({
           params: { organizationId, providerConnectionId },
-          payload: connection,
+          payload: updateConnectionPayload(connection),
         })
       ),
     onSuccess: (saved) =>
@@ -277,10 +316,14 @@ export const useMakeCampaignDefault = (organizationId: OrganizationId) => {
 /** Candidate credentials to inspect before saving a Provider Connection. */
 export type InspectConnectionInput =
   | {
-      readonly credentials?: typeof SesCredentials.Type;
+      readonly credentials: typeof SesCredentials.Type;
       readonly provider: "ses";
-      readonly ses: typeof SesAccount.Type;
-      readonly setupSessionId?: ProviderSetupSessionId;
+      readonly ses: SesAccessKeyAccountPayload;
+    }
+  | {
+      readonly provider: "ses";
+      readonly ses: SesRoleAccountPayload;
+      readonly setupSessionId: ProviderSetupSessionId;
     }
   | {
       readonly accountId?: string;

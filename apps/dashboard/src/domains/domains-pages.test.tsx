@@ -33,7 +33,12 @@ const SES = {
   id: "pcn_01h455vb4pex5vsknk084sn02r",
   name: "SES (Ireland)",
   provider: "ses",
-  ses: { region: "eu-west-1" },
+  ses: {
+    authMode: "access-key",
+    configurationSetName: null,
+    region: "eu-west-1",
+    roleArn: null,
+  },
 };
 
 const UNCHECKED = { ...ACME_DOMAIN, check: null };
