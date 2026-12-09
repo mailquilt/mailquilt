@@ -13,7 +13,7 @@ The port is Effect's own `Dns` service (`effect/net`), not one of ours. Checks r
 
 Mailquilt doesn't sign email; the Provider does, under a DKIM selector only it knows. So a member enters the selectors their Provider gave them, such as SES's three tokens, and may enter the return path their Provider sends bounces to. A check looks up:
 
-- **DKIM:** each selector's TXT at `<selector>._domainkey.<domain>`. Every selector must publish a key; one that's missing, empty (revoked) or not a DKIM key fails.
+- **DKIM:** each selector's TXT at `<selector>._domainkey.<domain>`. Every selector must resolve to a valid DKIM record, and at least one must publish a non-empty public key; a selector that's missing or not a DKIM key always fails, while standby rotation selectors publishing an empty key (`p=`, as Amazon SES Easy DKIM serves for its two inactive rotation CNAMEs) pass whenever another selector publishes an active key (all-empty selectors still fail as revoked).
 - **DMARC:** TXT at `_dmarc.<domain>`, then at each parent short of the top-level domain, at most 8 names (DMARCbis's tree walk, so no public suffix list). No record, several, or no valid `p` fails. A parent's subdomain policy (`sp`) applies to its subdomains. A policy of `none` only warns.
 - **SPF:** TXT on the return path, or the domain itself without one. None, or more than one, only warns.
 - **Return path:** whether it's the domain or under it (the domain itself only, under DMARC's strict `aspf`), and has MX records. Either missing only warns.

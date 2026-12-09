@@ -414,6 +414,28 @@ const sendingDomainStatusOf = (
     : ("ready" as const);
 };
 
+const resolveStandbyKey = (check: typeof DkimCheck.Type) =>
+  check.problem === "revoked"
+    ? ({
+        ...check,
+        problem: null,
+        status: "pass",
+      } satisfies typeof DkimCheck.Type)
+    : check;
+
+const acceptStandbyRotationKeys = (
+  checks: readonly [typeof DkimCheck.Type, ...(typeof DkimCheck.Type)[]]
+) => {
+  if (!checks.some((check) => check.status === "pass")) {
+    return checks;
+  }
+
+  // WARNING: providers such as Amazon SES Easy DKIM publish multiple rotation CNAMEs where only the active slot carries a public key and standby slots intentionally resolve to an empty `p=`.
+  const [first, ...rest] = checks;
+
+  return [resolveStandbyKey(first), ...rest.map(resolveStandbyKey)] as const;
+};
+
 /**
  * Checks a Sending Domain's DNS now: each DKIM selector's key, DMARC's
  * policy, SPF on the return path or else the domain, and the return path's
@@ -443,7 +465,7 @@ export const checkSendingDomainDns = (domain: SendingDomainToCheck) =>
     });
 
     const results = {
-      dkim,
+      dkim: acceptStandbyRotationKeys(dkim),
       dmarc: dmarc.check,
       returnPath: returnPathCheckOf(domain, dmarc.strictSpf, hasMx),
       spf,
