@@ -1,5 +1,5 @@
 const URL_CREDENTIALS_PATTERN =
-  /(?<![a-z0-9+.-])(?<scheme>[a-z][a-z0-9+.-]{0,31}:\/\/)[^/\s@]+@/giu;
+  /(?<![a-z0-9+.-])(?<scheme>[a-z][a-z0-9+.-]{0,31}:\/\/)[^/\s?#"<>\\[\]{}`]+@/giu;
 
 const BEARER_TOKEN_PATTERN = /\bBearer\s+\S+/giu;
 
