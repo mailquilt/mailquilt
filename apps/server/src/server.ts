@@ -5,7 +5,7 @@ import {
   OriginIsolationMiddleware,
   TOKEN_SAFE_NOT_FOUND_HEADERS,
 } from "@repo/api";
-import { JsonLoggingLive, scrubLogText } from "@repo/core";
+import { JsonLoggingLive, scrubLogText, scrubUrl } from "@repo/core";
 import { Cause, Duration, Effect, Exit, Layer, Option } from "effect";
 import {
   HttpMiddleware,
@@ -23,14 +23,6 @@ import {
  * shutdown stays within `compose.yaml`'s 45s `stop_grace_period`.
  */
 export const HTTP_SHUTDOWN_TIMEOUT = Duration.seconds(10);
-
-const URL_QUERY_OR_HASH_DELIMITER = /[?#;]/u;
-
-const stripSearchAndHash = (url: string) => {
-  const index = url.search(URL_QUERY_OR_HASH_DELIMITER);
-
-  return index === -1 ? url : url.slice(0, index);
-};
 
 const scrubError = (error: Error) => {
   const scrubbed = new Error(scrubLogText(error.message));
@@ -91,7 +83,7 @@ const isClientAbortOnly = <E>(cause: Cause.Cause<E>) =>
 export const scrubbedHttpLogger = HttpMiddleware.make((httpApp) =>
   Effect.gen(function* logHttpRequest() {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const path = scrubLogText(stripSearchAndHash(request.url));
+    const path = scrubUrl(request.url);
 
     return yield* Effect.withLogSpan(
       Effect.flatMap(Effect.exit(httpApp), (exit) => {
