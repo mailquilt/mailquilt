@@ -23,6 +23,7 @@ import {
 import type {
   CloudflareAccount,
   OrganizationId,
+  ProviderSetupSessionId,
   Sender,
   SesAccount,
   SesAuthMode,
@@ -43,7 +44,10 @@ import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { cloudflareEmailTokenTemplateUrl } from "./cloudflare-links.ts";
-import type { DiscoveredSendingDomain } from "./provider-assistants.tsx";
+import type {
+  DiscoveredSendingDomain,
+  SesSetupSessionFailure,
+} from "./provider-assistants.tsx";
 import {
   CloudflareTokenAssistant,
   SesGuidedSetupCard,
@@ -761,8 +765,12 @@ const OptionalSmtpVerify = ({
 
 const OptionalSesGuidedSetup = ({
   getValues,
+  onSessionExpired,
   onSessionReady,
+  onSessionReset,
+  onStartSession,
   organizationId,
+  sessionFailure,
   setupSession,
 }: Omit<Parameters<typeof SesGuidedSetupCard>[0], "organizationId"> & {
   organizationId?: OrganizationId | undefined;
@@ -770,16 +778,22 @@ const OptionalSesGuidedSetup = ({
   organizationId === undefined ? null : (
     <SesGuidedSetupCard
       getValues={getValues}
+      onSessionExpired={onSessionExpired}
       onSessionReady={onSessionReady}
+      onSessionReset={onSessionReset}
+      onStartSession={onStartSession}
       organizationId={organizationId}
+      sessionFailure={sessionFailure}
       setupSession={setupSession}
     />
   );
 
 const OptionalSesVerify = ({
   getValues,
+  onInspectStart,
   onPickIdentity,
   onResetDiscovery,
+  onSessionExpired,
   organizationId,
   resetKey,
   setupSession,
@@ -789,8 +803,10 @@ const OptionalSesVerify = ({
   organizationId === undefined ? null : (
     <SesVerifyAndDiscover
       getValues={getValues}
+      onInspectStart={onInspectStart}
       onPickIdentity={onPickIdentity}
       onResetDiscovery={onResetDiscovery}
+      onSessionExpired={onSessionExpired}
       organizationId={organizationId}
       resetKey={resetKey}
       setupSession={setupSession}
@@ -1042,6 +1058,7 @@ export const ConnectionForm = ({
   onAutoAddDomainChange,
   onDiscoveredDomain,
   onProviderChange,
+  onSesSessionChange,
   onSubmit,
   organizationId,
   senderDescription,
@@ -1076,7 +1093,16 @@ export const ConnectionForm = ({
   onDiscoveredDomain?: (domain: DiscoveredSendingDomain | undefined) => void;
   /** Called when the person chooses another Provider. */
   onProviderChange?: () => void;
-  onSubmit: (result: ConnectionFormResult) => void;
+  /** Called when an SES guided setup session starts, resets, or expires, so callers can clear stale submit errors. */
+  onSesSessionChange?: () => void;
+  onSubmit: (
+    result: ConnectionFormResult,
+    actions: {
+      readonly clearSetupSession: (
+        expectedSessionId?: ProviderSetupSessionId
+      ) => void;
+    }
+  ) => void;
   /** Organization ID for live credential inspection and guided AWS setup sessions. */
   organizationId?: OrganizationId;
   /** Who email sent through it is from, said for the Provider chosen. */
@@ -1095,18 +1121,77 @@ export const ConnectionForm = ({
 
   const [activePresetId, setActivePresetId] = useState<string>();
   const [setupSession, setSetupSession] = useState<SesSetupSession>();
+
+  const [sessionFailure, setSessionFailure] =
+    useState<SesSetupSessionFailure>();
+
+  const setupSessionIdRef = useRef<ProviderSetupSessionId | undefined>(
+    undefined
+  );
+
   const presetApplied = useRef<PresetAppliedValues>({});
+
+  const clearDiscoveredDomain = useCallback(() => {
+    onDiscoveredDomain?.(undefined);
+  }, [onDiscoveredDomain]);
+
+  const clearSesSetupSession = (expectedSessionId?: ProviderSetupSessionId) => {
+    if (
+      expectedSessionId !== undefined &&
+      setupSessionIdRef.current !== expectedSessionId
+    ) {
+      return;
+    }
+
+    setupSessionIdRef.current = undefined;
+    setSetupSession(undefined);
+    clearDiscoveredDomain();
+  };
+
+  const handleSesSessionExpired = (
+    expiredSessionId: ProviderSetupSessionId,
+    failure: SesSetupSessionFailure
+  ) => {
+    if (setupSessionIdRef.current !== expiredSessionId) {
+      return;
+    }
+
+    setupSessionIdRef.current = undefined;
+    setSetupSession(undefined);
+    setSessionFailure(failure);
+    clearDiscoveredDomain();
+    onSesSessionChange?.();
+  };
+
+  const handleSesSessionReset = () => {
+    setupSessionIdRef.current = undefined;
+    setSetupSession(undefined);
+    setSessionFailure(undefined);
+    clearDiscoveredDomain();
+    onSesSessionChange?.();
+  };
+
+  const handleStartSesSession = () => {
+    setSessionFailure(undefined);
+    onSesSessionChange?.();
+  };
+
+  const clearSessionFailure = () => {
+    setSessionFailure(undefined);
+  };
 
   const form = useForm({
     defaultValues: defaultsFor(connection),
     onSubmit: ({ value }) => {
       if (!busy) {
+        setSessionFailure(undefined);
         onSubmit(
           resultFrom(
             Schema.decodeSync(ConnectionFormValues)(value),
             setupSession,
             existingSesRole
-          )
+          ),
+          { clearSetupSession: clearSesSetupSession }
         );
       }
     },
@@ -1157,10 +1242,6 @@ export const ConnectionForm = ({
 
   const sesAuthMode = sesAuthModeFor(setupSession, existingSesRole);
   const isSesRole = sesAuthMode === "iam-role";
-
-  const clearDiscoveredDomain = useCallback(() => {
-    onDiscoveredDomain?.(undefined);
-  }, [onDiscoveredDomain]);
 
   const sesCredentialListeners = {
     onChange: clearDiscoveredDomain,
@@ -1412,7 +1493,9 @@ export const ConnectionForm = ({
           listeners={{
             onChange: () => {
               requireNewKeyIfRegionChanged();
+              setupSessionIdRef.current = undefined;
               setSetupSession(undefined);
+              setSessionFailure(undefined);
               clearDiscoveredDomain();
             },
           }}
@@ -1470,15 +1553,22 @@ export const ConnectionForm = ({
             fromEmail: form.getFieldValue("fromEmail"),
             region: form.getFieldValue("region"),
           })}
+          onSessionExpired={handleSesSessionExpired}
           onSessionReady={(session) => {
+            setupSessionIdRef.current = session.id;
             setSetupSession(session);
+            setSessionFailure(undefined);
             clearDiscoveredDomain();
+            onSesSessionChange?.();
             form.setFieldValue(
               "configurationSetName",
               session.configurationSetName
             );
           }}
+          onSessionReset={handleSesSessionReset}
+          onStartSession={handleStartSesSession}
           organizationId={assistantOrgId}
+          sessionFailure={sessionFailure}
           setupSession={setupSession}
         />
         {isSesRole ? (
@@ -1589,6 +1679,7 @@ export const ConnectionForm = ({
                 roleArn: form.getFieldValue("roleArn"),
                 secretAccessKey: form.getFieldValue("secretAccessKey"),
               })}
+              onInspectStart={clearSessionFailure}
               onPickIdentity={(identity, discovered) => {
                 form.setFieldValue(
                   "fromEmail",
@@ -1600,6 +1691,7 @@ export const ConnectionForm = ({
                 onDiscoveredDomain?.(discovered);
               }}
               onResetDiscovery={clearDiscoveredDomain}
+              onSessionExpired={handleSesSessionExpired}
               organizationId={assistantOrgId}
               resetKey={sesKey}
               setupSession={setupSession}
@@ -1748,7 +1840,9 @@ export const ConnectionForm = ({
                   );
                   presetApplied.current = {};
                   setActivePresetId(undefined);
+                  setupSessionIdRef.current = undefined;
                   setSetupSession(undefined);
+                  setSessionFailure(undefined);
                   clearDiscoveredDomain();
                   field.handleChange(provider);
                   onProviderChange?.();
