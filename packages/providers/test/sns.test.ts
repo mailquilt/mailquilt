@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { assert, describe, it as plainIt, layer } from "@effect/vitest";
 import { OutboundBlocked, OutboundGuard, SesNotifications } from "@repo/core";
 import { Context, Effect, Fiber, Layer, Option, Ref } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { NetAddress } from "effect/net";
 import { TestClock } from "effect/testing";
 
@@ -41,6 +41,9 @@ class SnsHost extends Context.Service<
   SnsHost,
   {
     readonly fetched: Effect.Effect<readonly string[]>;
+    readonly lastRequestInit: Effect.Effect<
+      Option.Option<globalThis.RequestInit>
+    >;
     readonly block: (host: string) => Effect.Effect<void>;
     readonly answerNextWith: (
       response: PlannedSnsResponse
@@ -51,12 +54,21 @@ class SnsHost extends Context.Service<
 const SnsHostLive = Layer.effectContext(
   Effect.gen(function* snsHost() {
     const fetched = yield* Ref.make<readonly string[]>([]);
+
+    const lastRequestInit = yield* Ref.make(
+      Option.none<globalThis.RequestInit>()
+    );
+
     const blocked = yield* Ref.make<ReadonlySet<string>>(new Set());
     const next = yield* Ref.make(Option.none<PlannedSnsResponse>());
 
     const http = HttpClient.make((request) =>
       Effect.gen(function* answer() {
         yield* Ref.update(fetched, (earlier) => [...earlier, request.url]);
+        yield* Ref.set(
+          lastRequestInit,
+          yield* Effect.serviceOption(FetchHttpClient.RequestInit)
+        );
 
         const planned = yield* Ref.getAndSet(next, Option.none());
 
@@ -117,6 +129,7 @@ const SnsHostLive = Layer.effectContext(
         block: (host) =>
           Ref.update(blocked, (hosts) => new Set([...hosts, host])),
         fetched: Ref.get(fetched),
+        lastRequestInit: Ref.get(lastRequestInit),
       })
     );
   })
@@ -415,6 +428,11 @@ layer(SnsHostLive)("SES notifications through SNS", (it) => {
       );
 
       yield* notifications.confirmSubscription(subscribeUrl);
+
+      assert.deepStrictEqual(
+        yield* host.lastRequestInit,
+        Option.some({ redirect: "manual" })
+      );
 
       const refused = yield* notifications
         .confirmSubscription(
