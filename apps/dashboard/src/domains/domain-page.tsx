@@ -226,6 +226,7 @@ const Steps = ({
 }) => {
   const states = stepStates(records);
   const dnsHost = domain.check?.dnsHost;
+  const dnsZoneApex = domain.check?.dnsZoneApex ?? null;
 
   return (
     <ol className="flex flex-col">
@@ -281,7 +282,7 @@ const Steps = ({
                     <ToDo
                       displayName={formatRecordNameForHost(
                         record.name,
-                        domain.domain,
+                        dnsZoneApex,
                         dnsHost,
                         showFullNames
                       )}
@@ -403,6 +404,7 @@ const useDomainCheckPolling = ({
 };
 
 const DnsHelperBar = ({
+  canShorten,
   cloudflareButton,
   detectedHost,
   hasKnownValues,
@@ -412,6 +414,7 @@ const DnsHelperBar = ({
   onToggleFullNames,
   showFullNames,
 }: {
+  canShorten: boolean;
   cloudflareButton: React.RefObject<HTMLButtonElement | null>;
   detectedHost: Parameters<typeof dnsHostMeta>[0];
   hasKnownValues: boolean;
@@ -422,20 +425,23 @@ const DnsHelperBar = ({
   showFullNames: boolean;
 }) => {
   const hostMeta = dnsHostMeta(detectedHost);
+  const shortening = canShorten && !showFullNames;
 
   let description = isSes
     ? "Copy each record into your DNS host, or download a BIND zone file."
     : "Copy each record into your DNS host, or publish DMARC to Cloudflare with a one-time token.";
 
   if (detectedHost === "cloudflare") {
-    const scope = isSes
-      ? "Publish missing DNS records automatically with a one-time Cloudflare token, or copy the shortened names below."
-      : "Publish DMARC automatically with a one-time Cloudflare token, and copy your provider’s DKIM keys below (names are shortened for Cloudflare).";
-
-    description = showFullNames
-      ? scope.replace("shortened names", "full host names")
-      : scope;
-  } else if (hostMeta.appendsOrigin && !showFullNames) {
+    if (shortening) {
+      description = isSes
+        ? "Publish missing DNS records automatically with a one-time Cloudflare token, or copy the shortened names below."
+        : "Publish DMARC automatically with a one-time Cloudflare token, and copy your provider’s DKIM keys below (names are shortened for Cloudflare).";
+    } else {
+      description = isSes
+        ? "Publish missing DNS records automatically with a one-time Cloudflare token, or copy the full host names below."
+        : "Publish DMARC automatically with a one-time Cloudflare token, and copy your provider’s DKIM keys below.";
+    }
+  } else if (shortening) {
     description = `Record names below are shortened for ${hostMeta.label}.`;
   }
 
@@ -458,7 +464,7 @@ const DnsHelperBar = ({
         >
           Add records to Cloudflare
         </Button>
-        {hostMeta.appendsOrigin ? (
+        {canShorten ? (
           <Button onClick={onToggleFullNames} size="sm" variant="secondary">
             {showFullNames
               ? `Shorten for ${hostMeta.label}`
@@ -514,20 +520,47 @@ const checkedLineFor = ({
 };
 
 const ShortenHint = ({
-  detectedHost,
+  canShorten,
   domain,
   showFullNames,
+  zoneApex,
 }: {
-  detectedHost: Parameters<typeof dnsHostMeta>[0];
+  canShorten: boolean;
   domain: string;
   showFullNames: boolean;
-}) =>
-  dnsHostMeta(detectedHost).appendsOrigin && !showFullNames ? null : (
+  zoneApex: string | null;
+}) => {
+  if (canShorten && !showFullNames) {
+    return null;
+  }
+
+  const zone = zoneApex ?? domain;
+
+  const dmarcExample = formatRecordNameForHost(
+    `_dmarc.${domain}`,
+    zone,
+    "cloudflare",
+    false
+  );
+
+  return (
     <p className="mt-8 max-w-[42rem] text-sm text-pretty text-kumo-subtle">
-      Some DNS hosts add .{domain} to a name for you. There, enter only the part
-      before it, such as _dmarc.
+      Some DNS hosts add .{zone} to a name for you. There, enter only the part
+      before it, such as {dmarcExample}.
     </p>
   );
+};
+
+const shorteningInfoOf = (check: SendingDomain["check"]) => {
+  const detectedHost = check?.dnsHost;
+  const zoneApex = check?.dnsZoneApex ?? null;
+
+  return {
+    canShorten: dnsHostMeta(detectedHost).appendsOrigin && zoneApex !== null,
+    detectedHost,
+    zoneApex,
+  };
+};
 
 const DomainView = ({
   connections,
@@ -555,7 +588,7 @@ const DomainView = ({
   const canManage = hasOrgRole(organization.role, "admin");
   const { isPending: checking, mutate: checkNow } = check;
   const unchecked = domain.check === null;
-  const detectedHost = domain.check?.dnsHost;
+  const { canShorten, detectedHost, zoneApex } = shorteningInfoOf(domain.check);
 
   const hasKnownValues = records.some(
     (record) => "value" in record && record.value !== undefined
@@ -670,6 +703,7 @@ const DomainView = ({
         </div>
         {canManage && !ready && !firstCheckRunning ? (
           <DnsHelperBar
+            canShorten={canShorten}
             cloudflareButton={cloudflareButton}
             detectedHost={detectedHost}
             hasKnownValues={hasKnownValues}
@@ -687,9 +721,10 @@ const DomainView = ({
           showFullNames={showFullNames}
         />
         <ShortenHint
-          detectedHost={detectedHost}
+          canShorten={canShorten}
           domain={domain.domain}
           showFullNames={showFullNames}
+          zoneApex={zoneApex}
         />
       </div>
       {canManage ? (

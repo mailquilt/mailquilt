@@ -136,11 +136,13 @@ export type DnsHost = typeof DnsHostSchema.Type;
  * What a Sending Domain's DNS showed when it was last checked. `status` is
  * `blocked` when a DKIM selector or DMARC fails, so a Campaign can't be sent
  * from it, `warning` when only weaker problems were found, and `ready`
- * otherwise. `returnPath` is null when the domain has none.
+ * otherwise. `dnsZoneApex` is the zone apex whose `NS` records matched, or
+ * null when none were found. `returnPath` is null when the domain has none.
  */
 export const SendingDomainCheck = Schema.Struct({
   checkedAt: Schema.DateTimeUtc,
   dnsHost: Schema.optionalKey(DnsHostSchema),
+  dnsZoneApex: Schema.NullOr(DomainName),
   status: Schema.Literals(["ready", "warning", "blocked"]),
   dkim: Schema.NonEmptyArray(DkimCheck),
   dmarc: DmarcCheck,

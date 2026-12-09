@@ -786,4 +786,142 @@ describe("Sending Domains in the dashboard", () => {
 
     expect(checks).toBe(1);
   });
+
+  it("shortens subdomain Sending Domain record names against the parent zone apex on Cloudflare", async () => {
+    const subdomain = {
+      ...ACME_DOMAIN_HELD,
+      check: {
+        ...ACME_DOMAIN_HELD.check,
+        dkim: [
+          {
+            name: "s1._domainkey.news.example.com",
+            problem: "missing",
+            selector: "s1",
+            status: "fail",
+          },
+        ],
+        dmarc: {
+          name: "_dmarc.news.example.com",
+          policy: null,
+          problem: "missing",
+          record: null,
+          status: "fail",
+        },
+        dnsHost: "cloudflare",
+        dnsZoneApex: "example.com",
+        spf: {
+          name: "news.example.com",
+          problem: "missing",
+          record: null,
+          status: "warn",
+        },
+      },
+      dkimSelectors: ["s1"],
+      domain: "news.example.com",
+    };
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.get(DOMAINS, () => HttpResponse.json([subdomain]))
+    );
+    renderDomain(subdomain.id);
+
+    await screen.findByRole("heading", { name: "news.example.com" });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy the DKIM key name" })
+    );
+    await expect(navigator.clipboard.readText()).resolves.toBe(
+      "s1._domainkey.news"
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy the DMARC record name" })
+    );
+    await expect(navigator.clipboard.readText()).resolves.toBe("_dmarc.news");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy the SPF record name" })
+    );
+    await expect(navigator.clipboard.readText()).resolves.toBe("news");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show full host names" })
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy the DKIM key name" })
+    );
+    await expect(navigator.clipboard.readText()).resolves.toBe(
+      "s1._domainkey.news.example.com"
+    );
+  });
+
+  it("keeps full host names on DomainPage when the zone apex is unknown", async () => {
+    const subdomainWithoutZoneApex = {
+      ...ACME_DOMAIN_HELD,
+      check: {
+        ...ACME_DOMAIN_HELD.check,
+        dkim: [
+          {
+            name: "s1._domainkey.news.example.com",
+            problem: "missing",
+            selector: "s1",
+            status: "fail",
+          },
+        ],
+        dmarc: {
+          name: "_dmarc.news.example.com",
+          policy: null,
+          problem: "missing",
+          record: null,
+          status: "fail",
+        },
+        dnsHost: "cloudflare",
+        dnsZoneApex: null,
+        spf: {
+          name: "news.example.com",
+          problem: "missing",
+          record: null,
+          status: "warn",
+        },
+      },
+      dkimSelectors: ["s1"],
+      domain: "news.example.com",
+    };
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.get(DOMAINS, () => HttpResponse.json([subdomainWithoutZoneApex]))
+    );
+    renderDomain(subdomainWithoutZoneApex.id);
+
+    await screen.findByRole("heading", { name: "news.example.com" });
+
+    expect(
+      screen.queryByRole("button", { name: "Show full host names" })
+    ).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy the DKIM key name" })
+    );
+    await expect(navigator.clipboard.readText()).resolves.toBe(
+      "s1._domainkey.news.example.com"
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy the DMARC record name" })
+    );
+    await expect(navigator.clipboard.readText()).resolves.toBe(
+      "_dmarc.news.example.com"
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy the SPF record name" })
+    );
+    await expect(navigator.clipboard.readText()).resolves.toBe(
+      "news.example.com"
+    );
+  });
 });
