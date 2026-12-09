@@ -29,6 +29,7 @@ import {
   matchApiError,
   recentSignInMessage,
 } from "../api-errors.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { sentenceEnd } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { FormField } from "../forms/form-field.tsx";
@@ -360,7 +361,6 @@ const PendingInvitationsSection = ({
   const invitationsQuery = useInvitations(organization.id, true);
   const revokeInvitation = useRevokeInvitation(organization.id);
   const resendInvitation = useResendInvitation(organization.id);
-  const [retryingInvites, setRetryingInvites] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const invitations = invitationsQuery.data ?? [];
@@ -368,23 +368,21 @@ const PendingInvitationsSection = ({
   const mutatingAny = resendInvitation.isPending || revokeInvitation.isPending;
 
   const content = (() => {
-    if (invitationsQuery.isPending && !retryingInvites) {
+    if (loadingFirstTime(invitationsQuery)) {
       return <TabLoading label="Loading invitations" />;
     }
 
     if (
-      invitationsQuery.data === undefined &&
-      (invitationsQuery.isError || retryingInvites)
+      failedWithoutRealData(invitationsQuery) ||
+      invitationsQuery.data === undefined
     ) {
       return (
         <TableRegion label="Pending invitations">
           <LoadFailed
-            onRetry={async () => {
-              setRetryingInvites(true);
-              await invitationsQuery.refetch();
-              setRetryingInvites(false);
+            onRetry={() => {
+              void invitationsQuery.refetch();
             }}
-            retrying={retryingInvites || invitationsQuery.isFetching}
+            retrying={invitationsQuery.isFetching}
             title="Pending invitations didn’t load"
           />
         </TableRegion>
@@ -532,7 +530,6 @@ export const MembersTab = ({
   const membersQuery = useMembers(organization.id);
   const updateRole = useUpdateMemberRole(organization.id);
 
-  const [retryingMembers, setRetryingMembers] = useState(false);
   const [memberToRemove, setMemberToRemove] = useState<Member | null>(null);
 
   const inviteDialog = useDialog();
@@ -545,22 +542,20 @@ export const MembersTab = ({
 
   let content: React.ReactNode;
 
-  if (membersQuery.isPending && !retryingMembers) {
+  if (loadingFirstTime(membersQuery)) {
     content = <TabLoading label="Loading members" />;
   } else if (
-    membersQuery.data === undefined &&
-    (membersQuery.isError || retryingMembers)
+    failedWithoutRealData(membersQuery) ||
+    membersQuery.data === undefined
   ) {
     content = (
       <div className="mt-8">
         <TableRegion label="Members">
           <LoadFailed
-            onRetry={async () => {
-              setRetryingMembers(true);
-              await membersQuery.refetch();
-              setRetryingMembers(false);
+            onRetry={() => {
+              void membersQuery.refetch();
             }}
-            retrying={retryingMembers || membersQuery.isFetching}
+            retrying={membersQuery.isFetching}
             title="Members didn’t load"
           />
         </TableRegion>
@@ -969,7 +964,6 @@ export const ApiKeysTab = ({
   const canManage = hasOrgRole(organization.role, "admin");
   const toasts = useConfirmationToast();
   const keysQuery = useApiKeys(organization.id, canManage);
-  const [retrying, setRetrying] = useState(false);
 
   const [revealed, setRevealed] = useState<{
     readonly name: string;
@@ -999,18 +993,16 @@ export const ApiKeysTab = ({
         />
       </TableRegion>
     );
-  } else if (keysQuery.isPending && !retrying) {
+  } else if (loadingFirstTime(keysQuery)) {
     content = <TabLoading label="Loading API keys" />;
-  } else if (keysQuery.data === undefined && (keysQuery.isError || retrying)) {
+  } else if (failedWithoutRealData(keysQuery) || keysQuery.data === undefined) {
     content = (
       <TableRegion label="API keys">
         <LoadFailed
-          onRetry={async () => {
-            setRetrying(true);
-            await keysQuery.refetch();
-            setRetrying(false);
+          onRetry={() => {
+            void keysQuery.refetch();
           }}
-          retrying={retrying || keysQuery.isFetching}
+          retrying={keysQuery.isFetching}
           title="API keys didn’t load"
         />
       </TableRegion>
@@ -1194,7 +1186,6 @@ export const SecurityLogTab = ({
 }) => {
   const isOwner = hasOrgRole(organization.role, "owner");
   const eventsQuery = useSecurityEvents(organization.id, filter, isOwner);
-  const [retrying, setRetrying] = useState(false);
 
   const notOwner =
     !isOwner || isApiErrorTag(eventsQuery.error, "InsufficientRole");
@@ -1211,20 +1202,18 @@ export const SecurityLogTab = ({
     );
   }
 
-  if (eventsQuery.isPending && !retrying) {
+  if (loadingFirstTime(eventsQuery)) {
     return <TabLoading label="Loading security log" />;
   }
 
-  if (eventsQuery.data === undefined && (eventsQuery.isError || retrying)) {
+  if (failedWithoutRealData(eventsQuery) || eventsQuery.data === undefined) {
     return (
       <TableRegion label="Security log">
         <LoadFailed
-          onRetry={async () => {
-            setRetrying(true);
-            await eventsQuery.refetch();
-            setRetrying(false);
+          onRetry={() => {
+            void eventsQuery.refetch();
           }}
-          retrying={retrying || eventsQuery.isFetching}
+          retrying={eventsQuery.isFetching}
           title="Security log didn’t load"
         />
       </TableRegion>

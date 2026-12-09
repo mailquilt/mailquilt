@@ -1,7 +1,8 @@
 import { Organization } from "@repo/domain";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
+import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -10,6 +11,7 @@ import {
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { WRAP_POINT } from "./format.ts";
+import type { SuppressionSearch } from "./suppression-search.ts";
 import { SuppressionsPage } from "./suppressions-page.tsx";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
@@ -51,6 +53,18 @@ const renderPage = () =>
       search={{}}
     />
   );
+
+const PagingSuppressions = () => {
+  const [search, setSearch] = useState<SuppressionSearch>({});
+
+  return (
+    <SuppressionsPage
+      onSearch={setSearch}
+      organization={organization}
+      search={search}
+    />
+  );
+};
 
 const shownText = (text: string) =>
   expect(
@@ -519,5 +533,76 @@ describe("suppressions page", () => {
     await waitFor(() => {
       expect(screen.queryByText(/Too many requests/u)).toBeNull();
     });
+  });
+
+  it("keeps LoadFailed mounted and focused without flashing stale rows when retrying a failed next page", async () => {
+    let pageTwoCalls = 0;
+    const releaseRetry = Effect.runSync(Deferred.make<undefined>());
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(SUPPRESSIONS, async ({ request }) => {
+        const after = new URL(request.url).searchParams.get("after");
+
+        if (after === null) {
+          return HttpResponse.json({
+            next: ADA.id,
+            previous: null,
+            start: 0,
+            suppressions: [ADA],
+            total: 2,
+          });
+        }
+
+        pageTwoCalls += 1;
+
+        if (pageTwoCalls === 1) {
+          return new HttpResponse(null, { status: 503 });
+        }
+
+        await Effect.runPromise(Deferred.await(releaseRetry));
+
+        return HttpResponse.json({
+          next: null,
+          previous: BOUNCED.id,
+          start: 1,
+          suppressions: [BOUNCED],
+          total: 2,
+        });
+      })
+    );
+
+    renderWithOrganizations(<PagingSuppressions />);
+
+    await shownText("ada@example.com");
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+
+    expect(screen.queryByRole("row", { name: /ada@/u })).toBeNull();
+
+    retry.focus();
+    fireEvent.click(retry);
+
+    await expect
+      .poll(() => ({
+        active: document.activeElement === retry,
+        busy: retry.getAttribute("aria-busy"),
+        heading: screen.getByRole("heading", { level: 1 }).textContent,
+        label: retry.textContent,
+        staleRow: screen.queryByRole("row", { name: /ada@/u }),
+      }))
+      .toStrictEqual({
+        active: true,
+        busy: "true",
+        heading: "Suppressions",
+        label: "Trying again…",
+        staleRow: null,
+      });
+
+    Effect.runSync(Deferred.succeed(releaseRetry, undefined));
+
+    await shownText("gone@example.com");
   });
 });

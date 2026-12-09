@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -749,6 +750,100 @@ describe("Organization settings tabs (Direction A)", () => {
 
     await expect(
       screen.findByText("Too many requests. Wait 25 seconds and try again.")
+    ).resolves.toBeDefined();
+  });
+
+  it("keeps LoadFailed mounted and focused without flashing stale rows when retrying a failed Security log page", async () => {
+    let pageTwoCalls = 0;
+    const releaseRetry = Effect.runSync(Deferred.make<undefined>());
+
+    const pageOneEvent = {
+      actorEmail: "ada@example.com",
+      actorUserId: "usr_01J00000000000000000000001",
+      id: "sec_01h455vb4pex5vsknk084sn02q",
+      ipAddress: "203.0.113.42",
+      kind: "api_key_created",
+      occurredAt: "2026-12-01T10:00:00.000Z",
+      summary: "Created API key “First page key”.",
+    };
+
+    const pageTwoEvent = {
+      ...pageOneEvent,
+      id: "sec_01h455vb4pex5vsknk084sn02r",
+      kind: "api_key_revoked",
+      occurredAt: "2026-12-01T09:00:00.000Z",
+      summary: "Revoked API key “Second page key”.",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(
+        `*/api/organizations/${BOLT.id}/security-events`,
+        async ({ request }) => {
+          const after = new URL(request.url).searchParams.get("after");
+
+          if (after === null) {
+            return HttpResponse.json({
+              events: [pageOneEvent],
+              next: pageOneEvent.id,
+              previous: null,
+              start: 0,
+              total: 2,
+            });
+          }
+
+          pageTwoCalls += 1;
+
+          if (pageTwoCalls === 1) {
+            return new HttpResponse(null, { status: 503 });
+          }
+
+          await Effect.runPromise(Deferred.await(releaseRetry));
+
+          return HttpResponse.json({
+            events: [pageTwoEvent],
+            next: null,
+            previous: pageTwoEvent.id,
+            start: 1,
+            total: 2,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="security" />);
+
+    await expect(
+      screen.findByText("Created API key “First page key”.")
+    ).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+
+    expect(screen.queryByText("Created API key “First page key”.")).toBeNull();
+
+    retry.focus();
+    fireEvent.click(retry);
+
+    await expect
+      .poll(() => ({
+        active: document.activeElement === retry,
+        busy: retry.getAttribute("aria-busy"),
+        label: retry.textContent,
+        staleRow: screen.queryByText("Created API key “First page key”."),
+      }))
+      .toStrictEqual({
+        active: true,
+        busy: "true",
+        label: "Trying again…",
+        staleRow: null,
+      });
+
+    Effect.runSync(Deferred.succeed(releaseRetry, undefined));
+
+    await expect(
+      screen.findByText("Revoked API key “Second page key”.")
     ).resolves.toBeDefined();
   });
 });

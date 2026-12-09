@@ -20,7 +20,11 @@ import {
   rateLimitedMessage,
   recentSignInMessage,
 } from "./api-errors.ts";
-import { isTerminalClientError, retryUnlessSignedOut } from "./api.ts";
+import {
+  failedWithoutRealData,
+  isTerminalClientError,
+  retryUnlessSignedOut,
+} from "./api.ts";
 
 const extractTag = (
   annotations: Schema.Annotations.Annotations | undefined
@@ -246,5 +250,91 @@ describe("api error mapping", () => {
         `${tag} must be retried`
       ).toBeTruthy();
     }
+  });
+
+  it.each([
+    {
+      expected: false,
+      label: "initial load before any failure",
+      query: {
+        data: undefined,
+        errorUpdatedAt: 0,
+        isError: false,
+        isPlaceholderData: false,
+      },
+    },
+    {
+      expected: false,
+      label: "first fetch for a new keepPreviousData page",
+      query: {
+        data: { items: ["page-1"] },
+        errorUpdatedAt: 0,
+        isError: false,
+        isPlaceholderData: true,
+      },
+    },
+    {
+      expected: true,
+      label: "errored with no data",
+      query: {
+        data: undefined,
+        errorUpdatedAt: 100,
+        isError: true,
+        isPlaceholderData: false,
+      },
+    },
+    {
+      expected: true,
+      label: "errored while holding placeholder data",
+      query: {
+        data: { items: ["page-1"] },
+        errorUpdatedAt: 100,
+        isError: true,
+        isPlaceholderData: true,
+      },
+    },
+    {
+      expected: true,
+      label: "retrying after failure with no data",
+      query: {
+        data: undefined,
+        errorUpdatedAt: 100,
+        isError: false,
+        isPlaceholderData: false,
+      },
+    },
+    {
+      expected: true,
+      label:
+        "retrying after failure while keepPreviousData restores stale rows",
+      query: {
+        data: { items: ["page-1"] },
+        errorUpdatedAt: 100,
+        isError: false,
+        isPlaceholderData: true,
+      },
+    },
+    {
+      expected: false,
+      label: "background refetch error while real data is loaded",
+      query: {
+        data: { items: ["page-2"] },
+        errorUpdatedAt: 100,
+        isError: true,
+        isPlaceholderData: false,
+      },
+    },
+    {
+      expected: false,
+      label: "recovered with real data after an earlier error",
+      query: {
+        data: { items: ["page-2"] },
+        errorUpdatedAt: 100,
+        isError: false,
+        isPlaceholderData: false,
+      },
+    },
+  ])("classifies failedWithoutRealData for $label", ({ expected, query }) => {
+    expect(failedWithoutRealData(query)).toBe(expected);
   });
 });

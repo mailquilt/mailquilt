@@ -20,6 +20,7 @@ import { Schema } from "effect";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
@@ -519,7 +520,6 @@ const InstanceOrganizationsSection = () => {
   const orgsQuery = useInstanceOrganizations();
   const unsuspend = useUnsuspendOrganization();
   const toasts = useConfirmationToast();
-  const [retrying, setRetrying] = useState(false);
   const [target, setTarget] = useState<InstanceOrganization | null>(null);
   const suspendDialog = useDialog();
   const suspendTriggerRef = useRef<HTMLElement | null>(null);
@@ -527,20 +527,18 @@ const InstanceOrganizationsSection = () => {
   const organizations = orgsQuery.data ?? [];
 
   const body = (() => {
-    if (orgsQuery.isPending && !retrying) {
+    if (loadingFirstTime(orgsQuery)) {
       return <p className="text-sm text-kumo-subtle">Loading organizations…</p>;
     }
 
-    if (orgsQuery.data === undefined && (orgsQuery.isError || retrying)) {
+    if (failedWithoutRealData(orgsQuery) || orgsQuery.data === undefined) {
       return (
         <TableRegion label="Organizations">
           <LoadFailed
-            onRetry={async () => {
-              setRetrying(true);
-              await orgsQuery.refetch();
-              setRetrying(false);
+            onRetry={() => {
+              void orgsQuery.refetch();
             }}
-            retrying={retrying || orgsQuery.isFetching}
+            retrying={orgsQuery.isFetching}
             title="Organizations didn’t load"
           />
         </TableRegion>
@@ -705,10 +703,8 @@ const Settings = ({ settings }: { settings: InstanceSettings }) => {
  */
 export const InstanceSettingsPage = () => {
   const settings = useInstanceSettings();
-  const [retrying, setRetrying] = useState(false);
 
-  // WARNING: a query with no data goes back to pending when it retries, so while Try again runs the failure stays up, keeping the button and its focus, rather than the loader replacing it.
-  if (settings.isPending && !retrying) {
+  if (loadingFirstTime(settings)) {
     return <PageAreaLoading label="Loading instance settings" />;
   }
 
@@ -746,15 +742,13 @@ export const InstanceSettingsPage = () => {
             ) : undefined
           }
         />
-        {settings.data === undefined && (settings.isError || retrying) ? (
+        {failedWithoutRealData(settings) || settings.data === undefined ? (
           <TableRegion label="Instance settings">
             <LoadFailed
-              onRetry={async () => {
-                setRetrying(true);
-                await settings.refetch();
-                setRetrying(false);
+              onRetry={() => {
+                void settings.refetch();
               }}
-              retrying={retrying || settings.isFetching}
+              retrying={settings.isFetching}
               title="Instance settings didn’t load"
             />
           </TableRegion>

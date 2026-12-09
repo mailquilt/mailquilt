@@ -13,7 +13,7 @@ import {
 import { useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
-import { loadingFirstTime } from "../api.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { DataTable } from "../audience/data-table.tsx";
 import type { StackedArea } from "../audience/data-table.tsx";
 import { formatCount, formatDay } from "../audience/format.ts";
@@ -294,14 +294,15 @@ export const TemplatesPage = ({
     return <PageAreaLoading label="Loading templates" />;
   }
 
-  const templates = page.data?.templates;
+  const failed = failedWithoutRealData(page);
+  const templates = failed ? undefined : page.data?.templates;
 
   const rows = (templates ?? []).map((template) => ({
     onDelete: openDelete,
     template,
   }));
 
-  const count = page.data?.total;
+  const count = failed ? undefined : page.data?.total;
 
   const newButton = (
     <LinkButton
@@ -316,7 +317,7 @@ export const TemplatesPage = ({
 
   let body: React.ReactNode;
 
-  if (page.data === undefined) {
+  if (failed || page.data === undefined) {
     body = (
       <TableRegion bordered label="Templates">
         <LoadFailed
