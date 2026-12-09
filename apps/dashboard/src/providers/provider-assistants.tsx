@@ -2,6 +2,7 @@ import { Banner, Button } from "@cloudflare/kumo";
 import type {
   CloudflareAccountSummary,
   OrganizationId,
+  ProviderSetupSessionId,
   SesAccountInspection,
   SesDiscoveredIdentity,
   SesSetupSession,
@@ -11,7 +12,11 @@ import { SendFailed } from "@repo/domain";
 import { Redacted } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
+import {
+  isApiErrorTag,
+  matchApiError,
+  rateLimitedMessage,
+} from "../api-errors.ts";
 import { ArrowSquareOutIcon } from "../icons/icons.tsx";
 import { cloudflareEmailTokenTemplateUrl } from "./cloudflare-links.ts";
 import {
@@ -53,6 +58,35 @@ export interface DiscoveredSendingDomain {
   readonly domain: string;
   readonly returnPath: string | null;
 }
+
+/** Terminal SES guided setup session error preserved after clearing the active session. */
+export interface SesSetupSessionFailure {
+  readonly description: string;
+  readonly title: string;
+}
+
+/**
+ * Returns user-facing Banner copy when `error` indicates a terminal SES setup
+ * session failure (`SesSetupSessionExpired` or `SesSetupSessionNotFound`), or
+ * `undefined` for transient or unrelated errors.
+ */
+export const sesSetupSessionFailure = (error: Error | null | undefined) => {
+  if (isApiErrorTag(error, "SesSetupSessionExpired")) {
+    return {
+      description:
+        "This AWS setup session expired. Start a new one and try again.",
+      title: "AWS setup session expired",
+    } satisfies SesSetupSessionFailure;
+  }
+
+  if (isApiErrorTag(error, "SesSetupSessionNotFound")) {
+    return {
+      description:
+        "This AWS setup session wasn’t found. Start a new one and try again.",
+      title: "AWS setup session wasn’t found",
+    } satisfies SesSetupSessionFailure;
+  }
+};
 
 const inspectErrorText = (error: Error) => {
   if (error instanceof SendFailed) {
@@ -378,30 +412,117 @@ const SesInspectionSummary = ({
   </div>
 );
 
+const buildSesSessionPayload = (values: {
+  readonly configurationSetName: string;
+  readonly fromEmail: string;
+  readonly region: string;
+}) => {
+  const domainPart = values.fromEmail.includes("@")
+    ? values.fromEmail.slice(values.fromEmail.lastIndexOf("@") + 1).trim()
+    : "";
+
+  const sessionPayload: SesSessionPayload = { region: values.region };
+
+  if (values.configurationSetName.trim() !== "") {
+    sessionPayload.configurationSetName = values.configurationSetName.trim();
+  }
+
+  if (domainPart !== "" && domainPart.includes(".")) {
+    sessionPayload.domain = domainPart.toLowerCase();
+  }
+
+  return sessionPayload;
+};
+
+const SesGuidedSetupBody = ({
+  isPending,
+  launchLinkRef,
+  onStart,
+  setupSession,
+  snsConfirmedAt,
+  startButtonRef,
+}: {
+  isPending: boolean;
+  launchLinkRef: React.Ref<HTMLAnchorElement>;
+  onStart: () => void;
+  setupSession?: SesSetupSession | undefined;
+  snsConfirmedAt: SesSetupSession["snsConfirmedAt"];
+  startButtonRef: React.Ref<HTMLButtonElement>;
+}) => {
+  if (setupSession === undefined) {
+    return (
+      <Button
+        aria-disabled={isPending || undefined}
+        onClick={onStart}
+        ref={startButtonRef}
+        size="sm"
+        type="button"
+        variant="secondary"
+      >
+        {isPending ? "Preparing AWS link…" : "Start 1-click AWS setup"}
+      </Button>
+    );
+  }
+
+  return (
+    <>
+      <ExternalLink
+        href={setupSession.cloudFormationQuickCreateUrl}
+        ref={launchLinkRef}
+      >
+        Launch CloudFormation in {setupSession.region}
+      </ExternalLink>
+      {snsConfirmedAt === null ? (
+        <span aria-live="polite" className="text-sm text-kumo-subtle">
+          Waiting for SNS confirmation…
+        </span>
+      ) : (
+        <DoneLine>SNS bounce notifications confirmed</DoneLine>
+      )}
+    </>
+  );
+};
+
 /**
  * 1-click AWS CloudFormation setup card rendered above the Amazon SES
  * credential inputs. Reserves the connection's SNS notifications URL and polls
  * until SNS confirms its subscription.
  */
 export const SesGuidedSetupCard = ({
+  focusStartRequest = 0,
   getValues,
+  onSessionExpired,
   onSessionReady,
+  onSessionReset,
+  onStartSession,
   organizationId,
+  sessionFailure,
   setupSession,
 }: {
+  focusStartRequest?: number | undefined;
   getValues: () => {
     readonly configurationSetName: string;
     readonly fromEmail: string;
     readonly region: string;
   };
+  onSessionExpired?: (
+    sessionId: ProviderSetupSessionId,
+    failure: SesSetupSessionFailure
+  ) => void;
   onSessionReady: (session: SesSetupSession) => void;
+  onSessionReset?: () => void;
+  onStartSession?: () => void;
   organizationId: OrganizationId;
+  sessionFailure?: SesSetupSessionFailure | undefined;
   setupSession?: SesSetupSession | undefined;
 }) => {
   const startSession = useCreateSesSetupSession(organizationId);
+  const cardRef = useRef<HTMLDivElement>(null);
   const startButtonRef = useRef<HTMLButtonElement>(null);
   const launchLinkRef = useRef<HTMLAnchorElement>(null);
   const shouldFocusLaunch = useRef(false);
+  const shouldFocusStart = useRef(false);
+  const handledFocusStartRequest = useRef(focusStartRequest);
   const [localError, setLocalError] = useState<string>();
 
   const polled = useSesSetupSession(organizationId, setupSession?.id, {
@@ -411,12 +532,62 @@ export const SesGuidedSetupCard = ({
   const snsConfirmedAt =
     polled.data?.snsConfirmedAt ?? setupSession?.snsConfirmedAt ?? null;
 
+  const transientPollError =
+    polled.error !== null &&
+    (onSessionExpired === undefined ||
+      sesSetupSessionFailure(polled.error) === undefined)
+      ? polled.error
+      : null;
+
+  useEffect(() => {
+    if (
+      setupSession === undefined ||
+      polled.error === null ||
+      onSessionExpired === undefined
+    ) {
+      return;
+    }
+
+    const failure = sesSetupSessionFailure(polled.error);
+
+    if (failure === undefined) {
+      return;
+    }
+
+    if (cardRef.current?.contains(document.activeElement)) {
+      shouldFocusStart.current = true;
+    }
+
+    onSessionExpired(setupSession.id, failure);
+  }, [onSessionExpired, polled.error, setupSession]);
+
   useLayoutEffect(() => {
     if (setupSession !== undefined && shouldFocusLaunch.current) {
       shouldFocusLaunch.current = false;
       launchLinkRef.current?.focus();
     }
-  }, [setupSession]);
+
+    if (
+      setupSession === undefined &&
+      (shouldFocusStart.current ||
+        focusStartRequest !== handledFocusStartRequest.current)
+    ) {
+      shouldFocusStart.current = false;
+      handledFocusStartRequest.current = focusStartRequest;
+      startButtonRef.current?.focus();
+    }
+  }, [focusStartRequest, setupSession]);
+
+  const handleReset = () => {
+    setLocalError(undefined);
+
+    if (!startSession.isPending) {
+      startSession.reset();
+    }
+
+    shouldFocusStart.current = true;
+    onSessionReset?.();
+  };
 
   const handleStartGuided = () => {
     if (startSession.isPending) {
@@ -432,20 +603,9 @@ export const SesGuidedSetupCard = ({
     }
 
     setLocalError(undefined);
+    onStartSession?.();
 
-    const domainPart = values.fromEmail.includes("@")
-      ? values.fromEmail.slice(values.fromEmail.lastIndexOf("@") + 1).trim()
-      : "";
-
-    const sessionPayload: SesSessionPayload = { region: values.region };
-
-    if (values.configurationSetName.trim() !== "") {
-      sessionPayload.configurationSetName = values.configurationSetName.trim();
-    }
-
-    if (domainPart !== "" && domainPart.includes(".")) {
-      sessionPayload.domain = domainPart.toLowerCase();
-    }
+    const sessionPayload = buildSesSessionPayload(values);
 
     const triggeredFromButton =
       document.activeElement === startButtonRef.current;
@@ -459,10 +619,24 @@ export const SesGuidedSetupCard = ({
   };
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
-      <p className="text-sm font-medium text-kumo-strong">
-        1-click AWS CloudFormation setup
-      </p>
+    <div
+      className="flex flex-col gap-2.5 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline"
+      ref={cardRef}
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="text-sm font-medium text-kumo-strong">
+          1-click AWS CloudFormation setup
+        </p>
+        {setupSession !== undefined && onSessionReset !== undefined ? (
+          <button
+            className="hover:decoration-kumo-strong -my-1 inline-flex min-h-7 cursor-pointer items-center rounded-sm text-sm whitespace-nowrap text-kumo-subtle underline decoration-kumo-line underline-offset-4 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+            onClick={handleReset}
+            type="button"
+          >
+            Start over
+          </button>
+        ) : null}
+      </div>
       <p className="text-sm text-pretty text-kumo-subtle">
         Creates the least-privilege IAM{" "}
         {setupSession?.authMode === "iam-role" ? "role" : "user"}, Amazon SNS
@@ -470,37 +644,24 @@ export const SesGuidedSetupCard = ({
         configuration set in one AWS stack.
       </p>
       <div className="flex flex-wrap items-center gap-3">
-        {setupSession === undefined ? (
-          <Button
-            aria-disabled={startSession.isPending || undefined}
-            onClick={handleStartGuided}
-            ref={startButtonRef}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            {startSession.isPending
-              ? "Preparing AWS link…"
-              : "Start 1-click AWS setup"}
-          </Button>
-        ) : (
-          <>
-            <ExternalLink
-              href={setupSession.cloudFormationQuickCreateUrl}
-              ref={launchLinkRef}
-            >
-              Launch CloudFormation in {setupSession.region}
-            </ExternalLink>
-            {snsConfirmedAt === null ? (
-              <span aria-live="polite" className="text-sm text-kumo-subtle">
-                Waiting for SNS confirmation…
-              </span>
-            ) : (
-              <DoneLine>SNS bounce notifications confirmed</DoneLine>
-            )}
-          </>
-        )}
+        <SesGuidedSetupBody
+          isPending={startSession.isPending}
+          launchLinkRef={launchLinkRef}
+          onStart={handleStartGuided}
+          setupSession={setupSession}
+          snsConfirmedAt={snsConfirmedAt}
+          startButtonRef={startButtonRef}
+        />
       </div>
+
+      {setupSession === undefined && sessionFailure !== undefined ? (
+        <Banner
+          description={sessionFailure.description}
+          role="alert"
+          title={sessionFailure.title}
+          variant="error"
+        />
+      ) : null}
 
       {localError === undefined ? null : (
         <p className="text-sm text-kumo-danger" role="alert">
@@ -517,10 +678,10 @@ export const SesGuidedSetupCard = ({
         />
       )}
 
-      {polled.error === null ? null : (
+      {transientPollError === null ? null : (
         <div className="flex flex-wrap items-center gap-3" role="alert">
           <span className="text-sm text-kumo-danger">
-            {inspectErrorText(polled.error)}
+            {inspectErrorText(transientPollError)}
           </span>
           <Button
             onClick={() => {
@@ -544,8 +705,10 @@ export const SesGuidedSetupCard = ({
  */
 export const SesVerifyAndDiscover = ({
   getValues,
+  onInspectStart,
   onPickIdentity,
   onResetDiscovery,
+  onSessionExpired,
   organizationId,
   resetKey,
   setupSession,
@@ -556,11 +719,16 @@ export const SesVerifyAndDiscover = ({
     readonly roleArn: string;
     readonly secretAccessKey: string;
   };
+  onInspectStart?: (() => void) | undefined;
   onPickIdentity: (
     identity: typeof SesDiscoveredIdentity.Type,
     discoveredDomain?: DiscoveredSendingDomain
   ) => void;
   onResetDiscovery?: (() => void) | undefined;
+  onSessionExpired?: (
+    sessionId: ProviderSetupSessionId,
+    failure: SesSetupSessionFailure
+  ) => void;
   organizationId: OrganizationId;
   resetKey: string;
   setupSession?: SesSetupSession | undefined;
@@ -573,6 +741,7 @@ export const SesVerifyAndDiscover = ({
   const [inspection, setInspection] =
     useState<typeof SesAccountInspection.Type>();
 
+  const [inspectedResetKey, setInspectedResetKey] = useState<string>();
   const lastResetKey = useRef(resetKey);
 
   useEffect(() => {
@@ -581,6 +750,7 @@ export const SesVerifyAndDiscover = ({
       setLocalError(undefined);
       setInspection(undefined);
       setSelectedIdentity(undefined);
+      setInspectedResetKey(undefined);
 
       if (!inspectPending) {
         resetInspect();
@@ -608,6 +778,8 @@ export const SesVerifyAndDiscover = ({
     setSelectedIdentity(undefined);
     onResetDiscovery?.();
 
+    const startedResetKey = resetKey;
+
     if (setupSession?.authMode === "iam-role") {
       if (values.roleArn.trim() === "") {
         setLocalError("Paste the IAM role ARN from CloudFormation Outputs.");
@@ -615,6 +787,10 @@ export const SesVerifyAndDiscover = ({
         return;
       }
 
+      const inspectedSessionId = setupSession.id;
+
+      setInspectedResetKey(startedResetKey);
+      onInspectStart?.();
       inspect.mutate(
         {
           provider: "ses",
@@ -623,11 +799,25 @@ export const SesVerifyAndDiscover = ({
             region: values.region,
             roleArn: values.roleArn.trim(),
           },
-          setupSessionId: setupSession.id,
+          setupSessionId: inspectedSessionId,
         },
         {
+          onError: (error) => {
+            if (lastResetKey.current !== startedResetKey) {
+              return;
+            }
+
+            const failure = sesSetupSessionFailure(error);
+
+            if (failure !== undefined) {
+              onSessionExpired?.(inspectedSessionId, failure);
+            }
+          },
           onSuccess: (result) => {
-            if (result.provider === "ses") {
+            if (
+              lastResetKey.current === startedResetKey &&
+              result.provider === "ses"
+            ) {
               setInspection(result);
             }
           },
@@ -646,6 +836,8 @@ export const SesVerifyAndDiscover = ({
       return;
     }
 
+    setInspectedResetKey(startedResetKey);
+    onInspectStart?.();
     inspect.mutate(
       {
         credentials: {
@@ -657,13 +849,24 @@ export const SesVerifyAndDiscover = ({
       },
       {
         onSuccess: (result) => {
-          if (result.provider === "ses") {
+          if (
+            lastResetKey.current === startedResetKey &&
+            result.provider === "ses"
+          ) {
             setInspection(result);
           }
         },
       }
     );
   };
+
+  const visibleInspectError =
+    inspectedResetKey === resetKey &&
+    inspect.error !== null &&
+    (onSessionExpired === undefined ||
+      sesSetupSessionFailure(inspect.error) === undefined)
+      ? inspect.error
+      : null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -687,9 +890,9 @@ export const SesVerifyAndDiscover = ({
         </p>
       )}
 
-      {inspect.error === null ? null : (
+      {visibleInspectError === null ? null : (
         <Banner
-          description={inspectErrorText(inspect.error)}
+          description={inspectErrorText(visibleInspectError)}
           role="alert"
           title="SES check failed"
           variant="error"

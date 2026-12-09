@@ -1,6 +1,6 @@
 import { Organization, SendingDomainIdSchema } from "@repo/domain";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -84,6 +84,41 @@ const CREATED_SES_ROLE = {
 
 const AUTO_ADD_LABEL =
   /Also add acme\.example to Domains with its 3 discovered DKIM selectors/u;
+
+const EXPIRED_SESSION_MESSAGE =
+  "This AWS setup session expired. Start a new one and try again.";
+
+const NOT_FOUND_SESSION_MESSAGE =
+  "This AWS setup session wasn’t found. Start a new one and try again.";
+
+const makeSesSetupSession = ({
+  authMode,
+  id,
+  snsConfirmedAt = "2026-12-08T10:02:00.000Z",
+}: {
+  readonly authMode: "access-key" | "iam-role";
+  readonly id: string;
+  readonly snsConfirmedAt?: string | null;
+}) => ({
+  authMode,
+  cloudFormationQuickCreateUrl:
+    "https://eu-west-1.console.aws.amazon.com/cloudformation/home?region=eu-west-1#/stacks/quickcreate?stackName=mailquilt",
+  configurationSetName: "mailquilt-events",
+  createdAt: "2026-12-08T10:00:00.000Z",
+  expiresAt: "2026-12-09T10:00:00.000Z",
+  id,
+  providerConnectionId: "pcn_01h455vb4pex5vsknk084sn02t",
+  region: "eu-west-1",
+  snsConfirmedAt,
+});
+
+const startSesSetupInIreland = async () => {
+  fireEvent.click(await screen.findByRole("radio", { name: /Amazon SES/u }));
+  await chooseRegion(/Ireland/u);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Start 1-click AWS setup" })
+  );
+};
 
 const chooseRegion = async (name: RegExp) => {
   fireEvent.click(screen.getByRole("combobox", { name: /Region/u }));
@@ -633,5 +668,630 @@ describe("provider and domain onboarding assistants", () => {
       ).toBeNull();
     });
     expect(dnsModes).toStrictEqual(["preview", "apply"]);
+  });
+
+  it("clears an active iam-role setup session and restores access-key fields when creating a connection fails with SesSetupSessionExpired or SesSetupSessionNotFound", async () => {
+    const sessionIds = [
+      "pss_01h455vb4pex5vsknk084sn031",
+      "pss_01h455vb4pex5vsknk084sn032",
+      "pss_01h455vb4pex5vsknk084sn033",
+    ] as const;
+
+    let sessionCount = 0;
+    let createCalls = 0;
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(SES_SESSIONS, () => {
+        const id = sessionIds[sessionCount] ?? sessionIds[0];
+
+        sessionCount += 1;
+
+        return HttpResponse.json(
+          makeSesSetupSession({
+            authMode: "iam-role",
+            id,
+          }),
+          { status: 201 }
+        );
+      }),
+      http.get(`${SES_SESSIONS}/:setupSessionId`, ({ params }) =>
+        HttpResponse.json(
+          makeSesSetupSession({
+            authMode: "iam-role",
+            id: String(params.setupSessionId),
+          })
+        )
+      ),
+      http.post(INSPECT, () => HttpResponse.json(SES_INSPECTION)),
+      http.post(CONNECTIONS, () => {
+        createCalls += 1;
+
+        if (createCalls === 1) {
+          return HttpResponse.json(
+            { _tag: "SesSetupSessionExpired" },
+            { status: 409 }
+          );
+        }
+
+        return HttpResponse.json(
+          { _tag: "SesSetupSessionNotFound" },
+          { status: 404 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await startSesSetupInIreland();
+    await screen.findByLabelText("IAM role ARN");
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "SES Hosted" },
+    });
+    fireEvent.change(screen.getByLabelText("IAM role ARN"), {
+      target: { value: "arn:aws:iam::123456789012:role/mailquilt-ses" },
+    });
+
+    await discoverAndPickAcmeDomain();
+    submitConnect();
+
+    await screen.findByText(EXPIRED_SESSION_MESSAGE);
+    expect({
+      accessKeyId: screen.queryByLabelText("Access key ID") !== null,
+      autoAddDomain: screen.queryByText(AUTO_ADD_LABEL),
+      roleArn: screen.queryByLabelText("IAM role ARN"),
+      secretAccessKey: screen.queryByLabelText("Secret access key") !== null,
+      startButton:
+        screen.queryByRole("button", { name: "Start 1-click AWS setup" }) !==
+        null,
+    }).toStrictEqual({
+      accessKeyId: true,
+      autoAddDomain: null,
+      roleArn: null,
+      secretAccessKey: true,
+      startButton: true,
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start 1-click AWS setup" })
+    );
+    await screen.findByLabelText("IAM role ARN");
+    expect(screen.queryByText(EXPIRED_SESSION_MESSAGE)).toBeNull();
+
+    submitConnect();
+
+    await screen.findByText(NOT_FOUND_SESSION_MESSAGE);
+    expect({
+      accessKeyId: screen.queryByLabelText("Access key ID") !== null,
+      roleArn: screen.queryByLabelText("IAM role ARN"),
+      startButton:
+        screen.queryByRole("button", { name: "Start 1-click AWS setup" }) !==
+        null,
+    }).toStrictEqual({
+      accessKeyId: true,
+      roleArn: null,
+      startButton: true,
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start 1-click AWS setup" })
+    );
+    await screen.findByLabelText("IAM role ARN");
+    expect(screen.queryByText(NOT_FOUND_SESSION_MESSAGE)).toBeNull();
+  });
+
+  it("drops a dead access-key setupSessionId after SesSetupSessionExpired so resubmitting with access keys succeeds", async () => {
+    const CreateSesPayload = Schema.Struct({
+      setupSessionId: Schema.optional(Schema.String),
+    });
+
+    const submittedSessionIds: (string | undefined)[] = [];
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(SES_SESSIONS, () =>
+        HttpResponse.json(
+          makeSesSetupSession({
+            authMode: "access-key",
+            id: "pss_01h455vb4pex5vsknk084sn034",
+          }),
+          { status: 201 }
+        )
+      ),
+      http.get(`${SES_SESSIONS}/:setupSessionId`, ({ params }) =>
+        HttpResponse.json(
+          makeSesSetupSession({
+            authMode: "access-key",
+            id: String(params.setupSessionId),
+          })
+        )
+      ),
+      http.post(CONNECTIONS, async ({ request }) => {
+        const body = Schema.decodeUnknownSync(CreateSesPayload)(
+          await request.json()
+        );
+
+        submittedSessionIds.push(body.setupSessionId);
+
+        if (submittedSessionIds.length === 1) {
+          return HttpResponse.json(
+            { _tag: "SesSetupSessionExpired" },
+            { status: 409 }
+          );
+        }
+
+        return HttpResponse.json(CREATED_SES, { status: 201 });
+      })
+    );
+
+    const router = renderWithOrganizations(
+      <ConnectPage organization={organization} />
+    );
+
+    await startSesSetupInIreland();
+    await screen.findByRole("link", {
+      name: /Launch CloudFormation in eu-west-1/u,
+    });
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "SES Self-hosted" },
+    });
+    fireEvent.change(screen.getByLabelText("Access key ID"), {
+      target: { value: "AKIAIOSFODNN7EXAMPLE" },
+    });
+    fireEvent.change(screen.getByLabelText("Secret access key"), {
+      target: { value: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY" },
+    });
+    fireEvent.change(screen.getByLabelText("From email"), {
+      target: { value: "news@acme.example" },
+    });
+
+    submitConnect();
+
+    await screen.findByText(EXPIRED_SESSION_MESSAGE);
+    expect(
+      screen.getByRole("button", { name: "Start 1-click AWS setup" })
+    ).toBeDefined();
+
+    submitConnect();
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/providers")
+    );
+    expect(submittedSessionIds).toStrictEqual([
+      "pss_01h455vb4pex5vsknk084sn034",
+      undefined,
+    ]);
+  });
+
+  it("recovers and preserves the error message when pre-save iam-role inspection fails with SesSetupSessionExpired or SesSetupSessionNotFound", async () => {
+    const sessionIds = [
+      "pss_01h455vb4pex5vsknk084sn035",
+      "pss_01h455vb4pex5vsknk084sn036",
+      "pss_01h455vb4pex5vsknk084sn037",
+    ] as const;
+
+    let sessionCount = 0;
+    let inspectCalls = 0;
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(SES_SESSIONS, () => {
+        const id = sessionIds[sessionCount] ?? sessionIds[0];
+
+        sessionCount += 1;
+
+        return HttpResponse.json(
+          makeSesSetupSession({
+            authMode: "iam-role",
+            id,
+          }),
+          { status: 201 }
+        );
+      }),
+      http.get(`${SES_SESSIONS}/:setupSessionId`, ({ params }) =>
+        HttpResponse.json(
+          makeSesSetupSession({
+            authMode: "iam-role",
+            id: String(params.setupSessionId),
+          })
+        )
+      ),
+      http.post(INSPECT, () => {
+        inspectCalls += 1;
+
+        if (inspectCalls === 1) {
+          return HttpResponse.json(
+            { _tag: "SesSetupSessionExpired" },
+            { status: 409 }
+          );
+        }
+
+        return HttpResponse.json(
+          { _tag: "SesSetupSessionNotFound" },
+          { status: 404 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await startSesSetupInIreland();
+    await screen.findByLabelText("IAM role ARN");
+
+    fireEvent.change(screen.getByLabelText("IAM role ARN"), {
+      target: { value: "arn:aws:iam::123456789012:role/mailquilt-ses" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Check credentials and discover domains",
+      })
+    );
+
+    await screen.findByText(EXPIRED_SESSION_MESSAGE);
+    expect({
+      accessKeyId: screen.queryByLabelText("Access key ID") !== null,
+      roleArn: screen.queryByLabelText("IAM role ARN"),
+      startButton:
+        screen.queryByRole("button", { name: "Start 1-click AWS setup" }) !==
+        null,
+    }).toStrictEqual({
+      accessKeyId: true,
+      roleArn: null,
+      startButton: true,
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start 1-click AWS setup" })
+    );
+    await screen.findByLabelText("IAM role ARN");
+    expect(screen.queryByText(EXPIRED_SESSION_MESSAGE)).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Check credentials and discover domains",
+      })
+    );
+
+    await screen.findByText(NOT_FOUND_SESSION_MESSAGE);
+    expect({
+      accessKeyId: screen.queryByLabelText("Access key ID") !== null,
+      startButton:
+        screen.queryByRole("button", { name: "Start 1-click AWS setup" }) !==
+        null,
+    }).toStrictEqual({
+      accessKeyId: true,
+      startButton: true,
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start 1-click AWS setup" })
+    );
+    await screen.findByLabelText("IAM role ARN");
+    expect(screen.queryByText(NOT_FOUND_SESSION_MESSAGE)).toBeNull();
+  });
+
+  it("clears the setup session when polling returns SesSetupSessionNotFound, and keeps the session with Check again on transient polling errors", async () => {
+    let sessionCount = 0;
+    let transientPolls = 0;
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(SES_SESSIONS, () => {
+        sessionCount += 1;
+
+        return HttpResponse.json(
+          makeSesSetupSession({
+            authMode: "iam-role",
+            id:
+              sessionCount === 1
+                ? "pss_01h455vb4pex5vsknk084sn038"
+                : "pss_01h455vb4pex5vsknk084sn039",
+            snsConfirmedAt: null,
+          }),
+          { status: 201 }
+        );
+      }),
+      http.get(`${SES_SESSIONS}/:setupSessionId`, ({ params }) => {
+        const id = String(params.setupSessionId);
+
+        if (id === "pss_01h455vb4pex5vsknk084sn038") {
+          return HttpResponse.json(
+            { _tag: "SesSetupSessionNotFound" },
+            { status: 404 }
+          );
+        }
+
+        transientPolls += 1;
+
+        if (transientPolls === 1) {
+          return HttpResponse.json(
+            { _tag: "RateLimited", retryAfterSeconds: 30 },
+            { status: 429 }
+          );
+        }
+
+        return HttpResponse.json(
+          makeSesSetupSession({
+            authMode: "iam-role",
+            id,
+            snsConfirmedAt: "2026-12-08T10:03:00.000Z",
+          })
+        );
+      })
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await startSesSetupInIreland();
+
+    await screen.findByText(NOT_FOUND_SESSION_MESSAGE);
+    expect({
+      accessKeyId: screen.queryByLabelText("Access key ID") !== null,
+      checkAgain: screen.queryByRole("button", { name: "Check again" }),
+      startButton:
+        screen.queryByRole("button", { name: "Start 1-click AWS setup" }) !==
+        null,
+    }).toStrictEqual({
+      accessKeyId: true,
+      checkAgain: null,
+      startButton: true,
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start 1-click AWS setup" })
+    );
+
+    await screen.findByRole("button", { name: "Check again" });
+    expect({
+      launchLink:
+        screen.queryByRole("link", {
+          name: /Launch CloudFormation in eu-west-1/u,
+        }) !== null,
+      notFoundBanner: screen.queryByText(NOT_FOUND_SESSION_MESSAGE),
+      roleArn: screen.queryByLabelText("IAM role ARN") !== null,
+      startOver: screen.queryByRole("button", { name: "Start over" }) !== null,
+    }).toStrictEqual({
+      launchLink: true,
+      notFoundBanner: null,
+      roleArn: true,
+      startOver: true,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+
+    await expect(
+      screen.findByText("SNS bounce notifications confirmed")
+    ).resolves.toBeDefined();
+  });
+
+  it("resets an active setup session with Start over while waiting or SNS-confirmed, clears discovered domains, and moves focus to Start 1-click AWS setup", async () => {
+    let sessionCount = 0;
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(SES_SESSIONS, () => {
+        sessionCount += 1;
+
+        return HttpResponse.json(
+          makeSesSetupSession({
+            authMode: "iam-role",
+            id:
+              sessionCount === 1
+                ? "pss_01h455vb4pex5vsknk084sn040"
+                : "pss_01h455vb4pex5vsknk084sn041",
+            snsConfirmedAt:
+              sessionCount === 1 ? null : "2026-12-08T10:02:00.000Z",
+          }),
+          { status: 201 }
+        );
+      }),
+      http.get(`${SES_SESSIONS}/:setupSessionId`, ({ params }) => {
+        const id = String(params.setupSessionId);
+
+        return HttpResponse.json(
+          makeSesSetupSession({
+            authMode: "iam-role",
+            id,
+            snsConfirmedAt:
+              id === "pss_01h455vb4pex5vsknk084sn040"
+                ? null
+                : "2026-12-08T10:02:00.000Z",
+          })
+        );
+      }),
+      http.post(INSPECT, () => HttpResponse.json(SES_INSPECTION))
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await startSesSetupInIreland();
+    await screen.findByText("Waiting for SNS confirmation…");
+    expect(screen.getByLabelText("IAM role ARN")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+
+    const startAfterWaiting = await screen.findByRole("button", {
+      name: "Start 1-click AWS setup",
+    });
+
+    expect({
+      accessKeyId: screen.queryByLabelText("Access key ID") !== null,
+      focusedStart: document.activeElement === startAfterWaiting,
+      roleArn: screen.queryByLabelText("IAM role ARN"),
+    }).toStrictEqual({
+      accessKeyId: true,
+      focusedStart: true,
+      roleArn: null,
+    });
+
+    fireEvent.click(startAfterWaiting);
+    await screen.findByText("SNS bounce notifications confirmed");
+
+    fireEvent.change(screen.getByLabelText("IAM role ARN"), {
+      target: { value: "arn:aws:iam::123456789012:role/mailquilt-ses" },
+    });
+    await discoverAndPickAcmeDomain();
+
+    fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+
+    const startAfterConfirmed = await screen.findByRole("button", {
+      name: "Start 1-click AWS setup",
+    });
+
+    expect({
+      accessKeyId: screen.queryByLabelText("Access key ID") !== null,
+      autoAddDomain: screen.queryByText(AUTO_ADD_LABEL),
+      configSet: screen.getByLabelText<HTMLInputElement>(
+        "Configuration set (optional)"
+      ).value,
+      focusedStart: document.activeElement === startAfterConfirmed,
+    }).toStrictEqual({
+      accessKeyId: true,
+      autoAddDomain: null,
+      configSet: "",
+      focusedStart: true,
+    });
+  });
+
+  it("recovers focus to Start 1-click AWS setup when IAM role ARN unmounts on Enter-submit or polling expiry, and drops superseded in-flight inspections", async () => {
+    let expirePoll = false;
+    const deferredInspect = Deferred.makeUnsafe<Response>();
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(SES_SESSIONS, () =>
+        HttpResponse.json(
+          makeSesSetupSession({
+            authMode: "iam-role",
+            id: "pss_01h455vb4pex5vsknk084sn050",
+            snsConfirmedAt: null,
+          }),
+          { status: 201 }
+        )
+      ),
+      http.get(`${SES_SESSIONS}/:setupSessionId`, () => {
+        if (expirePoll) {
+          return HttpResponse.json(
+            {
+              _tag: "SesSetupSessionNotFound",
+              setupSessionId: "pss_01h455vb4pex5vsknk084sn050",
+            },
+            { status: 404 }
+          );
+        }
+
+        return HttpResponse.json(
+          makeSesSetupSession({
+            authMode: "iam-role",
+            id: "pss_01h455vb4pex5vsknk084sn050",
+            snsConfirmedAt: null,
+          })
+        );
+      }),
+      http.post(CONNECTIONS, () =>
+        HttpResponse.json(
+          {
+            _tag: "SesSetupSessionExpired",
+            setupSessionId: "pss_01h455vb4pex5vsknk084sn050",
+          },
+          { status: 409 }
+        )
+      ),
+      http.post(
+        INSPECT,
+        async () => await Effect.runPromise(Deferred.await(deferredInspect))
+      )
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await startSesSetupInIreland();
+    await screen.findByText("Waiting for SNS confirmation…");
+
+    const roleInput = screen.getByLabelText<HTMLInputElement>("IAM role ARN");
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "SES Role" },
+    });
+    fireEvent.change(screen.getByLabelText("From email"), {
+      target: { value: "news@acme.example" },
+    });
+    fireEvent.change(roleInput, {
+      target: { value: "arn:aws:iam::123456789012:role/mailquilt-ses" },
+    });
+    roleInput.focus();
+
+    const formElement = roleInput.closest("form");
+
+    if (formElement === null) {
+      throw new Error("Expected IAM role input to belong to a form");
+    }
+
+    fireEvent.submit(formElement);
+
+    const startAfterCreateExpiry = await screen.findByRole("button", {
+      name: "Start 1-click AWS setup",
+    });
+
+    expect({
+      configSet: screen.getByLabelText<HTMLInputElement>(
+        "Configuration set (optional)"
+      ).value,
+      focusedStart: document.activeElement === startAfterCreateExpiry,
+    }).toStrictEqual({
+      configSet: "",
+      focusedStart: true,
+    });
+
+    fireEvent.click(startAfterCreateExpiry);
+    await screen.findByText("Waiting for SNS confirmation…");
+
+    const roleInputSecond =
+      screen.getByLabelText<HTMLInputElement>("IAM role ARN");
+
+    fireEvent.change(roleInputSecond, {
+      target: { value: "arn:aws:iam::123456789012:role/mailquilt-ses" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Check credentials and discover domains",
+      })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+
+    const startAfterReset = await screen.findByRole("button", {
+      name: "Start 1-click AWS setup",
+    });
+
+    Deferred.doneUnsafe(
+      deferredInspect,
+      Effect.succeed(HttpResponse.json(SES_INSPECTION))
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText(/AWS credentials verified/u)).toBeNull();
+    });
+
+    expirePoll = true;
+    fireEvent.click(startAfterReset);
+
+    const roleInputThird =
+      await screen.findByLabelText<HTMLInputElement>("IAM role ARN");
+
+    roleInputThird.focus();
+
+    const startAfterPollExpiry = await screen.findByRole("button", {
+      name: "Start 1-click AWS setup",
+    });
+
+    expect(document.activeElement).toBe(startAfterPollExpiry);
   });
 });

@@ -21,6 +21,7 @@ import {
   ConnectionForm,
   connectionFailureMessage,
 } from "./connection-form.tsx";
+import { sesSetupSessionFailure } from "./provider-assistants.tsx";
 import type { DiscoveredSendingDomain } from "./provider-assistants.tsx";
 import {
   useCreateConnection,
@@ -137,12 +138,26 @@ export const ConnectPage = ({
             create.reset();
           }
         }}
+        onSesSessionChange={() => {
+          if (!create.isPending) {
+            create.reset();
+          }
+        }}
         organizationId={organization.id}
         senderDescription={senderDescription}
         senderExample={SENDER_EXAMPLE}
         sendingRate
-        onSubmit={(connection) =>
+        onSubmit={(connection, { clearSetupSession }) =>
           create.mutate(connection, {
+            onError: (error) => {
+              if (
+                connection.provider === "ses" &&
+                connection.setupSessionId !== undefined &&
+                sesSetupSessionFailure(error) !== undefined
+              ) {
+                clearSetupSession(connection.setupSessionId);
+              }
+            },
             onSuccess: (created) => {
               const finish = () =>
                 navigate({
