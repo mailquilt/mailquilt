@@ -404,20 +404,20 @@ const useDomainCheckPolling = ({
 };
 
 const DnsHelperBar = ({
+  canDownloadBindZone,
   canShorten,
   cloudflareButton,
   detectedHost,
-  hasKnownValues,
   isSes,
   onDownloadBindZone,
   onOpenCloudflareDns,
   onToggleFullNames,
   showFullNames,
 }: {
+  canDownloadBindZone: boolean;
   canShorten: boolean;
   cloudflareButton: React.RefObject<HTMLButtonElement | null>;
   detectedHost: Parameters<typeof dnsHostMeta>[0];
-  hasKnownValues: boolean;
   isSes: boolean;
   onDownloadBindZone: () => void;
   onOpenCloudflareDns: () => void;
@@ -427,9 +427,14 @@ const DnsHelperBar = ({
   const hostMeta = dnsHostMeta(detectedHost);
   const shortening = canShorten && !showFullNames;
 
-  let description = isSes
-    ? "Copy each record into your DNS host, or download a BIND zone file."
-    : "Copy each record into your DNS host, or publish DMARC to Cloudflare with a one-time token.";
+  let description =
+    "Copy each record into your DNS host, or publish DMARC to Cloudflare with a one-time token.";
+
+  if (isSes) {
+    description = canDownloadBindZone
+      ? "Copy each record into your DNS host, or download a BIND zone file."
+      : "Copy each record into your DNS host, or update existing records there.";
+  }
 
   if (detectedHost === "cloudflare") {
     if (shortening) {
@@ -471,7 +476,7 @@ const DnsHelperBar = ({
               : "Show full host names"}
           </Button>
         ) : null}
-        {hasKnownValues ? (
+        {canDownloadBindZone ? (
           <Button onClick={onDownloadBindZone} size="sm" variant="secondary">
             Download BIND file
           </Button>
@@ -590,13 +595,14 @@ const DomainView = ({
   const unchecked = domain.check === null;
   const { canShorten, detectedHost, zoneApex } = shorteningInfoOf(domain.check);
 
-  const hasKnownValues = records.some(
-    (record) => "value" in record && record.value !== undefined
-  );
+  const bindZone = buildBindZoneFile(domain.domain, records, zoneApex);
 
   const downloadBindZone = () => {
-    const content = buildBindZoneFile(domain.domain, records);
-    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    if (bindZone === null) {
+      return;
+    }
+
+    const blob = new Blob([bindZone], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
 
@@ -703,10 +709,10 @@ const DomainView = ({
         </div>
         {canManage && !ready && !firstCheckRunning ? (
           <DnsHelperBar
+            canDownloadBindZone={bindZone !== null}
             canShorten={canShorten}
             cloudflareButton={cloudflareButton}
             detectedHost={detectedHost}
-            hasKnownValues={hasKnownValues}
             isSes={ses !== undefined}
             onDownloadBindZone={downloadBindZone}
             onOpenCloudflareDns={() => cloudflareDns.setOpen(true)}
