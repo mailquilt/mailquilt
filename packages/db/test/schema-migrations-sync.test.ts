@@ -72,6 +72,7 @@ describe("schema and migrations sync", () => {
       "accounts_provider_id_account_id_key",
       "api_keys_created_by_user_id_idx",
       "campaign_lists_organization_id_list_id_idx",
+      "campaign_recipients_soft_bounces_idx",
       "campaigns_provider_connection_idx",
       "confirmation_deliveries_organization_id_contact_id_idx",
       "confirmation_deliveries_soft_bounces_idx",

@@ -652,6 +652,101 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
   );
 
   test.effect(
+    "indexes 7-day soft-bounce counts by (organization_id, lower(email), soft_bounced_at) on campaign_recipients and confirmation_deliveries",
+    () =>
+      Effect.gen(function* verifySoftBounceIndexPlans() {
+        const url = yield* emptyDatabase;
+
+        yield* migrateFromOneReplica(url);
+
+        interface PlanNode {
+          readonly "Node Type": string;
+          readonly "Index Name"?: string;
+          readonly "Index Cond"?: string;
+          readonly Filter?: string;
+          readonly Plans?: readonly PlanNode[];
+        }
+
+        const findIndexNode = (root: PlanNode, indexName: string) => {
+          const stack: PlanNode[] = [root];
+
+          for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+            if (node["Index Name"] === indexName) {
+              return node;
+            }
+
+            for (const child of node.Plans ?? []) {
+              stack.push(child);
+            }
+          }
+        };
+
+        const plans = yield* Effect.gen(function* explainSoftBounceCounts() {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* explainWithSeqScanDisabled() {
+              yield* sql`set local enable_seqscan = off`;
+
+              const [campaignExplain] = yield* sql<{
+                readonly "QUERY PLAN": readonly { readonly Plan: PlanNode }[];
+              }>`
+                explain (format json)
+                select count(*)
+                from campaign_recipients r
+                where r.organization_id = 'org_1'
+                  and r.soft_bounced_at is not null
+                  and r.soft_bounced_at > now() - make_interval(days => 7)
+                  and lower(r.email) = lower('Alice@Example.com')
+              `;
+
+              const [confirmationExplain] = yield* sql<{
+                readonly "QUERY PLAN": readonly { readonly Plan: PlanNode }[];
+              }>`
+                explain (format json)
+                select count(*)
+                from confirmation_deliveries d
+                where d.organization_id = 'org_1'
+                  and d.soft_bounced_at is not null
+                  and d.soft_bounced_at > now() - make_interval(days => 7)
+                  and lower(d.email) = lower('Alice@Example.com')
+              `;
+
+              return {
+                campaignPlan: campaignExplain?.["QUERY PLAN"][0]?.Plan,
+                confirmationPlan: confirmationExplain?.["QUERY PLAN"][0]?.Plan,
+              };
+            })
+          );
+        }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
+
+        assert.isDefined(plans.campaignPlan);
+        assert.isDefined(plans.confirmationPlan);
+
+        const campaignIndexNode = findIndexNode(
+          plans.campaignPlan,
+          "campaign_recipients_soft_bounces_idx"
+        );
+
+        const confirmationIndexNode = findIndexNode(
+          plans.confirmationPlan,
+          "confirmation_deliveries_soft_bounces_idx"
+        );
+
+        assert.isDefined(campaignIndexNode);
+        assert.include(campaignIndexNode["Index Cond"] ?? "", "lower(email)");
+        assert.isUndefined(campaignIndexNode.Filter);
+
+        assert.isDefined(confirmationIndexNode);
+        assert.include(
+          confirmationIndexNode["Index Cond"] ?? "",
+          "lower(email)"
+        );
+        assert.isUndefined(confirmationIndexNode.Filter);
+      })
+  );
+
+  test.effect(
     "deduplicates duplicate Organization tracking domains before creating the unique index",
     () =>
       Effect.gen(function* deduplicateTrackingDomains() {

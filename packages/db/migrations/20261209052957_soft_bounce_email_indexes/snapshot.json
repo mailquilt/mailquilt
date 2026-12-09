@@ -1,0 +1,121 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e2259f28-b693-45e6-b824-aa0289973101",
+  "prevIds": ["e45d6a65-afbc-4d4a-8df3-157711d9d749"],
+  "footprints": [
+    {
+      "statementType": "recreate_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "confirmation_deliveries",
+        "confirmation_deliveries_soft_bounces_idx"
+      ],
+      "writes": [
+        "s|idx|public.confirmation_deliveries_soft_bounces_idx",
+        "n|idx|public.confirmation_deliveries_soft_bounces_idx",
+        "e|idx|public.confirmation_deliveries_soft_bounces_idx",
+        "n|rel|public.confirmation_deliveries_soft_bounces_idx"
+      ],
+      "reads": [
+        "n|tbl|public.confirmation_deliveries",
+        "n|sch|public",
+        "n|col|public.confirmation_deliveries.organization_id",
+        "n|col|public.confirmation_deliveries.soft_bounced_at"
+      ],
+      "sharedWrites": [],
+      "sqlHash": "a423c29288e3af90"
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "campaign_recipients",
+        "campaign_recipients_soft_bounces_idx"
+      ],
+      "writes": [
+        "s|idx|public.campaign_recipients_soft_bounces_idx",
+        "n|idx|public.campaign_recipients_soft_bounces_idx",
+        "e|idx|public.campaign_recipients_soft_bounces_idx",
+        "n|rel|public.campaign_recipients_soft_bounces_idx"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_recipients",
+        "n|sch|public",
+        "n|col|public.campaign_recipients.organization_id",
+        "n|col|public.campaign_recipients.soft_bounced_at"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "campaign_recipients_soft_bounces_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "lower(\"email\")",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "soft_bounced_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"soft_bounced_at\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "indexes\u0000[\"public\",\"confirmation_deliveries_soft_bounces_idx\"]",
+      "set": {
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "lower(\"email\")",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "soft_bounced_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ]
+      }
+    }
+  ]
+}

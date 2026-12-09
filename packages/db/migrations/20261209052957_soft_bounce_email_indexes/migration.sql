@@ -1,0 +1,3 @@
+DROP INDEX "confirmation_deliveries_soft_bounces_idx";--> statement-breakpoint
+CREATE INDEX "confirmation_deliveries_soft_bounces_idx" ON "confirmation_deliveries" ("organization_id",lower("email"),"soft_bounced_at") WHERE "soft_bounced_at" is not null;--> statement-breakpoint
+CREATE INDEX "campaign_recipients_soft_bounces_idx" ON "campaign_recipients" ("organization_id",lower("email"),"soft_bounced_at") WHERE "soft_bounced_at" is not null;

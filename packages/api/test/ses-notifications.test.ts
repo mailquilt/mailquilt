@@ -131,19 +131,6 @@ const OVER_ONE_MIB = 1024 * 1024 + 1;
 
 const EIGHT_DAYS_AGO = new Date(Date.now() - 8 * DAY_MS);
 
-// WARNING: delivery events have partitions only from the month the database was made, so an event moved into an earlier month needs one made for it.
-const partitionFor = (date: Date) =>
-  Effect.gen(function* partition() {
-    const sql = yield* SqlClient.SqlClient;
-    const month = date.toISOString().slice(0, 7);
-
-    yield* sql.unsafe(`
-      create table if not exists delivery_events_${month.replace("-", "_")}
-      partition of delivery_events
-      for values from ('${month}-01 00:00:00+00') to ('${month}-01 00:00:00+00'::timestamptz + interval '1 month')
-    `);
-  });
-
 const suppressionsOf = ({ client, params }: Owner) =>
   client.suppressions
     .list({ params, query: {} })
@@ -297,11 +284,12 @@ layer(TestApp, { timeout: "2 minutes" })(
             yield* softBounce(first.messageIdOf("full@example.com")),
             200
           );
-          yield* partitionFor(EIGHT_DAYS_AGO);
           yield* sql`
-        update delivery_events set occurred_at = ${EIGHT_DAYS_AGO}
-        where campaign_id = ${first.campaignId} and kind = 'soft-bounced'
-      `;
+            update campaign_recipients
+            set soft_bounced_at = ${EIGHT_DAYS_AGO}
+            where organization_id = ${owner.params.organizationId}
+              and campaign_id = ${first.campaignId}
+          `;
 
           assert.strictEqual(
             yield* softBounce(second.messageIdOf("full@example.com")),

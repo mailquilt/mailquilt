@@ -609,7 +609,7 @@ export const confirmationDeliveries = pgTable(
       table.contactId
     ),
     index("confirmation_deliveries_soft_bounces_idx")
-      .on(table.organizationId, table.softBouncedAt)
+      .on(table.organizationId, sql`lower(${table.email})`, table.softBouncedAt)
       .where(sql`${table.softBouncedAt} is not null`),
     foreignKey({
       columns: [table.organizationId, table.contactId],
@@ -981,6 +981,9 @@ export const campaignRecipients = pgTable(
     index("campaign_recipients_provider_message_id_idx")
       .on(table.organizationId, table.providerMessageId)
       .where(sql`${table.providerMessageId} is not null`),
+    index("campaign_recipients_soft_bounces_idx")
+      .on(table.organizationId, sql`lower(${table.email})`, table.softBouncedAt)
+      .where(sql`${table.softBouncedAt} is not null`),
     foreignKey({
       columns: [table.organizationId, table.campaignId],
       foreignColumns: [campaigns.organizationId, campaigns.id],
