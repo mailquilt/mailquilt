@@ -21,6 +21,7 @@ import type {
   ScheduleRequest,
   SendFailureReason,
   Sender,
+  TemplateFormat,
 } from "@repo/domain";
 import {
   CampaignNotDraft,
@@ -80,6 +81,14 @@ import { requireReadySendingDomain } from "./sending-domains.ts";
 import type { SesProvider } from "./ses-provider.ts";
 import type { SmtpProvider } from "./smtp-provider.ts";
 import { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
+import {
+  bucketCount,
+  bucketDurationMs,
+  bucketLeadTimeMs,
+  captureTelemetry,
+  whenTelemetryEnabled,
+} from "./telemetry-port.ts";
+import type { TelemetryProvider } from "./telemetry-port.ts";
 import {
   injectOpenPixel,
   openTrackingUrl,
@@ -353,12 +362,43 @@ export class Campaigns extends Context.Service<
       claimedBefore: DateTime.Utc,
       cutOff: SendFailed
     ) => Effect.Effect<
-      { readonly unsettled: boolean },
+      {
+        readonly completed?: CompletedCampaignSummary | undefined;
+        readonly unsettled: boolean;
+      },
       never,
       CurrentOrganization
     >;
   }
 >()("@repo/core/Campaigns") {}
+
+/** Summary returned by `settleBatch` only on the single atomic update that marks a Campaign `sent`. */
+export interface CompletedCampaignSummary {
+  readonly durationMs: number;
+  readonly failed: number;
+  readonly provider: TelemetryProvider | null;
+  readonly sent: number;
+}
+
+const mapMissedScheduleReason = (reason: MissedScheduleReason) => {
+  if (reason === "no-provider-connection") {
+    return "provider_deleted" as const;
+  }
+
+  if (reason === "no-subscribed-contacts") {
+    return "no_recipients" as const;
+  }
+
+  if (reason === "no-sending-domain" || reason === "sending-domain-not-ready") {
+    return "domain_not_ready" as const;
+  }
+
+  if (reason === "organization-suspended") {
+    return "organization_suspended" as const;
+  }
+
+  return "other" as const;
+};
 
 /** How many Contacts a Campaign to `lists` would be sent to now. */
 export const countRecipients = (lists: typeof CampaignLists.Type) =>
@@ -414,16 +454,40 @@ const requireCampaignReadyToSend = (
     yield* requireReadySendingDomain(campaign.from.email);
   });
 
-/** Creates a draft Campaign in the Organization this request acts in. */
-export const createCampaign = (draft: typeof CampaignDraft.Type) =>
+/** Creates a draft Campaign, recording whether it started from a Template for telemetry. */
+export const createCampaignWithOrigin = (
+  draft: typeof CampaignDraft.Type,
+  origin: {
+    readonly fromTemplate: boolean;
+    readonly templateFormat: TemplateFormat | "none";
+  }
+) =>
   Effect.gen(function* createOrganizationCampaign() {
     yield* requireTrackingDomainIfHosted(
       draft.trackOpens ?? false,
       draft.trackClicks ?? false
     );
     const campaigns = yield* Campaigns;
+    const { id: organizationId } = yield* CurrentOrganization;
+    const created = yield* campaigns.create(draft);
 
-    return yield* campaigns.create(draft);
+    yield* captureTelemetry({
+      event: "campaign_created",
+      organizationId,
+      properties: {
+        from_template: origin.fromTemplate,
+        template_format: origin.templateFormat,
+      },
+    });
+
+    return created;
+  });
+
+/** Creates a draft Campaign in the Organization this request acts in. */
+export const createCampaign = (draft: typeof CampaignDraft.Type) =>
+  createCampaignWithOrigin(draft, {
+    fromTemplate: false,
+    templateFormat: "none",
   });
 
 /** Replaces a draft Campaign's content. */
@@ -636,8 +700,27 @@ export const sendCampaignTest = (
     }
 
     const sent = yield* sendThrough(opened, email).pipe(
+      Effect.tapError(() =>
+        captureTelemetry({
+          event: "campaign_test_sent",
+          organizationId: organization.id,
+          properties: {
+            provider: opened.provider,
+            succeeded: false,
+          },
+        })
+      ),
       Effect.catchTag("SendDeferred", ({ failed }) => Effect.fail(failed))
     );
+
+    yield* captureTelemetry({
+      event: "campaign_test_sent",
+      organizationId: organization.id,
+      properties: {
+        provider: opened.provider,
+        succeeded: true,
+      },
+    });
 
     return new TestEmailSent({ messageId: sent.messageId });
   });
@@ -709,7 +792,34 @@ export const scheduleCampaign = (
         );
 
       if (Option.isSome(scheduled)) {
-        return scheduled.value;
+        const scheduledCampaign = scheduled.value;
+
+        yield* whenTelemetryEnabled(
+          Effect.gen(function* recordCampaignScheduled() {
+            const leadTimeMs = Math.max(
+              0,
+              DateTime.toEpochMillis(at) - DateTime.toEpochMillis(now)
+            );
+
+            const recipientCount = yield* campaigns
+              .countRecipients({
+                excludedListIds: scheduledCampaign.excludedListIds,
+                listIds: scheduledCampaign.listIds,
+              })
+              .pipe(Effect.orElseSucceed(() => 0));
+
+            yield* captureTelemetry({
+              event: "campaign_scheduled",
+              organizationId: organization.id,
+              properties: {
+                lead_time_bucket: bucketLeadTimeMs(leadTimeMs),
+                recipient_bucket: bucketCount(recipientCount),
+              },
+            });
+          })
+        );
+
+        return scheduledCampaign;
       }
     }
 
@@ -748,7 +858,40 @@ export const sendCampaign = (id: CampaignId) =>
         );
 
       if (Option.isSome(started)) {
-        return started.value;
+        const startedCampaign = started.value;
+
+        yield* whenTelemetryEnabled(
+          Effect.gen(function* recordCampaignStarted() {
+            const connections =
+              yield* Effect.serviceOption(ProviderConnections);
+
+            const provider = Option.isSome(connections)
+              ? (yield* connections.value.all).find(
+                  (item) => item.id === startedCampaign.providerConnectionId
+                )?.provider
+              : undefined;
+
+            if (provider !== undefined) {
+              yield* captureTelemetry({
+                event: "campaign_started",
+                organizationId: organization.id,
+                properties: {
+                  excluded_list_count: startedCampaign.excludedListIds.length,
+                  mode: "immediate",
+                  provider,
+                  recipient_bucket: bucketCount(
+                    startedCampaign.recipients.total
+                  ),
+                  target_list_count: startedCampaign.listIds.length,
+                  tracking_enabled:
+                    startedCampaign.trackOpens || startedCampaign.trackClicks,
+                },
+              });
+            }
+          })
+        );
+
+        return startedCampaign;
       }
     }
 
@@ -767,8 +910,16 @@ export const cancelCampaignSchedule = (id: CampaignId) =>
 export const pauseCampaign = (id: CampaignId) =>
   Effect.gen(function* pauseOrganizationCampaign() {
     const campaigns = yield* Campaigns;
+    const { id: organizationId } = yield* CurrentOrganization;
+    const paused = yield* campaigns.pause(id);
 
-    return yield* campaigns.pause(id);
+    yield* captureTelemetry({
+      event: "campaign_interrupted",
+      organizationId,
+      properties: { action: "paused" },
+    });
+
+    return paused;
   });
 
 /** Sends a paused Campaign's emails not yet sent, queuing again each batch that has any. */
@@ -789,7 +940,7 @@ export const resumeCampaign = (id: CampaignId) =>
 
     yield* requireCampaignReadyToSend(campaign);
 
-    return yield* campaigns.resume(id, (batches) =>
+    const resumed = yield* campaigns.resume(id, (batches) =>
       queue.enqueue(
         batches.map(
           (batch) =>
@@ -801,14 +952,30 @@ export const resumeCampaign = (id: CampaignId) =>
         )
       )
     );
+
+    yield* captureTelemetry({
+      event: "campaign_interrupted",
+      organizationId: organization.id,
+      properties: { action: "resumed" },
+    });
+
+    return resumed;
   });
 
 /** Stops a sending or paused Campaign for good: the emails it hadn't sent never are. */
 export const cancelCampaign = (id: CampaignId) =>
   Effect.gen(function* cancelOrganizationCampaign() {
     const campaigns = yield* Campaigns;
+    const { id: organizationId } = yield* CurrentOrganization;
+    const cancelled = yield* campaigns.cancel(id);
 
-    return yield* campaigns.cancel(id);
+    yield* captureTelemetry({
+      event: "campaign_interrupted",
+      organizationId,
+      properties: { action: "cancelled" },
+    });
+
+    return cancelled;
   });
 
 const startScheduledCampaign = (message: StartScheduledCampaign) =>
@@ -817,7 +984,15 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
     const queue = yield* Queue;
 
     const missed = (reason: MissedScheduleReason) => () =>
-      campaigns.missSchedule(message.campaignId, message.at, reason);
+      campaigns.missSchedule(message.campaignId, message.at, reason).pipe(
+        Effect.andThen(
+          captureTelemetry({
+            event: "campaign_schedule_missed",
+            organizationId: message.organizationId,
+            properties: { reason: mapMissedScheduleReason(reason) },
+          })
+        )
+      );
 
     for (let attempt = 0; attempt < MAX_SEND_CHECK_ATTEMPTS; attempt += 1) {
       const campaign = yield* campaigns
@@ -866,29 +1041,63 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
           message.at
         )
         .pipe(
-          Effect.as("done" as const),
+          Effect.map((started) => ({ _tag: "started" as const, started })),
           Effect.catchTags({
-            CampaignChanged: () => Effect.succeed("retry" as const),
-            CampaignNotDraft: () => Effect.succeed("done" as const),
-            CampaignNotFound: () => Effect.succeed("done" as const),
+            CampaignChanged: () => Effect.succeed({ _tag: "retry" as const }),
+            CampaignNotDraft: () => Effect.succeed({ _tag: "done" as const }),
+            CampaignNotFound: () => Effect.succeed({ _tag: "done" as const }),
             NoSubscribedContacts: () =>
               missed("no-subscribed-contacts")().pipe(
-                Effect.as("done" as const)
+                Effect.as({ _tag: "done" as const })
               ),
             OrganizationSuspended: () =>
               missed("organization-suspended")().pipe(
-                Effect.as("done" as const)
+                Effect.as({ _tag: "done" as const })
               ),
             ProviderConnectionNotFound: () =>
               missed("no-provider-connection")().pipe(
-                Effect.as("done" as const)
+                Effect.as({ _tag: "done" as const })
               ),
           }),
           // WARNING: scheduling needs a postal address, and one can't be removed, so its absence now is a defect.
           Effect.orDie
         );
 
-      if (outcome === "done") {
+      if (outcome._tag === "started") {
+        const startedCampaign = outcome.started;
+
+        yield* whenTelemetryEnabled(
+          Effect.gen(function* recordScheduledCampaignStarted() {
+            const connections = yield* ProviderConnections;
+
+            const provider = (yield* connections.all).find(
+              (item) => item.id === startedCampaign.providerConnectionId
+            )?.provider;
+
+            if (provider !== undefined) {
+              yield* captureTelemetry({
+                event: "campaign_started",
+                organizationId: message.organizationId,
+                properties: {
+                  excluded_list_count: startedCampaign.excludedListIds.length,
+                  mode: "scheduled",
+                  provider,
+                  recipient_bucket: bucketCount(
+                    startedCampaign.recipients.total
+                  ),
+                  target_list_count: startedCampaign.listIds.length,
+                  tracking_enabled:
+                    startedCampaign.trackOpens || startedCampaign.trackClicks,
+                },
+              });
+            }
+          })
+        );
+
+        return;
+      }
+
+      if (outcome._tag === "done") {
         return;
       }
     }
@@ -954,12 +1163,27 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
     const settle = Effect.gen(function* settleBatch() {
       const now = yield* DateTime.now;
 
-      const { unsettled } = yield* campaigns.settleBatch(
+      const { completed, unsettled } = yield* campaigns.settleBatch(
         message.campaignId,
         message.batch,
         DateTime.subtractDuration(now, CLAIM_EXPIRES_AFTER),
         CUT_OFF
       );
+
+      if (completed !== undefined && completed.provider !== null) {
+        yield* captureTelemetry({
+          dedupKey: message.campaignId,
+          event: "campaign_completed",
+          organizationId: message.organizationId,
+          properties: {
+            duration_bucket: bucketDurationMs(completed.durationMs),
+            failed_bucket: bucketCount(completed.failed),
+            had_failures: completed.failed > 0,
+            provider: completed.provider,
+            sent_bucket: bucketCount(completed.sent),
+          },
+        });
+      }
 
       return unsettled;
     });

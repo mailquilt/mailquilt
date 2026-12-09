@@ -82,7 +82,8 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
 - `/health` for Docker and Coolify health checks (`Dockerfile`, `compose.yaml`, `compose.coolify.yaml`).
 - Structured JSON logs by default (`Logger.consoleJson`, keeping `Logger.tracerLogger`). Logs never include email addresses, message content or secrets.
 - OpenTelemetry traces (`/v1/traces`) and logs (`/v1/logs`) through Effect's OTLP/HTTP JSON exporter, exported only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (and `OTEL_SDK_DISABLED` is not `true`).
-- No usage telemetry. The only call home is the update check (`GET /api/instance/update`, instance admin only), which fetches GitHub's latest release with no version or instance metadata, caches results in memory for 24 hours (1 hour on failure), and is turned off completely by `DISABLE_UPDATE_CHECK=true`. The dashboard displays an update-notice banner (`UpdateAvailableBanner`) to instance admins when a newer release is available.
+- The update check (`GET /api/instance/update`, instance admin only) fetches GitHub's latest release with no version or instance metadata, caches results in memory for 24 hours (1 hour on failure), and is turned off completely by `DISABLE_UPDATE_CHECK=true`. The dashboard displays an update-notice banner (`UpdateAvailableBanner`) to instance admins when a newer release is available.
+- Anonymous server-side usage telemetry ([ADR 0024](adr/0024-anonymous-usage-telemetry.md), [docs/telemetry.md](telemetry.md)) batches non-PII lifecycle milestones and a daily `instance_heartbeat` to PostHog US Cloud (`https://us.i.posthog.com/batch/`) over Effect's `HttpClient` on release builds, with zero browser scripts and zero hot-path DB queries. Turned off completely by `DISABLE_TELEMETRY=true` or `DO_NOT_TRACK=1`, and automatically off in dev/unversioned/CI/test runs. Hosted installs configure a separate PostHog project via `POSTHOG_API_KEY` (and optional `POSTHOG_HOST`).
 
 ## Testing
 

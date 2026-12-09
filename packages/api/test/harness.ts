@@ -38,6 +38,7 @@ import type {
   Storage,
   SystemMailer,
   SystemMailerTarget,
+  Telemetry,
 } from "@repo/core";
 import type {
   DnsZone,
@@ -47,6 +48,7 @@ import type {
   SesOutbox,
   SmtpOutbox,
   SystemMailerOutbox,
+  TelemetryOutbox,
 } from "@repo/core/testing";
 import {
   InMemoryStorageLive,
@@ -56,6 +58,7 @@ import {
   RecordingCloudflareEmailProviderLive,
   RecordingSesProviderLive,
   RecordingSmtpProviderLive,
+  RecordingTelemetryLive,
   ScriptedDnsLive,
   SystemMailerOutboxLive,
 } from "@repo/core/testing";
@@ -132,6 +135,8 @@ type Fakes =
   | PasswordBreachChecker
   | Storage
   | InMemoryStorage
+  | Telemetry
+  | TelemetryOutbox
   | UpdateChecker;
 
 const startPostgres = Effect.acquireRelease(
@@ -387,6 +392,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           InProcessQueueLive,
           InMemoryStorageLive,
           ScriptedDnsLive,
+          RecordingTelemetryLive,
           options.captcha ?? HoneypotCaptchaLive,
           deploymentModeLayer(options.hosted ?? false),
           options.passwordBreachChecker ?? passwordBreachCheckerDisabled,

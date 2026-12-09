@@ -82,6 +82,7 @@ cosign verify-attestation \
 - [GLOSSARY.md](GLOSSARY.md): the terms Mailquilt uses, such as Organization, Contact and Provider Connection
 - [docs/architecture.md](docs/architecture.md): how it's built
 - [docs/security.md](docs/security.md): the threat model and its controls
+- [docs/telemetry.md](docs/telemetry.md): anonymous server-side usage telemetry and how to disable it (`DISABLE_TELEMETRY=true`)
 - [CONTRIBUTING.md](CONTRIBUTING.md): setting up the repo and opening a pull request
 - [SECURITY.md](SECURITY.md): reporting a vulnerability privately
 

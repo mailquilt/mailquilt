@@ -89,7 +89,7 @@ export const renderTermsPage = () =>
   });
 
 /** Server-rendered `/legal/privacy` page (Privacy Policy). */
-export const renderPrivacyPage = () =>
+export const renderPrivacyPage = (options?: { readonly hosted?: boolean }) =>
   page({
     align: "left",
     body: h(
@@ -112,6 +112,18 @@ export const renderPrivacyPage = () =>
         null,
         "Organizations using Mailquilt store contact email addresses, subscriptions, opt-outs, suppressions, and delivery events to send requested email and honor consent choices. Raw delivery events are retained only for the installation’s configured retention window."
       ),
+      options?.hosted === true
+        ? h(
+            "div",
+            null,
+            h("h2", null, "Product analytics"),
+            h(
+              "p",
+              null,
+              "This hosted Mailquilt service collects anonymous, server-side product usage metrics (such as provider types and coarse feature counts) via PostHog US Cloud without storing IP addresses, browser cookies, email addresses, or message content. Public recipient pages are never tracked."
+            )
+          )
+        : null,
       h("h2", null, "Security"),
       h(
         "p",

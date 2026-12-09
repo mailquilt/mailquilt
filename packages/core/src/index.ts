@@ -438,3 +438,19 @@ export {
   verifyClickToken,
   verifyOpenToken,
 } from "./tracking.ts";
+
+export { Telemetry } from "./telemetry-port.ts";
+
+export type {
+  TelemetryCaptureInput,
+  TelemetryProvider,
+} from "./telemetry-port.ts";
+
+export { sendTelemetryHeartbeat, TelemetryFromEnv } from "./telemetry.ts";
+
+export {
+  TelemetryRuntimeInfo,
+  TelemetrySnapshot,
+} from "./telemetry-snapshot.ts";
+
+export type { TelemetryDbSnapshot } from "./telemetry-snapshot.ts";

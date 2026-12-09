@@ -30,6 +30,7 @@ import { scrubLogText } from "./log-scrub.ts";
 import { PublicPagesUrl } from "./public-pages-url.ts";
 import type { StorageError } from "./storage-error.ts";
 import { Storage } from "./storage.ts";
+import { bucketImageBytes, captureTelemetry } from "./telemetry-port.ts";
 import { withUploadTimeouts } from "./upload-stream.ts";
 
 /** Persisted metadata for an uploaded image. */
@@ -247,6 +248,15 @@ export const uploadImage = (
       .pipe(
         Effect.onError(() => storage.delete(storageKey).pipe(Effect.ignore))
       );
+
+    yield* captureTelemetry({
+      event: "image_uploaded",
+      organizationId,
+      properties: {
+        mime_type: record.contentType,
+        size_bucket: bucketImageBytes(record.byteSize),
+      },
+    });
 
     return toImage(origin, record);
   });

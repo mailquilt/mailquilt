@@ -24,6 +24,11 @@ import { CurrentUser } from "./current-user.ts";
 import { InstanceAdmin } from "./instance-admin.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
 import type { SystemMailerTarget } from "./system-mailer-config.ts";
+import {
+  captureTelemetry,
+  notifyTelemetryInstanceState,
+} from "./telemetry-port.ts";
+import type { TelemetryInstanceState } from "./telemetry-port.ts";
 
 /** The install's first account, made by first-run setup. */
 export interface NewInstanceAdmin {
@@ -150,7 +155,11 @@ export class Instance extends Context.Service<
      */
     readonly setUp: (
       admin: NewInstanceAdmin
-    ) => Effect.Effect<void, SetupClosed>;
+    ) => Effect.Effect<TelemetryInstanceState, SetupClosed>;
+    /** Persisted anonymous telemetry ID and toggle on the singleton `instance` row, or `None` before setup. */
+    readonly telemetryState: Effect.Effect<
+      Option.Option<TelemetryInstanceState>
+    >;
     readonly isAdmin: (user: UserId) => Effect.Effect<boolean>;
     readonly setSignUp: (
       policy: SignUpPolicy
@@ -204,7 +213,14 @@ export const setUpInstance = (admin: NewInstanceAdmin) =>
   Effect.gen(function* setUpInstanceAdmin() {
     const instance = yield* Instance;
 
-    yield* instance.setUp(admin);
+    const telemetryState = yield* instance.setUp(admin);
+
+    yield* notifyTelemetryInstanceState(telemetryState);
+    yield* captureTelemetry({
+      dedupKey: telemetryState.telemetryId,
+      event: "instance_set_up",
+      properties: {},
+    });
   });
 
 /**
@@ -269,6 +285,10 @@ export const updateSystemMailer = (changes: SystemMailerChanges) =>
     const instance = yield* Instance;
 
     yield* instance.saveSystemMailer(changes);
+    yield* captureTelemetry({
+      event: "system_mailer_configured",
+      properties: { provider: changes.provider },
+    });
 
     return yield* getInstanceSettings;
   });

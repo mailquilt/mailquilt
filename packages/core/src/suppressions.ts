@@ -7,7 +7,9 @@ import type {
 } from "@repo/domain";
 import { Context, Effect } from "effect";
 
+import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
+import { bucketCount, captureTelemetry } from "./telemetry-port.ts";
 
 /** Which page of Suppressions to list (ADR 0008). */
 export interface SuppressionFilter {
@@ -54,8 +56,18 @@ export const listSuppressions = (filter: SuppressionFilter) =>
 export const addSuppressions = (emails: readonly string[]) =>
   Effect.gen(function* addOrganizationSuppressions() {
     const suppressions = yield* Suppressions;
+    const organizationId = yield* currentOrganizationId;
+    const result = yield* suppressions.add(emails);
 
-    return yield* suppressions.add(emails);
+    if (result.added > 0) {
+      yield* captureTelemetry({
+        event: "suppressions_added_manually",
+        organizationId,
+        properties: { count_bucket: bucketCount(result.added) },
+      });
+    }
+
+    return result;
   });
 
 /** Removes a Suppression a member added. */

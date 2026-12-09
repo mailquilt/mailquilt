@@ -325,9 +325,14 @@ export const InstanceLive = Layer.effect(
                 .insert(instance)
                 .values({})
                 .onConflictDoNothing()
-                .returning({ id: instance.id });
+                .returning({
+                  telemetryEnabled: instance.telemetryEnabled,
+                  telemetryId: instance.telemetryId,
+                });
 
-              if (claimed.length === 0) {
+              const [row] = claimed;
+
+              if (row === undefined) {
                 return yield* new SetupClosed();
               }
 
@@ -348,15 +353,24 @@ export const InstanceLive = Layer.effect(
                 providerId: "credential",
                 userId,
               });
+
+              return row;
             })
           )
           .pipe(
-            Effect.catchTag(
-              ["SqlError", "EffectDrizzleQueryError"],
-              Effect.die
-            ),
-            Effect.asVoid
+            Effect.catchTag(["SqlError", "EffectDrizzleQueryError"], Effect.die)
           ),
+
+      telemetryState: Effect.gen(function* readTelemetryState() {
+        const [row] = yield* db
+          .select({
+            telemetryEnabled: instance.telemetryEnabled,
+            telemetryId: instance.telemetryId,
+          })
+          .from(instance);
+
+        return Option.fromNullishOr(row);
+      }).pipe(Effect.orDie),
 
       status: Effect.gen(function* instanceStatus() {
         const [row] = yield* db

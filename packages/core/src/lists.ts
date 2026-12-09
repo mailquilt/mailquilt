@@ -15,6 +15,7 @@ import type { CurrentOrganization } from "./current-organization.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
 import { Queue } from "./queue.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
+import { captureTelemetry } from "./telemetry-port.ts";
 
 /** What a new List is made from. */
 export interface NewList {
@@ -85,11 +86,20 @@ export const createList = (list: NewList) =>
   Effect.gen(function* createOrganizationList() {
     const lists = yield* Lists;
     const { hosted } = yield* DeploymentMode;
+    const organizationId = yield* currentOrganizationId;
 
-    return yield* lists.create({
+    const created = yield* lists.create({
       ...list,
       doubleOptIn: list.doubleOptIn ?? hosted,
     });
+
+    yield* captureTelemetry({
+      event: "list_created",
+      organizationId,
+      properties: { double_opt_in: created.doubleOptIn },
+    });
+
+    return created;
   });
 
 /** Updates a List's name, double opt-in setting and confirmation email content. */

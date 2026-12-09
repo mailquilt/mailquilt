@@ -17,6 +17,7 @@ import { Context, Duration, Effect, Option, Schema } from "effect";
 
 import { CaptchaFailed } from "./captcha-failed.ts";
 import { Captcha } from "./captcha.ts";
+import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 import { InvalidSignupEmail } from "./invalid-signup-email.ts";
 import { PublicPagesUrl } from "./public-pages-url.ts";
@@ -25,6 +26,7 @@ import type { RateLimitRule } from "./rate-limiter.ts";
 import { RateLimiter } from "./rate-limiter.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
 import { SignupFormNotFound } from "./signup-form-not-found.ts";
+import { captureTelemetry, whenTelemetryEnabled } from "./telemetry-port.ts";
 
 const SIGNUP_FORM_RATE_LIMIT: RateLimitRule = {
   max: 10,
@@ -180,9 +182,27 @@ export const updateSignupForm = (listId: ListId, changes: SignupFormChanges) =>
     }
 
     const signupForms = yield* SignupForms;
+    const organizationId = yield* currentOrganizationId;
     const { origin } = yield* PublicPagesUrl;
     const { challenge } = yield* Captcha;
+
+    const before = yield* whenTelemetryEnabled(
+      signupForms.get(listId).pipe(Effect.option)
+    );
+
     const saved = yield* signupForms.update(listId, changes);
+
+    if (
+      Option.isSome(before) &&
+      (Option.isNone(before.value) ||
+        before.value.value.enabled !== saved.enabled)
+    ) {
+      yield* captureTelemetry({
+        event: "signup_form_toggled",
+        organizationId,
+        properties: { enabled: saved.enabled },
+      });
+    }
 
     return toSignupForm(saved, origin, challenge);
   });

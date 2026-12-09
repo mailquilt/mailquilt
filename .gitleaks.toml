@@ -1,0 +1,10 @@
+title = "Mailquilt Gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public write-only PostHog project ingestion token for self-hosted telemetry (ADR 0024)"
+condition = "AND"
+paths = ['''^packages/core/src/telemetry\.ts$''']
+regexes = ['''phc_u5a2QYr3izLfYNqAmAZvYzCppkZVPQ2deCVCGWWwMDv9''']

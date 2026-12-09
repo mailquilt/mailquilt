@@ -16,7 +16,10 @@ import { Context, Effect, Option } from "effect";
 import { HttpClientRequest } from "effect/http";
 
 import { CurrentMembership } from "./current-membership.ts";
-import { CurrentOrganization } from "./current-organization.ts";
+import {
+  CurrentOrganization,
+  currentOrganizationId,
+} from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
 import type { InstanceAdmin } from "./instance-admin.ts";
 import { scrubLogText } from "./log-scrub.ts";
@@ -25,6 +28,7 @@ import { PublicUrl } from "./public-url.ts";
 import { checkRecentSignIn } from "./recent-sign-in.ts";
 import { Storage } from "./storage.ts";
 import { sendSecurityAlertEmail } from "./system-mailer.ts";
+import { captureTelemetry, whenTelemetryEnabled } from "./telemetry-port.ts";
 
 /** An Organization's name and its owners' email addresses, for security alerts. */
 export interface OrganizationOwnerAlertTarget {
@@ -154,8 +158,21 @@ export const createOrganization = (name: string) =>
   Effect.gen(function* createOwnedOrganization() {
     const user = yield* CurrentUser;
     const organizations = yield* Organizations;
+    const created = yield* organizations.create(user.id, name);
 
-    return yield* organizations.create(user.id, name);
+    yield* whenTelemetryEnabled(
+      Effect.gen(function* recordOrganizationCreated() {
+        const owned = yield* organizations.listFor(user.id);
+
+        yield* captureTelemetry({
+          event: "organization_created",
+          organizationId: created.id,
+          properties: { is_first_org: owned.length <= 1 },
+        });
+      })
+    );
+
+    return created;
   });
 
 /** Every Organization the signed-in person belongs to. */
@@ -221,8 +238,26 @@ export const asMemberOf =
 export const updatePostalAddress = (postalAddress: string) =>
   Effect.gen(function* updateOrganizationPostalAddress() {
     const organizations = yield* Organizations;
+    const organizationId = yield* currentOrganizationId;
 
-    return yield* organizations.updatePostalAddress(postalAddress);
+    const before = yield* whenTelemetryEnabled(
+      organizations.current.pipe(Effect.option)
+    );
+
+    const updated = yield* organizations.updatePostalAddress(postalAddress);
+
+    if (
+      Option.isSome(before) &&
+      (Option.isNone(before.value) || before.value.value.postalAddress === null)
+    ) {
+      yield* captureTelemetry({
+        event: "organization_postal_address_set",
+        organizationId,
+        properties: {},
+      });
+    }
+
+    return updated;
   });
 
 const hostnameFromOrigin = (origin: string) =>
@@ -249,8 +284,16 @@ export const updateTrackingDomain = (trackingDomain: string | null) =>
     }
 
     const organizations = yield* Organizations;
+    const organizationId = yield* currentOrganizationId;
+    const updated = yield* organizations.updateTrackingDomain(normalized);
 
-    return yield* organizations.updateTrackingDomain(normalized);
+    yield* captureTelemetry({
+      event: "organization_tracking_domain_set",
+      organizationId,
+      properties: { enabled: normalized !== null },
+    });
+
+    return updated;
   });
 
 const ORGANIZATION_IMAGE_DELETE_CONCURRENCY = 8;
@@ -265,11 +308,18 @@ export const deleteOrganization = Effect.gen(
   function* deleteCurrentOrganization() {
     yield* checkRecentSignIn;
     const user = yield* CurrentUser;
+    const organizationId = yield* currentOrganizationId;
     const organizations = yield* Organizations;
     const storage = yield* Storage;
 
     const { imageKeys, organizationName, ownerEmails } =
       yield* organizations.remove;
+
+    yield* captureTelemetry({
+      event: "organization_deleted",
+      organizationId,
+      properties: {},
+    });
 
     for (const to of ownerEmails) {
       yield* sendSecurityAlertEmail({

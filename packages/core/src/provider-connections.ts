@@ -31,6 +31,7 @@ import { Context, DateTime, Duration, Effect, Option } from "effect";
 
 import { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import type { CredentialsUnreadable } from "./credentials-unreadable.ts";
+import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
 import { requireOrganizationNotSuspended } from "./organizations.ts";
@@ -47,6 +48,31 @@ import { SesProvider } from "./ses-provider.ts";
 import { SesSetupConfig } from "./ses-setup-config.ts";
 import { ProviderSetupSessions } from "./ses-setup-sessions.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
+import { captureTelemetry, whenTelemetryEnabled } from "./telemetry-port.ts";
+
+const providerErrorCategoryOf = (reason: string) => {
+  if (reason === "auth") {
+    return "auth" as const;
+  }
+
+  if (reason === "host-not-found") {
+    return "dns" as const;
+  }
+
+  if (
+    reason === "unreachable" ||
+    reason === "unavailable" ||
+    reason === "tls"
+  ) {
+    return "network" as const;
+  }
+
+  if (reason === "blocked" || reason === "rejected") {
+    return "refused" as const;
+  }
+
+  return "other" as const;
+};
 
 /** Where a new SMTP Provider Connection sends, and what it signs in with, if anything. */
 interface NewSmtpTarget {
@@ -372,6 +398,33 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
       detail,
     });
 
+    const organizationId = yield* currentOrganizationId;
+
+    yield* whenTelemetryEnabled(
+      Effect.gen(function* recordProviderCreated() {
+        const allConnections = yield* connections.all;
+
+        yield* captureTelemetry({
+          event: "provider_connection_created",
+          organizationId,
+          properties: {
+            has_rate_limit: created.emailsPerMinute !== null,
+            is_first_connection: allConnections.length <= 1,
+            provider: created.provider,
+            ses_auth_mode:
+              created.provider === "ses" ? created.ses.authMode : "none",
+            setup_mode:
+              connection.provider === "ses" &&
+              connection.setupSessionId !== undefined
+                ? "guided_cfn"
+                : "manual",
+            smtp_security:
+              created.provider === "smtp" ? created.smtp.security : "n/a",
+          },
+        });
+      })
+    );
+
     return created;
   });
 
@@ -466,6 +519,14 @@ export const deleteProviderConnection = (id: ProviderConnectionId) =>
   Effect.gen(function* deleteOrganizationProviderConnection() {
     yield* checkRecentSignIn;
     const connections = yield* ProviderConnections;
+    const organizationId = yield* currentOrganizationId;
+
+    const existing = yield* whenTelemetryEnabled(
+      connections.all.pipe(
+        Effect.map((list) => list.find((item) => item.id === id))
+      )
+    );
+
     const detail = `Removed provider connection ${id}.`;
 
     yield* withSecurityEventTransaction(
@@ -474,6 +535,14 @@ export const deleteProviderConnection = (id: ProviderConnectionId) =>
         yield* recordSecurityEvent("provider_connection_deleted", detail);
       })
     );
+
+    if (Option.isSome(existing) && existing.value !== undefined) {
+      yield* captureTelemetry({
+        event: "provider_connection_deleted",
+        organizationId,
+        properties: { provider: existing.value.provider },
+      });
+    }
 
     yield* notifyOrganizationOwners({
       action: "Provider connection removed",
@@ -519,6 +588,7 @@ export const sendTestEmail = (id: ProviderConnectionId, to: string) =>
     );
 
     const { connection } = opened;
+    const organizationId = yield* currentOrganizationId;
 
     const sent = yield* sendThrough(opened, {
       from: connection.from,
@@ -530,8 +600,32 @@ export const sendTestEmail = (id: ProviderConnectionId, to: string) =>
       ].join("\n"),
       to,
     }).pipe(
+      Effect.tapError((error) =>
+        captureTelemetry({
+          event: "provider_test_email_sent",
+          organizationId,
+          properties: {
+            error_category:
+              error._tag === "SendDeferred"
+                ? "deferred"
+                : providerErrorCategoryOf(error.reason),
+            provider: connection.provider,
+            succeeded: false,
+          },
+        })
+      ),
       Effect.catchTag("SendDeferred", ({ failed }) => Effect.fail(failed))
     );
+
+    yield* captureTelemetry({
+      event: "provider_test_email_sent",
+      organizationId,
+      properties: {
+        error_category: "none",
+        provider: connection.provider,
+        succeeded: true,
+      },
+    });
 
     return new TestEmailSent({ messageId: sent.messageId });
   });
@@ -545,102 +639,138 @@ export const sendTestEmail = (id: ProviderConnectionId, to: string) =>
 export const inspectProviderConnection = (input: ProviderInspectionInput) =>
   Effect.gen(function* inspectConnection() {
     const user = yield* CurrentUser;
+    const organizationId = yield* currentOrganizationId;
 
     yield* consumeRateLimit(
       `provider-inspect:user:${user.id}`,
       PROVIDER_INSPECT_RULE
     );
 
-    if (input.provider === "ses") {
-      const ses = yield* SesProvider;
-      const { authMode } = input.ses;
+    const runInspection = Effect.gen(function* performInspection() {
+      if (input.provider === "ses") {
+        const ses = yield* SesProvider;
+        const { authMode } = input.ses;
 
-      if (authMode === "iam-role") {
-        if (input.setupSessionId === undefined || input.ses.roleArn === null) {
-          return yield* new SendFailed({
-            detail: "Start guided AWS setup and enter the IAM role ARN first.",
-            reason: "auth",
+        if (authMode === "iam-role") {
+          if (
+            input.setupSessionId === undefined ||
+            input.ses.roleArn === null
+          ) {
+            return yield* new SendFailed({
+              detail:
+                "Start guided AWS setup and enter the IAM role ARN first.",
+              reason: "auth",
+            });
+          }
+
+          const setupConfig = yield* SesSetupConfig;
+
+          if (Option.isNone(setupConfig.hostedAwsAccountId)) {
+            return yield* new SendFailed({
+              detail:
+                "IAM role authentication is not configured on this Mailquilt deployment.",
+              reason: "auth",
+            });
+          }
+
+          if (
+            !isAllowedCrossAccountRoleArn(
+              input.ses.roleArn,
+              setupConfig.hostedAwsAccountId
+            )
+          ) {
+            return yield* new SendFailed({
+              detail:
+                "The IAM role ARN must belong to your own AWS account, not Mailquilt's hosted AWS account.",
+              reason: "auth",
+            });
+          }
+
+          const setupSessions = yield* ProviderSetupSessions;
+          const now = yield* DateTime.now;
+          const session = yield* setupSessions.get(input.setupSessionId);
+
+          if (DateTime.isLessThan(session.expiresAt, now)) {
+            return yield* new SesSetupSessionExpired();
+          }
+
+          if (
+            session.region !== input.ses.region ||
+            Option.isNone(session.externalId)
+          ) {
+            return yield* new SendFailed({
+              detail:
+                "This AWS setup session does not match the chosen Region or IAM role mode.",
+              reason: "auth",
+            });
+          }
+
+          return yield* ses.inspect({
+            account: input.ses,
+            credentials: {
+              authMode: "iam-role",
+              externalId: session.externalId.value,
+            },
           });
         }
 
-        const setupConfig = yield* SesSetupConfig;
-
-        if (Option.isNone(setupConfig.hostedAwsAccountId)) {
+        if (input.credentials === undefined) {
           return yield* new SendFailed({
-            detail:
-              "IAM role authentication is not configured on this Mailquilt deployment.",
-            reason: "auth",
-          });
-        }
-
-        if (
-          !isAllowedCrossAccountRoleArn(
-            input.ses.roleArn,
-            setupConfig.hostedAwsAccountId
-          )
-        ) {
-          return yield* new SendFailed({
-            detail:
-              "The IAM role ARN must belong to your own AWS account, not Mailquilt's hosted AWS account.",
-            reason: "auth",
-          });
-        }
-
-        const setupSessions = yield* ProviderSetupSessions;
-        const now = yield* DateTime.now;
-        const session = yield* setupSessions.get(input.setupSessionId);
-
-        if (DateTime.isLessThan(session.expiresAt, now)) {
-          return yield* new SesSetupSessionExpired();
-        }
-
-        if (
-          session.region !== input.ses.region ||
-          Option.isNone(session.externalId)
-        ) {
-          return yield* new SendFailed({
-            detail:
-              "This AWS setup session does not match the chosen Region or IAM role mode.",
+            detail: "Enter the AWS access key ID and secret access key.",
             reason: "auth",
           });
         }
 
         return yield* ses.inspect({
           account: input.ses,
-          credentials: {
-            authMode: "iam-role",
-            externalId: session.externalId.value,
-          },
+          credentials: input.credentials,
         });
       }
 
-      if (input.credentials === undefined) {
-        return yield* new SendFailed({
-          detail: "Enter the AWS access key ID and secret access key.",
-          reason: "auth",
-        });
+      if (input.provider === "cloudflare") {
+        const cloudflare = yield* CloudflareEmailProvider;
+
+        return yield* cloudflare.inspect(input.credentials, input.accountId);
       }
 
-      return yield* ses.inspect({
-        account: input.ses,
+      const smtp = yield* SmtpProvider;
+
+      yield* smtp.verify({
         credentials: input.credentials,
+        server: input.smtp,
       });
-    }
 
-    if (input.provider === "cloudflare") {
-      const cloudflare = yield* CloudflareEmailProvider;
-
-      return yield* cloudflare.inspect(input.credentials, input.accountId);
-    }
-
-    const smtp = yield* SmtpProvider;
-
-    yield* smtp.verify({
-      credentials: input.credentials,
-      server: input.smtp,
+      return { ok: true as const, provider: "smtp" as const };
     });
 
-    return { ok: true as const, provider: "smtp" as const };
+    const result = yield* runInspection.pipe(
+      Effect.tapError((error) =>
+        captureTelemetry({
+          event: "provider_inspected",
+          organizationId,
+          properties: {
+            error_category:
+              error._tag === "SendFailed"
+                ? providerErrorCategoryOf(error.reason)
+                : "other",
+            provider: input.provider,
+            succeeded: false,
+          },
+        })
+      )
+    );
+
+    yield* captureTelemetry({
+      event: "provider_inspected",
+      organizationId,
+      properties: {
+        error_category: "none",
+        provider: input.provider,
+        succeeded: true,
+      },
+    });
+
+    return result;
   });
 
 /**

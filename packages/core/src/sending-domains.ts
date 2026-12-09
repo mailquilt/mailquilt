@@ -17,9 +17,11 @@ import {
 } from "@repo/domain";
 import { Context, Effect, Option } from "effect";
 
+import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 import type { CurrentUser } from "./current-user.ts";
 import { checkSendingDomainDns } from "./sending-domain-check.ts";
+import { captureTelemetry } from "./telemetry-port.ts";
 
 /**
  * The Sending Domain DNS settings that were checked before `saveCheck`
@@ -111,8 +113,16 @@ export const listSendingDomains = Effect.gen(
 export const addSendingDomain = (domain: typeof NewSendingDomain.Type) =>
   Effect.gen(function* addOrganizationDomain() {
     const domains = yield* SendingDomains;
+    const organizationId = yield* currentOrganizationId;
+    const created = yield* domains.create(domain);
 
-    return yield* domains.create(domain);
+    yield* captureTelemetry({
+      event: "sending_domain_added",
+      organizationId,
+      properties: { dns_host: created.check?.dnsHost ?? "unknown" },
+    });
+
+    return created;
   });
 
 /** One Sending Domain in the Organization, with what its last check found. */
@@ -167,8 +177,26 @@ const checkAndSave = (domain: SendingDomain) =>
 export const checkSendingDomain = (id: SendingDomainId) =>
   Effect.gen(function* checkOrganizationDomain() {
     const domains = yield* SendingDomains;
+    const organizationId = yield* currentOrganizationId;
+    const checked = yield* checkAndSave(yield* domains.get(id));
 
-    return yield* checkAndSave(yield* domains.get(id));
+    if (checked.check !== null) {
+      yield* captureTelemetry({
+        event: "sending_domain_checked",
+        organizationId,
+        properties: {
+          dkim_ok:
+            checked.check.dkim.length > 0 &&
+            checked.check.dkim.every((entry) => entry.status === "pass"),
+          dmarc_ok: checked.check.dmarc.status !== "fail",
+          dns_host: checked.check.dnsHost,
+          ready_to_send: checked.check.status !== "blocked",
+          spf_ok: checked.check.spf.status === "pass",
+        },
+      });
+    }
+
+    return checked;
   });
 
 const domainOf = (email: string) =>

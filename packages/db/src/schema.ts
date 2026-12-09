@@ -15,6 +15,7 @@ import {
   timestamp,
   unique,
   uniqueIndex,
+  uuid,
 } from "drizzle-orm/pg-core";
 
 const createdAt = () =>
@@ -168,6 +169,8 @@ export const instance = pgTable(
   {
     id: boolean("id").primaryKey().default(true),
     signUp: text("sign_up").notNull().default("invite-only"),
+    telemetryId: uuid("telemetry_id").notNull().defaultRandom(),
+    telemetryEnabled: boolean("telemetry_enabled").notNull().default(true),
     systemMailerFromName: text("system_mailer_from_name"),
     systemMailerFromEmail: text("system_mailer_from_email"),
     systemMailerProvider: text("system_mailer_provider"),

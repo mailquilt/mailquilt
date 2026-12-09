@@ -9,15 +9,20 @@ import {
   SecurityHeadersMiddleware,
 } from "@repo/api";
 import {
+  Captcha,
   CaptchaFromEnv,
   DeploymentModeFromEnv,
   EventRetentionFromEnv,
   HibpPasswordBreachCheckerLive,
   ObservabilityFromEnv,
+  parseOptionalBooleanFlag,
   SesSetupConfigFromEnv,
   SystemMailerAfterResponding,
+  SystemMailerConfig,
   SystemMailerConfigFromEnv,
   SystemMailerLive,
+  TelemetryFromEnv,
+  TelemetryRuntimeInfo,
   UpdateCheckerFromEnv,
 } from "@repo/core";
 import {
@@ -33,7 +38,7 @@ import {
   SmtpProviderLive,
   StorageFromEnv,
 } from "@repo/runtime-node";
-import { Config, Context, Effect, Layer, Scope } from "effect";
+import { Config, Context, Effect, Layer, Option, Scope } from "effect";
 import { FetchHttpClient, HttpRouter } from "effect/http";
 
 import {
@@ -88,7 +93,59 @@ const CaptchaLive = CaptchaFromEnv.pipe(Layer.provide(FetchHttpClient.layer));
 
 const StorageLive = StorageFromEnv.pipe(Layer.provide(FetchHttpClient.layer));
 
-const ConfigLive = Layer.mergeAll(
+const TelemetryRuntimeInfoLive = Layer.effect(
+  TelemetryRuntimeInfo,
+  Effect.gen(function* buildTelemetryRuntimeInfo() {
+    const captcha = yield* Captcha;
+    const systemMailer = yield* SystemMailerConfig;
+
+    const rawGoogleClientId = yield* Config.option(
+      Config.String("GOOGLE_CLIENT_ID")
+    ).pipe(Effect.orDie);
+
+    const rawGithubClientId = yield* Config.option(
+      Config.String("GITHUB_CLIENT_ID")
+    ).pipe(Effect.orDie);
+
+    const rawOtelEndpoint = yield* Config.option(
+      Config.String("OTEL_EXPORTER_OTLP_ENDPOINT")
+    ).pipe(Effect.orDie);
+
+    const rawOtelDisabled = yield* Config.option(
+      Config.String("OTEL_SDK_DISABLED")
+    ).pipe(Effect.orDie);
+
+    const otelDisabled = yield* parseOptionalBooleanFlag(
+      "OTEL_SDK_DISABLED",
+      Option.getOrUndefined(rawOtelDisabled)
+    );
+
+    const rawS3Bucket = yield* Config.option(Config.String("S3_BUCKET")).pipe(
+      Effect.orDie
+    );
+
+    const nodeMajor = Number(process.versions.node.split(".")[0]) || 24;
+
+    return {
+      envSystemMailerProvider: Option.match(systemMailer, {
+        onNone: () => null,
+        onSome: (target) => target.provider,
+      }),
+      hasOauthGithub:
+        (Option.getOrUndefined(rawGithubClientId)?.trim() ?? "") !== "",
+      hasOauthGoogle:
+        (Option.getOrUndefined(rawGoogleClientId)?.trim() ?? "") !== "",
+      hasOtel:
+        !otelDisabled &&
+        (Option.getOrUndefined(rawOtelEndpoint)?.trim() ?? "") !== "",
+      hasS3: (Option.getOrUndefined(rawS3Bucket)?.trim() ?? "") !== "",
+      hasTurnstile: captcha.challenge.kind === "turnstile",
+      nodeMajor,
+    };
+  })
+);
+
+const BaseConfigLive = Layer.mergeAll(
   AuthConfigFromEnv,
   CaptchaLive,
   CloudflareDnsLive,
@@ -106,10 +163,18 @@ const ConfigLive = Layer.mergeAll(
   UpdateCheckerLive
 ).pipe(Layer.provideMerge(DeploymentModeFromEnv));
 
-const RuntimePortsLive = SystemMailerAfterResponding.pipe(
-  Layer.provide(SystemMailerLive),
-  Layer.provideMerge(PostgresPortsLive)
+const ConfigLive = TelemetryRuntimeInfoLive.pipe(
+  Layer.provideMerge(BaseConfigLive)
 );
+
+const TelemetryLive = TelemetryFromEnv.pipe(
+  Layer.provide(FetchHttpClient.layer)
+);
+
+const RuntimePortsLive = Layer.mergeAll(
+  SystemMailerAfterResponding.pipe(Layer.provide(SystemMailerLive)),
+  TelemetryLive
+).pipe(Layer.provideMerge(PostgresPortsLive));
 
 type RequestPorts =
   | Layer.Success<typeof ConfigLive>

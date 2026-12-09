@@ -147,6 +147,7 @@ Outgoing webhooks, once built, are HMAC-signed with a timestamp.
 - Provider credentials are encrypted with AES-256-GCM under a versioned key from `ENCRYPTION_KEYS`, bound to their row so a copied value doesn't open elsewhere ([ADR 0009](adr/0009-secrets-are-sealed-under-versioned-keys-bound-to-their-row.md)). They are write-only in the API and held as Effect `Redacted` values so they never reach logs.
 - **Exception to ADR 0009:** Better Auth's `two_factors` table encrypts TOTP secrets and backup codes at rest under `AUTH_SECRET` rather than `ENCRYPTION_KEYS`.
 - Logs never contain email addresses or message content. Better Auth logs request values and SQL errors verbatim unless capped at `error` level and scrubbed, so Mailquilt routes Better Auth logging through `packages/api/src/auth/log-message.ts` at `error` level with scrubbing.
+- Anonymous server-side usage telemetry ([ADR 0024](adr/0024-anonymous-usage-telemetry.md)) is strictly server-side (zero browser scripts, no CSP changes, never triggered on public recipient pages), enforces a compile-time enum/boolean/bucket allowlist with zero PII or tenant strings, sends `$geoip_disable: true` to PostHog US Cloud (`https://us.i.posthog.com/batch/` with client IP discarding enabled), fails open silently on network/timeout errors, and is disabled completely by `DISABLE_TELEMETRY=true` or `DO_NOT_TRACK=1`.
 - Delivery events reference Contacts by ID. Deleting a Contact will anonymize their history; Contacts can't be deleted yet.
 
 ### Transport and headers

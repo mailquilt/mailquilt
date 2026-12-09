@@ -97,7 +97,7 @@ The policy P1 ships with.
 | Security event log | 90 days |
 
 - Events reference Contacts by ID, never by email address.
-- Self-hosted installs send **no telemetry**. The only call home is an update check, which an environment variable turns off. OpenTelemetry export happens only to an endpoint the admin configures.
+- Release builds send minimal, anonymous, server-side usage telemetry to PostHog US Cloud (no PII, no browser scripts, no IP addresses, no public-page tracking), turned off completely by `DISABLE_TELEMETRY=true` or `DO_NOT_TRACK=1` (see [docs/telemetry.md](telemetry.md) and [ADR 0024](adr/0024-anonymous-usage-telemetry.md)). The update check is turned off by `DISABLE_UPDATE_CHECK=true`. OpenTelemetry export happens only to an endpoint the admin configures.
 - **Paid launch:** a GDPR data processing agreement (DPA) and a public subprocessor list.
 - **Hosted beta onward:** Terms of Service, Privacy Policy and an Acceptable Use Policy.
 

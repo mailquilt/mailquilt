@@ -37,6 +37,10 @@ import {
   queueRetryDelaySeconds,
   Scheduler,
   SEND_BATCH_SIZE,
+  sendTelemetryHeartbeat,
+  Telemetry,
+  TelemetryRuntimeInfo,
+  TelemetrySnapshot,
 } from "@repo/core";
 import { MIN_EMAILS_PER_MINUTE } from "@repo/domain";
 import { SEND_TIMEOUT_SECONDS } from "@repo/providers/smtp";
@@ -707,6 +711,9 @@ export const runMaintenanceJob = (jobId: string) =>
       pruneExpiredSetupSessions
     );
 
+    // WARNING: telemetry heartbeat is strictly fail-open so an unreachable PostHog endpoint never fails or retries daily maintenance.
+    yield* sendTelemetryHeartbeat;
+
     if (Option.isSome(partitionsFailure)) {
       return yield* Effect.failCause(partitionsFailure.value);
     }
@@ -733,7 +740,26 @@ export const runMaintenanceJob = (jobId: string) =>
 export const QueueWorkersLive = Layer.effectDiscard(
   Effect.gen(function* queueWorkers() {
     const boss = yield* Boss;
-    const ports = yield* Effect.context<WorkerPorts>();
+    let ports = yield* Effect.context<WorkerPorts>();
+
+    const telemetry = yield* Effect.serviceOption(Telemetry);
+
+    if (Option.isSome(telemetry)) {
+      ports = Context.add(ports, Telemetry, telemetry.value);
+    }
+
+    const telemetryRuntime = yield* Effect.serviceOption(TelemetryRuntimeInfo);
+
+    if (Option.isSome(telemetryRuntime)) {
+      ports = Context.add(ports, TelemetryRuntimeInfo, telemetryRuntime.value);
+    }
+
+    const telemetrySnapshot = yield* Effect.serviceOption(TelemetrySnapshot);
+
+    if (Option.isSome(telemetrySnapshot)) {
+      ports = Context.add(ports, TelemetrySnapshot, telemetrySnapshot.value);
+    }
+
     const run = Effect.runPromiseWith(ports);
 
     yield* createDeliveryEventPartitions;
