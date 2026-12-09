@@ -1,6 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import { renderMergeTagsHtml, renderMergeTagsSubject } from "./merge-tags.ts";
+import {
+  MAX_MERGE_TAG_HTML_LENGTH,
+  MAX_MERGE_TAG_SUBJECT_LENGTH,
+  MAX_MERGE_TAG_SUBSTITUTIONS,
+  renderMergeTagsHtml,
+  renderMergeTagsSubject,
+} from "./merge-tags.ts";
 
 describe("merge-tag rendering", () => {
   it("substitutes email, custom fields, field.<key>, and typed values", () => {
@@ -202,5 +208,50 @@ describe("merge-tag rendering", () => {
       renderMergeTagsSubject(template, { fields: { first_name: "Ada" } }),
       "Keep {{ unclosed and {{ }} and {{ 1 + 1 }} and {{ alert(1) }} and {{ a.b.c }} and {{ name | 'unclosed }} and Ada"
     );
+  });
+
+  it("bounds HTML merge-tag expansion for large repeated tags while keeping trailing markup and attributes synchronized", () => {
+    const template = `${"{{a}}".repeat(12_000)}<p title={{ a }}>tail</p>`;
+
+    const rendered = renderMergeTagsHtml(template, {
+      fields: { a: '"'.repeat(500) },
+    });
+
+    assert.isAtMost(rendered.length, MAX_MERGE_TAG_HTML_LENGTH);
+    assert.isTrue(rendered.startsWith("&quot;"));
+    assert.isTrue(rendered.endsWith('<p title="">tail</p>'));
+  });
+
+  it("caps total merge-tag substitutions per render even when each substituted value is short", () => {
+    const rendered = renderMergeTagsHtml(
+      `${"{{a}}".repeat(12_000)}<p>end</p>`,
+      {
+        fields: { a: "x" },
+      }
+    );
+
+    assert.strictEqual(
+      rendered,
+      `${"x".repeat(MAX_MERGE_TAG_SUBSTITUTIONS)}<p>end</p>`
+    );
+  });
+
+  it("bounds subject merge-tag expansion and stops expanding monotonically once the cap is reached", () => {
+    const rendered = renderMergeTagsSubject("{{a}}".repeat(40), {
+      fields: { a: "a".repeat(500) },
+    });
+
+    assert.isAtMost(rendered.length, MAX_MERGE_TAG_SUBJECT_LENGTH);
+    assert.strictEqual(rendered, "a".repeat(500));
+
+    const withSuffix = renderMergeTagsSubject(
+      `${"{{a}}".repeat(38)}:{{b}}:end`,
+      {
+        fields: { a: "a".repeat(500), b: "tail" },
+      }
+    );
+
+    assert.isAtMost(withSuffix.length, MAX_MERGE_TAG_SUBJECT_LENGTH);
+    assert.strictEqual(withSuffix, `${"a".repeat(500)}::end`);
   });
 });

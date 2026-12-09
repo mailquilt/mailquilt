@@ -31,6 +31,37 @@ interface ParsedTag {
 
 const LINE_BREAKS = /[\r\n]+/gu;
 
+/** Maximum number of merge tags substituted in a single render pass. */
+export const MAX_MERGE_TAG_SUBSTITUTIONS = 500;
+
+/**
+ * Maximum rendered length (in UTF-16 code units) permitted when expanding
+ * merge tags in an HTML body. Well above any normal newsletter (Campaign HTML
+ * is capped at 60 KiB) while preventing multi-megabyte amplification.
+ */
+export const MAX_MERGE_TAG_HTML_LENGTH = 512 * 1024;
+
+/**
+ * Maximum rendered length (in UTF-16 code units) permitted when expanding
+ * merge tags in an email subject line.
+ */
+export const MAX_MERGE_TAG_SUBJECT_LENGTH = 1000;
+
+interface MergeTagLimits {
+  readonly maxOutputLength: number;
+  readonly maxSubstitutions: number;
+}
+
+const HTML_LIMITS: MergeTagLimits = {
+  maxOutputLength: MAX_MERGE_TAG_HTML_LENGTH,
+  maxSubstitutions: MAX_MERGE_TAG_SUBSTITUTIONS,
+};
+
+const SUBJECT_LIMITS: MergeTagLimits = {
+  maxOutputLength: MAX_MERGE_TAG_SUBJECT_LENGTH,
+  maxSubstitutions: MAX_MERGE_TAG_SUBSTITUTIONS,
+};
+
 const isSpace = (code: number) => code === 0x20 || code === 0x09;
 
 const isAsciiLetter = (code: number) =>
@@ -264,6 +295,7 @@ const renderMergeTags = (
   template: string,
   context: MergeTagContext,
   formatOutput: (value: string, state: HtmlScanState) => string,
+  limits: MergeTagLimits,
   trackHtmlState = false
 ) => {
   if (!template.includes("{{")) {
@@ -272,10 +304,22 @@ const renderMergeTags = (
 
   const parts: string[] = [];
   let cursor = 0;
+  let outputLength = 0;
+  let substitutions = 0;
+  let expansionLimitReached = false;
 
   const tracker: RenderHtmlState = {
     emptyBeforeAttrValue: false,
     htmlState: "outside",
+  };
+
+  const pushPart = (chunk: string) => {
+    if (chunk.length === 0) {
+      return;
+    }
+
+    parts.push(chunk);
+    outputLength += chunk.length;
   };
 
   const emitLiteral = (from: number, to: number) => {
@@ -287,7 +331,7 @@ const renderMergeTags = (
       const nextChar = template[from] ?? "";
 
       if (isHtmlWhitespace(nextChar) || nextChar === ">" || nextChar === "/") {
-        parts.push('""');
+        pushPart('""');
         tracker.htmlState = "tag-space";
       }
 
@@ -303,7 +347,35 @@ const renderMergeTags = (
       );
     }
 
-    parts.push(template.slice(from, to));
+    pushPart(template.slice(from, to));
+  };
+
+  const renderParsedTag = (parsed: ParsedTag) => {
+    if (expansionLimitReached || substitutions >= limits.maxSubstitutions) {
+      expansionLimitReached = true;
+
+      return "";
+    }
+
+    const candidate = formatOutput(
+      resolveTagValue(parsed, context),
+      tracker.htmlState
+    );
+
+    const remainingTemplateLength = template.length - parsed.end;
+
+    if (
+      outputLength + candidate.length + remainingTemplateLength >
+      limits.maxOutputLength
+    ) {
+      expansionLimitReached = true;
+
+      return "";
+    }
+
+    substitutions += 1;
+
+    return candidate;
   };
 
   while (cursor < template.length) {
@@ -324,12 +396,9 @@ const renderMergeTags = (
 
     emitLiteral(cursor, open);
 
-    const formatted = formatOutput(
-      resolveTagValue(parsed, context),
-      tracker.htmlState
-    );
+    const formatted = renderParsedTag(parsed);
 
-    parts.push(formatted);
+    pushPart(formatted);
 
     if (trackHtmlState && tracker.htmlState === "before-attr-value") {
       if (formatted.length > 0) {
@@ -344,7 +413,7 @@ const renderMergeTags = (
   }
 
   if (trackHtmlState && tracker.emptyBeforeAttrValue) {
-    parts.push('""');
+    pushPart('""');
   }
 
   return parts.join("");
@@ -358,6 +427,12 @@ const renderMergeTags = (
  * Supported syntax: `{{ email }}`, `{{ first_name }}`,
  * `{{ field.first_name }}`, and optional fallbacks such as
  * `{{ first_name | default: "there" }}` or `{{ first_name | "there" }}`.
+ *
+ * At most `MAX_MERGE_TAG_SUBSTITUTIONS` tags are substituted and expansion
+ * stops once substituting a tag would push the rendered HTML (including the
+ * remaining template) past `MAX_MERGE_TAG_HTML_LENGTH`; subsequent tags
+ * resolve to empty strings while literal markup and HTML attribute state stay
+ * intact.
  */
 export const renderMergeTagsHtml = (
   template: string,
@@ -370,18 +445,25 @@ export const renderMergeTagsHtml = (
       state === "before-attr-value" || state === "unquoted-attr"
         ? escapeHtmlUnquotedAttr(value)
         : escapeHtml(value),
+    HTML_LIMITS,
     true
   );
 
 /**
  * Renders non-executable merge tags in an email subject line without HTML
  * escaping, stripping all CR/LF characters to prevent SMTP header injection.
+ *
+ * At most `MAX_MERGE_TAG_SUBSTITUTIONS` tags are substituted and expansion
+ * stops once substituting a tag would push the rendered subject (including the
+ * remaining template) past `MAX_MERGE_TAG_SUBJECT_LENGTH`.
  */
 export const renderMergeTagsSubject = (
   template: string,
   context: MergeTagContext
 ) =>
-  renderMergeTags(template, context, (value) => value).replaceAll(
-    LINE_BREAKS,
-    ""
-  );
+  renderMergeTags(
+    template,
+    context,
+    (value) => value.replaceAll(LINE_BREAKS, ""),
+    SUBJECT_LIMITS
+  ).replaceAll(LINE_BREAKS, "");
