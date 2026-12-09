@@ -11,7 +11,15 @@ import { AUTH_BASE_PATH, isAllowedAuthEndpoint } from "./allow-list.ts";
 import { CLIENT_IP_HEADER, makeAuth } from "./better-auth.ts";
 import { AuthConfig } from "./config.ts";
 
-const notFound = HttpServerResponse.empty({ status: 404 });
+const AUTH_RESPONSE_HEADERS = {
+  "cache-control": "no-store",
+  "referrer-policy": "no-referrer",
+} as const;
+
+const notFound = HttpServerResponse.empty({
+  headers: AUTH_RESPONSE_HEADERS,
+  status: 404,
+});
 
 const MAX_AUTH_BODY_SIZE = ByteSize.kibibytes(64);
 
@@ -79,7 +87,10 @@ const handleAuthRequest = Effect.gen(function* handleAuthRequest() {
     )
   );
 
-  return HttpServerResponse.fromWeb(response);
+  return HttpServerResponse.setHeaders(
+    HttpServerResponse.fromWeb(response),
+    AUTH_RESPONSE_HEADERS
+  );
 });
 
 /**

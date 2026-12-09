@@ -133,6 +133,17 @@ const namedCookieFrom = (response: Response, nameFragment: string) =>
     .map((header) => header.split(";")[0] ?? "")
     .find((pair) => pair.includes(nameFragment));
 
+const assertAuthResponseSecurityHeaders = (response: Response) => {
+  assert.strictEqual(response.headers.get("cache-control"), "no-store");
+  assert.strictEqual(response.headers.get("referrer-policy"), "no-referrer");
+  assert.strictEqual(
+    response.headers.get("content-security-policy"),
+    "default-src 'none'; frame-ancestors 'none'"
+  );
+  assert.strictEqual(response.headers.get("x-content-type-options"), "nosniff");
+  assert.strictEqual(response.headers.get("x-frame-options"), "DENY");
+};
+
 const assertRetryAfterInRange = (response: Response, maxSeconds: number) => {
   const raw =
     response.headers.get("retry-after") ??
@@ -892,5 +903,106 @@ layer(
             consoleErrorSpy.mockRestore();
           })
       )
+  );
+
+  test.effect(
+    "attaches Cache-Control: no-store and Referrer-Policy: no-referrer to every auth route response",
+    () =>
+      Effect.gen(function* authRouteSecurityHeaders() {
+        const email = uniqueEmail();
+        yield* signUp(email);
+
+        const verificationLink = yield* verificationLinkFor(email);
+
+        if (verificationLink === undefined) {
+          return yield* Effect.die(new Error("No verification email was sent"));
+        }
+
+        const verifiedEmail = yield* send(
+          "GET",
+          verificationLink.slice(APP_URL.length)
+        );
+
+        assert.strictEqual(verifiedEmail.status, 302);
+        assertAuthResponseSecurityHeaders(verifiedEmail);
+
+        const signedIn = yield* signIn(email, PASSWORD, uniqueIp());
+
+        assert.strictEqual(signedIn.status, 200);
+        assertAuthResponseSecurityHeaders(signedIn);
+
+        const cookie = sessionCookie(signedIn);
+
+        const session = yield* send("GET", "/api/auth/get-session", {
+          headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(session.status, 200);
+        assertAuthResponseSecurityHeaders(session);
+
+        const listedSessions = yield* send("GET", "/api/auth/list-sessions", {
+          headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(listedSessions.status, 200);
+        assertAuthResponseSecurityHeaders(listedSessions);
+
+        const enabledTwoFactor = yield* send(
+          "POST",
+          "/api/auth/two-factor/enable",
+          {
+            body: { password: PASSWORD },
+            headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(enabledTwoFactor.status, 200);
+        assertAuthResponseSecurityHeaders(enabledTwoFactor);
+
+        const invalidMagicLink = yield* send(
+          "GET",
+          "/api/auth/magic-link/verify?token=invalid-token",
+          {
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(invalidMagicLink.status, 302);
+        assertAuthResponseSecurityHeaders(invalidMagicLink);
+
+        yield* send("POST", "/api/auth/request-password-reset", {
+          body: { email, redirectTo: `${APP_URL}/reset-password` },
+          headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        const resetLink = yield* linkInEmailsFor(
+          email,
+          PASSWORD_RESET_EMAIL_SUBJECT
+        );
+
+        if (resetLink === undefined) {
+          return yield* Effect.die(
+            new Error("No password reset email was sent")
+          );
+        }
+
+        const resetCallback = yield* send(
+          "GET",
+          resetLink.slice(APP_URL.length),
+          {
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(resetCallback.status, 302);
+        assertAuthResponseSecurityHeaders(resetCallback);
+
+        const disallowed = yield* send("GET", "/api/auth/ok", {
+          headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(disallowed.status, 404);
+        assertAuthResponseSecurityHeaders(disallowed);
+      })
   );
 });
