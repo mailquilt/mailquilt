@@ -10,7 +10,12 @@ import type {
   SesCreatedIdentity,
   SesDiscoveredIdentity,
 } from "@repo/domain";
-import { DkimSelector, DomainName, SendFailed } from "@repo/domain";
+import {
+  awsRoleArnAccountId,
+  DkimSelector,
+  DomainName,
+  SendFailed,
+} from "@repo/domain";
 import { AwsV4Signer } from "aws4fetch";
 import {
   Duration,
@@ -330,6 +335,12 @@ const ASSUME_ROLE_UNAVAILABLE = new SendFailed({
   reason: "auth",
 });
 
+const INVALID_ROLE_ARN = new SendFailed({
+  detail:
+    "The IAM role ARN must belong to your own AWS account, not Mailquilt's hosted AWS account.",
+  reason: "auth",
+});
+
 const ROLE_SESSION_REFRESH_BUFFER_MS = 5 * 60 * 1000;
 
 interface CachedRoleCredentials {
@@ -393,6 +404,10 @@ export const sesProviderLayer = Layer.effect(
     const http = yield* HttpClient.HttpClient;
     const setupConfig = yield* Effect.serviceOption(SesSetupConfig);
     const roleCache = new Map<string, CachedRoleCredentials>();
+
+    const hostedAccountId = setupConfig.pipe(
+      Option.flatMap((config) => config.hostedAwsAccountId)
+    );
 
     const hostedCredentials = setupConfig.pipe(
       Option.flatMap((config) => config.hostedAwsCredentials)
@@ -522,15 +537,23 @@ export const sesProviderLayer = Layer.effect(
 
         if (
           Option.isNone(hostedCredentials) ||
+          Option.isNone(hostedAccountId) ||
           roleArn === undefined ||
           roleArn === null
         ) {
           return yield* ASSUME_ROLE_UNAVAILABLE;
         }
 
+        const trimmedRoleArn = roleArn.trim();
+        const roleAccountId = awsRoleArnAccountId(trimmedRoleArn);
+
+        if (roleAccountId === null || roleAccountId === hostedAccountId.value) {
+          return yield* INVALID_ROLE_ARN;
+        }
+
         const assumed = yield* assumeRole(
           settings.account.region,
-          roleArn,
+          trimmedRoleArn,
           Redacted.value(settings.credentials.externalId),
           hostedCredentials.value
         );

@@ -351,6 +351,7 @@ export { ProviderConnectionNotFound } from "./provider-connection-not-found.ts";
 
 export {
   AwsRoleArn,
+  awsRoleArnAccountId,
   CloudflareAccount,
   CloudflareAccountId,
   CloudflareCredentials,

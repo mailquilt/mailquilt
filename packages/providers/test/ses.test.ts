@@ -1,5 +1,5 @@
-import { assert, layer } from "@effect/vitest";
-import { SesProvider } from "@repo/core";
+import { assert, describe, it, layer } from "@effect/vitest";
+import { SesProvider, sesSetupConfigLayer } from "@repo/core";
 import type { OutgoingEmail, SesSettings } from "@repo/core";
 import {
   Context,
@@ -117,10 +117,19 @@ const decodeJson = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Unknown)
 );
 
-const bodyOf = (request: HttpClientRequest.HttpClientRequest) =>
-  request.body._tag === "Uint8Array" && request.body.text !== undefined
-    ? decodeJson(request.body.text)
-    : undefined;
+const bodyOf = (request: HttpClientRequest.HttpClientRequest) => {
+  if (request.body._tag !== "Uint8Array" || request.body.text === undefined) {
+    return;
+  }
+
+  const contentType = request.headers["content-type"] ?? "";
+
+  if (contentType.includes("application/x-www-form-urlencoded")) {
+    return request.body.text;
+  }
+
+  return decodeJson(request.body.text);
+};
 
 const SesEndpointLive = Layer.effectContext(
   Effect.gen(function* sesEndpoint() {
@@ -697,6 +706,249 @@ layer(SesLive)("SES Provider", (test) => {
         const denied = yield* Effect.flip(ses.inspect(SETTINGS));
 
         assert.strictEqual(denied.reason, "auth");
+      })
+  );
+});
+
+const HOSTED_ACCOUNT_ID = "111122223333";
+
+const HOSTED_CREDENTIALS = {
+  accessKeyId: Redacted.make("AKIAHOSTEDEXAMPLE123"),
+  secretAccessKey: Redacted.make("hosted-secret-access-key-example"),
+};
+
+const STS_ASSUME_ROLE_XML = `
+<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
+  <AssumeRoleResult>
+    <Credentials>
+      <AccessKeyId>ASIAIOSFODNN7EXAMPLE</AccessKeyId>
+      <SecretAccessKey>wJalrXUtnFEMI/K7MDENG/bPxRfiCYzEXAMPLEKEY</SecretAccessKey>
+      <SessionToken>IQoJb3JpZ2luX2VjECoaCXVzLWVhc3QtMSJHMEUCIQCexampletoken</SessionToken>
+      <Expiration>2099-01-01T00:00:00Z</Expiration>
+    </Credentials>
+  </AssumeRoleResult>
+</AssumeRoleResponse>
+`;
+
+const makeHostedSesHarness = (
+  hostedAwsAccountId: Option.Option<string> = Option.some(HOSTED_ACCOUNT_ID)
+) =>
+  Effect.gen(function* hostedHarness() {
+    const requests = yield* Ref.make<readonly RecordedRequest[]>([]);
+
+    const http = HttpClient.make((request) =>
+      Effect.gen(function* answerHosted() {
+        yield* Ref.update(requests, (earlier) => [
+          ...earlier,
+          { body: bodyOf(request), request },
+        ]);
+
+        if (request.url.startsWith("https://sts.")) {
+          return HttpClientResponse.fromWeb(
+            request,
+            new Response(STS_ASSUME_ROLE_XML, {
+              headers: { "content-type": "text/xml" },
+              status: 200,
+            })
+          );
+        }
+
+        const body = request.url.endsWith("/v2/email/account")
+          ? ACCOUNT.body
+          : SENT.body;
+
+        return HttpClientResponse.fromWeb(
+          request,
+          new Response(body, {
+            headers: { "content-type": "application/json" },
+            status: 200,
+          })
+        );
+      })
+    );
+
+    const sesLayer = sesProviderLayer.pipe(
+      Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+      Layer.provide(
+        sesSetupConfigLayer({
+          hostedAwsAccountId,
+          hostedAwsCredentials: Option.some(HOSTED_CREDENTIALS),
+        })
+      )
+    );
+
+    return { requests, sesLayer };
+  });
+
+const roleSettings = (roleArn: string) =>
+  ({
+    account: {
+      authMode: "iam-role",
+      region: "eu-west-1",
+      roleArn,
+    },
+    credentials: {
+      authMode: "iam-role",
+      externalId: Redacted.make("ext-session-123"),
+    },
+  }) satisfies SesSettings;
+
+describe("SES Provider hosted IAM role AssumeRole guard", () => {
+  it.effect(
+    "rejects IAM role ARNs targeting Mailquilt's own hosted AWS account before calling STS",
+    () =>
+      Effect.gen(function* rejectsHostedAccountRole() {
+        const { requests, sesLayer } = yield* makeHostedSesHarness();
+
+        const outcomes = yield* Effect.gen(function* tryDisallowedRoles() {
+          const ses = yield* SesProvider;
+
+          const inspectHosted = yield* Effect.flip(
+            ses.inspect(
+              roleSettings(
+                `arn:aws:iam::${HOSTED_ACCOUNT_ID}:role/internal-admin`
+              )
+            )
+          );
+
+          const sendHostedGov = yield* Effect.flip(
+            ses.send(
+              roleSettings(
+                `arn:aws-us-gov:iam::${HOSTED_ACCOUNT_ID}:role/service-role/internal`
+              ),
+              EMAIL
+            )
+          );
+
+          const createIdentityHosted = yield* Effect.flip(
+            ses.createDomainIdentity(
+              roleSettings(
+                `  arn:aws:iam::${HOSTED_ACCOUNT_ID}:role/internal-admin  `
+              ),
+              "acme.example"
+            )
+          );
+
+          return [inspectHosted, sendHostedGov, createIdentityHosted];
+        }).pipe(Effect.provide(sesLayer));
+
+        for (const outcome of outcomes) {
+          assert.strictEqual(outcome._tag, "SendFailed");
+
+          if (outcome._tag === "SendFailed") {
+            assert.strictEqual(outcome.reason, "auth");
+          }
+        }
+
+        assert.lengthOf(yield* Ref.get(requests), 0);
+      })
+  );
+
+  it.effect(
+    "rejects malformed or unsupported-partition role ARNs before calling STS",
+    () =>
+      Effect.gen(function* rejectsMalformedRole() {
+        const { requests, sesLayer } = yield* makeHostedSesHarness();
+
+        const outcomes = yield* Effect.gen(function* tryMalformedRoles() {
+          const ses = yield* SesProvider;
+
+          const badPartition = yield* Effect.flip(
+            ses.inspect(
+              roleSettings(
+                `arn:aws-cn:iam::${HOSTED_ACCOUNT_ID}:role/internal-admin`
+              )
+            )
+          );
+
+          const uppercaseArn = yield* Effect.flip(
+            ses.inspect(
+              roleSettings(
+                `ARN:AWS:IAM::${HOSTED_ACCOUNT_ID}:role/internal-admin`
+              )
+            )
+          );
+
+          const garbage = yield* Effect.flip(
+            ses.inspect(roleSettings("not-a-role-arn"))
+          );
+
+          return [badPartition, uppercaseArn, garbage];
+        }).pipe(Effect.provide(sesLayer));
+
+        for (const outcome of outcomes) {
+          assert.strictEqual(outcome._tag, "SendFailed");
+          assert.strictEqual(outcome.reason, "auth");
+        }
+
+        assert.lengthOf(yield* Ref.get(requests), 0);
+      })
+  );
+
+  it.effect(
+    "fails closed without calling STS when hosted AWS credentials exist without a hosted AWS account ID",
+    () =>
+      Effect.gen(function* failsClosedWithoutAccountId() {
+        const { requests, sesLayer } = yield* makeHostedSesHarness(
+          Option.none()
+        );
+
+        const outcome = yield* SesProvider.pipe(
+          Effect.flatMap((ses) =>
+            ses.inspect(
+              roleSettings("arn:aws:iam::999988887777:role/mailquilt")
+            )
+          ),
+          Effect.flip,
+          Effect.provide(sesLayer)
+        );
+
+        assert.strictEqual(outcome._tag, "SendFailed");
+        assert.strictEqual(outcome.reason, "auth");
+        assert.lengthOf(yield* Ref.get(requests), 0);
+      })
+  );
+
+  it.effect(
+    "assumes a customer's cross-account IAM role when its account ID differs from Mailquilt's hosted AWS account",
+    () =>
+      Effect.gen(function* allowsCustomerAccountRole() {
+        const { requests, sesLayer } = yield* makeHostedSesHarness();
+
+        const result = yield* SesProvider.pipe(
+          Effect.flatMap((ses) =>
+            ses.inspect(
+              roleSettings("arn:aws:iam::999988887777:role/mailquilt-ses")
+            )
+          ),
+          Effect.provide(sesLayer)
+        );
+
+        assert.strictEqual(result.provider, "ses");
+        assert.strictEqual(result.maxSendRate, 14);
+
+        const recorded = yield* Ref.get(requests);
+        assert.isAtLeast(recorded.length, 2);
+
+        const [stsCall, sesCall] = recorded;
+
+        assert.strictEqual(
+          stsCall?.request.url,
+          "https://sts.eu-west-1.amazonaws.com/"
+        );
+        assert.include(
+          String(stsCall?.body),
+          "RoleArn=arn%3Aaws%3Aiam%3A%3A999988887777%3Arole%2Fmailquilt-ses"
+        );
+        assert.include(String(stsCall?.body), "ExternalId=ext-session-123");
+        assert.strictEqual(
+          sesCall?.request.url,
+          "https://email.eu-west-1.amazonaws.com/v2/email/account"
+        );
+        assert.strictEqual(
+          sesCall?.request.headers["x-amz-security-token"],
+          "IQoJb3JpZ2luX2VjECoaCXVzLWVhc3QtMSJHMEUCIQCexampletoken"
+        );
       })
   );
 });
