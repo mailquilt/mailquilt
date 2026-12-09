@@ -6,7 +6,7 @@ import {
   StartScheduledCampaign,
 } from "@repo/core";
 import type { CurrentOrganization } from "@repo/core";
-import { SmtpOutbox } from "@repo/core/testing";
+import { SmtpOutbox, SystemMailerOutbox } from "@repo/core/testing";
 import {
   CAPTCHA_FAILED,
   ContactEmail,
@@ -463,7 +463,7 @@ layer(
   );
 
   test.effect(
-    "lets only an instance admin suspend and unsuspend an Organization, blocking sends, schedules, resumes, test emails, and in-flight batches",
+    "lets only an instance admin suspend and unsuspend an Organization, blocking sends, schedules, resumes, test emails, invitations, and in-flight batches",
     () =>
       Effect.gen(function* suspensionLifecycle() {
         const { client, connection, contact, createDraft, list, org } =
@@ -472,6 +472,7 @@ layer(
         const admin = yield* adminClient;
         const worker = yield* QueueWorker;
         const outbox = yield* SmtpOutbox;
+        const systemOutbox = yield* SystemMailerOutbox;
         const fetchApp = yield* AppFetch;
 
         yield* client.lists.updateSignupForm({
@@ -541,6 +542,11 @@ layer(
           params: { campaignId: inFlightDraft.id, organizationId: org.id },
         });
 
+        const pendingInviteBeforeSuspend = yield* client.invitations.create({
+          params: { organizationId: org.id },
+          payload: { email: uniqueEmail(), role: "member" },
+        });
+
         const suspended = yield* admin.instance.suspendOrganization({
           params: { organizationId: org.id },
           payload: { reason: "Spam complaint spike" },
@@ -573,6 +579,7 @@ layer(
         assert.isNull(eventsAfterSuspend.events[0]?.ipAddress);
 
         const sentCountBefore = (yield* outbox.sent).length;
+        const systemSentCountBefore = (yield* systemOutbox.sent).length;
 
         yield* worker.deliverAll;
         assert.strictEqual((yield* outbox.sent).length, sentCountBefore);
@@ -695,6 +702,39 @@ layer(
         assert.strictEqual(campaignTestError._tag, "OrganizationSuspended");
         assert.strictEqual((yield* outbox.sent).length, sentCountBefore);
 
+        const inviteCreateError = yield* client.invitations
+          .create({
+            params: { organizationId: org.id },
+            payload: { email: uniqueEmail(), role: "member" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(inviteCreateError._tag, "OrganizationSuspended");
+
+        const inviteResendError = yield* client.invitations
+          .resend({
+            params: {
+              invitationId: pendingInviteBeforeSuspend.id,
+              organizationId: org.id,
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(inviteResendError._tag, "OrganizationSuspended");
+        assert.strictEqual(
+          (yield* systemOutbox.sent).length,
+          systemSentCountBefore
+        );
+
+        const pendingAfterSuspendedAttempt = yield* client.invitations.list({
+          params: { organizationId: org.id },
+        });
+
+        assert.deepStrictEqual(
+          pendingAfterSuspendedAttempt.map((item) => item.id),
+          [pendingInviteBeforeSuspend.id]
+        );
+
         const signupWhileSuspended = yield* Effect.promise(() =>
           fetchApp(`${PUBLIC_PAGES_ORIGIN}/subscribe/acme-suspend-test`)
         );
@@ -774,6 +814,22 @@ layer(
         assert.strictEqual(sentAfterUnsuspend.status, "sending");
         yield* worker.deliverAll;
         assert.isAbove((yield* outbox.sent).length, sentCountBefore);
+
+        const resentAfterUnsuspend = yield* client.invitations.resend({
+          params: {
+            invitationId: pendingInviteBeforeSuspend.id,
+            organizationId: org.id,
+          },
+        });
+
+        assert.notStrictEqual(
+          resentAfterUnsuspend.id,
+          pendingInviteBeforeSuspend.id
+        );
+        assert.isAbove(
+          (yield* systemOutbox.sent).length,
+          systemSentCountBefore
+        );
       })
   );
 });

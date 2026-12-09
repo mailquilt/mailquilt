@@ -30,7 +30,7 @@ const createOrganization = async (page: Page) => {
   await page.goto("/");
   await page.getByLabel("Organization name").fill("Acme");
   await page.getByRole("button", { name: "Create organization" }).click();
-  await expect(page.getByText("Acme").first()).toBeVisible();
+  await expect(page.getByText("Acme is ready")).toBeVisible();
 };
 
 const addPostalAddress = async (page: Page) => {

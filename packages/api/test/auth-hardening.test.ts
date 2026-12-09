@@ -3,7 +3,14 @@ import { createHmac } from "node:crypto";
 import { assert, layer } from "@effect/vitest";
 import { PasswordBreachChecker } from "@repo/core";
 import { SystemMailerOutbox } from "@repo/core/testing";
-import { PASSWORD_COMPROMISED, SIGN_UP_CLOSED } from "@repo/domain";
+import {
+  MAX_EMAIL_LENGTH,
+  MAX_PASSWORD_LENGTH,
+  MAX_PERSON_NAME_LENGTH,
+  PASSWORD_COMPROMISED,
+  SIGN_UP_CLOSED,
+  VERIFICATION_EMAIL_SUBJECT,
+} from "@repo/domain";
 import { Clock, Effect, Layer, Logger, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -892,5 +899,323 @@ layer(
             consoleErrorSpy.mockRestore();
           })
       )
+  );
+
+  test.effect(
+    "replaces an unproven unverified account on duplicate sign-up, invalidates prior verification links, and never auto-signs in on email verification",
+    () =>
+      Effect.gen(function* preAccountTakeoverProtection() {
+        const outbox = yield* SystemMailerOutbox;
+        const victimEmail = uniqueEmail();
+        const attackerPassword = "attacker-chosen-passphrase";
+        const victimPassword = "victim-chosen-passphrase";
+        const thirdPassword = "third-duplicate-passphrase";
+
+        const verificationLinksFor = (email: string) =>
+          outbox.sent.pipe(
+            Effect.map((items) =>
+              items
+                .filter(
+                  (item) =>
+                    item.to.toLowerCase() === email.toLowerCase() &&
+                    item.subject === VERIFICATION_EMAIL_SUBJECT
+                )
+                .map((item) => item.text.match(URL_IN_EMAIL)?.[0])
+                .filter((link): link is string => link !== undefined)
+            )
+          );
+
+        const attackerSignUp = yield* send("POST", "/api/auth/sign-up/email", {
+          body: {
+            callbackURL: `${APP_URL}/email-verified`,
+            email: victimEmail,
+            name: "Attacker",
+            password: attackerPassword,
+          },
+          headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(attackerSignUp.status, 200);
+
+        const linksAfterAttacker = yield* verificationLinksFor(victimEmail);
+        assert.strictEqual(linksAfterAttacker.length, 1);
+
+        const [attackerLink] = linksAfterAttacker;
+
+        if (attackerLink === undefined) {
+          return yield* Effect.die(
+            new Error("Missing attacker verification link")
+          );
+        }
+
+        const victimSignUp = yield* send("POST", "/api/auth/sign-up/email", {
+          body: {
+            callbackURL: `${APP_URL}/email-verified`,
+            email: victimEmail.toUpperCase(),
+            name: "Victim",
+            password: victimPassword,
+          },
+          headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(victimSignUp.status, 200);
+
+        const linksAfterVictim = yield* verificationLinksFor(victimEmail);
+        assert.strictEqual(linksAfterVictim.length, 2);
+
+        const [, victimLink] = linksAfterVictim;
+
+        if (victimLink === undefined) {
+          return yield* Effect.die(
+            new Error("Missing victim verification link")
+          );
+        }
+
+        assert.notStrictEqual(victimLink, attackerLink);
+
+        const staleVerify = yield* send(
+          "GET",
+          attackerLink.slice(APP_URL.length),
+          {
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(staleVerify.status, 302);
+
+        const staleLocation = new URL(
+          staleVerify.headers.get("location") ?? "",
+          APP_URL
+        );
+
+        assert.strictEqual(
+          staleLocation.searchParams.get("error"),
+          "INVALID_TOKEN"
+        );
+        assert.strictEqual(activeCookies(staleVerify), "");
+
+        const victimVerify = yield* send(
+          "GET",
+          victimLink.slice(APP_URL.length),
+          {
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(victimVerify.status, 302);
+        assert.strictEqual(
+          victimVerify.headers.get("location"),
+          `${APP_URL}/email-verified`
+        );
+        assert.strictEqual(activeCookies(victimVerify), "");
+
+        const attackerSignIn = yield* signIn(
+          victimEmail,
+          attackerPassword,
+          uniqueIp()
+        );
+
+        assert.strictEqual(attackerSignIn.status, 401);
+        assert.strictEqual(activeCookies(attackerSignIn), "");
+
+        const victimSignIn = yield* signIn(
+          victimEmail,
+          victimPassword,
+          uniqueIp()
+        );
+
+        assert.strictEqual(victimSignIn.status, 200);
+        assert.notStrictEqual(activeCookies(victimSignIn), "");
+
+        const duplicateAfterVerified = yield* send(
+          "POST",
+          "/api/auth/sign-up/email",
+          {
+            body: {
+              callbackURL: `${APP_URL}/email-verified`,
+              email: victimEmail,
+              name: "Overwrite Attempt",
+              password: thirdPassword,
+            },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(duplicateAfterVerified.status, 200);
+        assert.strictEqual(
+          (yield* verificationLinksFor(victimEmail)).length,
+          2
+        );
+
+        const thirdSignIn = yield* signIn(
+          victimEmail,
+          thirdPassword,
+          uniqueIp()
+        );
+
+        assert.strictEqual(thirdSignIn.status, 401);
+
+        const victimStillWorks = yield* signIn(
+          victimEmail,
+          victimPassword,
+          uniqueIp()
+        );
+
+        assert.strictEqual(victimStillWorks.status, 200);
+      })
+  );
+});
+
+layer(
+  makeTestApp({
+    install: "invite-only",
+    passwordBreachChecker: countingBreachChecker,
+  }),
+  {
+    timeout: "2 minutes",
+  }
+)("Invite-only sign-up field validation ordering", (test) => {
+  test.effect(
+    "validates sign-up fields before checking invite-only eligibility so pending invitations cannot be enumerated",
+    () =>
+      Effect.gen(function* inviteOnlyValidationOrder() {
+        const outbox = yield* SystemMailerOutbox;
+        const admin = yield* adminClient;
+
+        const organization = yield* admin.organizations.create({
+          payload: { name: "Invite Oracle Org" },
+        });
+
+        const invitedEmail = uniqueEmail();
+        const uninvitedEmail = uniqueEmail();
+
+        yield* admin.invitations.create({
+          params: { organizationId: organization.id },
+          payload: { email: invitedEmail, role: "member" },
+        });
+
+        const invalidCases = [
+          {
+            body: { name: "   ", password: PASSWORD },
+            expectedCode: "INVALID_NAME",
+            label: "blank name",
+          },
+          {
+            body: {
+              name: "n".repeat(MAX_PERSON_NAME_LENGTH + 1),
+              password: PASSWORD,
+            },
+            expectedCode: "INVALID_NAME",
+            label: "overlong name",
+          },
+          {
+            body: { name: "Ada", password: "short" },
+            expectedCode: "PASSWORD_TOO_SHORT",
+            label: "short password",
+          },
+          {
+            body: {
+              name: "Ada",
+              password: "p".repeat(MAX_PASSWORD_LENGTH + 1),
+            },
+            expectedCode: "PASSWORD_TOO_LONG",
+            label: "overlong password",
+          },
+          {
+            body: { name: "Ada", password: LEAKED_PASSWORD },
+            expectedCode: PASSWORD_COMPROMISED,
+            label: "compromised password",
+          },
+        ] as const;
+
+        for (const testCase of invalidCases) {
+          const [invitedRes, uninvitedRes] = yield* Effect.all([
+            send("POST", "/api/auth/sign-up/email", {
+              body: { ...testCase.body, email: invitedEmail },
+              headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+            }),
+            send("POST", "/api/auth/sign-up/email", {
+              body: { ...testCase.body, email: uninvitedEmail },
+              headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+            }),
+          ]);
+
+          assert.strictEqual(
+            invitedRes.status,
+            400,
+            `${testCase.label} (invited)`
+          );
+          assert.strictEqual(
+            uninvitedRes.status,
+            400,
+            `${testCase.label} (uninvited)`
+          );
+
+          const [invitedCode, uninvitedCode] = yield* Effect.all([
+            Effect.promise(() => invitedRes.json()).pipe(
+              Effect.map(
+                (body) => Option.getOrNull(decodeErrorCode(body))?.code
+              )
+            ),
+            Effect.promise(() => uninvitedRes.json()).pipe(
+              Effect.map(
+                (body) => Option.getOrNull(decodeErrorCode(body))?.code
+              )
+            ),
+          ]);
+
+          assert.strictEqual(
+            invitedCode,
+            testCase.expectedCode,
+            `${testCase.label} (invited)`
+          );
+          assert.strictEqual(
+            uninvitedCode,
+            testCase.expectedCode,
+            `${testCase.label} (uninvited)`
+          );
+        }
+
+        const domain = "@example.com";
+        const overLimitEmail = `${"a".repeat(MAX_EMAIL_LENGTH + 1 - domain.length)}${domain}`;
+
+        for (const invalidEmail of ["admin@localhost", overLimitEmail]) {
+          const response = yield* send("POST", "/api/auth/sign-up/email", {
+            body: { email: invalidEmail, name: "Ada", password: PASSWORD },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          });
+
+          assert.strictEqual(response.status, 400, invalidEmail);
+          assert.strictEqual(
+            Option.getOrNull(
+              decodeErrorCode(yield* Effect.promise(() => response.json()))
+            )?.code,
+            "INVALID_EMAIL",
+            invalidEmail
+          );
+        }
+
+        const sentVerificationEmails = (yield* outbox.sent).filter(
+          (item) =>
+            item.subject === VERIFICATION_EMAIL_SUBJECT &&
+            (item.to === invitedEmail || item.to === uninvitedEmail)
+        );
+
+        assert.strictEqual(sentVerificationEmails.length, 0);
+
+        const uninvitedValid = yield* signUp(uninvitedEmail);
+
+        assert.strictEqual(uninvitedValid.status, 403);
+        assert.strictEqual(
+          Option.getOrNull(
+            decodeErrorCode(yield* Effect.promise(() => uninvitedValid.json()))
+          )?.code,
+          SIGN_UP_CLOSED
+        );
+
+        const invitedValid = yield* signUp(invitedEmail);
+
+        assert.strictEqual(invitedValid.status, 200);
+      })
   );
 });

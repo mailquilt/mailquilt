@@ -29,6 +29,9 @@ const REPORT_MIGRATION = "20261203160641_campaign_reports_and_retention";
 
 const SENDER_NAME_MIGRATION = "20261204175132_normalize_blank_sender_names";
 
+const TRACKING_DOMAIN_UNIQUE_MIGRATION =
+  "20261206130109_organizations_tracking_domain_unique";
+
 const MIGRATION_NAMES = readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name)
@@ -740,6 +743,96 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
           "lower(email)"
         );
         assert.isUndefined(confirmationIndexNode.Filter);
+      })
+  );
+
+  test.effect(
+    "deduplicates duplicate Organization tracking domains before creating the unique index",
+    () =>
+      Effect.gen(function* deduplicateTrackingDomains() {
+        const url = yield* emptyDatabase;
+        const client = PgClient.layer({ url: Redacted.make(url) });
+
+        const priorDir = mkdtempSync(
+          path.join(tmpdir(), "mailquilt-tracking-domain-migrations-")
+        );
+
+        try {
+          for (const name of MIGRATION_NAMES) {
+            if (name < TRACKING_DOMAIN_UNIQUE_MIGRATION) {
+              cpSync(
+                path.join(MIGRATIONS_DIR, name),
+                path.join(priorDir, name),
+                {
+                  recursive: true,
+                }
+              );
+            }
+          }
+
+          yield* Effect.gen(function* applyPrior() {
+            const db = yield* Database;
+
+            yield* migrate(db, { migrationsFolder: priorDir });
+          }).pipe(Effect.provide(DatabaseLive), Effect.provide(client));
+
+          yield* Effect.gen(function* seedDuplicateTrackingDomains() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              insert into organizations (id, name, tracking_domain, created_at)
+              values
+                ('org_early', 'Early', 'track.example.com', '2026-01-01T00:00:00Z'),
+                ('org_later', 'Later', 'track.example.com', '2026-01-02T00:00:00Z'),
+                ('org_tie_b', 'Tie B', 'tie.example.com', '2026-01-03T00:00:00Z'),
+                ('org_tie_a', 'Tie A', 'tie.example.com', '2026-01-03T00:00:00Z'),
+                ('org_unique', 'Unique', 'other.example.com', '2026-01-04T00:00:00Z'),
+                ('org_null', 'Unset', null, '2026-01-05T00:00:00Z')
+            `;
+          }).pipe(Effect.provide(client));
+
+          yield* migrateFromOneReplica(url);
+
+          const result = yield* Effect.gen(function* readDeduplicated() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const organizations = yield* sql<{
+              readonly id: string;
+              readonly tracking_domain: string | null;
+            }>`select id, tracking_domain from organizations order by id`;
+
+            const uniqueIndexes = yield* sql<{
+              readonly indexname: string;
+              readonly indisunique: boolean;
+            }>`
+              select c.relname as indexname, i.indisunique
+              from pg_index as i
+              join pg_class as c on c.oid = i.indexrelid
+              join pg_namespace as n on n.oid = c.relnamespace
+              where n.nspname = 'public'
+                and c.relname = 'organizations_tracking_domain_unique'
+            `;
+
+            return { organizations, uniqueIndexes };
+          }).pipe(Effect.provide(client));
+
+          assert.deepStrictEqual(result.organizations, [
+            { id: "org_early", tracking_domain: "track.example.com" },
+            { id: "org_later", tracking_domain: null },
+            { id: "org_null", tracking_domain: null },
+            { id: "org_tie_a", tracking_domain: "tie.example.com" },
+            { id: "org_tie_b", tracking_domain: null },
+            { id: "org_unique", tracking_domain: "other.example.com" },
+          ]);
+          assert.deepStrictEqual(result.uniqueIndexes, [
+            {
+              indexname: "organizations_tracking_domain_unique",
+              indisunique: true,
+            },
+          ]);
+        } finally {
+          rmSync(priorDir, { force: true, recursive: true });
+        }
       })
   );
 });

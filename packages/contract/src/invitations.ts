@@ -16,6 +16,7 @@ import {
   InvitationNotFoundError,
   MemberAlreadyExistsError,
   OrganizationNotFoundError,
+  OrganizationSuspendedError,
   RateLimitedError,
   RecentSignInRequiredError,
   SignInRequiredError,
@@ -55,6 +56,7 @@ export class InvitationsApi extends HttpApiGroup.make("invitations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationSuspendedError,
           InsufficientRoleError,
           RecentSignInRequiredError,
           MemberAlreadyExistsError,
@@ -78,6 +80,7 @@ export class InvitationsApi extends HttpApiGroup.make("invitations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationSuspendedError,
           InsufficientRoleError,
           RecentSignInRequiredError,
           InvitationNotFoundError,

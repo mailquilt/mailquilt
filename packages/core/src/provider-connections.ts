@@ -14,6 +14,7 @@ import type {
   StoredSesCredentials,
 } from "@repo/domain";
 import {
+  awsRoleArnAccountId,
   CredentialsRequired as CredentialsRequiredError,
   PROVIDER_INSPECT_LIMIT,
   ProviderConnectionNotFound as ProviderConnectionNotFoundError,
@@ -41,6 +42,7 @@ import {
   withSecurityEventTransaction,
 } from "./security-events.ts";
 import { SesProvider } from "./ses-provider.ts";
+import { SesSetupConfig } from "./ses-setup-config.ts";
 import { ProviderSetupSessions } from "./ses-setup-sessions.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
 
@@ -225,12 +227,26 @@ export type ProviderInspectionInput =
       readonly credentials: Option.Option<typeof SmtpCredentials.Type>;
     };
 
+const isAllowedCrossAccountRoleArn = (
+  roleArn: string,
+  hostedAwsAccountId: Option.Option<string>
+) => {
+  if (Option.isNone(hostedAwsAccountId)) {
+    return false;
+  }
+
+  const accountId = awsRoleArnAccountId(roleArn);
+
+  return accountId !== null && accountId !== hostedAwsAccountId.value;
+};
+
 /** Connects an SMTP server, an SES account or a Cloudflare Email account to the Organization this request acts in. */
 export const createProviderConnection = (connection: NewProviderConnection) =>
   Effect.gen(function* createOrganizationProviderConnection() {
     yield* checkRecentSignIn;
     const connections = yield* ProviderConnections;
     const setupSessions = yield* ProviderSetupSessions;
+    const setupConfig = yield* SesSetupConfig;
     const now = yield* DateTime.now;
 
     const { created, detail } = yield* withSecurityEventTransaction(
@@ -257,6 +273,18 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
               ses: connection.ses,
             };
           } else {
+            if (
+              authMode === "iam-role" &&
+              (connection.ses.roleArn === undefined ||
+                connection.ses.roleArn === null ||
+                !isAllowedCrossAccountRoleArn(
+                  connection.ses.roleArn,
+                  setupConfig.hostedAwsAccountId
+                ))
+            ) {
+              return yield* new CredentialsRequiredError();
+            }
+
             const session = yield* setupSessions.consume(
               connection.setupSessionId,
               now
@@ -269,9 +297,7 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
             if (authMode === "iam-role") {
               if (
                 session.authMode !== "iam-role" ||
-                Option.isNone(session.externalId) ||
-                connection.ses.roleArn === undefined ||
-                connection.ses.roleArn === null
+                Option.isNone(session.externalId)
               ) {
                 return yield* new CredentialsRequiredError();
               }
@@ -524,6 +550,29 @@ export const inspectProviderConnection = (input: ProviderInspectionInput) =>
         ) {
           return yield* new SendFailed({
             detail: "Start guided AWS setup and enter the IAM role ARN first.",
+            reason: "auth",
+          });
+        }
+
+        const setupConfig = yield* SesSetupConfig;
+
+        if (Option.isNone(setupConfig.hostedAwsAccountId)) {
+          return yield* new SendFailed({
+            detail:
+              "IAM role authentication is not configured on this Mailquilt deployment.",
+            reason: "auth",
+          });
+        }
+
+        if (
+          !isAllowedCrossAccountRoleArn(
+            input.ses.roleArn,
+            setupConfig.hostedAwsAccountId
+          )
+        ) {
+          return yield* new SendFailed({
+            detail:
+              "The IAM role ARN must belong to your own AWS account, not Mailquilt's hosted AWS account.",
             reason: "auth",
           });
         }

@@ -330,8 +330,9 @@ export { MemberNotFound } from "./member-not-found.ts";
 export { LastOwnerRequired } from "./last-owner-required.ts";
 
 export {
-  Invitation,
   INVITATION_LIFETIME_DAYS,
+  INVITATION_SEND_LIMIT,
+  Invitation,
   InvitationEmail,
 } from "./invitation.ts";
 
@@ -351,6 +352,7 @@ export { ProviderConnectionNotFound } from "./provider-connection-not-found.ts";
 
 export {
   AwsRoleArn,
+  awsRoleArnAccountId,
   CloudflareAccount,
   CloudflareAccountId,
   CloudflareCredentials,

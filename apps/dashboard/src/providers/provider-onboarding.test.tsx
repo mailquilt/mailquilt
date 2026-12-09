@@ -233,6 +233,7 @@ describe("provider and domain onboarding assistants", () => {
       check: {
         ...ACME_DOMAIN_HELD.check,
         dnsHost: "cloudflare" as const,
+        dnsZoneApex: "acme.example" as const,
       },
     };
 
