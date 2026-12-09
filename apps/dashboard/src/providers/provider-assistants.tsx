@@ -446,7 +446,7 @@ const SesGuidedSetupBody = ({
   launchLinkRef: React.Ref<HTMLAnchorElement>;
   onStart: () => void;
   setupSession?: SesSetupSession | undefined;
-  snsConfirmedAt: unknown;
+  snsConfirmedAt: SesSetupSession["snsConfirmedAt"];
   startButtonRef: React.Ref<HTMLButtonElement>;
 }) => {
   if (setupSession === undefined) {
@@ -489,6 +489,7 @@ const SesGuidedSetupBody = ({
  * until SNS confirms its subscription.
  */
 export const SesGuidedSetupCard = ({
+  focusStartRequest = 0,
   getValues,
   onSessionExpired,
   onSessionReady,
@@ -498,6 +499,7 @@ export const SesGuidedSetupCard = ({
   sessionFailure,
   setupSession,
 }: {
+  focusStartRequest?: number | undefined;
   getValues: () => {
     readonly configurationSetName: string;
     readonly fromEmail: string;
@@ -520,6 +522,7 @@ export const SesGuidedSetupCard = ({
   const launchLinkRef = useRef<HTMLAnchorElement>(null);
   const shouldFocusLaunch = useRef(false);
   const shouldFocusStart = useRef(false);
+  const handledFocusStartRequest = useRef(focusStartRequest);
   const [localError, setLocalError] = useState<string>();
 
   const polled = useSesSetupSession(organizationId, setupSession?.id, {
@@ -564,11 +567,16 @@ export const SesGuidedSetupCard = ({
       launchLinkRef.current?.focus();
     }
 
-    if (setupSession === undefined && shouldFocusStart.current) {
+    if (
+      setupSession === undefined &&
+      (shouldFocusStart.current ||
+        focusStartRequest !== handledFocusStartRequest.current)
+    ) {
       shouldFocusStart.current = false;
+      handledFocusStartRequest.current = focusStartRequest;
       startButtonRef.current?.focus();
     }
-  }, [setupSession]);
+  }, [focusStartRequest, setupSession]);
 
   const handleReset = () => {
     setLocalError(undefined);
@@ -733,6 +741,7 @@ export const SesVerifyAndDiscover = ({
   const [inspection, setInspection] =
     useState<typeof SesAccountInspection.Type>();
 
+  const [inspectedResetKey, setInspectedResetKey] = useState<string>();
   const lastResetKey = useRef(resetKey);
 
   useEffect(() => {
@@ -741,6 +750,7 @@ export const SesVerifyAndDiscover = ({
       setLocalError(undefined);
       setInspection(undefined);
       setSelectedIdentity(undefined);
+      setInspectedResetKey(undefined);
 
       if (!inspectPending) {
         resetInspect();
@@ -768,6 +778,8 @@ export const SesVerifyAndDiscover = ({
     setSelectedIdentity(undefined);
     onResetDiscovery?.();
 
+    const startedResetKey = resetKey;
+
     if (setupSession?.authMode === "iam-role") {
       if (values.roleArn.trim() === "") {
         setLocalError("Paste the IAM role ARN from CloudFormation Outputs.");
@@ -777,6 +789,7 @@ export const SesVerifyAndDiscover = ({
 
       const inspectedSessionId = setupSession.id;
 
+      setInspectedResetKey(startedResetKey);
       onInspectStart?.();
       inspect.mutate(
         {
@@ -790,6 +803,10 @@ export const SesVerifyAndDiscover = ({
         },
         {
           onError: (error) => {
+            if (lastResetKey.current !== startedResetKey) {
+              return;
+            }
+
             const failure = sesSetupSessionFailure(error);
 
             if (failure !== undefined) {
@@ -797,7 +814,10 @@ export const SesVerifyAndDiscover = ({
             }
           },
           onSuccess: (result) => {
-            if (result.provider === "ses") {
+            if (
+              lastResetKey.current === startedResetKey &&
+              result.provider === "ses"
+            ) {
               setInspection(result);
             }
           },
@@ -816,6 +836,7 @@ export const SesVerifyAndDiscover = ({
       return;
     }
 
+    setInspectedResetKey(startedResetKey);
     onInspectStart?.();
     inspect.mutate(
       {
@@ -828,7 +849,10 @@ export const SesVerifyAndDiscover = ({
       },
       {
         onSuccess: (result) => {
-          if (result.provider === "ses") {
+          if (
+            lastResetKey.current === startedResetKey &&
+            result.provider === "ses"
+          ) {
             setInspection(result);
           }
         },
@@ -837,6 +861,7 @@ export const SesVerifyAndDiscover = ({
   };
 
   const visibleInspectError =
+    inspectedResetKey === resetKey &&
     inspect.error !== null &&
     (onSessionExpired === undefined ||
       sesSetupSessionFailure(inspect.error) === undefined)

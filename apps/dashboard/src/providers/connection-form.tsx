@@ -764,6 +764,7 @@ const OptionalSmtpVerify = ({
   );
 
 const OptionalSesGuidedSetup = ({
+  focusStartRequest,
   getValues,
   onSessionExpired,
   onSessionReady,
@@ -777,6 +778,7 @@ const OptionalSesGuidedSetup = ({
 }) =>
   organizationId === undefined ? null : (
     <SesGuidedSetupCard
+      focusStartRequest={focusStartRequest}
       getValues={getValues}
       onSessionExpired={onSessionExpired}
       onSessionReady={onSessionReady}
@@ -902,6 +904,19 @@ const clearUntouchedPresetValues = (
     getField("emailsPerMinute") === applied.emailsPerMinute
   ) {
     setField("emailsPerMinute", "");
+  }
+};
+
+const clearUntouchedSessionConfigSet = (
+  appliedRef: React.RefObject<string | undefined>,
+  getValue: () => string,
+  setValue: (value: string) => void
+) => {
+  const applied = appliedRef.current;
+  appliedRef.current = undefined;
+
+  if (applied !== undefined && getValue() === applied) {
+    setValue("");
   }
 };
 
@@ -1125,9 +1140,14 @@ export const ConnectionForm = ({
   const [sessionFailure, setSessionFailure] =
     useState<SesSetupSessionFailure>();
 
+  const [focusStartRequest, setFocusStartRequest] = useState(0);
+
   const setupSessionIdRef = useRef<ProviderSetupSessionId | undefined>(
     undefined
   );
+
+  const sesSetupAreaRef = useRef<HTMLDivElement>(null);
+  const sessionAppliedConfigSet = useRef<string | undefined>(undefined);
 
   const presetApplied = useRef<PresetAppliedValues>({});
 
@@ -1135,18 +1155,54 @@ export const ConnectionForm = ({
     onDiscoveredDomain?.(undefined);
   }, [onDiscoveredDomain]);
 
-  const clearSesSetupSession = (expectedSessionId?: ProviderSetupSessionId) => {
-    if (
-      expectedSessionId !== undefined &&
-      setupSessionIdRef.current !== expectedSessionId
-    ) {
-      return;
+  const requestFocusStartIfNeeded = () => {
+    if (sesSetupAreaRef.current?.contains(document.activeElement)) {
+      setFocusStartRequest((count) => count + 1);
     }
-
-    setupSessionIdRef.current = undefined;
-    setSetupSession(undefined);
-    clearDiscoveredDomain();
   };
+
+  const form = useForm({
+    defaultValues: defaultsFor(connection),
+    onSubmit: ({ formApi, value }) => {
+      if (!busy) {
+        setSessionFailure(undefined);
+        onSubmit(
+          resultFrom(
+            Schema.decodeSync(ConnectionFormValues)(value),
+            setupSession,
+            existingSesRole
+          ),
+          {
+            clearSetupSession: (expectedSessionId) => {
+              if (
+                expectedSessionId !== undefined &&
+                setupSessionIdRef.current !== expectedSessionId
+              ) {
+                return;
+              }
+
+              requestFocusStartIfNeeded();
+              setupSessionIdRef.current = undefined;
+              setSetupSession(undefined);
+              clearUntouchedSessionConfigSet(
+                sessionAppliedConfigSet,
+                () => formApi.getFieldValue("configurationSetName"),
+                (next) => formApi.setFieldValue("configurationSetName", next)
+              );
+              clearDiscoveredDomain();
+            },
+          }
+        );
+      }
+    },
+  });
+
+  const clearAutoFilledConfigSet = () =>
+    clearUntouchedSessionConfigSet(
+      sessionAppliedConfigSet,
+      () => form.getFieldValue("configurationSetName"),
+      (next) => form.setFieldValue("configurationSetName", next)
+    );
 
   const handleSesSessionExpired = (
     expiredSessionId: ProviderSetupSessionId,
@@ -1156,9 +1212,11 @@ export const ConnectionForm = ({
       return;
     }
 
+    requestFocusStartIfNeeded();
     setupSessionIdRef.current = undefined;
     setSetupSession(undefined);
     setSessionFailure(failure);
+    clearAutoFilledConfigSet();
     clearDiscoveredDomain();
     onSesSessionChange?.();
   };
@@ -1167,6 +1225,7 @@ export const ConnectionForm = ({
     setupSessionIdRef.current = undefined;
     setSetupSession(undefined);
     setSessionFailure(undefined);
+    clearAutoFilledConfigSet();
     clearDiscoveredDomain();
     onSesSessionChange?.();
   };
@@ -1179,23 +1238,6 @@ export const ConnectionForm = ({
   const clearSessionFailure = () => {
     setSessionFailure(undefined);
   };
-
-  const form = useForm({
-    defaultValues: defaultsFor(connection),
-    onSubmit: ({ value }) => {
-      if (!busy) {
-        setSessionFailure(undefined);
-        onSubmit(
-          resultFrom(
-            Schema.decodeSync(ConnectionFormValues)(value),
-            setupSession,
-            existingSesRole
-          ),
-          { clearSetupSession: clearSesSetupSession }
-        );
-      }
-    },
-  });
 
   const serverChanged = (values: typeof form.state.values) =>
     savedServer !== undefined &&
@@ -1496,7 +1538,9 @@ export const ConnectionForm = ({
               setupSessionIdRef.current = undefined;
               setSetupSession(undefined);
               setSessionFailure(undefined);
+              clearAutoFilledConfigSet();
               clearDiscoveredDomain();
+              onSesSessionChange?.();
             },
           }}
           name="region"
@@ -1547,59 +1591,74 @@ export const ConnectionForm = ({
         nested={nested}
         title={sesCredentialCopy.title}
       >
-        <OptionalSesGuidedSetup
-          getValues={() => ({
-            configurationSetName: form.getFieldValue("configurationSetName"),
-            fromEmail: form.getFieldValue("fromEmail"),
-            region: form.getFieldValue("region"),
-          })}
-          onSessionExpired={handleSesSessionExpired}
-          onSessionReady={(session) => {
-            setupSessionIdRef.current = session.id;
-            setSetupSession(session);
-            setSessionFailure(undefined);
-            clearDiscoveredDomain();
-            onSesSessionChange?.();
-            form.setFieldValue(
-              "configurationSetName",
-              session.configurationSetName
-            );
-          }}
-          onSessionReset={handleSesSessionReset}
-          onStartSession={handleStartSesSession}
-          organizationId={assistantOrgId}
-          sessionFailure={sessionFailure}
-          setupSession={setupSession}
-        />
-        {isSesRole ? (
-          <form.Field
-            listeners={sesCredentialListeners}
-            name="roleArn"
-            validators={{
-              onSubmit: ({ value }) =>
-                isRoleArn(value.trim())
-                  ? undefined
-                  : issue(
-                      "Enter an IAM role ARN like arn:aws:iam::123456789012:role/mailquilt."
-                    ),
+        <div className="flex flex-col gap-5" ref={sesSetupAreaRef}>
+          <OptionalSesGuidedSetup
+            focusStartRequest={focusStartRequest}
+            getValues={() => ({
+              configurationSetName: form.getFieldValue("configurationSetName"),
+              fromEmail: form.getFieldValue("fromEmail"),
+              region: form.getFieldValue("region"),
+            })}
+            onSessionExpired={handleSesSessionExpired}
+            onSessionReady={(session) => {
+              const currentConfigSet = form.getFieldValue(
+                "configurationSetName"
+              );
+
+              const hadManualConfigSet =
+                currentConfigSet.trim() !== "" &&
+                currentConfigSet !== sessionAppliedConfigSet.current;
+
+              setupSessionIdRef.current = session.id;
+              setSetupSession(session);
+              setSessionFailure(undefined);
+              clearDiscoveredDomain();
+              onSesSessionChange?.();
+              sessionAppliedConfigSet.current = hadManualConfigSet
+                ? undefined
+                : session.configurationSetName;
+              form.setFieldValue(
+                "configurationSetName",
+                session.configurationSetName
+              );
             }}
-          >
-            {(field) => (
-              <FormField
-                autoCapitalize="none"
-                autoComplete="off"
-                className={`${FIELD} font-mono`}
-                description={roleArnDescription(existingSesRole)}
-                disabled={existingSesRole}
-                field={field}
-                label="IAM role ARN"
-                placeholder="arn:aws:iam::123456789012:role/mailquilt-ses"
-                size="base"
-                spellCheck={false}
-              />
-            )}
-          </form.Field>
-        ) : (
+            onSessionReset={handleSesSessionReset}
+            onStartSession={handleStartSesSession}
+            organizationId={assistantOrgId}
+            sessionFailure={sessionFailure}
+            setupSession={setupSession}
+          />
+          {isSesRole ? (
+            <form.Field
+              listeners={sesCredentialListeners}
+              name="roleArn"
+              validators={{
+                onSubmit: ({ value }) =>
+                  isRoleArn(value.trim())
+                    ? undefined
+                    : issue(
+                        "Enter an IAM role ARN like arn:aws:iam::123456789012:role/mailquilt."
+                      ),
+              }}
+            >
+              {(field) => (
+                <FormField
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  className={`${FIELD} font-mono`}
+                  description={roleArnDescription(existingSesRole)}
+                  disabled={existingSesRole}
+                  field={field}
+                  label="IAM role ARN"
+                  placeholder="arn:aws:iam::123456789012:role/mailquilt-ses"
+                  size="base"
+                  spellCheck={false}
+                />
+              )}
+            </form.Field>
+          ) : null}
+        </div>
+        {isSesRole ? null : (
           <>
             {isSes(connection) ? (
               <form.Field
@@ -1843,6 +1902,7 @@ export const ConnectionForm = ({
                   setupSessionIdRef.current = undefined;
                   setSetupSession(undefined);
                   setSessionFailure(undefined);
+                  clearAutoFilledConfigSet();
                   clearDiscoveredDomain();
                   field.handleChange(provider);
                   onProviderChange?.();

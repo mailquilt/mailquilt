@@ -1,6 +1,6 @@
 import { Organization, SendingDomainIdSchema } from "@repo/domain";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -1148,11 +1148,150 @@ describe("provider and domain onboarding assistants", () => {
     expect({
       accessKeyId: screen.queryByLabelText("Access key ID") !== null,
       autoAddDomain: screen.queryByText(AUTO_ADD_LABEL),
+      configSet: screen.getByLabelText<HTMLInputElement>(
+        "Configuration set (optional)"
+      ).value,
       focusedStart: document.activeElement === startAfterConfirmed,
     }).toStrictEqual({
       accessKeyId: true,
       autoAddDomain: null,
+      configSet: "",
       focusedStart: true,
     });
+  });
+
+  it("recovers focus to Start 1-click AWS setup when IAM role ARN unmounts on Enter-submit or polling expiry, and drops superseded in-flight inspections", async () => {
+    let expirePoll = false;
+    const deferredInspect = Deferred.makeUnsafe<Response>();
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(SES_SESSIONS, () =>
+        HttpResponse.json(
+          makeSesSetupSession({
+            authMode: "iam-role",
+            id: "pss_01h455vb4pex5vsknk084sn050",
+            snsConfirmedAt: null,
+          }),
+          { status: 201 }
+        )
+      ),
+      http.get(`${SES_SESSIONS}/:setupSessionId`, () => {
+        if (expirePoll) {
+          return HttpResponse.json(
+            {
+              _tag: "SesSetupSessionNotFound",
+              setupSessionId: "pss_01h455vb4pex5vsknk084sn050",
+            },
+            { status: 404 }
+          );
+        }
+
+        return HttpResponse.json(
+          makeSesSetupSession({
+            authMode: "iam-role",
+            id: "pss_01h455vb4pex5vsknk084sn050",
+            snsConfirmedAt: null,
+          })
+        );
+      }),
+      http.post(CONNECTIONS, () =>
+        HttpResponse.json(
+          {
+            _tag: "SesSetupSessionExpired",
+            setupSessionId: "pss_01h455vb4pex5vsknk084sn050",
+          },
+          { status: 409 }
+        )
+      ),
+      http.post(
+        INSPECT,
+        async () => await Effect.runPromise(Deferred.await(deferredInspect))
+      )
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await startSesSetupInIreland();
+    await screen.findByText("Waiting for SNS confirmation…");
+
+    const roleInput = screen.getByLabelText<HTMLInputElement>("IAM role ARN");
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "SES Role" },
+    });
+    fireEvent.change(screen.getByLabelText("From email"), {
+      target: { value: "news@acme.example" },
+    });
+    fireEvent.change(roleInput, {
+      target: { value: "arn:aws:iam::123456789012:role/mailquilt-ses" },
+    });
+    roleInput.focus();
+
+    const formElement = roleInput.closest("form");
+
+    if (formElement === null) {
+      throw new Error("Expected IAM role input to belong to a form");
+    }
+
+    fireEvent.submit(formElement);
+
+    const startAfterCreateExpiry = await screen.findByRole("button", {
+      name: "Start 1-click AWS setup",
+    });
+
+    expect({
+      configSet: screen.getByLabelText<HTMLInputElement>(
+        "Configuration set (optional)"
+      ).value,
+      focusedStart: document.activeElement === startAfterCreateExpiry,
+    }).toStrictEqual({
+      configSet: "",
+      focusedStart: true,
+    });
+
+    fireEvent.click(startAfterCreateExpiry);
+    await screen.findByText("Waiting for SNS confirmation…");
+
+    const roleInputSecond =
+      screen.getByLabelText<HTMLInputElement>("IAM role ARN");
+
+    fireEvent.change(roleInputSecond, {
+      target: { value: "arn:aws:iam::123456789012:role/mailquilt-ses" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Check credentials and discover domains",
+      })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+
+    const startAfterReset = await screen.findByRole("button", {
+      name: "Start 1-click AWS setup",
+    });
+
+    Deferred.doneUnsafe(
+      deferredInspect,
+      Effect.succeed(HttpResponse.json(SES_INSPECTION))
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText(/AWS credentials verified/u)).toBeNull();
+    });
+
+    expirePoll = true;
+    fireEvent.click(startAfterReset);
+
+    const roleInputThird =
+      await screen.findByLabelText<HTMLInputElement>("IAM role ARN");
+
+    roleInputThird.focus();
+
+    const startAfterPollExpiry = await screen.findByRole("button", {
+      name: "Start 1-click AWS setup",
+    });
+
+    expect(document.activeElement).toBe(startAfterPollExpiry);
   });
 });
