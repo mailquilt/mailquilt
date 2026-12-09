@@ -16,10 +16,42 @@ interface TurnstileApi {
       readonly "error-callback": () => void;
       readonly theme?: "auto" | "light" | "dark";
     }
-  ) => string;
+  ) => string | null | undefined;
   readonly reset: (widgetId: string) => void;
   readonly remove: (widgetId: string) => void;
 }
+
+const normalizeWidgetId = (widgetId: string | null | undefined) => {
+  if (!widgetId) {
+    return null;
+  }
+
+  return widgetId.trim().length > 0 ? widgetId : null;
+};
+
+const removeTurnstileWidget = (widgetId: string | null) => {
+  if (widgetId === null || !window.turnstile) {
+    return;
+  }
+
+  try {
+    window.turnstile.remove(widgetId);
+  } catch {
+    // WARNING: Cloudflare's script can throw synchronously during teardown; swallow so unmounting never crashes auth pages.
+  }
+};
+
+const resetTurnstileWidget = (widgetId: string | null) => {
+  if (widgetId === null || !window.turnstile) {
+    return;
+  }
+
+  try {
+    window.turnstile.reset(widgetId);
+  } catch {
+    // WARNING: Cloudflare's script can throw synchronously on reset; swallow because the token is already cleared.
+  }
+};
 
 declare global {
   interface Window {
@@ -114,6 +146,12 @@ export const TurnstileWidget = ({
 
     let cancelled = false;
 
+    const cleanupWidget = () => {
+      const widgetId = widgetIdRef.current;
+      widgetIdRef.current = null;
+      removeTurnstileWidget(widgetId);
+    };
+
     const mountWidget = () => {
       if (cancelled || !containerRef.current || !window.turnstile) {
         return;
@@ -123,13 +161,31 @@ export const TurnstileWidget = ({
         return;
       }
 
-      widgetIdRef.current = window.turnstile.render(containerRef.current, {
-        callback: (token) => onTokenRef.current(token),
-        "error-callback": () => onTokenRef.current(null),
-        "expired-callback": () => onTokenRef.current(null),
-        sitekey: siteKey,
-        theme: "auto",
-      });
+      let renderedWidgetId: string | null = null;
+
+      try {
+        renderedWidgetId = normalizeWidgetId(
+          window.turnstile.render(containerRef.current, {
+            callback: (token) => onTokenRef.current(token),
+            "error-callback": () => onTokenRef.current(null),
+            "expired-callback": () => onTokenRef.current(null),
+            sitekey: siteKey,
+            theme: "auto",
+          })
+        );
+      } catch {
+        renderedWidgetId = null;
+      }
+
+      if (renderedWidgetId === null) {
+        widgetIdRef.current = null;
+        onTokenRef.current(null);
+        setLoadFailed(true);
+
+        return;
+      }
+
+      widgetIdRef.current = renderedWidgetId;
     };
 
     if (window.turnstile) {
@@ -175,21 +231,13 @@ export const TurnstileWidget = ({
         cancelled = true;
         script.removeEventListener("load", handleLoad);
         script.removeEventListener("error", handleError);
-
-        if (widgetIdRef.current !== null && window.turnstile) {
-          window.turnstile.remove(widgetIdRef.current);
-          widgetIdRef.current = null;
-        }
+        cleanupWidget();
       };
     }
 
     return () => {
       cancelled = true;
-
-      if (widgetIdRef.current !== null && window.turnstile) {
-        window.turnstile.remove(widgetIdRef.current);
-        widgetIdRef.current = null;
-      }
+      cleanupWidget();
     };
   }, [loadFailed, siteKey]);
 
@@ -199,10 +247,7 @@ export const TurnstileWidget = ({
     }
 
     onTokenRef.current(null);
-
-    if (widgetIdRef.current !== null && window.turnstile) {
-      window.turnstile.reset(widgetIdRef.current);
-    }
+    resetTurnstileWidget(widgetIdRef.current);
   }, [resetSignal]);
 
   if (!siteKey) {
