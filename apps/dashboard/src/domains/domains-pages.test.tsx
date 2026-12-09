@@ -1,6 +1,6 @@
 import { Organization, SendingDomainIdSchema } from "@repo/domain";
 import { act, fireEvent, screen, within } from "@testing-library/react";
-import { Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -971,6 +971,123 @@ describe("Sending Domains in the dashboard", () => {
     expect(
       screen.queryByRole("button", { name: "Download BIND file" })
     ).toBeNull();
+  });
+
+  it("keeps Cloudflare DNS apply pending when Clear preview is clicked mid-flight", async () => {
+    const applyStarted = Deferred.makeUnsafe<boolean>();
+    const releaseApply = Deferred.makeUnsafe<boolean>();
+    let applyCount = 0;
+
+    const cloudflareDomain = {
+      ...ACME_DOMAIN_HELD,
+      check: {
+        ...ACME_DOMAIN_HELD.check,
+        dnsHost: "cloudflare",
+      },
+    };
+
+    try {
+      server.use(
+        organizations,
+        http.get(CONNECTIONS, () => HttpResponse.json([SES])),
+        http.get(DOMAINS, () => HttpResponse.json([cloudflareDomain])),
+        http.post(
+          `${DOMAINS}/:sendingDomainId/cloudflare-dns`,
+          async ({ request }) => {
+            const body = Schema.decodeUnknownSync(
+              Schema.Struct({
+                mode: Schema.Literals(["apply", "preview"]),
+              })
+            )(await request.json());
+
+            if (body.mode === "preview") {
+              return HttpResponse.json({
+                actions: [
+                  {
+                    action: "create",
+                    content: "v=DMARC1; p=none",
+                    name: "_dmarc.acme.example",
+                    priority: null,
+                    reason: "Missing DMARC record",
+                    type: "TXT",
+                  },
+                ],
+                mode: "preview",
+                zoneName: "acme.example",
+              });
+            }
+
+            applyCount += 1;
+            Deferred.doneUnsafe(applyStarted, Effect.succeed(true));
+            await Effect.runPromise(Deferred.await(releaseApply));
+
+            return HttpResponse.json({
+              actions: [
+                {
+                  action: "create",
+                  content: "v=DMARC1; p=none",
+                  name: "_dmarc.acme.example",
+                  priority: null,
+                  reason: "Missing DMARC record",
+                  type: "TXT",
+                },
+              ],
+              appliedCount: 1,
+              domain: ACME_DOMAIN,
+              mode: "apply",
+              skippedCount: 0,
+              zoneName: "acme.example",
+            });
+          }
+        )
+      );
+      renderDomain();
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Add records to Cloudflare" })
+      );
+
+      const dialog = await screen.findByRole("dialog");
+
+      fireEvent.change(
+        within(dialog).getByLabelText("One-time Cloudflare API token"),
+        { target: { value: "cf-secret-token" } }
+      );
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Preview changes" })
+      );
+
+      const clearPreview = await within(dialog).findByRole("button", {
+        name: "Clear preview",
+      });
+
+      const applyButton = within(dialog).getByRole("button", {
+        name: "Add 1 record",
+      });
+
+      fireEvent.click(applyButton);
+      await Effect.runPromise(Deferred.await(applyStarted));
+
+      await expect
+        .poll(() => applyButton.hasAttribute("disabled"))
+        .toBeTruthy();
+
+      fireEvent.click(clearPreview);
+
+      expect(applyButton.hasAttribute("disabled")).toBeTruthy();
+      expect(
+        within(dialog).getByText("Planned changes for zone acme.example")
+      ).toBeDefined();
+      expect(applyCount).toBe(1);
+
+      Deferred.doneUnsafe(releaseApply, Effect.succeed(true));
+
+      await expect(
+        screen.findByText("Cloudflare DNS updated")
+      ).resolves.toBeDefined();
+    } finally {
+      Deferred.doneUnsafe(releaseApply, Effect.succeed(true));
+    }
   });
 
   it("exports only missing safe records when Download BIND file is clicked", async () => {

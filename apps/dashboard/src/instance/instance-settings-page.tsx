@@ -359,7 +359,11 @@ const SystemMailerSection = ({
           key={`${mailer === null ? "new" : mailer.provider}-${saveCount}`}
           named={false}
           nested
-          onProviderChange={() => update.reset()}
+          onProviderChange={() => {
+            if (!update.isPending) {
+              update.reset();
+            }
+          }}
           onSubmit={(result) => {
             if (update.isPending) {
               return;

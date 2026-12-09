@@ -10,6 +10,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
@@ -591,5 +592,52 @@ describe("Instance settings", () => {
         "That organization no longer exists. Refresh to see the current list."
       )
     ).resolves.toBeDefined();
+  });
+
+  it("keeps System Mailer save pending when switching providers mid-flight", async () => {
+    const saveStarted = Deferred.makeUnsafe<boolean>();
+    const releaseSave = Deferred.makeUnsafe<boolean>();
+    let putCount = 0;
+
+    try {
+      answerSettings({ signUp: "invite-only", systemMailer: SAVED });
+      server.use(
+        http.put(`${SETTINGS}/system-mailer`, async () => {
+          putCount += 1;
+          Deferred.doneUnsafe(saveStarted, Effect.succeed(true));
+          await Effect.runPromise(Deferred.await(releaseSave));
+
+          return HttpResponse.json({
+            signUp: "invite-only",
+            systemMailer: SAVED,
+          });
+        })
+      );
+      renderPage();
+
+      const section = within(
+        await screen.findByRole("region", { name: "Account emails" })
+      );
+
+      const submit = section.getByRole("button", { name: "Save changes" });
+
+      fireEvent.click(submit);
+      await Effect.runPromise(Deferred.await(saveStarted));
+
+      await expect.poll(() => submit.getAttribute("aria-busy")).toBe("true");
+
+      fireEvent.click(section.getByRole("radio", { name: /^Amazon SES/u }));
+
+      expect(submit.getAttribute("aria-busy")).toBe("true");
+      expect(putCount).toBe(1);
+
+      Deferred.doneUnsafe(releaseSave, Effect.succeed(true));
+
+      await expect(
+        screen.findByText("Saved account-email settings")
+      ).resolves.toBeDefined();
+    } finally {
+      Deferred.doneUnsafe(releaseSave, Effect.succeed(true));
+    }
   });
 });

@@ -101,7 +101,7 @@ export const AddContactDialog = ({
   preselected: readonly ListId[];
 }) => {
   const create = useCreateContact(organization.id);
-  const { reset: resetCreate } = create;
+  const { isPending: createPending, reset: resetCreate } = create;
   const toasts = useConfirmationToast();
   const formId = useId();
   const emailField = useRef<HTMLInputElement>(null);
@@ -218,9 +218,12 @@ export const AddContactDialog = ({
 
     if (justOpened) {
       form.reset({ email: "", listIds: preselectedRef.current });
-      resetCreate();
+
+      if (!createPending) {
+        resetCreate();
+      }
     }
-  }, [form, open, resetCreate]);
+  }, [createPending, form, open, resetCreate]);
 
   const clearCreateError = () => {
     if (create.isError) {

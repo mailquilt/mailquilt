@@ -366,7 +366,10 @@ const EnableTwoFactorSection = ({
         "totpURI" in result.data &&
         "backupCodes" in result.data
       ) {
-        verify.reset();
+        if (!verify.isPending) {
+          verify.reset();
+        }
+
         verifyForm.reset();
         setSetup({
           backupCodes: result.data.backupCodes,
@@ -462,7 +465,11 @@ const EnableTwoFactorSection = ({
               }
 
               setSetup(null);
-              start.reset();
+
+              if (!start.isPending) {
+                start.reset();
+              }
+
               verify.reset();
               verifyForm.reset();
             }}
@@ -952,7 +959,9 @@ const SessionsTab = () => {
     revokeOthers.reset();
     revokeOne.mutate(token, {
       onSuccess: () => {
-        revokeOthers.reset();
+        if (!revokeOthers.isPending) {
+          revokeOthers.reset();
+        }
       },
     });
   };
@@ -965,7 +974,9 @@ const SessionsTab = () => {
     revokeOne.reset();
     revokeOthers.mutate(undefined, {
       onSuccess: () => {
-        revokeOne.reset();
+        if (!revokeOne.isPending) {
+          revokeOne.reset();
+        }
       },
     });
   };

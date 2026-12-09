@@ -1,5 +1,6 @@
 import type { ApiKeyId, ApiKeyScope, OrganizationId } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Effect } from "effect";
 
 import { callApi } from "../api.ts";
 
@@ -45,7 +46,9 @@ export const useRevokeApiKey = (organizationId: OrganizationId) => {
   return useMutation({
     mutationFn: (apiKeyId: ApiKeyId) =>
       callApi((client) =>
-        client.apiKeys.revoke({ params: { apiKeyId, organizationId } })
+        client.apiKeys
+          .revoke({ params: { apiKeyId, organizationId } })
+          .pipe(Effect.catchTag("ApiKeyNotFound", () => Effect.void))
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({

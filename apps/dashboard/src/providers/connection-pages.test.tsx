@@ -1,5 +1,11 @@
 import { Organization, ProviderConnectionIdSchema } from "@repo/domain";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -777,5 +783,70 @@ describe("connecting and editing an SMTP server", () => {
     const alert = await screen.findByRole("alert");
 
     expect(alert.textContent).toContain("You changed the server");
+  });
+
+  it("keeps SMTP verification pending when host changes mid-flight instead of resetting", async () => {
+    const inspectStarted = Deferred.makeUnsafe<boolean>();
+    const releaseInspect = Deferred.makeUnsafe<boolean>();
+    let inspectCalls = 0;
+
+    try {
+      server.use(
+        http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+        http.get(CONNECTIONS, () => HttpResponse.json([])),
+        http.post(`${CONNECTIONS}/inspect`, async () => {
+          inspectCalls += 1;
+          Deferred.doneUnsafe(inspectStarted, Effect.succeed(true));
+          await Effect.runPromise(Deferred.await(releaseInspect));
+
+          return HttpResponse.json({
+            ok: true,
+            provider: "smtp",
+          });
+        })
+      );
+
+      renderWithOrganizations(<ConnectPage organization={organization} />);
+
+      const hostInput = await screen.findByLabelText("Host");
+
+      fireEvent.change(hostInput, { target: { value: "smtp.example.com" } });
+      type("Username", "token");
+      type("Password", "secret token");
+      fireEvent.click(screen.getByRole("button", { name: "Verify server" }));
+
+      await Effect.runPromise(Deferred.await(inspectStarted));
+
+      const busyButton = await screen.findByRole("button", {
+        name: "Checking server…",
+      });
+
+      expect(busyButton.getAttribute("aria-disabled")).toBe("true");
+
+      fireEvent.change(hostInput, {
+        target: { value: "smtp.other.example.com" },
+      });
+      await act(async () => {});
+
+      expect(
+        screen
+          .getByRole("button", { name: "Checking server…" })
+          .getAttribute("aria-disabled")
+      ).toBe("true");
+
+      fireEvent.click(screen.getByRole("button", { name: "Checking server…" }));
+      expect(inspectCalls).toBe(1);
+
+      Deferred.doneUnsafe(releaseInspect, Effect.succeed(true));
+
+      await expect(
+        screen.findByText("Server handshake and sign-in passed")
+      ).resolves.toBeDefined();
+      await expect(
+        screen.findByRole("button", { name: "Verify server" })
+      ).resolves.toBeDefined();
+    } finally {
+      Deferred.doneUnsafe(releaseInspect, Effect.succeed(true));
+    }
   });
 });

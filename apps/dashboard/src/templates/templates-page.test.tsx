@@ -7,7 +7,13 @@ import {
 } from "@repo/domain";
 import type { TemplateId } from "@repo/domain";
 import { focusManager } from "@tanstack/react-query";
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  within,
+} from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
@@ -1026,5 +1032,123 @@ describe("templates dashboard UI", () => {
     } finally {
       Deferred.doneUnsafe(releaseStaleGet, Effect.succeed(true));
     }
+  });
+
+  it("treats TemplateNotFound as idempotent success on delete while surfacing non-NotFound errors", async () => {
+    const queryClient = createTestQueryClient();
+
+    const templateCacheKey = [
+      "organizations",
+      organization.id,
+      "templates",
+      "one",
+      TEMPLATE_ID,
+    ] as const;
+
+    let listCalls = 0;
+
+    server.use(
+      organizationsHandler,
+      http.get(TEMPLATES_URL, () => {
+        listCalls += 1;
+
+        return HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          templates: listCalls === 1 ? [VISUAL_SUMMARY] : [],
+          total: listCalls === 1 ? 1 : 0,
+        });
+      }),
+      http.delete(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
+        HttpResponse.json({ _tag: "TemplateNotFound" }, { status: 404 })
+      )
+    );
+
+    queryClient.setQueryData(templateCacheKey, HTML_TEMPLATE);
+
+    renderWithOrganizations(
+      <TemplatesPage
+        onSearch={vi.fn<() => void>()}
+        organization={organization}
+        search={{}}
+      />,
+      { queryClient }
+    );
+
+    const nameCell = await screen.findByText("Spring Roast Dispatch");
+    const row = nameCell.closest("tr");
+
+    if (row === null) {
+      throw new Error("Expected template row to be present");
+    }
+
+    fireEvent.click(
+      within(row).getByRole("button", {
+        name: "More for Spring Roast Dispatch",
+      })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Delete template" })
+    );
+
+    await expect(
+      screen.findByRole("heading", { name: "No templates yet" })
+    ).resolves.toBeDefined();
+    await expect(
+      screen.findByText("Deleted “Spring Roast Dispatch”.")
+    ).resolves.toBeDefined();
+    expect({
+      alert: screen.queryByRole("alert"),
+      cached: queryClient.getQueryData(templateCacheKey),
+      dialog: screen.queryByRole("alertdialog"),
+    }).toStrictEqual({ alert: null, cached: undefined, dialog: null });
+
+    cleanup();
+
+    server.use(
+      organizationsHandler,
+      http.get(TEMPLATES_URL, () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          templates: [VISUAL_SUMMARY],
+          total: 1,
+        })
+      ),
+      http.delete(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
+        HttpResponse.json({ _tag: "OrganizationNotFound" }, { status: 404 })
+      )
+    );
+
+    renderWithOrganizations(
+      <TemplatesPage
+        onSearch={vi.fn<() => void>()}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    const secondNameCell = await screen.findByText("Spring Roast Dispatch");
+    const secondRow = secondNameCell.closest("tr");
+
+    if (secondRow === null) {
+      throw new Error("Expected template row to be present");
+    }
+
+    fireEvent.click(
+      within(secondRow).getByRole("button", {
+        name: "More for Spring Roast Dispatch",
+      })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Delete template" })
+    );
+
+    await expect(screen.findByRole("alert")).resolves.toBeDefined();
+    expect(screen.getByRole("alertdialog")).toBeDefined();
   });
 });

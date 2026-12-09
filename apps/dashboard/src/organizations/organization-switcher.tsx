@@ -106,7 +106,10 @@ export const OrganizationSwitcher = () => {
             <DropdownMenu.Item
               className={MENU_ROW}
               onClick={() => {
-                create.reset();
+                if (!create.isPending) {
+                  create.reset();
+                }
+
                 creating.setOpen(true);
               }}
             >

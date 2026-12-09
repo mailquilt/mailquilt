@@ -63,7 +63,10 @@ export const AcceptInvitationPage = ({
   const signOut = useMutation({
     mutationFn: () => authClient.signOut(),
     onSuccess: () => {
-      accept.reset();
+      if (!accept.isPending) {
+        accept.reset();
+      }
+
       void session.refetch();
     },
   });
