@@ -2,6 +2,7 @@ import {
   CONTACT_IMPORT_BATCH_SIZE,
   ContactImports,
   currentOrganizationId,
+  withUploadTimeouts,
 } from "@repo/core";
 import type { PendingSubscription } from "@repo/core";
 import type {
@@ -45,17 +46,7 @@ import {
   lt,
   sql,
 } from "drizzle-orm";
-import {
-  DateTime,
-  Duration,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Result,
-  Schema,
-  Stream,
-} from "effect";
+import { DateTime, Effect, Exit, Layer, Result, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { toContactFieldValueRow } from "./contact-field-values.ts";
@@ -74,8 +65,6 @@ import {
 } from "./schema.ts";
 
 const FIELD_UPSERT_CHUNK_SIZE = 2000;
-
-const UPLOAD_READ_TIMEOUT = Duration.seconds(30);
 
 const SUBSCRIPTION_INSERT_CHUNK_SIZE = 2000;
 
@@ -310,8 +299,19 @@ export interface StagedCsvRow {
   readonly values: readonly string[];
 }
 
-export const streamCsvUpload = <E1 = never, R1 = never, E2 = never, R2 = never>(
-  stream: Stream.Stream<Uint8Array, never, never>,
+const csvUploadTimeoutError = () =>
+  new InvalidCsvFile({
+    detail: "CSV upload timed out.",
+  });
+
+export const streamCsvUpload = <
+  EStream = never,
+  E1 = never,
+  R1 = never,
+  E2 = never,
+  R2 = never,
+>(
+  stream: Stream.Stream<Uint8Array, EStream, never>,
   handlers: {
     readonly batchSize?: number;
     readonly onHeaders?: (
@@ -854,46 +854,43 @@ export const ContactImportsLive = Layer.effect(
           let finalized = false;
 
           return yield* Effect.gen(function* persistStagedCsv() {
-            const parsedUpload = yield* streamCsvUpload(stream, {
-              onBatch: (batch) =>
-                db
-                  .insert(contactImportRows)
-                  .values(
-                    batch.map((row) => ({
-                      importId,
-                      organizationId: organization,
-                      rowNumber: row.rowNumber,
-                      values: row.values,
-                    }))
-                  )
-                  .pipe(Effect.orDie),
-              onHeaders: (headers) =>
-                Effect.suspend(() => {
-                  uploadRowAttempted = true;
+            const { sampleRows, totalRows } = yield* withUploadTimeouts(
+              stream,
+              csvUploadTimeoutError,
+              (timedStream) =>
+                streamCsvUpload(timedStream, {
+                  onBatch: (batch) =>
+                    db
+                      .insert(contactImportRows)
+                      .values(
+                        batch.map((row) => ({
+                          importId,
+                          organizationId: organization,
+                          rowNumber: row.rowNumber,
+                          values: row.values,
+                        }))
+                      )
+                      .pipe(Effect.orDie),
+                  onHeaders: (headers) =>
+                    Effect.suspend(() => {
+                      uploadRowAttempted = true;
 
-                  return db
-                    .insert(contactImports)
-                    .values({
-                      filename,
-                      headers: [...headers],
-                      id: importId,
-                      organizationId: organization,
-                      sampleRows: [],
-                      stagedAt: null,
-                      status: "pending_mapping",
-                      totalRows: 0,
-                    })
-                    .pipe(Effect.orDie);
-                }),
-            }).pipe(Effect.timeoutOption(UPLOAD_READ_TIMEOUT));
-
-            if (Option.isNone(parsedUpload)) {
-              return yield* new InvalidCsvFile({
-                detail: "CSV upload timed out.",
-              });
-            }
-
-            const { sampleRows, totalRows } = parsedUpload.value;
+                      return db
+                        .insert(contactImports)
+                        .values({
+                          filename,
+                          headers: [...headers],
+                          id: importId,
+                          organizationId: organization,
+                          sampleRows: [],
+                          stagedAt: null,
+                          status: "pending_mapping",
+                          totalRows: 0,
+                        })
+                        .pipe(Effect.orDie);
+                    }),
+                })
+            );
 
             const [created] = yield* db
               .update(contactImports)
