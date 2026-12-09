@@ -86,6 +86,37 @@ layer(TestApp, { timeout: "2 minutes" })("Organizations", (test) => {
   );
 
   test.effect(
+    "refuses NUL bytes in Organization name and postal address with 400 instead of reaching Postgres",
+    () =>
+      Effect.gen(function* rejectNulBytes() {
+        const cookie = yield* signedInPerson;
+        const client = yield* clientWithCookie(cookie);
+
+        const nameResponse = yield* send("POST", "/api/organizations", {
+          body: { name: "Acme\0Corp" },
+          headers: { cookie },
+        });
+
+        assert.strictEqual(nameResponse.status, 400);
+
+        const created = yield* client.organizations.create({
+          payload: { name: "Acme" },
+        });
+
+        const addressResponse = yield* send(
+          "PUT",
+          `/api/organizations/${created.id}/postal-address`,
+          {
+            body: { postalAddress: "14 Mill Lane\0Bristol" },
+            headers: { cookie },
+          }
+        );
+
+        assert.strictEqual(addressResponse.status, 400);
+      })
+  );
+
+  test.effect(
     "saves the Organization's postal address, trimmed, and shows it to its members",
     () =>
       Effect.gen(function* savedAddress() {

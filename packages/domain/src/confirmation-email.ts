@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 import { escapeHtml } from "./html-scan.ts";
 import { ProviderConnectionIdSchema } from "./ids.ts";
+import { noNulCharacters } from "./no-nul-characters.ts";
 
 const MAX_SUBJECT_LENGTH = 200;
 
@@ -29,7 +30,8 @@ export const ConfirmationEmailSubject = Schema.Trim.check(
   }),
   Schema.isPattern(SINGLE_LINE_SUBJECT, {
     message: "Use a single line without line breaks.",
-  })
+  }),
+  noNulCharacters
 );
 
 /** Plain-text body of a double opt-in List's confirmation email. */
@@ -37,7 +39,8 @@ export const ConfirmationEmailBody = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter the email’s message." }),
   Schema.isMaxLength(MAX_BODY_LENGTH, {
     message: `Use at most ${MAX_BODY_LENGTH} characters.`,
-  })
+  }),
+  noNulCharacters
 );
 
 /** Label of the button in a double opt-in List's confirmation email. */
@@ -45,7 +48,8 @@ export const ConfirmationEmailButtonLabel = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a button label." }),
   Schema.isMaxLength(MAX_BUTTON_LABEL_LENGTH, {
     message: `Use at most ${MAX_BUTTON_LABEL_LENGTH} characters.`,
-  })
+  }),
+  noNulCharacters
 );
 
 /**

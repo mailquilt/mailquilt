@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { ApiKeyIdSchema } from "./ids.ts";
+import { noNulCharacters } from "./no-nul-characters.ts";
 
 /** Prefix on every API key secret token so secret scanners can detect leaks. */
 export const API_KEY_TOKEN_PREFIX = "mq_";
@@ -39,7 +40,8 @@ export const ApiKeyName = Schema.Trim.pipe(
     Schema.isNonEmpty({ message: "Give the API key a name." }),
     Schema.isMaxLength(MAX_API_KEY_NAME_LENGTH, {
       message: `An API key name is at most ${MAX_API_KEY_NAME_LENGTH} characters.`,
-    })
+    }),
+    noNulCharacters
   )
 );
 

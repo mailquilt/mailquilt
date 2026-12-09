@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { ConfirmationEmail } from "./confirmation-email.ts";
 import { Count } from "./count.ts";
 import { ListIdSchema } from "./ids.ts";
+import { noNulCharacters } from "./no-nul-characters.ts";
 
 const MAX_NAME_LENGTH = 100;
 
@@ -11,7 +12,8 @@ export const ListName = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a name for the list." }),
   Schema.isMaxLength(MAX_NAME_LENGTH, {
     message: `Use at most ${MAX_NAME_LENGTH} characters.`,
-  })
+  }),
+  noNulCharacters
 );
 
 /**

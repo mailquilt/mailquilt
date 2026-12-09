@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { noNulCharacters } from "./no-nul-characters.ts";
 import { SendingDomain } from "./sending-domain.ts";
 
 /** How many ephemeral Cloudflare DNS preview/apply requests a user may run in one window. */
@@ -13,11 +14,13 @@ export type CloudflareDnsRecordType = typeof CloudflareDnsRecordTypeSchema.Type;
 export const CloudflareDnsRecordInput = Schema.Struct({
   content: Schema.Trim.check(
     Schema.isNonEmpty({ message: "Enter a record value." }),
-    Schema.isMaxLength(2048, { message: "Use at most 2048 characters." })
+    Schema.isMaxLength(2048, { message: "Use at most 2048 characters." }),
+    noNulCharacters
   ),
   name: Schema.Trim.check(
     Schema.isNonEmpty({ message: "Enter a record name." }),
-    Schema.isMaxLength(253, { message: "Use at most 253 characters." })
+    Schema.isMaxLength(253, { message: "Use at most 253 characters." }),
+    noNulCharacters
   ),
   priority: Schema.optionalKey(
     Schema.Int.check(

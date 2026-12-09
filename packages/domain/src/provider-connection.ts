@@ -3,6 +3,7 @@ import { Host } from "effect/net";
 
 import { BROWSER_EMAIL_INPUT_PATTERN } from "./account.ts";
 import { ProviderConnectionIdSchema } from "./ids.ts";
+import { noNulCharacters } from "./no-nul-characters.ts";
 
 const MAX_NAME_LENGTH = 100;
 
@@ -42,7 +43,8 @@ export const ProviderConnectionName = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a name for the connection." }),
   Schema.isMaxLength(MAX_NAME_LENGTH, {
     message: `Use at most ${MAX_NAME_LENGTH} characters.`,
-  })
+  }),
+  noNulCharacters
 );
 
 /** An email address an email is sent from or to. Spaces around it are trimmed. */
@@ -62,7 +64,8 @@ const SenderNameLength = Schema.isMaxLength(MAX_NAME_LENGTH, {
 
 const SenderName = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a sender name." }),
-  SenderNameLength
+  SenderNameLength,
+  noNulCharacters
 );
 
 /**
@@ -71,7 +74,7 @@ const SenderName = Schema.Trim.check(
  */
 export const SenderNameInput = Schema.NullOr(Schema.String).pipe(
   Schema.decodeTo(
-    Schema.NullOr(Schema.String.check(SenderNameLength)),
+    Schema.NullOr(Schema.String.check(SenderNameLength, noNulCharacters)),
     SchemaTransformation.transform({
       decode: (value) => {
         if (value === null) {
@@ -153,6 +156,7 @@ export const SmtpHost = Schema.Trim.check(
   Schema.isMaxLength(MAX_HOST_LENGTH, {
     message: `Use at most ${MAX_HOST_LENGTH} characters.`,
   }),
+  noNulCharacters,
   Schema.makeFilter(isValidSmtpHost, {
     message: "Enter a host name like smtp.example.com, or an IP address.",
   })
@@ -191,7 +195,8 @@ const Credential = (message: string) =>
       Schema.isNonEmpty({ message }),
       Schema.isMaxLength(MAX_CREDENTIAL_LENGTH, {
         message: `Use at most ${MAX_CREDENTIAL_LENGTH} characters.`,
-      })
+      }),
+      noNulCharacters
     )
   );
 

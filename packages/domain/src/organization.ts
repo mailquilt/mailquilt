@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { OrganizationIdSchema } from "./ids.ts";
+import { noNulCharacters } from "./no-nul-characters.ts";
 import { DomainName } from "./sending-domain.ts";
 
 const MAX_NAME_LENGTH = 100;
@@ -10,7 +11,8 @@ export const OrganizationName = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a name for your organization." }),
   Schema.isMaxLength(MAX_NAME_LENGTH, {
     message: `Use at most ${MAX_NAME_LENGTH} characters.`,
-  })
+  }),
+  noNulCharacters
 );
 
 const MAX_POSTAL_ADDRESS_LENGTH = 300;
@@ -24,7 +26,8 @@ export const SuspensionReason = Schema.Trim.check(
   }),
   Schema.isMaxLength(MAX_SUSPENSION_REASON_LENGTH, {
     message: `Use at most ${MAX_SUSPENSION_REASON_LENGTH} characters.`,
-  })
+  }),
+  noNulCharacters
 );
 
 /**
@@ -35,7 +38,8 @@ export const PostalAddress = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter your organization’s postal address." }),
   Schema.isMaxLength(MAX_POSTAL_ADDRESS_LENGTH, {
     message: `Use at most ${MAX_POSTAL_ADDRESS_LENGTH} characters.`,
-  })
+  }),
+  noNulCharacters
 );
 
 /** What a member may do in an Organization. The creator is its owner. */
