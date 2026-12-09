@@ -21,6 +21,7 @@ import type {
   TemplateId,
 } from "@repo/domain";
 import {
+  INVITATION_SEND_LIMIT,
   InvitationIdSchema,
   invitationEmailSubject,
   MAGIC_LINK_EMAIL_SUBJECT,
@@ -1026,6 +1027,155 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(joined.id, organization.id);
           assert.strictEqual(joined.role, "admin");
+        })
+    );
+
+    test.effect(
+      "rate-limits invitation creation and resends per user with RateLimit and Retry-After headers without affecting other users",
+      () =>
+        Effect.gen(function* invitationRateLimit() {
+          const ownerACookie = yield* signedInPerson;
+          const ownerA = yield* clientWithCookie(ownerACookie);
+          const ownerB = yield* signedInClient;
+          const outbox = yield* SystemMailerOutbox;
+          const sql = yield* SqlClient.SqlClient;
+
+          const orgA = yield* ownerA.organizations.create({
+            payload: { name: "Rate Limited Org" },
+          });
+
+          const secondOrgA = yield* ownerA.organizations.create({
+            payload: { name: "Rate Limited Second Org" },
+          });
+
+          const orgB = yield* ownerB.organizations.create({
+            payload: { name: "Other Owner Org" },
+          });
+
+          const firstInvite = yield* ownerA.invitations.create({
+            params: { organizationId: orgA.id },
+            payload: { email: uniqueEmail(), role: "member" },
+          });
+
+          const resentInvite = yield* ownerA.invitations.resend({
+            params: {
+              invitationId: firstInvite.id,
+              organizationId: orgA.id,
+            },
+          });
+
+          for (
+            let attempt = 2;
+            attempt < INVITATION_SEND_LIMIT.max;
+            attempt += 1
+          ) {
+            yield* ownerA.invitations.create({
+              params: { organizationId: orgA.id },
+              payload: { email: uniqueEmail(), role: "member" },
+            });
+          }
+
+          const sentAtCap = (yield* outbox.sent).length;
+
+          const limitedCreate = yield* ownerA.invitations
+            .create({
+              params: { organizationId: orgA.id },
+              payload: { email: uniqueEmail(), role: "member" },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(limitedCreate._tag, "RateLimited");
+
+          if (limitedCreate._tag === "RateLimited") {
+            assert.isAbove(limitedCreate.retryAfterSeconds, 0);
+            assert.isAtMost(
+              limitedCreate.retryAfterSeconds,
+              INVITATION_SEND_LIMIT.minutes * 60
+            );
+          }
+
+          const rawLimitedCreate = yield* send(
+            "POST",
+            `/api/organizations/${orgA.id}/invitations`,
+            {
+              body: { email: uniqueEmail(), role: "member" },
+              headers: { cookie: ownerACookie },
+            }
+          );
+
+          assert.strictEqual(rawLimitedCreate.status, 429);
+          assert.strictEqual(
+            rawLimitedCreate.headers.get("ratelimit-limit"),
+            String(INVITATION_SEND_LIMIT.max)
+          );
+          assert.strictEqual(
+            rawLimitedCreate.headers.get("ratelimit-remaining"),
+            "0"
+          );
+          assert.isAbove(
+            Number(rawLimitedCreate.headers.get("retry-after")),
+            0
+          );
+          assert.strictEqual(
+            rawLimitedCreate.headers.get("ratelimit-reset"),
+            rawLimitedCreate.headers.get("retry-after")
+          );
+
+          const rawLimitedResend = yield* send(
+            "POST",
+            `/api/organizations/${orgA.id}/invitations/${resentInvite.id}/resend`,
+            {
+              headers: { cookie: ownerACookie },
+            }
+          );
+
+          assert.strictEqual(rawLimitedResend.status, 429);
+          assert.strictEqual(
+            rawLimitedResend.headers.get("ratelimit-limit"),
+            String(INVITATION_SEND_LIMIT.max)
+          );
+          assert.strictEqual(
+            rawLimitedResend.headers.get("ratelimit-remaining"),
+            "0"
+          );
+          assert.isAbove(
+            Number(rawLimitedResend.headers.get("retry-after")),
+            0
+          );
+          assert.strictEqual(
+            rawLimitedResend.headers.get("ratelimit-reset"),
+            rawLimitedResend.headers.get("retry-after")
+          );
+
+          const limitedSecondOrg = yield* ownerA.invitations
+            .create({
+              params: { organizationId: secondOrgA.id },
+              payload: { email: uniqueEmail(), role: "member" },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(limitedSecondOrg._tag, "RateLimited");
+          assert.strictEqual((yield* outbox.sent).length, sentAtCap);
+
+          const otherUserInvite = yield* ownerB.invitations.create({
+            params: { organizationId: orgB.id },
+            payload: { email: uniqueEmail(), role: "member" },
+          });
+
+          assert.strictEqual(otherUserInvite.role, "member");
+
+          yield* sql`
+            update rate_limits
+            set reset_at = reset_at - interval '11 minutes'
+            where key like 'invitation:user:%'
+          `;
+
+          const afterWindowReset = yield* ownerA.invitations.create({
+            params: { organizationId: orgA.id },
+            payload: { email: uniqueEmail(), role: "member" },
+          });
+
+          assert.strictEqual(afterWindowReset.role, "member");
         })
     );
 
