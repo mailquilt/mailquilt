@@ -10,8 +10,9 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { RouterLink } from "../layout/router-link.tsx";
@@ -82,6 +83,18 @@ const renderPage = (onSearch: (search: CampaignSearch) => void = () => {}) =>
       search={{}}
     />
   );
+
+const PagingCampaigns = () => {
+  const [search, setSearch] = useState<CampaignSearch>({});
+
+  return (
+    <CampaignsPage
+      onSearch={setSearch}
+      organization={organization}
+      search={search}
+    />
+  );
+};
 
 describe("campaigns page", () => {
   it("leads to a first campaign through the one connection", async () => {
@@ -349,5 +362,70 @@ describe("campaigns page", () => {
 
     localStorage.clear();
     sessionStorage.clear();
+  });
+
+  it("keeps LoadFailed mounted and focused without flashing stale rows when retrying a failed next page", async () => {
+    let pageTwoCalls = 0;
+    const releaseRetry = Effect.runSync(Deferred.make<undefined>());
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGNS, async ({ request }) => {
+        const after = new URL(request.url).searchParams.get("after");
+
+        if (after === null) {
+          return HttpResponse.json(page([DRAFT], { next: OLDER, total: 51 }));
+        }
+
+        pageTwoCalls += 1;
+
+        if (pageTwoCalls === 1) {
+          return new HttpResponse(null, { status: 503 });
+        }
+
+        await Effect.runPromise(Deferred.await(releaseRetry));
+
+        return HttpResponse.json({
+          campaigns: [NOVEMBER],
+          next: null,
+          previous: NOVEMBER.id,
+          start: 1,
+          total: 51,
+        });
+      })
+    );
+
+    renderWithOrganizations(<PagingCampaigns />);
+
+    await expect(screen.findByText(DRAFT.subject)).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+
+    expect(screen.queryByText(DRAFT.subject)).toBeNull();
+
+    retry.focus();
+    fireEvent.click(retry);
+
+    await expect
+      .poll(() => ({
+        active: document.activeElement === retry,
+        busy: retry.getAttribute("aria-busy"),
+        heading: screen.getByRole("heading", { level: 1 }).textContent,
+        label: retry.textContent,
+        staleRow: screen.queryByText(DRAFT.subject),
+      }))
+      .toStrictEqual({
+        active: true,
+        busy: "true",
+        heading: "Campaigns",
+        label: "Trying again…",
+        staleRow: null,
+      });
+
+    Effect.runSync(Deferred.succeed(releaseRetry, undefined));
+
+    await expect(screen.findByText(NOVEMBER.subject)).resolves.toBeDefined();
   });
 });

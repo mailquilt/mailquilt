@@ -4,6 +4,7 @@ import type { List, ListId, OrganizationId } from "@repo/domain";
 import type { AnyFieldApi } from "@tanstack/react-form";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
+import { failedWithoutRealData } from "../api.ts";
 import { formatCount } from "../audience/format.ts";
 import { useFieldError } from "../forms/field-error.tsx";
 import { MinusIcon } from "../icons/icons.tsx";
@@ -266,7 +267,8 @@ export const failedToCount = (count: {
   readonly isError: boolean;
   readonly data: number | undefined;
   readonly errorUpdatedAt: number;
-}) => count.isError || (count.data === undefined && count.errorUpdatedAt > 0);
+  readonly isPlaceholderData: boolean;
+}) => failedWithoutRealData(count) || count.isError;
 
 // WARNING: Try again leaves the page once the count comes; this runs while it's still there, so focus moves to the element around it that takes focus (`tabIndex={-1}`) rather than dropping to the page. Its ref may not be attached yet when this first runs, so it's found in the page.
 /** Asks for the recipient count again after it failed; "Trying again…" while it does. */

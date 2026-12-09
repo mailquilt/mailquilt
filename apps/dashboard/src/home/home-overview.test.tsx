@@ -563,4 +563,59 @@ describe(HomeOverview, () => {
 
     await expect.poll(() => overviewCalls).toBeGreaterThan(afterCreate);
   });
+
+  it("keeps LoadFailed mounted and focused when retrying a failed organization overview load", async () => {
+    let boltContactCalls = 0;
+    const releaseRetry = Effect.runSync(Deferred.make<undefined>());
+
+    mockOverviewApis([ACME_DOMAIN]);
+    server.use(
+      http.get(`*/api/organizations/${BOLT.id}/contacts`, async () => {
+        boltContactCalls += 1;
+
+        if (boltContactCalls === 1) {
+          return new HttpResponse(null, { status: 503 });
+        }
+
+        await Effect.runPromise(Deferred.await(releaseRetry));
+
+        return HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 12,
+        });
+      })
+    );
+
+    renderWithOrganizations(<SwitchableOverview />);
+
+    await expect(screen.findByText("512")).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to Bolt" }));
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+
+    retry.focus();
+    fireEvent.click(retry);
+
+    await expect
+      .poll(() => ({
+        active: document.activeElement === retry,
+        busy: retry.getAttribute("aria-busy"),
+        label: retry.textContent,
+        loader: screen.queryByText("Loading your overview"),
+      }))
+      .toStrictEqual({
+        active: true,
+        busy: "true",
+        label: "Trying again…",
+        loader: null,
+      });
+
+    Effect.runSync(Deferred.succeed(releaseRetry, undefined));
+
+    await expect(screen.findByText("12")).resolves.toBeDefined();
+  });
 });

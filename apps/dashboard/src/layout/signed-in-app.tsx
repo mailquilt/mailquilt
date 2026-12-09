@@ -5,7 +5,11 @@ import { Navigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { callApi } from "../api.ts";
-import { authClient, onSessionFetchStart } from "../auth/auth-client.ts";
+import {
+  authClient,
+  onSessionFetchStart,
+  useRetryableSession,
+} from "../auth/auth-client.ts";
 import {
   OrganizationsContext,
   useOrganizationsController,
@@ -118,16 +122,17 @@ const awaitBootFetch = async (
 export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
   const {
     data: session,
-    error: sessionError,
-    isPending: sessionPending,
+    isFailed: sessionFailed,
+    isLoadingFirstTime: sessionLoadingFirstTime,
     isRefetching: sessionRefetching,
-    refetch: refetchSession,
-  } = authClient.useSession();
+    isRetrying: sessionRetrying,
+    isSignedOut: signedOut,
+    retry: retrySessionCheck,
+  } = useRetryableSession();
 
   const queryClient = useQueryClient();
   const account = session?.user ?? null;
   const currentUserId = account?.id ?? null;
-  const signedOut = !sessionPending && !session && !sessionError;
 
   const bootFetchRef = useRef<BootOrganizationsFetch | null>(null);
 
@@ -165,7 +170,7 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
   }, []);
 
   useEffect(() => {
-    if (sessionPending && bootFetchRef.current === null) {
+    if (sessionLoadingFirstTime && bootFetchRef.current === null) {
       const sessionFetchAlreadyInFlight =
         authClient.$store.atoms.session?.get().isRefetching === true;
 
@@ -173,7 +178,7 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
         sessionFetchAlreadyInFlight
       );
     }
-  }, [sessionPending]);
+  }, [sessionLoadingFirstTime]);
 
   useEffect(() => abortBootFetch, [abortBootFetch]);
 
@@ -235,7 +240,7 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
       setLastAuthenticatedUser(queryClient, null);
       abortBootFetch();
       queryClient.clear();
-    } else if (!session && sessionError) {
+    } else if (sessionFailed && !sessionRetrying) {
       abortBootFetch();
     } else if (currentUserId !== null) {
       const previousUserId = getAccountStore(queryClient).lastUserId;
@@ -251,8 +256,8 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
     abortBootFetch,
     currentUserId,
     queryClient,
-    session,
-    sessionError,
+    sessionFailed,
+    sessionRetrying,
     signedOut,
   ]);
 
@@ -277,19 +282,20 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
 
   const retrySession = useCallback(() => {
     abortBootFetch();
-    void refetchSession();
+    retrySessionCheck();
     bootFetchRef.current = startBootOrganizationsFetch(false);
-  }, [abortBootFetch, refetchSession]);
+  }, [abortBootFetch, retrySessionCheck]);
 
-  if (sessionPending || switchingAccounts) {
+  if (sessionLoadingFirstTime || switchingAccounts) {
     return <FrameLoading />;
   }
 
-  if (!session && sessionError) {
+  if (sessionFailed) {
     return (
       <PageLoadFailed
         description="Check your connection, then try again. You haven’t been signed out."
         onRetry={retrySession}
+        retrying={sessionRetrying}
         title="Mailquilt couldn’t check your session"
       />
     );

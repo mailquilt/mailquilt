@@ -34,7 +34,7 @@ import {
   useState,
 } from "react";
 
-import { loadingFirstTime } from "../api.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import {
   DotsThreeIcon,
   FileArrowUpIcon,
@@ -1120,11 +1120,9 @@ export const ContactsPage = ({
     (candidate) => candidate.id === shownSearch.listId
   );
 
-  if (
-    loadingFirstTime(lists) ||
-    loadingFirstTime(customFieldsQuery) ||
-    loadingFirstTime(page)
-  ) {
+  const queries = [lists, customFieldsQuery, page] as const;
+
+  if (queries.some(loadingFirstTime)) {
     return <PageAreaLoading label="Loading contacts" />;
   }
 
@@ -1140,24 +1138,11 @@ export const ContactsPage = ({
     page.refetch();
   };
 
-  const body = () => {
-    if (page.data === null) {
-      return (
-        <TableRegion bordered label="Contacts">
-          <EmptyState
-            actions={
-              <Button onClick={() => onSearch({})} variant="secondary">
-                Show all contacts
-              </Button>
-            }
-            description="It may belong to another organization, or the link is out of date."
-            title={`That list isn’t in ${organization.name}`}
-          />
-        </TableRegion>
-      );
-    }
+  const failed = queries.some(failedWithoutRealData);
 
+  const body = () => {
     if (
+      failed ||
       lists.data === undefined ||
       customFields === undefined ||
       page.data === undefined
@@ -1172,6 +1157,22 @@ export const ContactsPage = ({
               page.isFetching
             }
             title="Your contacts didn’t load"
+          />
+        </TableRegion>
+      );
+    }
+
+    if (page.data === null) {
+      return (
+        <TableRegion bordered label="Contacts">
+          <EmptyState
+            actions={
+              <Button onClick={() => onSearch({})} variant="secondary">
+                Show all contacts
+              </Button>
+            }
+            description="It may belong to another organization, or the link is out of date."
+            title={`That list isn’t in ${organization.name}`}
           />
         </TableRegion>
       );
@@ -1201,6 +1202,7 @@ export const ContactsPage = ({
   const loadedPage = page.data;
 
   const ready =
+    !failed &&
     lists.data !== undefined &&
     customFields !== undefined &&
     loadedPage !== undefined &&

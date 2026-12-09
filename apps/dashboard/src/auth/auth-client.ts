@@ -14,6 +14,7 @@ import {
 } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { Schema } from "effect";
+import { useCallback, useState } from "react";
 
 /** Fetch options attaching the Turnstile token header when a token is present. */
 export const turnstileFetchOptions = (token: string | null) =>
@@ -69,6 +70,63 @@ export const authClient = createAuthClient({
     twoFactorClient(),
   ],
 });
+
+/**
+ * Wraps `authClient.useSession()` so retrying a failed session check keeps the
+ * failure state mounted (with `isRetrying: true`) instead of flipping back to
+ * initial loading and dropping keyboard focus off Try again. Better Auth resets
+ * `isPending: true` and `error: null` on every refetch when `data === null`;
+ * this hook remembers the failure until a fetch settles cleanly with a session
+ * or as signed out.
+ */
+export const useRetryableSession = () => {
+  const session = authClient.useSession();
+  const [hasFailed, setHasFailed] = useState(() => session.error !== null);
+  const [activeRetries, setActiveRetries] = useState(0);
+  const retryRequested = activeRetries > 0;
+
+  const settledWithoutError =
+    !retryRequested &&
+    !session.isPending &&
+    !session.isRefetching &&
+    session.error === null;
+
+  if (session.data === null && session.error !== null && !hasFailed) {
+    setHasFailed(true);
+  } else if ((session.data !== null || settledWithoutError) && hasFailed) {
+    setHasFailed(false);
+  }
+
+  const isFailed =
+    session.data === null &&
+    (session.error !== null || (hasFailed && !settledWithoutError));
+
+  const isLoadingFirstTime = session.isPending && !isFailed;
+  const isRetrying = isFailed && (retryRequested || session.isRefetching);
+  const isSignedOut = !isLoadingFirstTime && session.data === null && !isFailed;
+
+  const { refetch } = session;
+
+  const retry = useCallback(() => {
+    setActiveRetries((count) => count + 1);
+
+    void refetch().finally(() => {
+      setActiveRetries((count) => Math.max(0, count - 1));
+    });
+  }, [refetch]);
+
+  return {
+    data: session.data,
+    error: session.error,
+    isFailed,
+    isLoadingFirstTime,
+    isRefetching: session.isRefetching,
+    isRetrying,
+    isSignedOut,
+    refetch,
+    retry,
+  };
+};
 
 /**
  * Tells Better Auth's session atom to re-check the session, so `SignedInOnly`

@@ -10,6 +10,7 @@ import type {
 import { Link } from "@tanstack/react-router";
 import { Array as Arr, Order } from "effect";
 
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import {
   useContactPage,
   useLists,
@@ -499,15 +500,12 @@ const domainHealthOf = (domains: readonly SendingDomain[]) => {
 };
 
 const isWaitingForQuery = (query: {
-  readonly data: unknown;
+  readonly errorUpdatedAt: number;
   readonly isPending: boolean;
   readonly isPlaceholderData: boolean;
-}) => (query.isPending && query.data === undefined) || query.isPlaceholderData;
-
-const isFailedQuery = (query: {
-  readonly data: unknown;
-  readonly isError: boolean;
-}) => query.isError && query.data === undefined;
+}) =>
+  loadingFirstTime(query) ||
+  (query.isPlaceholderData && query.errorUpdatedAt === 0);
 
 const retryErroredQueries = (
   queries: readonly {
@@ -611,10 +609,10 @@ export const HomeOverview = ({
     domainsQuery,
   ] as const;
 
-  const loadingFirstTime = queries.some(isWaitingForQuery);
-  const failedWithoutData = queries.some(isFailedQuery);
+  const loading = queries.some(isWaitingForQuery);
+  const failedWithoutData = queries.some(failedWithoutRealData);
 
-  if (loadingFirstTime) {
+  if (loading) {
     return <PageAreaLoading label="Loading your overview" />;
   }
 

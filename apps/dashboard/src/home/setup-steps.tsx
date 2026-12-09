@@ -4,7 +4,7 @@ import type { SendingDomain } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { loadingFirstTime } from "../api.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { useContactPage } from "../audience/audience-api.ts";
 import type { ContactSearch } from "../audience/contact-search.ts";
 import { formatCount } from "../audience/format.ts";
@@ -534,7 +534,9 @@ const waitingForData = (query: {
   readonly errorUpdatedAt: number;
   readonly isPending: boolean;
   readonly isPlaceholderData: boolean;
-}) => loadingFirstTime(query) || query.isPlaceholderData;
+}) =>
+  loadingFirstTime(query) ||
+  (query.isPlaceholderData && query.errorUpdatedAt === 0);
 
 /**
  * How many setup steps are done, the first connected provider's name, and
@@ -578,14 +580,20 @@ export const useSetupProgress = () => {
     return { doneCount: 0 };
   }
 
-  if (loadingFirstTime(connections) || loadingFirstTime(domains)) {
+  const setupQueries = [connections, domains] as const;
+
+  if (setupQueries.some(loadingFirstTime)) {
     return;
   }
 
-  if (connections.data === undefined || domains.data === undefined) {
+  if (
+    setupQueries.some(failedWithoutRealData) ||
+    connections.data === undefined ||
+    domains.data === undefined
+  ) {
     return {
       doneCount: 1,
-      failed: retryFailedQueries([connections, domains]),
+      failed: retryFailedQueries(setupQueries),
     };
   }
 
@@ -601,11 +609,14 @@ export const useSetupProgress = () => {
     };
   }
 
-  if (waitingForData(contacts) || waitingForData(campaignOverview)) {
+  const audienceQueries = [contacts, campaignOverview] as const;
+
+  if (audienceQueries.some(waitingForData)) {
     return;
   }
 
   if (
+    audienceQueries.some(failedWithoutRealData) ||
     contacts.data === undefined ||
     contacts.data === null ||
     campaignOverview.data === undefined
@@ -613,7 +624,7 @@ export const useSetupProgress = () => {
     return {
       connectedProvider: first.name,
       doneCount: 3,
-      failed: retryFailedQueries([contacts, campaignOverview]),
+      failed: retryFailedQueries(audienceQueries),
       readyDomain: ready.domain,
     };
   }

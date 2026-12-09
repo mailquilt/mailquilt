@@ -13,7 +13,7 @@ import { Predicate } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
-import { loadingFirstTime } from "../api.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { FileArrowUpIcon } from "../icons/icons.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
@@ -104,18 +104,20 @@ const progressErrorMessage = (error: Error) =>
     },
   });
 
-const skippedRowsErrorMessage = (error: Error) =>
-  matchApiError(error, {
-    fallback:
-      "Mailquilt couldn’t load the skipped rows. Check your connection, then try again.",
-    overrides: {
-      ContactImportNotFound:
-        "This import is no longer available. It may have expired or belong to another organization.",
-      InsufficientScope:
-        "You don’t have permission to view skipped rows for this import.",
-      OrganizationNotFound: "This organization is no longer available.",
-    },
-  });
+const skippedRowsErrorMessage = (error: Error | null) =>
+  error === null
+    ? "Mailquilt couldn’t load the skipped rows. Check your connection, then try again."
+    : matchApiError(error, {
+        fallback:
+          "Mailquilt couldn’t load the skipped rows. Check your connection, then try again.",
+        overrides: {
+          ContactImportNotFound:
+            "This import is no longer available. It may have expired or belong to another organization.",
+          InsufficientScope:
+            "You don’t have permission to view skipped rows for this import.",
+          OrganizationNotFound: "This organization is no longer available.",
+        },
+      });
 
 const validateFile = (file: File) => {
   if (!CSV_EXTENSION.test(file.name) && file.type !== "text/csv") {
@@ -819,7 +821,7 @@ const StepProgress = ({
         </div>
       ) : null}
 
-      {job.skippedCount > 0 && skippedQuery.isError ? (
+      {job.skippedCount > 0 && failedWithoutRealData(skippedQuery) ? (
         <div className="flex flex-col items-start gap-2">
           <Banner
             role="alert"
@@ -842,7 +844,9 @@ const StepProgress = ({
         </div>
       ) : null}
 
-      {job.skippedCount > 0 && skippedQuery.data !== undefined ? (
+      {job.skippedCount > 0 &&
+      !failedWithoutRealData(skippedQuery) &&
+      skippedQuery.data !== undefined ? (
         <div className="overflow-hidden rounded-xl border border-kumo-line bg-kumo-base">
           <div className="border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle">
             Skipped rows ({formatCount(job.skippedCount)})

@@ -167,6 +167,21 @@ export const loadingFirstTime = (query: {
 }) => query.isPending && query.errorUpdatedAt === 0;
 
 /**
+ * Whether a query has failed without real (non-placeholder) data, including
+ * while a manual retry is in flight. Keeping this true across retries keeps
+ * `LoadFailed` mounted with `retrying={query.isFetching}` so focus stays on
+ * Try again and `keepPreviousData` pages never flash stale rows.
+ */
+export const failedWithoutRealData = (query: {
+  readonly data: unknown;
+  readonly errorUpdatedAt: number;
+  readonly isError: boolean;
+  readonly isPlaceholderData: boolean;
+}) =>
+  (query.data === undefined || query.isPlaceholderData) &&
+  (query.isError || query.errorUpdatedAt > 0);
+
+/**
  * Cancels in-flight refetches for `queryKey` before updating its cached value,
  * so an earlier response cannot overwrite a mutation's fresher result.
  */

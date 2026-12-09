@@ -10,6 +10,7 @@ import {
   useLocation,
 } from "@tanstack/react-router";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -232,6 +233,67 @@ describe("Accept invitation page", () => {
 
     await expect(
       screen.findByText("Too many requests. Wait 20 seconds and try again.")
+    ).resolves.toBeDefined();
+  });
+
+  it("keeps Try again mounted and focused while retrying a failed session check on AcceptInvitationPage", async () => {
+    let holdRetry = false;
+    const releaseRetry = Effect.runSync(Deferred.make<undefined>());
+
+    server.use(
+      http.get("*/api/auth/get-session", async () => {
+        if (!holdRetry) {
+          return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
+        }
+
+        await Effect.runPromise(Deferred.await(releaseRetry));
+
+        return HttpResponse.json({
+          session: { id: "s", token: "t" },
+          user: {
+            email: "alex@fernhillcoffee.com",
+            id: "u",
+            instanceAdmin: false,
+            name: "Alex",
+          },
+        });
+      }),
+      http.get("*/api/invitations/preview", () =>
+        HttpResponse.json({
+          expiresAt: "2026-12-11T10:00:00.000Z",
+          organizationName: "Fernhill Coffee",
+          role: "admin",
+        })
+      )
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderInvite("signed-invite-token");
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+
+    holdRetry = true;
+    retry.focus();
+    fireEvent.click(retry);
+
+    await expect
+      .poll(() => ({
+        active: document.activeElement === retry,
+        busy: retry.getAttribute("aria-busy"),
+        label: retry.textContent,
+        loader: screen.queryByText("Checking invitation…"),
+      }))
+      .toStrictEqual({
+        active: true,
+        busy: "true",
+        label: "Trying again…",
+        loader: null,
+      });
+
+    Effect.runSync(Deferred.succeed(releaseRetry, undefined));
+
+    await expect(
+      screen.findByRole("button", { name: "Accept invitation" })
     ).resolves.toBeDefined();
   });
 });

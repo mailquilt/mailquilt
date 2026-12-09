@@ -3,7 +3,7 @@ import type { Contact, ContactId, OrganizationId } from "@repo/domain";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
-import { callApi } from "../api.ts";
+import { callApi, failedWithoutRealData, loadingFirstTime } from "../api.ts";
 
 export const SAMPLE_CONTACT_VALUE = "__sample__";
 
@@ -86,7 +86,8 @@ export const useContactPicker = (
     ],
   });
 
-  const page = pageQuery.data;
+  const failed = failedWithoutRealData(pageQuery);
+  const page = failed ? undefined : pageQuery.data;
 
   const contacts = useMemo(() => {
     const listed = page?.contacts ?? [];
@@ -129,9 +130,9 @@ export const useContactPicker = (
       nextCursor !== null || previousCursor !== null || search.trim() !== "",
     hasNext: nextCursor !== null,
     hasPrevious: previousCursor !== null,
-    isError: pageQuery.isError,
+    isError: failed,
     isFetching: pageQuery.isFetching,
-    isPending: pageQuery.isPending,
+    isPending: loadingFirstTime(pageQuery),
     handleNextPage: () => {
       if (nextCursor !== null) {
         setCursor({ direction: "after", id: nextCursor });
