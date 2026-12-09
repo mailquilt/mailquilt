@@ -12,6 +12,12 @@ import { RoleSchema } from "./organization.ts";
 export const INVITATION_LIFETIME_DAYS = 7;
 
 /**
+ * How many Organization invitation emails (create or resend) one signed-in
+ * user may trigger through the System Mailer in a fixed window.
+ */
+export const INVITATION_SEND_LIMIT = { max: 10, minutes: 10 } as const;
+
+/**
  * The email address of a person invited to an Organization. Trimmed and checked
  * against the same account email rules as sign-up, so an invited person can
  * always create an account and sign in.
