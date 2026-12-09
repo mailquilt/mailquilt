@@ -60,17 +60,36 @@ export const useConfirmationToast = () => {
  * A problem that lasts until something else clears it, such as the API being
  * unreachable: the same toast with a warning mark, and no timeout. There is
  * one per `id`; showing it again changes its words in place, and `clear`
- * removes it.
+ * removes it. Pass `resetKey` to clear an active toast automatically whenever
+ * the underlying entity state moves on.
  */
-export const useProblemToast = (id: string) => {
+export const useProblemToast = (
+  id: string,
+  resetKey?: string | number | boolean | null
+) => {
   const toasts = useKumoToastManager();
   const toastsRef = useRef(toasts);
   const activeIdRef = useRef<string | null>(null);
   const sequenceRef = useRef(0);
+  const previousResetKeyRef = useRef(resetKey);
 
   useEffect(() => {
     toastsRef.current = toasts;
   }, [toasts]);
+
+  useEffect(() => {
+    if (Object.is(previousResetKeyRef.current, resetKey)) {
+      return;
+    }
+
+    previousResetKeyRef.current = resetKey;
+    const activeId = activeIdRef.current;
+
+    if (activeId !== null) {
+      activeIdRef.current = null;
+      toastsRef.current.close(activeId);
+    }
+  }, [resetKey]);
 
   useEffect(() => {
     const ownedPrefix = id;

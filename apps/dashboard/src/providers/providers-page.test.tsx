@@ -1,5 +1,6 @@
 import { Organization, ProviderConnectionIdSchema } from "@repo/domain";
 import type { ProviderConnectionId } from "@repo/domain";
+import { focusManager } from "@tanstack/react-query";
 import {
   act,
   fireEvent,
@@ -833,5 +834,49 @@ describe("providers page", () => {
     expect(screen.getByRole("alert").textContent).not.toContain(
       "It may still arrive"
     );
+  });
+
+  it("clears a make-default problem toast when a refetch shows the connection became the campaign default", async () => {
+    let connections: readonly object[] = [POSTMARK, SES];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json(connections)),
+      http.put(`${CONNECTIONS}/:providerConnectionId/campaign-default`, () =>
+        HttpResponse.error()
+      )
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More for Postmark" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "Make default for new Campaigns",
+      })
+    );
+
+    const notifications = within(
+      screen.getByRole("region", { name: "Notifications" })
+    );
+
+    await expect(
+      notifications.findByText("Postmark isn’t the default yet")
+    ).resolves.toBeTruthy();
+
+    connections = [
+      { ...POSTMARK, defaultForCampaigns: true },
+      { ...SES, defaultForCampaigns: false },
+    ];
+
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+    await expect
+      .poll(() => notifications.queryByText("Postmark isn’t the default yet"))
+      .toBeNull();
   });
 });
