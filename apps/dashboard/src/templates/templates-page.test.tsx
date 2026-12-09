@@ -30,6 +30,7 @@ import {
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { EditTemplatePage, NewTemplatePage } from "./template-editor-page.tsx";
+import type { TemplateSearch } from "./template-search.ts";
 import { uploadEditorImage } from "./templates-api.ts";
 import { TemplatesPage } from "./templates-page.tsx";
 
@@ -85,6 +86,18 @@ const readEditorValues = () => ({
   subject: screen.getByLabelText<HTMLInputElement>("Default subject (optional)")
     .value,
 });
+
+const PagingTemplates = () => {
+  const [search, setSearch] = useState<TemplateSearch>({});
+
+  return (
+    <TemplatesPage
+      onSearch={setSearch}
+      organization={organization}
+      search={search}
+    />
+  );
+};
 
 const SwitchableEditTemplate = () => {
   const [target, setTarget] = useState<{
@@ -809,6 +822,135 @@ describe("templates dashboard UI", () => {
       screen.findByRole("heading", { name: "Template not found" })
     ).resolves.toBeDefined();
     expect(screen.queryByDisplayValue(SECOND_HTML_TEMPLATE.name)).toBeNull();
+  });
+
+  it("keeps LoadFailed mounted and focused without flashing stale rows when retrying a failed next page of Templates", async () => {
+    let pageTwoCalls = 0;
+    const releaseRetry = Effect.runSync(Deferred.make<undefined>());
+
+    server.use(
+      organizationsHandler,
+      http.get(TEMPLATES_URL, async ({ request }) => {
+        const after = new URL(request.url).searchParams.get("after");
+
+        if (after === null) {
+          return HttpResponse.json({
+            next: TEMPLATE_ID,
+            previous: null,
+            start: 0,
+            templates: [VISUAL_SUMMARY],
+            total: 2,
+          });
+        }
+
+        pageTwoCalls += 1;
+
+        if (pageTwoCalls === 1) {
+          return new HttpResponse(null, { status: 503 });
+        }
+
+        await Effect.runPromise(Deferred.await(releaseRetry));
+
+        return HttpResponse.json({
+          next: null,
+          previous: SECOND_TEMPLATE_ID,
+          start: 1,
+          templates: [
+            {
+              ...VISUAL_SUMMARY,
+              id: SECOND_TEMPLATE_ID,
+              name: SECOND_HTML_TEMPLATE.name,
+              subject: SECOND_HTML_TEMPLATE.subject,
+            },
+          ],
+          total: 2,
+        });
+      })
+    );
+
+    renderWithOrganizations(<PagingTemplates />);
+
+    await expect(screen.findByText(VISUAL_SUMMARY.name)).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+
+    expect(screen.queryByText(VISUAL_SUMMARY.name)).toBeNull();
+
+    retry.focus();
+    fireEvent.click(retry);
+
+    await expect
+      .poll(() => ({
+        active: document.activeElement === retry,
+        busy: retry.getAttribute("aria-busy"),
+        heading: screen.getByRole("heading", { level: 1 }).textContent,
+        label: retry.textContent,
+        staleRow: screen.queryByText(VISUAL_SUMMARY.name),
+      }))
+      .toStrictEqual({
+        active: true,
+        busy: "true",
+        heading: "Templates",
+        label: "Trying again…",
+        staleRow: null,
+      });
+
+    Effect.runSync(Deferred.succeed(releaseRetry, undefined));
+
+    await expect(
+      screen.findByText(SECOND_HTML_TEMPLATE.name)
+    ).resolves.toBeDefined();
+  });
+
+  it("keeps LoadFailed mounted and focused while retrying a failed Template load on NewCampaignPage", async () => {
+    let calls = 0;
+    const releaseRetry = Effect.runSync(Deferred.make<undefined>());
+
+    server.use(
+      ...ready(),
+      http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, async () => {
+        calls += 1;
+
+        if (calls === 1) {
+          return new HttpResponse(null, { status: 503 });
+        }
+
+        await Effect.runPromise(Deferred.await(releaseRetry));
+
+        return HttpResponse.json(HTML_TEMPLATE);
+      })
+    );
+
+    renderWithOrganizations(
+      <NewCampaignPage organization={organization} templateId={TEMPLATE_ID} />
+    );
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+
+    retry.focus();
+    fireEvent.click(retry);
+
+    await expect
+      .poll(() => ({
+        active: document.activeElement === retry,
+        busy: retry.getAttribute("aria-busy"),
+        label: retry.textContent,
+        saveButton: screen.queryByRole("button", { name: "Save draft" }),
+      }))
+      .toStrictEqual({
+        active: true,
+        busy: "true",
+        label: "Trying again…",
+        saveButton: null,
+      });
+
+    Effect.runSync(Deferred.succeed(releaseRetry, undefined));
+
+    await expect(
+      screen.findByText(`Starting from “${HTML_TEMPLATE.name}”`)
+    ).resolves.toBeDefined();
   });
 
   it("keeps a fresher saved Template in cache when an earlier background refetch resolves afterwards", async () => {

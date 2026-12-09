@@ -11,7 +11,7 @@ import {
 } from "@tanstack/react-table";
 import { useEffect, useRef, useState } from "react";
 
-import { loadingFirstTime } from "../api.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { FileArrowUpIcon, LockSimpleIcon, PlusIcon } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
@@ -269,10 +269,11 @@ export const SuppressionsPage = ({
     </Button>
   );
 
-  const total = page.data?.total ?? 0;
+  const failed = failedWithoutRealData(page);
+  const total = failed ? 0 : (page.data?.total ?? 0);
 
   const body = () => {
-    if (page.data === undefined) {
+    if (failed || page.data === undefined) {
       return (
         <TableRegion bordered label="Suppressions">
           <LoadFailed

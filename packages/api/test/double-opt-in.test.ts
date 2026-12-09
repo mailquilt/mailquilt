@@ -99,7 +99,7 @@ const connectSes = (owner: Owner, name = "Amazon SES") =>
       from: { email: "confirm@acme.example", name: "Acme SES" },
       name,
       provider: "ses",
-      ses: { region: "eu-west-1" },
+      ses: { authMode: "access-key", region: "eu-west-1" },
     },
   });
 

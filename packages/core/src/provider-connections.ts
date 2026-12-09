@@ -268,7 +268,7 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
         let toSave: StoredNewProviderConnection;
 
         if (connection.provider === "ses") {
-          const authMode = connection.ses.authMode ?? "access-key";
+          const { authMode } = connection.ses;
 
           if (connection.setupSessionId === undefined) {
             if (
@@ -289,8 +289,7 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
           } else {
             if (
               authMode === "iam-role" &&
-              (connection.ses.roleArn === undefined ||
-                connection.ses.roleArn === null ||
+              (connection.ses.roleArn === null ||
                 !isAllowedCrossAccountRoleArn(
                   connection.ses.roleArn,
                   setupConfig.hostedAwsAccountId
@@ -554,14 +553,10 @@ export const inspectProviderConnection = (input: ProviderInspectionInput) =>
 
     if (input.provider === "ses") {
       const ses = yield* SesProvider;
-      const authMode = input.ses.authMode ?? "access-key";
+      const { authMode } = input.ses;
 
       if (authMode === "iam-role") {
-        if (
-          input.setupSessionId === undefined ||
-          input.ses.roleArn === undefined ||
-          input.ses.roleArn === null
-        ) {
+        if (input.setupSessionId === undefined || input.ses.roleArn === null) {
           return yield* new SendFailed({
             detail: "Start guided AWS setup and enter the IAM role ARN first.",
             reason: "auth",

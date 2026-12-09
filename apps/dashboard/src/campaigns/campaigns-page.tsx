@@ -12,7 +12,7 @@ import {
   useTable,
 } from "@tanstack/react-table";
 
-import { loadingFirstTime } from "../api.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { useLists } from "../audience/audience-api.ts";
 import { DataTable } from "../audience/data-table.tsx";
 import type { StackedArea } from "../audience/data-table.tsx";
@@ -304,10 +304,12 @@ export const CampaignsPage = ({
     return <PageAreaLoading label="Loading campaigns" />;
   }
 
-  const total = page.data?.total ?? 0;
+  const failed = [page, lists, connections].some(failedWithoutRealData);
+  const total = failed ? 0 : (page.data?.total ?? 0);
 
   const body = () => {
     if (
+      failed ||
       page.data === undefined ||
       lists.data === undefined ||
       connections.data === undefined

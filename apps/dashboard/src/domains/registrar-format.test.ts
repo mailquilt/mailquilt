@@ -26,7 +26,12 @@ const SES_CONNECTION = decodeConnection({
   id: "pcn_01h455vb4pex5vsknk084sn02r",
   name: "SES (Ireland)",
   provider: "ses",
-  ses: { region: "eu-west-1" },
+  ses: {
+    authMode: "access-key",
+    configurationSetName: null,
+    region: "eu-west-1",
+    roleArn: null,
+  },
 });
 
 describe("registrar-aware DNS formatting and BIND zone export", () => {

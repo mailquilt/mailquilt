@@ -107,7 +107,12 @@ const sesConnection = (id: ProviderConnectionId) =>
       id,
       name: "SES",
       provider: "ses",
-      ses: { region: "eu-west-1" },
+      ses: {
+        authMode: "access-key",
+        configurationSetName: null,
+        region: "eu-west-1",
+        roleArn: null,
+      },
     }),
     credentials: {
       accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),

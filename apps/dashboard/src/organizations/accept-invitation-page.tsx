@@ -4,7 +4,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { DateTime } from "effect";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
-import { authClient } from "../auth/auth-client.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
+import { authClient, useRetryableSession } from "../auth/auth-client.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { AuthHeading, AuthLayout } from "../layout/auth-layout.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -55,7 +56,7 @@ export const AcceptInvitationPage = ({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toasts = useConfirmationToast();
-  const session = authClient.useSession();
+  const session = useRetryableSession();
   const preview = useInvitationPreview(token);
   const accept = useAcceptInvitation();
 
@@ -87,7 +88,7 @@ export const AcceptInvitationPage = ({
     );
   }
 
-  if (preview.isPending || session.isPending) {
+  if (loadingFirstTime(preview) || session.isLoadingFirstTime) {
     return (
       <AuthLayout>
         <div className="mq-loader flex flex-col items-center gap-3 py-6">
@@ -98,7 +99,7 @@ export const AcceptInvitationPage = ({
     );
   }
 
-  if (preview.data === undefined) {
+  if (failedWithoutRealData(preview) || preview.data === undefined) {
     const expired = isApiErrorTag(preview.error, "InvitationNotFound");
 
     return (
@@ -122,14 +123,14 @@ export const AcceptInvitationPage = ({
           </LinkButton>
         ) : (
           <BusyButton
-            busy={preview.isFetching}
+            busy={preview.isFetching || session.isRetrying}
             busyLabel="Trying again…"
             className="w-full justify-center max-sm:h-11"
             onClick={() => {
               void preview.refetch();
 
-              if (session.error) {
-                void session.refetch();
+              if (session.isFailed) {
+                session.retry();
               }
             }}
             type="button"
@@ -142,14 +143,12 @@ export const AcceptInvitationPage = ({
     );
   }
 
-  if (!session.data && session.error) {
+  if (session.isFailed) {
     return (
       <PageLoadFailed
         description="Check your connection, then try again."
-        onRetry={() => {
-          void session.refetch();
-        }}
-        retrying={session.isRefetching}
+        onRetry={() => session.retry()}
+        retrying={session.isRetrying}
         title="Mailquilt couldn’t check your session"
       />
     );

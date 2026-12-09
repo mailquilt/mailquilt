@@ -1,7 +1,7 @@
 import { Navigate } from "@tanstack/react-router";
 import { createContext, useContext, useState } from "react";
 
-import { authClient } from "../auth/auth-client.ts";
+import { useRetryableSession } from "../auth/auth-client.ts";
 import { QuiltSlot } from "../brand/quilt-block.tsx";
 import { AuthHeading } from "./auth-layout.tsx";
 import { BusyButton } from "./busy-button.tsx";
@@ -39,17 +39,16 @@ export const useAccount = () => {
 export const SignedOutOnly = ({ children }: { children: React.ReactNode }) => {
   const {
     data: session,
-    error: sessionError,
-    isPending,
-    isRefetching,
-    refetch,
-  } = authClient.useSession();
+    isFailed,
+    isLoadingFirstTime,
+    isRetrying,
+    isSignedOut,
+    retry,
+  } = useRetryableSession();
 
-  const [settledSignedOut, setSettledSignedOut] = useState(
-    () => !isPending && !session && !sessionError
-  );
+  const [settledSignedOut, setSettledSignedOut] = useState(() => isSignedOut);
 
-  if (!settledSignedOut && !isPending && !session && !sessionError) {
+  if (!settledSignedOut && isSignedOut) {
     setSettledSignedOut(true);
   }
 
@@ -58,7 +57,7 @@ export const SignedOutOnly = ({ children }: { children: React.ReactNode }) => {
   }
 
   if (!settledSignedOut) {
-    if (isPending) {
+    if (isLoadingFirstTime) {
       return (
         <div className="flex justify-center py-12">
           <output aria-label="Loading">
@@ -68,7 +67,7 @@ export const SignedOutOnly = ({ children }: { children: React.ReactNode }) => {
       );
     }
 
-    if (sessionError) {
+    if (isFailed) {
       return (
         <>
           <QuiltSlot className="mb-7 size-12" />
@@ -78,12 +77,10 @@ export const SignedOutOnly = ({ children }: { children: React.ReactNode }) => {
             </AuthHeading>
           </div>
           <BusyButton
-            busy={isRefetching}
+            busy={isRetrying}
             busyLabel="Trying again…"
             className="w-full justify-center max-sm:h-11"
-            onClick={() => {
-              void refetch();
-            }}
+            onClick={retry}
             type="button"
             variant="primary"
           >

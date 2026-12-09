@@ -17,7 +17,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { delay, http, HttpResponse } from "msw";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -1176,6 +1176,93 @@ describe("contacts page", () => {
     const heading = screen.getByRole("heading", { level: 1 });
 
     expect(heading.textContent).toBe("Contacts");
+  });
+
+  it("shows LoadFailed instead of stale rows and keeps focus on Try again when retrying a failed next page", async () => {
+    let pageTwoCalls = 0;
+    const releaseRetry = Effect.runSync(Deferred.make<undefined>());
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contacts",
+        async ({ request }) => {
+          const after = new URL(request.url).searchParams.get("after");
+
+          if (after === null) {
+            return HttpResponse.json({
+              ...page([ADA]),
+              next: ADA.id,
+              total: 2,
+            });
+          }
+
+          pageTwoCalls += 1;
+
+          if (pageTwoCalls === 1) {
+            return HttpResponse.json(
+              { message: "Unavailable" },
+              { status: 503 }
+            );
+          }
+
+          await Effect.runPromise(Deferred.await(releaseRetry));
+
+          return HttpResponse.json({
+            ...page([ALAN]),
+            previous: ALAN.id,
+            start: 1,
+            total: 2,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(<PagingContacts />);
+
+    await expect(
+      screen.findByRole("row", { name: /ada@example\.com/u })
+    ).resolves.toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+
+    expect(screen.queryByRole("row", { name: /ada@example\.com/u })).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+      "Contacts"
+    );
+
+    retry.focus();
+    fireEvent.click(retry);
+
+    await expect
+      .poll(() => ({
+        active: document.activeElement === retry,
+        busy: retry.getAttribute("aria-busy"),
+        heading: screen.getByRole("heading", { level: 1 }).textContent,
+        label: retry.textContent,
+        staleRow: screen.queryByRole("row", { name: /ada@example\.com/u }),
+      }))
+      .toStrictEqual({
+        active: true,
+        busy: "true",
+        heading: "Contacts",
+        label: "Trying again…",
+        staleRow: null,
+      });
+
+    Effect.runSync(Deferred.succeed(releaseRetry, undefined));
+
+    await expect(
+      screen.findByRole("row", { name: /alan@example\.com/u })
+    ).resolves.toBeTruthy();
   });
 
   it("keeps ExportContactsDialog mounted across a readiness flip and restores focus to #main when closed", async () => {

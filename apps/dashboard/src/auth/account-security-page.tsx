@@ -6,6 +6,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Schema } from "effect";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import {
@@ -878,7 +879,6 @@ const SessionsTab = () => {
   const toasts = useConfirmationToast();
   const queryClient = useQueryClient();
   const { data: currentSession } = authClient.useSession();
-  const [retrying, setRetrying] = useState(false);
   const sessionsHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const sessionsQuery = useQuery({
@@ -981,7 +981,7 @@ const SessionsTab = () => {
     });
   };
 
-  if (sessionsQuery.isPending && !retrying) {
+  if (loadingFirstTime(sessionsQuery)) {
     return (
       <div className="mt-6 flex justify-center py-10">
         <output aria-label="Loading active sessions">
@@ -991,17 +991,18 @@ const SessionsTab = () => {
     );
   }
 
-  if (sessionsQuery.data === undefined && (sessionsQuery.isError || retrying)) {
+  if (
+    failedWithoutRealData(sessionsQuery) ||
+    sessionsQuery.data === undefined
+  ) {
     return (
       <div className="mt-6">
         <TableRegion label="Active sessions">
           <LoadFailed
-            onRetry={async () => {
-              setRetrying(true);
-              await sessionsQuery.refetch();
-              setRetrying(false);
+            onRetry={() => {
+              void sessionsQuery.refetch();
             }}
-            retrying={retrying || sessionsQuery.isFetching}
+            retrying={sessionsQuery.isFetching}
             title="Active sessions didn’t load"
           />
         </TableRegion>

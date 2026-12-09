@@ -17,7 +17,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
-import { loadingFirstTime } from "../api.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { useLists } from "../audience/audience-api.ts";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
@@ -209,7 +209,11 @@ export const NewCampaignPage = ({
     );
   }
 
-  if (templateId !== undefined && copiedTemplate === null && template.isError) {
+  if (
+    templateId !== undefined &&
+    copiedTemplate === null &&
+    failedWithoutRealData(template)
+  ) {
     return (
       <FormPage
         description="Write the email, choose who gets it, and save it as a draft."

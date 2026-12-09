@@ -13,6 +13,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { Deferred, Effect } from "effect";
 import { delay, http, HttpResponse } from "msw";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -462,5 +463,165 @@ describe("session gates", () => {
     fireEvent.click(screen.getByRole("button", { name: "Finish load" }));
 
     await expect.poll(() => document.activeElement?.id).toBe("main");
+  });
+
+  it("keeps Try again mounted and focused in its busy state while retrying a failed session check in SignedInApp", async () => {
+    let attempts = 0;
+    const releaseSecondAttempt = Effect.runSync(Deferred.make<undefined>());
+    const releaseThirdAttempt = Effect.runSync(Deferred.make<undefined>());
+
+    server.use(
+      http.get("*/api/auth/get-session", async () => {
+        attempts += 1;
+
+        if (attempts === 1) {
+          return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
+        }
+
+        if (attempts === 2) {
+          await Effect.runPromise(Deferred.await(releaseSecondAttempt));
+
+          return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
+        }
+
+        await Effect.runPromise(Deferred.await(releaseThirdAttempt));
+
+        return HttpResponse.json(SESSION);
+      })
+    );
+
+    renderAt("/");
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
+
+    fireEvent.click(retry);
+
+    await expect
+      .poll(() => ({
+        active: document.activeElement === retry,
+        busy: retry.getAttribute("aria-busy"),
+        label: retry.textContent,
+        loader: document.querySelector(".mq-frame-loading"),
+      }))
+      .toStrictEqual({
+        active: true,
+        busy: "true",
+        label: "Trying again…",
+        loader: null,
+      });
+
+    Effect.runSync(Deferred.succeed(releaseSecondAttempt, undefined));
+
+    await expect
+      .poll(() => ({
+        active: document.activeElement === retry,
+        busy: retry.getAttribute("aria-busy"),
+        label: retry.textContent,
+      }))
+      .toStrictEqual({
+        active: true,
+        busy: "false",
+        label: "Try again",
+      });
+
+    fireEvent.click(retry);
+
+    await expect
+      .poll(() => ({
+        active: document.activeElement === retry,
+        busy: retry.getAttribute("aria-busy"),
+      }))
+      .toStrictEqual({
+        active: true,
+        busy: "true",
+      });
+
+    Effect.runSync(Deferred.succeed(releaseThirdAttempt, undefined));
+
+    await expect(screen.findByText("Home for Ada")).resolves.toBeDefined();
+  });
+
+  it("keeps Try again mounted and focused in its busy state while retrying a failed session check in SignedOutOnly", async () => {
+    let attempts = 0;
+    const releaseSecondAttempt = Effect.runSync(Deferred.make<undefined>());
+    const releaseThirdAttempt = Effect.runSync(Deferred.make<undefined>());
+
+    server.use(
+      http.get("*/api/auth/get-session", async () => {
+        attempts += 1;
+
+        if (attempts === 1) {
+          return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
+        }
+
+        if (attempts === 2) {
+          await Effect.runPromise(Deferred.await(releaseSecondAttempt));
+
+          return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
+        }
+
+        await Effect.runPromise(Deferred.await(releaseThirdAttempt));
+
+        return HttpResponse.json(null);
+      })
+    );
+
+    renderAt("/sign-in");
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
+
+    fireEvent.click(retry);
+
+    await expect
+      .poll(() => ({
+        active: document.activeElement === retry,
+        busy: retry.getAttribute("aria-busy"),
+        label: retry.textContent,
+        loader: screen.queryByRole("status", { name: "Loading" }),
+      }))
+      .toStrictEqual({
+        active: true,
+        busy: "true",
+        label: "Trying again…",
+        loader: null,
+      });
+
+    Effect.runSync(Deferred.succeed(releaseSecondAttempt, undefined));
+
+    await expect
+      .poll(() => ({
+        active: document.activeElement === retry,
+        busy: retry.getAttribute("aria-busy"),
+        label: retry.textContent,
+      }))
+      .toStrictEqual({
+        active: true,
+        busy: "false",
+        label: "Try again",
+      });
+
+    fireEvent.click(retry);
+
+    await expect
+      .poll(() => ({
+        active: document.activeElement === retry,
+        busy: retry.getAttribute("aria-busy"),
+      }))
+      .toStrictEqual({
+        active: true,
+        busy: "true",
+      });
+
+    Effect.runSync(Deferred.succeed(releaseThirdAttempt, undefined));
+
+    await expect(
+      screen.findByRole("button", { name: "Sign in" })
+    ).resolves.toBeDefined();
   });
 });

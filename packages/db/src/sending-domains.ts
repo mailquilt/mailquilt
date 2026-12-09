@@ -25,6 +25,9 @@ const CheckJson = Schema.toCodecJson(SendingDomainCheck);
 const StoredCheckJson = Schema.toCodecJson(
   Schema.Struct({
     ...SendingDomainCheck.fields,
+    dnsHost: SendingDomainCheck.fields.dnsHost.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed("unknown" as const))
+    ),
     dnsZoneApex: SendingDomainCheck.fields.dnsZoneApex.pipe(
       Schema.withDecodingDefaultKey(Effect.succeed(null))
     ),
@@ -33,7 +36,7 @@ const StoredCheckJson = Schema.toCodecJson(
 
 const encodeCheck = Schema.encodeEffect(CheckJson);
 
-/** Decodes a stored `last_check` JSONB payload, defaulting pre-existing rows without `dnsZoneApex` to `null`. */
+/** Decodes a stored `last_check` JSONB payload, defaulting pre-existing rows without `dnsHost` to `"unknown"` and without `dnsZoneApex` to `null`. */
 export const decodeSendingDomainCheckJson =
   Schema.decodeUnknownEffect(StoredCheckJson);
 
