@@ -17,7 +17,7 @@ import {
 } from "effect";
 import { Digest, KeyFormat, SecureRandom, Signature } from "effect/crypto";
 import { Base64 } from "effect/encoding";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 
 const HTTPS_PORT = 443;
 
@@ -353,8 +353,9 @@ const messageOf = (envelope: Envelope) =>
  * Reads SNS messages from an SES connection's topic. The signing
  * certificate and subscription URLs must be HTTPS on `sns.<region>.amazonaws.com`.
  * Each is fetched only after the outbound guard has checked the host, with
- * Effect's `HttpClient`, which doesn't follow redirects; a certificate is kept
- * once read for the lifetime of the process, as SNS signs with one for months.
+ * `FetchHttpClient.RequestInit` set to `{ redirect: "manual" }` so fetch
+ * doesn't follow redirects; a certificate is kept once read for the lifetime
+ * of the process, as SNS signs with one for months.
  */
 export const sesNotificationsLayer = Layer.effect(
   SesNotifications,
@@ -376,6 +377,9 @@ export const sesNotificationsLayer = Layer.effect(
         );
 
         const response = yield* http.get(url.href).pipe(
+          Effect.provideService(FetchHttpClient.RequestInit, {
+            redirect: "manual",
+          }),
           Effect.flatMap((res) => {
             if (res.status >= 200 && res.status < 300) {
               return Effect.succeed(res);

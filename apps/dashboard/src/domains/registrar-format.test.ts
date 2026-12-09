@@ -43,6 +43,71 @@ describe("registrar-aware DNS formatting and BIND zone export", () => {
     expect(dnsHostMeta("cloudflare").label).toBe("Cloudflare");
   });
 
+  it("shortens subdomain Sending Domain records relative to the parent zone apex, never the subdomain itself", () => {
+    expect(
+      formatRecordNameForHost(
+        "s1._domainkey.news.example.com",
+        "example.com",
+        "cloudflare",
+        false
+      )
+    ).toBe("s1._domainkey.news");
+    expect(
+      formatRecordNameForHost(
+        "_dmarc.news.example.com",
+        "example.com",
+        "cloudflare",
+        false
+      )
+    ).toBe("_dmarc.news");
+    expect(
+      formatRecordNameForHost(
+        "news.example.com",
+        "example.com",
+        "cloudflare",
+        false
+      )
+    ).toBe("news");
+    expect(
+      formatRecordNameForHost(
+        "bounce.news.example.com",
+        "example.com",
+        "cloudflare",
+        false
+      )
+    ).toBe("bounce.news");
+    expect(
+      formatRecordNameForHost(
+        "_dmarc.example.com",
+        "example.com",
+        "cloudflare",
+        false
+      )
+    ).toBe("_dmarc");
+  });
+
+  it("keeps full host names whenever the zone apex is unknown", () => {
+    expect(
+      formatRecordNameForHost(
+        "s1._domainkey.news.example.com",
+        null,
+        "cloudflare",
+        false
+      )
+    ).toBe("s1._domainkey.news.example.com");
+    expect(
+      formatRecordNameForHost(
+        "_dmarc.news.example.com",
+        undefined,
+        "cloudflare",
+        false
+      )
+    ).toBe("_dmarc.news.example.com");
+    expect(
+      formatRecordNameForHost("news.example.com", null, "cloudflare", false)
+    ).toBe("news.example.com");
+  });
+
   it("generates an RFC 1035 BIND zone file for records with known values", () => {
     const zone = buildBindZoneFile("acme.example", [
       {

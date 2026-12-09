@@ -137,6 +137,53 @@ describe("merge-tag rendering", () => {
     );
   });
 
+  it("ignores quotes and tags inside HTML5 RAWTEXT, RCDATA, and SCRIPT elements so subsequent unquoted attributes stay escaped", () => {
+    const fields = { first_name: "Ada onclick=alert(1)" };
+
+    assert.strictEqual(
+      renderMergeTagsHtml(
+        `<style>/* <x a=' */</style><p title={{ first_name }}>hi</p>`,
+        { fields }
+      ),
+      `<style>/* <x a=' */</style><p title=Ada&#32;onclick&#61;alert(1)>hi</p>`
+    );
+
+    for (const element of [
+      "style",
+      "title",
+      "textarea",
+      "script",
+      "xmp",
+      "iframe",
+      "noembed",
+      "noframes",
+    ]) {
+      assert.strictEqual(
+        renderMergeTagsHtml(
+          `<${element}>/* <x a=' </${element}x> </${element}</${element} ><p title={{ first_name }}>hi</p>`,
+          { fields }
+        ),
+        `<${element}>/* <x a=' </${element}x> </${element}</${element} ><p title=Ada&#32;onclick&#61;alert(1)>hi</p>`
+      );
+    }
+
+    assert.strictEqual(
+      renderMergeTagsHtml(
+        `</style><p title={{ first_name }}>hi</p><textarea data-a={{ missing }} placeholder={{ first_name }}>/* <x a=' */</TEXTAREA/><p data-b={{ first_name }}>ok</p>`,
+        { fields }
+      ),
+      `</style><p title=Ada&#32;onclick&#61;alert(1)>hi</p><textarea data-a="" placeholder=Ada&#32;onclick&#61;alert(1)>/* <x a=' */</TEXTAREA/><p data-b=Ada&#32;onclick&#61;alert(1)>ok</p>`
+    );
+
+    assert.strictEqual(
+      renderMergeTagsHtml(
+        `<style>/* {{ first_name }} <x a=' */</style><p title={{ first_name }}>hi</p>`,
+        { fields }
+      ),
+      `<style>/* Ada onclick=alert(1) <x a=' */</style><p title=Ada&#32;onclick&#61;alert(1)>hi</p>`
+    );
+  });
+
   it("keeps HTML attribute parsing synchronized when an unquoted merge tag resolves to empty", () => {
     const withQuotedNext = renderMergeTagsHtml(
       `<p data-a={{ missing }} class="foo {{ evil }}">Hi</p>`,

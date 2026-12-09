@@ -12,7 +12,7 @@ import { OutboundGuardFromEnv } from "./outbound-guard.ts";
  */
 export const SesNotificationsLive = sesNotificationsLayer.pipe(
   Layer.provide(
-    FetchHttpClient.layer.pipe(
+    Layer.fresh(FetchHttpClient.layer).pipe(
       Layer.provide(
         Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })
       )

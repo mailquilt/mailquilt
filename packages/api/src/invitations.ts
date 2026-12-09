@@ -8,10 +8,12 @@ import {
   resendInvitation,
   revokeInvitation,
 } from "@repo/core";
+import { INVITATION_SEND_LIMIT } from "@repo/domain";
 import { Effect } from "effect";
 import { HttpEffect, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
+import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
 /** Invitations to join an Organization: owner management plus token preview and accept. */
@@ -28,12 +30,28 @@ export const InvitationsHandlers = HttpApiBuilder.group(
       )
       .handle("create", ({ params, payload }) =>
         inviteMember(payload.email, payload.role).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: INVITATION_SEND_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
           asMemberOf(params.organizationId, "owner"),
           signedIn
         )
       )
       .handle("resend", ({ params }) =>
         resendInvitation(params.invitationId).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: INVITATION_SEND_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
           asMemberOf(params.organizationId, "owner"),
           signedIn
         )

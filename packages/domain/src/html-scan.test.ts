@@ -86,7 +86,54 @@ describe("HTML escaping and HTML5 tag/comment scanning", () => {
     );
   });
 
-  it("finds the last closing body tag outside HTML5 comments and quoted attributes", () => {
+  it("skips tag-like content and quotes inside HTML5 RAWTEXT, RCDATA, and SCRIPT elements", () => {
+    const repro = `<style>/* <x a=' */</style><a href="https://example.com">click</a>`;
+    const reproAnchors = scanHtmlOpenTags(repro, "a");
+
+    assert.strictEqual(reproAnchors.length, 1);
+    assert.strictEqual(
+      reproAnchors[0]?.attributes.find((attr) => attr.name === "href")?.value,
+      "https://example.com"
+    );
+
+    const rawElements = [
+      "style",
+      "title",
+      "textarea",
+      "script",
+      "xmp",
+      "iframe",
+      "noembed",
+      "noframes",
+    ];
+
+    for (const element of rawElements) {
+      const html = `<${element}>/* <x a=' <a href="https://inside.example/${element}"> </${element}x> </${element}</${element} ><a href="https://after.example/${element}">ok</a>`;
+      const anchors = scanHtmlOpenTags(html, "a");
+
+      assert.deepStrictEqual(
+        anchors.map(
+          (tag) => tag.attributes.find((attr) => attr.name === "href")?.value
+        ),
+        [`https://after.example/${element}`]
+      );
+    }
+
+    const withVariants = [
+      `<STYLE type="text/css">/* </title> </style1> </</STYLE/><a href="https://good.example/1">`,
+      `<script/>const a = '<a href="https://in-script.example">';</SCRIPT ><a href="https://good.example/2">`,
+      `<textarea>unclosed <a href="https://unclosed.example">`,
+    ].join("");
+
+    assert.deepStrictEqual(
+      scanHtmlOpenTags(withVariants, "a").map(
+        (tag) => tag.attributes.find((attr) => attr.name === "href")?.value
+      ),
+      ["https://good.example/1", "https://good.example/2"]
+    );
+  });
+
+  it("finds the last closing body tag outside HTML5 comments, attributes, and RAWTEXT/RCDATA/SCRIPT elements", () => {
     const html =
       '<html><body><div title="</body>"></div><!-- </body> --!><!--><!---></body></html><!-- </body> -->';
 
@@ -96,5 +143,23 @@ describe("HTML escaping and HTML5 tag/comment scanning", () => {
     assert.strictEqual(html.slice(index, (index ?? 0) + 7), "</body>");
     assert.strictEqual(index, html.indexOf("</body></html>"));
     assert.isUndefined(findLastClosingBodyIndex("<html><body><!-- </body>"));
+
+    assert.isUndefined(
+      findLastClosingBodyIndex("<style>/* </body> */</style><p>hi</p>")
+    );
+    assert.isUndefined(
+      findLastClosingBodyIndex("<title></body></title><p>hi</p>")
+    );
+    assert.isUndefined(
+      findLastClosingBodyIndex("<textarea></body></textarea><p>hi</p>")
+    );
+
+    const withRealBodyAfterRaw =
+      "<html><head><style>/* </body> */</style></head><body><p>hi</p></body></html>";
+
+    assert.strictEqual(
+      findLastClosingBodyIndex(withRealBodyAfterRaw),
+      withRealBodyAfterRaw.indexOf("</body></html>")
+    );
   });
 });

@@ -16,9 +16,20 @@ import { sendingDomains } from "./schema.ts";
 
 const CheckJson = Schema.toCodecJson(SendingDomainCheck);
 
+const StoredCheckJson = Schema.toCodecJson(
+  Schema.Struct({
+    ...SendingDomainCheck.fields,
+    dnsZoneApex: SendingDomainCheck.fields.dnsZoneApex.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed(null))
+    ),
+  })
+);
+
 const encodeCheck = Schema.encodeEffect(CheckJson);
 
-const decodeCheck = Schema.decodeUnknownEffect(CheckJson);
+/** Decodes a stored `last_check` JSONB payload, defaulting pre-existing rows without `dnsZoneApex` to `null`. */
+export const decodeSendingDomainCheckJson =
+  Schema.decodeUnknownEffect(StoredCheckJson);
 
 const decodeSendingDomain = Schema.decodeUnknownEffect(SendingDomain);
 
@@ -27,7 +38,10 @@ type SendingDomainRow = typeof sendingDomains.$inferSelect;
 const toSendingDomain = (row: SendingDomainRow) =>
   Effect.gen(function* toDomain() {
     return yield* decodeSendingDomain({
-      check: row.lastCheck === null ? null : yield* decodeCheck(row.lastCheck),
+      check:
+        row.lastCheck === null
+          ? null
+          : yield* decodeSendingDomainCheckJson(row.lastCheck),
       createdAt: DateTime.fromDateUnsafe(row.createdAt),
       dkimSelectors: row.dkimSelectors,
       domain: row.domain,

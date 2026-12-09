@@ -318,6 +318,7 @@ describe("checking a Sending Domain's DNS", () => {
           status: "pass",
         },
         dnsHost: "unknown",
+        dnsZoneApex: null,
         returnPath: {
           aligned: true,
           hasMx: true,
@@ -473,6 +474,65 @@ describe("checking a Sending Domain's DNS", () => {
         );
 
         assert.strictEqual(check.returnPath?.hasMx, false);
+      })
+  );
+
+  it.effect(
+    "records the matched parent NS zone apex alongside the DNS host for a subdomain Sending Domain",
+    () =>
+      Effect.gen(function* subdomainParentZone() {
+        const check = yield* checkSendingDomainDns({
+          dkimSelectors: ["s1"],
+          domain: "news.example.com",
+          returnPath: null,
+        }).pipe(
+          Effect.provide(
+            zone({
+              "example.com": [
+                Dns.makeRecordUnsafe("NS", {
+                  host: Host.domainNameFromStringUnsafe(
+                    "ada.ns.cloudflare.com."
+                  ),
+                }),
+              ],
+            })
+          )
+        );
+
+        assert.strictEqual(check.dnsHost, "cloudflare");
+        assert.strictEqual(check.dnsZoneApex, "example.com");
+      })
+  );
+
+  it.effect(
+    "records the subdomain itself as the NS zone apex when it is delegated separately",
+    () =>
+      Effect.gen(function* delegatedSubdomainZone() {
+        const check = yield* checkSendingDomainDns({
+          dkimSelectors: ["s1"],
+          domain: "news.example.com",
+          returnPath: null,
+        }).pipe(
+          Effect.provide(
+            zone({
+              "example.com": [
+                Dns.makeRecordUnsafe("NS", {
+                  host: Host.domainNameFromStringUnsafe("ns1.porkbun.com."),
+                }),
+              ],
+              "news.example.com": [
+                Dns.makeRecordUnsafe("NS", {
+                  host: Host.domainNameFromStringUnsafe(
+                    "ada.ns.cloudflare.com."
+                  ),
+                }),
+              ],
+            })
+          )
+        );
+
+        assert.strictEqual(check.dnsHost, "cloudflare");
+        assert.strictEqual(check.dnsZoneApex, "news.example.com");
       })
   );
 

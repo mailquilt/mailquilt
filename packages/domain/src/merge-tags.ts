@@ -5,6 +5,7 @@ import {
   advanceHtmlState,
   escapeHtml,
   escapeHtmlUnquotedAttr,
+  INITIAL_HTML_SCAN_STATE,
   isHtmlWhitespace,
 } from "./html-scan.ts";
 import type { HtmlScanState } from "./html-scan.ts";
@@ -310,7 +311,7 @@ const renderMergeTags = (
 
   const tracker: RenderHtmlState = {
     emptyBeforeAttrValue: false,
-    htmlState: "outside",
+    htmlState: INITIAL_HTML_SCAN_STATE,
   };
 
   const pushPart = (chunk: string) => {
@@ -332,7 +333,7 @@ const renderMergeTags = (
 
       if (isHtmlWhitespace(nextChar) || nextChar === ">" || nextChar === "/") {
         pushPart('""');
-        tracker.htmlState = "tag-space";
+        tracker.htmlState = advanceHtmlState(tracker.htmlState, '""', 0, 2);
       }
 
       tracker.emptyBeforeAttrValue = false;
@@ -400,11 +401,16 @@ const renderMergeTags = (
 
     pushPart(formatted);
 
-    if (trackHtmlState && tracker.htmlState === "before-attr-value") {
+    if (trackHtmlState) {
       if (formatted.length > 0) {
-        tracker.htmlState = "unquoted-attr";
+        tracker.htmlState = advanceHtmlState(
+          tracker.htmlState,
+          formatted,
+          0,
+          formatted.length
+        );
         tracker.emptyBeforeAttrValue = false;
-      } else {
+      } else if (tracker.htmlState.mode === "before-attr-value") {
         tracker.emptyBeforeAttrValue = true;
       }
     }
@@ -442,7 +448,7 @@ export const renderMergeTagsHtml = (
     template,
     context,
     (value, state) =>
-      state === "before-attr-value" || state === "unquoted-attr"
+      state.mode === "before-attr-value" || state.mode === "unquoted-attr"
         ? escapeHtmlUnquotedAttr(value)
         : escapeHtml(value),
     HTML_LIMITS,
