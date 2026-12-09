@@ -176,7 +176,7 @@ describe("no-op state changes skip duplicate security events and alert emails", 
           }),
           Layer.succeed(Members, {
             list: Effect.sync(() => [currentMember()]),
-            remove: () => Effect.void,
+            remove: () => Effect.succeed({ email: "member@example.com" }),
             updateRole: (_id, role) =>
               Effect.sync(() => {
                 const previousRole = currentRole;
@@ -290,7 +290,8 @@ describe("no-op state changes skip duplicate security events and alert emails", 
 
                 return { changed, connection: makeConnection() };
               }),
-            remove: () => Effect.void,
+            remove: () =>
+              Effect.succeed({ name: "Primary SMTP", provider: "smtp" }),
             takeSendSlot: () => Effect.succeed(Option.none()),
             update: () => Effect.die("unused"),
             withCredentials: () => Effect.die("unused"),

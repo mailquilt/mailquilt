@@ -45,7 +45,7 @@ export class Members extends Context.Service<
     readonly remove: (
       memberId: MemberId
     ) => Effect.Effect<
-      void,
+      { readonly email: string },
       | MemberNotFound
       | LastOwnerRequired
       | OrganizationNotFound
@@ -154,16 +154,20 @@ export const removeMember = (memberId: MemberId) =>
     yield* checkRecentSignIn;
     const members = yield* Members;
     const organizations = yield* Organizations;
-    const detail = `Removed member ${memberId}.`;
 
-    const { organizationName, ownerEmails } =
+    const { detail, organizationName, ownerEmails } =
       yield* withSecurityEventTransaction(
         Effect.gen(function* removeAndRecord() {
           const before = yield* organizations.ownerEmails;
-          yield* members.remove(memberId);
-          yield* recordSecurityEvent("member_removed", detail);
+          const removed = yield* members.remove(memberId);
+          const summary = `Removed member ${removed.email}.`;
+          yield* recordSecurityEvent("member_removed", summary);
 
-          return before;
+          return {
+            detail: summary,
+            organizationName: before.organizationName,
+            ownerEmails: before.ownerEmails,
+          };
         })
       );
 

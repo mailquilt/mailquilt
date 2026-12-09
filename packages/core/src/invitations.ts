@@ -102,7 +102,7 @@ export class Invitations extends Context.Service<
     readonly revoke: (
       invitationId: InvitationId
     ) => Effect.Effect<
-      void,
+      { readonly email: string },
       InvitationNotFound | OrganizationNotFound | InsufficientRole,
       CurrentOrganization | CurrentUser
     >;
@@ -295,10 +295,10 @@ export const revokeInvitation = (invitationId: InvitationId) =>
 
     yield* withSecurityEventTransaction(
       Effect.gen(function* revokeAndRecordInvitation() {
-        yield* invitations.revoke(invitationId);
+        const revoked = yield* invitations.revoke(invitationId);
         yield* recordSecurityEvent(
           "invitation_revoked",
-          `Revoked invitation ${invitationId}.`
+          `Revoked invitation to ${revoked.email}.`
         );
       })
     );

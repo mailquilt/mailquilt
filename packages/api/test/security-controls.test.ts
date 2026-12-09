@@ -636,6 +636,15 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.isTrue(kinds.has("provider_connection_updated"));
           assert.isTrue(kinds.has("provider_connection_deleted"));
 
+          const deletedConnectionEvent = page.events.find(
+            (event) => event.kind === "provider_connection_deleted"
+          );
+
+          assert.strictEqual(
+            deletedConnectionEvent?.summary,
+            'Removed provider connection "Relay v2" (smtp).'
+          );
+
           for (const event of page.events) {
             assert.isTrue(event.id.startsWith("sec_"));
             assert.notInclude(event.summary, "super-secret-smtp-password");

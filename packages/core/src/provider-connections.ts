@@ -191,10 +191,11 @@ export class ProviderConnections extends Context.Service<
       | InsufficientRole,
       CurrentOrganization | CurrentUser
     >;
-    readonly remove: (
-      id: ProviderConnectionId
-    ) => Effect.Effect<
-      void,
+    readonly remove: (id: ProviderConnectionId) => Effect.Effect<
+      {
+        readonly name: string;
+        readonly provider: ProviderConnection["provider"];
+      },
       ProviderConnectionNotFound | OrganizationNotFound | InsufficientRole,
       CurrentOrganization | CurrentUser
     >;
@@ -521,28 +522,21 @@ export const deleteProviderConnection = (id: ProviderConnectionId) =>
     const connections = yield* ProviderConnections;
     const organizationId = yield* currentOrganizationId;
 
-    const existing = yield* whenTelemetryEnabled(
-      connections.all.pipe(
-        Effect.map((list) => list.find((item) => item.id === id))
-      )
-    );
-
-    const detail = `Removed provider connection ${id}.`;
-
-    yield* withSecurityEventTransaction(
+    const { detail, provider } = yield* withSecurityEventTransaction(
       Effect.gen(function* removeAndRecord() {
-        yield* connections.remove(id);
-        yield* recordSecurityEvent("provider_connection_deleted", detail);
+        const removed = yield* connections.remove(id);
+        const summary = `Removed provider connection "${removed.name}" (${removed.provider}).`;
+        yield* recordSecurityEvent("provider_connection_deleted", summary);
+
+        return { detail: summary, provider: removed.provider };
       })
     );
 
-    if (Option.isSome(existing) && existing.value !== undefined) {
-      yield* captureTelemetry({
-        event: "provider_connection_deleted",
-        organizationId,
-        properties: { provider: existing.value.provider },
-      });
-    }
+    yield* captureTelemetry({
+      event: "provider_connection_deleted",
+      organizationId,
+      properties: { provider },
+    });
 
     yield* notifyOrganizationOwners({
       action: "Provider connection removed",

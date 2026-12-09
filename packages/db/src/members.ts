@@ -81,7 +81,7 @@ export const MembersLive = Layer.effect(
           const organizationId = yield* currentOrganizationId;
           const actorId = yield* currentUserId;
 
-          yield* db
+          return yield* db
             .transaction(() =>
               Effect.gen(function* removeInsideTransaction() {
                 yield* requireActingRole(
@@ -93,8 +93,13 @@ export const MembersLive = Layer.effect(
                 );
 
                 const [target] = yield* db
-                  .select({ id: members.id, role: members.role })
+                  .select({
+                    email: users.email,
+                    id: members.id,
+                    role: members.role,
+                  })
                   .from(members)
+                  .innerJoin(users, eq(users.id, members.userId))
                   .where(
                     and(
                       eq(members.organizationId, organizationId),
@@ -123,6 +128,8 @@ export const MembersLive = Layer.effect(
                     )
                   )
                   .pipe(Effect.orDie);
+
+                return { email: target.email };
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
