@@ -1,5 +1,5 @@
 import { Link } from "@cloudflare/kumo";
-import { useLocation } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useInstanceStatusOfGate } from "../instance/setup-gate.tsx";
 import { AuthHeading } from "../layout/auth-layout.tsx";
@@ -23,6 +23,7 @@ export const SignInPage = ({
     useInstanceStatusOfGate();
 
   const { state } = useLocation();
+  const navigate = useNavigate();
 
   return (
     <SignedOutOnly>
@@ -39,6 +40,13 @@ export const SignInPage = ({
         initialError={callbackError}
         initialTwoFactor={twoFactorRedirect}
         magicLinkEnabled={magicLinkEnabled}
+        onTwoFactorChange={(active) => {
+          void navigate({
+            replace: true,
+            search: active ? { twoFactorRedirect: true } : {},
+            to: "/sign-in",
+          });
+        }}
         socialProviders={socialProviders}
         turnstileSiteKey={turnstileSiteKey}
       />

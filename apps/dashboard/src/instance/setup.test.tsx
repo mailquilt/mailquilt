@@ -120,6 +120,8 @@ const renderAt = (path: string, queryClient = createTestQueryClient()) => {
   );
   // WARNING: the auth client keeps one session store per module; refetch it so each test starts from its own answer.
   act(() => authClient.$store.notify("$sessionSignal"));
+
+  return router;
 };
 
 const statusPayload = (status: { setUp: boolean; signUp: string }) => ({
@@ -619,5 +621,34 @@ describe("first-run setup", () => {
     await expect(
       screen.findByText("Instance settings, welcome")
     ).resolves.toBeDefined();
+  });
+
+  it("sets and clears the twoFactorRedirect search parameter around the two-factor sign-in step", async () => {
+    answerStatus({ setUp: true, signUp: "invite-only" });
+    server.use(
+      http.post("*/api/auth/sign-in/email", () =>
+        HttpResponse.json({ twoFactorRedirect: true })
+      )
+    );
+
+    const router = renderAt("/sign-in");
+
+    fireEvent.change(await screen.findByLabelText("Email"), {
+      target: { value: "grace@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "an instance admin's password" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await screen.findByLabelText("Verification code");
+    await expect
+      .poll(() => router.state.location.searchStr)
+      .toBe("?twoFactorRedirect=true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
+
+    await screen.findByLabelText("Email");
+    await expect.poll(() => router.state.location.searchStr).toBe("");
   });
 });

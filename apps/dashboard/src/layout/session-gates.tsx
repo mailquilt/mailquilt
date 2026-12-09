@@ -1,5 +1,5 @@
 import { Navigate } from "@tanstack/react-router";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
 
 import { authClient } from "../auth/auth-client.ts";
 import { QuiltSlot } from "../brand/quilt-block.tsx";
@@ -45,43 +45,53 @@ export const SignedOutOnly = ({ children }: { children: React.ReactNode }) => {
     refetch,
   } = authClient.useSession();
 
-  if (isPending) {
-    return (
-      <div className="flex justify-center py-12">
-        <output aria-label="Loading">
-          <PatchLoader />
-        </output>
-      </div>
-    );
-  }
+  const [settledSignedOut, setSettledSignedOut] = useState(
+    () => !isPending && !session && !sessionError
+  );
 
-  if (!session && sessionError) {
-    return (
-      <>
-        <QuiltSlot className="mb-7 size-12" />
-        <div role="alert">
-          <AuthHeading description="Check your connection, then try again.">
-            Mailquilt couldn’t check your session
-          </AuthHeading>
-        </div>
-        <BusyButton
-          busy={isRefetching}
-          busyLabel="Trying again…"
-          className="w-full justify-center max-sm:h-11"
-          onClick={() => {
-            void refetch();
-          }}
-          type="button"
-          variant="primary"
-        >
-          Try again
-        </BusyButton>
-      </>
-    );
+  if (!settledSignedOut && !isPending && !session && !sessionError) {
+    setSettledSignedOut(true);
   }
 
   if (session) {
     return <Navigate replace to="/" />;
+  }
+
+  if (!settledSignedOut) {
+    if (isPending) {
+      return (
+        <div className="flex justify-center py-12">
+          <output aria-label="Loading">
+            <PatchLoader />
+          </output>
+        </div>
+      );
+    }
+
+    if (sessionError) {
+      return (
+        <>
+          <QuiltSlot className="mb-7 size-12" />
+          <div role="alert">
+            <AuthHeading description="Check your connection, then try again.">
+              Mailquilt couldn’t check your session
+            </AuthHeading>
+          </div>
+          <BusyButton
+            busy={isRefetching}
+            busyLabel="Trying again…"
+            className="w-full justify-center max-sm:h-11"
+            onClick={() => {
+              void refetch();
+            }}
+            type="button"
+            variant="primary"
+          >
+            Try again
+          </BusyButton>
+        </>
+      );
+    }
   }
 
   return children;
