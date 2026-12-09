@@ -1,4 +1,3 @@
-import { Navigate } from "@tanstack/react-router";
 import { createContext, useContext, useState } from "react";
 
 import { useRetryableSession } from "../auth/auth-client.ts";
@@ -6,6 +5,7 @@ import { QuiltSlot } from "../brand/quilt-block.tsx";
 import { AuthHeading } from "./auth-layout.tsx";
 import { BusyButton } from "./busy-button.tsx";
 import { PatchLoader } from "./empty-state.tsx";
+import { Redirect } from "./redirect.tsx";
 
 export interface Account {
   readonly id: string;
@@ -53,7 +53,7 @@ export const SignedOutOnly = ({ children }: { children: React.ReactNode }) => {
   }
 
   if (session) {
-    return <Navigate replace to="/" />;
+    return <Redirect replace to="/" />;
   }
 
   if (!settledSignedOut) {

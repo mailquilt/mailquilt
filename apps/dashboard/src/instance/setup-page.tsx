@@ -1,5 +1,5 @@
 import { Banner, Button, Checkbox } from "@cloudflare/kumo";
-import { Navigate, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useId, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
@@ -11,6 +11,7 @@ import { NewAccountForm } from "../auth/new-account-form.tsx";
 import { TurnstileWidget } from "../auth/turnstile-widget.tsx";
 import { WarningIcon } from "../icons/icons.tsx";
 import { AuthHeading } from "../layout/auth-layout.tsx";
+import { Redirect } from "../layout/redirect.tsx";
 import { useMarkSetUp, useSetUpInstance } from "./instance-api.ts";
 import { useInstanceStatusOfGate } from "./setup-gate.tsx";
 import { TelemetryDocsLink } from "./telemetry-docs-link.tsx";
@@ -45,7 +46,7 @@ export const SetupPage = () => {
 
   // WARNING: only before a try; afterwards this page leads the way itself, and a redirect here would cut in front of it.
   if (status.setUp && setUp.isIdle) {
-    return <Navigate replace to="/sign-in" />;
+    return <Redirect replace to="/sign-in" />;
   }
 
   const taken = isApiErrorTag(setUp.error, "SetupClosed");

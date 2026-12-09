@@ -1,8 +1,9 @@
 import { TemplateIdSchema } from "@repo/domain";
-import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { Option, Schema } from "effect";
 
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
+import { Redirect } from "../../../layout/redirect.tsx";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
 import { EditTemplatePage } from "../../../templates/template-editor-page.tsx";
 import { TEMPLATES_NEED_AN_ORGANIZATION } from "../../../templates/template-search.ts";
@@ -15,7 +16,7 @@ const EditTemplate = () => {
   const parsedId = decodeTemplateId(templateId);
 
   if (Option.isNone(parsedId)) {
-    return <Navigate replace to="/templates" />;
+    return <Redirect replace to="/templates" />;
   }
 
   if (!active) {

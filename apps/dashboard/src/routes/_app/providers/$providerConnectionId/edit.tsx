@@ -1,8 +1,9 @@
 import { ProviderConnectionIdSchema } from "@repo/domain";
-import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { Schema } from "effect";
 
 import { NeedsOrganization } from "../../../../audience/needs-organization.tsx";
+import { Redirect } from "../../../../layout/redirect.tsx";
 import { useOrganizations } from "../../../../organizations/organizations.tsx";
 import { EditPage } from "../../../../providers/connection-pages.tsx";
 import { PROVIDERS_NEED_AN_ORGANIZATION } from "../../../../providers/provider-search.ts";
@@ -14,7 +15,7 @@ const Edit = () => {
   const { providerConnectionId } = Route.useParams();
 
   if (!isConnectionId(providerConnectionId)) {
-    return <Navigate replace to="/providers" />;
+    return <Redirect replace to="/providers" />;
   }
 
   if (!active) {

@@ -1,9 +1,10 @@
 import type { InstanceStatus } from "@repo/domain";
-import { Navigate, useLocation } from "@tanstack/react-router";
+import { useLocation } from "@tanstack/react-router";
 import { createContext, useContext } from "react";
 
 import { loadingFirstTime } from "../api.ts";
 import { PageLoadFailed, PageLoading } from "../layout/page-states.tsx";
+import { Redirect } from "../layout/redirect.tsx";
 import { useInstanceStatus } from "./instance-api.ts";
 
 const SETUP_PATH = "/setup";
@@ -49,7 +50,7 @@ export const SetupGate = ({ children }: { children: React.ReactNode }) => {
   }
 
   if (!status.setUp && pathname !== SETUP_PATH) {
-    return <Navigate replace to={SETUP_PATH} />;
+    return <Redirect replace to={SETUP_PATH} />;
   }
 
   return (

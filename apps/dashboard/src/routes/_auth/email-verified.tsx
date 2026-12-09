@@ -1,13 +1,13 @@
 import {
   createFileRoute,
   deepEqual,
-  Navigate,
   redirect,
   useNavigate,
 } from "@tanstack/react-router";
 import { Effect, Schema } from "effect";
 
 import { LinkExpired } from "../../auth/link-expired.tsx";
+import { Redirect } from "../../layout/redirect.tsx";
 
 const decodeVerifiedSearch = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -22,7 +22,7 @@ const IntoTheAppOrLinkExpired = () => {
   const navigate = useNavigate();
 
   if (!error) {
-    return <Navigate replace to="/" />;
+    return <Redirect replace to="/" />;
   }
 
   return (
