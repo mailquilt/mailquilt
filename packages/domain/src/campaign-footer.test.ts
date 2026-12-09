@@ -91,4 +91,15 @@ describe("a Campaign email's footer", () => {
       assert.match(html, /Acme<\/p><\/body><\/html>$/u);
     }
   });
+
+  it("ignores closing body tags inside RAWTEXT and RCDATA elements when placing the footer", () => {
+    const html = withFooterHtml("<style>/* </body> */</style><p>hi</p>", {
+      addressLine: "Acme",
+      preferencesUrl: PREFERENCES,
+      unsubscribeUrl: URL,
+    });
+
+    assert.isTrue(html.startsWith("<style>/* </body> */</style><p>hi</p><p "));
+    assert.match(html, /Acme<\/p>$/u);
+  });
 });
