@@ -58,11 +58,27 @@ const isAsciiLetterChar = (char: string) => {
   return isAsciiLetterCode(char.codePointAt(0) ?? 0);
 };
 
-/** Incremental HTML5 tokenizer state tracked across template fragments. */
-export type HtmlScanState =
+const RAW_TEXT_ELEMENTS = new Set([
+  "iframe",
+  "noembed",
+  "noframes",
+  "script",
+  "style",
+  "textarea",
+  "title",
+  "xmp",
+]);
+
+const MAX_RAW_TEXT_TAG_LENGTH = 8;
+
+const toRawTextTag = (name: string) =>
+  RAW_TEXT_ELEMENTS.has(name) ? name : null;
+
+type HtmlScanMode =
   | "outside"
   | "lt"
   | "end-tag-open"
+  | "end-tag-name"
   | "bang"
   | "bogus-comment"
   | "comment-open-dash"
@@ -79,198 +95,381 @@ export type HtmlScanState =
   | "before-attr-value"
   | "dq-attr"
   | "sq-attr"
-  | "unquoted-attr";
+  | "unquoted-attr"
+  | "rawtext"
+  | "rawtext-lt"
+  | "rawtext-end-tag-open"
+  | "rawtext-end-tag-name";
 
-const stepOutside = (char: string) =>
-  (char === "<" ? "lt" : "outside") satisfies HtmlScanState;
+/** Incremental HTML5 tokenizer state tracked across template fragments. */
+export interface HtmlScanState {
+  readonly mode: HtmlScanMode;
+  readonly rawTag: string | null;
+  readonly tagName: string;
+}
 
-const stepLt = (char: string) => {
+/** Starting HTML5 tokenizer state outside any tag, comment, or raw-text element. */
+export const INITIAL_HTML_SCAN_STATE: HtmlScanState = {
+  mode: "outside",
+  rawTag: null,
+  tagName: "",
+};
+
+interface MutableHtmlScanState {
+  mode: HtmlScanMode;
+  rawTag: string | null;
+  tagName: string;
+}
+
+const finishTag = (state: MutableHtmlScanState) => {
+  state.mode = state.rawTag === null ? "outside" : "rawtext";
+  state.tagName = "";
+};
+
+const stepOutside = (state: MutableHtmlScanState, char: string) => {
+  if (char === "<") {
+    state.mode = "lt";
+  }
+};
+
+const stepLt = (state: MutableHtmlScanState, char: string) => {
   if (char === "!") {
-    return "bang" satisfies HtmlScanState;
+    state.mode = "bang";
+
+    return;
   }
 
   if (char === "/") {
-    return "end-tag-open" satisfies HtmlScanState;
+    state.mode = "end-tag-open";
+
+    return;
   }
 
   if (char === "?") {
-    return "bogus-comment" satisfies HtmlScanState;
+    state.mode = "bogus-comment";
+
+    return;
   }
 
   if (char === "<") {
-    return "lt" satisfies HtmlScanState;
+    state.mode = "lt";
+
+    return;
   }
 
-  return (
-    isAsciiLetterChar(char) ? "tag-open" : "outside"
-  ) satisfies HtmlScanState;
+  if (isAsciiLetterChar(char)) {
+    state.mode = "tag-open";
+    state.rawTag = null;
+    state.tagName = char.toLowerCase();
+
+    return;
+  }
+
+  state.mode = "outside";
 };
 
-const stepEndTagOpen = (char: string) => {
+const stepEndTagOpen = (state: MutableHtmlScanState, char: string) => {
   if (char === ">") {
-    return "outside" satisfies HtmlScanState;
+    state.mode = "outside";
+
+    return;
   }
 
-  return (
-    isAsciiLetterChar(char) ? "tag-open" : "bogus-comment"
-  ) satisfies HtmlScanState;
+  if (isAsciiLetterChar(char)) {
+    state.mode = "end-tag-name";
+    state.rawTag = null;
+    state.tagName = "";
+
+    return;
+  }
+
+  state.mode = "bogus-comment";
 };
 
-const stepBang = (char: string) => {
+const stepEndTagName = (state: MutableHtmlScanState, char: string) => {
+  if (char === ">") {
+    state.mode = "outside";
+
+    return;
+  }
+
+  if (isHtmlWhitespace(char) || char === "/") {
+    state.mode = "tag-space";
+  }
+};
+
+const stepBang = (state: MutableHtmlScanState, char: string) => {
   if (char === "-") {
-    return "comment-open-dash" satisfies HtmlScanState;
+    state.mode = "comment-open-dash";
+
+    return;
   }
 
-  return (char === ">" ? "outside" : "bogus-comment") satisfies HtmlScanState;
+  state.mode = char === ">" ? "outside" : "bogus-comment";
 };
 
-const stepBogusComment = (char: string) =>
-  (char === ">" ? "outside" : "bogus-comment") satisfies HtmlScanState;
+const stepBogusComment = (state: MutableHtmlScanState, char: string) => {
+  if (char === ">") {
+    state.mode = "outside";
+  }
+};
 
-const stepCommentOpenDash = (char: string) => {
+const stepCommentOpenDash = (state: MutableHtmlScanState, char: string) => {
   if (char === "-") {
-    return "comment-start" satisfies HtmlScanState;
+    state.mode = "comment-start";
+
+    return;
   }
 
-  return (char === ">" ? "outside" : "bogus-comment") satisfies HtmlScanState;
+  state.mode = char === ">" ? "outside" : "bogus-comment";
 };
 
-const stepCommentStart = (char: string) => {
+const stepCommentStart = (state: MutableHtmlScanState, char: string) => {
   if (char === ">") {
-    return "outside" satisfies HtmlScanState;
+    state.mode = "outside";
+
+    return;
   }
 
-  return (
-    char === "-" ? "comment-start-dash" : "comment"
-  ) satisfies HtmlScanState;
+  state.mode = char === "-" ? "comment-start-dash" : "comment";
 };
 
-const stepCommentStartDash = (char: string) => {
+const stepCommentStartDash = (state: MutableHtmlScanState, char: string) => {
   if (char === ">") {
-    return "outside" satisfies HtmlScanState;
+    state.mode = "outside";
+
+    return;
   }
 
-  return (char === "-" ? "comment-end" : "comment") satisfies HtmlScanState;
+  state.mode = char === "-" ? "comment-end" : "comment";
 };
 
-const stepComment = (char: string) =>
-  (char === "-" ? "comment-end-dash" : "comment") satisfies HtmlScanState;
+const stepComment = (state: MutableHtmlScanState, char: string) => {
+  if (char === "-") {
+    state.mode = "comment-end-dash";
+  }
+};
 
-const stepCommentEndDash = (char: string) =>
-  (char === "-" ? "comment-end" : "comment") satisfies HtmlScanState;
+const stepCommentEndDash = (state: MutableHtmlScanState, char: string) => {
+  state.mode = char === "-" ? "comment-end" : "comment";
+};
 
-const stepCommentEnd = (char: string) => {
+const stepCommentEnd = (state: MutableHtmlScanState, char: string) => {
   if (char === ">") {
-    return "outside" satisfies HtmlScanState;
+    state.mode = "outside";
+
+    return;
   }
 
   if (char === "!") {
-    return "comment-end-bang" satisfies HtmlScanState;
+    state.mode = "comment-end-bang";
+
+    return;
   }
 
-  return (char === "-" ? "comment-end" : "comment") satisfies HtmlScanState;
+  if (char !== "-") {
+    state.mode = "comment";
+  }
 };
 
-const stepCommentEndBang = (char: string) => {
+const stepCommentEndBang = (state: MutableHtmlScanState, char: string) => {
   if (char === ">") {
-    return "outside" satisfies HtmlScanState;
+    state.mode = "outside";
+
+    return;
   }
 
-  return (
-    char === "-" ? "comment-end-dash" : "comment"
-  ) satisfies HtmlScanState;
+  state.mode = char === "-" ? "comment-end-dash" : "comment";
 };
 
-const stepTagOpen = (char: string) => {
+const stepTagOpen = (state: MutableHtmlScanState, char: string) => {
   if (char === ">") {
-    return "outside" satisfies HtmlScanState;
+    state.rawTag = toRawTextTag(state.tagName);
+    finishTag(state);
+
+    return;
   }
 
-  return (
-    isHtmlWhitespace(char) || char === "/" ? "tag-space" : "tag-open"
-  ) satisfies HtmlScanState;
-};
+  if (isHtmlWhitespace(char) || char === "/") {
+    state.rawTag = toRawTextTag(state.tagName);
+    state.tagName = "";
+    state.mode = "tag-space";
 
-const stepTagSpace = (char: string) => {
-  if (char === ">") {
-    return "outside" satisfies HtmlScanState;
+    return;
   }
 
-  return (
-    isHtmlWhitespace(char) || char === "/" ? "tag-space" : "attr-name"
-  ) satisfies HtmlScanState;
+  if (state.tagName.length <= MAX_RAW_TEXT_TAG_LENGTH) {
+    state.tagName += char.toLowerCase();
+  }
 };
 
-const stepAttrName = (char: string) => {
+const stepTagSpace = (state: MutableHtmlScanState, char: string) => {
   if (char === ">") {
-    return "outside" satisfies HtmlScanState;
+    finishTag(state);
+
+    return;
+  }
+
+  if (!isHtmlWhitespace(char) && char !== "/") {
+    state.mode = "attr-name";
+  }
+};
+
+const stepAttrName = (state: MutableHtmlScanState, char: string) => {
+  if (char === ">") {
+    finishTag(state);
+
+    return;
   }
 
   if (char === "=") {
-    return "before-attr-value" satisfies HtmlScanState;
+    state.mode = "before-attr-value";
+
+    return;
   }
 
   if (char === "/") {
-    return "tag-space" satisfies HtmlScanState;
-  }
+    state.mode = "tag-space";
 
-  return (
-    isHtmlWhitespace(char) ? "after-attr-name" : "attr-name"
-  ) satisfies HtmlScanState;
-};
-
-const stepAfterAttrName = (char: string) => {
-  if (char === ">") {
-    return "outside" satisfies HtmlScanState;
-  }
-
-  if (char === "=") {
-    return "before-attr-value" satisfies HtmlScanState;
-  }
-
-  if (char === "/") {
-    return "tag-space" satisfies HtmlScanState;
-  }
-
-  return (
-    isHtmlWhitespace(char) ? "after-attr-name" : "attr-name"
-  ) satisfies HtmlScanState;
-};
-
-const stepBeforeAttrValue = (char: string) => {
-  if (char === ">") {
-    return "outside" satisfies HtmlScanState;
+    return;
   }
 
   if (isHtmlWhitespace(char)) {
-    return "before-attr-value" satisfies HtmlScanState;
+    state.mode = "after-attr-name";
+  }
+};
+
+const stepAfterAttrName = (state: MutableHtmlScanState, char: string) => {
+  if (char === ">") {
+    finishTag(state);
+
+    return;
+  }
+
+  if (char === "=") {
+    state.mode = "before-attr-value";
+
+    return;
+  }
+
+  if (char === "/") {
+    state.mode = "tag-space";
+
+    return;
+  }
+
+  if (!isHtmlWhitespace(char)) {
+    state.mode = "attr-name";
+  }
+};
+
+const stepBeforeAttrValue = (state: MutableHtmlScanState, char: string) => {
+  if (char === ">") {
+    finishTag(state);
+
+    return;
+  }
+
+  if (isHtmlWhitespace(char)) {
+    return;
   }
 
   if (char === '"') {
-    return "dq-attr" satisfies HtmlScanState;
+    state.mode = "dq-attr";
+
+    return;
   }
 
-  return (char === "'" ? "sq-attr" : "unquoted-attr") satisfies HtmlScanState;
+  state.mode = char === "'" ? "sq-attr" : "unquoted-attr";
 };
 
-const stepUnquotedAttr = (char: string) => {
+const stepUnquotedAttr = (state: MutableHtmlScanState, char: string) => {
   if (char === ">") {
-    return "outside" satisfies HtmlScanState;
+    finishTag(state);
+
+    return;
   }
 
-  return (
-    isHtmlWhitespace(char) ? "tag-space" : "unquoted-attr"
-  ) satisfies HtmlScanState;
+  if (isHtmlWhitespace(char)) {
+    state.mode = "tag-space";
+  }
 };
 
-const stepDqAttr = (char: string) =>
-  (char === '"' ? "tag-space" : "dq-attr") satisfies HtmlScanState;
+const stepDqAttr = (state: MutableHtmlScanState, char: string) => {
+  if (char === '"') {
+    state.mode = "tag-space";
+  }
+};
 
-const stepSqAttr = (char: string) =>
-  (char === "'" ? "tag-space" : "sq-attr") satisfies HtmlScanState;
+const stepSqAttr = (state: MutableHtmlScanState, char: string) => {
+  if (char === "'") {
+    state.mode = "tag-space";
+  }
+};
+
+const stepRawText = (state: MutableHtmlScanState, char: string) => {
+  if (char === "<") {
+    state.mode = "rawtext-lt";
+  }
+};
+
+const stepRawTextLt = (state: MutableHtmlScanState, char: string) => {
+  if (char === "/") {
+    state.mode = "rawtext-end-tag-open";
+    state.tagName = "";
+
+    return;
+  }
+
+  if (char !== "<") {
+    state.mode = "rawtext";
+  }
+};
+
+const stepRawTextEndTagOpen = (state: MutableHtmlScanState, char: string) => {
+  if (isAsciiLetterChar(char)) {
+    state.mode = "rawtext-end-tag-name";
+    state.tagName = char.toLowerCase();
+
+    return;
+  }
+
+  state.mode = char === "<" ? "rawtext-lt" : "rawtext";
+};
+
+const stepRawTextEndTagName = (state: MutableHtmlScanState, char: string) => {
+  if (isAsciiLetterChar(char)) {
+    if (state.tagName.length <= MAX_RAW_TEXT_TAG_LENGTH) {
+      state.tagName += char.toLowerCase();
+    }
+
+    return;
+  }
+
+  if (state.tagName === state.rawTag) {
+    if (char === ">") {
+      state.mode = "outside";
+      state.rawTag = null;
+      state.tagName = "";
+
+      return;
+    }
+
+    if (isHtmlWhitespace(char) || char === "/") {
+      state.mode = "tag-space";
+      state.rawTag = null;
+      state.tagName = "";
+
+      return;
+    }
+  }
+
+  state.tagName = "";
+  state.mode = char === "<" ? "rawtext-lt" : "rawtext";
+};
 
 const HTML_STEPPERS: Readonly<
-  Record<HtmlScanState, (char: string) => HtmlScanState>
+  Record<HtmlScanMode, (state: MutableHtmlScanState, char: string) => void>
 > = {
   "after-attr-name": stepAfterAttrName,
   "attr-name": stepAttrName,
@@ -285,17 +484,23 @@ const HTML_STEPPERS: Readonly<
   "comment-start": stepCommentStart,
   "comment-start-dash": stepCommentStartDash,
   "dq-attr": stepDqAttr,
+  "end-tag-name": stepEndTagName,
   "end-tag-open": stepEndTagOpen,
   lt: stepLt,
   outside: stepOutside,
+  rawtext: stepRawText,
+  "rawtext-end-tag-name": stepRawTextEndTagName,
+  "rawtext-end-tag-open": stepRawTextEndTagOpen,
+  "rawtext-lt": stepRawTextLt,
   "sq-attr": stepSqAttr,
   "tag-open": stepTagOpen,
   "tag-space": stepTagSpace,
   "unquoted-attr": stepUnquotedAttr,
 };
 
-const stepHtmlChar = (state: HtmlScanState, char: string) =>
-  HTML_STEPPERS[state](char);
+const stepHtmlChar = (state: MutableHtmlScanState, char: string) => {
+  HTML_STEPPERS[state.mode](state, char);
+};
 
 /** Advances an HTML5 scan state across `input.slice(from, to)`. */
 export const advanceHtmlState = (
@@ -304,13 +509,17 @@ export const advanceHtmlState = (
   from: number,
   to: number
 ) => {
-  let current = state;
+  const current: MutableHtmlScanState = {
+    mode: state.mode,
+    rawTag: state.rawTag,
+    tagName: state.tagName,
+  };
 
   for (let i = from; i < to; i += 1) {
-    current = stepHtmlChar(current, input[i] ?? "");
+    stepHtmlChar(current, input[i] ?? "");
   }
 
-  return current;
+  return current satisfies HtmlScanState;
 };
 
 interface HtmlAttribute {
@@ -328,11 +537,16 @@ interface HtmlOpenTag {
 }
 
 const skipHtmlComment = (html: string, afterOpen: number) => {
-  let state: HtmlScanState = "comment-start";
+  const state: MutableHtmlScanState = {
+    mode: "comment-start",
+    rawTag: null,
+    tagName: "",
+  };
+
   let pos = afterOpen;
 
-  while (pos < html.length && state !== "outside") {
-    state = stepHtmlChar(state, html[pos] ?? "");
+  while (pos < html.length && state.mode !== "outside") {
+    stepHtmlChar(state, html[pos] ?? "");
     pos += 1;
   }
 
@@ -551,6 +765,51 @@ const scanCloseTag = (html: string, pos: number, visitor: HtmlTagVisitor) => {
   return scanned.end;
 };
 
+const skipRawTextElement = (
+  html: string,
+  start: number,
+  tagName: string,
+  visitor: HtmlTagVisitor
+) => {
+  let cursor = start;
+
+  while (cursor < html.length) {
+    const closeStart = html.indexOf("</", cursor);
+
+    if (closeStart === -1) {
+      return html.length;
+    }
+
+    const nameStart = closeStart + 2;
+    const nameEnd = nameStart + tagName.length;
+
+    if (nameEnd >= html.length) {
+      return html.length;
+    }
+
+    const afterName = html[nameEnd] ?? "";
+
+    if (
+      (afterName === ">" || afterName === "/" || isHtmlWhitespace(afterName)) &&
+      html.slice(nameStart, nameEnd).toLowerCase() === tagName
+    ) {
+      const scanned = scanTagAttributes(html, nameEnd, false);
+
+      if (scanned === null) {
+        return html.length;
+      }
+
+      visitor.onCloseTag?.(tagName, closeStart, scanned.end);
+
+      return scanned.end;
+    }
+
+    cursor = nameStart;
+  }
+
+  return html.length;
+};
+
 const scanOpenTag = (html: string, pos: number, visitor: HtmlTagVisitor) => {
   const nameEnd = scanTagNameEnd(html, pos + 1);
   const name = html.slice(pos + 1, nameEnd).toLowerCase();
@@ -567,6 +826,10 @@ const scanOpenTag = (html: string, pos: number, visitor: HtmlTagVisitor) => {
     name,
     start: pos,
   });
+
+  if (RAW_TEXT_ELEMENTS.has(name)) {
+    return skipRawTextElement(html, scanned.end, name, visitor);
+  }
 
   return scanned.end;
 };
@@ -610,8 +873,9 @@ const visitHtmlTags = (html: string, visitor: HtmlTagVisitor) => {
 };
 
 /**
- * Scans HTML5 opening tags outside comments and other tags' quoted attributes.
- * When `tagName` is given (case-insensitive), returns only matching tags.
+ * Scans HTML5 opening tags outside comments, other tags' quoted attributes,
+ * and RAWTEXT/RCDATA/SCRIPT elements. When `tagName` is given
+ * (case-insensitive), returns only matching tags.
  */
 export const scanHtmlOpenTags = (html: string, tagName?: string) => {
   const filter = tagName?.toLowerCase();
@@ -631,7 +895,8 @@ export const scanHtmlOpenTags = (html: string, tagName?: string) => {
 
 /**
  * Returns the start index of the last `</body>` closing tag outside HTML5
- * comments and tag attribute values, or `undefined` when none exists.
+ * comments, tag attribute values, and RAWTEXT/RCDATA/SCRIPT elements, or
+ * `undefined` when none exists.
  */
 export const findLastClosingBodyIndex = (html: string) => {
   let lastIndex: number | undefined;
