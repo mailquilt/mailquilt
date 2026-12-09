@@ -48,7 +48,8 @@ const isHttpsRequest = (url: string, forwardedProto: string | undefined) => {
 
 const HTTP_ORIGIN_PREFIX = /^https?:\/\/[^/?#;]*/iu;
 const PATH_DELIMITERS = /[?#;]/u;
-const REPEATED_SLASHES = /\/{2,}/gu;
+const UNSAFE_PATH_CHARS = /[;#\\]|%2f|%5c|%00|\0/iu;
+const ENCODED_DOT = /%2e/giu;
 
 const TOKEN_PUBLIC_PREFIXES = [
   "/unsubscribe",
@@ -77,28 +78,126 @@ export const TOKEN_SAFE_NOT_FOUND_HEADERS = {
   "X-Robots-Tag": "noindex",
 } as const;
 
-const decodeUriSafely = (value: string) => {
+const decodeSegmentSafely = (value: string) => {
   try {
-    return decodeURI(value);
+    return decodeURIComponent(value);
   } catch {
-    return value
-      .split("/")
-      .map((segment) => {
-        try {
-          return decodeURI(segment);
-        } catch {
-          return segment;
-        }
-      })
-      .join("/");
+    return value;
   }
 };
 
+const resolveDotSegments = (pathname: string) => {
+  const resolved: string[] = [];
+
+  for (const segment of pathname.split("/")) {
+    if (segment === "" || segment === ".") {
+      continue;
+    }
+
+    if (segment === "..") {
+      resolved.pop();
+      continue;
+    }
+
+    resolved.push(segment);
+  }
+
+  return `/${resolved.join("/")}`;
+};
+
+const normalizeRawPath = (rawPath: string) => {
+  const decoded = rawPath
+    .split("/")
+    .map(decodeSegmentSafely)
+    .join("/")
+    .replaceAll("\\", "/");
+
+  return resolveDotSegments(decoded).toLowerCase();
+};
+
+const extractRawPathBeforeQuery = (url: string) => {
+  const withoutOrigin = url.replace(HTTP_ORIGIN_PREFIX, "");
+  const queryIndex = withoutOrigin.indexOf("?");
+
+  return queryIndex === -1 ? withoutOrigin : withoutOrigin.slice(0, queryIndex);
+};
+
 /**
- * Extracts and normalizes a request URL pathname consistently with `FindMyWay`:
- * strips any HTTP(S) origin and `?`, `#`, or `;` delimiters, safely decodes
- * percent-encoded characters without throwing on malformed escapes, collapses
- * repeated slashes, trims trailing slashes, and lowercases the path.
+ * Returns `true` when `url` is not a clean origin-form HTTP request-target
+ * (must start with a single `"/"`, never `"//"`) or its raw path (before `"?"`)
+ * contains path-parsing desync vectors (`;`, `#`, `\`, `%2f`, `%5c`, null bytes,
+ * or raw/percent-encoded `.` / `..` dot segments).
+ */
+export const hasUnsafeRequestTarget = (url: string) => {
+  if (!url.startsWith("/") || url.startsWith("//")) {
+    return true;
+  }
+
+  const queryIndex = url.indexOf("?");
+  const rawPath = queryIndex === -1 ? url : url.slice(0, queryIndex);
+
+  if (UNSAFE_PATH_CHARS.test(rawPath)) {
+    return true;
+  }
+
+  for (const segment of rawPath.split("/")) {
+    const normalizedSegment = segment.replaceAll(ENCODED_DOT, ".");
+
+    if (normalizedSegment === "." || normalizedSegment === "..") {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+const requestTargetFromOriginalUrl = (
+  request: HttpServerRequest.HttpServerRequest
+) => {
+  if (request.originalUrl === request.url) {
+    return null;
+  }
+
+  const candidate =
+    typeof Request !== "undefined" && request.source instanceof Request
+      ? request.originalUrl.replace(HTTP_ORIGIN_PREFIX, "") || "/"
+      : request.originalUrl;
+
+  if (
+    candidate === request.url ||
+    (!candidate.endsWith(request.url) &&
+      !candidate.endsWith(request.url.slice(1)))
+  ) {
+    return null;
+  }
+
+  return candidate;
+};
+
+/**
+ * Returns `true` when either the current `request.url` or the original
+ * unsliced request target (for prefixed router handlers) fails origin-form or
+ * safe path-syntax checks.
+ */
+export const hasUnsafeRequest = (
+  request: HttpServerRequest.HttpServerRequest
+) => {
+  if (hasUnsafeRequestTarget(request.url)) {
+    return true;
+  }
+
+  const originalTarget = requestTargetFromOriginalUrl(request);
+
+  return originalTarget !== null && hasUnsafeRequestTarget(originalTarget);
+};
+
+/**
+ * Extracts and normalizes a request URL pathname across `FindMyWay` and static
+ * file servers: strips any HTTP(S) origin and `?`, `#`, or `;` delimiters,
+ * decodes percent-encoded segments including `%2f` and `%5c` without throwing
+ * on malformed escapes, normalizes backslashes, resolves `.` and `..` dot
+ * segments, collapses repeated slashes, trims trailing slashes, and lowercases
+ * the path.
  */
 export const extractNormalizedPathname = (url: string) => {
   const withoutOrigin = url.replace(HTTP_ORIGIN_PREFIX, "");
@@ -109,17 +208,19 @@ export const extractNormalizedPathname = (url: string) => {
       ? withoutOrigin
       : withoutOrigin.slice(0, delimiterMatch.index);
 
-  const decoded = decodeUriSafely(rawPath);
-  const withLeadingSlash = decoded.startsWith("/") ? decoded : `/${decoded}`;
-  const collapsed = withLeadingSlash.replaceAll(REPEATED_SLASHES, "/");
-
-  const withoutTrailingSlash =
-    collapsed.length > 1 && collapsed.endsWith("/")
-      ? collapsed.slice(0, -1)
-      : collapsed;
-
-  return withoutTrailingSlash.toLowerCase();
+  return normalizeRawPath(rawPath);
 };
+
+/**
+ * Extracts and normalizes the full unsliced request pathname so prefixed
+ * handlers (such as `/assets/*`) classify against the original route path.
+ */
+export const extractRequestPathname = (
+  request: HttpServerRequest.HttpServerRequest
+) =>
+  extractNormalizedPathname(
+    requestTargetFromOriginalUrl(request) ?? request.url
+  );
 
 export const matchesPathPrefix = (pathname: string, prefix: string) =>
   pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -128,6 +229,20 @@ export const matchesPathPrefix = (pathname: string, prefix: string) =>
 export const isTokenPublicPath = (pathname: string) =>
   TOKEN_PUBLIC_PREFIXES.some((prefix) => matchesPathPrefix(pathname, prefix));
 
+const isTokenPublicRequest = (url: string, pathname: string) => {
+  if (isTokenPublicPath(pathname)) {
+    return true;
+  }
+
+  const rawPathBeforeQuery = extractRawPathBeforeQuery(url);
+
+  if (rawPathBeforeQuery.includes(";") || rawPathBeforeQuery.includes("#")) {
+    return isTokenPublicPath(normalizeRawPath(rawPathBeforeQuery));
+  }
+
+  return false;
+};
+
 /** Returns `true` when `pathname` belongs to API, health, images, or public pages rather than the dashboard SPA. */
 export const isNonDashboardPath = (pathname: string) =>
   NON_DASHBOARD_PREFIXES.some((prefix) => matchesPathPrefix(pathname, prefix));
@@ -135,12 +250,14 @@ export const isNonDashboardPath = (pathname: string) =>
 const isDashboardResponse = (
   request: HttpServerRequest.HttpServerRequest,
   response: HttpServerResponse.HttpServerResponse,
-  pathname: string
+  pathname: string,
+  unsafeTarget: boolean
 ) =>
   (request.method === "GET" || request.method === "HEAD") &&
   (response.status === 200 ||
     response.status === 206 ||
     response.status === 304) &&
+  !unsafeTarget &&
   !isNonDashboardPath(pathname);
 
 const addSecurityHeaders = (
@@ -149,7 +266,8 @@ const addSecurityHeaders = (
 ) => {
   const existing = response.headers;
   const pathname = extractNormalizedPathname(request.url);
-  const tokenPublic = isTokenPublicPath(pathname);
+  const unsafeTarget = hasUnsafeRequest(request);
+  const tokenPublic = isTokenPublicRequest(request.url, pathname);
   const additions: Record<string, string> = {};
 
   if (!HttpHeaders.has(existing, "x-content-type-options")) {
@@ -180,7 +298,8 @@ const addSecurityHeaders = (
     additions["content-security-policy"] = isDashboardResponse(
       request,
       response,
-      pathname
+      pathname,
+      unsafeTarget
     )
       ? DASHBOARD_CSP
       : API_CSP;

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -15,6 +15,7 @@ import { ConfigProvider, Effect, Exit, Layer, Logger, Schema } from "effect";
 import {
   HttpClient,
   HttpClientResponse,
+  HttpEffect,
   HttpRouter,
   HttpServer,
   HttpServerRequest,
@@ -837,6 +838,15 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
     writeFileSync(path.join(dir, "index.html"), "<html>dashboard</html>");
     writeFileSync(path.join(dir, "public-pages.css"), "body{}");
     writeFileSync(path.join(dir, "favicon.svg"), "<svg/>");
+    mkdirSync(path.join(dir, "assets"));
+    writeFileSync(
+      path.join(dir, "assets", "app.js"),
+      "console.log('dashboard');"
+    );
+    writeFileSync(
+      path.join(dir, "assets", "public-pages.css"),
+      "/* private asset */"
+    );
 
     const origins = Layer.mergeAll(
       Layer.succeed(PublicUrl, { origin: "https://app.mailquilt.test" }),
@@ -859,17 +869,67 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
     );
 
     try {
-      const spaOnAppHost = await app.handler(
-        new Request("https://app.mailquilt.test/organizations/org_123", {
-          headers: { accept: "text/html" },
+      const spaPaths = [
+        "/",
+        "/sign-in",
+        "/campaigns/cmp_123",
+        "/organizations/org_123",
+      ];
+
+      const spaResponses = await Promise.all(
+        spaPaths.map(async (spaPath) => {
+          const res = await app.handler(
+            new Request(`https://app.mailquilt.test${spaPath}`, {
+              headers: { accept: "text/html" },
+            })
+          );
+
+          return { body: await res.text(), res, spaPath };
         })
       );
 
-      assert.strictEqual(spaOnAppHost.status, 200);
-      assert.strictEqual(
-        spaOnAppHost.headers.get("content-security-policy"),
-        DASHBOARD_CSP
+      assert.strictEqual(spaResponses.length, spaPaths.length);
+
+      for (const { body, res, spaPath } of spaResponses) {
+        assert.strictEqual(
+          res.status,
+          200,
+          `expected 200 on app host for ${spaPath}`
+        );
+        assert.strictEqual(
+          res.headers.get("content-security-policy"),
+          DASHBOARD_CSP
+        );
+        assert.strictEqual(body, "<html>dashboard</html>");
+      }
+
+      const assetOnAppHost = await app.handler(
+        new Request("https://app.mailquilt.test/assets/app.js")
       );
+
+      assert.strictEqual(assetOnAppHost.status, 200);
+      assert.strictEqual(
+        assetOnAppHost.headers.get("cache-control"),
+        "public, max-age=31536000, immutable"
+      );
+      assert.strictEqual(
+        await assetOnAppHost.text(),
+        "console.log('dashboard');"
+      );
+
+      const cssOnAppHost = await app.handler(
+        new Request("https://app.mailquilt.test/public-pages.css")
+      );
+
+      assert.strictEqual(cssOnAppHost.status, 200);
+      assert.strictEqual(await cssOnAppHost.text(), "body{}");
+
+      const faviconOnAppHost = await app.handler(
+        new Request("https://app.mailquilt.test/favicon.svg")
+      );
+
+      assert.strictEqual(faviconOnAppHost.status, 200);
+      assert.strictEqual(await faviconOnAppHost.text(), "<svg/>");
 
       const spaOnPublicHost = await app.handler(
         new Request("https://pages.mailquilt.test/organizations/org_123", {
@@ -888,6 +948,69 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
       );
 
       assert.strictEqual(cssOnPublicHost.status, 200);
+      assert.include(
+        cssOnPublicHost.headers.get("content-type") ?? "",
+        "text/css"
+      );
+      assert.strictEqual(
+        cssOnPublicHost.headers.get("cache-control"),
+        "no-cache"
+      );
+      assert.strictEqual(await cssOnPublicHost.text(), "body{}");
+
+      const faviconOnPublicHost = await app.handler(
+        new Request("https://pages.mailquilt.test/favicon.svg")
+      );
+
+      assert.strictEqual(faviconOnPublicHost.status, 200);
+      assert.include(
+        faviconOnPublicHost.headers.get("content-type") ?? "",
+        "image/svg+xml"
+      );
+      assert.strictEqual(
+        faviconOnPublicHost.headers.get("cache-control"),
+        "no-cache"
+      );
+      assert.strictEqual(await faviconOnPublicHost.text(), "<svg/>");
+
+      const publicHostDesyncPaths = [
+        "/public-pages.css;x%2f..%2findex.html",
+        "/favicon.svg;x%2f..%2findex.html",
+        "/public-pages.css;x%2f..%2fassets/app.js",
+        "/assets/app.js",
+        "/assets/public-pages.css",
+      ];
+
+      const publicHostDesyncResponses = await Promise.all(
+        publicHostDesyncPaths.map(async (desyncPath) => {
+          const res = await app.handler(
+            new Request(`https://pages.mailquilt.test${desyncPath}`, {
+              headers: { accept: "text/html" },
+            })
+          );
+
+          return { body: await res.text(), desyncPath, res };
+        })
+      );
+
+      assert.strictEqual(
+        publicHostDesyncResponses.length,
+        publicHostDesyncPaths.length
+      );
+
+      for (const { body, desyncPath, res } of publicHostDesyncResponses) {
+        assert.strictEqual(
+          res.status,
+          404,
+          `expected 404 on public host for ${desyncPath}`
+        );
+        assert.strictEqual(
+          res.headers.get("content-security-policy"),
+          API_CSP,
+          `expected API_CSP on public host for ${desyncPath}`
+        );
+        assert.strictEqual(body, "");
+      }
 
       const publicPrefixes = [
         "/unsubscribe/all?token=secret",
@@ -969,6 +1092,73 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
         );
       }
 
+      const appHostTokenBypasses = [
+        "/%2funsubscribe?token=secret",
+        "/%2Funsubscribe?token=secret",
+        "/%5cunsubscribe?token=secret",
+        "/unsubscribe;foo?token=secret",
+        "/foo/..%2funsubscribe?token=secret",
+      ];
+
+      const appHostTokenBypassResponses = await Promise.all(
+        appHostTokenBypasses.map(async (bypassPath) => {
+          const res = await app.handler(
+            new Request(`https://app.mailquilt.test${bypassPath}`, {
+              headers: { accept: "text/html" },
+            })
+          );
+
+          return { body: await res.text(), bypassPath, res };
+        })
+      );
+
+      assert.strictEqual(
+        appHostTokenBypassResponses.length,
+        appHostTokenBypasses.length
+      );
+
+      for (const { body, bypassPath, res } of appHostTokenBypassResponses) {
+        assert.strictEqual(
+          res.status,
+          404,
+          `expected 404 on app host for ${bypassPath}`
+        );
+        assert.strictEqual(res.headers.get("cache-control"), "no-store");
+        assert.strictEqual(res.headers.get("referrer-policy"), "no-referrer");
+        assert.strictEqual(res.headers.get("x-robots-tag"), "noindex");
+        assert.strictEqual(res.headers.get("content-security-policy"), API_CSP);
+        assert.strictEqual(body, "");
+      }
+
+      const unsafeStaticPaths = ["/assets/..%2findex.html", "//assets/app.js"];
+
+      const unsafeStaticResponses = await Promise.all(
+        unsafeStaticPaths.map(async (unsafeStaticPath) => {
+          const res = await app.handler(
+            new Request(`https://app.mailquilt.test${unsafeStaticPath}`, {
+              headers: { accept: "text/html" },
+            })
+          );
+
+          return { body: await res.text(), res, unsafeStaticPath };
+        })
+      );
+
+      assert.strictEqual(
+        unsafeStaticResponses.length,
+        unsafeStaticPaths.length
+      );
+
+      for (const { body, res, unsafeStaticPath } of unsafeStaticResponses) {
+        assert.strictEqual(
+          res.status,
+          404,
+          `expected 404 on app host for ${unsafeStaticPath}`
+        );
+        assert.strictEqual(res.headers.get("content-security-policy"), API_CSP);
+        assert.strictEqual(body, "");
+      }
+
       const malformedOnAppHost = await app.handler(
         new Request("https://app.mailquilt.test/%ZZ", {
           headers: { accept: "text/html" },
@@ -981,6 +1171,114 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
       rmSync(dir, { force: true, recursive: true });
     }
   });
+
+  it.effect(
+    "returns 404 with token-safe headers for malformed absolute-form and raw dot-segment targets on dashboard routes",
+    () =>
+      Effect.acquireUseRelease(
+        Effect.sync(() => {
+          const dir = mkdtempSync(path.join(tmpdir(), "mailquilt-dashboard-"));
+
+          writeFileSync(path.join(dir, "index.html"), "<html>dashboard</html>");
+          mkdirSync(path.join(dir, "assets"));
+          writeFileSync(
+            path.join(dir, "assets", "app.js"),
+            "console.log('dashboard');"
+          );
+
+          return dir;
+        }),
+        (dir) =>
+          Effect.scoped(
+            Effect.gen(function* testRawUnsafeTargets() {
+              const origins = Layer.mergeAll(
+                Layer.succeed(PublicUrl, {
+                  origin: "https://app.mailquilt.test",
+                }),
+                Layer.succeed(PublicPagesUrl, {
+                  origin: "https://pages.mailquilt.test",
+                  separateDomain: true,
+                })
+              );
+
+              const dashboardRouter = Layer.mergeAll(
+                makeDashboardLive(dir).pipe(Layer.provide(origins)),
+                SecurityHeadersMiddleware
+              ).pipe(
+                Layer.provide(
+                  Layer.mergeAll(
+                    HttpServer.layerServices,
+                    NodeHttpPlatform.layer,
+                    NodeServices.layer
+                  )
+                ),
+                Layer.provide(
+                  Layer.succeed(HttpRouter.RouterConfig, API_ROUTER_CONFIG)
+                )
+              );
+
+              const httpApp = yield* HttpRouter.toHttpEffect(dashboardRouter);
+
+              const rawTargets = [
+                "http://a:99999?a=/api/auth/get-session",
+                "/assets/%2e%2e/index.html",
+                "/assets/../index.html",
+                "/./index.html",
+                "/%2e/index.html",
+                "/%2e%2e/unsubscribe?token=secret",
+                "/\\unsubscribe?token=secret",
+              ];
+
+              for (const rawTarget of rawTargets) {
+                let captured: HttpServerResponse.HttpServerResponse | undefined;
+
+                const request = HttpServerRequest.fromWeb(
+                  new Request("https://app.mailquilt.test/", {
+                    headers: { accept: "text/html" },
+                  })
+                ).modify({ url: rawTarget });
+
+                yield* HttpEffect.toHandled(httpApp, (_req, response) =>
+                  Effect.sync(() => {
+                    captured = response;
+                  })
+                ).pipe(
+                  Effect.provideService(
+                    HttpServerRequest.HttpServerRequest,
+                    request
+                  )
+                );
+
+                assert.isDefined(
+                  captured,
+                  `expected response for ${rawTarget}`
+                );
+                assert.strictEqual(
+                  captured?.status,
+                  404,
+                  `expected 404 for raw target ${rawTarget}`
+                );
+                assert.strictEqual(
+                  captured?.headers["content-security-policy"],
+                  API_CSP
+                );
+                assert.strictEqual(
+                  captured?.headers["cache-control"],
+                  "no-store"
+                );
+                assert.strictEqual(
+                  captured?.headers["referrer-policy"],
+                  "no-referrer"
+                );
+              }
+            })
+          ),
+        (dir) =>
+          Effect.sync(() => {
+            rmSync(dir, { force: true, recursive: true });
+          })
+      )
+  );
 });
 
 describe("runBootSequence ordering and shutdown finalization", () => {

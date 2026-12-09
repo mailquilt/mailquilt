@@ -1,5 +1,9 @@
+import nodePath from "node:path";
+
 import {
-  extractNormalizedPathname,
+  AppOriginIsolationMiddleware,
+  extractRequestPathname,
+  hasUnsafeRequest,
   isNonDashboardPath,
   isTokenPublicPath,
   OriginIsolationMiddleware,
@@ -9,6 +13,7 @@ import { JsonLoggingLive, scrubLogText, scrubUrl } from "@repo/core";
 import { Cause, Duration, Effect, Exit, Layer, Option } from "effect";
 import {
   HttpMiddleware,
+  HttpPlatform,
   HttpRouter,
   HttpServerError,
   HttpServerRequest,
@@ -127,10 +132,71 @@ export const scrubbedHttpLogger = HttpMiddleware.make((httpApp) =>
   })
 );
 
+const SHARED_PUBLIC_STATIC_ASSETS = [
+  {
+    cacheControl: "no-cache",
+    contentType: "text/css; charset=utf-8",
+    fileName: "public-pages.css",
+    routePath: "/public-pages.css",
+  },
+  {
+    cacheControl: "no-cache",
+    contentType: "image/svg+xml; charset=utf-8",
+    fileName: "favicon.svg",
+    routePath: "/favicon.svg",
+  },
+] as const;
+
+const makeSharedPublicStaticRoutes = (root: string) =>
+  Layer.effectDiscard(
+    Effect.gen(function* registerSharedPublicStaticFiles() {
+      const router = yield* HttpRouter.HttpRouter;
+      const platform = yield* HttpPlatform.HttpPlatform;
+
+      for (const asset of SHARED_PUBLIC_STATIC_ASSETS) {
+        const filePath = nodePath.resolve(root, asset.fileName);
+
+        const handler = Effect.gen(function* serveStaticAsset() {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+
+          return yield* platform
+            .fileResponse(filePath, {
+              contentType: asset.contentType,
+              headers: { "cache-control": asset.cacheControl },
+            })
+            .pipe(
+              Effect.catch((error) =>
+                error.reason._tag === "NotFound"
+                  ? Effect.succeed(HttpServerResponse.empty({ status: 404 }))
+                  : Effect.fail(
+                      new HttpServerError.HttpServerError({
+                        reason: new HttpServerError.InternalError({
+                          cause: error,
+                          request,
+                        }),
+                      })
+                    )
+              )
+            );
+        });
+
+        yield* router.add("GET", asset.routePath, handler);
+      }
+    })
+  );
+
 const DashboardPathGuardMiddleware = HttpRouter.middleware((httpEffect) =>
   Effect.gen(function* guardReservedPrefixes() {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const pathname = extractNormalizedPathname(request.url);
+
+    if (hasUnsafeRequest(request)) {
+      return HttpServerResponse.empty({
+        headers: TOKEN_SAFE_NOT_FOUND_HEADERS,
+        status: 404,
+      });
+    }
+
+    const pathname = extractRequestPathname(request);
 
     if (isNonDashboardPath(pathname)) {
       return HttpServerResponse.empty({
@@ -150,24 +216,30 @@ const DashboardPathGuardMiddleware = HttpRouter.middleware((httpEffect) =>
  * methods under API, image, and token-bearing public prefixes (`/unsubscribe/*`,
  * `/preferences/*`, `/confirm/*`, `/subscribe/*`, `/t/*`, `/legal/*`,
  * `/abuse/*`) return 404 with token-safe headers instead of falling back to the
- * dashboard `index.html`, and isolated from `PUBLIC_PAGES_URL` when hosted on
- * a separate domain.
+ * dashboard `index.html`. Shared public assets (`/public-pages.css` and
+ * `/favicon.svg`) are served by exact single-file routes so `PUBLIC_PAGES_URL`
+ * never reaches wildcard `HttpStaticServer`.
  */
 export const makeDashboardLive = (root: string) =>
   Layer.mergeAll(
-    HttpStaticServer.layer({
-      cacheControl: "no-cache",
-      root,
-      spa: true,
-    }),
-    HttpStaticServer.layer({
-      cacheControl: "public, max-age=31536000, immutable",
-      prefix: "/assets",
-      root: `${root}/assets`,
-    })
-  ).pipe(
-    Layer.provide(DashboardPathGuardMiddleware),
-    Layer.provide(OriginIsolationMiddleware)
+    makeSharedPublicStaticRoutes(root).pipe(
+      Layer.provide(OriginIsolationMiddleware)
+    ),
+    Layer.mergeAll(
+      HttpStaticServer.layer({
+        cacheControl: "no-cache",
+        root,
+        spa: true,
+      }),
+      HttpStaticServer.layer({
+        cacheControl: "public, max-age=31536000, immutable",
+        prefix: "/assets",
+        root: `${root}/assets`,
+      })
+    ).pipe(
+      Layer.provide(DashboardPathGuardMiddleware),
+      Layer.provide(AppOriginIsolationMiddleware)
+    )
   );
 
 /**

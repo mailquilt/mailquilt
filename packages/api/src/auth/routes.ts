@@ -7,6 +7,7 @@ import {
 } from "effect/http";
 
 import { clientIpFromHeaderOrPeer } from "../client-ip.ts";
+import { hasUnsafeRequest } from "../security-headers.ts";
 import { AUTH_BASE_PATH, isAllowedAuthEndpoint } from "./allow-list.ts";
 import { CLIENT_IP_HEADER, makeAuth } from "./better-auth.ts";
 import { AuthConfig } from "./config.ts";
@@ -38,67 +39,88 @@ const forwardedHeaders = (
   return headers;
 };
 
-const handleAuthRequest = Effect.gen(function* handleAuthRequest() {
-  const request = yield* HttpServerRequest.HttpServerRequest;
-  const config = yield* AuthConfig;
+interface AuthHandler {
+  readonly handler: (request: Request) => Promise<Response>;
+}
 
-  if (request.url.startsWith("//")) {
-    return notFound;
-  }
+const makeAuthRequestHandler = <R>(
+  getAuth: Effect.Effect<AuthHandler, never, R>
+) =>
+  Effect.gen(function* handleAuthRequest() {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const config = yield* AuthConfig;
 
-  const baseUrl = new URL(config.appUrl);
-  const url = new URL(request.url, baseUrl);
+    if (
+      !request.url.startsWith("/") ||
+      request.url.startsWith("//") ||
+      hasUnsafeRequest(request)
+    ) {
+      return notFound;
+    }
 
-  if (
-    url.origin !== baseUrl.origin ||
-    !url.pathname.startsWith(AUTH_BASE_PATH)
-  ) {
-    return notFound;
-  }
+    const baseUrl = URL.parse(config.appUrl);
 
-  const path = url.pathname.slice(AUTH_BASE_PATH.length);
+    if (baseUrl === null) {
+      return notFound;
+    }
 
-  if (!isAllowedAuthEndpoint(request.method, path)) {
-    return notFound;
-  }
+    const url = URL.parse(request.url, baseUrl.origin);
 
-  const body =
-    request.method === "GET"
-      ? null
-      : yield* request.arrayBuffer.pipe(
-          Effect.provideService(
-            HttpIncomingMessage.MaxBodySize,
-            MAX_AUTH_BODY_SIZE
-          )
-        );
+    if (
+      url === null ||
+      url.origin !== baseUrl.origin ||
+      !url.pathname.startsWith(AUTH_BASE_PATH)
+    ) {
+      return notFound;
+    }
 
-  const auth = yield* makeAuth;
+    const path = url.pathname.slice(AUTH_BASE_PATH.length);
 
-  const response = yield* Effect.promise(() =>
-    auth.handler(
-      new Request(url, {
-        body,
-        headers: forwardedHeaders(
-          request,
-          clientIpFromHeaderOrPeer(request, config.clientIpHeader)
-        ),
-        method: request.method,
-      })
-    )
-  );
+    if (!isAllowedAuthEndpoint(request.method, path)) {
+      return notFound;
+    }
 
-  return HttpServerResponse.setHeaders(
-    HttpServerResponse.fromWeb(response),
-    AUTH_RESPONSE_HEADERS
-  );
-});
+    const body =
+      request.method === "GET"
+        ? null
+        : yield* request.arrayBuffer.pipe(
+            Effect.provideService(
+              HttpIncomingMessage.MaxBodySize,
+              MAX_AUTH_BODY_SIZE
+            )
+          );
+
+    const auth = yield* getAuth;
+
+    const response = yield* Effect.promise(() =>
+      auth.handler(
+        new Request(url, {
+          body,
+          headers: forwardedHeaders(
+            request,
+            clientIpFromHeaderOrPeer(request, config.clientIpHeader)
+          ),
+          method: request.method,
+        })
+      )
+    );
+
+    return HttpServerResponse.setHeaders(
+      HttpServerResponse.fromWeb(response),
+      AUTH_RESPONSE_HEADERS
+    );
+  });
+
+/**
+ * Builds the `/api/auth/*` router layer with a custom Better Auth factory.
+ */
+export const makeAuthRoutes = <R>(
+  getAuth: Effect.Effect<AuthHandler, never, R>
+) =>
+  HttpRouter.add("*", `${AUTH_BASE_PATH}/*`, makeAuthRequestHandler(getAuth));
 
 /**
  * Better Auth under `/api/auth`, behind our allow list. A request for any
  * other Better Auth endpoint gets 404 here and never reaches Better Auth.
  */
-export const AuthRoutes = HttpRouter.add(
-  "*",
-  `${AUTH_BASE_PATH}/*`,
-  handleAuthRequest
-);
+export const AuthRoutes = makeAuthRoutes(makeAuth);
