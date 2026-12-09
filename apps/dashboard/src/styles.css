@@ -704,6 +704,7 @@ aside.mq-frame {
   min-height: calc(100svh - 1rem);
   flex: 1;
   flex-direction: column;
+  overflow: clip;
   border-radius: 0.75rem;
   background: var(--color-kumo-base);
   box-shadow: 0 0 0 1px var(--mq-page-ring);
@@ -745,6 +746,30 @@ aside.mq-frame {
   gap: 0.75rem;
   padding: 0 0.25rem 0 1rem;
   background: var(--mq-frame);
+}
+
+/* Keep the page block's top rounded corners anchored beneath the sticky bar while scrolling on phones and tablets. */
+.mq-frame-bar::before,
+.mq-frame-bar::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  width: 0.75rem;
+  height: 0.75rem;
+  pointer-events: none;
+  clip-path: inset(0);
+}
+
+.mq-frame-bar::before {
+  left: 0;
+  border-top-left-radius: 0.75rem;
+  box-shadow: 0 0 0 0.75rem var(--mq-frame);
+}
+
+.mq-frame-bar::after {
+  right: 0;
+  border-top-right-radius: 0.75rem;
+  box-shadow: 0 0 0 0.75rem var(--mq-frame);
 }
 
 .mq-frame-icon-button {
