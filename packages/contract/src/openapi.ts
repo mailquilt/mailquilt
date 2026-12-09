@@ -39,6 +39,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["campaigns.create", requireScope("campaigns:write")],
   ["campaigns.get", requireScope("campaigns:read")],
   ["campaigns.list", requireScope("campaigns:read")],
+  ["campaigns.overview", requireScope("campaigns:read")],
   ["campaigns.pause", requireScope("campaigns:write")],
   [
     "campaigns.preview",

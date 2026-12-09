@@ -1,18 +1,29 @@
-import { Organization } from "@repo/domain";
-import { screen } from "@testing-library/react";
-import { Schema } from "effect";
+import {
+  ListIdSchema,
+  Organization,
+  ProviderConnectionIdSchema,
+} from "@repo/domain";
+import { fireEvent, screen } from "@testing-library/react";
+import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
+import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
+import {
+  useCreateCampaign,
+  useRefreshCampaignPages,
+} from "../campaigns/campaigns-api.ts";
 import { ACME_DOMAIN, ACME_DOMAIN_HELD } from "../domains/test-domains.ts";
 import {
   ACME,
+  BOLT,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { HomeOverview } from "./home-overview.tsx";
 
 const organization = Schema.decodeSync(Organization)(ACME);
+const boltOrganization = Schema.decodeSync(Organization)(BOLT);
 
 const WEEKLY_LIST_ID = "lst_01h455vb4pex5vsknk084sn02q";
 
@@ -121,6 +132,22 @@ const CAMPAIGNS = [
   },
 ];
 
+const CAMPAIGN_OVERVIEW = {
+  delivered: { campaigns: 1, sent: 418, total: 420 },
+  drafts: 1,
+  hasActiveCampaign: true,
+  nextScheduled: {
+    id: "cmp_01h455vb4pex5vsknk084sn02r",
+    schedule: {
+      at: "2026-12-15T15:00:00.000Z",
+      missed: null,
+      timeZone: "America/Los_Angeles",
+    },
+    subject: "Holiday shipping cutoffs",
+  },
+  total: CAMPAIGNS.length,
+};
+
 const mockOverviewApis = (domains: readonly object[] = [ACME_DOMAIN]) => {
   server.use(
     http.get("*/api/organizations", () => HttpResponse.json([ACME])),
@@ -142,6 +169,9 @@ const mockOverviewApis = (domains: readonly object[] = [ACME_DOMAIN]) => {
         total: CAMPAIGNS.length,
       })
     ),
+    http.get("*/api/organizations/:organizationId/campaigns/overview", () =>
+      HttpResponse.json(CAMPAIGN_OVERVIEW)
+    ),
     http.get("*/api/organizations/:organizationId/lists", () =>
       HttpResponse.json(LISTS)
     ),
@@ -160,6 +190,53 @@ const mockOverviewApis = (domains: readonly object[] = [ACME_DOMAIN]) => {
     http.get("*/api/organizations/:organizationId/sending-domains", () =>
       HttpResponse.json(domains)
     )
+  );
+};
+
+const SwitchableOverview = () => {
+  const [active, setActive] = useState(organization);
+
+  return (
+    <>
+      <button onClick={() => setActive(boltOrganization)} type="button">
+        Switch to Bolt
+      </button>
+      <HomeOverview firstName="Ada" organization={active} />
+    </>
+  );
+};
+
+const RefreshAndCreateOverview = () => {
+  const createCampaign = useCreateCampaign(organization.id);
+  const refreshPages = useRefreshCampaignPages(organization.id);
+
+  return (
+    <>
+      <button
+        onClick={() => {
+          createCampaign.mutate({
+            excludedListIds: [],
+            from: { email: "news@acme.example", name: "Acme" },
+            html: "<p>Hello</p>",
+            listIds: [ListIdSchema.make(WEEKLY_LIST_ID)],
+            providerConnectionId: ProviderConnectionIdSchema.make(POSTMARK.id),
+            subject: "New draft",
+          });
+        }}
+        type="button"
+      >
+        Create draft
+      </button>
+      <button
+        onClick={() => {
+          void refreshPages();
+        }}
+        type="button"
+      >
+        Refresh campaigns
+      </button>
+      <HomeOverview firstName="Ada" organization={organization} />
+    </>
   );
 };
 
@@ -207,5 +284,283 @@ describe(HomeOverview, () => {
       `/domains/${HELD_SECOND_DOMAIN.id}`
     );
     expect(screen.getByText("1 domain needs DNS fixes")).toBeDefined();
+  });
+
+  it("matches RecentCampaignRow delivery rate for a cancelled 10/1,000 campaign", async () => {
+    const cancelled = {
+      createdAt: "2026-12-01T09:00:00.000Z",
+      excludedListIds: [],
+      from: { email: "news@acme.example", name: "Acme" },
+      id: "cmp_01h455vb4pex5vsknk084sn02q",
+      listIds: [WEEKLY_LIST_ID],
+      providerConnectionId: POSTMARK.id,
+      recipients: { failed: 0, sent: 10, total: 1000 },
+      replyTo: null,
+      schedule: null,
+      sendingStartedAt: "2026-12-01T09:05:00.000Z",
+      sentAt: null,
+      status: "cancelled",
+      subject: "Partial send",
+      trackClicks: false,
+      trackOpens: false,
+    };
+
+    mockOverviewApis([ACME_DOMAIN]);
+    server.use(
+      http.get("*/api/organizations/:organizationId/campaigns", () =>
+        HttpResponse.json({
+          campaigns: [cancelled],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/campaigns/overview", () =>
+        HttpResponse.json({
+          delivered: { campaigns: 1, sent: 10, total: 1000 },
+          drafts: 0,
+          hasActiveCampaign: false,
+          nextScheduled: null,
+          total: 1,
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <HomeOverview firstName="Ada" organization={organization} />
+    );
+
+    await expect(screen.findByText("Partial send")).resolves.toBeDefined();
+    expect(screen.getByText("10")).toBeDefined();
+    expect(screen.getByText("1.0% across 1 campaign")).toBeDefined();
+    expect(screen.getByText("10 / 1,000")).toBeDefined();
+    expect(screen.getByText("1.0% sent")).toBeDefined();
+  });
+
+  it("renders 0% instead of NaN when delivered recipients total is 0", async () => {
+    const zeroTotal = {
+      createdAt: "2026-12-01T09:00:00.000Z",
+      excludedListIds: [],
+      from: { email: "news@acme.example", name: "Acme" },
+      id: "cmp_01h455vb4pex5vsknk084sn02z",
+      listIds: [WEEKLY_LIST_ID],
+      providerConnectionId: POSTMARK.id,
+      recipients: { failed: 0, sent: 0, total: 0 },
+      replyTo: null,
+      schedule: null,
+      sendingStartedAt: "2026-12-01T09:05:00.000Z",
+      sentAt: null,
+      status: "cancelled",
+      subject: "Zero recipient send",
+      trackClicks: false,
+      trackOpens: false,
+    };
+
+    mockOverviewApis([ACME_DOMAIN]);
+    server.use(
+      http.get("*/api/organizations/:organizationId/campaigns", () =>
+        HttpResponse.json({
+          campaigns: [zeroTotal],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/campaigns/overview", () =>
+        HttpResponse.json({
+          delivered: { campaigns: 1, sent: 0, total: 0 },
+          drafts: 0,
+          hasActiveCampaign: false,
+          nextScheduled: null,
+          total: 1,
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <HomeOverview firstName="Ada" organization={organization} />
+    );
+
+    await expect(
+      screen.findByText("Zero recipient send")
+    ).resolves.toBeDefined();
+    expect(screen.getByText("0% across 1 campaign")).toBeDefined();
+    expect(screen.queryByText(/NaN/u)).toBeNull();
+  });
+
+  it("does not flash the previous Organization's overview metrics while switching Organizations", async () => {
+    const boltCampaignsGate = Deferred.makeUnsafe<boolean>();
+
+    mockOverviewApis([ACME_DOMAIN]);
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME, BOLT])),
+      http.get(
+        "*/api/organizations/:organizationId/campaigns",
+        async ({ params }) => {
+          if (params.organizationId === BOLT.id) {
+            await Effect.runPromise(Deferred.await(boltCampaignsGate));
+
+            return HttpResponse.json({
+              campaigns: [],
+              next: null,
+              previous: null,
+              start: 0,
+              total: 0,
+            });
+          }
+
+          return HttpResponse.json({
+            campaigns: CAMPAIGNS,
+            next: null,
+            previous: null,
+            start: 0,
+            total: CAMPAIGNS.length,
+          });
+        }
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/campaigns/overview",
+        ({ params }) =>
+          HttpResponse.json(
+            params.organizationId === BOLT.id
+              ? {
+                  delivered: { campaigns: 0, sent: 0, total: 0 },
+                  drafts: 0,
+                  hasActiveCampaign: false,
+                  nextScheduled: null,
+                  total: 0,
+                }
+              : CAMPAIGN_OVERVIEW
+          )
+      )
+    );
+
+    renderWithOrganizations(<SwitchableOverview />);
+
+    await screen.findByText("December issue");
+    expect(screen.getByText("418")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to Bolt" }));
+
+    await expect(
+      screen.findByText("Loading your overview")
+    ).resolves.toBeDefined();
+    expect(screen.queryByText("December issue")).toBeNull();
+    expect(screen.queryByText("418")).toBeNull();
+
+    Deferred.doneUnsafe(boltCampaignsGate, Effect.succeed(true));
+
+    await expect(screen.findByText("No campaigns yet.")).resolves.toBeDefined();
+  });
+
+  it("renders Organization-wide overview KPIs even when page 1 contains only newer drafts", async () => {
+    const newerDraft = {
+      createdAt: "2026-12-08T09:00:00.000Z",
+      excludedListIds: [],
+      from: { email: "news@acme.example", name: "Acme" },
+      id: "cmp_01h455vb4pex5vsknk084sn099",
+      listIds: [WEEKLY_LIST_ID],
+      providerConnectionId: POSTMARK.id,
+      recipients: { failed: 0, sent: 0, total: 0 },
+      replyTo: null,
+      schedule: null,
+      sendingStartedAt: null,
+      sentAt: null,
+      status: "draft",
+      subject: "Newest draft on page 1",
+      trackClicks: false,
+      trackOpens: false,
+    };
+
+    mockOverviewApis([ACME_DOMAIN]);
+    server.use(
+      http.get("*/api/organizations/:organizationId/campaigns", () =>
+        HttpResponse.json({
+          campaigns: [newerDraft],
+          next: newerDraft.id,
+          previous: null,
+          start: 0,
+          total: 55,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/campaigns/overview", () =>
+        HttpResponse.json({
+          delivered: { campaigns: 3, sent: 1200, total: 1250 },
+          drafts: 51,
+          hasActiveCampaign: true,
+          nextScheduled: {
+            id: "cmp_01h455vb4pex5vsknk084sn001",
+            schedule: {
+              at: "2026-12-20T15:00:00.000Z",
+              missed: null,
+              timeZone: "UTC",
+            },
+            subject: "Older scheduled past page 1",
+          },
+          total: 55,
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <HomeOverview firstName="Ada" organization={organization} />
+    );
+
+    await expect(
+      screen.findByText("Newest draft on page 1")
+    ).resolves.toBeDefined();
+    expect(screen.getByText("1,200")).toBeDefined();
+    expect(screen.getByText("96.0% across 3 campaigns")).toBeDefined();
+    expect(screen.getByText(/Older scheduled past page 1/u)).toBeDefined();
+    expect(screen.getByText("View all 55")).toBeDefined();
+  });
+
+  it("invalidates the campaign overview query on campaign mutations and page refreshes", async () => {
+    let overviewCalls = 0;
+
+    mockOverviewApis([ACME_DOMAIN]);
+    server.use(
+      http.get("*/api/organizations/:organizationId/campaigns/overview", () => {
+        overviewCalls += 1;
+
+        return HttpResponse.json({
+          ...CAMPAIGN_OVERVIEW,
+          delivered: {
+            campaigns: 1,
+            sent: 418 + overviewCalls,
+            total: 420 + overviewCalls,
+          },
+          nextScheduled: null,
+        });
+      }),
+      http.post("*/api/organizations/:organizationId/campaigns", () =>
+        HttpResponse.json(
+          {
+            ...CAMPAIGNS[1],
+            html: "<p>Hello</p>",
+            id: "cmp_01h455vb4pex5vsknk084sn09a",
+            subject: "New draft",
+          },
+          { status: 201 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<RefreshAndCreateOverview />);
+
+    await expect(screen.findByText("419")).resolves.toBeDefined();
+    const afterInitialLoad = overviewCalls;
+
+    fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+
+    await expect.poll(() => overviewCalls).toBeGreaterThan(afterInitialLoad);
+
+    const afterCreate = overviewCalls;
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh campaigns" }));
+
+    await expect.poll(() => overviewCalls).toBeGreaterThan(afterCreate);
   });
 });

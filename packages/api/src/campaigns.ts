@@ -6,6 +6,7 @@ import {
   countRecipients,
   createCampaign,
   getCampaign,
+  getCampaignOverview,
   getCampaignReport,
   listCampaigns,
   pauseCampaign,
@@ -43,6 +44,14 @@ export const CampaignsHandlers = HttpApiBuilder.group(
           authorizeOrganization(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
+          })
+        )
+      )
+      .handle("overview", ({ params }) =>
+        getCampaignOverview().pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "campaigns:read",
           })
         )
       )

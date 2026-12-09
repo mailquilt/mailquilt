@@ -241,6 +241,12 @@ const ENDPOINT_AUTH_MATRIX = {
       client.campaigns.report({ params: { campaignId, organizationId } }),
     scopes: ["campaigns:read"],
   },
+  "GET /api/organizations/:organizationId/campaigns/overview": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.campaigns.overview({ params: { organizationId } }),
+    scopes: ["campaigns:read"],
+  },
   "GET /api/organizations/:organizationId/campaigns/recipient-count": {
     access: "api-key",
     call: (client, { listId, organizationId }) =>

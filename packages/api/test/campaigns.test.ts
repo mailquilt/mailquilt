@@ -11,6 +11,7 @@ import {
 } from "@repo/core/testing";
 import {
   CampaignIdSchema,
+  CampaignOverview,
   ListIdSchema,
   MAX_CAMPAIGN_HTML_BYTES,
   MAX_CAMPAIGN_LISTS,
@@ -2673,5 +2674,196 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
           )
         );
       }).pipe(withOwnClock)
+  );
+
+  test.effect(
+    "summarizes Campaigns across the Organization for empty, draft-and-cancelled, and >50-campaign states without 32-bit overflow",
+    () =>
+      Effect.gen(function* summarizesOrganizationCampaigns() {
+        const sql = yield* SqlClient.SqlClient;
+        const emptyOrg = yield* ownOrganization;
+
+        const emptyOverview = yield* emptyOrg.client.campaigns.overview({
+          params: emptyOrg.params,
+        });
+
+        assert.deepStrictEqual(
+          emptyOverview,
+          new CampaignOverview({
+            delivered: { campaigns: 0, sent: 0, total: 0 },
+            drafts: 0,
+            hasActiveCampaign: false,
+            nextScheduled: null,
+            total: 0,
+          })
+        );
+
+        const draftOnlyOrg = yield* draftCampaign;
+
+        const cancelledCampaign = yield* draftOnlyOrg.client.campaigns.create({
+          params: draftOnlyOrg.params,
+          payload: {
+            ...CONTENT,
+            excludedListIds: [],
+            listIds: [draftOnlyOrg.list.id],
+            providerConnectionId: draftOnlyOrg.connection.id,
+            subject: "Cancelled partial send",
+          },
+        });
+
+        yield* sql`
+          update campaigns
+          set status = 'cancelled',
+              recipients_total = 1000,
+              recipients_sent = 10,
+              recipients_failed = 0
+          where id = ${cancelledCampaign.id}
+        `;
+
+        const draftAndCancelledOverview =
+          yield* draftOnlyOrg.client.campaigns.overview({
+            params: draftOnlyOrg.params,
+          });
+
+        assert.deepStrictEqual(
+          draftAndCancelledOverview,
+          new CampaignOverview({
+            delivered: { campaigns: 1, sent: 10, total: 1000 },
+            drafts: 1,
+            hasActiveCampaign: false,
+            nextScheduled: null,
+            total: 2,
+          })
+        );
+
+        const largeOrg = yield* draftCampaign;
+
+        yield* addContacts(largeOrg, THREE_CONTACTS, [largeOrg.list.id]);
+
+        const createDraft = (subject: string) =>
+          largeOrg.client.campaigns.create({
+            params: largeOrg.params,
+            payload: {
+              ...CONTENT,
+              excludedListIds: [],
+              listIds: [largeOrg.list.id],
+              providerConnectionId: largeOrg.connection.id,
+              subject,
+            },
+          });
+
+        const olderSent = yield* createDraft("Older sent campaign");
+        const olderSending = yield* createDraft("Older sending campaign");
+        const olderPaused = yield* createDraft("Older paused campaign");
+        const olderCancelled = yield* createDraft("Older cancelled campaign");
+        const earliestScheduledFirst = yield* createDraft("Earliest tie A");
+        const earliestScheduledSecond = yield* createDraft("Earliest tie B");
+        const laterScheduled = yield* createDraft("Later scheduled");
+
+        yield* largeOrg.client.campaigns.schedule({
+          params: { ...largeOrg.params, campaignId: earliestScheduledFirst.id },
+          payload: {
+            localDateTime: "2099-10-01T09:00",
+            timeZone: "Europe/London",
+          },
+        });
+        yield* largeOrg.client.campaigns.schedule({
+          params: {
+            ...largeOrg.params,
+            campaignId: earliestScheduledSecond.id,
+          },
+          payload: {
+            localDateTime: "2099-10-01T09:00",
+            timeZone: "Europe/London",
+          },
+        });
+        yield* largeOrg.client.campaigns.schedule({
+          params: { ...largeOrg.params, campaignId: laterScheduled.id },
+          payload: {
+            localDateTime: "2099-11-15T10:30",
+            timeZone: "America/New_York",
+          },
+        });
+
+        yield* sql`
+          update campaigns
+          set status = 'sent',
+              recipients_total = 2000000000,
+              recipients_sent = 1500000000,
+              recipients_failed = 0
+          where id = ${olderSent.id}
+        `;
+        yield* sql`
+          update campaigns
+          set status = 'sending',
+              recipients_total = 2000000000,
+              recipients_sent = 1500000000,
+              recipients_failed = 0
+          where id = ${olderSending.id}
+        `;
+        yield* sql`
+          update campaigns
+          set status = 'paused',
+              recipients_total = 500,
+              recipients_sent = 250,
+              recipients_failed = 5
+          where id = ${olderPaused.id}
+        `;
+        yield* sql`
+          update campaigns
+          set status = 'cancelled',
+              recipients_total = 1000,
+              recipients_sent = 10,
+              recipients_failed = 0
+          where id = ${olderCancelled.id}
+        `;
+
+        yield* Effect.forEach(
+          Arr.makeBy(52, (index) => `Newer draft #${index + 1}`),
+          createDraft
+        );
+
+        const firstPage = yield* largeOrg.client.campaigns.list({
+          params: largeOrg.params,
+          query: {},
+        });
+
+        assert.strictEqual(firstPage.campaigns.length, 50);
+        assert.isTrue(
+          firstPage.campaigns.every((campaign) => campaign.status === "draft")
+        );
+
+        const overview = yield* largeOrg.client.campaigns.overview({
+          params: largeOrg.params,
+        });
+
+        const expectedNext =
+          earliestScheduledFirst.id < earliestScheduledSecond.id
+            ? earliestScheduledFirst
+            : earliestScheduledSecond;
+
+        assert.deepStrictEqual(
+          overview,
+          new CampaignOverview({
+            delivered: {
+              campaigns: 4,
+              sent: 3_000_000_260,
+              total: 4_000_001_500,
+            },
+            drafts: 53,
+            hasActiveCampaign: true,
+            nextScheduled: {
+              id: expectedNext.id,
+              schedule: {
+                at: DateTime.makeUnsafe("2099-10-01T08:00:00Z"),
+                missed: null,
+                timeZone: "Europe/London",
+              },
+              subject: expectedNext.subject,
+            },
+            total: 60,
+          })
+        );
+      })
   );
 });

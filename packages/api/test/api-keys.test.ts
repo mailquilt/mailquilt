@@ -140,6 +140,10 @@ const API_ENDPOINT_AUTH = {
     access: "api-key",
     scopes: ["campaigns:read"],
   },
+  "GET /api/organizations/:organizationId/campaigns/overview": {
+    access: "api-key",
+    scopes: ["campaigns:read"],
+  },
   "GET /api/organizations/:organizationId/campaigns/recipient-count": {
     access: "api-key",
     scopes: ["campaigns:read"],
