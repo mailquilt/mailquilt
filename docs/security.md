@@ -164,7 +164,7 @@ The server sends no CORS headers, so other origins can't read API responses.
 ### Resource limits
 
 - Request body size limits (64 KiB on JSON APIs, 10 MiB on CSV imports, 5 MiB on image uploads) and maximum page sizes (#25, #28).
-- Postgres `statement_timeout` is set to 30 seconds for the database role in Mailquilt's database, so every pool connecting as it (the Node app and pg-boss) enforces it without connection startup parameters. Migrations clear it for their own transaction (`SET LOCAL statement_timeout = 0`) so a slow migration or a replica waiting behind one isn't cut short (#154).
+- Postgres `statement_timeout` is set to 30 seconds for the database role in Mailquilt's database, so every pool connecting as it (the Node app and pg-boss) enforces it without connection startup parameters. Boot migrations (`migrateDatabase` and `pg-boss` schema/BAM migration in `migrateOnBoot`) clear `statement_timeout` on their own connection pools so slow migrations or replicas waiting behind one aren't cut short, while the runtime `pg-boss` pool disables automatic migrations and `REINDEX` (`migrate: false`, `reindex: false`) (#154, #405).
 - Hosted runs behind a reverse proxy for TLS termination and edge protection (#38).
 
 ### Visibility
