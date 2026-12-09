@@ -1,4 +1,4 @@
-import { currentOrganizationId, Invitations } from "@repo/core";
+import { currentOrganizationId, currentUserId, Invitations } from "@repo/core";
 import {
   Invitation,
   InvitationAlreadyExists,
@@ -9,13 +9,13 @@ import {
   newInvitationId,
   newMemberId,
   Organization,
-  OrganizationNotFound,
 } from "@repo/domain";
 import { and, desc, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
+import { requireActingRole } from "./require-acting-role.ts";
 import { invitations, members, organizations, users } from "./schema.ts";
 
 const decodeInvitation = Schema.decodeUnknownEffect(Invitation);
@@ -182,6 +182,7 @@ export const InvitationsLive = Layer.effect(
       create: ({ email, expiresAt, invitedBy, role }) =>
         Effect.gen(function* createOrganizationInvitation() {
           const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
           const now = DateTime.toDateUtc(yield* DateTime.now);
           const expiresAtDate = DateTime.toDateUtc(expiresAt);
           const normalizedEmail = email.toLowerCase();
@@ -189,16 +190,13 @@ export const InvitationsLive = Layer.effect(
           return yield* db
             .transaction(() =>
               Effect.gen(function* createInsideTransaction() {
-                const [org] = yield* db
-                  .select({ name: organizations.name })
-                  .from(organizations)
-                  .where(eq(organizations.id, organizationId))
-                  .for("no key update")
-                  .pipe(Effect.orDie);
-
-                if (org === undefined) {
-                  return yield* new OrganizationNotFound();
-                }
+                const { organizationName } = yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "owner",
+                  "no key update"
+                );
 
                 const [existingMember] = yield* db
                   .select({ id: members.id })
@@ -279,7 +277,7 @@ export const InvitationsLive = Layer.effect(
                   toInvitation(created)
                 ).pipe(Effect.orDie);
 
-                return { invitation, organizationName: org.name };
+                return { invitation, organizationName };
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
@@ -375,22 +373,20 @@ export const InvitationsLive = Layer.effect(
       resend: ({ expiresAt, invitationId, invitedBy }) =>
         Effect.gen(function* resendOrganizationInvitation() {
           const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
           const now = DateTime.toDateUtc(yield* DateTime.now);
           const expiresAtDate = DateTime.toDateUtc(expiresAt);
 
           return yield* db
             .transaction(() =>
               Effect.gen(function* resendInsideTransaction() {
-                const [org] = yield* db
-                  .select({ name: organizations.name })
-                  .from(organizations)
-                  .where(eq(organizations.id, organizationId))
-                  .for("no key update")
-                  .pipe(Effect.orDie);
-
-                if (org === undefined) {
-                  return yield* new OrganizationNotFound();
-                }
+                const { organizationName } = yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "owner",
+                  "no key update"
+                );
 
                 const [existing] = yield* db
                   .select({
@@ -471,7 +467,7 @@ export const InvitationsLive = Layer.effect(
                   toInvitation(created)
                 ).pipe(Effect.orDie);
 
-                return { invitation, organizationName: org.name };
+                return { invitation, organizationName };
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
@@ -480,26 +476,41 @@ export const InvitationsLive = Layer.effect(
       revoke: (invitationId) =>
         Effect.gen(function* revokeOrganizationInvitation() {
           const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
           const now = DateTime.toDateUtc(yield* DateTime.now);
 
-          const updated = yield* db
-            .update(invitations)
-            .set({ revokedAt: now })
-            .where(
-              and(
-                eq(invitations.organizationId, organizationId),
-                eq(invitations.id, invitationId),
-                isNull(invitations.acceptedAt),
-                isNull(invitations.revokedAt),
-                gt(invitations.expiresAt, now)
-              )
-            )
-            .returning({ id: invitations.id })
-            .pipe(Effect.orDie);
+          yield* db
+            .transaction(() =>
+              Effect.gen(function* revokeInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "owner",
+                  "share"
+                );
 
-          if (updated.length === 0) {
-            return yield* new InvitationNotFound();
-          }
+                const updated = yield* db
+                  .update(invitations)
+                  .set({ revokedAt: now })
+                  .where(
+                    and(
+                      eq(invitations.organizationId, organizationId),
+                      eq(invitations.id, invitationId),
+                      isNull(invitations.acceptedAt),
+                      isNull(invitations.revokedAt),
+                      gt(invitations.expiresAt, now)
+                    )
+                  )
+                  .returning({ id: invitations.id })
+                  .pipe(Effect.orDie);
+
+                if (updated.length === 0) {
+                  return yield* new InvitationNotFound();
+                }
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
     };
   })

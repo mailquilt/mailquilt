@@ -1,4 +1,8 @@
-import { currentOrganizationId, SendingDomains } from "@repo/core";
+import {
+  currentOrganizationId,
+  currentUserId,
+  SendingDomains,
+} from "@repo/core";
 import type { OrganizationId, SendingDomainId } from "@repo/domain";
 import {
   newSendingDomainId,
@@ -12,6 +16,7 @@ import { DateTime, Effect, Layer, Option, pipe, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
+import { requireActingRole } from "./require-acting-role.ts";
 import { sendingDomains } from "./schema.ts";
 
 const CheckJson = Schema.toCodecJson(SendingDomainCheck);
@@ -78,29 +83,44 @@ export const SendingDomainsLive = Layer.effect(
       create: (domain) =>
         Effect.gen(function* createSendingDomain() {
           const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
 
-          const id = yield* newSendingDomainId.pipe(
-            Effect.provideService(SecureRandom.SecureRandom, random)
-          );
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* createInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "share"
+                );
 
-          const [created] = yield* db
-            .insert(sendingDomains)
-            .values({
-              dkimSelectors: [...domain.dkimSelectors],
-              domain: domain.domain,
-              id,
-              organizationId: organization,
-              returnPath: domain.returnPath ?? null,
-            })
-            .onConflictDoNothing()
-            .returning()
-            .pipe(Effect.orDie);
+                const id = yield* newSendingDomainId.pipe(
+                  Effect.provideService(SecureRandom.SecureRandom, random)
+                );
 
-          if (created === undefined) {
-            return yield* new SendingDomainAlreadyExists();
-          }
+                const [created] = yield* db
+                  .insert(sendingDomains)
+                  .values({
+                    dkimSelectors: [...domain.dkimSelectors],
+                    domain: domain.domain,
+                    id,
+                    organizationId: organization,
+                    returnPath: domain.returnPath ?? null,
+                  })
+                  .onConflictDoNothing()
+                  .returning()
+                  .pipe(Effect.orDie);
 
-          return yield* toSendingDomain(created);
+                if (created === undefined) {
+                  return yield* new SendingDomainAlreadyExists();
+                }
+
+                return yield* toSendingDomain(created);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
       find: (domain) =>
@@ -156,34 +176,64 @@ export const SendingDomainsLive = Layer.effect(
       update: (id, changes) =>
         Effect.gen(function* updateSendingDomain() {
           const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
 
-          return yield* onlySendingDomain(
-            yield* db
-              .update(sendingDomains)
-              .set({
-                dkimSelectors: [...changes.dkimSelectors],
-                lastCheck: null,
-                returnPath: changes.returnPath,
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "share"
+                );
+
+                return yield* onlySendingDomain(
+                  yield* db
+                    .update(sendingDomains)
+                    .set({
+                      dkimSelectors: [...changes.dkimSelectors],
+                      lastCheck: null,
+                      returnPath: changes.returnPath,
+                    })
+                    .where(inOrganization(organization, id))
+                    .returning()
+                    .pipe(Effect.orDie)
+                );
               })
-              .where(inOrganization(organization, id))
-              .returning()
-              .pipe(Effect.orDie)
-          );
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
       remove: (id) =>
         Effect.gen(function* removeSendingDomain() {
           const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
 
-          const removed = yield* db
-            .delete(sendingDomains)
-            .where(inOrganization(organization, id))
-            .returning({ id: sendingDomains.id })
-            .pipe(Effect.orDie);
+          yield* db
+            .transaction(() =>
+              Effect.gen(function* removeInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "share"
+                );
 
-          if (removed.length === 0) {
-            return yield* new SendingDomainNotFound();
-          }
+                const removed = yield* db
+                  .delete(sendingDomains)
+                  .where(inOrganization(organization, id))
+                  .returning({ id: sendingDomains.id })
+                  .pipe(Effect.orDie);
+
+                if (removed.length === 0) {
+                  return yield* new SendingDomainNotFound();
+                }
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
       saveCheck: (id, check) =>

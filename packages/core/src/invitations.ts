@@ -1,4 +1,5 @@
 import type {
+  InsufficientRole,
   Invitation,
   InvitationAlreadyExists,
   InvitationEmailMismatch,
@@ -49,7 +50,7 @@ export class Invitations extends Context.Service<
       never,
       CurrentOrganization
     >;
-    /** Creates a pending invitation; refuses if the email is already a member or has an active invitation. */
+    /** Creates a pending invitation; rechecks acting owner under lock and refuses if the email is already a member or has an active invitation. */
     readonly create: (input: {
       readonly email: string;
       readonly role: Role;
@@ -60,10 +61,13 @@ export class Invitations extends Context.Service<
         readonly invitation: Invitation;
         readonly organizationName: string;
       },
-      MemberAlreadyExists | InvitationAlreadyExists | OrganizationNotFound,
-      CurrentOrganization
+      | MemberAlreadyExists
+      | InvitationAlreadyExists
+      | OrganizationNotFound
+      | InsufficientRole,
+      CurrentOrganization | CurrentUser
     >;
-    /** Atomically revokes a pending invitation and creates a replacement with a fresh expiry. */
+    /** Atomically revokes a pending invitation and creates a replacement with a fresh expiry, rechecking acting owner under lock. */
     readonly resend: (input: {
       readonly invitationId: InvitationId;
       readonly invitedBy: UserId;
@@ -73,13 +77,20 @@ export class Invitations extends Context.Service<
         readonly invitation: Invitation;
         readonly organizationName: string;
       },
-      InvitationNotFound | MemberAlreadyExists | OrganizationNotFound,
-      CurrentOrganization
+      | InvitationNotFound
+      | MemberAlreadyExists
+      | OrganizationNotFound
+      | InsufficientRole,
+      CurrentOrganization | CurrentUser
     >;
-    /** Revokes a pending invitation in the Organization. */
+    /** Revokes a pending invitation in the Organization, rechecking acting owner under lock. */
     readonly revoke: (
       invitationId: InvitationId
-    ) => Effect.Effect<void, InvitationNotFound, CurrentOrganization>;
+    ) => Effect.Effect<
+      void,
+      InvitationNotFound | OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
     /** Public summary of a pending, unexpired invitation. */
     readonly preview: (
       invitationId: InvitationId

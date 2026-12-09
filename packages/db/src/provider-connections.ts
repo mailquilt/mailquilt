@@ -1,6 +1,7 @@
 import {
   CredentialCipher,
   currentOrganizationId,
+  currentUserId,
   ProviderConnections,
 } from "@repo/core";
 import type {
@@ -35,7 +36,8 @@ import {
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
-import { organizations, providerConnections, sendSlots } from "./schema.ts";
+import { requireActingRole } from "./require-acting-role.ts";
+import { providerConnections, sendSlots } from "./schema.ts";
 
 const decodeConnection = Schema.decodeUnknownEffect(ProviderConnectionSchema);
 
@@ -241,14 +243,7 @@ export const ProviderConnectionsLive = Layer.effect(
     const cipher = yield* CredentialCipher;
     const random = yield* SecureRandom.SecureRandom;
 
-    // WARNING: every change to which connection is the Organization's default for Campaigns, a delete included, takes this lock first, so two at once can't both find none and fail on the index's one default, nor a create miss a default being deleted.
-    const lockDefaults = (organization: OrganizationId) =>
-      db
-        .select({ id: organizations.id })
-        .from(organizations)
-        .where(eq(organizations.id, organization))
-        .for("no key update");
-
+    // WARNING: every change to which connection is the Organization's default for Campaigns, a delete included, locks `organizations` with `no key update` first, so two at once can't both find none and fail on the index's one default, nor a create miss a default being deleted.
     const sealedColumns = (
       organization: OrganizationId,
       id: string,
@@ -292,132 +287,168 @@ export const ProviderConnectionsLive = Layer.effect(
       }).pipe(Effect.orDie),
 
       create: (connection) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* createConnection() {
-              const organization = yield* currentOrganizationId;
+        Effect.gen(function* createOrganizationConnection() {
+          const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
 
-              yield* lockDefaults(organization);
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* createConnection() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
 
-              const id =
-                connection.provider === "ses" &&
-                connection.reservedId !== undefined
-                  ? connection.reservedId
-                  : yield* newProviderConnectionId.pipe(
-                      Effect.provideService(SecureRandom.SecureRandom, random)
-                    );
+                const id =
+                  connection.provider === "ses" &&
+                  connection.reservedId !== undefined
+                    ? connection.reservedId
+                    : yield* newProviderConnectionId.pipe(
+                        Effect.provideService(SecureRandom.SecureRandom, random)
+                      );
 
-              const sealed = yield* sealedColumns(organization, id, connection);
-
-              const [created] = yield* db
-                .insert(providerConnections)
-                .values({
-                  ...sealed,
-                  emailsPerMinute: Option.getOrNull(connection.emailsPerMinute),
-                  fromEmail: connection.from.email,
-                  fromName: normalizeSenderName(connection.from.name),
+                const sealed = yield* sealedColumns(
+                  organization,
                   id,
-                  name: connection.name,
-                  organizationId: organization,
-                  defaultForCampaigns: sql`not exists (
+                  connection
+                );
+
+                const [created] = yield* db
+                  .insert(providerConnections)
+                  .values({
+                    ...sealed,
+                    emailsPerMinute: Option.getOrNull(
+                      connection.emailsPerMinute
+                    ),
+                    fromEmail: connection.from.email,
+                    fromName: normalizeSenderName(connection.from.name),
+                    id,
+                    name: connection.name,
+                    organizationId: organization,
+                    defaultForCampaigns: sql`not exists (
                 select 1 from ${providerConnections}
                 where ${providerConnections.organizationId} = ${organization}
                   and ${providerConnections.defaultForCampaigns}
               )`,
-                  provider: connection.provider,
-                  settings: yield* settingsOf(connection),
-                })
-                .returning(connectionColumns);
+                    provider: connection.provider,
+                    settings: yield* settingsOf(connection),
+                  })
+                  .returning(connectionColumns)
+                  .pipe(Effect.orDie);
 
-              if (created === undefined) {
-                return yield* Effect.die(
-                  new Error("Inserting a Provider Connection returned no row")
+                if (created === undefined) {
+                  return yield* Effect.die(
+                    new Error("Inserting a Provider Connection returned no row")
+                  );
+                }
+
+                return yield* decodeConnection(toConnection(created)).pipe(
+                  Effect.orDie
                 );
-              }
-
-              return yield* decodeConnection(toConnection(created));
-            })
-          )
-          .pipe(Effect.orDie),
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
 
       // WARNING: the partial unique index allows one default per Organization at every moment, so the old default is cleared before the new one is set, with the Organization's defaults locked.
       makeCampaignDefault: (id) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* makeCampaignDefault() {
-              const organization = yield* currentOrganizationId;
+        Effect.gen(function* makeOrganizationCampaignDefault() {
+          const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
 
-              yield* lockDefaults(organization).pipe(Effect.orDie);
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* makeCampaignDefault() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
 
-              const [existing] = yield* db
-                .select(connectionColumns)
-                .from(providerConnections)
-                .where(inOrganization(organization, id))
-                .pipe(Effect.orDie);
+                const [existing] = yield* db
+                  .select(connectionColumns)
+                  .from(providerConnections)
+                  .where(inOrganization(organization, id))
+                  .pipe(Effect.orDie);
 
-              if (existing === undefined) {
-                return yield* new ProviderConnectionNotFound();
-              }
+                if (existing === undefined) {
+                  return yield* new ProviderConnectionNotFound();
+                }
 
-              if (existing.defaultForCampaigns) {
+                if (existing.defaultForCampaigns) {
+                  const connection = yield* decodeConnection(
+                    toConnection(existing)
+                  ).pipe(Effect.orDie);
+
+                  return { changed: false, connection };
+                }
+
+                yield* db
+                  .update(providerConnections)
+                  .set({ defaultForCampaigns: false })
+                  .where(
+                    and(
+                      eq(providerConnections.organizationId, organization),
+                      eq(providerConnections.defaultForCampaigns, true)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                const [made] = yield* db
+                  .update(providerConnections)
+                  .set({ defaultForCampaigns: true })
+                  .where(inOrganization(organization, id))
+                  .returning(connectionColumns)
+                  .pipe(Effect.orDie);
+
+                if (made === undefined) {
+                  return yield* new ProviderConnectionNotFound();
+                }
+
                 const connection = yield* decodeConnection(
-                  toConnection(existing)
+                  toConnection(made)
                 ).pipe(Effect.orDie);
 
-                return { changed: false, connection };
-              }
-
-              yield* db
-                .update(providerConnections)
-                .set({ defaultForCampaigns: false })
-                .where(
-                  and(
-                    eq(providerConnections.organizationId, organization),
-                    eq(providerConnections.defaultForCampaigns, true)
-                  )
-                )
-                .pipe(Effect.orDie);
-
-              const [made] = yield* db
-                .update(providerConnections)
-                .set({ defaultForCampaigns: true })
-                .where(inOrganization(organization, id))
-                .returning(connectionColumns)
-                .pipe(Effect.orDie);
-
-              if (made === undefined) {
-                return yield* new ProviderConnectionNotFound();
-              }
-
-              const connection = yield* decodeConnection(
-                toConnection(made)
-              ).pipe(Effect.orDie);
-
-              return { changed: true, connection };
-            })
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+                return { changed: true, connection };
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
 
       remove: (id) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* removeConnection() {
-              const organization = yield* currentOrganizationId;
+        Effect.gen(function* removeOrganizationConnection() {
+          const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
 
-              yield* lockDefaults(organization).pipe(Effect.orDie);
+          yield* db
+            .transaction(() =>
+              Effect.gen(function* removeConnection() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
 
-              const removed = yield* db
-                .delete(providerConnections)
-                .where(inOrganization(organization, id))
-                .returning({ id: providerConnections.id })
-                .pipe(Effect.orDie);
+                const removed = yield* db
+                  .delete(providerConnections)
+                  .where(inOrganization(organization, id))
+                  .returning({ id: providerConnections.id })
+                  .pipe(Effect.orDie);
 
-              if (removed.length === 0) {
-                return yield* new ProviderConnectionNotFound();
-              }
-            })
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+                if (removed.length === 0) {
+                  return yield* new ProviderConnectionNotFound();
+                }
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
 
       // WARNING: a concurrent take of the same slot waits for this one's row lock and then moves on from the slot this one left, so no two emails share a slot. `for key share` makes a delete committing meanwhile leave nothing to insert, rather than fail the foreign key.
       takeSendSlot: (id, interval, now) =>
@@ -445,76 +476,98 @@ export const ProviderConnectionsLive = Layer.effect(
       update: (id, changes) =>
         Effect.gen(function* updateConnection() {
           const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
 
-          const settings = yield* settingsOf(changes);
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "share"
+                );
 
-          const entered = enteredCredentials(changes);
+                const settings = yield* settingsOf(changes);
 
-          const credentials = Option.isSome(entered)
-            ? yield* sealedColumns(organization, id, entered.value)
-            : {};
+                const entered = enteredCredentials(changes);
 
-          const emailsPerMinute =
-            changes.emailsPerMinute === "keep"
-              ? {}
-              : { emailsPerMinute: Option.getOrNull(changes.emailsPerMinute) };
+                const credentials = Option.isSome(entered)
+                  ? yield* sealedColumns(organization, id, entered.value)
+                  : {};
 
-          const sameServer =
-            changes.provider === "ses"
-              ? and(
-                  sql`${providerConnections.settings}->>'region' = ${changes.ses.region}`,
-                  sql`coalesce(${providerConnections.settings}->>'authMode', 'access-key') = ${changes.ses.authMode ?? "access-key"}`,
-                  sql`coalesce(${providerConnections.settings}->>'roleArn', '') = ${changes.ses.roleArn ?? ""}`
-                )
-              : sql`${providerConnections.settings} = ${JSON.stringify(settings)}::jsonb`;
+                const emailsPerMinute =
+                  changes.emailsPerMinute === "keep"
+                    ? {}
+                    : {
+                        emailsPerMinute: Option.getOrNull(
+                          changes.emailsPerMinute
+                        ),
+                      };
 
-          // WARNING: an SMTP server with no saved sign-in has nothing to keep, so it may move anywhere; anything else keeps its credentials only for the same Provider and the same settings.
-          const sameServerOrNothingToKeep =
-            changes.provider === "smtp"
-              ? or(isNull(providerConnections.credentials), sameServer)
-              : sameServer;
+                const sameServer =
+                  changes.provider === "ses"
+                    ? and(
+                        sql`${providerConnections.settings}->>'region' = ${changes.ses.region}`,
+                        sql`coalesce(${providerConnections.settings}->>'authMode', 'access-key') = ${changes.ses.authMode ?? "access-key"}`,
+                        sql`coalesce(${providerConnections.settings}->>'roleArn', '') = ${changes.ses.roleArn ?? ""}`
+                      )
+                    : sql`${providerConnections.settings} = ${JSON.stringify(settings)}::jsonb`;
 
-          const keptOnlyForTheSameServer =
-            changes.credentials === "keep"
-              ? and(
-                  eq(providerConnections.provider, changes.provider),
-                  sameServerOrNothingToKeep
-                )
-              : undefined;
+                // WARNING: an SMTP server with no saved sign-in has nothing to keep, so it may move anywhere; anything else keeps its credentials only for the same Provider and the same settings.
+                const sameServerOrNothingToKeep =
+                  changes.provider === "smtp"
+                    ? or(isNull(providerConnections.credentials), sameServer)
+                    : sameServer;
 
-          const [updated] = yield* db
-            .update(providerConnections)
-            .set({
-              ...credentials,
-              ...emailsPerMinute,
-              fromEmail: changes.from.email,
-              fromName: normalizeSenderName(changes.from.name),
-              name: changes.name,
-              provider: changes.provider,
-              settings,
-              updatedAt: sql`now()`,
-            })
-            .where(
-              and(inOrganization(organization, id), keptOnlyForTheSameServer)
+                const keptOnlyForTheSameServer =
+                  changes.credentials === "keep"
+                    ? and(
+                        eq(providerConnections.provider, changes.provider),
+                        sameServerOrNothingToKeep
+                      )
+                    : undefined;
+
+                const [updated] = yield* db
+                  .update(providerConnections)
+                  .set({
+                    ...credentials,
+                    ...emailsPerMinute,
+                    fromEmail: changes.from.email,
+                    fromName: normalizeSenderName(changes.from.name),
+                    name: changes.name,
+                    provider: changes.provider,
+                    settings,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(
+                    and(
+                      inOrganization(organization, id),
+                      keptOnlyForTheSameServer
+                    )
+                  )
+                  .returning(connectionColumns)
+                  .pipe(Effect.orDie);
+
+                if (updated === undefined) {
+                  const [exists] = yield* db
+                    .select({ id: providerConnections.id })
+                    .from(providerConnections)
+                    .where(inOrganization(organization, id))
+                    .pipe(Effect.orDie);
+
+                  return yield* exists === undefined
+                    ? new ProviderConnectionNotFound()
+                    : new CredentialsRequired();
+                }
+
+                return yield* decodeConnection(toConnection(updated)).pipe(
+                  Effect.orDie
+                );
+              })
             )
-            .returning(connectionColumns)
-            .pipe(Effect.orDie);
-
-          if (updated === undefined) {
-            const [exists] = yield* db
-              .select({ id: providerConnections.id })
-              .from(providerConnections)
-              .where(inOrganization(organization, id))
-              .pipe(Effect.orDie);
-
-            return yield* exists === undefined
-              ? new ProviderConnectionNotFound()
-              : new CredentialsRequired();
-          }
-
-          return yield* decodeConnection(toConnection(updated)).pipe(
-            Effect.orDie
-          );
+            .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
       withCredentials: (id) =>

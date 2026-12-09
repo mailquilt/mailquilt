@@ -61,13 +61,13 @@ export class Organizations extends Context.Service<
       OrganizationNotFound,
       CurrentOrganization | CurrentMembership
     >;
-    /** Sets or clears the custom hostname used for open and click tracking links. */
+    /** Sets or clears the custom hostname used for open and click tracking links, rechecking acting admin/owner under lock. */
     readonly updateTrackingDomain: (
       trackingDomain: string | null
     ) => Effect.Effect<
       Organization,
-      OrganizationNotFound | TrackingDomainUnavailable,
-      CurrentOrganization | CurrentMembership
+      OrganizationNotFound | InsufficientRole | TrackingDomainUnavailable,
+      CurrentOrganization | CurrentUser
     >;
     /**
      * The current Organization's configured tracking domain (`Option.some(domain)`

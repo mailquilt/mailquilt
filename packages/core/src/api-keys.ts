@@ -3,6 +3,7 @@ import type {
   ApiKeyId,
   ApiKeyNotFound,
   ApiKeyScope,
+  InsufficientRole,
   OrganizationId,
   UserId,
 } from "@repo/domain";
@@ -55,18 +56,26 @@ export class ApiKeys extends Context.Service<
   {
     /** Lists every API key in the current Organization, newest first. */
     readonly list: Effect.Effect<readonly ApiKey[], never, CurrentOrganization>;
-    /** Persists a new API key's hash and metadata in the current Organization. */
+    /** Persists a new API key's hash and metadata in the current Organization, rechecking acting admin/owner under lock. */
     readonly create: (input: {
       readonly name: string;
       readonly prefix: string;
       readonly tokenHash: string;
       readonly scopes: readonly [ApiKeyScope, ...ApiKeyScope[]];
       readonly createdByUserId: UserId;
-    }) => Effect.Effect<ApiKey, never, CurrentOrganization>;
-    /** Revokes an active API key in the current Organization. */
+    }) => Effect.Effect<
+      ApiKey,
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    /** Revokes an active API key in the current Organization, rechecking acting admin/owner under lock. */
     readonly revoke: (
       id: ApiKeyId
-    ) => Effect.Effect<ApiKey, ApiKeyNotFound, CurrentOrganization>;
+    ) => Effect.Effect<
+      ApiKey,
+      ApiKeyNotFound | OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
     /** Looks up an active (non-revoked) API key by the SHA-256 hex digest of its secret token. */
     readonly findActiveByHash: (
       tokenHash: string
