@@ -128,11 +128,10 @@ export const DeliveryFeedbackLive = Layer.effect(
           where (
             (
               select count(*)
-              from delivery_events e
-              join campaign_recipients r on r.campaign_id = e.campaign_id and r.contact_id = e.contact_id
-              where e.organization_id = ${organization}
-                and e.kind = 'soft-bounced'
-                and e.occurred_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
+              from campaign_recipients r
+              where r.organization_id = ${organization}
+                and r.soft_bounced_at is not null
+                and r.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
                 and lower(r.email) = lower(${email})
             ) + (
               select count(*)
