@@ -103,6 +103,60 @@ const setupContactImportsDatabase = Effect.gen(function* setupDb() {
 const runAsOrgOwner = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(asMemberOf(ORG_ID, "owner"), asSignedIn());
 
+const makeGatedCsvStream = (chunks: readonly (Uint8Array | null)[]) =>
+  Effect.gen(function* buildGatedCsvStream() {
+    const gates: {
+      readonly pulled: Deferred.Deferred<undefined>;
+      readonly release: Deferred.Deferred<undefined>;
+    }[] = [];
+
+    const segments: Stream.Stream<Uint8Array, never, never>[] = [];
+
+    for (const [index, chunk] of chunks.entries()) {
+      if (index === 0) {
+        if (chunk === null) {
+          segments.push(Stream.fromEffect(Effect.never));
+        } else {
+          segments.push(Stream.succeed(chunk));
+        }
+
+        continue;
+      }
+
+      const pulled = yield* Deferred.make<undefined>();
+      const release = yield* Deferred.make<undefined>();
+
+      gates.push({ pulled, release });
+
+      if (chunk === null) {
+        segments.push(
+          Stream.fromEffect(
+            Deferred.succeed(pulled, undefined).pipe(
+              Effect.andThen(Effect.never)
+            )
+          )
+        );
+      } else {
+        segments.push(
+          Stream.fromEffect(
+            Deferred.succeed(pulled, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.as(chunk)
+            )
+          )
+        );
+      }
+    }
+
+    let stream: Stream.Stream<Uint8Array, never, never> = Stream.empty;
+
+    for (const segment of segments) {
+      stream = Stream.concat(stream, segment);
+    }
+
+    return { gates, stream };
+  });
+
 const collectCsvUploadStream = (
   stream: Stream.Stream<Uint8Array, never, never>
 ) =>
@@ -646,6 +700,218 @@ layer(PostgresLive, { timeout: "2 minutes" })(
           assert.deepStrictEqual(leftover, { imports: 0, rows: 0 });
         }),
       // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates a fresh migrated Postgres database, stages 5,500 CSV rows, and verifies bounded pruning.
+      30_000
+    );
+
+    test.effect(
+      "accepts a slow Contact CSV upload whose chunks arrive within the per-chunk idle timeout across more than 30 seconds",
+      () =>
+        Effect.gen(function* slowSteadyCsvUpload() {
+          const { repos } = yield* setupContactImportsDatabase;
+
+          const encoder = new TextEncoder();
+
+          const { gates, stream } = yield* makeGatedCsvStream([
+            encoder.encode(
+              `email,name\n${buildCsvLines(1, CONTACT_IMPORT_BATCH_SIZE)}`
+            ),
+            encoder.encode(buildCsvLines(CONTACT_IMPORT_BATCH_SIZE + 1, 2)),
+            encoder.encode(buildCsvLines(CONTACT_IMPORT_BATCH_SIZE + 3, 2)),
+          ]);
+
+          const uploadFiber = yield* Effect.gen(function* runSlowUpload() {
+            const contactImports = yield* ContactImports;
+
+            return yield* contactImports.createFromStream("slow.csv", stream);
+          }).pipe(runAsOrgOwner, Effect.provide(repos), Effect.forkChild);
+
+          for (const gate of gates) {
+            yield* Deferred.await(gate.pulled);
+            yield* TestClock.adjust(Duration.seconds(20));
+            yield* Deferred.succeed(gate.release, undefined);
+          }
+
+          const created = yield* Fiber.join(uploadFiber);
+
+          assert.strictEqual(created.status, "pending_mapping");
+          assert.strictEqual(created.totalRows, CONTACT_IMPORT_BATCH_SIZE + 4);
+        }),
+      // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates a fresh migrated Postgres database and streams staged CSV row batches.
+      30_000
+    );
+
+    test.effect(
+      "fails a Contact CSV upload with InvalidCsvFile and cleans up staged rows when a chunk stalls longer than the 30-second idle timeout",
+      () =>
+        Effect.gen(function* stalledCsvUploadCleanup() {
+          const { observerPg, repos } = yield* setupContactImportsDatabase;
+          const encoder = new TextEncoder();
+
+          const { gates, stream } = yield* makeGatedCsvStream([
+            encoder.encode(
+              `email,name\n${buildCsvLines(1, CONTACT_IMPORT_BATCH_SIZE)}`
+            ),
+            encoder.encode(buildCsvLines(CONTACT_IMPORT_BATCH_SIZE + 1, 2)),
+            encoder.encode(buildCsvLines(CONTACT_IMPORT_BATCH_SIZE + 3, 2)),
+            null,
+          ]);
+
+          const uploadFiber = yield* Effect.gen(function* runStalledUpload() {
+            const contactImports = yield* ContactImports;
+
+            return yield* contactImports
+              .createFromStream("stalled.csv", stream)
+              .pipe(Effect.flip);
+          }).pipe(runAsOrgOwner, Effect.provide(repos), Effect.forkChild);
+
+          const [firstGate, secondGate, stallGate] = gates;
+          assert.isDefined(firstGate);
+          assert.isDefined(secondGate);
+          assert.isDefined(stallGate);
+
+          if (
+            firstGate === undefined ||
+            secondGate === undefined ||
+            stallGate === undefined
+          ) {
+            return;
+          }
+
+          yield* Deferred.await(firstGate.pulled);
+
+          const [stagedBeforeStall] = yield* Effect.gen(
+            function* countStagedBeforeStall() {
+              const sql = yield* SqlClient.SqlClient;
+
+              return yield* sql<{
+                readonly imports: number;
+                readonly rows: number;
+              }>`
+                select
+                  (select count(*)::int from contact_imports where organization_id = ${ORG_ID} and staged_at is null) as imports,
+                  (select count(*)::int from contact_import_rows where organization_id = ${ORG_ID}) as rows
+              `;
+            }
+          ).pipe(Effect.provide(observerPg));
+
+          assert.deepStrictEqual(stagedBeforeStall, {
+            imports: 1,
+            rows: CONTACT_IMPORT_BATCH_SIZE,
+          });
+
+          yield* TestClock.adjust(Duration.seconds(20));
+          yield* Deferred.succeed(firstGate.release, undefined);
+
+          yield* Deferred.await(secondGate.pulled);
+          yield* TestClock.adjust(Duration.seconds(15));
+          yield* Deferred.succeed(secondGate.release, undefined);
+
+          const reachedStall = yield* Effect.raceFirst(
+            Deferred.await(stallGate.pulled).pipe(Effect.as("pulled" as const)),
+            Fiber.await(uploadFiber).pipe(Effect.as("exited" as const))
+          );
+
+          assert.strictEqual(reachedStall, "pulled");
+
+          yield* TestClock.adjust(Duration.seconds(30));
+
+          const error = yield* Fiber.join(uploadFiber);
+
+          assert.strictEqual(error._tag, "InvalidCsvFile");
+          assert.include(error.detail, "timed out");
+
+          const [remainingAfterStall] = yield* Effect.gen(
+            function* countAfterStall() {
+              const sql = yield* SqlClient.SqlClient;
+
+              return yield* sql<{
+                readonly imports: number;
+                readonly rows: number;
+              }>`
+                select
+                  (select count(*)::int from contact_imports where organization_id = ${ORG_ID}) as imports,
+                  (select count(*)::int from contact_import_rows where organization_id = ${ORG_ID}) as rows
+              `;
+            }
+          ).pipe(Effect.provide(observerPg));
+
+          assert.deepStrictEqual(remainingAfterStall, { imports: 0, rows: 0 });
+        }),
+      // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates a fresh migrated Postgres database, stages CSV rows, and verifies cleanup on idle timeout.
+      30_000
+    );
+
+    test.effect(
+      "fails a trickling Contact CSV upload with InvalidCsvFile and cleans up staged rows once it reaches the 5-minute overall ceiling",
+      () =>
+        Effect.gen(function* tricklingCsvUploadCeiling() {
+          const { observerPg, repos } = yield* setupContactImportsDatabase;
+          const encoder = new TextEncoder();
+
+          const chunks: Uint8Array[] = [
+            encoder.encode(
+              `email,name\n${buildCsvLines(1, CONTACT_IMPORT_BATCH_SIZE)}`
+            ),
+          ];
+
+          for (let index = 0; index < 15; index += 1) {
+            chunks.push(
+              encoder.encode(
+                buildCsvLines(CONTACT_IMPORT_BATCH_SIZE + index + 1, 1)
+              )
+            );
+          }
+
+          const { gates, stream } = yield* makeGatedCsvStream(chunks);
+
+          const uploadFiber = yield* Effect.gen(function* runTricklingUpload() {
+            const contactImports = yield* ContactImports;
+
+            return yield* contactImports
+              .createFromStream("trickle.csv", stream)
+              .pipe(Effect.flip);
+          }).pipe(runAsOrgOwner, Effect.provide(repos), Effect.forkChild);
+
+          for (const [index, gate] of gates.entries()) {
+            const nextEvent = yield* Effect.raceFirst(
+              Deferred.await(gate.pulled).pipe(Effect.as("pulled" as const)),
+              Fiber.await(uploadFiber).pipe(Effect.as("exited" as const))
+            );
+
+            assert.strictEqual(nextEvent, "pulled");
+            yield* TestClock.adjust(Duration.seconds(20));
+
+            if (index < gates.length - 1) {
+              yield* Deferred.succeed(gate.release, undefined);
+            }
+          }
+
+          const error = yield* Fiber.join(uploadFiber);
+
+          assert.strictEqual(error._tag, "InvalidCsvFile");
+          assert.include(error.detail, "timed out");
+
+          const [remainingAfterCeiling] = yield* Effect.gen(
+            function* countAfterCeiling() {
+              const sql = yield* SqlClient.SqlClient;
+
+              return yield* sql<{
+                readonly imports: number;
+                readonly rows: number;
+              }>`
+                select
+                  (select count(*)::int from contact_imports where organization_id = ${ORG_ID}) as imports,
+                  (select count(*)::int from contact_import_rows where organization_id = ${ORG_ID}) as rows
+              `;
+            }
+          ).pipe(Effect.provide(observerPg));
+
+          assert.deepStrictEqual(remainingAfterCeiling, {
+            imports: 0,
+            rows: 0,
+          });
+        }),
+      // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates a fresh migrated Postgres database, stages CSV rows, and verifies cleanup on overall ceiling timeout.
       30_000
     );
   }

@@ -17,7 +17,7 @@ import {
   sniffImageContentType,
   StorageUnavailable,
 } from "@repo/domain";
-import { Context, Duration, Effect, Option, Stream } from "effect";
+import { Context, Effect, Option, Stream } from "effect";
 import type { DateTime } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -30,6 +30,7 @@ import { scrubLogText } from "./log-scrub.ts";
 import { PublicPagesUrl } from "./public-pages-url.ts";
 import type { StorageError } from "./storage-error.ts";
 import { Storage } from "./storage.ts";
+import { withUploadTimeouts } from "./upload-stream.ts";
 
 /** Persisted metadata for an uploaded image. */
 export interface ImageRecord {
@@ -144,52 +145,45 @@ const handleStorageError =
       )
     );
 
-const IMAGE_UPLOAD_TIMEOUT = Duration.seconds(30);
+const imageUploadTimeoutError = () =>
+  new InvalidImageFile({
+    detail: "Image upload timed out before completing.",
+  });
 
 const collectBoundedBytes = (
   stream: Stream.Stream<Uint8Array, never, never>,
   maxBytes: number
 ) =>
-  Effect.gen(function* readBoundedImageBytes() {
-    const chunks: Uint8Array[] = [];
-    let totalBytes = 0;
+  withUploadTimeouts(stream, imageUploadTimeoutError, (timedStream) =>
+    Effect.gen(function* readBoundedImageBytes() {
+      const chunks: Uint8Array[] = [];
+      let totalBytes = 0;
 
-    yield* Stream.runForEach(stream, (chunk) => {
-      totalBytes += chunk.byteLength;
+      yield* Stream.runForEach(timedStream, (chunk) => {
+        totalBytes += chunk.byteLength;
 
-      if (totalBytes > maxBytes) {
-        return Effect.fail(
-          new InvalidImageFile({
-            detail: `Image exceeds the maximum size of ${maxBytes} bytes.`,
-          })
-        );
-      }
+        if (totalBytes > maxBytes) {
+          return Effect.fail(
+            new InvalidImageFile({
+              detail: `Image exceeds the maximum size of ${maxBytes} bytes.`,
+            })
+          );
+        }
 
-      if (chunk.byteLength > 0) {
         chunks.push(chunk);
+
+        return Effect.void;
+      });
+
+      const result = new Uint8Array(totalBytes);
+      let offset = 0;
+
+      for (const chunk of chunks) {
+        result.set(chunk, offset);
+        offset += chunk.byteLength;
       }
 
-      return Effect.void;
-    });
-
-    const result = new Uint8Array(totalBytes);
-    let offset = 0;
-
-    for (const chunk of chunks) {
-      result.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-
-    return result;
-  }).pipe(
-    Effect.timeoutOrElse({
-      duration: IMAGE_UPLOAD_TIMEOUT,
-      orElse: () =>
-        Effect.fail(
-          new InvalidImageFile({
-            detail: "Image upload timed out before completing.",
-          })
-        ),
+      return result;
     })
   );
 

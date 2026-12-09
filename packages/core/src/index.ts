@@ -408,6 +408,8 @@ export {
 
 export type { PublicSignupForm, SavedSignupForm } from "./signup-forms.ts";
 
+export { withUploadTimeouts } from "./upload-stream.ts";
+
 export {
   deleteImage,
   getPublicImage,
