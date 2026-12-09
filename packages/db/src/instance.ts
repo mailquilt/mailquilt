@@ -317,13 +317,34 @@ export const InstanceLive = Layer.effect(
           .where(eq(instance.id, true))
           .pipe(Effect.asVoid, Effect.orDie),
 
+      setTelemetryEnabled: (enabled) =>
+        Effect.gen(function* saveTelemetryEnabled() {
+          const [row] = yield* db
+            .update(instance)
+            .set({ telemetryEnabled: enabled, updatedAt: sql`now()` })
+            .where(eq(instance.id, true))
+            .returning({
+              telemetryEnabled: instance.telemetryEnabled,
+              telemetryId: instance.telemetryId,
+            })
+            .pipe(Effect.orDie);
+
+          if (row === undefined) {
+            return yield* Effect.die(
+              new Error("Instance row missing when updating telemetry setting")
+            );
+          }
+
+          return row;
+        }),
+
       setUp: (admin) =>
         db
           .transaction(() =>
             Effect.gen(function* setUpWithAdmin() {
               const claimed = yield* db
                 .insert(instance)
-                .values({})
+                .values({ telemetryEnabled: admin.telemetryEnabled ?? true })
                 .onConflictDoNothing()
                 .returning({
                   telemetryEnabled: instance.telemetryEnabled,

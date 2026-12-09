@@ -556,6 +556,8 @@ export { SignupFormSlugTaken } from "./signup-form-slug-taken.ts";
 
 export { SystemMailerFromEnvironment } from "./system-mailer-from-environment.ts";
 
+export { TelemetryDisabledByEnvironment } from "./telemetry-disabled-by-environment.ts";
+
 export {
   invitationEmailSubject,
   MAGIC_LINK_EMAIL_SUBJECT,

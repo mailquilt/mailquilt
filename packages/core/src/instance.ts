@@ -17,6 +17,7 @@ import {
   InstanceSettings,
   InstanceStatus,
   SystemMailerFromEnvironment,
+  TelemetryDisabledByEnvironment,
 } from "@repo/domain";
 import { Context, Effect, Option } from "effect";
 
@@ -27,6 +28,7 @@ import type { SystemMailerTarget } from "./system-mailer-config.ts";
 import {
   captureTelemetry,
   notifyTelemetryInstanceState,
+  Telemetry,
 } from "./telemetry-port.ts";
 import type { TelemetryInstanceState } from "./telemetry-port.ts";
 
@@ -37,6 +39,8 @@ export interface NewInstanceAdmin {
   readonly email: string;
   /** The password, already hashed the way Better Auth checks it at sign-in. */
   readonly passwordHash: string;
+  /** Whether anonymous server-side usage telemetry is enabled (default `true`). */
+  readonly telemetryEnabled?: boolean | undefined;
 }
 
 /** A saved System Mailer, as the instance admin sees it: no credentials. */
@@ -164,6 +168,10 @@ export class Instance extends Context.Service<
     readonly setSignUp: (
       policy: SignUpPolicy
     ) => Effect.Effect<void, never, InstanceAdmin>;
+    /** Saves the install's anonymous telemetry preference and returns the updated state. */
+    readonly setTelemetryEnabled: (
+      enabled: boolean
+    ) => Effect.Effect<TelemetryInstanceState, never, InstanceAdmin>;
     readonly systemMailer: Effect.Effect<
       Option.Option<SavedSystemMailer>,
       never,
@@ -247,6 +255,7 @@ export const asInstanceAdmin = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 export const getInstanceSettings = Effect.gen(function* getInstanceSettings() {
   const instance = yield* Instance;
   const fromEnvironment = yield* SystemMailerConfig;
+  const telemetry = yield* Effect.serviceOption(Telemetry);
   const status = yield* instance.status;
 
   const systemMailer: Option.Option<SystemMailerSettings> = Option.isSome(
@@ -255,9 +264,29 @@ export const getInstanceSettings = Effect.gen(function* getInstanceSettings() {
     ? Option.some(settingsFromTarget(fromEnvironment.value))
     : (yield* instance.systemMailer).pipe(Option.map(settingsFromSaved));
 
+  const telemetryDisabledByEnv =
+    Option.isSome(telemetry) && telemetry.value.disabledByEnvironment;
+
+  let telemetrySettings: InstanceSettings["telemetry"];
+
+  if (telemetryDisabledByEnv) {
+    telemetrySettings = { enabled: false, source: "environment" };
+  } else {
+    const persisted = yield* instance.telemetryState;
+
+    telemetrySettings = {
+      enabled: Option.match(persisted, {
+        onNone: () => true,
+        onSome: (state) => state.telemetryEnabled,
+      }),
+      source: "settings",
+    };
+  }
+
   return new InstanceSettings({
     signUp: status.signUp,
     systemMailer: Option.getOrNull(systemMailer),
+    telemetry: telemetrySettings,
   });
 });
 
@@ -267,6 +296,27 @@ export const updateSignUp = (policy: SignUpPolicy) =>
     const instance = yield* Instance;
 
     yield* instance.setSignUp(policy);
+
+    return yield* getInstanceSettings;
+  });
+
+/**
+ * Enables or disables anonymous server-side usage telemetry and answers with
+ * the settings. Refused with `TelemetryDisabledByEnvironment` while
+ * `DISABLE_TELEMETRY=true` or `DO_NOT_TRACK=1` is set on the server.
+ */
+export const updateTelemetry = (enabled: boolean) =>
+  Effect.gen(function* updateInstanceTelemetry() {
+    const telemetry = yield* Effect.serviceOption(Telemetry);
+
+    if (Option.isSome(telemetry) && telemetry.value.disabledByEnvironment) {
+      return yield* new TelemetryDisabledByEnvironment();
+    }
+
+    const instance = yield* Instance;
+    const updated = yield* instance.setTelemetryEnabled(enabled);
+
+    yield* notifyTelemetryInstanceState(updated);
 
     return yield* getInstanceSettings;
   });

@@ -1,10 +1,21 @@
 import { assert, layer } from "@effect/vitest";
 import { TelemetryOutbox } from "@repo/core/testing";
-import { ContactEmail, DomainName } from "@repo/domain";
-import { Effect } from "effect";
+import {
+  ContactEmail,
+  DomainName,
+  EmailAddress,
+  PersonName,
+} from "@repo/domain";
+import { Effect, Redacted } from "effect";
 
-import { signedInClient, uniqueEmail } from "./accounts.ts";
-import { APP_URL, AppFetch, makeTestApp, QueueWorker } from "./harness.ts";
+import { adminClient, signedInClient, uniqueEmail } from "./accounts.ts";
+import {
+  ApiClient,
+  APP_URL,
+  AppFetch,
+  makeTestApp,
+  QueueWorker,
+} from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
 
 layer(makeTestApp(), { timeout: "2 minutes" })(
@@ -217,8 +228,116 @@ layer(makeTestApp(), { timeout: "2 minutes" })(
           assert.deepStrictEqual(yield* outbox.events, []);
         })
     );
+
+    test.effect(
+      "lets only the instance admin toggle telemetry via Instance Settings and immediately suppresses/resumes events",
+      () =>
+        Effect.gen(function* checkTelemetryToggle() {
+          const outbox = yield* TelemetryOutbox;
+          const admin = yield* adminClient;
+          const nonAdmin = yield* signedInClient;
+
+          const initial = yield* admin.instance.settings();
+
+          assert.deepStrictEqual(initial.telemetry, {
+            enabled: true,
+            source: "settings",
+          });
+
+          const denied = yield* Effect.flip(
+            nonAdmin.instance.updateTelemetry({ payload: { enabled: false } })
+          );
+
+          assert.strictEqual(denied._tag, "InstanceAdminRequired");
+
+          const disabled = yield* admin.instance.updateTelemetry({
+            payload: { enabled: false },
+          });
+
+          assert.deepStrictEqual(disabled.telemetry, {
+            enabled: false,
+            source: "settings",
+          });
+
+          yield* outbox.clear;
+
+          yield* admin.organizations.create({
+            payload: { name: "Quiet Org" },
+          });
+
+          assert.deepStrictEqual(yield* outbox.events, []);
+
+          const reenabled = yield* admin.instance.updateTelemetry({
+            payload: { enabled: true },
+          });
+
+          assert.deepStrictEqual(reenabled.telemetry, {
+            enabled: true,
+            source: "settings",
+          });
+
+          yield* admin.organizations.create({
+            payload: { name: "Tracked Org" },
+          });
+
+          assert.include(
+            (yield* outbox.events).map((entry) => entry.event),
+            "organization_created"
+          );
+        })
+    );
   }
 );
+
+layer(makeTestApp({ install: "fresh" }), { timeout: "2 minutes" })(
+  "first-run setup telemetry opt-out",
+  (test) => {
+    test.effect(
+      "respects telemetryEnabled: false during setup without emitting instance_set_up",
+      () =>
+        Effect.gen(function* checkSetupOptOut() {
+          const api = yield* ApiClient;
+          const outbox = yield* TelemetryOutbox;
+
+          yield* api.instance.setUp({
+            payload: {
+              email: EmailAddress.make("founder@example.com"),
+              name: PersonName.make("Founder"),
+              password: Redacted.make("a very strong founder password"),
+              telemetryEnabled: false,
+            },
+          });
+
+          assert.deepStrictEqual(yield* outbox.events, []);
+        })
+    );
+  }
+);
+
+layer(makeTestApp({ telemetryDisabledByEnvironment: true }), {
+  timeout: "2 minutes",
+})("telemetry disabled by environment", (test) => {
+  test.effect(
+    "reports source: environment and refuses updates with TelemetryDisabledByEnvironment",
+    () =>
+      Effect.gen(function* checkEnvOverride() {
+        const admin = yield* adminClient;
+
+        const settings = yield* admin.instance.settings();
+
+        assert.deepStrictEqual(settings.telemetry, {
+          enabled: false,
+          source: "environment",
+        });
+
+        const refused = yield* Effect.flip(
+          admin.instance.updateTelemetry({ payload: { enabled: true } })
+        );
+
+        assert.strictEqual(refused._tag, "TelemetryDisabledByEnvironment");
+      })
+  );
+});
 
 layer(
   makeTestApp({

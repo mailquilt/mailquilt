@@ -91,6 +91,7 @@ const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "SuppressionNotFound",
   "SuppressionNotRemovable",
   "SystemMailerFromEnvironment",
+  "TelemetryDisabledByEnvironment",
   "TemplateNotFound",
   "TooManyRequests",
   "TrackingDomainRequired",

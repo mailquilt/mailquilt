@@ -763,6 +763,11 @@ const ENDPOINT_AUTH_MATRIX = {
         },
       }),
   },
+  "PUT /api/instance/settings/telemetry": {
+    access: "session-only",
+    call: (client) =>
+      client.instance.updateTelemetry({ payload: { enabled: false } }),
+  },
   "PUT /api/organizations/:organizationId/campaigns/:campaignId": {
     access: "api-key",
     call: (

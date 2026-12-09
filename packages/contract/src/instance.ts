@@ -28,6 +28,7 @@ import {
   SetupClosedError,
   SignInRequiredError,
   SystemMailerFromEnvironmentError,
+  TelemetryDisabledByEnvironmentError,
 } from "./errors.ts";
 import { organizationParams } from "./params.ts";
 
@@ -77,6 +78,7 @@ export class InstanceApi extends HttpApiGroup.make("instance")
         name: PersonName,
         email: EmailAddress,
         password: Schema.RedactedFromValue(NewPassword),
+        telemetryEnabled: Schema.optionalKey(Schema.Boolean),
       }),
       success: HttpApiSchema.NoContent,
     })
@@ -122,6 +124,18 @@ export class InstanceApi extends HttpApiGroup.make("instance")
         success: InstanceSettings,
       }
     )
+  )
+  .add(
+    HttpApiEndpoint.put("updateTelemetry", "/instance/settings/telemetry", {
+      error: [
+        SignInRequiredError,
+        InstanceAdminRequiredError,
+        TelemetryDisabledByEnvironmentError,
+        RateLimitedError,
+      ],
+      payload: Schema.Struct({ enabled: Schema.Boolean }),
+      success: InstanceSettings,
+    })
   )
   .add(
     HttpApiEndpoint.get("update", "/instance/update", {
