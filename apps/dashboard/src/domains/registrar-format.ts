@@ -55,54 +55,127 @@ export const formatRecordNameForHost = (
   return normalizedName.endsWith(suffix) ? fqdn.slice(0, -suffix.length) : fqdn;
 };
 
+const TRAILING_DOTS = /\.+$/u;
+
+const WHITESPACE = /\s+/u;
+
 const quoteBindTxt = (value: string) =>
   `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 
 const ensureTrailingDot = (host: string) =>
   host.endsWith(".") ? host : `${host}.`;
 
+const normalizeDnsName = (name: string) =>
+  name.trim().replace(TRAILING_DOTS, "").toLowerCase();
+
+const formatBindRecordLine = (record: DnsRecordRow) => {
+  if (record.value === undefined) {
+    return null;
+  }
+
+  const owner = ensureTrailingDot(record.name.trim());
+  const type = record.type.toUpperCase();
+
+  if (type === "CNAME") {
+    return `${owner} 300 IN CNAME ${ensureTrailingDot(record.value.trim())}`;
+  }
+
+  if (type === "TXT") {
+    return `${owner} 300 IN TXT ${quoteBindTxt(record.value)}`;
+  }
+
+  if (type === "MX") {
+    const [priority, ...rest] = record.value.trim().split(WHITESPACE);
+    const target = rest.join(" ");
+
+    if (priority !== undefined && target !== "") {
+      return `${owner} 300 IN MX ${priority} ${ensureTrailingDot(target)}`;
+    }
+  }
+
+  return null;
+};
+
+const isApexMxRecord = (
+  domain: string,
+  record: DnsRecordRow,
+  zoneApex?: string | null
+) => {
+  if (record.type.toUpperCase() !== "MX") {
+    return false;
+  }
+
+  const recordName = normalizeDnsName(record.name);
+
+  if (recordName === normalizeDnsName(domain)) {
+    return true;
+  }
+
+  return (
+    zoneApex !== null &&
+    zoneApex !== undefined &&
+    recordName === normalizeDnsName(zoneApex)
+  );
+};
+
+const exportableBindRecords = (
+  domain: string,
+  records: readonly DnsRecordRow[],
+  zoneApex?: string | null
+) =>
+  records.filter((record) => {
+    if (record.value === undefined) {
+      return false;
+    }
+
+    if (record.mark === "pass" || record.mark === "pending") {
+      return false;
+    }
+
+    if (record.wrong === true || record.existing === true) {
+      return false;
+    }
+
+    if (record.group === "dmarc" && record.mark === "warn") {
+      return false;
+    }
+
+    if (isApexMxRecord(domain, record, zoneApex)) {
+      return false;
+    }
+
+    return formatBindRecordLine(record) !== null;
+  });
+
 /**
- * Generates an RFC 1035 BIND zone file snippet for all records whose values
- * Mailquilt knows, ready to download in the browser and import at any DNS host
- * that supports BIND imports.
+ * Generates an RFC 1035 BIND zone file snippet for missing records whose
+ * values Mailquilt knows and that are safe to import without duplicating
+ * existing DMARC/SPF records or overriding apex MX records. Returns `null`
+ * when no safe records remain to export.
  */
 export const buildBindZoneFile = (
   domain: string,
-  records: readonly DnsRecordRow[]
+  records: readonly DnsRecordRow[],
+  zoneApex?: string | null
 ) => {
+  const safeRecords = exportableBindRecords(domain, records, zoneApex);
+
+  if (safeRecords.length === 0) {
+    return null;
+  }
+
   const lines = [
     `; Mailquilt DNS records for ${domain}`,
-    `$ORIGIN ${ensureTrailingDot(domain)}`,
+    `$ORIGIN ${ensureTrailingDot(normalizeDnsName(domain))}`,
     "$TTL 300",
     "",
   ];
 
-  for (const record of records) {
-    if (record.value === undefined) {
-      continue;
-    }
+  for (const record of safeRecords) {
+    const line = formatBindRecordLine(record);
 
-    const owner = ensureTrailingDot(record.name);
-
-    if (record.type === "CNAME") {
-      lines.push(`${owner} 300 IN CNAME ${ensureTrailingDot(record.value)}`);
-      continue;
-    }
-
-    if (record.type === "TXT") {
-      lines.push(`${owner} 300 IN TXT ${quoteBindTxt(record.value)}`);
-      continue;
-    }
-
-    if (record.type === "MX") {
-      const [priority, ...rest] = record.value.trim().split(/\s+/u);
-      const target = rest.join(" ");
-
-      if (priority !== undefined && target !== "") {
-        lines.push(
-          `${owner} 300 IN MX ${priority} ${ensureTrailingDot(target)}`
-        );
-      }
+    if (line !== null) {
+      lines.push(line);
     }
   }
 

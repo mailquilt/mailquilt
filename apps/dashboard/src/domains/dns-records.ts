@@ -24,6 +24,8 @@ export interface DnsRecordRow {
   readonly label: string;
   /** A record that's there but isn't right, rather than missing. */
   readonly wrong?: boolean;
+  /** A record already exists on DNS, so importing a new one would create a duplicate or conflict instead of replacing it. */
+  readonly existing?: boolean;
   /** What the check found, in words. */
   readonly found: string;
 }
@@ -104,19 +106,23 @@ const dkimRows = (
     let mark: Mark = "pending";
     let found = "";
     let wrong = false;
+    let existing = false;
 
     if (result?.status === "pass") {
       mark = "pass";
       found = "Its key is published.";
+      existing = true;
     } else if (result !== undefined) {
       mark = "fail";
       found = DKIM_FOUND[result.problem ?? "missing"];
       wrong = result.problem === "revoked" || result.problem === "invalid";
+      existing = wrong;
     }
 
     const target = dkimTargetFor(selector, ses, cloudflare);
 
     return {
+      existing,
       found,
       label:
         domain.dkimSelectors.length === 1
@@ -167,6 +173,7 @@ const dmarcRow = (domain: SendingDomain) => {
   if (dmarc.problem === "invalid") {
     return {
       ...base,
+      existing: true,
       found: `There’s more than one DMARC record${elsewhere}, or it has no valid policy. Keep one, with a policy of quarantine or reject.`,
       mark: "fail",
       wrong: true,
@@ -177,6 +184,7 @@ const dmarcRow = (domain: SendingDomain) => {
   if (dmarc.problem === "policy-none") {
     return {
       ...base,
+      existing: true,
       found: `Found${elsewhere}, with a policy of none: inboxes are asked to do nothing with email that fails. Gmail and Yahoo accept it, but quarantine protects your domain from people sending as you.`,
       mark: "warn",
       name: dmarc.name,
@@ -185,6 +193,7 @@ const dmarcRow = (domain: SendingDomain) => {
 
   return {
     ...base,
+    existing: true,
     found: `Found${elsewhere}: ${dmarc.record ?? ""}`,
     mark: "pass",
     name: dmarc.name,
@@ -205,6 +214,7 @@ const spfFound = (domain: SendingDomain) => {
 
   if (spf.problem === "several") {
     return {
+      existing: true,
       found:
         "There’s more than one SPF record here, which inboxes treat as an error. Merge them into one.",
       mark: "warn" as const,
@@ -216,6 +226,7 @@ const spfFound = (domain: SendingDomain) => {
     const under = returnPath.name.endsWith(`.${domain.domain}`);
 
     return {
+      existing: true,
       found: under
         ? `${domain.domain}’s DMARC record asks for strict SPF alignment (aspf=s), which counts SPF toward DMARC only for ${domain.domain} itself, not a subdomain.`
         : `It isn’t under ${domain.domain}, so SPF doesn’t count toward DMARC.`,
@@ -223,7 +234,11 @@ const spfFound = (domain: SendingDomain) => {
     };
   }
 
-  return { found: `Found: ${spf.record ?? ""}`, mark: "pass" as const };
+  return {
+    existing: true,
+    found: `Found: ${spf.record ?? ""}`,
+    mark: "pass" as const,
+  };
 };
 
 const mxFound = (hasMx: boolean | undefined) => {
@@ -232,7 +247,7 @@ const mxFound = (hasMx: boolean | undefined) => {
   }
 
   return hasMx
-    ? ({ found: "Found.", mark: "pass" } as const)
+    ? ({ existing: true, found: "Found.", mark: "pass" } as const)
     : ({
         found: "No MX record here, so bounces sent to it are lost.",
         mark: "warn",

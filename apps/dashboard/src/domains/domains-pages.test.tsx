@@ -924,4 +924,108 @@ describe("Sending Domains in the dashboard", () => {
       "news.example.com"
     );
   });
+
+  it("hides Download BIND file when no missing records are safe to import", async () => {
+    const existingWarningsAndApexMx = {
+      ...ACME_DOMAIN,
+      check: {
+        ...ACME_DOMAIN.check,
+        dmarc: {
+          name: "_dmarc.acme.example",
+          policy: "none",
+          problem: "policy-none",
+          record: "v=DMARC1; p=none",
+          status: "warn",
+        },
+        returnPath: {
+          aligned: true,
+          hasMx: false,
+          name: "acme.example",
+          status: "warn",
+        },
+        spf: {
+          name: "acme.example",
+          problem: "several",
+          record: null,
+          status: "warn",
+        },
+        status: "warning",
+      },
+      returnPath: "acme.example",
+    };
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([SES])),
+      http.get(DOMAINS, () => HttpResponse.json([existingWarningsAndApexMx]))
+    );
+    renderDomain();
+
+    await screen.findByRole("button", { name: "Add records to Cloudflare" });
+
+    expect(
+      screen.queryByRole("button", { name: "Download BIND file" })
+    ).toBeNull();
+  });
+
+  it("exports only missing safe records when Download BIND file is clicked", async () => {
+    const missingDkimAndSubdomainMx = {
+      ...ACME_DOMAIN_HELD,
+      check: {
+        ...ACME_DOMAIN_HELD.check,
+        dmarc: ACME_DOMAIN.check.dmarc,
+        returnPath: {
+          aligned: true,
+          hasMx: false,
+          name: "mail.acme.example",
+          status: "warn",
+        },
+        spf: {
+          name: "mail.acme.example",
+          problem: null,
+          record: "v=spf1 include:amazonses.com ~all",
+          status: "pass",
+        },
+      },
+      returnPath: "mail.acme.example",
+    };
+
+    const createObjectURL = vi.spyOn(URL, "createObjectURL");
+
+    try {
+      server.use(
+        organizations,
+        http.get(CONNECTIONS, () => HttpResponse.json([SES])),
+        http.get(DOMAINS, () => HttpResponse.json([missingDkimAndSubdomainMx]))
+      );
+      renderDomain();
+
+      const downloadButton = await screen.findByRole("button", {
+        name: "Download BIND file",
+      });
+
+      fireEvent.click(downloadButton);
+
+      const exportedBlob = createObjectURL.mock.calls[0]?.[0];
+
+      expect(exportedBlob).toBeInstanceOf(Blob);
+
+      const text =
+        exportedBlob instanceof Blob ? await exportedBlob.text() : "";
+
+      expect(text).toBe(
+        [
+          "; Mailquilt DNS records for acme.example",
+          "$ORIGIN acme.example.",
+          "$TTL 300",
+          "",
+          "pm._domainkey.acme.example. 300 IN CNAME pm.dkim.amazonses.com.",
+          "mail.acme.example. 300 IN MX 10 feedback-smtp.eu-west-1.amazonses.com.",
+          "",
+        ].join("\n")
+      );
+    } finally {
+      createObjectURL.mockRestore();
+    }
+  });
 });
