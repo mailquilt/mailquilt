@@ -33,7 +33,7 @@ import type {
 import { useForm } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
 import { Redacted, Schema } from "effect";
-import { useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 
 import { matchApiError, recentSignInMessage } from "../api-errors.ts";
 import { PasswordField } from "../auth/password-field.tsx";
@@ -771,6 +771,7 @@ const OptionalSesGuidedSetup = ({
 const OptionalSesVerify = ({
   getValues,
   onPickIdentity,
+  onResetDiscovery,
   organizationId,
   resetKey,
   setupSession,
@@ -781,6 +782,7 @@ const OptionalSesVerify = ({
     <SesVerifyAndDiscover
       getValues={getValues}
       onPickIdentity={onPickIdentity}
+      onResetDiscovery={onResetDiscovery}
       organizationId={organizationId}
       resetKey={resetKey}
       setupSession={setupSession}
@@ -1146,6 +1148,14 @@ export const ConnectionForm = ({
   const sesAuthMode = sesAuthModeFor(setupSession, existingSesRole);
   const isSesRole = sesAuthMode === "iam-role";
 
+  const clearDiscoveredDomain = useCallback(() => {
+    onDiscoveredDomain?.(undefined);
+  }, [onDiscoveredDomain]);
+
+  const sesCredentialListeners = {
+    onChange: clearDiscoveredDomain,
+  };
+
   const serverListeners = {
     onChange: () => {
       requireNewSignInIfServerChanged();
@@ -1393,6 +1403,7 @@ export const ConnectionForm = ({
             onChange: () => {
               requireNewKeyIfRegionChanged();
               setSetupSession(undefined);
+              clearDiscoveredDomain();
             },
           }}
           name="region"
@@ -1451,6 +1462,7 @@ export const ConnectionForm = ({
           })}
           onSessionReady={(session) => {
             setSetupSession(session);
+            clearDiscoveredDomain();
             form.setFieldValue(
               "configurationSetName",
               session.configurationSetName
@@ -1461,6 +1473,7 @@ export const ConnectionForm = ({
         />
         {isSesRole ? (
           <form.Field
+            listeners={sesCredentialListeners}
             name="roleArn"
             validators={{
               onSubmit: ({ value }) =>
@@ -1509,6 +1522,7 @@ export const ConnectionForm = ({
                 accessKey === "new" ? (
                   <div className="grid items-start gap-5">
                     <form.Field
+                      listeners={sesCredentialListeners}
                       name="accessKeyId"
                       validators={{
                         onSubmit: ({ value }) =>
@@ -1529,6 +1543,7 @@ export const ConnectionForm = ({
                       )}
                     </form.Field>
                     <form.Field
+                      listeners={sesCredentialListeners}
                       name="secretAccessKey"
                       validators={{
                         onSubmit: ({ value }) =>
@@ -1574,6 +1589,7 @@ export const ConnectionForm = ({
                 );
                 onDiscoveredDomain?.(discovered);
               }}
+              onResetDiscovery={clearDiscoveredDomain}
               organizationId={assistantOrgId}
               resetKey={sesKey}
               setupSession={setupSession}
@@ -1723,6 +1739,7 @@ export const ConnectionForm = ({
                   presetApplied.current = {};
                   setActivePresetId(undefined);
                   setSetupSession(undefined);
+                  clearDiscoveredDomain();
                   field.handleChange(provider);
                   onProviderChange?.();
                 }}
