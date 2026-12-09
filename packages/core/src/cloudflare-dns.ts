@@ -410,7 +410,12 @@ export const publishSendingDomainToCloudflare = (
     }
 
     const refreshed = yield* checkSendingDomainDns(domain).pipe(
-      Effect.flatMap((check) => domains.saveCheck(domain.id, check)),
+      Effect.flatMap((check) =>
+        domains.saveCheck(domain.id, check, {
+          dkimSelectors: domain.dkimSelectors,
+          returnPath: domain.returnPath,
+        })
+      ),
       Effect.orElseSucceed(() => domain)
     );
 
