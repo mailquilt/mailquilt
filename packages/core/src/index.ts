@@ -121,6 +121,8 @@ export {
   updateSendingDomain,
 } from "./sending-domains.ts";
 
+export type { CheckedSendingDomainConfig } from "./sending-domains.ts";
+
 export { dnsWithDevRecords } from "./dev-dns-records.ts";
 
 export {

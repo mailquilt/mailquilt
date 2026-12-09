@@ -1,3 +1,4 @@
+import type { CheckedSendingDomainConfig } from "@repo/core";
 import {
   currentOrganizationId,
   currentUserId,
@@ -11,7 +12,7 @@ import {
   SendingDomainCheck,
   SendingDomainNotFound,
 } from "@repo/domain";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, pipe, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -67,6 +68,14 @@ const inOrganization = (organization: OrganizationId, id: SendingDomainId) =>
   and(
     eq(sendingDomains.organizationId, organization),
     eq(sendingDomains.id, id)
+  );
+
+const matchesCheckedConfig = (checked: CheckedSendingDomainConfig) =>
+  and(
+    eq(sendingDomains.dkimSelectors, [...checked.dkimSelectors]),
+    checked.returnPath === null
+      ? isNull(sendingDomains.returnPath)
+      : eq(sendingDomains.returnPath, checked.returnPath)
   );
 
 /**
@@ -236,17 +245,34 @@ export const SendingDomainsLive = Layer.effect(
             .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
-      saveCheck: (id, check) =>
+      saveCheck: (id, check, checked) =>
         Effect.gen(function* saveSendingDomainCheck() {
           const organization = yield* currentOrganizationId;
           const lastCheck = yield* encodeCheck(check).pipe(Effect.orDie);
+          const checkedAt = DateTime.formatIso(check.checkedAt);
+
+          const [updated] = yield* db
+            .update(sendingDomains)
+            .set({ lastCheck })
+            .where(
+              and(
+                inOrganization(organization, id),
+                matchesCheckedConfig(checked),
+                sql`(${sendingDomains.lastCheck} is null or (${sendingDomains.lastCheck}->>'checkedAt')::timestamptz <= ${checkedAt}::timestamptz)`
+              )
+            )
+            .returning()
+            .pipe(Effect.orDie);
+
+          if (updated !== undefined) {
+            return yield* toSendingDomain(updated);
+          }
 
           return yield* onlySendingDomain(
             yield* db
-              .update(sendingDomains)
-              .set({ lastCheck })
+              .select()
+              .from(sendingDomains)
               .where(inOrganization(organization, id))
-              .returning()
               .pipe(Effect.orDie)
           );
         }),

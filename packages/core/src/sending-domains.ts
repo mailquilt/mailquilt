@@ -21,6 +21,16 @@ import type { CurrentOrganization } from "./current-organization.ts";
 import type { CurrentUser } from "./current-user.ts";
 import { checkSendingDomainDns } from "./sending-domain-check.ts";
 
+/**
+ * The Sending Domain DNS settings that were checked before `saveCheck`
+ * persists the result, compared atomically so a stale in-flight lookup
+ * cannot overwrite a concurrent edit to the domain's selectors or return path.
+ */
+export interface CheckedSendingDomainConfig {
+  readonly dkimSelectors: readonly [string, ...string[]];
+  readonly returnPath: string | null;
+}
+
 /** Port: the Sending Domains of the Organization the work acts in. */
 export class SendingDomains extends Context.Service<
   SendingDomains,
@@ -70,10 +80,16 @@ export class SendingDomains extends Context.Service<
       SendingDomainNotFound | OrganizationNotFound | InsufficientRole,
       CurrentOrganization | CurrentUser
     >;
-    /** Keeps what a check of its DNS found, replacing the last one's. */
+    /**
+     * Keeps what a check of its DNS found when the domain's checked settings
+     * still match `checked` and no newer check has already been stored.
+     * Returns the current stored Sending Domain even when a stale check loses
+     * the race, failing only if the domain no longer exists.
+     */
     readonly saveCheck: (
       id: SendingDomainId,
-      check: typeof SendingDomainCheck.Type
+      check: typeof SendingDomainCheck.Type,
+      checked: CheckedSendingDomainConfig
     ) => Effect.Effect<
       SendingDomain,
       SendingDomainNotFound,
@@ -141,7 +157,10 @@ const checkAndSave = (domain: SendingDomain) =>
     const domains = yield* SendingDomains;
     const check = yield* checkSendingDomainDns(domain);
 
-    return yield* domains.saveCheck(domain.id, check);
+    return yield* domains.saveCheck(domain.id, check, {
+      dkimSelectors: domain.dkimSelectors,
+      returnPath: domain.returnPath,
+    });
   });
 
 /** Checks a Sending Domain's DNS now, keeps what it found and returns it. */
