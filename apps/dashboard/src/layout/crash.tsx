@@ -1,4 +1,4 @@
-import { Button, Collapsible, Empty, LinkButton } from "@cloudflare/kumo";
+import { Button, Collapsible, LinkButton } from "@cloudflare/kumo";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useContext, useState } from "react";
 
@@ -6,7 +6,7 @@ import { QuiltSlot } from "../brand/quilt-block.tsx";
 import { CopyIcon } from "../icons/icons.tsx";
 import { AuthHeading, AuthLayout } from "./auth-layout.tsx";
 import { CrashPlaceContext } from "./crash-place.ts";
-import { SlotArt } from "./empty-state.tsx";
+import { PageLevelEmpty, SlotArt } from "./empty-state.tsx";
 
 const NEW_ISSUE_URL = "https://github.com/mailquilt/mailquilt/issues/new";
 
@@ -91,7 +91,7 @@ const PageCrash = ({ error }: { error: unknown }) => (
       <p className="sr-only" role="alert">
         This page hit an error. {WHAT_HAPPENED}
       </p>
-      <Empty
+      <PageLevelEmpty
         contents={
           <div className="flex w-full flex-col items-center">
             <Button onClick={reload} variant="secondary">

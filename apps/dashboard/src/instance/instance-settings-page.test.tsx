@@ -73,6 +73,11 @@ describe("Instance settings", () => {
         "Only the person who runs this Mailquilt can see or change its settings."
       )
     ).resolves.toBeDefined();
+
+    const headings = screen.getAllByRole("heading", { level: 1 });
+
+    expect(headings).toHaveLength(1);
+    expect(headings[0]?.textContent).toBe("Instance settings");
     expect(screen.queryByText("Who can sign up")).toBeNull();
   });
 

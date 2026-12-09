@@ -86,4 +86,32 @@ describe("dashboard vite build and CSP parity", () => {
     );
     expect(css).toMatch(/\.mq-frame-wrapper\s*\{[^}]*isolation:\s*auto;/u);
   });
+
+  it("preserves Forced Colors focus outlines on :focus-visible form controls without breaking programmatic #main focus", () => {
+    const css = readFileSync(
+      path.join(DASHBOARD_DIR, "src/styles.css"),
+      "utf-8"
+    );
+
+    const focusVisibleBlocks = [
+      ...css.matchAll(
+        /(?<selector>[^{}]*:focus-visible[^{]*)\{(?<declarations>[^}]*)\}/gu
+      ),
+    ];
+
+    expect(focusVisibleBlocks.length).toBeGreaterThan(0);
+
+    for (const match of focusVisibleBlocks) {
+      expect(
+        match.groups?.declarations,
+        `Rule "${match.groups?.selector?.trim()}" should not suppress focus outlines with outline: none`
+      ).not.toMatch(/\boutline\s*:\s*(?:none|0)\b/u);
+    }
+
+    expect(css).toMatch(
+      /\[data-slot="input-group"\]:has\(input:focus-visible\)\s*\{[^}]*outline:\s*2px solid transparent;[^}]*box-shadow:/u
+    );
+    expect(css).toMatch(/\.mq-page:focus\s*\{\s*outline:\s*none;\s*\}/u);
+    expect(css).toMatch(/\.mq-state :is\(h1,\s*h2\)\s*\{/u);
+  });
 });

@@ -271,7 +271,7 @@
 
 [data-theme="mailquilt"]
   :where(
-    input:not([type="checkbox"], [type="radio"]),
+    input:not([type="checkbox"], [type="radio"], [data-slot="input-group"] *),
     textarea,
     select,
     [data-kumo-component="Select"][data-kumo-part="trigger"],
@@ -279,14 +279,10 @@
     .mq-picker-button
   ):focus-visible,
 [data-theme="mailquilt"] [data-slot="input-group"]:has(input:focus-visible) {
-  outline: none;
+  outline: 2px solid transparent;
   box-shadow:
     0 0 0 1px var(--mq-focus-border),
     0 0 0 3px var(--mq-focus-halo);
-}
-
-[data-theme="mailquilt"] [data-slot="input-group"] input:focus-visible {
-  outline: none;
 }
 
 @layer base {
@@ -1111,7 +1107,7 @@ aside.mq-frame {
 }
 
 /* Kumo centres Empty's description but not its title, so a title that wraps sat flush left. */
-.mq-state h2 {
+.mq-state :is(h1, h2) {
   text-align: center;
   text-wrap: balance;
   overflow-wrap: anywhere;

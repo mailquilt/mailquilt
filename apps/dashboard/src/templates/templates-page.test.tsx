@@ -121,6 +121,47 @@ const SwitchableEditTemplate = () => {
 };
 
 describe("templates dashboard UI", () => {
+  it("returns PageAreaLoading without rendering PageHeader during initial load", async () => {
+    const requested = Deferred.makeUnsafe<boolean>();
+    const release = Deferred.makeUnsafe<boolean>();
+
+    server.use(
+      organizationsHandler,
+      http.get(TEMPLATES_URL, async () => {
+        Deferred.doneUnsafe(requested, Effect.succeed(true));
+        await Effect.runPromise(Deferred.await(release));
+
+        return HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          templates: [],
+          total: 0,
+        });
+      })
+    );
+
+    renderWithOrganizations(
+      <TemplatesPage
+        onSearch={vi.fn<() => void>()}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    await Effect.runPromise(Deferred.await(requested));
+
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Loading templates");
+
+    Deferred.doneUnsafe(release, Effect.succeed(true));
+
+    await expect(
+      screen.findByRole("heading", { level: 2, name: "No templates yet" })
+    ).resolves.toBeDefined();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  });
+
   it("shows empty state and links to create a new template", async () => {
     server.use(
       organizationsHandler,
