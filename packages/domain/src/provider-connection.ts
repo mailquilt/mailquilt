@@ -237,7 +237,11 @@ export const SesRegion = Schema.Trim.check(
 const MAX_ROLE_ARN_LENGTH = 600;
 
 const AWS_ROLE_ARN =
-  /^arn:aws(?:-us-gov)?:iam::\d{12}:role\/[\w+=,.@/-]{1,512}$/u;
+  /^arn:aws(?:-us-gov)?:iam::(?<accountId>\d{12}):role\/[\w+=,.@/-]{1,512}$/u;
+
+/** Extracts the 12-digit AWS account ID from a valid IAM role ARN, or `null` if malformed. */
+export const awsRoleArnAccountId = (roleArn: string) =>
+  AWS_ROLE_ARN.exec(roleArn.trim())?.groups?.accountId ?? null;
 
 /** An AWS IAM Role ARN assumed via STS `AssumeRole` on hosted installs. */
 export const AwsRoleArn = Schema.Trim.check(
