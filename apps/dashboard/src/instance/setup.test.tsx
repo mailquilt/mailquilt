@@ -631,14 +631,21 @@ describe("first-run setup", () => {
 
   it("opens Instance settings when get-session has network latency and Better Auth's signal races refreshSession", async () => {
     let signedIn = false;
+    let inFlightSignedInFetches = 0;
 
     answerStatus({ setUp: false, signUp: "invite-only" });
     server.use(
       http.get("*/api/auth/get-session", async () => {
         if (signedIn) {
-          await delay(25);
+          inFlightSignedInFetches += 1;
 
-          return HttpResponse.json({ session: SESSION, user: ADMIN });
+          try {
+            await delay(25);
+
+            return HttpResponse.json({ session: SESSION, user: ADMIN });
+          } finally {
+            inFlightSignedInFetches -= 1;
+          }
         }
 
         return HttpResponse.json(null);
@@ -661,6 +668,10 @@ describe("first-run setup", () => {
     await expect(
       screen.findByText("Instance settings, welcome")
     ).resolves.toBeDefined();
+
+    // WARNING: let Better Auth's 10ms post-sign-in $sessionSignal refetch settle before afterEach so it cannot leak an authenticated session into the next test.
+    await delay(20);
+    await expect.poll(() => inFlightSignedInFetches).toBe(0);
   });
 
   it("sets and clears the twoFactorRedirect search parameter around the two-factor sign-in step", async () => {
