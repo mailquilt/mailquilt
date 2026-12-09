@@ -77,15 +77,14 @@ const emailTo = (to: string) =>
     to,
   }) satisfies OutgoingEmail;
 
-const sendWith = (
-  smtp: SmtpSettings,
-  email: OutgoingEmail,
+const withSmtpProvider = <A, E>(
   options: {
     readonly blockPrivateNetworks?: boolean;
     readonly greetingTimeout?: Duration.Duration;
-  } = {}
+  },
+  use: (provider: typeof SmtpProvider.Service) => Effect.Effect<A, E>
 ) =>
-  Effect.gen(function* sendThroughAdapter() {
+  Effect.gen(function* runThroughAdapter() {
     const mailpits = yield* Mailpits;
 
     const providerOptions =
@@ -114,12 +113,29 @@ const sendWith = (
       )
     );
 
-    return yield* Effect.gen(function* sendThroughProvider() {
+    return yield* Effect.gen(function* useProvider() {
       const provider = yield* SmtpProvider;
 
-      return yield* provider.send(smtp, email);
+      return yield* use(provider);
     }).pipe(Effect.provide(adapter));
   });
+
+const sendWith = (
+  smtp: SmtpSettings,
+  email: OutgoingEmail,
+  options: {
+    readonly blockPrivateNetworks?: boolean;
+    readonly greetingTimeout?: Duration.Duration;
+  } = {}
+) => withSmtpProvider(options, (provider) => provider.send(smtp, email));
+
+const verifyWith = (
+  smtp: SmtpSettings,
+  options: {
+    readonly blockPrivateNetworks?: boolean;
+    readonly greetingTimeout?: Duration.Duration;
+  } = {}
+) => withSmtpProvider(options, (provider) => provider.verify(smtp));
 
 const failedFor = (
   smtp: SmtpSettings,
@@ -758,6 +774,113 @@ layer(MailpitsLive, { timeout: "2 minutes" })("SMTP Provider", (test) => {
           error.detail,
           "The server didn't answer as an SMTP server."
         );
+      })
+  );
+
+  test.effect(
+    "refuses verify and send with auth when credentials are set and the server doesn't advertise AUTH, without transmitting credentials",
+    () =>
+      Effect.gen(function* noAuthAdvertised() {
+        const receivedChunks: string[] = [];
+
+        const port = yield* localServer((socket) => {
+          let message: string | undefined;
+
+          socket.write("220 local.test ESMTP\r\n");
+          socket.on("data", (chunk) => {
+            const text = chunk.toString("utf-8");
+            receivedChunks.push(text);
+
+            if (message !== undefined) {
+              message += text;
+
+              if (message.includes(END_OF_DATA)) {
+                message = undefined;
+                socket.write("250 OK\r\n");
+              }
+
+              return;
+            }
+
+            for (const line of text.split("\r\n").filter(Boolean)) {
+              const command = line.split(" ")[0]?.toUpperCase() ?? "";
+
+              if (command === "EHLO") {
+                socket.write("250-local.test\r\n250 PIPELINING\r\n");
+              } else if (command === "DATA") {
+                message = "";
+                socket.write("354 Go ahead\r\n");
+              } else if (command === "QUIT") {
+                socket.write("221 Bye\r\n");
+              } else {
+                socket.write("250 OK\r\n");
+              }
+            }
+          });
+        });
+
+        const secretPassword = "super-secret-password";
+
+        const smtp: SmtpSettings = {
+          credentials: credentials(secretPassword),
+          server: { host: LOCAL_HOST, port, security: "none" },
+        };
+
+        const verifyError = yield* verifyWith(smtp).pipe(Effect.flip);
+
+        const sendError = yield* failedFor(
+          smtp,
+          emailTo("no-auth@example.com")
+        );
+
+        assert.strictEqual(verifyError.reason, "auth");
+        assert.strictEqual(sendError.reason, "auth");
+
+        const transcript = receivedChunks.join("");
+
+        const plainToken = Buffer.from(
+          `\u0000${MAILPIT_USERNAME}\u0000${secretPassword}`,
+          "utf-8"
+        ).toString("base64");
+
+        assert.notInclude(transcript.toUpperCase(), "AUTH");
+        assert.notInclude(transcript.toUpperCase(), "MAIL FROM");
+        assert.notInclude(transcript, secretPassword);
+        assert.notInclude(transcript, plainToken);
+      })
+  );
+
+  test.effect(
+    "verifies an SMTP connection with valid credentials, rejects invalid credentials, and allows unauthenticated relays when no credentials are set",
+    () =>
+      Effect.gen(function* verifyConnections() {
+        const { plain, starttls } = yield* Mailpits;
+
+        yield* verifyWith(
+          settings(starttls, "starttls", {
+            credentials: credentials(MAILPIT_PASSWORD),
+          })
+        );
+
+        const wrongPasswordError = yield* verifyWith(
+          settings(starttls, "starttls", {
+            credentials: credentials("wrong-password"),
+          })
+        ).pipe(Effect.flip);
+
+        assert.strictEqual(wrongPasswordError.reason, "auth");
+
+        yield* verifyWith(settings(plain, "none"));
+
+        const nonAuthPort = yield* scriptedServer(
+          (command) =>
+            command === "EHLO"
+              ? "250-local.test\r\n250 PIPELINING"
+              : everythingOk(command),
+          (socket) => socket.write("250 OK\r\n")
+        );
+
+        yield* verifyWith(toLocal(nonAuthPort));
       })
   );
 });
