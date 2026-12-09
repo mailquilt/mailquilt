@@ -381,17 +381,23 @@ const detectDnsHost = (domain: string) =>
         .pipe(Effect.orElseSucceed(() => []));
 
       if (records.length > 0) {
-        return classifyDnsHost(records.map((record) => record.host));
+        return {
+          dnsHost: classifyDnsHost(records.map((record) => record.host)),
+          dnsZoneApex: candidate.toLowerCase(),
+        };
       }
     }
 
-    return "unknown" as const;
+    return {
+      dnsHost: "unknown" as const,
+      dnsZoneApex: null,
+    };
   });
 
 const sendingDomainStatusOf = (
   check: Omit<
     typeof SendingDomainCheck.Type,
-    "checkedAt" | "dnsHost" | "status"
+    "checkedAt" | "dnsHost" | "dnsZoneApex" | "status"
   >
 ) => {
   if (
@@ -420,17 +426,17 @@ export const checkSendingDomainDns = (domain: SendingDomainToCheck) =>
     const spfName = domain.returnPath ?? domain.domain;
 
     // WARNING: lookups run one at a time, as some networks drop DNS queries sent at once over UDP and each lost one waits out its timeout.
-    const { dkim, dmarc, dnsHost, spf, hasMx } = yield* Effect.all({
+    const { dkim, dmarc, hostDetection, spf, hasMx } = yield* Effect.all({
       dkim: Effect.all([
         checkDkim(domain.domain, firstSelector),
         ...otherSelectors.map((selector) => checkDkim(domain.domain, selector)),
       ]),
       dmarc: checkDmarc(domain.domain),
-      dnsHost: detectDnsHost(domain.domain),
       hasMx:
         domain.returnPath === null
           ? Effect.succeed(false)
           : hasMxRecords(domain.returnPath),
+      hostDetection: detectDnsHost(domain.domain),
       spf: txtRecords(spfName).pipe(
         Effect.map((records) => spfCheckOf(spfName, records))
       ),
@@ -446,7 +452,8 @@ export const checkSendingDomainDns = (domain: SendingDomainToCheck) =>
     return {
       ...results,
       checkedAt: yield* DateTime.now,
-      dnsHost,
+      dnsHost: hostDetection.dnsHost,
+      dnsZoneApex: hostDetection.dnsZoneApex,
       status: sendingDomainStatusOf(results),
     } satisfies typeof SendingDomainCheck.Type;
   });

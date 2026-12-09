@@ -318,6 +318,7 @@ layer(TestApp, { timeout: 60_000 })(
           });
 
           assert.strictEqual(checked.check?.dnsHost, "cloudflare");
+          assert.strictEqual(checked.check?.dnsZoneApex, "quiltco.example");
 
           const preview = yield* client.sendingDomains.publishCloudflareDns({
             params: { ...params, sendingDomainId: domain.id },
