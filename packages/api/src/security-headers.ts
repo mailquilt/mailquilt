@@ -61,6 +61,8 @@ const TOKEN_PUBLIC_PREFIXES = [
   "/abuse",
 ] as const;
 
+const TOKEN_DASHBOARD_PREFIXES = ["/reset-password"] as const;
+
 const NON_DASHBOARD_PREFIXES = [
   "/api",
   "/health",
@@ -267,6 +269,25 @@ const isTokenPublicRequest = (url: string, pathname: string) => {
   return false;
 };
 
+const isTokenDashboardPath = (pathname: string) =>
+  TOKEN_DASHBOARD_PREFIXES.some((prefix) =>
+    matchesPathPrefix(pathname, prefix)
+  );
+
+const isTokenDashboardRequest = (url: string, pathname: string) => {
+  if (isTokenDashboardPath(pathname)) {
+    return true;
+  }
+
+  const rawPathBeforeQuery = extractRawPathBeforeQuery(url);
+
+  if (rawPathBeforeQuery.includes(";") || rawPathBeforeQuery.includes("#")) {
+    return isTokenDashboardPath(normalizeRawPath(rawPathBeforeQuery));
+  }
+
+  return false;
+};
+
 /** Returns `true` when `pathname` belongs to API, health, images, or public pages rather than the dashboard SPA. */
 export const isNonDashboardPath = (pathname: string) =>
   NON_DASHBOARD_PREFIXES.some((prefix) => matchesPathPrefix(pathname, prefix));
@@ -292,6 +313,7 @@ const addSecurityHeaders = (
   const pathname = extractNormalizedPathname(request.url);
   const unsafeTarget = hasUnsafeRequest(request);
   const tokenPublic = isTokenPublicRequest(request.url, pathname);
+  const tokenDashboard = isTokenDashboardRequest(request.url, pathname);
   const additions: Record<string, string> = {};
 
   if (!HttpHeaders.has(existing, "x-content-type-options")) {
@@ -302,7 +324,14 @@ const addSecurityHeaders = (
     additions["x-frame-options"] = "DENY";
   }
 
-  if (!HttpHeaders.has(existing, "referrer-policy")) {
+  if (tokenDashboard) {
+    additions["cache-control"] = "no-store";
+    additions["referrer-policy"] = "no-referrer";
+
+    if (!HttpHeaders.has(existing, "x-robots-tag")) {
+      additions["x-robots-tag"] = "noindex";
+    }
+  } else if (!HttpHeaders.has(existing, "referrer-policy")) {
     additions["referrer-policy"] = tokenPublic
       ? "no-referrer"
       : DEFAULT_REFERRER_POLICY;

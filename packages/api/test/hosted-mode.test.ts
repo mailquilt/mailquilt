@@ -952,6 +952,35 @@ layer(
         );
 
         assert.strictEqual(allowedMagicLink.status, 200);
+
+        const rejectedPasswordReset = yield* send(
+          "POST",
+          "/api/auth/request-password-reset",
+          {
+            body: { email, redirectTo: `${APP_URL}/reset-password` },
+            headers: { [TRUSTED_IP_HEADER]: ip },
+          }
+        );
+
+        assert.strictEqual(rejectedPasswordReset.status, 403);
+        assert.strictEqual(
+          yield* errorCode(rejectedPasswordReset),
+          CAPTCHA_FAILED
+        );
+
+        const allowedPasswordReset = yield* send(
+          "POST",
+          "/api/auth/request-password-reset",
+          {
+            body: { email, redirectTo: `${APP_URL}/reset-password` },
+            headers: {
+              [TRUSTED_IP_HEADER]: ip,
+              "x-turnstile-token": VALID_TURNSTILE_TOKEN,
+            },
+          }
+        );
+
+        assert.strictEqual(allowedPasswordReset.status, 200);
       })
   );
 });

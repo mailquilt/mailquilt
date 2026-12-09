@@ -11,7 +11,8 @@ const SocialProvidersStatus = Schema.Struct({
  * What anyone may know about the install before signing in: whether its
  * first-run setup has made the instance admin, who may sign up, and the
  * public sign-in capabilities (hosted mode, Turnstile site key, enabled
- * social providers, and whether magic-link email is available).
+ * social providers, and whether a System Mailer is available for magic-link
+ * and password-reset emails).
  */
 export class InstanceStatus extends Schema.Class<InstanceStatus>(
   "InstanceStatus"

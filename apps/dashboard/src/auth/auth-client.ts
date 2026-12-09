@@ -1,6 +1,7 @@
 import { TURNSTILE_TOKEN_HEADER } from "@repo/contract";
 import {
   CAPTCHA_FAILED,
+  MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
   PASSWORD_COMPROMISED,
   RECENT_SIGN_IN_REQUIRED,
@@ -322,6 +323,18 @@ export const authErrorMessage = (error: AuthError) => {
 
   if (error.code === "PASSWORD_TOO_SHORT") {
     return `Use a password of at least ${MIN_PASSWORD_LENGTH} characters.`;
+  }
+
+  if (error.code === "PASSWORD_TOO_LONG") {
+    return `Use a password of at most ${MAX_PASSWORD_LENGTH} characters.`;
+  }
+
+  if (error.code === "EXPIRED_TOKEN") {
+    return "This link has expired. Request a new link to continue.";
+  }
+
+  if (error.code === "INVALID_TOKEN") {
+    return "This link doesn’t work. Request a new link to continue.";
   }
 
   if (error.code === PASSWORD_COMPROMISED) {

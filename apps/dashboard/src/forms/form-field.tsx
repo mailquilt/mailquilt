@@ -39,6 +39,7 @@ export const FormField = ({
   disabled,
   field,
   label,
+  labelAction,
   required,
   rows,
   size,
@@ -50,6 +51,7 @@ export const FormField = ({
   description?: React.ReactNode;
   field: AnyFieldApi;
   label: string;
+  labelAction?: React.ReactNode;
   rows?: number;
 }) => {
   const submissions = useStore(
@@ -109,7 +111,7 @@ export const FormField = ({
   }
 
   if (addon !== undefined) {
-    return (
+    const group = (
       <InputGroup
         className={`${className ?? ""} ${TOUCH_FIELD_HEIGHT}`}
         description={description}
@@ -126,6 +128,19 @@ export const FormField = ({
         />
         <InputGroup.Addon align="end">{addon}</InputGroup.Addon>
       </InputGroup>
+    );
+
+    if (labelAction === undefined) {
+      return group;
+    }
+
+    return (
+      <div className="relative">
+        {group}
+        <div className="absolute -top-0.5 right-0 flex items-center">
+          {labelAction}
+        </div>
+      </div>
     );
   }
 

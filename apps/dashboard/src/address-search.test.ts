@@ -207,6 +207,30 @@ const SEARCH_CASES = [
     "/invitations/accept?token=invite-token-123",
     { token: "invite-token-123" },
   ],
+  [
+    "an empty reset-password token",
+    "/reset-password?token=",
+    "/reset-password",
+    {},
+  ],
+  [
+    "an unknown reset-password error",
+    "/reset-password?error=BOGUS&extra=1",
+    "/reset-password",
+    {},
+  ],
+  [
+    "a valid reset-password token",
+    "/reset-password?token=reset-token-123",
+    "/reset-password?token=reset-token-123",
+    { token: "reset-token-123" },
+  ],
+  [
+    "a valid reset-password error",
+    "/reset-password?error=EXPIRED_TOKEN",
+    "/reset-password?error=EXPIRED_TOKEN",
+    { error: "EXPIRED_TOKEN" },
+  ],
 ] as const;
 
 describe("the address of a page that keeps its search in it", () => {
