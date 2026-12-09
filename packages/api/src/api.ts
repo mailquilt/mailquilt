@@ -29,7 +29,8 @@ import { ProviderConnectionsHandlers } from "./provider-connections.ts";
 import { extractRequestHostname, hostnameFromOrigin } from "./request-host.ts";
 import { SecurityEventsHandlers } from "./security-events.ts";
 import {
-  extractNormalizedPathname,
+  extractRequestPathname,
+  hasUnsafeRequest,
   isTokenPublicPath,
   matchesPathPrefix,
   SecurityHeadersMiddleware,
@@ -85,7 +86,7 @@ const isHostAllowedForRequest = (
   const appHostname = hostnameFromOrigin(origins.appOrigin);
   const publicPagesHostname = hostnameFromOrigin(origins.publicPagesOrigin);
   const requestHostname = extractRequestHostname(request);
-  const pathname = extractNormalizedPathname(request.url);
+  const pathname = extractRequestPathname(request);
 
   if (pathname === "/health") {
     return requestHostname !== publicPagesHostname;
@@ -114,6 +115,11 @@ const isHostAllowedForRequest = (
   return requestHostname !== null && requestHostname === appHostname;
 };
 
+const unsafeTargetNotFound = HttpServerResponse.empty({
+  headers: TOKEN_SAFE_NOT_FOUND_HEADERS,
+  status: 404,
+});
+
 const hostMismatchNotFound = (pathname: string) =>
   HttpServerResponse.empty({
     headers: isTokenPublicPath(pathname)
@@ -125,6 +131,11 @@ const hostMismatchNotFound = (pathname: string) =>
 const OriginIsolationRouteMiddleware = HttpRouter.middleware((httpEffect) =>
   Effect.gen(function* enforceApiHostIsolation() {
     const request = yield* HttpServerRequest.HttpServerRequest;
+
+    if (hasUnsafeRequest(request)) {
+      return unsafeTargetNotFound;
+    }
+
     const publicUrl = yield* Effect.serviceOption(PublicUrl);
     const publicPagesUrl = yield* Effect.serviceOption(PublicPagesUrl);
 
@@ -137,7 +148,7 @@ const OriginIsolationRouteMiddleware = HttpRouter.middleware((httpEffect) =>
         separateDomain: publicPagesUrl.value.separateDomain,
       })
     ) {
-      return hostMismatchNotFound(extractNormalizedPathname(request.url));
+      return hostMismatchNotFound(extractRequestPathname(request));
     }
 
     return yield* httpEffect;
@@ -146,8 +157,8 @@ const OriginIsolationRouteMiddleware = HttpRouter.middleware((httpEffect) =>
 
 /**
  * Route-scoped middleware that enforces `PUBLIC_PAGES_URL` host isolation for
- * sibling routes (such as the dashboard static/SPA server) using `PublicUrl`
- * and `PublicPagesUrl` from the server's layer context.
+ * sibling routes (such as shared static public assets) using `PublicUrl` and
+ * `PublicPagesUrl` from the server's layer context.
  */
 export const OriginIsolationMiddleware = HttpRouter.middleware(
   Effect.gen(function* makeOriginIsolationMiddleware() {
@@ -166,8 +177,47 @@ export const OriginIsolationMiddleware = HttpRouter.middleware(
       Effect.gen(function* enforceHostIsolation() {
         const request = yield* HttpServerRequest.HttpServerRequest;
 
+        if (hasUnsafeRequest(request)) {
+          return unsafeTargetNotFound;
+        }
+
         if (!isHostAllowedForRequest(request, origins)) {
-          return hostMismatchNotFound(extractNormalizedPathname(request.url));
+          return hostMismatchNotFound(extractRequestPathname(request));
+        }
+
+        return yield* httpEffect;
+      });
+  })
+).layer;
+
+/**
+ * Route-scoped middleware for app-only routes (such as the dashboard SPA and
+ * hashed `/assets/*` bundles) that rejects unsafe request targets and, when
+ * `PUBLIC_PAGES_URL` is a separate domain, refuses every non-`APP_URL` host so
+ * `PUBLIC_PAGES_URL` can never reach wildcard static serving.
+ */
+export const AppOriginIsolationMiddleware = HttpRouter.middleware(
+  Effect.gen(function* makeAppOriginIsolationMiddleware() {
+    const publicUrl = yield* PublicUrl;
+    const publicPagesUrl = yield* PublicPagesUrl;
+    const appHostname = hostnameFromOrigin(publicUrl.origin);
+
+    return <E, R>(
+      httpEffect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+    ) =>
+      Effect.gen(function* enforceAppHostIsolation() {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+
+        if (hasUnsafeRequest(request)) {
+          return unsafeTargetNotFound;
+        }
+
+        if (
+          publicPagesUrl.separateDomain &&
+          (appHostname === null ||
+            extractRequestHostname(request) !== appHostname)
+        ) {
+          return hostMismatchNotFound(extractRequestPathname(request));
         }
 
         return yield* httpEffect;

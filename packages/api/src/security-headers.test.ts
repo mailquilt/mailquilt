@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ByteSize, Effect, Layer } from "effect";
+import { ByteSize, Effect, Layer, Option, Redacted } from "effect";
 import {
+  HttpEffect,
   HttpIncomingMessage,
   HttpRouter,
   HttpServer,
@@ -9,12 +10,17 @@ import {
   HttpServerResponse,
 } from "effect/http";
 
+import { authConfigLayer } from "./auth/config.ts";
+import { makeAuthRoutes } from "./auth/routes.ts";
 import {
   API_CSP,
   DASHBOARD_CSP,
   DASHBOARD_THEME_SCRIPT_HASH,
   DEFAULT_REFERRER_POLICY,
   extractNormalizedPathname,
+  extractRequestPathname,
+  hasUnsafeRequest,
+  hasUnsafeRequestTarget,
   HSTS_HEADER,
   SecurityHeadersMiddleware,
 } from "./security-headers.ts";
@@ -364,6 +370,21 @@ describe("SecurityHeadersMiddleware through HttpRouter", () => {
             method: "GET",
             url: "https://pages.example.com/%75nsubscribe/%ZZ?token=abc",
           },
+          {
+            expectedStatus: 404,
+            method: "GET",
+            url: "https://pages.example.com/%2funsubscribe?token=abc",
+          },
+          {
+            expectedStatus: 404,
+            method: "GET",
+            url: "https://pages.example.com/%5cunsubscribe?token=abc",
+          },
+          {
+            expectedStatus: 404,
+            method: "GET",
+            url: "https://pages.example.com/a/..%2funsubscribe?token=abc",
+          },
         ] as const;
 
         const tokenPublicResponses = await Promise.all(
@@ -467,6 +488,13 @@ describe("SecurityHeadersMiddleware through HttpRouter", () => {
         "/images/org_1/img_1",
       ],
       ["https://pages.example.com", "/"],
+      ["/%2funsubscribe?token=secret", "/unsubscribe"],
+      ["/%2Funsubscribe?token=secret", "/unsubscribe"],
+      ["/%5cunsubscribe?token=secret", "/unsubscribe"],
+      ["/\\unsubscribe?token=secret", "/unsubscribe"],
+      ["/a/..%2funsubscribe?token=secret", "/unsubscribe"],
+      ["/./unsubscribe?token=secret", "/unsubscribe"],
+      ["/%2e%2e/unsubscribe?token=secret", "/unsubscribe"],
     ];
 
     for (const [input, expected] of cases) {
@@ -486,5 +514,227 @@ describe("SecurityHeadersMiddleware through HttpRouter", () => {
     assert.isDefined(scriptSrc);
     assert.notInclude(scriptSrc ?? "", "'unsafe-inline'");
     assert.include(scriptSrc ?? "", `'${DASHBOARD_THEME_SCRIPT_HASH}'`);
+  });
+
+  it("hasUnsafeRequestTarget rejects non-origin-form targets, semicolons, encoded separators, backslashes, and dot segments while allowing valid paths and queries", () => {
+    const safeTargets = [
+      "/",
+      "/sign-in",
+      "/campaigns/cmp_123",
+      "/assets/index-abc123.js",
+      "/public-pages.css",
+      "/public-pages.css?v=1.2",
+      "/favicon.svg",
+      "/unsubscribe?token=1.abc.def",
+      "/preferences?token=1.abc.def",
+      "/subscribe/acme-news",
+      "/images/org_1/img_1",
+      "/api/auth/callback/google?code=4%2F0Af&state=ok",
+      "/api/auth/reset-password/tok_abc.123?callbackURL=%2Freset",
+    ];
+
+    for (const target of safeTargets) {
+      assert.isFalse(
+        hasUnsafeRequestTarget(target),
+        `expected safe target: ${target}`
+      );
+    }
+
+    const unsafeTargets = [
+      "",
+      "*",
+      "http://a:99999?a=/api/auth/get-session",
+      "https://app.mailquilt.test/api/auth/get-session",
+      "//api/instance",
+      "//evil.example/foo",
+      "/public-pages.css;x%2f..%2findex.html",
+      "/favicon.svg;x%2f..%2findex.html",
+      "/unsubscribe;foo?token=secret",
+      "/public-pages.css#x%2f..%2findex.html",
+      "/%2funsubscribe?token=secret",
+      "/%2Funsubscribe?token=secret",
+      "/%5cunsubscribe?token=secret",
+      "/\\unsubscribe?token=secret",
+      "/.",
+      "/..",
+      "/./index.html",
+      "/foo/../index.html",
+      "/%2e/index.html",
+      "/%2e%2e/index.html",
+      "/.%2E/index.html",
+      "/%2e./index.html",
+      "/assets/foo%00bar.js",
+    ];
+
+    for (const target of unsafeTargets) {
+      assert.isTrue(
+        hasUnsafeRequestTarget(target),
+        `expected unsafe target: ${target}`
+      );
+    }
+  });
+
+  it.effect(
+    "returns 404 with no-store and no-referrer for malformed absolute-form and unsafe auth targets instead of throwing a 500 TypeError",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* testMalformedAuthTarget() {
+          let invoked = false;
+
+          const stubAuth = Effect.succeed({
+            handler: () => {
+              invoked = true;
+
+              return Promise.resolve(Response.json({ ok: true }));
+            },
+          });
+
+          const authRouter = Layer.mergeAll(
+            makeAuthRoutes(stubAuth).pipe(
+              HttpRouter.provideRequest(
+                authConfigLayer({
+                  appUrl: "https://app.mailquilt.test",
+                  clientIpHeader: Option.none(),
+                  secret: Redacted.make("0123456789abcdef0123456789abcdef"),
+                })
+              )
+            ),
+            SecurityHeadersMiddleware
+          ).pipe(Layer.provide(HttpServer.layerServices));
+
+          const httpApp = yield* HttpRouter.toHttpEffect(authRouter);
+
+          const sendRequest = (request: HttpServerRequest.HttpServerRequest) =>
+            Effect.gen(function* send() {
+              let captured: HttpServerResponse.HttpServerResponse | undefined;
+
+              yield* HttpEffect.toHandled(httpApp, (_req, response) =>
+                Effect.sync(() => {
+                  captured = response;
+                })
+              ).pipe(
+                Effect.provideService(
+                  HttpServerRequest.HttpServerRequest,
+                  request
+                )
+              );
+
+              if (captured === undefined) {
+                return yield* Effect.die(new Error("Expected HTTP response"));
+              }
+
+              return captured;
+            });
+
+          const rejectedTargets = [
+            "http://a:99999?a=/api/auth/get-session",
+            "https://app.mailquilt.test/api/auth/get-session",
+            "//api/auth/get-session",
+            "/api/auth/get-session;foo=bar",
+            "/api/auth/reset-password/..%2fget-session",
+          ];
+
+          for (const target of rejectedTargets) {
+            const request = HttpServerRequest.fromWeb(
+              new Request("https://app.mailquilt.test/")
+            ).modify({ url: target });
+
+            const response = yield* sendRequest(request);
+
+            assert.strictEqual(
+              response.status,
+              404,
+              `expected 404 for auth target ${target}`
+            );
+            assert.strictEqual(response.headers["cache-control"], "no-store");
+            assert.strictEqual(
+              response.headers["referrer-policy"],
+              "no-referrer"
+            );
+            assert.strictEqual(
+              response.headers["content-security-policy"],
+              API_CSP
+            );
+          }
+
+          assert.isFalse(invoked);
+
+          const validRequest = HttpServerRequest.fromWeb(
+            new Request("https://app.mailquilt.test/api/auth/get-session")
+          );
+
+          const validResponse = yield* sendRequest(validRequest);
+
+          assert.strictEqual(validResponse.status, 200);
+          assert.isTrue(invoked);
+          assert.strictEqual(
+            validResponse.headers["cache-control"],
+            "no-store"
+          );
+          assert.strictEqual(
+            validResponse.headers["referrer-policy"],
+            "no-referrer"
+          );
+          assert.strictEqual(
+            validResponse.headers["content-security-policy"],
+            API_CSP
+          );
+        })
+      )
+  );
+
+  it("handles Node HTTP server originalUrl with synthetic origin prefix without flagging origin-form targets", () => {
+    const base = HttpServerRequest.fromWeb(
+      new Request("https://app.mailquilt.test/health")
+    );
+
+    const makeNodeLikeRequest = (fields: {
+      readonly originalUrl: string;
+      readonly sourceUrl: string;
+      readonly url: string;
+    }) =>
+      // SAFETY: inherits all HttpServerRequest methods from `base` and overrides only the URL/source descriptors that @effect/platform-node populates from IncomingMessage.
+      Object.create(base, {
+        originalUrl: { value: fields.originalUrl },
+        source: { value: { url: fields.sourceUrl } },
+        url: { value: fields.url },
+      }) as HttpServerRequest.HttpServerRequest;
+
+    const nodeHealthRequest = makeNodeLikeRequest({
+      originalUrl: "http://127.0.0.1:3000/health",
+      sourceUrl: "/health",
+      url: "/health",
+    });
+
+    assert.isFalse(hasUnsafeRequest(nodeHealthRequest));
+    assert.strictEqual(extractRequestPathname(nodeHealthRequest), "/health");
+
+    const nodePrefixedAssetRequest = makeNodeLikeRequest({
+      originalUrl: "http://127.0.0.1:3000/assets/app.js",
+      sourceUrl: "/assets/app.js",
+      url: "/app.js",
+    });
+
+    assert.isFalse(hasUnsafeRequest(nodePrefixedAssetRequest));
+    assert.strictEqual(
+      extractRequestPathname(nodePrefixedAssetRequest),
+      "/assets/app.js"
+    );
+
+    const nodeUnsafePrefixedRequest = makeNodeLikeRequest({
+      originalUrl: "http://127.0.0.1:3000/assets/..%2findex.html",
+      sourceUrl: "/assets/..%2findex.html",
+      url: "/index.html",
+    });
+
+    assert.isTrue(hasUnsafeRequest(nodeUnsafePrefixedRequest));
+
+    const nodeAbsoluteFormRequest = makeNodeLikeRequest({
+      originalUrl: "http://a:99999?a=/api/auth/get-session",
+      sourceUrl: "http://a:99999?a=/api/auth/get-session",
+      url: "http://a:99999?a=/api/auth/get-session",
+    });
+
+    assert.isTrue(hasUnsafeRequest(nodeAbsoluteFormRequest));
   });
 });

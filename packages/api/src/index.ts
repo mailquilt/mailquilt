@@ -1,13 +1,15 @@
 export {
   API_ROUTER_CONFIG,
   ApiLive,
+  AppOriginIsolationMiddleware,
   OriginIsolationMiddleware,
 } from "./api.ts";
 
 export {
   API_CSP,
   DASHBOARD_CSP,
-  extractNormalizedPathname,
+  extractRequestPathname,
+  hasUnsafeRequest,
   isNonDashboardPath,
   isTokenPublicPath,
   SecurityHeadersMiddleware,
