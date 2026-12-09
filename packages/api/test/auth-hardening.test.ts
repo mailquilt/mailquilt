@@ -11,7 +11,7 @@ import {
   SIGN_UP_CLOSED,
   VERIFICATION_EMAIL_SUBJECT,
 } from "@repo/domain";
-import { Clock, Effect, Layer, Logger, Option, Schema } from "effect";
+import { Clock, Effect, Layer, Logger, Option, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
@@ -33,6 +33,7 @@ import {
   AppFetch,
   AppFetchWithClock,
   makeTestApp,
+  TEST_AUTH_SECRET,
   TRUSTED_IP_HEADER,
 } from "./harness.ts";
 
@@ -262,6 +263,15 @@ const enrolledOwnerAccount = Effect.gen(function* createEnrolledOwner() {
 
   const session = activeCookies(verified);
   const ownerClient = yield* clientWithCookie(session);
+  const sql = yield* SqlClient.SqlClient;
+
+  const [userRow] = yield* sql<{ readonly id: string }>`
+    select id from users where lower(email) = lower(${email})
+  `;
+
+  if (userRow === undefined) {
+    return yield* Effect.die(new Error("Missing enrolled user row"));
+  }
 
   return {
     backupCodes: enrolment.backupCodes,
@@ -270,30 +280,52 @@ const enrolledOwnerAccount = Effect.gen(function* createEnrolledOwner() {
     email,
     params: { organizationId: organization.id },
     totpURI: enrolment.totpURI,
+    userId: userRow.id,
   };
 });
 
-const mintTrustedDeviceCookie = (email: string, totpURI: string) =>
-  Effect.gen(function* mintTrustedDevice() {
-    const challenge = yield* signIn(email, PASSWORD, uniqueIp());
-    assert.strictEqual(challenge.status, 200);
+const seedLegacyTrustDevice = (userId: string, identifier: string) =>
+  Effect.gen(function* seedTrustDevice() {
+    const sql = yield* SqlClient.SqlClient;
+    const secret = Redacted.value(TEST_AUTH_SECRET);
 
-    const twoFactorCookie = activeCookies(challenge);
+    yield* sql`
+      insert into verifications (id, identifier, value, expires_at, created_at, updated_at)
+      values (
+        ${`ver_${identifier}`},
+        ${identifier},
+        ${userId},
+        now() + interval '30 days',
+        now(),
+        now()
+      )
+    `;
 
-    const verified = yield* send("POST", "/api/auth/two-factor/verify-totp", {
-      body: { code: totpFromUri(totpURI), trustDevice: true },
-      headers: { cookie: twoFactorCookie, [TRUSTED_IP_HEADER]: uniqueIp() },
-    });
+    const token = createHmac("sha256", secret)
+      .update(`${userId}!${identifier}`)
+      .digest("base64url");
 
-    assert.strictEqual(verified.status, 200);
+    const unsigned = `${token}!${identifier}`;
 
-    const trustCookie = namedCookieFrom(verified, "trust_device");
+    const signature = createHmac("sha256", secret)
+      .update(unsigned)
+      .digest("base64");
 
-    if (trustCookie === undefined) {
-      return yield* Effect.die(new Error("Expected trust_device cookie"));
-    }
+    return `__Secure-mailquilt.trust_device=${encodeURIComponent(`${unsigned}.${signature}`)}`;
+  });
 
-    return trustCookie;
+const trustDeviceIdentifiersFor = (userId: string) =>
+  Effect.gen(function* listTrustDevices() {
+    const sql = yield* SqlClient.SqlClient;
+
+    const rows = yield* sql<{ readonly identifier: string }>`
+      select identifier
+      from verifications
+      where identifier like 'trust-device-%'
+        and value = ${userId}
+    `;
+
+    return rows.map((row) => row.identifier);
   });
 
 let breachCheckCalls = 0;
@@ -608,142 +640,232 @@ layer(
   );
 
   test.effect(
-    "does not log a sign_in security event when a revoked, expired, or foreign trust_device cookie triggers a 2FA challenge, and logs once on valid trust_device or completed 2FA",
+    "ignores trustDevice on TOTP and backup-code verification without minting trust_device cookies or verification rows",
     () =>
-      Effect.gen(function* trustDeviceAuditAccuracy() {
-        const sql = yield* SqlClient.SqlClient;
-        const ownerA = yield* enrolledOwnerAccount;
-        const ownerB = yield* enrolledOwnerAccount;
+      Effect.gen(function* disableTrustDeviceMinting() {
+        const owner = yield* enrolledOwnerAccount;
 
-        const revokedTrustCookie = yield* mintTrustedDeviceCookie(
-          ownerA.email,
-          ownerA.totpURI
-        );
-
-        const countSignIns = (
-          client: typeof ownerA.client,
-          params: typeof ownerA.params
-        ) =>
-          client.securityEvents
-            .list({ params, query: { kind: "sign_in" } })
+        const countSignIns = () =>
+          owner.client.securityEvents
+            .list({ params: owner.params, query: { kind: "sign_in" } })
             .pipe(Effect.map((page) => page.events.length));
 
-        const baselineA = yield* countSignIns(ownerA.client, ownerA.params);
-        const baselineB = yield* countSignIns(ownerB.client, ownerB.params);
+        const baseline = yield* countSignIns();
 
-        yield* sql`
-          delete from verifications
-          where identifier like 'trust-device-%'
-        `;
-
-        const revokedSignIn = yield* signIn(
-          ownerA.email,
-          PASSWORD,
-          uniqueIp(),
-          { cookie: revokedTrustCookie }
-        );
-
-        assert.strictEqual(revokedSignIn.status, 200);
+        const totpChallenge = yield* signIn(owner.email, PASSWORD, uniqueIp());
+        assert.strictEqual(totpChallenge.status, 200);
         assert.isTrue(
           Schema.is(TwoFactorRedirectResponse)(
-            yield* Effect.promise(() => revokedSignIn.json())
+            yield* Effect.promise(() => totpChallenge.json())
           )
         );
-        assert.strictEqual(
-          yield* countSignIns(ownerA.client, ownerA.params),
-          baselineA
-        );
+        assert.strictEqual(yield* countSignIns(), baseline);
 
-        const completedAfterRevoked = yield* send(
+        const totpVerified = yield* send(
           "POST",
           "/api/auth/two-factor/verify-totp",
           {
-            body: { code: totpFromUri(ownerA.totpURI), trustDevice: true },
+            body: { code: totpFromUri(owner.totpURI), trustDevice: true },
             headers: {
-              cookie: activeCookies(revokedSignIn),
+              cookie: activeCookies(totpChallenge),
               [TRUSTED_IP_HEADER]: uniqueIp(),
             },
           }
         );
 
-        assert.strictEqual(completedAfterRevoked.status, 200);
-        assert.strictEqual(
-          yield* countSignIns(ownerA.client, ownerA.params),
-          baselineA + 1
+        assert.strictEqual(totpVerified.status, 200);
+        assert.isUndefined(namedCookieFrom(totpVerified, "trust_device"));
+        assert.deepStrictEqual(
+          yield* trustDeviceIdentifiersFor(owner.userId),
+          []
         );
+        assert.strictEqual(yield* countSignIns(), baseline + 1);
 
-        const expiredTrustCookie = namedCookieFrom(
-          completedAfterRevoked,
-          "trust_device"
-        );
-
-        assert.isDefined(expiredTrustCookie);
-
-        yield* sql`
-          update verifications
-          set expires_at = now() - interval '5 minutes'
-          where identifier like 'trust-device-%'
-        `;
-
-        const expiredSignIn = yield* signIn(
-          ownerA.email,
+        const secondChallenge = yield* signIn(
+          owner.email,
           PASSWORD,
           uniqueIp(),
-          { cookie: expiredTrustCookie ?? "" }
+          { cookie: activeCookies(totpVerified) }
         );
 
-        assert.strictEqual(expiredSignIn.status, 200);
+        assert.strictEqual(secondChallenge.status, 200);
         assert.isTrue(
           Schema.is(TwoFactorRedirectResponse)(
-            yield* Effect.promise(() => expiredSignIn.json())
+            yield* Effect.promise(() => secondChallenge.json())
           )
         );
-        assert.strictEqual(
-          yield* countSignIns(ownerA.client, ownerA.params),
-          baselineA + 1
+        assert.strictEqual(yield* countSignIns(), baseline + 1);
+
+        const [backupCode] = owner.backupCodes;
+
+        if (backupCode === undefined) {
+          return yield* Effect.die(new Error("Missing backup code"));
+        }
+
+        const backupVerified = yield* send(
+          "POST",
+          "/api/auth/two-factor/verify-backup-code",
+          {
+            body: { code: backupCode, trustDevice: true },
+            headers: {
+              cookie: activeCookies(secondChallenge),
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
         );
 
-        const ownerAValidTrustCookie = yield* mintTrustedDeviceCookie(
-          ownerA.email,
-          ownerA.totpURI
+        assert.strictEqual(backupVerified.status, 200);
+        assert.isUndefined(namedCookieFrom(backupVerified, "trust_device"));
+        assert.deepStrictEqual(
+          yield* trustDeviceIdentifiersFor(owner.userId),
+          []
         );
+        assert.strictEqual(yield* countSignIns(), baseline + 2);
 
-        const afterMintA = yield* countSignIns(ownerA.client, ownerA.params);
-
-        const foreignSignIn = yield* signIn(
-          ownerB.email,
+        const thirdChallenge = yield* signIn(
+          owner.email,
           PASSWORD,
           uniqueIp(),
-          { cookie: ownerAValidTrustCookie }
+          { cookie: activeCookies(backupVerified) }
         );
 
-        assert.strictEqual(foreignSignIn.status, 200);
+        assert.strictEqual(thirdChallenge.status, 200);
         assert.isTrue(
           Schema.is(TwoFactorRedirectResponse)(
-            yield* Effect.promise(() => foreignSignIn.json())
+            yield* Effect.promise(() => thirdChallenge.json())
           )
         );
-        assert.strictEqual(
-          yield* countSignIns(ownerB.client, ownerB.params),
-          baselineB
+        assert.strictEqual(yield* countSignIns(), baseline + 2);
+      })
+  );
+
+  test.effect(
+    "refuses legacy trust_device cookies on /sign-in/email without logging sign_in and purges trust-device records on revoke-other-sessions, two-factor/disable, and reset-password",
+    () =>
+      Effect.gen(function* revokeLegacyTrustDevices() {
+        const ownerA = yield* enrolledOwnerAccount;
+        const ownerB = yield* enrolledOwnerAccount;
+
+        const countSignInsA = () =>
+          ownerA.client.securityEvents
+            .list({ params: ownerA.params, query: { kind: "sign_in" } })
+            .pipe(Effect.map((page) => page.events.length));
+
+        const baselineA = yield* countSignInsA();
+
+        const legacyIdentifierA = "trust-device-legacy-owner-a-1";
+        const legacyIdentifierB = "trust-device-legacy-owner-b-1";
+
+        const legacyCookieA = yield* seedLegacyTrustDevice(
+          ownerA.userId,
+          legacyIdentifierA
         );
 
-        const trustedSignIn = yield* signIn(
+        yield* seedLegacyTrustDevice(ownerB.userId, legacyIdentifierB);
+
+        const signInWithLegacyCookie = yield* signIn(
           ownerA.email,
           PASSWORD,
           uniqueIp(),
-          { cookie: ownerAValidTrustCookie }
+          { cookie: legacyCookieA }
         );
 
-        assert.strictEqual(trustedSignIn.status, 200);
-        assert.isFalse(
+        assert.strictEqual(signInWithLegacyCookie.status, 200);
+        assert.isTrue(
           Schema.is(TwoFactorRedirectResponse)(
-            yield* Effect.promise(() => trustedSignIn.json())
+            yield* Effect.promise(() => signInWithLegacyCookie.json())
           )
         );
-        assert.strictEqual(
-          yield* countSignIns(ownerA.client, ownerA.params),
-          afterMintA + 1
+        assert.isUndefined(
+          namedCookieFrom(signInWithLegacyCookie, "trust_device")
+        );
+        assert.isTrue(
+          signInWithLegacyCookie.headers
+            .getSetCookie()
+            .some(
+              (header) =>
+                header.includes("mailquilt.trust_device=") &&
+                EXPIRED_COOKIE.test(header)
+            )
+        );
+        assert.strictEqual(yield* countSignInsA(), baselineA);
+        assert.deepStrictEqual(
+          yield* trustDeviceIdentifiersFor(ownerA.userId),
+          [legacyIdentifierA]
+        );
+
+        const revokedOtherSessions = yield* send(
+          "POST",
+          "/api/auth/revoke-other-sessions",
+          {
+            body: {},
+            headers: {
+              cookie: ownerA.cookie,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(revokedOtherSessions.status, 200);
+        assert.deepStrictEqual(
+          yield* trustDeviceIdentifiersFor(ownerA.userId),
+          []
+        );
+        assert.deepStrictEqual(
+          yield* trustDeviceIdentifiersFor(ownerB.userId),
+          [legacyIdentifierB]
+        );
+
+        yield* seedLegacyTrustDevice(
+          ownerA.userId,
+          "trust-device-legacy-owner-a-2"
+        );
+
+        const disabledTwoFactor = yield* send(
+          "POST",
+          "/api/auth/two-factor/disable",
+          {
+            body: { password: PASSWORD },
+            headers: {
+              cookie: ownerA.cookie,
+              [TRUSTED_IP_HEADER]: uniqueIp(),
+            },
+          }
+        );
+
+        assert.strictEqual(disabledTwoFactor.status, 200);
+        assert.deepStrictEqual(
+          yield* trustDeviceIdentifiersFor(ownerA.userId),
+          []
+        );
+        assert.deepStrictEqual(
+          yield* trustDeviceIdentifiersFor(ownerB.userId),
+          [legacyIdentifierB]
+        );
+
+        yield* seedLegacyTrustDevice(
+          ownerA.userId,
+          "trust-device-legacy-owner-a-3"
+        );
+
+        const resetToken = yield* requestResetTokenFor(ownerA.email);
+
+        const resetPassword = yield* send("POST", "/api/auth/reset-password", {
+          body: {
+            newPassword: "a fresh strong passphrase after reset",
+            token: resetToken,
+          },
+          headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(resetPassword.status, 200);
+        assert.deepStrictEqual(
+          yield* trustDeviceIdentifiersFor(ownerA.userId),
+          []
+        );
+        assert.deepStrictEqual(
+          yield* trustDeviceIdentifiersFor(ownerB.userId),
+          [legacyIdentifierB]
         );
       })
   );

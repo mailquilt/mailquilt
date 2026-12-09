@@ -42,7 +42,7 @@ import {
   getSessionFromCtx,
   isAPIError,
 } from "better-auth/api";
-import { deleteSessionCookie } from "better-auth/cookies";
+import { deleteSessionCookie, expireCookie } from "better-auth/cookies";
 import { generateRandomString } from "better-auth/crypto";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { twoFactor } from "better-auth/plugins/two-factor";
@@ -168,6 +168,43 @@ const TurnstileBody = Schema.Struct({
 const TwoFactorUser = Schema.Struct({
   twoFactorEnabled: Schema.optional(Schema.NullOr(Schema.Boolean)),
 });
+
+const TWO_FACTOR_VERIFY_PATHS = new Set([
+  "/two-factor/verify-totp",
+  "/two-factor/verify-backup-code",
+]);
+
+const TrustDeviceBody = Schema.Struct({
+  trustDevice: Schema.Literal(true),
+});
+
+const stripCookieFromHeader = (cookieHeader: string, cookieName: string) => {
+  let removed = false;
+  const kept: string[] = [];
+
+  for (const rawPart of cookieHeader.split(";")) {
+    const part = rawPart.trim();
+
+    if (part.length === 0) {
+      continue;
+    }
+
+    const equalsIndex = part.indexOf("=");
+
+    const name = (
+      equalsIndex === -1 ? part : part.slice(0, equalsIndex)
+    ).trim();
+
+    if (name === cookieName) {
+      removed = true;
+      continue;
+    }
+
+    kept.push(part);
+  }
+
+  return removed ? kept.join("; ") : null;
+};
 
 const TWO_FACTOR_COOKIE_MAX_AGE_SECONDS = 600;
 
@@ -802,6 +839,74 @@ export const makeAuth: Effect.Effect<
     }
   };
 
+  const revokeTrustedDevicesForUser = (userId: string) =>
+    runPromise(
+      sql`
+        delete from verifications
+        where identifier like 'trust-device-%'
+          and value = ${userId}
+      `
+    );
+
+  const stripTrustDeviceFromBody = (ctx: AfterAuthContext) => {
+    if (!Schema.is(TrustDeviceBody)(ctx.body)) {
+      return;
+    }
+
+    return {
+      context: {
+        body: {
+          ...ctx.body,
+          trustDevice: false,
+        },
+      },
+    };
+  };
+
+  const stripTrustDeviceCookieOnSignIn = (ctx: AfterAuthContext) => {
+    const cookieHeader = ctx.headers?.get("cookie");
+
+    if (!cookieHeader) {
+      return;
+    }
+
+    const trustDeviceCookie = ctx.context.createAuthCookie("trust_device");
+
+    const filtered = stripCookieFromHeader(
+      cookieHeader,
+      trustDeviceCookie.name
+    );
+
+    if (filtered === null) {
+      return;
+    }
+
+    expireCookie(ctx, trustDeviceCookie);
+
+    const headers = new Headers();
+    headers.set("cookie", filtered);
+
+    return {
+      context: {
+        headers,
+      },
+    };
+  };
+
+  const handleRevokeSessionsAfter = async (ctx: AfterAuthContext) => {
+    if (ctx.context.returned instanceof APIError) {
+      return;
+    }
+
+    const session = ctx.context.session ?? (await getSessionFromCtx(ctx));
+
+    if (session === null) {
+      return;
+    }
+
+    await revokeTrustedDevicesForUser(session.user.id);
+  };
+
   const handleTwoFactorDisableAfter = async (
     ctx: AfterAuthContext,
     ipAddress: string | null
@@ -815,6 +920,8 @@ export const makeAuth: Effect.Effect<
     if (session === null) {
       return;
     }
+
+    await revokeTrustedDevicesForUser(session.user.id);
 
     const userId = UserIdSchema.make(session.user.id);
     const detail = "Two-factor sign-in was turned off for this account.";
@@ -1028,6 +1135,9 @@ export const makeAuth: Effect.Effect<
       enabled: true,
       maxPasswordLength: MAX_PASSWORD_LENGTH,
       minPasswordLength: MIN_PASSWORD_LENGTH,
+      onPasswordReset: async ({ user }) => {
+        await revokeTrustedDevicesForUser(user.id);
+      },
       requireEmailVerification: true,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: ({ url, user }) =>
@@ -1068,6 +1178,15 @@ export const makeAuth: Effect.Effect<
           return;
         }
 
+        if (
+          ctx.path === "/revoke-other-sessions" ||
+          ctx.path === "/revoke-sessions"
+        ) {
+          await handleRevokeSessionsAfter(ctx);
+
+          return;
+        }
+
         if (ctx.path === "/two-factor/generate-backup-codes") {
           await handleBackupCodesAfter(ctx, ipAddress);
         }
@@ -1081,6 +1200,10 @@ export const makeAuth: Effect.Effect<
           await assertUserHasPasswordForTwoFactor(ctx);
 
           return;
+        }
+
+        if (TWO_FACTOR_VERIFY_PATHS.has(ctx.path)) {
+          return stripTrustDeviceFromBody(ctx);
         }
 
         if (
@@ -1173,7 +1296,7 @@ export const makeAuth: Effect.Effect<
 
           assertRateLimitAllowed(decision);
 
-          return;
+          return stripTrustDeviceCookieOnSignIn(ctx);
         }
 
         if (ctx.path === "/sign-in/magic-link") {
