@@ -235,4 +235,123 @@ describe(scrubLogText, () => {
       ).startsWith("https://[redacted]@mail.example.com/")
     );
   });
+
+  it("redacts URL credentials containing @ characters, email usernames, percent-encoding, and IPv6 hosts", () => {
+    const cases = [
+      {
+        expected: "postgres://[redacted]@postgres:5432/mailquilt",
+        input: "postgres://mailquilt:my@secret@postgres:5432/mailquilt",
+        secrets: ["mailquilt:my@secret", "my@secret", "secret"],
+      },
+      {
+        expected: "smtp://[redacted]@mailpit:1025",
+        input: "smtp://alice@acme.com:SuperSecretPass@mailpit:1025",
+        secrets: ["alice@acme.com", "SuperSecretPass"],
+      },
+      {
+        expected: "postgres://[redacted]@db:5432/app",
+        input: "postgres://user@corp:p@ss@word@db:5432/app",
+        secrets: ["user@corp", "p@ss@word", "word"],
+      },
+      {
+        expected: "postgres://[redacted]@postgres:5432/mailquilt",
+        input: "postgres://mailquilt:my%40secret@postgres:5432/mailquilt",
+        secrets: ["mailquilt:my%40secret", "my%40secret"],
+      },
+      {
+        expected: "smtp://[redacted]@mailpit:1025",
+        input: "smtp://o'brien@acme.com:SuperSecretPass@mailpit:1025",
+        secrets: ["o'brien@acme.com", "SuperSecretPass"],
+      },
+      {
+        expected: "postgres://[redacted]@[::1]:5432/mailquilt",
+        input: "postgres://user:my@pass@[::1]:5432/mailquilt",
+        secrets: ["user:my@pass", "my@pass"],
+      },
+      {
+        expected:
+          '{"dsn":"smtp://[redacted]@mailpit:1025","email":"[redacted-email]"}',
+        input:
+          '{"dsn":"smtp://alice@acme.com:SuperSecretPass@mailpit:1025","email":"bob@example.com"}',
+        secrets: ["alice@acme.com", "SuperSecretPass", "bob@example.com"],
+      },
+    ];
+
+    for (const { expected, input, secrets } of cases) {
+      const scrubbed = scrubLogText(input);
+
+      assert.strictEqual(scrubbed, expected);
+
+      for (const secret of secrets) {
+        assert.isFalse(
+          scrubbed.includes(secret),
+          `should redact ${secret} in ${input}`
+        );
+      }
+    }
+  });
+
+  it("preserves non-credential URLs adjacent to email addresses across JSON, markup, and query delimiters", () => {
+    const cases = [
+      {
+        expected: '{"url":"https://example.com","email":"[redacted-email]"}',
+        input: '{"url":"https://example.com","email":"alice@example.com"}',
+      },
+      {
+        expected:
+          '{\\"url\\":\\"https://example.com\\",\\"email\\":\\"[redacted-email]\\"}',
+        input:
+          '{\\"url\\":\\"https://example.com\\",\\"email\\":\\"alice@example.com\\"}',
+      },
+      {
+        expected: "<https://example.com><[redacted-email]>",
+        input: "<https://example.com><alice@example.com>",
+      },
+      {
+        expected: "[https://example.com][redacted-email]",
+        input: "[https://example.com]alice@example.com",
+      },
+      {
+        expected: "https://example.com?contact:[redacted-email]",
+        input: "https://example.com?contact:alice@example.com",
+      },
+      {
+        expected: "https://example.com#contact:[redacted-email]",
+        input: "https://example.com#contact:alice@example.com",
+      },
+      {
+        expected: "https://example.com, [redacted-email]",
+        input: "https://example.com, alice@example.com",
+      },
+    ];
+
+    for (const { expected, input } of cases) {
+      const scrubbed = scrubLogText(input);
+
+      assert.strictEqual(scrubbed, expected);
+      assert.isFalse(
+        scrubbed.includes("alice@example.com"),
+        `should redact email in ${input}`
+      );
+    }
+  });
+
+  it("scrubs long adversarial URL inputs in linear time", () => {
+    const longWithoutAt = `postgres://${"a".repeat(100_000)}`;
+    const longManyAt = `postgres://${"a@".repeat(50_000)}db:5432/mailquilt`;
+    const repeatedUrls = "https://example.com ".repeat(5000);
+
+    const startedAt = Date.now();
+
+    assert.strictEqual(scrubLogText(longWithoutAt), longWithoutAt);
+    assert.strictEqual(
+      scrubLogText(longManyAt),
+      "postgres://[redacted]@db:5432/mailquilt"
+    );
+    assert.strictEqual(scrubLogText(repeatedUrls), repeatedUrls);
+
+    const elapsedMs = Date.now() - startedAt;
+
+    assert.isBelow(elapsedMs, 500);
+  });
 });
