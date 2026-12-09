@@ -1,6 +1,6 @@
 import { Banner } from "@cloudflare/kumo";
 import type { Organization, Suppression } from "@repo/domain";
-import { useId } from "react";
+import { useId, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
@@ -33,6 +33,7 @@ export const RemoveSuppressionDialog = ({
   onRemoved,
   open,
   organization,
+  removedFocus,
   suppression,
 }: {
   finalFocus: React.RefObject<HTMLElement | null>;
@@ -43,9 +44,12 @@ export const RemoveSuppressionDialog = ({
   onRemoved: (email: string) => void;
   open: boolean;
   organization: Organization;
+  /** Focused instead of `finalFocus` once the Suppression is removed, since this row is leaving the table. */
+  removedFocus: React.RefObject<HTMLElement | null>;
   suppression: Suppression;
 }) => {
   const remove = useRemoveSuppression(organization.id);
+  const [removed, setRemoved] = useState(false);
   const toasts = useConfirmationToast();
   const formId = useId();
 
@@ -61,6 +65,7 @@ export const RemoveSuppressionDialog = ({
       .catch(() => false);
 
     if (gone) {
+      setRemoved(true);
       onOpenChange(false);
       onRemoved(suppression.email);
       toasts.add({
@@ -83,7 +88,7 @@ export const RemoveSuppressionDialog = ({
           . You can suppress it again at any time.
         </>
       }
-      finalFocus={finalFocus}
+      finalFocus={removed ? removedFocus : finalFocus}
       formId={formId}
       onExited={onExited}
       onOpenChange={onOpenChange}

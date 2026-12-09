@@ -14,7 +14,7 @@ import type {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Effect } from "effect";
 
-import { callApi, retryUnlessSignedOut } from "../api.ts";
+import { callApi, retryUnlessSignedOut, updateQueryData } from "../api.ts";
 
 /** Where the Organization's Provider Connections are kept in the query cache. Creating an Organization seeds its key with an empty list. */
 export const connectionsKey = (organizationId: OrganizationId) =>
@@ -86,12 +86,13 @@ const useChangeConnections = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
   const queryKey = connectionsKey(organizationId);
 
-  return (
+  return async (
     change: (
       connections: readonly ProviderConnection[]
     ) => readonly ProviderConnection[]
   ) => {
-    queryClient.setQueryData<readonly ProviderConnection[]>(
+    await updateQueryData<readonly ProviderConnection[]>(
+      queryClient,
       queryKey,
       (cached) => (cached === undefined ? cached : change(cached))
     );

@@ -1,6 +1,6 @@
 import { Organization } from "@repo/domain";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -355,5 +355,58 @@ describe("Custom fields page", () => {
 
     expect(alert.textContent).toContain("Too many requests");
     expect(alert.textContent).toContain("30 seconds");
+  });
+
+  it("closes the delete dialog right away without waiting for background custom-field refetches", async () => {
+    const refetchStarted = Deferred.makeUnsafe<boolean>();
+    const releaseRefetch = Deferred.makeUnsafe<boolean>();
+    let gets = 0;
+
+    try {
+      server.use(
+        http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+        http.get(
+          "*/api/organizations/:organizationId/contact-fields",
+          async () => {
+            gets += 1;
+
+            if (gets === 1) {
+              return HttpResponse.json([FIRST_NAME]);
+            }
+
+            Deferred.doneUnsafe(refetchStarted, Effect.succeed(true));
+            await Effect.runPromise(Deferred.await(releaseRefetch));
+
+            return HttpResponse.json([]);
+          }
+        ),
+        http.delete(
+          "*/api/organizations/:organizationId/contact-fields/:contactFieldId",
+          () => new HttpResponse(null, { status: 204 })
+        )
+      );
+
+      renderWithOrganizations(<CustomFieldsPage organization={organization} />);
+
+      await screen.findByText("First name");
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "More for First name" })
+      );
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+
+      const deleteDialog = await screen.findByRole("alertdialog");
+
+      fireEvent.submit(deleteDialog.querySelector("form") ?? deleteDialog);
+
+      await Effect.runPromise(Deferred.await(refetchStarted));
+
+      await waitFor(() => {
+        expect(screen.queryByRole("alertdialog")).toBeNull();
+      });
+      expect(screen.getByText("No custom fields yet")).toBeTruthy();
+    } finally {
+      Deferred.doneUnsafe(releaseRefetch, Effect.succeed(true));
+    }
   });
 });

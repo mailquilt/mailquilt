@@ -9,6 +9,19 @@ import shadcn from "ultracite/oxlint/shadcn";
 import tanstack from "ultracite/oxlint/tanstack";
 import vitest from "ultracite/oxlint/vitest";
 
+const RESTRICT_PREDICATE_IS_TAGGED = {
+  message:
+    "Use matchApiError or isApiErrorTag from api-errors.ts instead of hand-rolling Predicate.isTagged error checks in dashboard components.",
+  object: "Predicate",
+  property: "isTagged",
+} as const;
+
+const RESTRICT_SET_QUERY_DATA = {
+  message:
+    "Use updateQueryData from api.ts instead of calling setQueryData directly, so in-flight refetches are cancelled first.",
+  property: "setQueryData",
+} as const;
+
 export default defineConfig({
   env: core.env,
   extends: [
@@ -40,18 +53,33 @@ export default defineConfig({
       },
     },
     {
-      excludeFiles: ["apps/dashboard/src/api-errors.ts"],
+      excludeFiles: [
+        "apps/dashboard/src/api.ts",
+        "apps/dashboard/src/api-errors.ts",
+        "apps/dashboard/src/**/*.test.{ts,tsx}",
+      ],
       files: ["apps/dashboard/src/**/*.{ts,tsx}"],
       rules: {
         "no-restricted-properties": [
           "error",
-          {
-            message:
-              "Use matchApiError or isApiErrorTag from api-errors.ts instead of hand-rolling Predicate.isTagged error checks in dashboard components.",
-            object: "Predicate",
-            property: "isTagged",
-          },
+          RESTRICT_PREDICATE_IS_TAGGED,
+          RESTRICT_SET_QUERY_DATA,
         ],
+      },
+    },
+    {
+      files: ["apps/dashboard/src/api-errors.ts"],
+      rules: {
+        "no-restricted-properties": ["error", RESTRICT_SET_QUERY_DATA],
+      },
+    },
+    {
+      files: [
+        "apps/dashboard/src/api.ts",
+        "apps/dashboard/src/**/*.test.{ts,tsx}",
+      ],
+      rules: {
+        "no-restricted-properties": ["error", RESTRICT_PREDICATE_IS_TAGGED],
       },
     },
     {
