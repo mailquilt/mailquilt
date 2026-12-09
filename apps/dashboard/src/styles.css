@@ -101,8 +101,8 @@
   --mq-patch-ink: #111113;
   --mq-patch-grey: #71717a;
   --mq-patch-pale: #adadb5;
-  /* Subtle control outlines (inputs, selects, checkboxes, switches). */
-  --mq-control-border: #bebec7;
+  /* Control outlines (inputs, selects, checkboxes, radios, switches): >= 3:1 WCAG 2.2 SC 1.4.11 contrast on base and elevated surfaces. */
+  --mq-control-border: #8b8b95;
   --mq-focus-border: rgb(17 17 19 / 0.55);
   --mq-focus-halo: rgb(17 17 19 / 0.08);
   --mq-google-blue: #4285f4;
@@ -154,7 +154,7 @@
   --mq-patch-ink: #e4e4e7;
   --mq-patch-grey: #8b949e;
   --mq-patch-pale: #57575f;
-  --mq-control-border: #4a4a55;
+  --mq-control-border: #6e7681;
   --mq-focus-border: rgb(240 246 252 / 0.6);
   --mq-focus-halo: rgb(240 246 252 / 0.12);
 
@@ -485,7 +485,7 @@ html[data-theme="mailquilt"]:has(.mq-frame-wrapper) {
   --mq-patch-ink: #e4e4e7;
   --mq-patch-grey: #8b949e;
   --mq-patch-pale: #57575f;
-  --mq-control-border: #4a4a55;
+  --mq-control-border: #6e7681;
 
   --text-color-kumo-default: var(--mq-frame-default);
   --text-color-kumo-strong: var(--mq-frame-text);
