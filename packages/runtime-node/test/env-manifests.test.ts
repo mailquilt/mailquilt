@@ -58,7 +58,8 @@ const HEADER_VAR_ENTRY_RE = /^#\s{3}(?<name>[A-Z][A-Z0-9_]+)\b/u;
 const HEADER_CONTINUATION_RE = /^#\s{4,}\S/u;
 const COMMENT_PREFIX_RE = /^#\s*/u;
 const REQUIRED_RE = /\brequired\b/iu;
-const DISTINCT_ORIGIN_RE = /\bdistinct\s+(?:origin|hostname)\b/iu;
+const DISTINCT_HOSTNAME_RE = /\bdistinct\s+hostname\b/iu;
+const DISTINCT_ORIGIN_RE = /\bdistinct\s+origin\b/iu;
 const SELF_HOSTED_RE = /\bself-hosted\b/iu;
 
 const listSourceFiles = (dir: string) => {
@@ -373,13 +374,15 @@ const assertHostedPublicPagesDocs = (header: string) => {
   assert.include(publicPagesDoc, "MAILQUILT_HOSTED=true");
   assert.include(publicPagesDoc, "APP_URL");
   assert.match(publicPagesDoc, REQUIRED_RE);
-  assert.match(publicPagesDoc, DISTINCT_ORIGIN_RE);
+  assert.match(publicPagesDoc, DISTINCT_HOSTNAME_RE);
+  assert.notMatch(publicPagesDoc, DISTINCT_ORIGIN_RE);
   assert.match(publicPagesDoc, SELF_HOSTED_RE);
 
   assert.isNotEmpty(hostedDoc);
   assert.include(hostedDoc, "PUBLIC_PAGES_URL");
   assert.include(hostedDoc, "APP_URL");
-  assert.match(hostedDoc, DISTINCT_ORIGIN_RE);
+  assert.match(hostedDoc, DISTINCT_HOSTNAME_RE);
+  assert.notMatch(hostedDoc, DISTINCT_ORIGIN_RE);
 };
 
 describe("server environment variable manifests", () => {
