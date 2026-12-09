@@ -431,6 +431,7 @@ export class Telemetry extends Context.Service<
   Telemetry,
   {
     readonly capture: (input: TelemetryCaptureInput) => Effect.Effect<void>;
+    readonly disabledByEnvironment: boolean;
     readonly enabled: boolean;
     readonly flush: Effect.Effect<void>;
     readonly notifyInstanceState: (

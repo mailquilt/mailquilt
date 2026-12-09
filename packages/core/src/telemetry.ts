@@ -187,6 +187,7 @@ export interface TelemetryLayerOptions {
   readonly apiKey: string | undefined;
   readonly currentVersion: string | undefined;
   readonly disabled: boolean;
+  readonly disabledByEnvironment?: boolean | undefined;
   readonly host: string;
   readonly hosted: boolean;
 }
@@ -206,9 +207,12 @@ export const makeTelemetryLayer = (options: TelemetryLayerOptions) =>
 
       const apiKey = options.apiKey?.trim() ?? "";
 
+      const disabledByEnvironment = options.disabledByEnvironment ?? false;
+
       if (options.disabled || releaseVersion === null || apiKey === "") {
         return {
           capture: () => Effect.void,
+          disabledByEnvironment,
           enabled: false,
           flush: Effect.void,
           notifyInstanceState: () => Effect.void,
@@ -417,6 +421,7 @@ export const makeTelemetryLayer = (options: TelemetryLayerOptions) =>
 
       return {
         capture,
+        disabledByEnvironment,
         enabled: true,
         flush,
         notifyInstanceState,
@@ -475,9 +480,12 @@ export const TelemetryFromEnv = Layer.unwrap(
       Effect.orDie
     );
 
-    const disabled =
+    const disabledByEnvironment =
       explicitDisabled ||
-      isDoNotTrackEnabled(Option.getOrUndefined(rawDoNotTrack)) ||
+      isDoNotTrackEnabled(Option.getOrUndefined(rawDoNotTrack));
+
+    const disabled =
+      disabledByEnvironment ||
       isAmbientTruthy(Option.getOrUndefined(rawCi)) ||
       Option.getOrUndefined(rawNodeEnv)?.trim().toLowerCase() === "test";
 
@@ -495,6 +503,7 @@ export const TelemetryFromEnv = Layer.unwrap(
       apiKey,
       currentVersion: Option.getOrUndefined(rawVersion),
       disabled,
+      disabledByEnvironment,
       host,
       hosted,
     });

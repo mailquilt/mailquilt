@@ -54,6 +54,7 @@ import {
   SuppressionNotFound,
   SuppressionNotRemovable,
   SystemMailerFromEnvironment,
+  TelemetryDisabledByEnvironment,
   TemplateNotFound,
   TrackingDomainRequired,
   TrackingDomainUnavailable,
@@ -134,6 +135,9 @@ export const PasswordCompromisedError = PasswordCompromised.pipe(
 
 export const SystemMailerFromEnvironmentError =
   SystemMailerFromEnvironment.pipe(HttpApiSchema.status(409));
+
+export const TelemetryDisabledByEnvironmentError =
+  TelemetryDisabledByEnvironment.pipe(HttpApiSchema.status(409));
 
 export const CredentialsRequiredError = CredentialsRequired.pipe(
   HttpApiSchema.status(422)

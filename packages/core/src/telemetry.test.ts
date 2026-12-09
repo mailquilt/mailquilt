@@ -95,9 +95,21 @@ const makeStubInstance = (
         isAdmin: () => Effect.succeed(false),
         saveSystemMailer: () => Effect.void,
         setSignUp: () => Effect.void,
-        setUp: () =>
+        setTelemetryEnabled: (enabled) =>
+          Ref.modify(stateRef, (current) => {
+            const next: TelemetryInstanceState = {
+              telemetryEnabled: enabled,
+              telemetryId: Option.match(current, {
+                onNone: () => TEST_TELEMETRY_ID,
+                onSome: (state) => state.telemetryId,
+              }),
+            };
+
+            return [next, Option.some(next)] as const;
+          }),
+        setUp: (admin) =>
           Effect.succeed({
-            telemetryEnabled: true,
+            telemetryEnabled: admin.telemetryEnabled ?? true,
             telemetryId: TEST_TELEMETRY_ID,
           }),
         status: Effect.succeed({
@@ -585,6 +597,11 @@ describe("telemetry", () => {
               properties: { double_opt_in: false },
             });
             yield* telemetry.flush;
+
+            return {
+              disabledByEnvironment: telemetry.disabledByEnvironment,
+              enabled: telemetry.enabled,
+            };
           }).pipe(
             Effect.provide(
               TelemetryFromEnv.pipe(
@@ -600,6 +617,7 @@ describe("telemetry", () => {
 
         const disabledCases: readonly {
           readonly env: Record<string, string>;
+          readonly expectedDisabledByEnv: boolean;
           readonly hosted?: boolean;
         }[] = [
           {
@@ -608,6 +626,7 @@ describe("telemetry", () => {
               MAILQUILT_VERSION: "0.1.0",
               POSTHOG_API_KEY: TEST_API_KEY,
             },
+            expectedDisabledByEnv: true,
           },
           {
             env: {
@@ -615,6 +634,7 @@ describe("telemetry", () => {
               MAILQUILT_VERSION: "0.1.0",
               POSTHOG_API_KEY: TEST_API_KEY,
             },
+            expectedDisabledByEnv: true,
           },
           {
             env: {
@@ -622,6 +642,7 @@ describe("telemetry", () => {
               MAILQUILT_VERSION: "0.1.0",
               POSTHOG_API_KEY: TEST_API_KEY,
             },
+            expectedDisabledByEnv: false,
           },
           {
             env: {
@@ -629,23 +650,35 @@ describe("telemetry", () => {
               NODE_ENV: "test",
               POSTHOG_API_KEY: TEST_API_KEY,
             },
+            expectedDisabledByEnv: false,
           },
           {
             env: {
               MAILQUILT_VERSION: "dev",
               POSTHOG_API_KEY: TEST_API_KEY,
             },
+            expectedDisabledByEnv: false,
           },
           {
             env: {
               MAILQUILT_VERSION: "0.1.0",
             },
+            expectedDisabledByEnv: false,
             hosted: true,
           },
         ];
 
         for (const testCase of disabledCases) {
-          yield* runWithEnv(testCase.env, testCase.hosted ?? false);
+          const flags = yield* runWithEnv(
+            testCase.env,
+            testCase.hosted ?? false
+          );
+
+          assert.isFalse(flags.enabled);
+          assert.strictEqual(
+            flags.disabledByEnvironment,
+            testCase.expectedDisabledByEnv
+          );
         }
 
         assert.strictEqual(sentRequests.length, 0);

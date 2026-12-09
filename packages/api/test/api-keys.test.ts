@@ -344,6 +344,7 @@ const API_ENDPOINT_AUTH = {
   },
   "PUT /api/instance/settings/sign-up": { access: "session-only" },
   "PUT /api/instance/settings/system-mailer": { access: "session-only" },
+  "PUT /api/instance/settings/telemetry": { access: "session-only" },
   "PUT /api/organizations/:organizationId/campaigns/:campaignId": {
     access: "api-key",
     scopes: ["campaigns:write"],

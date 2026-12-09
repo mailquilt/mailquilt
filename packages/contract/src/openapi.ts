@@ -115,6 +115,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "instance.update",
   "instance.updateSignUp",
   "instance.updateSystemMailer",
+  "instance.updateTelemetry",
   "invitations.accept",
   "invitations.create",
   "invitations.list",

@@ -28,6 +28,8 @@ const SAVED = {
   source: "settings",
 } as const;
 
+const TELEMETRY = { enabled: true, source: "settings" } as const;
+
 const renderPage = () => {
   const root = createRootRoute({ component: Outlet });
 
@@ -51,9 +53,15 @@ const renderPage = () => {
   );
 };
 
-const answerSettings = (settings: typeof InstanceSettings.Encoded) =>
+const answerSettings = (
+  settings: Omit<typeof InstanceSettings.Encoded, "telemetry"> & {
+    readonly telemetry?: typeof InstanceSettings.Encoded.telemetry;
+  }
+) =>
   server.use(
-    http.get(SETTINGS, () => HttpResponse.json(settings)),
+    http.get(SETTINGS, () =>
+      HttpResponse.json({ telemetry: TELEMETRY, ...settings })
+    ),
     http.get("*/api/instance/organizations", () => HttpResponse.json([]))
   );
 
@@ -113,6 +121,7 @@ describe("Instance settings", () => {
         return HttpResponse.json({
           signUp: "invite-only",
           systemMailer: SAVED,
+          telemetry: TELEMETRY,
         });
       }),
       http.get("*/api/instance/organizations", () => HttpResponse.json([]))
@@ -152,7 +161,11 @@ describe("Instance settings", () => {
       http.put(`${SETTINGS}/sign-up`, async ({ request }) => {
         saved = await request.json();
 
-        return HttpResponse.json({ signUp: "open", systemMailer: SAVED });
+        return HttpResponse.json({
+          signUp: "open",
+          systemMailer: SAVED,
+          telemetry: TELEMETRY,
+        });
       })
     );
     renderPage();
@@ -188,7 +201,11 @@ describe("Instance settings", () => {
         saves += 1;
         await answered;
 
-        return HttpResponse.json({ signUp: "open", systemMailer: SAVED });
+        return HttpResponse.json({
+          signUp: "open",
+          systemMailer: SAVED,
+          telemetry: TELEMETRY,
+        });
       })
     );
     renderPage();
@@ -226,6 +243,7 @@ describe("Instance settings", () => {
         return HttpResponse.json({
           signUp: "invite-only",
           systemMailer: SAVED,
+          telemetry: TELEMETRY,
         });
       }),
       http.get("*/api/instance/organizations", () => HttpResponse.json([]))
@@ -271,6 +289,7 @@ describe("Instance settings", () => {
         return HttpResponse.json({
           signUp: "invite-only",
           systemMailer: savedCloudflare,
+          telemetry: TELEMETRY,
         });
       }),
       http.get("*/api/instance/organizations", () => HttpResponse.json([]))
@@ -325,6 +344,7 @@ describe("Instance settings", () => {
             ...savedSes,
             from: { email: "accounts@example.com", name: "Renamed" },
           },
+          telemetry: TELEMETRY,
         });
       }),
       http.get("*/api/instance/organizations", () => HttpResponse.json([]))
@@ -519,6 +539,7 @@ describe("Instance settings", () => {
         HttpResponse.json({
           signUp: "invite-only",
           systemMailer: SAVED,
+          telemetry: TELEMETRY,
         })
       )
     );
@@ -610,6 +631,7 @@ describe("Instance settings", () => {
           return HttpResponse.json({
             signUp: "invite-only",
             systemMailer: SAVED,
+            telemetry: TELEMETRY,
           });
         })
       );

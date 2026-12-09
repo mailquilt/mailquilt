@@ -51,4 +51,7 @@ export { InMemoryStorage, InMemoryStorageLive } from "./in-memory-storage.ts";
 
 export { DnsZone, ScriptedDnsLive, txtRecord } from "./scripted-dns.ts";
 
-export { RecordingTelemetryLive, TelemetryOutbox } from "./telemetry-outbox.ts";
+export {
+  recordingTelemetryLayer,
+  TelemetryOutbox,
+} from "./telemetry-outbox.ts";

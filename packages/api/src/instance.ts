@@ -13,6 +13,7 @@ import {
   unsuspendOrganization,
   updateSignUp,
   updateSystemMailer,
+  updateTelemetry,
 } from "@repo/core";
 import {
   InstanceStatus,
@@ -81,6 +82,7 @@ export const InstanceHandlers = HttpApiBuilder.group(
             email: payload.email.toLowerCase(),
             name: payload.name,
             passwordHash,
+            telemetryEnabled: payload.telemetryEnabled,
           });
         })
       )
@@ -121,6 +123,9 @@ export const InstanceHandlers = HttpApiBuilder.group(
           smtp: payload.smtp,
         }).pipe(asInstanceAdmin, signedIn);
       })
+      .handle("updateTelemetry", ({ payload }) =>
+        updateTelemetry(payload.enabled).pipe(asInstanceAdmin, signedIn)
+      )
       .handle("update", () => checkForUpdate.pipe(asInstanceAdmin, signedIn))
       .handle("listOrganizations", () =>
         listAllOrganizations.pipe(asInstanceAdmin, signedIn)

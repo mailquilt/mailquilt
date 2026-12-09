@@ -363,6 +363,7 @@ export {
   setUpInstance,
   updateSignUp,
   updateSystemMailer,
+  updateTelemetry,
 } from "./instance.ts";
 
 export type { InstanceAdmin } from "./instance-admin.ts";

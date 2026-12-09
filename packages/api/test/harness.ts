@@ -58,7 +58,7 @@ import {
   RecordingCloudflareEmailProviderLive,
   RecordingSesProviderLive,
   RecordingSmtpProviderLive,
-  RecordingTelemetryLive,
+  recordingTelemetryLayer,
   ScriptedDnsLive,
   SystemMailerOutboxLive,
 } from "@repo/core/testing";
@@ -176,6 +176,8 @@ interface TestAppOptions {
   readonly abuseEmail?: string;
   /** Optional Turnstile token sent by the harness when signing in `INSTANCE_ADMIN` in hosted mode. */
   readonly setupTurnstileToken?: string;
+  /** Whether `DISABLE_TELEMETRY=true` / `DO_NOT_TRACK=1` is simulated on this test app. */
+  readonly telemetryDisabledByEnvironment?: boolean;
   /** Optional Effect logger layer installed on requests handled by the test app. */
   readonly logger?: Layer.Layer<never>;
 }
@@ -392,7 +394,10 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           InProcessQueueLive,
           InMemoryStorageLive,
           ScriptedDnsLive,
-          RecordingTelemetryLive,
+          recordingTelemetryLayer({
+            disabledByEnvironment:
+              options.telemetryDisabledByEnvironment ?? false,
+          }),
           options.captcha ?? HoneypotCaptchaLive,
           deploymentModeLayer(options.hosted ?? false),
           options.passwordBreachChecker ?? passwordBreachCheckerDisabled,

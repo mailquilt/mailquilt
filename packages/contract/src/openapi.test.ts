@@ -82,6 +82,7 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "instance.update",
   "instance.updateSignUp",
   "instance.updateSystemMailer",
+  "instance.updateTelemetry",
   "invitations.accept",
   "invitations.create",
   "invitations.list",
