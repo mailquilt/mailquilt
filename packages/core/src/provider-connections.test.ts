@@ -73,8 +73,8 @@ const makeCorePorts = (
     sesSetupConfigLayer({
       hostedAwsAccountId,
       hostedAwsCredentials: Option.some({
-        accessKeyId: Redacted.make("AKIAHOSTEDEXAMPLE123"),
-        secretAccessKey: Redacted.make("hosted-secret-access-key-example"),
+        accessKeyId: Redacted.make("test-hosted-access-key"),
+        secretAccessKey: Redacted.make("test-hosted-secret-key"),
       }),
     }),
     Layer.succeed(RateLimiter, {

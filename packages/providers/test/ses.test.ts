@@ -713,17 +713,17 @@ layer(SesLive)("SES Provider", (test) => {
 const HOSTED_ACCOUNT_ID = "111122223333";
 
 const HOSTED_CREDENTIALS = {
-  accessKeyId: Redacted.make("AKIAHOSTEDEXAMPLE123"),
-  secretAccessKey: Redacted.make("hosted-secret-access-key-example"),
+  accessKeyId: Redacted.make("test-hosted-access-key"),
+  secretAccessKey: Redacted.make("test-hosted-secret-key"),
 };
 
 const STS_ASSUME_ROLE_XML = `
 <AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
   <AssumeRoleResult>
     <Credentials>
-      <AccessKeyId>ASIAIOSFODNN7EXAMPLE</AccessKeyId>
-      <SecretAccessKey>wJalrXUtnFEMI/K7MDENG/bPxRfiCYzEXAMPLEKEY</SecretAccessKey>
-      <SessionToken>IQoJb3JpZ2luX2VjECoaCXVzLWVhc3QtMSJHMEUCIQCexampletoken</SessionToken>
+      <AccessKeyId>test-assumed-access-key</AccessKeyId>
+      <SecretAccessKey>test-assumed-secret-key</SecretAccessKey>
+      <SessionToken>test-assumed-session-token</SessionToken>
       <Expiration>2099-01-01T00:00:00Z</Expiration>
     </Credentials>
   </AssumeRoleResult>
@@ -947,7 +947,7 @@ describe("SES Provider hosted IAM role AssumeRole guard", () => {
         );
         assert.strictEqual(
           sesCall?.request.headers["x-amz-security-token"],
-          "IQoJb3JpZ2luX2VjECoaCXVzLWVhc3QtMSJHMEUCIQCexampletoken"
+          "test-assumed-session-token"
         );
       })
   );
