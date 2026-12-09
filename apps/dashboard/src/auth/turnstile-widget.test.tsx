@@ -203,4 +203,206 @@ describe("authErrorMessage and TurnstileWidget", () => {
       tokens: ["tok-1", null, "tok-2", null, null],
     });
   });
+
+  it("shows retry UI when render throws synchronously on initial mount and recovers on retry", async () => {
+    const tokens: (string | null)[] = [];
+    const removedIds: string[] = [];
+    let renderAttempts = 0;
+
+    window.turnstile = {
+      remove: (widgetId) => {
+        removedIds.push(widgetId);
+      },
+      render: (_container, options) => {
+        renderAttempts += 1;
+
+        if (renderAttempts === 1) {
+          throw new Error("Turnstile render failed");
+        }
+
+        options.callback("tok-recovered");
+
+        return "widget-recovered";
+      },
+      reset: () => {},
+    };
+
+    const { unmount } = render(
+      <TurnstileWidget
+        onToken={(token) => tokens.push(token)}
+        resetSignal={0}
+        siteKey="0x4AAAAAA_test_site_key"
+      />
+    );
+
+    expect(
+      screen.getByText("Human verification failed to load.")
+    ).toBeDefined();
+    expect({
+      removedIds,
+      renderAttempts,
+      tokens,
+    }).toStrictEqual({
+      removedIds: [],
+      renderAttempts: 1,
+      tokens: [null],
+    });
+
+    const retryButton = screen.getByRole("button", { name: "Try again" });
+    retryButton.focus();
+    fireEvent.click(retryButton);
+
+    const group = await screen.findByRole("group", {
+      name: "Human verification",
+    });
+
+    expect(document.activeElement).toBe(group);
+    expect(screen.queryByText("Human verification failed to load.")).toBeNull();
+
+    unmount();
+
+    expect({
+      removedIds,
+      renderAttempts,
+      tokens,
+    }).toStrictEqual({
+      removedIds: ["widget-recovered"],
+      renderAttempts: 2,
+      tokens: [null, "tok-recovered"],
+    });
+  });
+
+  it("shows retry UI when render throws synchronously after the Turnstile script loads", () => {
+    const script = insertInFlightTurnstileScript();
+    const tokens: (string | null)[] = [];
+
+    render(
+      <TurnstileWidget
+        onToken={(token) => tokens.push(token)}
+        resetSignal={0}
+        siteKey="0x4AAAAAA_test_site_key"
+      />
+    );
+
+    window.turnstile = {
+      remove: () => {},
+      render: () => {
+        throw new Error("Turnstile script render failed");
+      },
+      reset: () => {},
+    };
+
+    act(() => {
+      script.dispatchEvent(new Event("load"));
+    });
+
+    expect(
+      screen.getByText("Human verification failed to load.")
+    ).toBeDefined();
+    expect(tokens).toStrictEqual([null]);
+  });
+
+  it.each([
+    { label: "undefined", returnValue: undefined },
+    { label: "an empty string", returnValue: "" },
+  ])(
+    "treats $label returned from render as a failure without storing an invalid widget ID",
+    ({ returnValue }) => {
+      const tokens: (string | null)[] = [];
+      const resetIds: string[] = [];
+      const removedIds: string[] = [];
+
+      window.turnstile = {
+        remove: (widgetId) => {
+          removedIds.push(widgetId);
+        },
+        render: () => returnValue,
+        reset: (widgetId) => {
+          resetIds.push(widgetId);
+        },
+      };
+
+      const { rerender, unmount } = render(
+        <TurnstileWidget
+          onToken={(token) => tokens.push(token)}
+          resetSignal={0}
+          siteKey="0x4AAAAAA_test_site_key"
+        />
+      );
+
+      expect(
+        screen.getByText("Human verification failed to load.")
+      ).toBeDefined();
+
+      rerender(
+        <TurnstileWidget
+          onToken={(token) => tokens.push(token)}
+          resetSignal={1}
+          siteKey="0x4AAAAAA_test_site_key"
+        />
+      );
+
+      unmount();
+
+      expect({
+        removedIds,
+        resetIds,
+        tokens,
+      }).toStrictEqual({
+        removedIds: [],
+        resetIds: [],
+        tokens: [null, null],
+      });
+    }
+  );
+
+  it("tolerates synchronous throws from reset on resetSignal and remove on unmount", () => {
+    const tokens: (string | null)[] = [];
+    const resetIds: string[] = [];
+    const removedIds: string[] = [];
+
+    window.turnstile = {
+      remove: (widgetId) => {
+        removedIds.push(widgetId);
+        throw new Error("Turnstile remove failed");
+      },
+      render: () => "widget-lifecycle",
+      reset: (widgetId) => {
+        resetIds.push(widgetId);
+        throw new Error("Turnstile reset failed");
+      },
+    };
+
+    const { rerender, unmount } = render(
+      <TurnstileWidget
+        onToken={(token) => tokens.push(token)}
+        resetSignal={0}
+        siteKey="0x4AAAAAA_test_site_key"
+      />
+    );
+
+    expect(() => {
+      rerender(
+        <TurnstileWidget
+          onToken={(token) => tokens.push(token)}
+          resetSignal={1}
+          siteKey="0x4AAAAAA_test_site_key"
+        />
+      );
+    }).not.toThrow();
+
+    expect(() => {
+      unmount();
+    }).not.toThrow();
+
+    expect({
+      removedIds,
+      resetIds,
+      tokens,
+    }).toStrictEqual({
+      removedIds: ["widget-lifecycle"],
+      resetIds: ["widget-lifecycle"],
+      tokens: [null],
+    });
+  });
 });
