@@ -30,7 +30,9 @@ import { Effect, Redacted, Stream } from "effect";
 import { HttpApi } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 
+import { API_CSP } from "../src/security-headers.ts";
 import { signedInClient } from "./accounts.ts";
+import { assertPublicPageHeaders } from "./campaign-emails.ts";
 import { APP_URL, AppFetch, TEST_ENCRYPTION_KEYS, TestApp } from "./harness.ts";
 import { notification, postSignedSns, SES_ACCOUNT } from "./sns-helpers.ts";
 
@@ -760,18 +762,32 @@ const unsubscribeRequests = (token: string) =>
       body: "List-Unsubscribe=One-Click",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       method: "POST",
-    };
+      redirect: "manual",
+    } as const;
 
-    const responses = yield* Effect.promise(() =>
-      Promise.all([
-        fetch(`${APP_URL}/unsubscribe${query}`),
-        fetch(`${APP_URL}/unsubscribe${query}`, oneClick),
-        fetch(`${APP_URL}/unsubscribe/all${query}`, oneClick),
-      ])
+    const getResponse = yield* Effect.promise(() =>
+      fetch(`${APP_URL}/unsubscribe${query}`)
     );
 
+    const postResponse = yield* Effect.promise(() =>
+      fetch(`${APP_URL}/unsubscribe${query}`, oneClick)
+    );
+
+    const stopAllResponse = yield* Effect.promise(() =>
+      fetch(`${APP_URL}/unsubscribe/all${query}`, oneClick)
+    );
+
+    const responses = [getResponse, postResponse, stopAllResponse];
+
+    for (const response of responses) {
+      assertPublicPageHeaders(response.headers);
+    }
+
     return {
-      page: yield* Effect.promise(() => responses[0]?.text() ?? ""),
+      page: (yield* Effect.promise(() => getResponse.text())).replaceAll(
+        "<wbr/>",
+        ""
+      ),
       statuses: responses.map((response) => response.status),
     };
   });
@@ -795,17 +811,38 @@ const preferencesRequests = (token: string, listId: string) =>
       redirect: "manual",
     } as const;
 
-    const responses = yield* Effect.promise(() =>
-      Promise.all([
-        fetch(`${APP_URL}/preferences${query}`),
-        fetch(`${APP_URL}/preferences/unsubscribe${query}`, form),
-        fetch(`${APP_URL}/preferences/subscribe${query}`, form),
-        fetch(`${APP_URL}/preferences/all${query}`, form),
-      ])
+    const getResponse = yield* Effect.promise(() =>
+      fetch(`${APP_URL}/preferences${query}`)
     );
 
+    const unsubResponse = yield* Effect.promise(() =>
+      fetch(`${APP_URL}/preferences/unsubscribe${query}`, form)
+    );
+
+    const subResponse = yield* Effect.promise(() =>
+      fetch(`${APP_URL}/preferences/subscribe${query}`, form)
+    );
+
+    const stopAllResponse = yield* Effect.promise(() =>
+      fetch(`${APP_URL}/preferences/all${query}`, form)
+    );
+
+    const responses = [
+      getResponse,
+      unsubResponse,
+      subResponse,
+      stopAllResponse,
+    ];
+
+    for (const response of responses) {
+      assertPublicPageHeaders(response.headers);
+    }
+
     return {
-      page: yield* Effect.promise(() => responses[0]?.text() ?? ""),
+      page: (yield* Effect.promise(() => getResponse.text())).replaceAll(
+        "<wbr/>",
+        ""
+      ),
       statuses: responses.map((response) => response.status),
     };
   });
@@ -822,20 +859,30 @@ const confirmationRequests = (token: string) =>
     const fetch = yield* AppFetch;
     const query = `?token=${encodeURIComponent(token)}`;
 
-    const responses = yield* Effect.promise(() =>
-      Promise.all([
-        fetch(`${APP_URL}/confirm${query}`),
-        fetch(`${APP_URL}/confirm${query}`, {
-          body: "from=page",
-          headers: { "content-type": "application/x-www-form-urlencoded" },
-          method: "POST",
-          redirect: "manual",
-        }),
-      ])
+    const getResponse = yield* Effect.promise(() =>
+      fetch(`${APP_URL}/confirm${query}`)
     );
 
+    const postResponse = yield* Effect.promise(() =>
+      fetch(`${APP_URL}/confirm${query}`, {
+        body: "from=page",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        method: "POST",
+        redirect: "manual",
+      })
+    );
+
+    const responses = [getResponse, postResponse];
+
+    for (const response of responses) {
+      assertPublicPageHeaders(response.headers);
+    }
+
     return {
-      page: yield* Effect.promise(() => responses[0]?.text() ?? ""),
+      page: (yield* Effect.promise(() => getResponse.text())).replaceAll(
+        "<wbr/>",
+        ""
+      ),
       statuses: responses.map((response) => response.status),
     };
   });
@@ -1234,8 +1281,6 @@ layer(TestApp, { timeout: "2 minutes" })(
             assert.notInclude(page, own.contactEmail);
           }
 
-          const fetch = yield* AppFetch;
-
           for (const data of [target, own]) {
             const token = yield* unsubscribeToken([
               data.organizationId,
@@ -1243,13 +1288,11 @@ layer(TestApp, { timeout: "2 minutes" })(
               data.contactId,
             ]);
 
-            const response = yield* Effect.promise(() =>
-              fetch(`${APP_URL}/unsubscribe?token=${encodeURIComponent(token)}`)
-            );
+            const { page, statuses } = yield* unsubscribeRequests(token);
 
-            const page = yield* Effect.promise(() => response.text());
-
+            assert.deepStrictEqual(statuses, [200, 200, 200]);
             assert.include(page, "Unsubscribe from Weekly news?");
+            assert.include(page, data.contactEmail);
           }
         })
     );
@@ -1283,23 +1326,17 @@ layer(TestApp, { timeout: "2 minutes" })(
             assert.notInclude(page, own.contactEmail);
           }
 
-          const fetch = yield* AppFetch;
-
           const targetToken = yield* preferencesToken([
             target.organizationId,
             target.contactId,
           ]);
 
-          const response = yield* Effect.promise(() =>
-            fetch(
-              `${APP_URL}/preferences?token=${encodeURIComponent(targetToken)}`
-            )
+          const { page, statuses } = yield* preferencesRequests(
+            targetToken,
+            target.listId
           );
 
-          const page = (yield* Effect.promise(() =>
-            response.text()
-          )).replaceAll("<wbr/>", "");
-
+          assert.deepStrictEqual(statuses, [200, 303, 303, 303]);
           assert.include(page, target.contactEmail);
           assert.include(page, "Weekly news");
           assert.include(page, "You get these");
@@ -1315,11 +1352,37 @@ layer(TestApp, { timeout: "2 minutes" })(
           const target = yield* ownedData(owner);
           const own = yield* ownedData(outsider);
 
+          const targetDoiList = yield* owner.lists.create({
+            params: { organizationId: target.organizationId },
+            payload: { doubleOptIn: true, name: "Target DOI" },
+          });
+
+          const ownDoiList = yield* outsider.lists.create({
+            params: { organizationId: own.organizationId },
+            payload: { doubleOptIn: true, name: "Own DOI" },
+          });
+
+          const targetPending = yield* owner.contacts.create({
+            params: { organizationId: target.organizationId },
+            payload: {
+              email: "pending-target@example.com",
+              listIds: [targetDoiList.id],
+            },
+          });
+
+          const ownPending = yield* outsider.contacts.create({
+            params: { organizationId: own.organizationId },
+            payload: {
+              email: "pending-own@example.com",
+              listIds: [ownDoiList.id],
+            },
+          });
+
           const mixed = [
-            [own.organizationId, target.listId, target.contactId],
-            [own.organizationId, own.listId, target.contactId],
-            [own.organizationId, target.listId, own.contactId],
-            [target.organizationId, own.listId, target.contactId],
+            [own.organizationId, targetDoiList.id, targetPending.id],
+            [own.organizationId, ownDoiList.id, targetPending.id],
+            [own.organizationId, targetDoiList.id, ownPending.id],
+            [target.organizationId, ownDoiList.id, targetPending.id],
           ];
 
           for (const ids of mixed) {
@@ -1328,9 +1391,52 @@ layer(TestApp, { timeout: "2 minutes" })(
             const { page, statuses } = yield* confirmationRequests(token);
 
             assert.deepStrictEqual(statuses, [404, 404], ids.join("."));
-            assert.notInclude(page, target.contactEmail);
-            assert.notInclude(page, own.contactEmail);
+            assert.notInclude(page, targetPending.email);
+            assert.notInclude(page, ownPending.email);
           }
+
+          const targetBeforeControl = yield* owner.contacts.get({
+            params: {
+              contactId: targetPending.id,
+              organizationId: target.organizationId,
+            },
+          });
+
+          assert.strictEqual(
+            targetBeforeControl.subscriptions.find(
+              (sub) => sub.listId === targetDoiList.id
+            )?.status,
+            "pending"
+          );
+
+          const validToken = yield* confirmationToken([
+            target.organizationId,
+            targetDoiList.id,
+            targetPending.id,
+          ]);
+
+          const validResult = yield* confirmationRequests(validToken);
+
+          assert.deepStrictEqual(validResult.statuses, [200, 303]);
+          assert.include(
+            validResult.page,
+            "Confirm your subscription to Target DOI?"
+          );
+          assert.include(validResult.page, targetPending.email);
+
+          const targetAfterControl = yield* owner.contacts.get({
+            params: {
+              contactId: targetPending.id,
+              organizationId: target.organizationId,
+            },
+          });
+
+          assert.strictEqual(
+            targetAfterControl.subscriptions.find(
+              (sub) => sub.listId === targetDoiList.id
+            )?.status,
+            "subscribed"
+          );
         })
     );
 
@@ -1782,9 +1888,20 @@ layer(TestApp, { timeout: "2 minutes" })(
             fetch(`${APP_URL}/images/${own.organizationId}/${target.imageId}`)
           );
 
+          const validImageResponse = yield* Effect.promise(() =>
+            fetch(
+              `${APP_URL}/images/${target.organizationId}/${target.imageId}`
+            )
+          );
+
           assert.strictEqual(revokeForeignKey._tag, "ApiKeyNotFound");
           assert.strictEqual(removeForeignImage._tag, "ImageNotFound");
           assert.strictEqual(mixedImageResponse.status, 404);
+          assert.strictEqual(validImageResponse.status, 200);
+          assert.strictEqual(
+            validImageResponse.headers.get("x-content-type-options"),
+            "nosniff"
+          );
 
           const ownerKeys = yield* owner.apiKeys.list({
             params: { organizationId: target.organizationId },
@@ -1966,7 +2083,24 @@ layer(TestApp, { timeout: "2 minutes" })(
             );
 
             assert.strictEqual(openResponse.status, 200);
+            assert.strictEqual(
+              openResponse.headers.get("content-security-policy"),
+              API_CSP
+            );
+            assert.strictEqual(
+              openResponse.headers.get("x-content-type-options"),
+              "nosniff"
+            );
+            assert.strictEqual(
+              openResponse.headers.get("x-frame-options"),
+              "DENY"
+            );
+            assert.strictEqual(
+              openResponse.headers.get("referrer-policy"),
+              "no-referrer"
+            );
             assert.strictEqual(clickResponse.status, 302);
+            assertPublicPageHeaders(clickResponse.headers);
           }
 
           const events = yield* sql<{ readonly count: string }>`
@@ -2000,22 +2134,54 @@ layer(TestApp, { timeout: "2 minutes" })(
             organizationId: target.organizationId,
           }).pipe(Effect.provide(tokenLayer));
 
+          const validClickToken = yield* signClickToken({
+            campaignId: target.campaignId,
+            contactId: target.contactId,
+            organizationId: target.organizationId,
+            url: "https://example.com/cross-org",
+          }).pipe(Effect.provide(tokenLayer));
+
           const validOpenResponse = yield* Effect.promise(() =>
             fetch(`${APP_URL}/t/o?token=${encodeURIComponent(validOpenToken)}`)
           );
 
-          assert.strictEqual(validOpenResponse.status, 200);
+          const validClickResponse = yield* Effect.promise(() =>
+            fetch(
+              `${APP_URL}/t/c?token=${encodeURIComponent(validClickToken)}`,
+              { redirect: "manual" }
+            )
+          );
 
-          const recordedEvents = yield* sql<{ readonly count: string }>`
-            select count(*)::text as count
+          assert.strictEqual(validOpenResponse.status, 200);
+          assert.strictEqual(
+            validOpenResponse.headers.get("content-security-policy"),
+            API_CSP
+          );
+          assert.strictEqual(validClickResponse.status, 302);
+          assert.strictEqual(
+            validClickResponse.headers.get("location"),
+            "https://example.com/cross-org"
+          );
+          assertPublicPageHeaders(validClickResponse.headers);
+
+          const recordedEvents = yield* sql<{
+            readonly count: string;
+            readonly kind: string;
+          }>`
+            select kind, count(*)::text as count
             from delivery_events
             where organization_id = ${target.organizationId}
               and campaign_id = ${target.campaignId}
               and contact_id = ${target.contactId}
-              and kind = 'opened'
+              and kind in ('opened', 'clicked')
+            group by kind
+            order by kind
           `;
 
-          assert.strictEqual(recordedEvents[0]?.count, "1");
+          assert.deepStrictEqual(recordedEvents, [
+            { count: "1", kind: "clicked" },
+            { count: "1", kind: "opened" },
+          ]);
         })
     );
 
@@ -2065,6 +2231,22 @@ layer(TestApp, { timeout: "2 minutes" })(
 
             assert.strictEqual(status, 404);
           }
+
+          const validToken = yield* Effect.gen(function* signValidSesToken() {
+            const tokens = yield* SignedTokens;
+
+            return yield* tokens.sign(
+              "ses-notifications",
+              `${targetOrg.id}.${targetConn.id}`
+            );
+          }).pipe(Effect.provide(tokenLayer));
+
+          const validStatus = yield* postSignedSns(
+            `${APP_URL}/api/webhooks/ses?token=${encodeURIComponent(validToken)}`,
+            notification(sesBounce("ses-cross-org-valid", "Permanent"))
+          );
+
+          assert.strictEqual(validStatus, 200);
         })
     );
   }

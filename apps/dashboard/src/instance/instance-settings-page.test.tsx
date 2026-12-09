@@ -440,20 +440,16 @@ describe("Instance settings", () => {
       screen.getByRole("button", { name: "Suspend organization" })
     );
 
-    await expect
-      .poll(() => suspendPayload)
-      .toStrictEqual({
-        reason: "High spam complaint rate",
-      });
-    await expect(screen.findByText("Suspended")).resolves.toBeDefined();
+    await screen.findByText("Suspended");
+    expect(suspendPayload).toStrictEqual({
+      reason: "High spam complaint rate",
+    });
 
     fireEvent.click(
       screen.getByRole("button", { name: "Unsuspend Fernhill Coffee" })
     );
-    await expect.poll(() => unsuspended).toBe(true);
-    await expect(
-      screen.findByRole("button", { name: "Suspend Fernhill Coffee" })
-    ).resolves.toBeDefined();
+    await screen.findByRole("button", { name: "Suspend Fernhill Coffee" });
+    expect(unsuspended).toBeTruthy();
     expect(screen.queryByText("Suspended")).toBeNull();
   });
 

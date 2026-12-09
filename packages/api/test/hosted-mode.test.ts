@@ -265,6 +265,7 @@ layer(
         );
 
         assert.strictEqual(signupOnAppHost.status, 404);
+        assertPublicPageHeaders(signupOnAppHost.headers);
 
         const signupResponse = yield* Effect.promise(() =>
           fetchApp(`${PUBLIC_PAGES_ORIGIN}/subscribe/acme-hosted-pages`)
@@ -374,6 +375,7 @@ layer(
         );
 
         assert.strictEqual(clickOnPublicPagesHost.status, 302);
+        assertPublicPageHeaders(clickOnPublicPagesHost.headers);
         assert.strictEqual(
           clickOnPublicPagesHost.headers.get("location"),
           "https://acme.example/promo"
@@ -408,25 +410,11 @@ layer(
             404,
             `expected 404 on APP_URL for ${variantPath}`
           );
+          assertPublicPageHeaders(response.headers);
           assert.strictEqual(
             response.headers.get("content-security-policy"),
             API_CSP,
             `expected API_CSP on APP_URL for ${variantPath}`
-          );
-          assert.strictEqual(
-            response.headers.get("referrer-policy"),
-            "no-referrer",
-            `expected no-referrer on APP_URL for ${variantPath}`
-          );
-          assert.strictEqual(
-            response.headers.get("cache-control"),
-            "no-store",
-            `expected no-store on APP_URL for ${variantPath}`
-          );
-          assert.strictEqual(
-            response.headers.get("x-robots-tag"),
-            "noindex",
-            `expected noindex on APP_URL for ${variantPath}`
           );
         }
 
@@ -492,6 +480,7 @@ layer(
         );
 
         assert.strictEqual(signupBeforeSuspend.status, 200);
+        assertPublicPageHeaders(signupBeforeSuspend.headers);
 
         const nonAdminListError = yield* client.instance
           .listOrganizations()
@@ -740,6 +729,7 @@ layer(
         );
 
         assert.strictEqual(signupWhileSuspended.status, 404);
+        assertPublicPageHeaders(signupWhileSuspended.headers);
 
         const blockedSignupEmail = uniqueEmail();
 
@@ -759,6 +749,7 @@ layer(
         );
 
         assert.strictEqual(signupPostWhileSuspended.status, 404);
+        assertPublicPageHeaders(signupPostWhileSuspended.headers);
 
         const contactsWhileSuspended = yield* client.contacts.list({
           params: { organizationId: org.id },
@@ -796,6 +787,7 @@ layer(
         );
 
         assert.strictEqual(signupAfterUnsuspend.status, 200);
+        assertPublicPageHeaders(signupAfterUnsuspend.headers);
 
         const eventsAfterUnsuspend = yield* client.securityEvents.list({
           params: { organizationId: org.id },

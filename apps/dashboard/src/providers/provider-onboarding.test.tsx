@@ -619,8 +619,14 @@ describe("provider and domain onboarding assistants", () => {
 
     fireEvent.submit(tokenField.closest("form") ?? document.body);
 
+    await expect(
+      screen.findByText("Cloudflare DNS updated")
+    ).resolves.toBeDefined();
     await waitFor(() => {
-      expect(dnsModes).toStrictEqual(["preview", "apply"]);
+      expect(
+        screen.queryByRole("dialog", { name: "Add records to Cloudflare" })
+      ).toBeNull();
     });
+    expect(dnsModes).toStrictEqual(["preview", "apply"]);
   });
 });

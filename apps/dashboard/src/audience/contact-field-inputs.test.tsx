@@ -209,10 +209,11 @@ describe("edit contact dialog", () => {
 
     fireEvent.submit(planInput.closest("form") ?? document.body);
 
-    await waitFor(() => {
-      expect(savedPayload).toStrictEqual({
-        fields: { plan: "enterprise" },
-      });
+    await expect(
+      screen.findByText(/Saved ada@.*example\.com/u)
+    ).resolves.toBeTruthy();
+    expect(savedPayload).toStrictEqual({
+      fields: { plan: "enterprise" },
     });
   });
 
@@ -375,10 +376,11 @@ describe("edit contact dialog", () => {
     fireEvent.change(seatsInput, { target: { value: "" } });
     fireEvent.submit(renewalInput.closest("form") ?? document.body);
 
-    await waitFor(() => {
-      expect(savedPayload).toStrictEqual({
-        fields: { renewal: null, seats: null },
-      });
+    await expect(
+      screen.findByText(/Saved ada@.*example\.com/u)
+    ).resolves.toBeTruthy();
+    expect(savedPayload).toStrictEqual({
+      fields: { renewal: null, seats: null },
     });
   });
 
@@ -424,10 +426,11 @@ describe("edit contact dialog", () => {
     fireEvent.change(planInput, { target: { value: "starter" } });
     fireEvent.submit(planInput.closest("form") ?? document.body);
 
-    await waitFor(() => {
-      expect(savedPayload).toStrictEqual({
-        fields: { plan: "starter" },
-      });
+    await expect(
+      screen.findByText(/Saved ada@.*example\.com/u)
+    ).resolves.toBeTruthy();
+    expect(savedPayload).toStrictEqual({
+      fields: { plan: "starter" },
     });
   });
 
