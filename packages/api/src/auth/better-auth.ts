@@ -221,6 +221,22 @@ const assertRateLimitAllowed = (decision: RateLimitDecision) => {
   }
 };
 
+const assertSignUpPasswordLength = (password: string) => {
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    throw new APIError("BAD_REQUEST", {
+      code: "PASSWORD_TOO_SHORT",
+      message: "Password too short",
+    });
+  }
+
+  if (password.length > MAX_PASSWORD_LENGTH) {
+    throw new APIError("BAD_REQUEST", {
+      code: "PASSWORD_TOO_LONG",
+      message: "Password too long",
+    });
+  }
+};
+
 const isWithinPasswordLength = (password: string) =>
   password.length >= MIN_PASSWORD_LENGTH &&
   password.length <= MAX_PASSWORD_LENGTH;
@@ -338,6 +354,44 @@ export const makeAuth: Effect.Effect<
         select 1 from users where lower(email) = lower(${email})
       ) as exists
     `.pipe(Effect.map(([row]) => row?.exists === true));
+
+  const revokeUnprovenUnverifiedUser = (email: string) =>
+    runPromise(
+      Effect.gen(function* revokeUnprovenUnverified() {
+        const candidates = yield* sql<{ readonly id: string }>`
+          select u.id
+          from users u
+          where lower(u.email) = lower(${email})
+            and u.email_verified = false
+            and u.instance_admin = false
+            and u.two_factor_enabled = false
+            and not exists (select 1 from sessions s where s.user_id = u.id)
+            and not exists (select 1 from members m where m.user_id = u.id)
+            and not exists (select 1 from two_factors tf where tf.user_id = u.id)
+            and not exists (
+              select 1 from accounts a
+              where a.user_id = u.id and a.provider_id <> 'credential'
+            )
+        `;
+
+        for (const candidate of candidates) {
+          yield* sql`
+            delete from users u
+            where u.id = ${candidate.id}
+              and u.email_verified = false
+              and u.instance_admin = false
+              and u.two_factor_enabled = false
+              and not exists (select 1 from sessions s where s.user_id = u.id)
+              and not exists (select 1 from members m where m.user_id = u.id)
+              and not exists (select 1 from two_factors tf where tf.user_id = u.id)
+              and not exists (
+                select 1 from accounts a
+                where a.user_id = u.id and a.provider_id <> 'credential'
+              )
+          `;
+        }
+      })
+    );
 
   const checkNewAccountAllowed = async (email: string | undefined) => {
     const status = await runPromise(setUpAndSignUp);
@@ -943,17 +997,21 @@ export const makeAuth: Effect.Effect<
               });
             }
 
-            await checkNewAccountAllowed(user.email);
             assertValidEmailAddress(user.email);
 
             if (path === "/sign-up/email") {
+              const name = parseSignUpPersonName(user.name);
+              await checkNewAccountAllowed(user.email);
+
               return {
                 data: {
                   ...user,
-                  name: parseSignUpPersonName(user.name),
+                  name,
                 },
               };
             }
+
+            await checkNewAccountAllowed(user.email);
 
             return {
               data: {
@@ -1037,27 +1095,42 @@ export const makeAuth: Effect.Effect<
         if (ctx.path === "/sign-up/email") {
           await verifyHostedCaptcha(ctx);
           const email = Schema.decodeUnknownOption(EmailBody)(ctx.body);
-          await checkNewAccountAllowed(
-            Option.isSome(email) ? email.value.email : undefined
-          );
 
-          if (Option.isSome(email)) {
-            assertValidEmailAddress(email.value.email);
+          if (Option.isNone(email)) {
+            throw new APIError("BAD_REQUEST", {
+              code: "INVALID_EMAIL",
+              message: `Enter a valid email address of at most ${MAX_EMAIL_LENGTH} characters.`,
+            });
           }
+
+          assertValidEmailAddress(email.value.email);
 
           const name = Schema.decodeUnknownOption(SignUpNameBody)(ctx.body);
 
-          if (Option.isSome(name)) {
-            parseSignUpPersonName(name.value.name);
+          if (Option.isNone(name)) {
+            throw new APIError("BAD_REQUEST", {
+              code: "INVALID_NAME",
+              message: `Enter a name of at most ${MAX_PERSON_NAME_LENGTH} characters.`,
+            });
           }
+
+          parseSignUpPersonName(name.value.name);
 
           const password = Schema.decodeUnknownOption(SignUpPasswordBody)(
             ctx.body
           );
 
-          if (Option.isSome(password)) {
-            await checkPasswordNotCompromised(password.value.password);
+          if (Option.isNone(password)) {
+            throw new APIError("BAD_REQUEST", {
+              code: "INVALID_PASSWORD",
+              message: "Invalid password",
+            });
           }
+
+          assertSignUpPasswordLength(password.value.password);
+          await checkPasswordNotCompromised(password.value.password);
+          await checkNewAccountAllowed(email.value.email);
+          await revokeUnprovenUnverifiedUser(email.value.email);
 
           return;
         }
@@ -1139,7 +1212,7 @@ export const makeAuth: Effect.Effect<
       }),
     },
     emailVerification: {
-      autoSignInAfterVerification: true,
+      autoSignInAfterVerification: false,
       sendOnSignUp: true,
       sendVerificationEmail: ({ user, url }) =>
         runPromise(sendEmailVerification(user.email, url)),

@@ -1745,7 +1745,7 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
           Effect.flatMap(Schema.decodeUnknownEffect(ListedSessionsResponse))
         );
 
-        assert.lengthOf(sessions, 4);
+        assert.lengthOf(sessions, 3);
 
         const secondSession = sessions.find(
           (entry) => entry.userAgent === "Mailquilt-Second-Browser/1.0"
@@ -1868,9 +1868,9 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
   );
 
   test.effect(
-    "requires the second factor before /verify-email auto-sign-in grants a session, and records sign_in for non-2FA users",
+    "verifies email via /verify-email without auto-signing in for both 2FA and non-2FA users",
     () =>
-      Effect.gen(function* verifyEmailTwoFactorAndAudit() {
+      Effect.gen(function* verifyEmailNoAutoSignIn() {
         const sql = yield* SqlClient.SqlClient;
         const { email, totpURI } = yield* enrolledTwoFactorAccount;
 
@@ -1902,12 +1902,14 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         });
 
         assert.strictEqual(verified.status, 302);
-        assert.strictEqual(
-          verified.headers.get("location"),
-          `${APP_URL}/sign-in?twoFactorRedirect=true`
-        );
+        assert.strictEqual(verified.headers.get("location"), `${APP_URL}/`);
+        assert.strictEqual(activeCookies(verified), "");
 
-        const challengeCookies = activeCookies(verified);
+        const passwordStep = yield* signIn(email, PASSWORD, uniqueIp());
+
+        assert.strictEqual(passwordStep.status, 200);
+
+        const challengeCookies = activeCookies(passwordStep);
 
         assert.include(challengeCookies, "two_factor=");
         assert.isNull(yield* sessionFor(challengeCookies));
@@ -1936,6 +1938,11 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         const org = yield* client.organizations.create({
           payload: { name: "Verify Email Audit Org" },
         });
+
+        const baselineSignIns = (yield* client.securityEvents.list({
+          params: { organizationId: org.id },
+          query: { kind: "sign_in" },
+        })).events.length;
 
         yield* sql`
           update users set email_verified = false
@@ -1967,16 +1974,29 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         );
 
         assert.strictEqual(verifiedNonTwoFactor.status, 302);
+        assert.strictEqual(
+          verifiedNonTwoFactor.headers.get("location"),
+          `${APP_URL}/`
+        );
+        assert.strictEqual(activeCookies(verifiedNonTwoFactor), "");
 
         const signInEvents = yield* client.securityEvents.list({
           params: { organizationId: org.id },
           query: { kind: "sign_in" },
         });
 
-        assert.isTrue(
-          signInEvents.events.some(
-            (event) => event.summary === "Signed in via email verification."
-          )
+        assert.strictEqual(signInEvents.events.length, baselineSignIns);
+
+        const explicitSignIn = yield* signIn(
+          nonTwoFactor.email,
+          PASSWORD,
+          uniqueIp()
+        );
+
+        assert.strictEqual(explicitSignIn.status, 200);
+        assert.strictEqual(
+          (yield* sessionFor(activeCookies(explicitSignIn)))?.user.email,
+          nonTwoFactor.email
         );
       })
   );
