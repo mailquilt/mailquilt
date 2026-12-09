@@ -2,7 +2,12 @@ import { assert, layer } from "@effect/vitest";
 import { TemplateIdSchema } from "@repo/domain";
 import { Effect } from "effect";
 
-import { ownOrganization } from "./accounts.ts";
+import {
+  clientWithCookie,
+  ownOrganization,
+  send,
+  signedInPerson,
+} from "./accounts.ts";
 import { TestApp } from "./harness.ts";
 
 const VALID_EDITOR_DOCUMENT = {
@@ -324,6 +329,69 @@ layer(TestApp, { timeout: "120 seconds" })("templates", (it) => {
         );
 
         assert.strictEqual(missingSubject._tag, "InvalidTemplateContent");
+      })
+  );
+
+  it.effect(
+    "rejects NUL bytes inside a visual Template's JSONB document with 400 instead of failing in Postgres",
+    () =>
+      Effect.gen(function* rejectNulInVisualDocument() {
+        const cookie = yield* signedInPerson;
+        const client = yield* clientWithCookie(cookie);
+
+        const organization = yield* client.organizations.create({
+          payload: { name: "Acme" },
+        });
+
+        const documentWithNul = {
+          ...VALID_EDITOR_DOCUMENT,
+          rows: [
+            {
+              columns: [
+                {
+                  blocks: [
+                    {
+                      id: "blk_01",
+                      props: {
+                        content: {
+                          content: [
+                            {
+                              content: [{ text: "Hello\0world", type: "text" }],
+                              type: "paragraph",
+                            },
+                          ],
+                          type: "doc",
+                        },
+                      },
+                      type: "text",
+                    },
+                  ],
+                  id: "col_01",
+                  props: {},
+                  width: 100,
+                },
+              ],
+              id: "row_01",
+              props: {},
+            },
+          ],
+        };
+
+        const response = yield* send(
+          "POST",
+          `/api/organizations/${organization.id}/templates`,
+          {
+            body: {
+              document: documentWithNul,
+              format: "visual",
+              html: "<p>Hello world</p>",
+              name: "Visual with NUL",
+            },
+            headers: { cookie },
+          }
+        );
+
+        assert.strictEqual(response.status, 400);
       })
   );
 });

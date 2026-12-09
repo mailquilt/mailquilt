@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 
 import { ListIdSchema, ProviderConnectionIdSchema } from "./ids.ts";
+import { noNulCharacters } from "./no-nul-characters.ts";
 import { MailAddress, SenderInput } from "./provider-connection.ts";
 
 const MAX_SUBJECT_LENGTH = 200;
@@ -46,12 +47,14 @@ export const CampaignSubject = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a subject." }),
   Schema.isMaxLength(MAX_SUBJECT_LENGTH, {
     message: `Use at most ${MAX_SUBJECT_LENGTH} characters.`,
-  })
+  }),
+  noNulCharacters
 );
 
 /** A Campaign's content: the email's HTML, as written. */
 export const CampaignHtml = Schema.String.check(
   Schema.isNonEmpty({ message: "Paste the email’s HTML." }),
+  noNulCharacters,
   Schema.makeFilter(
     (html) => campaignHtmlBytes(html) <= MAX_CAMPAIGN_HTML_BYTES,
     { message: "The HTML is too large to save. Keep it under 60 KB." }

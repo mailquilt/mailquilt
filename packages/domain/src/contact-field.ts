@@ -1,6 +1,11 @@
 import { Schema, SchemaTransformation } from "effect";
 
 import { ContactFieldIdSchema } from "./ids.ts";
+import {
+  hasNoNulCharacters,
+  NO_NUL_CHARACTERS_MESSAGE,
+  noNulCharacters,
+} from "./no-nul-characters.ts";
 
 /** The most custom fields an Organization can define. */
 export const MAX_CONTACT_FIELDS = 100;
@@ -75,7 +80,8 @@ export const ContactFieldName = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a name for the field." }),
   Schema.isMaxLength(MAX_CONTACT_FIELD_NAME_LENGTH, {
     message: `Use at most ${MAX_CONTACT_FIELD_NAME_LENGTH} characters.`,
-  })
+  }),
+  noNulCharacters
 );
 
 /** A custom field definition belonging to an Organization. */
@@ -115,11 +121,6 @@ export const isValidIsoDate = (value: string) => {
     date.getUTCDate() === day
   );
 };
-
-const noNulCharacters = Schema.makeFilter(
-  (value: string) => !value.includes("\0"),
-  { message: "Text cannot contain NUL characters." }
-);
 
 const ContactFieldValueSchema = Schema.Union([
   Schema.String.check(
@@ -208,6 +209,10 @@ export const validateContactFieldValue = (
       return failValidation("Expected a text value.");
     }
 
+    if (!hasNoNulCharacters(value)) {
+      return failValidation(NO_NUL_CHARACTERS_MESSAGE);
+    }
+
     if (value.length > MAX_CONTACT_FIELD_TEXT_LENGTH) {
       return failValidation(
         `Text value must be at most ${MAX_CONTACT_FIELD_TEXT_LENGTH} characters.`
@@ -259,6 +264,30 @@ const RANGE_OPERATORS = new Set<ContactFieldFilterOperator>([
   "lte",
 ]);
 
+const parseTextFilterValue = (
+  operator: ContactFieldFilterOperator,
+  rawValue: string
+) => {
+  if (!hasNoNulCharacters(rawValue)) {
+    return failValidation(NO_NUL_CHARACTERS_MESSAGE);
+  }
+
+  if (operator === "contains" && rawValue.trim().length === 0) {
+    return failValidation("Enter text to match for the contains filter.");
+  }
+
+  if (rawValue.length > MAX_CONTACT_FIELD_TEXT_LENGTH) {
+    return failValidation(
+      `Text value must be at most ${MAX_CONTACT_FIELD_TEXT_LENGTH} characters.`
+    );
+  }
+
+  return {
+    ok: true,
+    value: { type: "text", value: rawValue },
+  } satisfies FieldValidationResult<TypedContactFieldValue | null>;
+};
+
 /**
  * Validates a custom field filter operator and parses its query-string value
  * according to the field's defined type.
@@ -296,20 +325,7 @@ export const parseContactFieldFilterValue = (
   }
 
   if (type === "text") {
-    if (operator === "contains" && rawValue.trim().length === 0) {
-      return failValidation("Enter text to match for the contains filter.");
-    }
-
-    if (rawValue.length > MAX_CONTACT_FIELD_TEXT_LENGTH) {
-      return failValidation(
-        `Text value must be at most ${MAX_CONTACT_FIELD_TEXT_LENGTH} characters.`
-      );
-    }
-
-    return {
-      ok: true,
-      value: { type: "text", value: rawValue },
-    } satisfies FieldValidationResult<TypedContactFieldValue | null>;
+    return parseTextFilterValue(operator, rawValue);
   }
 
   if (type === "number") {

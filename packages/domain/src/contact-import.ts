@@ -12,6 +12,11 @@ import type {
 } from "./contact-field.ts";
 import { Count } from "./count.ts";
 import { ContactImportIdSchema, ListIdSchema } from "./ids.ts";
+import {
+  hasNoNulCharacters,
+  NO_NUL_CHARACTERS_MESSAGE,
+  noNulCharacters,
+} from "./no-nul-characters.ts";
 
 /** Maximum byte size of an uploaded CSV file (10 MiB). */
 export const MAX_CSV_IMPORT_BYTES = 10 * 1024 * 1024;
@@ -32,11 +37,6 @@ const MAX_CSV_IMPORT_FILENAME_LENGTH = 255;
 
 /** Maximum character length of a single CSV cell during streaming ingestion. */
 export const MAX_CSV_IMPORT_CELL_LENGTH = 4096;
-
-const noNulCharacters = Schema.makeFilter(
-  (value: string) => !value.includes("\0"),
-  { message: "Text cannot contain NUL characters." }
-);
 
 /** Optional display filename for an uploaded CSV import. */
 export const ContactImportFilename = Schema.Trim.check(
@@ -122,8 +122,8 @@ export const parseCsvFieldValue = (
   const trimmed = rawValue.trim();
 
   if (type === "text") {
-    if (trimmed.includes("\0")) {
-      return failValidation("Text cannot contain NUL characters.");
+    if (!hasNoNulCharacters(trimmed)) {
+      return failValidation(NO_NUL_CHARACTERS_MESSAGE);
     }
 
     if (trimmed.length > MAX_CONTACT_FIELD_TEXT_LENGTH) {

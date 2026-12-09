@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 
+import { noNulCharacters } from "./no-nul-characters.ts";
+
 /**
  * The shortest password a new account may have. Better Auth enforces it on
  * the server, and the sign-up form checks it before sending.
@@ -90,7 +92,8 @@ export const PersonName = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter your name." }),
   Schema.isMaxLength(MAX_PERSON_NAME_LENGTH, {
     message: `Use at most ${MAX_PERSON_NAME_LENGTH} characters.`,
-  })
+  }),
+  noNulCharacters
 );
 
 /** The password someone signs in with. */
