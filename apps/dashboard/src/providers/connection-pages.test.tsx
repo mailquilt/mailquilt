@@ -36,6 +36,22 @@ const SES = {
   ses: { region: "eu-west-1" },
 };
 
+const SES_IAM_ROLE = {
+  createdAt: "2026-11-29T09:00:00.000Z",
+  defaultForCampaigns: false,
+  emailsPerMinute: 300,
+  from: { email: "news@acme.example", name: "Acme News" },
+  id: "pcn_01h455vb4pex5vsknk084sn02t",
+  name: "SES (IAM role)",
+  provider: "ses",
+  ses: {
+    authMode: "iam-role",
+    configurationSetName: "mailquilt-feedback",
+    region: "eu-west-1",
+    roleArn: "arn:aws:iam::123456789012:role/mailquilt-ses",
+  },
+};
+
 const CLOUDFLARE = {
   cloudflare: { accountId: "023e105f4ecef8ad9ca31a8372d0c353" },
   createdAt: "2026-11-28T09:00:00.000Z",
@@ -420,6 +436,93 @@ describe("connecting and editing an SMTP server", () => {
         .getByRole("radio", { name: "Enter a new one" })
         .getAttribute("aria-checked")
     ).toBe("true");
+  });
+
+  it("locks Region and IAM role ARN while saving allowed changes on an IAM-role SES connection", async () => {
+    const update = answerWith(200);
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([SES_IAM_ROLE])),
+      http.put(CONNECTION, update.handler)
+    );
+    renderEdit(SES_IAM_ROLE.id);
+
+    await screen.findByDisplayValue("SES (IAM role)");
+
+    const region = screen.getByRole("combobox", { name: /Region/u });
+    const roleArn = screen.getByLabelText("IAM role ARN");
+
+    expect({
+      accessKeyInput: screen.queryByLabelText("Access key ID"),
+      cloudFormationCopy: screen.queryByText(
+        /Copy the RoleArn value from the CloudFormation/u
+      ),
+      regionDisabled: region.hasAttribute("disabled"),
+      roleArnDisabled: roleArn.hasAttribute("disabled"),
+      roleArnValue: roleArn.getAttribute("value"),
+    }).toStrictEqual({
+      accessKeyInput: null,
+      cloudFormationCopy: null,
+      regionDisabled: true,
+      roleArnDisabled: true,
+      roleArnValue: SES_IAM_ROLE.ses.roleArn,
+    });
+    expect(
+      screen.getByText(
+        "Can’t be changed on an existing IAM role connection. Connect a new SES provider to use another Region."
+      )
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Can’t be changed on an existing IAM role connection. Connect a new SES provider to use another IAM role."
+      )
+    ).toBeTruthy();
+
+    fireEvent.click(region);
+    expect(
+      screen.queryByRole("option", { name: /^Europe \(London\)/u })
+    ).toBeNull();
+
+    type("Name", "SES (IAM role updated)");
+    type("Configuration set (optional)", "mailquilt-prod");
+    type("Most emails a minute (optional)", "600");
+    type("From name (optional)", "Acme Updates");
+    type("From email", "updates@acme.example");
+    submit();
+
+    await expect(update.received).resolves.toStrictEqual({
+      emailsPerMinute: 600,
+      from: { email: "updates@acme.example", name: "Acme Updates" },
+      name: "SES (IAM role updated)",
+      provider: "ses",
+      ses: {
+        authMode: "iam-role",
+        configurationSetName: "mailquilt-prod",
+        region: "eu-west-1",
+        roleArn: "arn:aws:iam::123456789012:role/mailquilt-ses",
+      },
+    });
+  });
+
+  it("shows IAM-role guidance instead of access-key copy when saving an IAM-role SES connection returns CredentialsRequired", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([SES_IAM_ROLE])),
+      http.put(CONNECTION, () =>
+        HttpResponse.json({ _tag: "CredentialsRequired" }, { status: 422 })
+      )
+    );
+    renderEdit(SES_IAM_ROLE.id);
+
+    await screen.findByDisplayValue("SES (IAM role)");
+    submit();
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain(
+      "Region and IAM role ARN can’t be changed on an IAM role connection. Connect a new SES provider to use another Region or IAM role."
+    );
+    expect(alert.textContent).not.toMatch(/access key/iu);
   });
 
   it("keeps a Cloudflare Email account's saved API token when only its name changes", async () => {
