@@ -187,10 +187,9 @@
 
 /*
  * WARNING: Kumo rings unchecked checkboxes and radios in --color-kumo-hairline
- * (lighter still on hover), under the 3:1 contrast WCAG 2.2 asks of a
- * control's boundary in both themes. Unlayered, so it beats Kumo's ring
- * utilities. Keyboard focus adds the outline every other control has, since
- * Kumo's focus ring is hard to tell from the box itself.
+ * (lighter still on hover), which nearly vanishes in dark mode. Unlayered, so
+ * it beats Kumo's ring utilities. Keyboard focus adds the outline every other
+ * control has, since Kumo's focus ring is hard to tell from the box itself.
  */
 [data-theme="mailquilt"]
   :is([role="checkbox"], [role="radio"]):not(
@@ -209,13 +208,12 @@
 
 /*
  * WARNING: Kumo outlines text fields, grouped fields (such as a password with
- * its show button) and select boxes in --color-kumo-line, about 1.3:1 in light
- * mode and 1.7:1 in dark, under the 3:1 WCAG 2.2 asks of a control's boundary.
- * They take the same grey as unchecked checkboxes. Set on the element that
- * draws the outline, so tables, cards and menus keep their lighter lines.
- * Kumo shows a field's focus only as a paler ring, which the grey outline
- * hides, so a focused field gets the outline every other control has: around
- * the whole group when the field is in one.
+ * its show button) and select boxes in --color-kumo-line, which is too faint
+ * against the page surface. They take the same --mq-control-border grey as
+ * unchecked checkboxes, set on the element that draws the outline so tables,
+ * cards and menus keep their lighter lines. Kumo shows a field's focus only as
+ * a paler ring, which the border hides, so a focused field gets the outline
+ * every other control has: around the whole group when the field is in one.
  */
 [data-theme="mailquilt"]
   :is(
