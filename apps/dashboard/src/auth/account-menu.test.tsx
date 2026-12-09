@@ -86,10 +86,18 @@ describe("account menu", () => {
 
   it("signs the person out", async () => {
     let signedOut = false;
+    let finishSignOut: ((value: undefined) => void) | undefined;
+
+    // oxlint-disable-next-line promise/avoid-new -- the test holds sign-out open to observe the pending and settled menu states.
+    const pendingSignOut = new Promise<undefined>((resolve) => {
+      finishSignOut = resolve;
+    });
+
     server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
-      http.post("*/api/auth/sign-out", () => {
+      http.post("*/api/auth/sign-out", async () => {
         signedOut = true;
+        await pendingSignOut;
 
         return HttpResponse.json({ success: true });
       })
@@ -103,7 +111,16 @@ describe("account menu", () => {
     );
     fireEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
 
-    await expect.poll(() => signedOut).toBe(true);
+    await expect(
+      screen.findByRole("menuitem", { name: "Signing out…" })
+    ).resolves.toBeDefined();
+    finishSignOut?.(undefined);
+
+    await expect(
+      screen.findByRole("menuitem", { name: "Sign out" })
+    ).resolves.toBeDefined();
+    expect(signedOut).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("names who is signed in only when the collapsed sidebar hides it", async () => {

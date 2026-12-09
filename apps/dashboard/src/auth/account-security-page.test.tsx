@@ -165,12 +165,14 @@ describe("Account security page", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Revoke iOS · Mobile Safari" })
     );
-    await expect.poll(() => revokedToken).toBe("tok_other");
+    await screen.findByText("Revoked session");
+    expect(revokedToken).toBe("tok_other");
 
     fireEvent.click(
       screen.getByRole("button", { name: "Revoke other sessions" })
     );
-    await expect.poll(() => revokedOthers).toBe(true);
+    await screen.findByText("Revoked all other sessions");
+    expect(revokedOthers).toBeTruthy();
   });
 
   it("shows a retry state when active sessions fail to load", async () => {

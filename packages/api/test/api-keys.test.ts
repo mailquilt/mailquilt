@@ -7,6 +7,7 @@ import {
   API_KEY_RATE_LIMIT,
   API_KEY_SCOPES,
   API_KEY_TOKEN_PREFIX,
+  DASHBOARD_API_RATE_LIMIT,
   securityAlertEmailSubject,
 } from "@repo/domain";
 import { Effect, Schema } from "effect";
@@ -15,7 +16,12 @@ import { HttpApi, HttpApiClient } from "effect/http-api";
 import type { OpenApi } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 
-import { ownOrganization, signedInClient } from "./accounts.ts";
+import {
+  ownOrganization,
+  signUpAndSignIn,
+  signedInClient,
+  uniqueEmail,
+} from "./accounts.ts";
 import { APP_URL, AppFetch, TestApp } from "./harness.ts";
 
 const clientWithApiKey = (token: string) =>
@@ -875,6 +881,177 @@ layer(TestApp, { timeout: "2 minutes" })(
           );
 
           assert.strictEqual(otherCreate._tag, "OrganizationNotFound");
+        })
+    );
+
+    test.effect(
+      "enforces Authorization precedence and isolation when both Authorization and session Cookie are sent",
+      () =>
+        Effect.gen(function* authPrecedenceWithCookie() {
+          const fetch = yield* AppFetch;
+          const ownerA = yield* signUpAndSignIn(uniqueEmail());
+          const ownerB = yield* signUpAndSignIn(uniqueEmail());
+
+          const orgA = yield* ownerA.client.organizations.create({
+            payload: { name: "Org A Precedence" },
+          });
+
+          const orgB = yield* ownerB.client.organizations.create({
+            payload: { name: "Org B Precedence" },
+          });
+
+          const orgAParams = { organizationId: orgA.id };
+          const orgBParams = { organizationId: orgB.id };
+
+          const readOnlyKeyA = yield* ownerA.client.apiKeys.create({
+            params: orgAParams,
+            payload: {
+              name: "Org A read-only",
+              scopes: ["contacts:read"],
+            },
+          });
+
+          const keyB = yield* ownerB.client.apiKeys.create({
+            params: orgBParams,
+            payload: {
+              name: "Org B read-only",
+              scopes: ["contacts:read"],
+            },
+          });
+
+          const contactsPath = `/api/organizations/${orgA.id}/contacts`;
+          const apiKeysPath = `/api/organizations/${orgA.id}/api-keys`;
+
+          const validKeyWithOwnerCookie = yield* rawApiKeyFetch(
+            "GET",
+            contactsPath,
+            readOnlyKeyA.token,
+            { cookie: ownerA.cookie }
+          );
+
+          assert.strictEqual(validKeyWithOwnerCookie.status, 200);
+          assert.strictEqual(
+            validKeyWithOwnerCookie.headers.get("ratelimit-limit"),
+            String(API_KEY_RATE_LIMIT.max)
+          );
+
+          const keysAfterUse = yield* ownerA.client.apiKeys.list({
+            params: orgAParams,
+          });
+
+          assert.isNotNull(
+            keysAfterUse.find((item) => item.id === readOnlyKeyA.apiKey.id)
+              ?.lastUsedAt
+          );
+
+          const validKeyWithForeignCookie = yield* rawApiKeyFetch(
+            "GET",
+            contactsPath,
+            readOnlyKeyA.token,
+            { cookie: ownerB.cookie }
+          );
+
+          assert.strictEqual(validKeyWithForeignCookie.status, 200);
+          assert.strictEqual(
+            validKeyWithForeignCookie.headers.get("ratelimit-limit"),
+            String(API_KEY_RATE_LIMIT.max)
+          );
+
+          const insufficientScopeWithOwnerCookie = yield* Effect.promise(() =>
+            fetch(`${APP_URL}${contactsPath}`, {
+              body: JSON.stringify({ email: "blocked-by-scope@example.com" }),
+              headers: {
+                authorization: `Bearer ${readOnlyKeyA.token}`,
+                "content-type": "application/json",
+                cookie: ownerA.cookie,
+              },
+              method: "POST",
+            })
+          );
+
+          assert.strictEqual(insufficientScopeWithOwnerCookie.status, 403);
+          assert.deepStrictEqual(
+            yield* Effect.promise(() =>
+              insufficientScopeWithOwnerCookie.json()
+            ),
+            {
+              _tag: "InsufficientScope",
+              required: "contacts:write",
+            }
+          );
+
+          const invalidKeyWithOwnerCookie = yield* rawApiKeyFetch(
+            "GET",
+            contactsPath,
+            `${API_KEY_TOKEN_PREFIX}not-a-real-token`,
+            { cookie: ownerA.cookie }
+          );
+
+          assert.strictEqual(invalidKeyWithOwnerCookie.status, 401);
+          assert.deepStrictEqual(
+            yield* Effect.promise(() => invalidKeyWithOwnerCookie.json()),
+            { _tag: "SignInRequired" }
+          );
+
+          const foreignKeyWithOwnerCookie = yield* rawApiKeyFetch(
+            "GET",
+            contactsPath,
+            keyB.token,
+            { cookie: ownerA.cookie }
+          );
+
+          assert.strictEqual(foreignKeyWithOwnerCookie.status, 404);
+          assert.deepStrictEqual(
+            yield* Effect.promise(() => foreignKeyWithOwnerCookie.json()),
+            { _tag: "OrganizationNotFound" }
+          );
+
+          const sessionOnlyWithValidBearerAndCookie = yield* rawApiKeyFetch(
+            "GET",
+            apiKeysPath,
+            readOnlyKeyA.token,
+            { cookie: ownerA.cookie }
+          );
+
+          assert.strictEqual(sessionOnlyWithValidBearerAndCookie.status, 401);
+          assert.deepStrictEqual(
+            yield* Effect.promise(() =>
+              sessionOnlyWithValidBearerAndCookie.json()
+            ),
+            { _tag: "SignInRequired" }
+          );
+
+          const sessionOnlyWithMalformedAuthAndCookie = yield* Effect.promise(
+            () =>
+              fetch(`${APP_URL}${apiKeysPath}`, {
+                headers: {
+                  authorization: "Basic dXNlcjpwYXNz",
+                  cookie: ownerA.cookie,
+                },
+                method: "GET",
+              })
+          );
+
+          assert.strictEqual(sessionOnlyWithMalformedAuthAndCookie.status, 401);
+          assert.deepStrictEqual(
+            yield* Effect.promise(() =>
+              sessionOnlyWithMalformedAuthAndCookie.json()
+            ),
+            { _tag: "SignInRequired" }
+          );
+
+          const sessionOnlyCookieControl = yield* Effect.promise(() =>
+            fetch(`${APP_URL}${apiKeysPath}`, {
+              headers: { cookie: ownerA.cookie },
+              method: "GET",
+            })
+          );
+
+          assert.strictEqual(sessionOnlyCookieControl.status, 200);
+          assert.strictEqual(
+            sessionOnlyCookieControl.headers.get("ratelimit-limit"),
+            String(DASHBOARD_API_RATE_LIMIT.max)
+          );
         })
     );
 

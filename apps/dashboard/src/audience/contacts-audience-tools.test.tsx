@@ -217,9 +217,13 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     fireEvent.change(planInput, { target: { value: "enterprise" } });
     fireEvent.submit(planInput.closest("form") ?? document.body);
 
+    await expect(
+      screen.findByText(/Saved ada@.*example\.com/u)
+    ).resolves.toBeTruthy();
     await waitFor(() => {
-      expect(savedPayload).toStrictEqual({ fields: { plan: "enterprise" } });
+      expect(screen.queryByRole("dialog", { name: "Edit contact" })).toBeNull();
     });
+    expect(savedPayload).toStrictEqual({ fields: { plan: "enterprise" } });
   });
 
   it("exports filtered contacts to CSV and reports RecentSignInRequired clearly", async () => {
