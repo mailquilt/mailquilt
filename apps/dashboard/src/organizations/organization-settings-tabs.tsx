@@ -538,12 +538,17 @@ export const MembersTab = ({
   const removeTriggerRef = useRef<HTMLElement | null>(null);
   const membersHeadingRef = useRef<HTMLHeadingElement>(null);
 
-  if (loadingFirstTime(membersQuery)) {
-    return <TabLoading label="Loading members" />;
-  }
+  const members = membersQuery.data ?? [];
 
-  if (failedWithoutRealData(membersQuery) || membersQuery.data === undefined) {
-    return (
+  let content: React.ReactNode;
+
+  if (loadingFirstTime(membersQuery)) {
+    content = <TabLoading label="Loading members" />;
+  } else if (
+    failedWithoutRealData(membersQuery) ||
+    membersQuery.data === undefined
+  ) {
+    content = (
       <div className="mt-8">
         <TableRegion label="Members">
           <LoadFailed
@@ -556,149 +561,154 @@ export const MembersTab = ({
         </TableRegion>
       </div>
     );
+  } else {
+    content = (
+      <div className="flex flex-col gap-8">
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2
+              className="text-sm font-semibold text-kumo-strong"
+              ref={membersHeadingRef}
+              tabIndex={-1}
+            >
+              Active members ({members.length})
+            </h2>
+            {isOwner ? (
+              <Button
+                onClick={() => inviteDialog.setOpen(true)}
+                ref={inviteButtonRef}
+                type="button"
+                variant="primary"
+              >
+                Invite member
+              </Button>
+            ) : null}
+          </div>
+          {updateRole.isError ? (
+            <Banner
+              icon={<WarningCircleIcon />}
+              role="alert"
+              title={memberErrorMessage(
+                updateRole.error,
+                "Mailquilt couldn’t update that role. Check your connection, then try again."
+              )}
+              variant="error"
+            />
+          ) : null}
+          <LayerCard className="overflow-hidden">
+            <div className="divide-y divide-kumo-hairline">
+              {members.map((member) => {
+                const displayName = memberLabel(member);
+
+                const isSelf =
+                  member.email.toLowerCase() === account.email.toLowerCase();
+
+                return (
+                  <div
+                    className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                    key={member.id}
+                  >
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="text-sm font-medium wrap-anywhere text-kumo-strong">
+                        {displayName}{" "}
+                        {isSelf ? (
+                          <span className="text-xs font-normal text-kumo-subtle">
+                            (you)
+                          </span>
+                        ) : null}
+                      </span>
+                      {member.name === null ? null : (
+                        <span className="text-xs wrap-anywhere text-kumo-subtle">
+                          {member.email}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {isOwner ? (
+                        <LabeledSelect
+                          aria-busy={updateRole.isPending}
+                          aria-label={`Role for ${displayName}`}
+                          className="w-24 max-sm:h-9 max-sm:w-32 max-sm:px-3"
+                          items={ROLE_LABELS}
+                          onValueChange={(value) => {
+                            if (updateRole.isPending || value === null) {
+                              return;
+                            }
+
+                            const role =
+                              Schema.decodeUnknownSync(RoleSchema)(value);
+
+                            if (role !== member.role) {
+                              updateRole.mutate(
+                                { memberId: member.id, role },
+                                {
+                                  onSuccess: () => {
+                                    if (isSelf && role !== "owner") {
+                                      membersHeadingRef.current?.focus();
+                                    }
+
+                                    toasts.add({
+                                      title: `Changed ${displayName} to ${ROLE_LABELS[role]}`,
+                                    });
+                                  },
+                                }
+                              );
+                            }
+                          }}
+                          size="sm"
+                          value={member.role}
+                        >
+                          <LabeledSelect.Option value="owner">
+                            Owner
+                          </LabeledSelect.Option>
+                          <LabeledSelect.Option value="admin">
+                            Admin
+                          </LabeledSelect.Option>
+                          <LabeledSelect.Option value="member">
+                            Member
+                          </LabeledSelect.Option>
+                        </LabeledSelect>
+                      ) : (
+                        <Badge variant="outline">
+                          {ROLE_LABELS[member.role]}
+                        </Badge>
+                      )}
+                      {isOwner ? (
+                        <Button
+                          aria-label={
+                            isSelf ? "Leave" : `Remove ${displayName}`
+                          }
+                          className="max-sm:h-9 max-sm:px-3 sm:min-w-17 sm:justify-center"
+                          onClick={(event) => {
+                            removeTriggerRef.current = event.currentTarget;
+                            setMemberToRemove(member);
+                            removeDialog.setOpen(true);
+                          }}
+                          size="sm"
+                          type="button"
+                          variant="secondary"
+                        >
+                          {isSelf ? "Leave" : "Remove"}
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </LayerCard>
+        </div>
+
+        {isOwner ? (
+          <PendingInvitationsSection organization={organization} />
+        ) : null}
+      </div>
+    );
   }
 
-  const members = membersQuery.data ?? [];
-
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2
-            className="text-sm font-semibold text-kumo-strong"
-            ref={membersHeadingRef}
-            tabIndex={-1}
-          >
-            Active members ({members.length})
-          </h2>
-          {isOwner ? (
-            <Button
-              onClick={() => inviteDialog.setOpen(true)}
-              ref={inviteButtonRef}
-              type="button"
-              variant="primary"
-            >
-              Invite member
-            </Button>
-          ) : null}
-        </div>
-        {updateRole.isError ? (
-          <Banner
-            icon={<WarningCircleIcon />}
-            role="alert"
-            title={memberErrorMessage(
-              updateRole.error,
-              "Mailquilt couldn’t update that role. Check your connection, then try again."
-            )}
-            variant="error"
-          />
-        ) : null}
-        <LayerCard className="overflow-hidden">
-          <div className="divide-y divide-kumo-hairline">
-            {members.map((member) => {
-              const displayName = memberLabel(member);
-
-              const isSelf =
-                member.email.toLowerCase() === account.email.toLowerCase();
-
-              return (
-                <div
-                  className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
-                  key={member.id}
-                >
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="text-sm font-medium wrap-anywhere text-kumo-strong">
-                      {displayName}{" "}
-                      {isSelf ? (
-                        <span className="text-xs font-normal text-kumo-subtle">
-                          (you)
-                        </span>
-                      ) : null}
-                    </span>
-                    {member.name === null ? null : (
-                      <span className="text-xs wrap-anywhere text-kumo-subtle">
-                        {member.email}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {isOwner ? (
-                      <LabeledSelect
-                        aria-busy={updateRole.isPending}
-                        aria-label={`Role for ${displayName}`}
-                        className="w-24 max-sm:h-9 max-sm:w-32 max-sm:px-3"
-                        items={ROLE_LABELS}
-                        onValueChange={(value) => {
-                          if (updateRole.isPending || value === null) {
-                            return;
-                          }
-
-                          const role =
-                            Schema.decodeUnknownSync(RoleSchema)(value);
-
-                          if (role !== member.role) {
-                            updateRole.mutate(
-                              { memberId: member.id, role },
-                              {
-                                onSuccess: () => {
-                                  if (isSelf && role !== "owner") {
-                                    membersHeadingRef.current?.focus();
-                                  }
-
-                                  toasts.add({
-                                    title: `Changed ${displayName} to ${ROLE_LABELS[role]}`,
-                                  });
-                                },
-                              }
-                            );
-                          }
-                        }}
-                        size="sm"
-                        value={member.role}
-                      >
-                        <LabeledSelect.Option value="owner">
-                          Owner
-                        </LabeledSelect.Option>
-                        <LabeledSelect.Option value="admin">
-                          Admin
-                        </LabeledSelect.Option>
-                        <LabeledSelect.Option value="member">
-                          Member
-                        </LabeledSelect.Option>
-                      </LabeledSelect>
-                    ) : (
-                      <Badge variant="outline">
-                        {ROLE_LABELS[member.role]}
-                      </Badge>
-                    )}
-                    {isOwner ? (
-                      <Button
-                        aria-label={isSelf ? "Leave" : `Remove ${displayName}`}
-                        className="max-sm:h-9 max-sm:px-3 sm:min-w-17 sm:justify-center"
-                        onClick={(event) => {
-                          removeTriggerRef.current = event.currentTarget;
-                          setMemberToRemove(member);
-                          removeDialog.setOpen(true);
-                        }}
-                        size="sm"
-                        type="button"
-                        variant="secondary"
-                      >
-                        {isSelf ? "Leave" : "Remove"}
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </LayerCard>
-      </div>
-
-      {isOwner ? (
-        <PendingInvitationsSection organization={organization} />
-      ) : null}
-
+    <>
+      {content}
       <InviteMemberDialog
         finalFocus={inviteButtonRef}
         key={inviteDialog.key}
@@ -726,7 +736,7 @@ export const MembersTab = ({
         open={removeDialog.open}
         organization={organization}
       />
-    </div>
+    </>
   );
 };
 
@@ -969,8 +979,12 @@ export const ApiKeysTab = ({
   const notAllowed =
     !canManage || isApiErrorTag(keysQuery.error, "InsufficientRole");
 
+  const keys = keysQuery.data ?? [];
+
+  let content: React.ReactNode;
+
   if (notAllowed) {
-    return (
+    content = (
       <TableRegion label="API keys">
         <EmptyState
           description="Only organization owners and admins can view or manage API keys."
@@ -979,14 +993,10 @@ export const ApiKeysTab = ({
         />
       </TableRegion>
     );
-  }
-
-  if (loadingFirstTime(keysQuery)) {
-    return <TabLoading label="Loading API keys" />;
-  }
-
-  if (failedWithoutRealData(keysQuery) || keysQuery.data === undefined) {
-    return (
+  } else if (loadingFirstTime(keysQuery)) {
+    content = <TabLoading label="Loading API keys" />;
+  } else if (failedWithoutRealData(keysQuery) || keysQuery.data === undefined) {
+    content = (
       <TableRegion label="API keys">
         <LoadFailed
           onRetry={() => {
@@ -997,142 +1007,145 @@ export const ApiKeysTab = ({
         />
       </TableRegion>
     );
+  } else {
+    content = (
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-kumo-subtle">
+            Scoped bearer tokens (600 req/min) for syncing contacts, lists, and
+            campaigns.
+          </p>
+          <Button
+            onClick={() => createDialog.setOpen(true)}
+            ref={createButtonRef}
+            type="button"
+            variant="primary"
+          >
+            Create API key
+          </Button>
+        </div>
+
+        {revealed ? (
+          <section
+            aria-label="New API key"
+            aria-live="polite"
+            className="mq-reveal flex flex-col gap-3 rounded-xl border border-kumo-line bg-kumo-elevated px-4 py-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-kumo-strong">
+                Copy your new API key now — it won’t be shown again
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(revealed.token);
+                      toasts.add({ title: "Copied API key" });
+                    } catch {
+                      toasts.add({
+                        description: "Copy the token by hand instead.",
+                        title: "Couldn’t reach the clipboard",
+                      });
+                    }
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  <CopyIcon aria-hidden="true" className="size-3.5" />
+                  Copy key
+                </Button>
+                <Button
+                  onClick={() => {
+                    createButtonRef.current?.focus();
+                    setRevealed(null);
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Dismiss
+                </Button>
+              </div>
+            </div>
+            <div className="rounded-lg bg-kumo-recessed px-3.5 py-2.5 font-mono text-xs break-all text-kumo-strong">
+              {revealed.token}
+            </div>
+          </section>
+        ) : null}
+
+        {keys.length === 0 ? (
+          <TableRegion label="API keys">
+            <EmptyState
+              description="Create a scoped bearer token to integrate Mailquilt with your backend."
+              title="No API keys yet"
+            />
+          </TableRegion>
+        ) : (
+          <LayerCard className="overflow-hidden">
+            <div className="divide-y divide-kumo-hairline">
+              {keys.map((apiKey) => (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                  key={apiKey.id}
+                >
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="text-sm font-medium break-words text-kumo-strong">
+                        {apiKey.name}
+                      </span>
+                      <span className="font-mono text-xs text-kumo-subtle">
+                        {apiKey.prefix}…
+                      </span>
+                      {apiKey.revokedAt === null ? null : (
+                        <Badge variant="secondary">Revoked</Badge>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {apiKey.scopes.map((scope) => (
+                        <Badge key={scope} variant="outline">
+                          {scope}
+                        </Badge>
+                      ))}
+                    </div>
+                    <span className="text-xs text-kumo-subtle">
+                      {apiKey.lastUsedAt
+                        ? `Last used ${formatDateTime(apiKey.lastUsedAt)}`
+                        : "Never used"}{" "}
+                      ·{" "}
+                      <span className="whitespace-nowrap">
+                        Created {formatDate(apiKey.createdAt)}
+                      </span>
+                    </span>
+                  </div>
+                  {apiKey.revokedAt === null ? (
+                    <Button
+                      aria-label={`Revoke ${apiKey.name}`}
+                      className="max-sm:h-9 max-sm:px-3"
+                      onClick={(event) => {
+                        revokeTriggerRef.current = event.currentTarget;
+                        setKeyToRevoke(apiKey);
+                        revokeDialog.setOpen(true);
+                      }}
+                      size="sm"
+                      type="button"
+                      variant="secondary"
+                    >
+                      Revoke
+                    </Button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </LayerCard>
+        )}
+      </div>
+    );
   }
 
-  const keys = keysQuery.data ?? [];
-
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-kumo-subtle">
-          Scoped bearer tokens (600 req/min) for syncing contacts, lists, and
-          campaigns.
-        </p>
-        <Button
-          onClick={() => createDialog.setOpen(true)}
-          ref={createButtonRef}
-          type="button"
-          variant="primary"
-        >
-          Create API key
-        </Button>
-      </div>
-
-      {revealed ? (
-        <section
-          aria-label="New API key"
-          aria-live="polite"
-          className="mq-reveal flex flex-col gap-3 rounded-xl border border-kumo-line bg-kumo-elevated px-4 py-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-sm font-semibold text-kumo-strong">
-              Copy your new API key now — it won’t be shown again
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(revealed.token);
-                    toasts.add({ title: "Copied API key" });
-                  } catch {
-                    toasts.add({
-                      description: "Copy the token by hand instead.",
-                      title: "Couldn’t reach the clipboard",
-                    });
-                  }
-                }}
-                size="sm"
-                type="button"
-                variant="secondary"
-              >
-                <CopyIcon aria-hidden="true" className="size-3.5" />
-                Copy key
-              </Button>
-              <Button
-                onClick={() => {
-                  createButtonRef.current?.focus();
-                  setRevealed(null);
-                }}
-                size="sm"
-                type="button"
-                variant="secondary"
-              >
-                Dismiss
-              </Button>
-            </div>
-          </div>
-          <div className="rounded-lg bg-kumo-recessed px-3.5 py-2.5 font-mono text-xs break-all text-kumo-strong">
-            {revealed.token}
-          </div>
-        </section>
-      ) : null}
-
-      {keys.length === 0 ? (
-        <TableRegion label="API keys">
-          <EmptyState
-            description="Create a scoped bearer token to integrate Mailquilt with your backend."
-            title="No API keys yet"
-          />
-        </TableRegion>
-      ) : (
-        <LayerCard className="overflow-hidden">
-          <div className="divide-y divide-kumo-hairline">
-            {keys.map((apiKey) => (
-              <div
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
-                key={apiKey.id}
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <div className="flex flex-wrap items-baseline gap-2">
-                    <span className="text-sm font-medium break-words text-kumo-strong">
-                      {apiKey.name}
-                    </span>
-                    <span className="font-mono text-xs text-kumo-subtle">
-                      {apiKey.prefix}…
-                    </span>
-                    {apiKey.revokedAt === null ? null : (
-                      <Badge variant="secondary">Revoked</Badge>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {apiKey.scopes.map((scope) => (
-                      <Badge key={scope} variant="outline">
-                        {scope}
-                      </Badge>
-                    ))}
-                  </div>
-                  <span className="text-xs text-kumo-subtle">
-                    {apiKey.lastUsedAt
-                      ? `Last used ${formatDateTime(apiKey.lastUsedAt)}`
-                      : "Never used"}{" "}
-                    ·{" "}
-                    <span className="whitespace-nowrap">
-                      Created {formatDate(apiKey.createdAt)}
-                    </span>
-                  </span>
-                </div>
-                {apiKey.revokedAt === null ? (
-                  <Button
-                    aria-label={`Revoke ${apiKey.name}`}
-                    className="max-sm:h-9 max-sm:px-3"
-                    onClick={(event) => {
-                      revokeTriggerRef.current = event.currentTarget;
-                      setKeyToRevoke(apiKey);
-                      revokeDialog.setOpen(true);
-                    }}
-                    size="sm"
-                    type="button"
-                    variant="secondary"
-                  >
-                    Revoke
-                  </Button>
-                ) : null}
-              </div>
-            ))}
-          </div>
-        </LayerCard>
-      )}
-
+    <>
+      {content}
       <CreateApiKeyDialog
         finalFocus={createButtonRef}
         key={createDialog.key}
@@ -1157,7 +1170,7 @@ export const ApiKeysTab = ({
         open={revokeDialog.open}
         organization={organization}
       />
-    </div>
+    </>
   );
 };
 

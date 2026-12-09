@@ -35,8 +35,15 @@ const actionOf = (formId: string) =>
     `button[form="${CSS.escape(formId)}"]`
   );
 
+const isReachableFocusTarget = (
+  target: HTMLElement | null
+): target is HTMLElement =>
+  target !== null && target.isConnected && target.closest("[inert]") === null;
+
 const resolveFinalFocus = (target: HTMLElement | null) =>
-  target?.isConnected ? target : document.querySelector<HTMLElement>("#main");
+  isReachableFocusTarget(target)
+    ? target
+    : document.querySelector<HTMLElement>("#main");
 
 const SHEET_MOTION = "mq-sheet-motion";
 
@@ -197,7 +204,7 @@ export const ActionDialog = ({
 
       const target = finalFocus.current;
 
-      if (target?.isConnected) {
+      if (isReachableFocusTarget(target)) {
         target.focus();
       } else {
         document

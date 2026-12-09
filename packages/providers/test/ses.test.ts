@@ -3,6 +3,7 @@ import { SesProvider, sesSetupConfigLayer } from "@repo/core";
 import type { OutgoingEmail, SesSettings } from "@repo/core";
 import {
   Context,
+  Deferred,
   Effect,
   Fiber,
   Layer,
@@ -730,11 +731,18 @@ const STS_ASSUME_ROLE_XML = `
 </AssumeRoleResponse>
 `;
 
+const DEFAULT_STS_RESPONSE: RecordedResponse = {
+  body: STS_ASSUME_ROLE_XML,
+  status: 200,
+};
+
 const makeHostedSesHarness = (
-  hostedAwsAccountId: Option.Option<string> = Option.some(HOSTED_ACCOUNT_ID)
+  hostedAwsAccountId: Option.Option<string> = Option.some(HOSTED_ACCOUNT_ID),
+  stsResponse: PlannedResponse = DEFAULT_STS_RESPONSE
 ) =>
   Effect.gen(function* hostedHarness() {
     const requests = yield* Ref.make<readonly RecordedRequest[]>([]);
+    const stsRequested = yield* Deferred.make<boolean>();
 
     const http = HttpClient.make((request) =>
       Effect.gen(function* answerHosted() {
@@ -744,11 +752,36 @@ const makeHostedSesHarness = (
         ]);
 
         if (request.url.startsWith("https://sts.")) {
+          yield* Deferred.succeed(stsRequested, true);
+
+          if (stsResponse === "never") {
+            return yield* Effect.never;
+          }
+
+          if (
+            stsResponse === "unanswered" ||
+            stsResponse === "unreachable" ||
+            stsResponse === "aggregate-unreachable"
+          ) {
+            const causes = {
+              "aggregate-unreachable": DUAL_STACK_UNREACHABLE,
+              unanswered: HUNG_UP,
+              unreachable: HOST_NOT_FOUND,
+            } as const;
+
+            return yield* new HttpClientError.HttpClientError({
+              reason: new HttpClientError.TransportError({
+                cause: causes[stsResponse],
+                request,
+              }),
+            });
+          }
+
           return HttpClientResponse.fromWeb(
             request,
-            new Response(STS_ASSUME_ROLE_XML, {
+            new Response(stsResponse.body, {
               headers: { "content-type": "text/xml" },
-              status: 200,
+              status: stsResponse.status,
             })
           );
         }
@@ -777,7 +810,7 @@ const makeHostedSesHarness = (
       )
     );
 
-    return { requests, sesLayer };
+    return { requests, sesLayer, stsRequested };
   });
 
 const roleSettings = (roleArn: string) =>
@@ -948,6 +981,272 @@ describe("SES Provider hosted IAM role AssumeRole guard", () => {
         assert.strictEqual(
           sesCall?.request.headers["x-amz-security-token"],
           "test-assumed-session-token"
+        );
+      })
+  );
+});
+
+const CUSTOMER_ROLE_ARN = "arn:aws:iam::999988887777:role/mailquilt-ses";
+
+const stsErrorXml = (code: string, message: string) => `
+<ErrorResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
+  <Error>
+    <Type>Sender</Type>
+    <Code>${code}</Code>
+    <Message>${message}</Message>
+  </Error>
+</ErrorResponse>
+`;
+
+describe("SES Provider STS AssumeRole failures and timeouts", () => {
+  it.effect(
+    "maps STS 4xx auth failures to SendFailed(auth) with serialized STS request details and skips SES",
+    () =>
+      Effect.gen(function* sts4xxAuthFailures() {
+        const deniedHarness = yield* makeHostedSesHarness(
+          Option.some(HOSTED_ACCOUNT_ID),
+          {
+            body: stsErrorXml(
+              "AccessDenied",
+              `User is not authorized to perform: sts:AssumeRole on resource: ${CUSTOMER_ROLE_ARN}`
+            ),
+            status: 403,
+          }
+        );
+
+        const deniedOutcome = yield* SesProvider.pipe(
+          Effect.flatMap((ses) =>
+            ses.send(roleSettings(CUSTOMER_ROLE_ARN), EMAIL)
+          ),
+          Effect.flip,
+          Effect.provide(deniedHarness.sesLayer)
+        );
+
+        assert.deepInclude(deniedOutcome, {
+          _tag: "SendFailed",
+          detail: `User is not authorized to perform: sts:AssumeRole on resource: ${CUSTOMER_ROLE_ARN}`,
+          reason: "auth",
+        });
+
+        const deniedRequests = yield* Ref.get(deniedHarness.requests);
+
+        assert.lengthOf(deniedRequests, 1);
+        assert.strictEqual(deniedRequests[0]?.request.method, "POST");
+        assert.strictEqual(
+          deniedRequests[0]?.request.url,
+          "https://sts.eu-west-1.amazonaws.com/"
+        );
+        assert.match(
+          deniedRequests[0]?.request.headers.authorization ?? "",
+          /^AWS4-HMAC-SHA256 Credential=test-hosted-access-key\/\d{8}\/eu-west-1\/sts\/aws4_request, /u
+        );
+        assert.notInclude(
+          JSON.stringify(deniedRequests[0]?.request.headers),
+          Redacted.value(HOSTED_CREDENTIALS.secretAccessKey)
+        );
+        assert.include(
+          deniedRequests[0]?.request.headers["content-type"] ?? "",
+          "application/x-www-form-urlencoded"
+        );
+
+        const params = new URLSearchParams(String(deniedRequests[0]?.body));
+
+        assert.strictEqual(params.get("Action"), "AssumeRole");
+        assert.strictEqual(params.get("DurationSeconds"), "3600");
+        assert.strictEqual(params.get("ExternalId"), "ext-session-123");
+        assert.strictEqual(params.get("RoleArn"), CUSTOMER_ROLE_ARN);
+        assert.strictEqual(params.get("RoleSessionName"), "mailquilt-ses");
+        assert.strictEqual(params.get("Version"), "2011-06-15");
+
+        const fallbackHarness = yield* makeHostedSesHarness(
+          Option.some(HOSTED_ACCOUNT_ID),
+          { body: "Bad Request", status: 400 }
+        );
+
+        const fallbackOutcome = yield* SesProvider.pipe(
+          Effect.flatMap((ses) =>
+            ses.send(roleSettings(CUSTOMER_ROLE_ARN), EMAIL)
+          ),
+          Effect.flip,
+          Effect.provide(fallbackHarness.sesLayer)
+        );
+
+        assert.deepInclude(fallbackOutcome, {
+          _tag: "SendFailed",
+          detail: "AWS STS answered 400 when assuming the IAM role.",
+          reason: "auth",
+        });
+        assert.lengthOf(yield* Ref.get(fallbackHarness.requests), 1);
+      })
+  );
+
+  it.effect(
+    "defers every email with SendDeferred when STS responds 429 or 5xx",
+    () =>
+      Effect.gen(function* stsThrottledOrServerError() {
+        const cases = [
+          {
+            detail: "Rate exceeded",
+            response: {
+              body: stsErrorXml("Throttling", "Rate exceeded"),
+              status: 429,
+            },
+          },
+          {
+            detail: "Service unavailable.",
+            response: {
+              body: stsErrorXml("ServiceUnavailable", "Service unavailable."),
+              status: 503,
+            },
+          },
+          {
+            detail: "AWS STS answered 500 when assuming the IAM role.",
+            response: {
+              body: "Internal Server Error",
+              status: 500,
+            },
+          },
+        ] as const;
+
+        for (const testCase of cases) {
+          const { requests, sesLayer } = yield* makeHostedSesHarness(
+            Option.some(HOSTED_ACCOUNT_ID),
+            testCase.response
+          );
+
+          const outcome = yield* SesProvider.pipe(
+            Effect.flatMap((ses) =>
+              ses.send(roleSettings(CUSTOMER_ROLE_ARN), EMAIL)
+            ),
+            Effect.flip,
+            Effect.provide(sesLayer)
+          );
+
+          assert.strictEqual(outcome._tag, "SendDeferred");
+
+          if (outcome._tag === "SendDeferred") {
+            assert.strictEqual(outcome.everyEmail, true);
+            assert.strictEqual(outcome.failed.reason, "failed");
+            assert.strictEqual(outcome.failed.detail, testCase.detail);
+          }
+
+          assert.lengthOf(yield* Ref.get(requests), 1);
+        }
+
+        const unreachableHarness = yield* makeHostedSesHarness(
+          Option.some(HOSTED_ACCOUNT_ID),
+          "unreachable"
+        );
+
+        const unreachableOutcome = yield* SesProvider.pipe(
+          Effect.flatMap((ses) =>
+            ses.send(roleSettings(CUSTOMER_ROLE_ARN), EMAIL)
+          ),
+          Effect.flip,
+          Effect.provide(unreachableHarness.sesLayer)
+        );
+
+        assert.strictEqual(unreachableOutcome._tag, "SendDeferred");
+
+        if (unreachableOutcome._tag === "SendDeferred") {
+          assert.strictEqual(unreachableOutcome.everyEmail, true);
+          assert.strictEqual(unreachableOutcome.failed.reason, "unreachable");
+          assert.strictEqual(
+            unreachableOutcome.failed.detail,
+            "AWS STS didn't answer: getaddrinfo ENOTFOUND email.eu-west-1.amazonaws.com"
+          );
+        }
+
+        assert.lengthOf(yield* Ref.get(unreachableHarness.requests), 1);
+      })
+  );
+
+  it.effect(
+    "fails with SendFailed(auth) when STS returns 200 with malformed XML or an unparseable expiration",
+    () =>
+      Effect.gen(function* stsMalformedXml() {
+        const malformedPayloads = [
+          "<html>not-sts-xml</html>",
+          `
+            <AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
+              <AssumeRoleResult>
+                <Credentials>
+                  <AccessKeyId>test-partial-key</AccessKeyId>
+                </Credentials>
+              </AssumeRoleResult>
+            </AssumeRoleResponse>
+          `,
+          `
+            <AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
+              <AssumeRoleResult>
+                <Credentials>
+                  <AccessKeyId>test-assumed-access-key</AccessKeyId>
+                  <SecretAccessKey>test-assumed-secret-key</SecretAccessKey>
+                  <SessionToken>test-assumed-session-token</SessionToken>
+                  <Expiration>not-a-date</Expiration>
+                </Credentials>
+              </AssumeRoleResult>
+            </AssumeRoleResponse>
+          `,
+        ] as const;
+
+        for (const body of malformedPayloads) {
+          const { requests, sesLayer } = yield* makeHostedSesHarness(
+            Option.some(HOSTED_ACCOUNT_ID),
+            { body, status: 200 }
+          );
+
+          const outcome = yield* SesProvider.pipe(
+            Effect.flatMap((ses) =>
+              ses.send(roleSettings(CUSTOMER_ROLE_ARN), EMAIL)
+            ),
+            Effect.flip,
+            Effect.provide(sesLayer)
+          );
+
+          assert.deepInclude(outcome, {
+            _tag: "SendFailed",
+            detail: "AWS STS returned temporary credentials we couldn't read.",
+            reason: "auth",
+          });
+          assert.lengthOf(yield* Ref.get(requests), 1);
+        }
+      })
+  );
+
+  it.effect(
+    "fails without retrying when STS doesn't answer within 30 seconds",
+    () =>
+      Effect.gen(function* stsTimeout() {
+        const { requests, sesLayer, stsRequested } =
+          yield* makeHostedSesHarness(Option.some(HOSTED_ACCOUNT_ID), "never");
+
+        const sending = yield* SesProvider.pipe(
+          Effect.flatMap((ses) =>
+            ses.send(roleSettings(CUSTOMER_ROLE_ARN), EMAIL)
+          ),
+          Effect.flip,
+          Effect.provide(sesLayer),
+          Effect.forkChild
+        );
+
+        yield* Deferred.await(stsRequested);
+        yield* TestClock.adjust("31 seconds");
+
+        const outcome = yield* Fiber.join(sending);
+
+        assert.deepInclude(outcome, {
+          _tag: "SendFailed",
+          detail: "SES didn't answer within 30s.",
+          reason: "failed",
+        });
+
+        const recorded = yield* Ref.get(requests);
+
+        assert.lengthOf(recorded, 1);
+        assert.strictEqual(
+          recorded[0]?.request.url,
+          "https://sts.eu-west-1.amazonaws.com/"
         );
       })
   );

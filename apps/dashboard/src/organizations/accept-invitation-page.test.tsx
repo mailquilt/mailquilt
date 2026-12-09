@@ -120,8 +120,8 @@ describe("Accept invitation page", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Accept invitation" }));
 
-    await expect.poll(() => acceptedToken).toBe("signed-invite-token");
     await expect(screen.findByText("Home landed")).resolves.toBeDefined();
+    expect(acceptedToken).toBe("signed-invite-token");
   });
 
   it("links a signed-out invitee to /sign-up?invited=1 without putting the token in the URL", async () => {

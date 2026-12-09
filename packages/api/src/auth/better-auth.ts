@@ -118,7 +118,7 @@ const parseSignUpPersonName = (name: string) => {
 };
 
 const truncatePersonName = (raw: string) => {
-  const trimmed = raw.trim();
+  const trimmed = raw.replaceAll("\0", "").trim();
 
   if (trimmed.length <= MAX_PERSON_NAME_LENGTH) {
     return trimmed;

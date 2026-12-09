@@ -8,6 +8,7 @@ import {
   campaignHtmlBytes,
 } from "./campaign-content.ts";
 import { ProviderConnectionIdSchema } from "./ids.ts";
+import { noNulCharacters, noNulCharactersInJson } from "./no-nul-characters.ts";
 import { MailAddress, SenderInput } from "./provider-connection.ts";
 
 const MAX_TEMPLATE_NAME_LENGTH = 100;
@@ -30,7 +31,8 @@ export const TemplateName = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a template name." }),
   Schema.isMaxLength(MAX_TEMPLATE_NAME_LENGTH, {
     message: `Use at most ${MAX_TEMPLATE_NAME_LENGTH} characters.`,
-  })
+  }),
+  noNulCharacters
 );
 
 /** Rendered email HTML stored on a Template; capped to fit a Campaign. */
@@ -39,6 +41,7 @@ export const TemplateHtml = CampaignHtml;
 /** Raw MJML source stored on an MJML Template. */
 export const TemplateMjml = Schema.String.check(
   Schema.isNonEmpty({ message: "Enter the template’s MJML." }),
+  noNulCharacters,
   Schema.makeFilter(
     (mjml) => campaignHtmlBytes(mjml) <= MAX_TEMPLATE_CONTENT_BYTES,
     { message: "The MJML is too large to save. Keep it under 60 KB." }
@@ -47,6 +50,7 @@ export const TemplateMjml = Schema.String.check(
 
 /** Generated plain-text representation stored alongside a Template's HTML. */
 export const TemplateText = Schema.String.check(
+  noNulCharacters,
   Schema.makeFilter(
     (text) => campaignHtmlBytes(text) <= MAX_TEMPLATE_CONTENT_BYTES,
     { message: "The plain text is too large to save. Keep it under 60 KB." }
@@ -57,7 +61,10 @@ export const TemplateText = Schema.String.check(
  * Serialized `@mailquilt/editor` `BlocksDocument` JSON object. Structural
  * validation against `@mailquilt/core`'s `loadDocument` runs in `@repo/core`.
  */
-export const TemplateDocument = Schema.Record(Schema.String, Schema.Unknown);
+export const TemplateDocument = Schema.Record(
+  Schema.String,
+  Schema.Unknown
+).check(noNulCharactersInJson);
 
 export type TemplateDocumentValue = typeof TemplateDocument.Type;
 

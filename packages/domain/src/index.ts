@@ -87,6 +87,13 @@ export { CampaignReport } from "./campaign-report.ts";
 
 export { NoSubscribedContacts } from "./no-subscribed-contacts.ts";
 
+/**
+ * Shared NUL-byte validation filter applied across persisted free-text schemas.
+ *
+ * @public
+ */
+export { noNulCharacters } from "./no-nul-characters.ts";
+
 export { ContactAlreadyExists } from "./contact-already-exists.ts";
 
 export { ContactFieldAlreadyExists } from "./contact-field-already-exists.ts";

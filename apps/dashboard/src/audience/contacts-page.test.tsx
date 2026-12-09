@@ -1,6 +1,6 @@
 import { LinkProvider, Toasty } from "@cloudflare/kumo";
 import { ListIdSchema, Organization } from "@repo/domain";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -10,6 +10,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -1262,5 +1263,101 @@ describe("contacts page", () => {
     await expect(
       screen.findByRole("row", { name: /alan@example\.com/u })
     ).resolves.toBeTruthy();
+  });
+
+  it("keeps ExportContactsDialog mounted across a readiness flip and restores focus to #main when closed", async () => {
+    let listDeleted = false;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/contacts", () =>
+        listDeleted
+          ? HttpResponse.json({ _tag: "ListNotFound" }, { status: 404 })
+          : HttpResponse.json(page([ADA]))
+      )
+    );
+
+    renderWithOrganizations(
+      <main id="main" tabIndex={-1}>
+        <ContactsPage
+          onSearch={() => {}}
+          organization={organization}
+          search={{ listId: ListIdSchema.make(NEWS.id) }}
+        />
+      </main>
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More contact actions" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Export CSV" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Export contacts to CSV",
+    });
+
+    listDeleted = true;
+
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+    await expect(
+      screen.findByText(`That list isn’t in ${ACME.name}`)
+    ).resolves.toBeTruthy();
+
+    expect(screen.getByRole("dialog", { name: "Export contacts to CSV" })).toBe(
+      dialog
+    );
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Export contacts to CSV" })
+      ).toBeNull();
+    });
+
+    await waitFor(() => {
+      expect(document.activeElement?.id).toBe("main");
+    });
+  });
+
+  it("keeps AddToListDialog mounted while closing when search changes clear the row selection", async () => {
+    server.use(...audience());
+
+    renderWithOrganizations(
+      <main id="main" tabIndex={-1}>
+        <NavigatedContacts back={{ search: "ada" }} start={{}} />
+      </main>
+    );
+
+    const row = await screen.findByRole("row", { name: /ada@example\.com/u });
+
+    fireEvent.click(within(row).getByRole("checkbox"));
+    fireEvent.click(await screen.findByRole("button", { name: "Add to list" }));
+
+    await expect(
+      screen.findByRole("dialog", { name: "Add 1 contact to a list" })
+    ).resolves.toBeTruthy();
+
+    goBack();
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    await waitFor(() => {
+      expect(document.activeElement).not.toBe(document.body);
+    });
   });
 });

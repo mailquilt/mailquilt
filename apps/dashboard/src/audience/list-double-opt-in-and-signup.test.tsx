@@ -98,17 +98,18 @@ describe("List double opt-in and signup form pages", () => {
     fireEvent.change(buttonInput, { target: { value: "Yes, subscribe me" } });
     fireEvent.submit(subjectInput.closest("form") ?? document.body);
 
-    await waitFor(() => {
-      expect(savedBody).toStrictEqual({
-        confirmationEmail: {
-          body: NEWS.confirmationEmail.body,
-          buttonLabel: "Yes, subscribe me",
-          providerConnectionId: null,
-          subject: "Confirm Roast of the month",
-        },
-        doubleOptIn: true,
-        name: "Roast of the month",
-      });
+    await expect(
+      screen.findByText("Saved double opt-in for Roast of the month")
+    ).resolves.toBeTruthy();
+    expect(savedBody).toStrictEqual({
+      confirmationEmail: {
+        body: NEWS.confirmationEmail.body,
+        buttonLabel: "Yes, subscribe me",
+        providerConnectionId: null,
+        subject: "Confirm Roast of the month",
+      },
+      doubleOptIn: true,
+      name: "Roast of the month",
     });
   });
 
@@ -152,12 +153,11 @@ describe("List double opt-in and signup form pages", () => {
     fireEvent.change(slugInput, { target: { value: "fernhill-roast" } });
     fireEvent.submit(slugInput.closest("form") ?? document.body);
 
-    await waitFor(() => {
-      expect(updatedPayload).toMatchObject({
-        buttonLabel: "Subscribe",
-        enabled: true,
-        slug: "fernhill-roast",
-      });
+    await expect(screen.findByText("Saved signup form")).resolves.toBeTruthy();
+    expect(updatedPayload).toMatchObject({
+      buttonLabel: "Subscribe",
+      enabled: true,
+      slug: "fernhill-roast",
     });
   });
 
@@ -490,9 +490,9 @@ describe("List double opt-in and signup form pages", () => {
 
     fireEvent.submit(slugInput.closest("form") ?? document.body);
 
-    await expect(
-      screen.findByText("That page address is already in use. Choose another.")
-    ).resolves.toBeTruthy();
+    await screen.findByText(
+      "That page address is already in use. Choose another."
+    );
     expect(document.activeElement).toBe(slugInput);
 
     fireEvent.change(slugInput, { target: { value: "   " } });
@@ -523,15 +523,14 @@ describe("List double opt-in and signup form pages", () => {
 
     fireEvent.submit(slugInput.closest("form") ?? document.body);
 
-    await waitFor(() => {
-      expect(savedPayload).toStrictEqual({
-        buttonLabel: "Subscribe",
-        description: null,
-        enabled: false,
-        heading: null,
-        slug: null,
-        successMessage: null,
-      });
+    await screen.findByText("Saved signup form");
+    expect(savedPayload).toStrictEqual({
+      buttonLabel: "Subscribe",
+      description: null,
+      enabled: false,
+      heading: null,
+      slug: null,
+      successMessage: null,
     });
   });
 });

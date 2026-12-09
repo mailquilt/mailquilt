@@ -1,3 +1,4 @@
+import { focusManager } from "@tanstack/react-query";
 import { cleanup } from "@testing-library/react";
 import { setupServer } from "msw/node";
 import { cleanStores } from "nanostores";
@@ -34,6 +35,7 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  focusManager.setFocused(undefined);
   localStorage.clear();
   sessionStorage.clear();
   const { session } = authClient.$store.atoms;

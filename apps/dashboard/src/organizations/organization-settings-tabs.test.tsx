@@ -90,19 +90,19 @@ describe("Organization settings tabs (Direction A)", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
 
-    await expect
-      .poll(() => invited)
-      .toStrictEqual({
-        email: "sam@fernhillcoffee.com",
-        role: "member",
-      });
+    await screen.findByText("Invited sam@fernhillcoffee.com");
+    expect(invited).toStrictEqual({
+      email: "sam@fernhillcoffee.com",
+      role: "member",
+    });
 
     fireEvent.click(
       screen.getByRole("button", {
         name: "Revoke invite for alex@fernhillcoffee.com",
       })
     );
-    await expect.poll(() => revokedId).toBe("inv_01h455vb4pex5vsknk084sn02q");
+    await screen.findByText("Revoked invitation to alex@fernhillcoffee.com");
+    expect(revokedId).toBe("inv_01h455vb4pex5vsknk084sn02q");
   });
 
   it("falls back to email when a member has no name", async () => {
@@ -307,7 +307,10 @@ describe("Organization settings tabs (Direction A)", () => {
       fireEvent.click(confirmButton);
     }
 
-    await expect.poll(() => deleted).toBe(true);
+    await expect(
+      screen.findByText(`Deleted ${BOLT.name}`)
+    ).resolves.toBeDefined();
+    expect(deleted).toBeTruthy();
   });
 
   it("resends pending invitations atomically without revoking first when RecentSignInRequired is returned", async () => {

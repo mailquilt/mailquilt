@@ -776,4 +776,41 @@ describe("scheduling a campaign", () => {
       )
       .toBeNull();
   });
+
+  it("clears a cancel-schedule problem toast when a refetch shows the campaign is no longer scheduled", async () => {
+    let asked = 0;
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => {
+        asked += 1;
+
+        return HttpResponse.json(asked === 1 ? SCHEDULED : DRAFT);
+      }),
+      http.delete(SCHEDULE, () => HttpResponse.error())
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Cancel schedule" })
+    );
+
+    const notifications = within(
+      screen.getByRole("region", { name: "Notifications" })
+    );
+
+    await expect(
+      notifications.findByText("It’s still scheduled")
+    ).resolves.toBeDefined();
+
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+    await expect.poll(statusLine).toContain("Draft");
+    await expect
+      .poll(() => notifications.queryByText("It’s still scheduled"))
+      .toBeNull();
+  });
 });

@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 import { ImageIdSchema } from "./ids.ts";
 import type { ImageId, OrganizationId } from "./ids.ts";
+import { noNulCharacters } from "./no-nul-characters.ts";
 
 /** Maximum uploaded image size: 5 MiB (`docs/security.md`). */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -28,7 +29,8 @@ export const ImageFilename = Schema.Trim.pipe(
     Schema.isNonEmpty({ message: "Enter a filename." }),
     Schema.isMaxLength(MAX_IMAGE_FILENAME_LENGTH, {
       message: `A filename is at most ${MAX_IMAGE_FILENAME_LENGTH} characters.`,
-    })
+    }),
+    noNulCharacters
   )
 );
 

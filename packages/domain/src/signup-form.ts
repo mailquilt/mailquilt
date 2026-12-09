@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 import { escapeHtml } from "./html-scan.ts";
 import { ListIdSchema } from "./ids.ts";
+import { noNulCharacters } from "./no-nul-characters.ts";
 
 const MIN_SLUG_LENGTH = 3;
 const MAX_SLUG_LENGTH = 64;
@@ -41,7 +42,8 @@ export const SignupFormHeading = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a heading." }),
   Schema.isMaxLength(MAX_HEADING_LENGTH, {
     message: `Use at most ${MAX_HEADING_LENGTH} characters.`,
-  })
+  }),
+  noNulCharacters
 );
 
 /** Optional short description shown below the heading on a hosted signup page. */
@@ -49,7 +51,8 @@ export const SignupFormDescription = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a description." }),
   Schema.isMaxLength(MAX_DESCRIPTION_LENGTH, {
     message: `Use at most ${MAX_DESCRIPTION_LENGTH} characters.`,
-  })
+  }),
+  noNulCharacters
 );
 
 /** Label on the signup form's submit button. */
@@ -57,7 +60,8 @@ export const SignupFormButtonLabel = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a button label." }),
   Schema.isMaxLength(MAX_BUTTON_LABEL_LENGTH, {
     message: `Use at most ${MAX_BUTTON_LABEL_LENGTH} characters.`,
-  })
+  }),
+  noNulCharacters
 );
 
 /** Optional custom message shown after a visitor submits the signup form. */
@@ -65,7 +69,8 @@ export const SignupFormSuccessMessage = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a confirmation message." }),
   Schema.isMaxLength(MAX_SUCCESS_MESSAGE_LENGTH, {
     message: `Use at most ${MAX_SUCCESS_MESSAGE_LENGTH} characters.`,
-  })
+  }),
+  noNulCharacters
 );
 
 const CaptchaModeSchema = Schema.Literals(["turnstile", "honeypot"]);

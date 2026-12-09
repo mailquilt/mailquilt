@@ -296,7 +296,9 @@ describe("templates dashboard UI", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Save template" }));
 
-    await expect.poll(() => submitted).not.toBeNull();
+    await expect(
+      screen.findByText(`Saved “${HTML_TEMPLATE.name}”.`)
+    ).resolves.toBeDefined();
     expect(submitted).toMatchObject({
       format: "html",
       html: "<p>Hello HTML</p>",

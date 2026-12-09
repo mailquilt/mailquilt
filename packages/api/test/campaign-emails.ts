@@ -138,6 +138,12 @@ export const assertPublicPageHeaders = (headers: Headers) => {
 
   assert.include(csp, "default-src 'none'");
   assert.include(csp, "frame-ancestors 'none'");
+
+  if ((headers.get("content-type") ?? "").includes("text/html")) {
+    assert.include(csp, "form-action 'self'");
+    assert.include(csp, "base-uri 'none'");
+  }
+
   assert.deepStrictEqual(headers.getSetCookie(), []);
 };
 

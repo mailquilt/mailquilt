@@ -151,19 +151,16 @@ describe("Contact CSV import page", () => {
       screen.getByRole("button", { name: "Start import (3 rows)" })
     );
 
-    await waitFor(() => {
-      expect(startPayload).toStrictEqual({
-        listIds: [NEWS.id],
-        mapping: { emailColumn: 0, fields: { plan: 1 } },
-      });
-    });
-
     const finishedHeading = await screen.findByRole("heading", {
       name: "Finished importing subscribers.csv",
     });
 
+    expect(startPayload).toStrictEqual({
+      listIds: [NEWS.id],
+      mapping: { emailColumn: 0, fields: { plan: 1 } },
+    });
     expect(finishedHeading.querySelector("[data-done-mark]")).not.toBeNull();
-    await expect(screen.findByText("Skipped rows (1)")).resolves.toBeTruthy();
+    await screen.findByText("Skipped rows (1)");
     expect(screen.getByText("Row 3: not-an-email")).toBeTruthy();
   });
 
@@ -320,10 +317,13 @@ describe("Contact CSV import page", () => {
       screen.getByRole("button", { name: "Start import (3 rows)" })
     );
 
-    await waitFor(() => {
-      expect(startPayload).toStrictEqual({
-        mapping: { emailColumn: 0, fields: { plan: 1 } },
-      });
+    await expect(
+      screen.findByRole("heading", {
+        name: "Finished importing subscribers.csv",
+      })
+    ).resolves.toBeTruthy();
+    expect(startPayload).toStrictEqual({
+      mapping: { emailColumn: 0, fields: { plan: 1 } },
     });
   });
 

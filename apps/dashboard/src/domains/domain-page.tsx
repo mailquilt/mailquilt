@@ -733,35 +733,31 @@ const DomainView = ({
           zoneApex={zoneApex}
         />
       </div>
-      {canManage ? (
-        <>
-          <CloudflareDnsDialog
-            domain={domain}
-            finalFocus={ready ? menuButton : cloudflareButton}
-            isSes={ses !== undefined}
-            key={cloudflareDns.key}
-            onExited={cloudflareDns.handleExited}
-            onOpenChange={cloudflareDns.handleOpenChange}
-            open={cloudflareDns.open}
-            organization={organization}
-          />
-          <RemoveDomainDialog
-            domain={domain}
-            finalFocus={menuButton}
-            key={removing.key}
-            onExited={removing.handleExited}
-            onOpenChange={removing.handleOpenChange}
-            onRemoved={() =>
-              // WARNING: the page, and the ⋯ button focus would go back to, leave with the domain, so focus moves to Domains' page area.
-              navigate({ to: "/domains" }).then(() =>
-                document.querySelector<HTMLElement>("#main")?.focus()
-              )
-            }
-            open={removing.open}
-            organization={organization}
-          />
-        </>
-      ) : null}
+      <CloudflareDnsDialog
+        domain={domain}
+        finalFocus={ready ? menuButton : cloudflareButton}
+        isSes={ses !== undefined}
+        key={cloudflareDns.key}
+        onExited={cloudflareDns.handleExited}
+        onOpenChange={cloudflareDns.handleOpenChange}
+        open={cloudflareDns.open}
+        organization={organization}
+      />
+      <RemoveDomainDialog
+        domain={domain}
+        finalFocus={menuButton}
+        key={removing.key}
+        onExited={removing.handleExited}
+        onOpenChange={removing.handleOpenChange}
+        onRemoved={() =>
+          // WARNING: the page, and the ⋯ button focus would go back to, leave with the domain, so focus moves to Domains' page area.
+          navigate({ to: "/domains" }).then(() =>
+            document.querySelector<HTMLElement>("#main")?.focus()
+          )
+        }
+        open={removing.open}
+        organization={organization}
+      />
     </PageFrame>
   );
 };

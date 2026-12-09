@@ -566,7 +566,7 @@ const RegenerateCodesDialog = ({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onExited: () => void;
-  readonly finalFocus: React.RefObject<HTMLButtonElement | null>;
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly onGenerated: (codes: readonly string[]) => void;
 }) => {
   const formId = useId();
@@ -830,17 +830,6 @@ const TwoFactorTab = () => {
               </div>
             </div>
           </SettingsSection>
-          <RegenerateCodesDialog
-            finalFocus={regenButtonRef}
-            key={regenDialog.key}
-            onExited={regenDialog.handleExited}
-            onGenerated={(codes) => {
-              setRevealedCodes(codes);
-              toasts.add({ title: "Generated new backup codes" });
-            }}
-            onOpenChange={regenDialog.handleOpenChange}
-            open={regenDialog.open}
-          />
         </>
       ) : (
         <EnableTwoFactorSection
@@ -851,6 +840,17 @@ const TwoFactorTab = () => {
           passwordInputRef={enablePasswordRef}
         />
       )}
+      <RegenerateCodesDialog
+        finalFocus={isEnabled ? regenButtonRef : enablePasswordRef}
+        key={regenDialog.key}
+        onExited={regenDialog.handleExited}
+        onGenerated={(codes) => {
+          setRevealedCodes(codes);
+          toasts.add({ title: "Generated new backup codes" });
+        }}
+        onOpenChange={regenDialog.handleOpenChange}
+        open={regenDialog.open}
+      />
       <DisableTwoFactorDialog
         finalFocus={isEnabled ? disableButtonRef : enablePasswordRef}
         key={disableDialog.key}

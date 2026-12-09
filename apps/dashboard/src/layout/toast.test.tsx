@@ -11,8 +11,14 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { useProblemToast } from "./toast.tsx";
 
-const ProblemTrigger = ({ id }: { readonly id: string }) => {
-  const problem = useProblemToast(id);
+const ProblemTrigger = ({
+  id,
+  resetKey,
+}: {
+  readonly id: string;
+  readonly resetKey?: string;
+}) => {
+  const problem = useProblemToast(id, resetKey);
 
   return (
     <>
@@ -59,10 +65,16 @@ const ProblemTrigger = ({ id }: { readonly id: string }) => {
 
 const Harness = () => {
   const [mounted, setMounted] = useState(true);
+  const [resetKey, setResetKey] = useState("initial");
 
   return (
     <Toasty>
-      {mounted ? <ProblemTrigger id="health-check" /> : null}
+      {mounted ? (
+        <ProblemTrigger id="health-check" resetKey={resetKey} />
+      ) : null}
+      <button onClick={() => setResetKey("next")} type="button">
+        Advance state
+      </button>
       <button onClick={() => setMounted(false)} type="button">
         Unmount trigger
       </button>
@@ -86,6 +98,28 @@ describe(useProblemToast, () => {
     fireEvent.click(screen.getByRole("button", { name: "Unmount trigger" }));
     await waitFor(() => {
       expect(screen.queryByText("Can’t reach the API")).toBeNull();
+    });
+  });
+
+  it("clears its lasting problem toast when resetKey changes and still clears on unmount after re-showing", async () => {
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show problem" }));
+    await expect(
+      screen.findByText("Can’t reach the API")
+    ).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Advance state" }));
+    await waitFor(() => {
+      expect(screen.queryByText("Can’t reach the API")).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Update problem" }));
+    await expect(screen.findByText("Still offline")).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Unmount trigger" }));
+    await waitFor(() => {
+      expect(screen.queryByText("Still offline")).toBeNull();
     });
   });
 

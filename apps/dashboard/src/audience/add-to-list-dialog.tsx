@@ -6,6 +6,7 @@ import type {
   ListId,
   Organization,
 } from "@repo/domain";
+import { Array as Arr } from "effect";
 import { useId, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
@@ -74,7 +75,7 @@ export const AddToListDialog = ({
   open,
   organization,
 }: {
-  contactIds: readonly [ContactId, ...ContactId[]];
+  contactIds: readonly ContactId[];
   finalFocus: React.RefObject<HTMLElement | null>;
   lists: readonly List[];
   /** `useDialog`'s `handleExited`, so it starts fresh after each close. */
@@ -87,6 +88,11 @@ export const AddToListDialog = ({
   const toasts = useConfirmationToast();
   const formId = useId();
   const [chosen, setChosen] = useState<ListId | undefined>(lists[0]?.id);
+  const [displayCount, setDisplayCount] = useState(contactIds.length);
+
+  if (contactIds.length > 0 && contactIds.length !== displayCount) {
+    setDisplayCount(contactIds.length);
+  }
 
   const list = lists.find((candidate) => candidate.id === chosen) ?? lists[0];
   const selectedId = list?.id;
@@ -101,7 +107,7 @@ export const AddToListDialog = ({
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title={`Add ${contacts(contactIds.length)} to a list`}
+      title={`Add ${contacts(displayCount)} to a list`}
     >
       <form
         className="flex flex-col gap-4"
@@ -109,7 +115,11 @@ export const AddToListDialog = ({
         onSubmit={(event) => {
           event.preventDefault();
 
-          if (list === undefined || add.isPending) {
+          if (
+            !Arr.isReadonlyArrayNonEmpty(contactIds) ||
+            list === undefined ||
+            add.isPending
+          ) {
             return;
           }
 
