@@ -662,4 +662,111 @@ describe("Instance settings", () => {
       Deferred.doneUnsafe(releaseSave, Effect.succeed(true));
     }
   });
+
+  it("toggles anonymous usage telemetry, keeps edits made mid-save, and saves once at a time", async () => {
+    let saves = 0;
+    let saved: unknown;
+    let answer: ((value: undefined) => void) | undefined;
+
+    // oxlint-disable-next-line promise/avoid-new -- the test holds this response open and answers it itself.
+    const answered = new Promise<undefined>((resolve) => {
+      answer = resolve;
+    });
+
+    answerSettings({ signUp: "invite-only", systemMailer: SAVED });
+    server.use(
+      http.put(`${SETTINGS}/telemetry`, async ({ request }) => {
+        saves += 1;
+        saved = await request.json();
+        await answered;
+
+        return HttpResponse.json({
+          signUp: "invite-only",
+          systemMailer: SAVED,
+          telemetry: { enabled: false, source: "settings" },
+        });
+      })
+    );
+    renderPage();
+
+    const section = within(
+      await screen.findByRole("region", { name: "Usage telemetry" })
+    );
+
+    const toggle = section.getByRole("switch", {
+      name: "Send anonymous usage telemetry",
+    });
+
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(section.getByRole("button", { name: "Save changes" }));
+    await expect.poll(() => saves).toBe(1);
+
+    fireEvent.click(toggle);
+    fireEvent.click(section.getByRole("button", { name: "Saving…" }));
+    answer?.(undefined);
+
+    await expect(
+      screen.findByText("Saved usage telemetry")
+    ).resolves.toBeDefined();
+    expect({
+      checked: toggle.getAttribute("aria-checked"),
+      saved,
+      saves,
+    }).toStrictEqual({
+      checked: "true",
+      saved: { enabled: false },
+      saves: 1,
+    });
+  });
+
+  it("shows telemetry disabled by environment variables as read-only", async () => {
+    answerSettings({
+      signUp: "invite-only",
+      systemMailer: SAVED,
+      telemetry: { enabled: false, source: "environment" },
+    });
+    renderPage();
+
+    const section = within(
+      await screen.findByRole("region", { name: "Usage telemetry" })
+    );
+
+    expect(section.getByText("Disabled")).toBeDefined();
+    expect(section.getByText("DISABLE_TELEMETRY")).toBeDefined();
+    expect(section.getByText("DO_NOT_TRACK")).toBeDefined();
+    expect(section.queryByRole("switch")).toBeNull();
+    expect(section.queryByRole("button", { name: "Save changes" })).toBeNull();
+  });
+
+  it("shows an error when saving usage telemetry fails and clears it when toggled", async () => {
+    answerSettings({ signUp: "invite-only", systemMailer: SAVED });
+    server.use(
+      http.put(`${SETTINGS}/telemetry`, () =>
+        HttpResponse.json(
+          { _tag: "TelemetryDisabledByEnvironment" },
+          { status: 409 }
+        )
+      )
+    );
+    renderPage();
+
+    const section = within(
+      await screen.findByRole("region", { name: "Usage telemetry" })
+    );
+
+    fireEvent.click(section.getByRole("button", { name: "Save changes" }));
+
+    await expect(section.findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "Environment variables on the server now disable telemetry. Reload the page to see them."
+    );
+
+    fireEvent.click(
+      section.getByRole("switch", { name: "Send anonymous usage telemetry" })
+    );
+    expect(section.queryByRole("alert")).toBeNull();
+  });
 });

@@ -46,6 +46,7 @@ export interface InstanceAdminAccount {
   readonly name: typeof PersonName.Type;
   readonly email: typeof EmailAddress.Type;
   readonly password: string;
+  readonly telemetryEnabled?: boolean | undefined;
   readonly turnstileToken?: string | null | undefined;
 }
 
@@ -85,11 +86,19 @@ export const useSetUpInstance = () =>
     mutationFn: async (account: InstanceAdminAccount) => {
       await callApi((client) =>
         client.instance.setUp({
-          payload: {
-            email: account.email,
-            name: account.name,
-            password: Redacted.make(account.password),
-          },
+          payload:
+            account.telemetryEnabled === undefined
+              ? {
+                  email: account.email,
+                  name: account.name,
+                  password: Redacted.make(account.password),
+                }
+              : {
+                  email: account.email,
+                  name: account.name,
+                  password: Redacted.make(account.password),
+                  telemetryEnabled: account.telemetryEnabled,
+                },
         })
       );
 
@@ -141,6 +150,19 @@ export const useUpdateSignUp = () => {
     mutationFn: (signUp: SignUpPolicy) =>
       callApi((client) =>
         client.instance.updateSignUp({ payload: { signUp } })
+      ),
+    onSuccess: save,
+  });
+};
+
+/** Enables or disables anonymous server-side usage telemetry. */
+export const useUpdateTelemetry = () => {
+  const save = useSaveSettings();
+
+  return useMutation({
+    mutationFn: (enabled: boolean) =>
+      callApi((client) =>
+        client.instance.updateTelemetry({ payload: { enabled } })
       ),
     onSuccess: save,
   });

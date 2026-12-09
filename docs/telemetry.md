@@ -12,7 +12,7 @@ DISABLE_TELEMETRY=true
 
 Mailquilt also honors the standard [`DO_NOT_TRACK=1`](https://consoledonottrack.com/) environment variable.
 
-You can also disable telemetry at runtime without restarting the server via the Instance Admin API (`PUT /api/instance/settings/telemetry` with `{ "enabled": false }`) or during first-run setup (`POST /api/instance/setup` with `"telemetryEnabled": false`). Environment variables always take precedence over the saved setting.
+You can also turn telemetry off during first-run setup or anytime in **Instance settings → Usage telemetry** (backed by `POST /api/instance/setup` and `PUT /api/instance/settings/telemetry`) without restarting the server. Environment variables always take precedence over the saved setting.
 
 Telemetry is also automatically disabled when:
 
