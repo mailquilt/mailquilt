@@ -692,15 +692,14 @@ const TelemetrySection = ({
 }) => {
   const update = useUpdateTelemetry();
   const toasts = useConfirmationToast();
-  const [edited, setEdited] = useState<boolean | null>(null);
-  const chosen = edited ?? telemetry.enabled;
-  const formId = useId();
+  const [pendingValue, setPendingValue] = useState<boolean | null>(null);
+  const checked = pendingValue ?? telemetry.enabled;
   const switchId = useId();
   const labelId = useId();
   const descId = useId();
 
   const about =
-    "Anonymous server-side counts and provider types help prioritize what Mailquilt builds next.";
+    "Anonymous server-side counts, feature usage, and provider types help prioritize what Mailquilt builds next.";
 
   if (telemetry.source === "environment") {
     return (
@@ -720,38 +719,9 @@ const TelemetrySection = ({
   }
 
   return (
-    <SettingsSection
-      about={about}
-      footer={
-        <BusyButton
-          busy={update.isPending}
-          busyLabel="Saving…"
-          form={formId}
-          type="submit"
-          variant="primary"
-        >
-          Save changes
-        </BusyButton>
-      }
-      title="Usage telemetry"
-    >
-      <form
-        className="flex flex-col gap-5"
-        id={formId}
-        onSubmit={(event) => {
-          event.preventDefault();
-
-          if (!update.isPending) {
-            update.mutate(chosen, {
-              onSuccess: (_, saved) => {
-                setEdited((now) => (now === saved ? null : now));
-                toasts.add({ title: "Saved usage telemetry" });
-              },
-            });
-          }
-        }}
-      >
-        <div className="flex items-start justify-between gap-6 rounded-lg bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline">
+    <SettingsSection about={about} title="Usage telemetry">
+      <div className="flex flex-col gap-4">
+        <div className="flex items-start justify-between gap-6">
           <div className="flex min-w-0 flex-col gap-1">
             <label
               className="cursor-pointer text-base font-medium text-kumo-strong"
@@ -770,17 +740,32 @@ const TelemetrySection = ({
           </div>
           <div className="shrink-0 pt-0.5">
             <Switch
+              aria-busy={update.isPending}
               aria-describedby={descId}
               aria-labelledby={labelId}
-              checked={chosen}
+              checked={checked}
               className="relative after:absolute after:-inset-x-2 after:-inset-y-2.5"
               id={switchId}
-              onCheckedChange={(checked) => {
+              onCheckedChange={(next) => {
+                if (update.isPending) {
+                  return;
+                }
+
                 if (update.isError) {
                   update.reset();
                 }
 
-                setEdited(checked);
+                setPendingValue(next);
+                update.mutate(next, {
+                  onSettled: () => setPendingValue(null),
+                  onSuccess: (_, saved) => {
+                    toasts.add({
+                      title: saved
+                        ? "Usage telemetry turned on"
+                        : "Usage telemetry turned off",
+                    });
+                  },
+                });
               }}
             />
           </div>
@@ -793,7 +778,7 @@ const TelemetrySection = ({
             variant="error"
           />
         ) : null}
-      </form>
+      </div>
     </SettingsSection>
   );
 };

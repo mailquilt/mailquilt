@@ -663,7 +663,7 @@ describe("Instance settings", () => {
     }
   });
 
-  it("toggles anonymous usage telemetry, keeps edits made mid-save, and saves once at a time", async () => {
+  it("saves anonymous usage telemetry immediately on toggle, ignores clicks while saving, and shows a toast", async () => {
     let saves = 0;
     let saved: unknown;
     let answer: ((value: undefined) => void) | undefined;
@@ -699,24 +699,20 @@ describe("Instance settings", () => {
 
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-
-    fireEvent.click(section.getByRole("button", { name: "Save changes" }));
     await expect.poll(() => saves).toBe(1);
 
     fireEvent.click(toggle);
-    fireEvent.click(section.getByRole("button", { name: "Saving…" }));
     answer?.(undefined);
 
     await expect(
-      screen.findByText("Saved usage telemetry")
+      screen.findByText("Usage telemetry turned off")
     ).resolves.toBeDefined();
     expect({
       checked: toggle.getAttribute("aria-checked"),
       saved,
       saves,
     }).toStrictEqual({
-      checked: "true",
+      checked: "false",
       saved: { enabled: false },
       saves: 1,
     });
@@ -738,10 +734,9 @@ describe("Instance settings", () => {
     expect(section.getByText("DISABLE_TELEMETRY")).toBeDefined();
     expect(section.getByText("DO_NOT_TRACK")).toBeDefined();
     expect(section.queryByRole("switch")).toBeNull();
-    expect(section.queryByRole("button", { name: "Save changes" })).toBeNull();
   });
 
-  it("shows an error when saving usage telemetry fails and clears it when toggled", async () => {
+  it("reverts the switch and shows an error when toggling usage telemetry fails", async () => {
     answerSettings({ signUp: "invite-only", systemMailer: SAVED });
     server.use(
       http.put(`${SETTINGS}/telemetry`, () =>
@@ -757,16 +752,16 @@ describe("Instance settings", () => {
       await screen.findByRole("region", { name: "Usage telemetry" })
     );
 
-    fireEvent.click(section.getByRole("button", { name: "Save changes" }));
+    const toggle = section.getByRole("switch", {
+      name: "Send anonymous usage telemetry",
+    });
+
+    fireEvent.click(toggle);
 
     await expect(section.findByRole("alert")).resolves.toHaveProperty(
       "textContent",
       "Environment variables on the server now disable telemetry. Reload the page to see them."
     );
-
-    fireEvent.click(
-      section.getByRole("switch", { name: "Send anonymous usage telemetry" })
-    );
-    expect(section.queryByRole("alert")).toBeNull();
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
   });
 });
