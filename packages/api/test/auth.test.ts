@@ -156,6 +156,14 @@ const SocialSignInResponse = Schema.Struct({
   url: Schema.String,
 });
 
+const SignUpResponse = Schema.Struct({
+  token: Schema.NullOr(Schema.String),
+  user: Schema.Struct({
+    email: Schema.String,
+    name: Schema.String,
+  }),
+});
+
 const URL_IN_EMAIL = /https?:\/\/\S+/u;
 
 const linkInEmailsFor = (email: string, subject: string) =>
@@ -2153,6 +2161,53 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
           members[0]?.name,
           "m".repeat(MAX_PERSON_NAME_LENGTH)
         );
+      })
+  );
+
+  test.effect(
+    "returns the same trimmed name on sign-up whether or not a verified account already exists",
+    () =>
+      Effect.gen(function* signUpTrimmedNameParity() {
+        const email = uniqueEmail();
+
+        const firstResponse = yield* send("POST", "/api/auth/sign-up/email", {
+          body: { email, name: " Ada ", password: PASSWORD },
+          headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(firstResponse.status, 200);
+
+        const firstBody = yield* Effect.promise(() =>
+          firstResponse.json()
+        ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(SignUpResponse)));
+
+        assert.strictEqual(firstBody.user.name, "Ada");
+
+        const verifyLink = yield* verificationLinkFor(email);
+
+        assert.isDefined(verifyLink);
+
+        const verified = yield* send("GET", verifyLink.slice(APP_URL.length));
+
+        assert.strictEqual(verified.status, 302);
+
+        const duplicateResponse = yield* send(
+          "POST",
+          "/api/auth/sign-up/email",
+          {
+            body: { email, name: " Ada ", password: PASSWORD },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(duplicateResponse.status, 200);
+
+        const duplicateBody = yield* Effect.promise(() =>
+          duplicateResponse.json()
+        ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(SignUpResponse)));
+
+        assert.strictEqual(duplicateBody.user.name, "Ada");
+        assert.strictEqual(duplicateBody.user.name, firstBody.user.name);
       })
   );
 });

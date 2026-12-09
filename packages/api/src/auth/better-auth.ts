@@ -1114,7 +1114,7 @@ export const makeAuth: Effect.Effect<
             });
           }
 
-          parseSignUpPersonName(name.value.name);
+          const trimmedName = parseSignUpPersonName(name.value.name);
 
           const password = Schema.decodeUnknownOption(SignUpPasswordBody)(
             ctx.body
@@ -1132,7 +1132,14 @@ export const makeAuth: Effect.Effect<
           await checkNewAccountAllowed(email.value.email);
           await revokeUnprovenUnverifiedUser(email.value.email);
 
-          return;
+          return {
+            context: {
+              body: {
+                ...ctx.body,
+                name: trimmedName,
+              },
+            },
+          };
         }
 
         if (ctx.path === "/reset-password") {
