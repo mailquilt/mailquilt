@@ -28,6 +28,8 @@ import {
   SmtpProvider,
   StartScheduledCampaign,
 } from "@repo/core";
+import { DatabaseLive } from "@repo/db";
+import { migrateDatabase } from "@repo/db/migrate";
 import { emptyDatabase, PostgresLive } from "@repo/db/testing";
 import {
   CampaignIdSchema,
@@ -41,6 +43,7 @@ import {
   Deferred,
   Effect,
   Exit,
+  Fiber,
   Layer,
   Logger,
   Option,
@@ -52,6 +55,8 @@ import { Dns } from "effect/net";
 import { SqlClient } from "effect/sql";
 import { PgBoss, TestClock } from "pg-boss";
 import type {
+  BamEvent,
+  BamStatusSummary,
   Job,
   QueueOptions,
   ScheduleOptions,
@@ -59,16 +64,22 @@ import type {
   WorkHandler,
 } from "pg-boss";
 
+import { migrateOnBoot } from "../src/migrate.ts";
 import {
   acquireBoss,
   Boss,
   BOSS_STOP_TIMEOUT_MS,
   consumeQueueJobs,
+  createMigrationBossOptions,
+  createRuntimeBossOptions,
   logBossError,
   MAINTENANCE_QUEUE_OPTIONS,
+  migratePgBoss,
+  PG_BOSS_MIGRATION_SESSION_STATEMENTS,
   PgBossLive,
   QueueWorkersLive,
   runMaintenanceJob,
+  runPgBossMigration,
 } from "../src/queue.ts";
 import type { BossErrorEvent } from "../src/queue.ts";
 
@@ -118,9 +129,20 @@ const batch = (number: number) =>
     organizationId: OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q"),
   });
 
+const runtimeQueueIn = (url: string) =>
+  PgBossLive.pipe(
+    Layer.provideMerge(PgClient.layer({ url: Redacted.make(url) })),
+    Layer.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnv({ env: { DATABASE_URL: url } })
+      )
+    )
+  );
+
 const queueIn = (url: string) =>
   PgBossLive.pipe(
     Layer.provideMerge(PgClient.layer({ url: Redacted.make(url) })),
+    Layer.provide(Layer.effectDiscard(migratePgBoss)),
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromEnv({ env: { DATABASE_URL: url } })
@@ -329,6 +351,118 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           [],
           ["cmp_01h455vb4pex5vsknk084sn02q"],
         ]);
+      })
+  );
+
+  it.effect(
+    "installs the pg-boss schema during boot migration without hitting the role statement_timeout",
+    () =>
+      Effect.gen(function* slowMigrationUnderRoleTimeout() {
+        const url = yield* emptyDatabase;
+
+        const env = ConfigProvider.layer(
+          ConfigProvider.fromEnv({ env: { DATABASE_URL: url } })
+        );
+
+        yield* migrateDatabase.pipe(
+          Effect.provide(DatabaseLive),
+          Effect.provide(PgClient.layer({ url: Redacted.make(url) }))
+        );
+
+        yield* Effect.gen(function* lowerRoleTimeout() {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql.unsafe(
+            "do $$ begin execute format('alter role %I in database %I set statement_timeout = %L', current_user, current_database(), '150ms'); end $$"
+          );
+        }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
+
+        const lockAcquired = yield* Deferred.make<undefined>();
+
+        const lockHolder = yield* Effect.scoped(
+          Effect.gen(function* holdPgBossLock() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql.withTransaction(
+              Effect.gen(function* lockAndWait() {
+                yield* sql.unsafe("set local statement_timeout = 0");
+                yield* sql.unsafe(
+                  "select pg_advisory_xact_lock(('x' || encode(sha224((current_database() || '.pgboss.pgboss')::bytea), 'hex'))::bit(64)::bigint)"
+                );
+                yield* Deferred.succeed(lockAcquired, undefined);
+                yield* sql.unsafe("select pg_sleep(0.35)");
+              })
+            );
+          }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })))
+        ).pipe(Effect.forkChild);
+
+        yield* Deferred.await(lockAcquired);
+
+        yield* migrateOnBoot.pipe(Effect.provide(env));
+
+        yield* Effect.gen(function* verifyQueueUsable() {
+          yield* enqueueIn("commits", 1);
+          const jobs = yield* queuedJobs;
+
+          assert.strictEqual(jobs.length, 1);
+        }).pipe(Effect.provide(runtimeQueueIn(url)));
+
+        yield* Fiber.join(lockHolder);
+      })
+  );
+
+  it.effect(
+    "drains slow pg-boss background async migrations during boot migration without hitting the role statement_timeout",
+    () =>
+      Effect.gen(function* slowBamUnderRoleTimeout() {
+        const url = yield* emptyDatabase;
+
+        const env = ConfigProvider.layer(
+          ConfigProvider.fromEnv({ env: { DATABASE_URL: url } })
+        );
+
+        yield* migrateOnBoot.pipe(Effect.provide(env));
+
+        yield* Effect.gen(function* seedSlowBamAndLowerTimeout() {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql.unsafe(
+            "do $$ begin execute format('alter role %I in database %I set statement_timeout = %L', current_user, current_database(), '150ms'); end $$"
+          );
+          yield* sql.unsafe("update pgboss.version set bam_on = null");
+          yield* sql.unsafe(
+            "insert into pgboss.bam (name, version, status, table_name, command) values ('test_slow_bam', 46, 'pending', 'job_common', 'select pg_sleep(0.35)')"
+          );
+        }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
+
+        yield* migratePgBoss.pipe(Effect.provide(env));
+
+        const rows = yield* Effect.gen(function* readBamStatus() {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql<{
+            readonly error: string | null;
+            readonly status: string;
+          }>`select status, error from pgboss.bam where name = 'test_slow_bam'`
+            .withoutTransform;
+        }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
+
+        assert.deepStrictEqual(rows, [{ error: null, status: "completed" }]);
+      })
+  );
+
+  it.effect(
+    "refuses to run schema installation from the runtime queue pool when migrations have not run",
+    () =>
+      Effect.gen(function* runtimeDoesNotMigrate() {
+        const url = yield* emptyDatabase;
+
+        const exit = yield* Layer.build(runtimeQueueIn(url)).pipe(
+          Effect.scoped,
+          Effect.exit
+        );
+
+        assert.isTrue(Exit.isFailure(exit));
       })
   );
 });
@@ -1003,6 +1137,115 @@ describe("QueueWorkersLive and maintenance", () => {
           created.find((entry) => entry.name === MAINTENANCE_QUEUE)?.options,
           MAINTENANCE_QUEUE_OPTIONS
         );
+      })
+  );
+
+  vitestIt.effect(
+    "configures the runtime queue pool without automatic migrations or reindexing and configures the migration pool for schema and BAM only",
+    () =>
+      Effect.sync(() => {
+        const url = "postgres://mailquilt:secret@localhost:5432/mailquilt";
+
+        assert.deepStrictEqual(createRuntimeBossOptions(url), {
+          application_name: "mailquilt-queue",
+          connectionString: url,
+          migrate: false,
+          reindex: false,
+        });
+
+        assert.deepStrictEqual(createMigrationBossOptions(url), {
+          application_name: "mailquilt-queue-migrate",
+          bamIntervalSeconds: 10,
+          connectionString: url,
+          max: 2,
+          migrate: true,
+          registerInstance: false,
+          reindex: false,
+          schedule: false,
+          supervise: false,
+        });
+      })
+  );
+
+  vitestIt.effect(
+    "clears session statement_timeout before starting pg-boss migrations, surfaces failed BAM commands, and closes the migration pool",
+    () =>
+      Effect.gen(function* migrationLifecycle() {
+        const events: string[] = [];
+        let appliedStatements: readonly string[] = [];
+        let bamListener: ((event: BamEvent) => void) | undefined;
+        let stoppedWith: StopOptions | undefined;
+
+        const missingHookExit = yield* runPgBossMigration(() => ({
+          getBamStatus: () => Promise.resolve([]),
+          getDb: () => ({
+            executeSql: () => Promise.resolve({ rows: [] }),
+          }),
+          isBamWorking: () => false,
+          onBam: () => {},
+          onError: () => {},
+          start: () => Promise.resolve(),
+          stop: () => Promise.resolve(),
+        })).pipe(Effect.exit);
+
+        assert.isTrue(Exit.isFailure(missingHookExit));
+
+        const bamFailureExit = yield* runPgBossMigration(() => ({
+          getBamStatus: () =>
+            Promise.resolve([
+              {
+                count: 1,
+                lastCreatedOn: new Date(),
+                status: "pending",
+              } satisfies BamStatusSummary,
+            ]),
+          getDb: () => ({
+            executeSql: () => Promise.resolve({ rows: [] }),
+            setSessionStatements: (statements: string[]) => {
+              events.push("setSessionStatements");
+              appliedStatements = statements;
+
+              return Promise.resolve();
+            },
+          }),
+          isBamWorking: () => true,
+          onBam: (listener) => {
+            bamListener = listener;
+          },
+          onError: () => {},
+          start: () => {
+            events.push("start");
+            bamListener?.({
+              error: "index build failed",
+              id: "bam-1",
+              name: "job_i14",
+              status: "failed",
+              table: "job_common",
+            });
+
+            return Promise.resolve();
+          },
+          stop: (options?: StopOptions) => {
+            events.push("stop");
+            stoppedWith = options;
+
+            return Promise.resolve();
+          },
+        })).pipe(Effect.exit);
+
+        assert.isTrue(Exit.isFailure(bamFailureExit));
+        assert.deepStrictEqual(events, [
+          "setSessionStatements",
+          "start",
+          "stop",
+        ]);
+        assert.deepStrictEqual(appliedStatements, [
+          ...PG_BOSS_MIGRATION_SESSION_STATEMENTS,
+        ]);
+        assert.deepStrictEqual(stoppedWith, {
+          close: true,
+          graceful: false,
+        });
       })
   );
 });

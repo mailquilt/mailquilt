@@ -1,3 +1,5 @@
+import { setTimeout as sleepMs } from "node:timers/promises";
+
 import type {
   Campaigns,
   CloudflareEmailProvider,
@@ -54,6 +56,7 @@ import {
 import type { Dns } from "effect/net";
 import { SqlClient } from "effect/sql";
 import { PgBoss } from "pg-boss";
+import type { BamEvent, BamStatusSummary } from "pg-boss";
 
 const MESSAGES_QUEUE = "mailquilt";
 
@@ -211,6 +214,185 @@ export const logBossError = (error: BossErrorEvent) =>
  */
 export const BOSS_STOP_TIMEOUT_MS = 20_000;
 
+/**
+ * Session statements applied to every connection opened by the short-lived
+ * `pg-boss` migration pool so schema creation, upgrades, and BAM
+ * `CREATE INDEX CONCURRENTLY` builds are never aborted by the role's 30s
+ * `statement_timeout` (SQLSTATE `57014`).
+ */
+export const PG_BOSS_MIGRATION_SESSION_STATEMENTS = [
+  "SET statement_timeout = 0",
+  "SET idle_in_transaction_session_timeout = 0",
+] as const;
+
+const MIGRATION_BAM_INTERVAL_SECONDS = 10;
+
+const MIGRATION_POOL_MAX = 2;
+
+const BAM_DRAIN_POLL_INTERVAL_MS = 100;
+
+/**
+ * Runtime `PgBoss` constructor options for `BossLive`.
+ *
+ * Schema installation, upgrades, and BAM async index builds run during
+ * `migrateOnBoot` (`migratePgBoss`) with `statement_timeout` cleared. The
+ * runtime pool therefore sets `migrate: false` (verifying the schema version
+ * without running DDL) and `reindex: false` (keeping `index_bloat` detection
+ * warnings while preventing unbounded `REINDEX INDEX CONCURRENTLY` under the
+ * role's 30s `statement_timeout`).
+ */
+export const createRuntimeBossOptions = (connectionString: string) =>
+  ({
+    application_name: "mailquilt-queue",
+    connectionString,
+    migrate: false,
+    reindex: false,
+  }) as const;
+
+/**
+ * Constructor options for the short-lived `PgBoss` instance that installs or
+ * migrates the `pgboss` schema during boot. Disables supervision, scheduling,
+ * reindexing, and instance registration so only schema installation/migration
+ * and BAM async index builds run on the dedicated pool.
+ */
+export const createMigrationBossOptions = (connectionString: string) =>
+  ({
+    application_name: "mailquilt-queue-migrate",
+    bamIntervalSeconds: MIGRATION_BAM_INTERVAL_SECONDS,
+    connectionString,
+    max: MIGRATION_POOL_MAX,
+    migrate: true,
+    registerInstance: false,
+    reindex: false,
+    schedule: false,
+    supervise: false,
+  }) as const;
+
+export interface BossMigrationLifecycle {
+  readonly getBamStatus: PgBoss["getBamStatus"];
+  readonly getDb: PgBoss["getDb"];
+  readonly isBamWorking: PgBoss["isBamWorking"];
+  readonly onBam: (listener: (event: BamEvent) => void) => void;
+  readonly onError: (listener: (error: BossErrorEvent) => void) => void;
+  readonly start: () => Promise<void>;
+  readonly stop: PgBoss["stop"];
+}
+
+const hasIncompleteBam = (statuses: readonly BamStatusSummary[]) =>
+  statuses.some((entry) => entry.status !== "completed" && entry.count > 0);
+
+const waitForBamDrain = (
+  instance: BossMigrationLifecycle,
+  getFailure: () => Error | undefined
+) =>
+  Effect.gen(function* drainBam() {
+    let drained = false;
+
+    while (!drained) {
+      const failure = getFailure();
+
+      if (failure !== undefined) {
+        return yield* Effect.die(failure);
+      }
+
+      const statuses = yield* Effect.promise(() => instance.getBamStatus());
+
+      if (!hasIncompleteBam(statuses) && !instance.isBamWorking()) {
+        drained = true;
+      } else {
+        yield* Effect.tryPromise({
+          catch: () => null,
+          try: (signal) =>
+            sleepMs(BAM_DRAIN_POLL_INTERVAL_MS, undefined, { signal }),
+        }).pipe(Effect.ignore);
+      }
+    }
+  });
+
+/**
+ * Installs or migrates the `pgboss` schema and drains any queued BAM async
+ * index builds with `statement_timeout` and `idle_in_transaction_session_timeout`
+ * cleared on every connection in the migration pool, then closes the pool.
+ */
+export const runPgBossMigration = <T extends BossMigrationLifecycle>(
+  create: () => T
+) =>
+  Effect.gen(function* executeBossMigration() {
+    const context = yield* Effect.context<never>();
+    const runFork = Effect.runForkWith(context);
+
+    let bamFailure: Error | undefined;
+
+    yield* Effect.acquireUseRelease(
+      Effect.promise(async () => {
+        const instance = create();
+
+        instance.onError((error) => {
+          runFork(logBossError(error));
+        });
+        instance.onBam((event) => {
+          if (event.status === "failed") {
+            bamFailure = new Error(
+              `pg-boss background migration "${event.name}" failed: ${event.error ?? "unknown error"}`
+            );
+          }
+        });
+
+        const db = instance.getDb();
+
+        if (db.setSessionStatements === undefined) {
+          throw new Error(
+            "pg-boss database adapter does not support setSessionStatements"
+          );
+        }
+
+        await db.setSessionStatements([
+          ...PG_BOSS_MIGRATION_SESSION_STATEMENTS,
+        ]);
+
+        return instance;
+      }),
+      (instance) =>
+        Effect.gen(function* startAndDrain() {
+          yield* Effect.promise(() => instance.start());
+          yield* waitForBamDrain(instance, () => bamFailure);
+        }),
+      (instance) =>
+        Effect.promise(() => instance.stop({ close: true, graceful: false }))
+    );
+  });
+
+/**
+ * Installs or migrates the `pgboss` schema on `DATABASE_URL` with
+ * `statement_timeout` cleared, drains any pending BAM async index builds, and
+ * closes its dedicated connection pool afterwards.
+ */
+export const migratePgBoss = Effect.gen(function* runPgBossMigrate() {
+  const url = yield* Config.Redacted("DATABASE_URL");
+
+  yield* runPgBossMigration(() => {
+    const instance = new PgBoss(
+      createMigrationBossOptions(Redacted.value(url))
+    );
+
+    return {
+      getBamStatus: instance.getBamStatus.bind(instance),
+      getDb: instance.getDb.bind(instance),
+      isBamWorking: instance.isBamWorking.bind(instance),
+      onBam: (listener) => {
+        instance.on("bam", listener);
+      },
+      onError: (listener) => {
+        instance.on("error", listener);
+      },
+      start: async () => {
+        await instance.start();
+      },
+      stop: instance.stop.bind(instance),
+    };
+  });
+});
+
 export interface QueueBoss {
   readonly insert: PgBoss["insert"];
   readonly offWork: PgBoss["offWork"];
@@ -278,10 +460,9 @@ const BossLive = Layer.effect(
     const url = yield* Config.Redacted("DATABASE_URL");
 
     return yield* acquireBoss(() => {
-      const instance = new PgBoss({
-        application_name: "mailquilt-queue",
-        connectionString: Redacted.value(url),
-      });
+      const instance = new PgBoss(
+        createRuntimeBossOptions(Redacted.value(url))
+      );
 
       return {
         createQueue: instance.createQueue.bind(instance),
