@@ -27,6 +27,8 @@ import type { ReceivedEmail } from "./mailpit.ts";
 
 const ACCOUNT_ID = "023e105f4ecef8ad9ca31a8372d0c353";
 
+const SECOND_ACCOUNT_ID = "1a2b3c4d5e6f708192a3b4c5d6e7f809";
+
 const API_TOKEN = "test-cloudflare-api-token";
 
 const SETTINGS: CloudflareEmailSettings = {
@@ -35,6 +37,15 @@ const SETTINGS: CloudflareEmailSettings = {
 };
 
 const SEND_URL = `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/email/sending/send`;
+
+const ACCOUNTS_URL =
+  "https://api.cloudflare.com/client/v4/accounts?per_page=50";
+
+const TOKEN_VERIFY_URL =
+  "https://api.cloudflare.com/client/v4/user/tokens/verify";
+
+const limitsUrl = (accountId: string) =>
+  `https://api.cloudflare.com/client/v4/accounts/${accountId}/email/sending/limits`;
 
 const MESSAGE_ID = "<aB3xK9mP2qR5sT8uV0wX1yZ4cD6fG7hJ9kL0@acme.example>";
 
@@ -106,6 +117,9 @@ class CloudflareEndpoint extends Context.Service<
   {
     readonly requests: Effect.Effect<readonly RecordedRequest[]>;
     readonly answerNextWith: (response: PlannedResponse) => Effect.Effect<void>;
+    readonly answerWith: (
+      ...responses: readonly PlannedResponse[]
+    ) => Effect.Effect<void>;
   }
 >()("test/CloudflareEndpoint") {}
 
@@ -122,7 +136,7 @@ const CloudflareEndpointLive = Layer.effectContext(
   Effect.gen(function* cloudflareEndpoint() {
     const requests = yield* Ref.make<readonly RecordedRequest[]>([]);
 
-    const next = yield* Ref.make(Option.none<PlannedResponse>());
+    const queue = yield* Ref.make<readonly PlannedResponse[]>([]);
 
     const http = HttpClient.make((request) =>
       Effect.gen(function* answer() {
@@ -132,7 +146,10 @@ const CloudflareEndpointLive = Layer.effectContext(
         ]);
 
         const response = Option.getOrElse(
-          yield* Ref.getAndSet(next, Option.none()),
+          yield* Ref.modify(queue, (planned) => [
+            Option.fromUndefinedOr(planned[0]),
+            planned.slice(1),
+          ]),
           () => SENT
         );
 
@@ -171,7 +188,8 @@ const CloudflareEndpointLive = Layer.effectContext(
 
     return Context.make(HttpClient.HttpClient, http).pipe(
       Context.add(CloudflareEndpoint, {
-        answerNextWith: (response) => Ref.set(next, Option.some(response)),
+        answerNextWith: (response) => Ref.set(queue, [response]),
+        answerWith: (...responses) => Ref.set(queue, responses),
         requests: Ref.get(requests),
       })
     );
@@ -530,6 +548,334 @@ layer(CloudflareLive)("Cloudflare Email Provider", (test) => {
           assert.isTrue(outcome.detail.endsWith("…"));
           assert.isTrue(outcome.detail.startsWith("10001: Invalid request: "));
         }
+      })
+  );
+});
+
+type CloudflareInspectPayload =
+  | readonly { readonly id: string; readonly name: string }[]
+  | { readonly daily_limit: number }
+  | { readonly status: string };
+
+const okJson = (result: CloudflareInspectPayload) =>
+  ({
+    body: JSON.stringify({
+      errors: [],
+      messages: [],
+      result,
+      success: true,
+    }),
+    status: 200,
+  }) satisfies RecordedResponse;
+
+layer(CloudflareLive)("Cloudflare Email Provider inspect", (test) => {
+  test.effect(
+    "discovers a single valid account and checks Email Sending limits with bearer auth",
+    () =>
+      Effect.gen(function* discoversSingleAccount() {
+        const cloudflare = yield* CloudflareEmailProvider;
+        const endpoint = yield* CloudflareEndpoint;
+        const before = (yield* endpoint.requests).length;
+
+        yield* endpoint.answerWith(
+          okJson([
+            { id: ACCOUNT_ID, name: "Acme Account" },
+            { id: "not-a-valid-32-hex-id", name: "Ignored Account" },
+          ]),
+          okJson({ daily_limit: 1000 })
+        );
+
+        const result = yield* cloudflare.inspect({
+          apiToken: Redacted.make(API_TOKEN),
+        });
+
+        assert.deepStrictEqual(result, {
+          accountLookupAllowed: true,
+          accounts: [{ id: ACCOUNT_ID, name: "Acme Account" }],
+          provider: "cloudflare",
+          selectedAccountId: ACCOUNT_ID,
+          sendingReady: true,
+        });
+
+        const recorded = (yield* endpoint.requests).slice(before);
+
+        assert.lengthOf(recorded, 2);
+        assert.strictEqual(recorded[0]?.request.method, "GET");
+        assert.strictEqual(recorded[0]?.request.url, ACCOUNTS_URL);
+        assert.strictEqual(
+          recorded[0]?.request.headers.authorization,
+          `Bearer ${API_TOKEN}`
+        );
+        assert.isUndefined(recorded[0]?.body);
+        assert.strictEqual(recorded[1]?.request.method, "GET");
+        assert.strictEqual(recorded[1]?.request.url, limitsUrl(ACCOUNT_ID));
+        assert.strictEqual(
+          recorded[1]?.request.headers.authorization,
+          `Bearer ${API_TOKEN}`
+        );
+        assert.isUndefined(recorded[1]?.body);
+      })
+  );
+
+  test.effect(
+    "checks Email Sending limits directly when an explicit account ID is provided",
+    () =>
+      Effect.gen(function* explicitAccountId() {
+        const cloudflare = yield* CloudflareEmailProvider;
+        const endpoint = yield* CloudflareEndpoint;
+        const before = (yield* endpoint.requests).length;
+
+        yield* endpoint.answerWith(okJson({ daily_limit: 5000 }));
+
+        const result = yield* cloudflare.inspect(
+          { apiToken: Redacted.make(API_TOKEN) },
+          SECOND_ACCOUNT_ID
+        );
+
+        assert.deepStrictEqual(result, {
+          accountLookupAllowed: true,
+          accounts: [],
+          provider: "cloudflare",
+          selectedAccountId: SECOND_ACCOUNT_ID,
+          sendingReady: true,
+        });
+
+        const recorded = (yield* endpoint.requests).slice(before);
+
+        assert.lengthOf(recorded, 1);
+        assert.strictEqual(recorded[0]?.request.method, "GET");
+        assert.strictEqual(
+          recorded[0]?.request.url,
+          limitsUrl(SECOND_ACCOUNT_ID)
+        );
+        assert.strictEqual(
+          recorded[0]?.request.headers.authorization,
+          `Bearer ${API_TOKEN}`
+        );
+      })
+  );
+
+  test.effect(
+    "returns discovered accounts without checking limits when multiple accounts match",
+    () =>
+      Effect.gen(function* multipleAccounts() {
+        const cloudflare = yield* CloudflareEmailProvider;
+        const endpoint = yield* CloudflareEndpoint;
+        const before = (yield* endpoint.requests).length;
+
+        yield* endpoint.answerWith(
+          okJson([
+            { id: ACCOUNT_ID, name: "Primary" },
+            { id: SECOND_ACCOUNT_ID, name: "Secondary" },
+          ])
+        );
+
+        const result = yield* cloudflare.inspect({
+          apiToken: Redacted.make(API_TOKEN),
+        });
+
+        assert.deepStrictEqual(result, {
+          accountLookupAllowed: true,
+          accounts: [
+            { id: ACCOUNT_ID, name: "Primary" },
+            { id: SECOND_ACCOUNT_ID, name: "Secondary" },
+          ],
+          provider: "cloudflare",
+          selectedAccountId: null,
+          sendingReady: false,
+        });
+
+        const recorded = (yield* endpoint.requests).slice(before);
+
+        assert.lengthOf(recorded, 1);
+        assert.strictEqual(recorded[0]?.request.url, ACCOUNTS_URL);
+      })
+  );
+
+  test.effect(
+    "degrades gracefully when account lookup is denied but token verification reports active",
+    () =>
+      Effect.gen(function* narrowActiveToken() {
+        const cloudflare = yield* CloudflareEmailProvider;
+        const endpoint = yield* CloudflareEndpoint;
+        const before = (yield* endpoint.requests).length;
+
+        yield* endpoint.answerWith(
+          refused(403, 9109, "Unauthorized to access requested resource"),
+          okJson({ status: "active" })
+        );
+
+        const result = yield* cloudflare.inspect({
+          apiToken: Redacted.make(API_TOKEN),
+        });
+
+        assert.deepStrictEqual(result, {
+          accountLookupAllowed: false,
+          accounts: [],
+          provider: "cloudflare",
+          selectedAccountId: null,
+          sendingReady: false,
+        });
+
+        const recorded = (yield* endpoint.requests).slice(before);
+
+        assert.lengthOf(recorded, 2);
+        assert.strictEqual(recorded[0]?.request.url, ACCOUNTS_URL);
+        assert.strictEqual(recorded[1]?.request.method, "GET");
+        assert.strictEqual(recorded[1]?.request.url, TOKEN_VERIFY_URL);
+        assert.strictEqual(
+          recorded[1]?.request.headers.authorization,
+          `Bearer ${API_TOKEN}`
+        );
+      })
+  );
+
+  test.effect(
+    "maps invalid tokens, permission denials, rate limits, and transport errors during inspect",
+    () =>
+      Effect.gen(function* inspectErrors() {
+        const cloudflare = yield* CloudflareEmailProvider;
+        const endpoint = yield* CloudflareEndpoint;
+        const beforeInvalid = (yield* endpoint.requests).length;
+
+        const invalidToken = yield* Effect.flip(
+          cloudflare.inspect({
+            apiToken: Redacted.make("cf_secret_token\r\nX-Injected: 1"),
+          })
+        );
+
+        assert.strictEqual(invalidToken._tag, "SendFailed");
+        assert.strictEqual(invalidToken.reason, "auth");
+        assert.notInclude(invalidToken.detail, "cf_secret_token");
+        assert.notInclude(invalidToken.detail, "X-Injected");
+        assert.lengthOf((yield* endpoint.requests).slice(beforeInvalid), 0);
+
+        yield* endpoint.answerWith(
+          refused(401, 10_000, "Authentication error"),
+          okJson({ status: "disabled" })
+        );
+
+        const unauthorized = yield* Effect.flip(
+          cloudflare.inspect({ apiToken: Redacted.make(API_TOKEN) })
+        );
+
+        assert.deepInclude(unauthorized, {
+          _tag: "SendFailed",
+          detail: "10000: Authentication error",
+          reason: "auth",
+        });
+
+        yield* endpoint.answerWith(
+          refused(403, 10_102, "email.sending.error.authentication.forbidden")
+        );
+
+        const missingSendingPermission = yield* Effect.flip(
+          cloudflare.inspect({ apiToken: Redacted.make(API_TOKEN) }, ACCOUNT_ID)
+        );
+
+        assert.deepInclude(missingSendingPermission, {
+          _tag: "SendFailed",
+          detail: "10102: email.sending.error.authentication.forbidden",
+          reason: "auth",
+        });
+
+        yield* endpoint.answerWith(
+          refused(429, 10_004, "email.sending.error.throttled")
+        );
+
+        const throttled = yield* Effect.flip(
+          cloudflare.inspect({ apiToken: Redacted.make(API_TOKEN) }, ACCOUNT_ID)
+        );
+
+        assert.deepInclude(throttled, {
+          _tag: "SendFailed",
+          detail: "10004: email.sending.error.throttled",
+          reason: "failed",
+        });
+
+        yield* endpoint.answerWith("unreachable");
+
+        const unreachable = yield* Effect.flip(
+          cloudflare.inspect({ apiToken: Redacted.make(API_TOKEN) }, ACCOUNT_ID)
+        );
+
+        assert.deepInclude(unreachable, {
+          _tag: "SendFailed",
+          detail:
+            "Cloudflare didn't answer: getaddrinfo ENOTFOUND api.cloudflare.com",
+          reason: "unreachable",
+        });
+      })
+  );
+
+  test.effect(
+    "handles malformed JSON from account discovery and token verification responses",
+    () =>
+      Effect.gen(function* inspectMalformedJson() {
+        const cloudflare = yield* CloudflareEmailProvider;
+        const endpoint = yield* CloudflareEndpoint;
+        const beforeAccounts = (yield* endpoint.requests).length;
+
+        yield* endpoint.answerWith({ body: "not-json{", status: 200 });
+
+        const malformedAccounts = yield* cloudflare.inspect({
+          apiToken: Redacted.make(API_TOKEN),
+        });
+
+        assert.deepStrictEqual(malformedAccounts, {
+          accountLookupAllowed: false,
+          accounts: [],
+          provider: "cloudflare",
+          selectedAccountId: null,
+          sendingReady: false,
+        });
+        assert.lengthOf((yield* endpoint.requests).slice(beforeAccounts), 1);
+
+        yield* endpoint.answerWith(
+          refused(403, 9109, "Unauthorized to access requested resource"),
+          { body: "not-json{", status: 200 }
+        );
+
+        const malformedVerify = yield* Effect.flip(
+          cloudflare.inspect({ apiToken: Redacted.make(API_TOKEN) })
+        );
+
+        assert.deepInclude(malformedVerify, {
+          _tag: "SendFailed",
+          detail: "9109: Unauthorized to access requested resource",
+          reason: "auth",
+        });
+      })
+  );
+
+  test.effect(
+    "fails without retrying when Cloudflare inspect doesn't answer within 30 seconds",
+    () =>
+      Effect.gen(function* inspectTimeout() {
+        const cloudflare = yield* CloudflareEmailProvider;
+        const endpoint = yield* CloudflareEndpoint;
+        const before = (yield* endpoint.requests).length;
+
+        yield* endpoint.answerWith("never");
+
+        const inspecting = yield* Effect.flip(
+          cloudflare.inspect({ apiToken: Redacted.make(API_TOKEN) })
+        ).pipe(Effect.forkChild);
+
+        yield* TestClock.adjust("31 seconds");
+
+        const outcome = yield* Fiber.join(inspecting);
+
+        assert.deepInclude(outcome, {
+          _tag: "SendFailed",
+          detail: "Cloudflare didn't answer within 30s.",
+          reason: "failed",
+        });
+
+        const recorded = (yield* endpoint.requests).slice(before);
+
+        assert.lengthOf(recorded, 1);
+        assert.strictEqual(recorded[0]?.request.url, ACCOUNTS_URL);
       })
   );
 });
