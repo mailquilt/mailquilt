@@ -542,6 +542,7 @@ export const SesGuidedSetupCard = ({
 export const SesVerifyAndDiscover = ({
   getValues,
   onPickIdentity,
+  onResetDiscovery,
   organizationId,
   resetKey,
   setupSession,
@@ -556,6 +557,7 @@ export const SesVerifyAndDiscover = ({
     identity: typeof SesDiscoveredIdentity.Type,
     discoveredDomain?: DiscoveredSendingDomain
   ) => void;
+  onResetDiscovery?: (() => void) | undefined;
   organizationId: OrganizationId;
   resetKey: string;
   setupSession?: SesSetupSession | undefined;
@@ -577,8 +579,9 @@ export const SesVerifyAndDiscover = ({
       setInspection(undefined);
       setSelectedIdentity(undefined);
       resetInspect();
+      onResetDiscovery?.();
     }
-  }, [resetInspect, resetKey]);
+  }, [onResetDiscovery, resetInspect, resetKey]);
 
   const handleInspect = () => {
     if (inspect.isPending) {
@@ -596,6 +599,7 @@ export const SesVerifyAndDiscover = ({
     setLocalError(undefined);
     setInspection(undefined);
     setSelectedIdentity(undefined);
+    onResetDiscovery?.();
 
     if (setupSession?.authMode === "iam-role") {
       if (values.roleArn.trim() === "") {

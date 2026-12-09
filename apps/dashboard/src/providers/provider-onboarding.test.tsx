@@ -29,6 +29,57 @@ const organizations = http.get("*/api/organizations", () =>
   HttpResponse.json([ACME])
 );
 
+const SES_INSPECTION = {
+  canListIdentities: true,
+  identities: [
+    {
+      dkimSelectors: ["sel1", "sel2", "sel3"],
+      dkimStatus: "SUCCESS",
+      identity: "acme.example",
+      mailFromDomain: "bounce.acme.example",
+      mailFromStatus: "SUCCESS",
+      type: "DOMAIN",
+      verified: true,
+    },
+  ],
+  max24HourSend: 200,
+  maxSendRate: 1,
+  productionAccessEnabled: false,
+  provider: "ses",
+  sendingEnabled: true,
+  sentLast24Hours: 0,
+};
+
+const CREATED_SES = {
+  createdAt: "2026-12-08T10:05:00.000Z",
+  defaultForCampaigns: false,
+  emailsPerMinute: null,
+  from: { email: "news@acme.example", name: null },
+  id: "pcn_01h455vb4pex5vsknk084sn02r",
+  name: "SES",
+  provider: "ses",
+  ses: { region: "eu-west-2" },
+};
+
+const CREATED_SES_ROLE = {
+  createdAt: "2026-12-08T10:05:00.000Z",
+  defaultForCampaigns: false,
+  emailsPerMinute: null,
+  from: { email: "news@acme.example", name: null },
+  id: "pcn_01h455vb4pex5vsknk084sn02t",
+  name: "SES",
+  provider: "ses",
+  ses: {
+    authMode: "iam-role",
+    configurationSetName: "mailquilt-events",
+    region: "eu-west-1",
+    roleArn: "arn:aws:iam::123456789012:role/mailquilt-ses-two",
+  },
+};
+
+const AUTO_ADD_LABEL =
+  /Also add acme\.example to Domains with its 3 discovered DKIM selectors/u;
+
 const chooseRegion = async (name: RegExp) => {
   fireEvent.click(screen.getByRole("combobox", { name: /Region/u }));
 
@@ -38,6 +89,22 @@ const chooseRegion = async (name: RegExp) => {
   fireEvent.pointerDown(region, { pointerType: "mouse" });
   fireEvent.pointerUp(region, { pointerType: "mouse" });
   fireEvent.click(region);
+};
+
+const discoverAndPickAcmeDomain = async () => {
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Check credentials and discover domains",
+    })
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "acme.example" }));
+  await expect(screen.findByText(AUTO_ADD_LABEL)).resolves.toBeDefined();
+};
+
+const submitConnect = () => {
+  const button = screen.getByRole("button", { name: "Connect" });
+
+  fireEvent.submit(button.closest("form") ?? document.body);
 };
 
 describe("provider and domain onboarding assistants", () => {
@@ -177,6 +244,242 @@ describe("provider and domain onboarding assistants", () => {
         /Also add acme\.example to Domains with its 3 discovered DKIM selectors/u
       )
     ).resolves.toBeDefined();
+  });
+
+  it("clears a discovered Sending Domain when the SES Region changes so submitting does not register stale selectors", async () => {
+    const createdConnections: unknown[] = [];
+    const addedDomains: unknown[] = [];
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(INSPECT, () => HttpResponse.json(SES_INSPECTION)),
+      http.post(CONNECTIONS, async ({ request }) => {
+        createdConnections.push(await request.json());
+
+        return HttpResponse.json(CREATED_SES, { status: 201 });
+      }),
+      http.post(DOMAINS, async ({ request }) => {
+        addedDomains.push(await request.json());
+
+        return HttpResponse.json(ACME_DOMAIN_HELD, { status: 201 });
+      })
+    );
+
+    const router = renderWithOrganizations(
+      <ConnectPage organization={organization} />
+    );
+
+    fireEvent.click(await screen.findByRole("radio", { name: /Amazon SES/u }));
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "SES" },
+    });
+    await chooseRegion(/Ireland/u);
+    fireEvent.change(screen.getByLabelText("Access key ID"), {
+      target: { value: "TEST_SES_KEY_ONE" },
+    });
+    fireEvent.change(screen.getByLabelText("Secret access key"), {
+      target: { value: "test-ses-secret-one" },
+    });
+
+    await discoverAndPickAcmeDomain();
+
+    await chooseRegion(/London/u);
+
+    expect(screen.queryByText(AUTO_ADD_LABEL)).toBeNull();
+    expect(screen.queryByRole("button", { name: "acme.example" })).toBeNull();
+
+    submitConnect();
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/providers")
+    );
+    expect({
+      addedDomains,
+      createdConnections: createdConnections.length,
+    }).toStrictEqual({
+      addedDomains: [],
+      createdConnections: 1,
+    });
+  });
+
+  it("clears a discovered Sending Domain when SES access keys, setup session, or IAM role ARN change", async () => {
+    const roleSession = {
+      authMode: "iam-role",
+      cloudFormationQuickCreateUrl:
+        "https://eu-west-1.console.aws.amazon.com/cloudformation/home?region=eu-west-1#/stacks/quickcreate?stackName=mailquilt",
+      configurationSetName: "mailquilt-events",
+      createdAt: "2026-12-08T10:00:00.000Z",
+      expiresAt: "2026-12-09T10:00:00.000Z",
+      id: "pss_01h455vb4pex5vsknk084sn02w",
+      providerConnectionId: "pcn_01h455vb4pex5vsknk084sn02t",
+      region: "eu-west-1",
+      snsConfirmedAt: "2026-12-08T10:02:00.000Z",
+    };
+
+    const createdConnections: unknown[] = [];
+    const addedDomains: unknown[] = [];
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(SES_SESSIONS, () =>
+        HttpResponse.json(roleSession, { status: 201 })
+      ),
+      http.get(`${SES_SESSIONS}/:setupSessionId`, () =>
+        HttpResponse.json(roleSession)
+      ),
+      http.post(INSPECT, () => HttpResponse.json(SES_INSPECTION)),
+      http.post(CONNECTIONS, async ({ request }) => {
+        createdConnections.push(await request.json());
+
+        return HttpResponse.json(CREATED_SES_ROLE, { status: 201 });
+      }),
+      http.post(DOMAINS, async ({ request }) => {
+        addedDomains.push(await request.json());
+
+        return HttpResponse.json(ACME_DOMAIN_HELD, { status: 201 });
+      })
+    );
+
+    const router = renderWithOrganizations(
+      <ConnectPage organization={organization} />
+    );
+
+    fireEvent.click(await screen.findByRole("radio", { name: /Amazon SES/u }));
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "SES" },
+    });
+    await chooseRegion(/Ireland/u);
+    fireEvent.change(screen.getByLabelText("Access key ID"), {
+      target: { value: "TEST_SES_KEY_ONE" },
+    });
+    fireEvent.change(screen.getByLabelText("Secret access key"), {
+      target: { value: "test-ses-secret-one" },
+    });
+
+    await discoverAndPickAcmeDomain();
+
+    fireEvent.change(screen.getByLabelText("Access key ID"), {
+      target: { value: "TEST_SES_KEY_TWO" },
+    });
+    expect(screen.queryByText(AUTO_ADD_LABEL)).toBeNull();
+
+    await discoverAndPickAcmeDomain();
+
+    fireEvent.change(screen.getByLabelText("Secret access key"), {
+      target: { value: "test-ses-secret-two" },
+    });
+    expect(screen.queryByText(AUTO_ADD_LABEL)).toBeNull();
+
+    await discoverAndPickAcmeDomain();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start 1-click AWS setup" })
+    );
+    await screen.findByLabelText("IAM role ARN");
+    expect(screen.queryByText(AUTO_ADD_LABEL)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("IAM role ARN"), {
+      target: { value: "arn:aws:iam::123456789012:role/mailquilt-ses-one" },
+    });
+
+    await discoverAndPickAcmeDomain();
+
+    fireEvent.change(screen.getByLabelText("IAM role ARN"), {
+      target: { value: "arn:aws:iam::123456789012:role/mailquilt-ses-two" },
+    });
+    expect(screen.queryByText(AUTO_ADD_LABEL)).toBeNull();
+
+    submitConnect();
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/providers")
+    );
+    expect({
+      addedDomains,
+      createdConnections: createdConnections.length,
+    }).toStrictEqual({
+      addedDomains: [],
+      createdConnections: 1,
+    });
+  });
+
+  it("clears a previously discovered Sending Domain when re-running SES inspection fails", async () => {
+    let inspectCalls = 0;
+    const createdConnections: unknown[] = [];
+    const addedDomains: unknown[] = [];
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(INSPECT, () => {
+        inspectCalls += 1;
+
+        if (inspectCalls === 1) {
+          return HttpResponse.json(SES_INSPECTION);
+        }
+
+        return HttpResponse.json(
+          {
+            _tag: "SendFailed",
+            detail: "AWS rejected these credentials.",
+            provider: "ses",
+          },
+          { status: 422 }
+        );
+      }),
+      http.post(CONNECTIONS, async ({ request }) => {
+        createdConnections.push(await request.json());
+
+        return HttpResponse.json(CREATED_SES, { status: 201 });
+      }),
+      http.post(DOMAINS, async ({ request }) => {
+        addedDomains.push(await request.json());
+
+        return HttpResponse.json(ACME_DOMAIN_HELD, { status: 201 });
+      })
+    );
+
+    const router = renderWithOrganizations(
+      <ConnectPage organization={organization} />
+    );
+
+    fireEvent.click(await screen.findByRole("radio", { name: /Amazon SES/u }));
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "SES" },
+    });
+    await chooseRegion(/Ireland/u);
+    fireEvent.change(screen.getByLabelText("Access key ID"), {
+      target: { value: "TEST_SES_KEY_ONE" },
+    });
+    fireEvent.change(screen.getByLabelText("Secret access key"), {
+      target: { value: "test-ses-secret-one" },
+    });
+
+    await discoverAndPickAcmeDomain();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Check credentials and discover domains",
+      })
+    );
+
+    await expect(screen.findByText("SES check failed")).resolves.toBeDefined();
+    expect(screen.queryByText(AUTO_ADD_LABEL)).toBeNull();
+
+    submitConnect();
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/providers")
+    );
+    expect({
+      addedDomains,
+      createdConnections: createdConnections.length,
+    }).toStrictEqual({
+      addedDomains: [],
+      createdConnections: 1,
+    });
   });
 
   it("discovers and auto-fills Cloudflare Account ID from a token", async () => {
