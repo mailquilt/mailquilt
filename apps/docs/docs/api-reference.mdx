@@ -54,8 +54,8 @@ The following endpoints require a signed-in browser session and reject API keys 
 
 - **Contacts and Campaigns**: Exporting Contacts (`contacts.export`) and sending Campaign test emails (`campaigns.testSend`).
 - **Organizations**: Listing, creating, and reading Organizations, updating postal address or tracking domain, and deleting an Organization.
-- **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, setting the Campaign default, fetching the SES notifications URL, and sending provider test emails.
-- **Sending Domains**: Listing and reading Sending Domains, and adding, checking, or removing Sending Domains.
+- **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, inspecting connection credentials (`POST /api/organizations/:organizationId/provider-connections/inspect`), setting the Campaign default, fetching the SES notifications URL, creating SES domain identities (`POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-identities`), creating and reading SES setup sessions (`POST /api/organizations/:organizationId/ses-setup-sessions`, `GET /api/organizations/:organizationId/ses-setup-sessions/:setupSessionId`), and sending provider test emails.
+- **Sending Domains**: Listing, reading, adding, updating DKIM selectors or return path (`PUT /api/organizations/:organizationId/sending-domains/:sendingDomainId`), checking, previewing or applying Cloudflare DNS records (`POST /api/organizations/:organizationId/sending-domains/:sendingDomainId/cloudflare-dns`), and removing Sending Domains.
 - **Members and Invitations**: Listing members, changing member roles, removing members, and listing, creating, resending (`invitations.resend`), revoking, or accepting invitations.
 - **API Keys and Security Events**: Listing, creating, and revoking API keys, and viewing Organization security events.
 - **Instance Administration**: Viewing and updating instance settings, sign-up policy, system mailer, update checks, and listing, suspending, or unsuspending Organizations.
