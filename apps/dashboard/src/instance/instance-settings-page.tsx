@@ -725,6 +725,7 @@ export const InstanceSettingsPage = () => {
               </LinkButton>
             }
             description="Only the person who runs this Mailquilt can see or change its settings."
+            headingLevel="h1"
             icon="slot"
             title="Instance settings"
           />

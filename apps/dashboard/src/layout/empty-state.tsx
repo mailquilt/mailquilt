@@ -1,4 +1,4 @@
-import { Empty } from "@cloudflare/kumo";
+import { Empty, Text } from "@cloudflare/kumo";
 import { useLayoutEffect, useRef } from "react";
 
 import { BusyButton } from "./busy-button.tsx";
@@ -75,35 +75,86 @@ export const SlotArt = ({ size = 48 }: { size?: number }) => (
 );
 
 /**
+ * Kumo's `Empty` layout with an `<h1>` instead of `<h2>`, for standalone
+ * states rendered without a `PageHeader` (such as `PageCrash`,
+ * `NeedsOrganization`, and non-admin `InstanceSettingsPage`).
+ */
+export const PageLevelEmpty = ({
+  contents,
+  description,
+  icon,
+  title,
+}: {
+  contents?: React.ReactNode;
+  description: string;
+  icon: React.ReactNode;
+  title: string;
+}) => (
+  <div className="flex w-full flex-col items-center gap-6 text-kumo-default">
+    {icon}
+    <div className="flex flex-col items-center gap-2.5">
+      <Text as="h1" size="lg" variant="heading">
+        {title}
+      </Text>
+      <Text
+        DANGEROUS_className="max-w-140 text-center text-balance leading-normal"
+        size="base"
+        variant="secondary"
+      >
+        {description}
+      </Text>
+    </div>
+    {contents}
+  </div>
+);
+
+/**
  * In place of rows or content that isn't there yet, on every page: Kumo's
- * Empty without its box, the quilt picture, what's missing and at most the
+ * Empty without its own box, the quilt picture, what's missing and at most the
  * actions to fill it, the main one first. On phones the actions stack at one
- * width.
+ * width. Pass `headingLevel="h1"` when rendered standalone without a
+ * `PageHeader` above it.
  */
 export const EmptyState = ({
   actions,
   description,
+  headingLevel = "h2",
   icon = "empty",
   title,
 }: {
   actions?: React.ReactNode;
   description: string;
+  headingLevel?: "h1" | "h2";
   icon?: "empty" | "slot";
   title: string;
-}) => (
-  <div className="mq-state">
-    <Empty
-      contents={
-        actions === undefined ? undefined : (
-          <div className="mq-state-actions">{actions}</div>
-        )
-      }
-      description={description}
-      icon={icon === "slot" ? <SlotArt /> : <EmptyArt />}
-      title={title}
-    />
-  </div>
-);
+}) => {
+  const contents =
+    actions === undefined ? undefined : (
+      <div className="mq-state-actions">{actions}</div>
+    );
+
+  const stateIcon = icon === "slot" ? <SlotArt /> : <EmptyArt />;
+
+  return (
+    <div className="mq-state">
+      {headingLevel === "h1" ? (
+        <PageLevelEmpty
+          contents={contents}
+          description={description}
+          icon={stateIcon}
+          title={title}
+        />
+      ) : (
+        <Empty
+          contents={contents}
+          description={description}
+          icon={stateIcon}
+          title={title}
+        />
+      )}
+    </div>
+  );
+};
 
 /**
  * In place of what couldn't be loaded, with Try again. The button keeps

@@ -18,6 +18,7 @@ export const NeedsOrganization = ({
         </LinkButton>
       }
       description={description}
+      headingLevel="h1"
       icon="slot"
       title={title}
     />

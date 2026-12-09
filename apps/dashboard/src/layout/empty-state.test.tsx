@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { LoadFailed } from "./empty-state.tsx";
+import { NeedsOrganization } from "../audience/needs-organization.tsx";
+import { EmptyState, LoadFailed } from "./empty-state.tsx";
+import { PageHeader } from "./page-header.tsx";
 
 const Page = ({ loaded }: { loaded: boolean }) => (
   <>
@@ -73,5 +75,35 @@ describe(LoadFailed, () => {
     page.rerender(<Page loaded />);
 
     expect(document.activeElement).toBe(elsewhere);
+  });
+});
+
+describe(EmptyState, () => {
+  afterEach(cleanup);
+
+  it("renders a single h1 for standalone empty states like NeedsOrganization", () => {
+    render(<NeedsOrganization title="Contacts" />);
+
+    const headings = screen.getAllByRole("heading", { level: 1 });
+
+    expect(headings).toHaveLength(1);
+    expect(headings[0]?.textContent).toBe("Contacts");
+  });
+
+  it("renders an h2 by default so pages with PageHeader keep a single h1", () => {
+    render(
+      <>
+        <PageHeader description="Your lists." title="Lists" />
+        <EmptyState description="Make your first list." title="No lists yet" />
+      </>
+    );
+
+    const h1s = screen.getAllByRole("heading", { level: 1 });
+
+    expect(h1s).toHaveLength(1);
+    expect(h1s[0]?.textContent).toBe("Lists");
+    expect(
+      screen.getByRole("heading", { level: 2, name: "No lists yet" })
+    ).toBeDefined();
   });
 });

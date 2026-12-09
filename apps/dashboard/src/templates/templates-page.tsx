@@ -290,6 +290,10 @@ export const TemplatesPage = ({
     deleteDialog.setOpen(true);
   };
 
+  if (loadingFirstTime(page)) {
+    return <PageAreaLoading label="Loading templates" />;
+  }
+
   const templates = page.data?.templates;
 
   const rows = (templates ?? []).map((template) => ({
@@ -312,9 +316,7 @@ export const TemplatesPage = ({
 
   let body: React.ReactNode;
 
-  if (loadingFirstTime(page)) {
-    body = <PageAreaLoading label="Templates" />;
-  } else if (page.data === undefined) {
+  if (page.data === undefined) {
     body = (
       <TableRegion bordered label="Templates">
         <LoadFailed

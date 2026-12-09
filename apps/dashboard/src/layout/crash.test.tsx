@@ -44,9 +44,10 @@ describe("crash", () => {
   it("keeps a page's crash inside the page block, with Reload and the error's message", async () => {
     renderCrashIn("page");
 
-    await expect(
-      screen.findByRole("heading", { name: "This page hit an error" })
-    ).resolves.toBeDefined();
+    const headings = await screen.findAllByRole("heading", { level: 1 });
+
+    expect(headings).toHaveLength(1);
+    expect(headings[0]?.textContent).toBe("This page hit an error");
     expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Error details" }));
