@@ -511,6 +511,10 @@ const MagicLinkStep = ({
           <button
             className={`${TEXT_LINK_BUTTON} font-medium text-kumo-default`}
             onClick={() => {
+              if (sendMagicLink.isPending) {
+                return;
+              }
+
               setSentTo(null);
               sendMagicLink.reset();
 

@@ -209,7 +209,7 @@ export const CloudflareDnsDialog = ({
               setToken(event.target.value);
               setTokenError(undefined);
 
-              if (publish.error !== null) {
+              if (!publish.isPending && publish.error !== null) {
                 publish.reset();
               }
 
@@ -250,7 +250,12 @@ export const CloudflareDnsDialog = ({
                 Planned changes for zone {preview.zoneName}
               </p>
               <Button
+                aria-disabled={publish.isPending || undefined}
                 onClick={() => {
+                  if (publish.isPending) {
+                    return;
+                  }
+
                   setPreview(undefined);
                   publish.reset();
                   tokenInput.current?.focus();

@@ -751,4 +751,260 @@ describe("Organization settings tabs (Direction A)", () => {
       screen.findByText("Too many requests. Wait 25 seconds and try again.")
     ).resolves.toBeDefined();
   });
+
+  it("treats ApiKeyNotFound as idempotent success on revoke while surfacing InsufficientRole", async () => {
+    const apiKeyId = "key_01h455vb4pex5vsknk084sn02q";
+    let listCalls = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/api-keys`, () => {
+        listCalls += 1;
+
+        return HttpResponse.json(
+          listCalls === 1
+            ? [
+                {
+                  createdAt: "2026-12-01T10:00:00.000Z",
+                  id: apiKeyId,
+                  lastUsedAt: null,
+                  name: "Shopify sync",
+                  prefix: "mq_live_8f9",
+                  revokedAt: null,
+                  scopes: ["contacts:read"],
+                },
+              ]
+            : []
+        );
+      }),
+      http.delete(`*/api/organizations/${BOLT.id}/api-keys/${apiKeyId}`, () =>
+        HttpResponse.json({ _tag: "ApiKeyNotFound" }, { status: 404 })
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="api-keys" />);
+
+    await screen.findByText("Shopify sync");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Revoke Shopify sync" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Revoke API key" })
+    );
+
+    await expect(
+      screen.findByText("Revoked API key “Shopify sync”")
+    ).resolves.toBeDefined();
+    await expect.poll(() => screen.queryByText("Shopify sync")).toBeNull();
+    expect({
+      alert: screen.queryByRole("alert"),
+      dialog: screen.queryByRole("alertdialog"),
+    }).toStrictEqual({ alert: null, dialog: null });
+
+    cleanup();
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/api-keys`, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-01T10:00:00.000Z",
+            id: apiKeyId,
+            lastUsedAt: null,
+            name: "Shopify sync",
+            prefix: "mq_live_8f9",
+            revokedAt: null,
+            scopes: ["contacts:read"],
+          },
+        ])
+      ),
+      http.delete(`*/api/organizations/${BOLT.id}/api-keys/${apiKeyId}`, () =>
+        HttpResponse.json(
+          { _tag: "InsufficientRole", required: "admin" },
+          { status: 403 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="api-keys" />);
+
+    await screen.findByText("Shopify sync");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Revoke Shopify sync" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Revoke API key" })
+    );
+
+    await expect(
+      screen.findByText(
+        "Only an organization owner or admin can revoke API keys."
+      )
+    ).resolves.toBeDefined();
+    expect(screen.getByRole("alertdialog")).toBeDefined();
+  });
+
+  it("treats MemberNotFound as idempotent success on remove while surfacing LastOwnerRequired", async () => {
+    const targetMemberId = "mem_01h455vb4pex5vsknk084sn02r";
+
+    const ownerMember = {
+      createdAt: "2026-12-01T10:00:00.000Z",
+      email: "ada@example.com",
+      id: "mem_01h455vb4pex5vsknk084sn02q",
+      name: "Ada Lovelace",
+      role: "owner",
+    };
+
+    const otherMember = {
+      createdAt: "2026-12-02T10:00:00.000Z",
+      email: "grace@example.com",
+      id: targetMemberId,
+      name: "Grace Hopper",
+      role: "member",
+    };
+
+    let memberListCalls = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/members`, () => {
+        memberListCalls += 1;
+
+        return HttpResponse.json(
+          memberListCalls === 1 ? [ownerMember, otherMember] : [ownerMember]
+        );
+      }),
+      http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
+        HttpResponse.json([])
+      ),
+      http.delete(
+        `*/api/organizations/${BOLT.id}/members/${targetMemberId}`,
+        () => HttpResponse.json({ _tag: "MemberNotFound" }, { status: 404 })
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="members" />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove Grace Hopper" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove member" })
+    );
+
+    await expect(
+      screen.findByText("Removed Grace Hopper")
+    ).resolves.toBeDefined();
+    await expect.poll(() => screen.queryByText("Grace Hopper")).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    cleanup();
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
+        HttpResponse.json([ownerMember, otherMember])
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
+        HttpResponse.json([])
+      ),
+      http.delete(
+        `*/api/organizations/${BOLT.id}/members/${targetMemberId}`,
+        () => HttpResponse.json({ _tag: "LastOwnerRequired" }, { status: 409 })
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="members" />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove Grace Hopper" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove member" })
+    );
+
+    await expect(
+      screen.findByText("An organization must keep at least one owner.")
+    ).resolves.toBeDefined();
+    expect(screen.getByRole("alertdialog")).toBeDefined();
+  });
+
+  it("treats InvitationNotFound as idempotent success on revoke while surfacing InsufficientRole", async () => {
+    const invitationId = "inv_01h455vb4pex5vsknk084sn02q";
+
+    const pendingInvite = {
+      createdAt: "2026-12-01T00:00:00.000Z",
+      email: "invitee@example.com",
+      expiresAt: "2026-12-08T00:00:00.000Z",
+      id: invitationId,
+      role: "member",
+    };
+
+    let listCalls = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/invitations`, () => {
+        listCalls += 1;
+
+        return HttpResponse.json(listCalls === 1 ? [pendingInvite] : []);
+      }),
+      http.delete(
+        `*/api/organizations/${BOLT.id}/invitations/${invitationId}`,
+        () => HttpResponse.json({ _tag: "InvitationNotFound" }, { status: 404 })
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="members" />);
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Revoke invite for invitee@example.com",
+      })
+    );
+
+    await expect(
+      screen.findByText("Revoked invitation to invitee@example.com")
+    ).resolves.toBeDefined();
+    await expect
+      .poll(() => screen.queryByText("invitee@example.com"))
+      .toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    cleanup();
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
+        HttpResponse.json([pendingInvite])
+      ),
+      http.delete(
+        `*/api/organizations/${BOLT.id}/invitations/${invitationId}`,
+        () =>
+          HttpResponse.json(
+            { _tag: "InsufficientRole", required: "owner" },
+            { status: 403 }
+          )
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="members" />);
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Revoke invite for invitee@example.com",
+      })
+    );
+
+    await expect(
+      screen.findByText("Only an organization owner can manage members.")
+    ).resolves.toBeDefined();
+  });
 });

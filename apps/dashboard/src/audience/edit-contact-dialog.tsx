@@ -71,7 +71,7 @@ export const EditContactDialog = ({
   organization: Organization;
 }) => {
   const update = useUpdateContact(organization.id);
-  const { reset: resetUpdate } = update;
+  const { isPending: updatePending, reset: resetUpdate } = update;
   const toasts = useConfirmationToast();
   const formId = useId();
   const customFieldInputs = useRef<CustomFieldInputsHandle>(null);
@@ -93,11 +93,19 @@ export const EditContactDialog = ({
     setWasOpen(open);
   }
 
+  const prevOpenRef = useRef(open);
+  const prevContactIdRef = useRef(contactId);
+
   useEffect(() => {
-    if (open) {
+    const justOpened = open && !prevOpenRef.current;
+    const contactChanged = contactId !== prevContactIdRef.current;
+    prevOpenRef.current = open;
+    prevContactIdRef.current = contactId;
+
+    if ((justOpened || (open && contactChanged)) && !updatePending) {
       resetUpdate();
     }
-  }, [open, resetUpdate]);
+  }, [contactId, open, resetUpdate, updatePending]);
 
   const drafts =
     contact === undefined

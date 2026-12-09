@@ -131,14 +131,19 @@ export const useUpdateTemplate = (
   });
 };
 
-/** Deletes a Template in the Organization and invalidates the list cache. */
+/**
+ * Deletes a Template in the Organization and invalidates the list cache.
+ * One someone else already deleted counts as deleted.
+ */
 export const useDeleteTemplate = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (templateId: TemplateId) =>
       callApi((client) =>
-        client.templates.remove({ params: { organizationId, templateId } })
+        client.templates
+          .remove({ params: { organizationId, templateId } })
+          .pipe(Effect.catchTag("TemplateNotFound", () => Effect.void))
       ),
     onSuccess: (_data, templateId) => {
       queryClient.removeQueries({

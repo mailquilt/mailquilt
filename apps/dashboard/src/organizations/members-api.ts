@@ -6,6 +6,7 @@ import type {
   Role,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Effect } from "effect";
 
 import { callApi } from "../api.ts";
 import { useAccount } from "../layout/session-gates.tsx";
@@ -83,7 +84,9 @@ export const useRemoveMember = (organizationId: OrganizationId) => {
   return useMutation({
     mutationFn: (memberId: MemberId) =>
       callApi((client) =>
-        client.members.remove({ params: { memberId, organizationId } })
+        client.members
+          .remove({ params: { memberId, organizationId } })
+          .pipe(Effect.catchTag("MemberNotFound", () => Effect.void))
       ),
     onSuccess: (_data, memberId) => {
       const members = queryClient.getQueryData<readonly Member[]>(
@@ -144,7 +147,9 @@ export const useRevokeInvitation = (organizationId: OrganizationId) => {
   return useMutation({
     mutationFn: (invitationId: InvitationId) =>
       callApi((client) =>
-        client.invitations.revoke({ params: { invitationId, organizationId } })
+        client.invitations
+          .revoke({ params: { invitationId, organizationId } })
+          .pipe(Effect.catchTag("InvitationNotFound", () => Effect.void))
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({

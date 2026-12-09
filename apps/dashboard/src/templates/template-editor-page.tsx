@@ -788,8 +788,14 @@ const TemplateStudio = ({
 
   const clearErrors = () => {
     setLocalError(null);
-    createTemplate.reset();
-    updateTemplate.reset();
+
+    if (!createTemplate.isPending) {
+      createTemplate.reset();
+    }
+
+    if (!updateTemplate.isPending) {
+      updateTemplate.reset();
+    }
   };
 
   if (!initialDoc.ok) {

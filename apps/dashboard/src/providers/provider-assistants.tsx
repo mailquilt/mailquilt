@@ -166,7 +166,7 @@ export const SmtpVerifyControl = ({
   resetKey: string;
 }) => {
   const inspect = useInspectProviderConnection(organizationId);
-  const { reset: resetInspect } = inspect;
+  const { isPending: inspectPending, reset: resetInspect } = inspect;
   const [localError, setLocalError] = useState<string>();
   const [verifiedMessage, setVerifiedMessage] = useState<string>();
   const lastResetKey = useRef(resetKey);
@@ -176,9 +176,12 @@ export const SmtpVerifyControl = ({
       lastResetKey.current = resetKey;
       setLocalError(undefined);
       setVerifiedMessage(undefined);
-      resetInspect();
+
+      if (!inspectPending) {
+        resetInspect();
+      }
     }
-  }, [resetInspect, resetKey]);
+  }, [inspectPending, resetInspect, resetKey]);
 
   const handleVerify = () => {
     if (inspect.isPending) {
@@ -563,7 +566,7 @@ export const SesVerifyAndDiscover = ({
   setupSession?: SesSetupSession | undefined;
 }) => {
   const inspect = useInspectProviderConnection(organizationId);
-  const { reset: resetInspect } = inspect;
+  const { isPending: inspectPending, reset: resetInspect } = inspect;
   const [localError, setLocalError] = useState<string>();
   const [selectedIdentity, setSelectedIdentity] = useState<string>();
 
@@ -578,10 +581,14 @@ export const SesVerifyAndDiscover = ({
       setLocalError(undefined);
       setInspection(undefined);
       setSelectedIdentity(undefined);
-      resetInspect();
+
+      if (!inspectPending) {
+        resetInspect();
+      }
+
       onResetDiscovery?.();
     }
-  }, [onResetDiscovery, resetInspect, resetKey]);
+  }, [inspectPending, onResetDiscovery, resetInspect, resetKey]);
 
   const handleInspect = () => {
     if (inspect.isPending) {
@@ -740,7 +747,7 @@ export const CloudflareTokenAssistant = ({
   resetKey: string;
 }) => {
   const inspect = useInspectProviderConnection(organizationId);
-  const { reset: resetInspect } = inspect;
+  const { isPending: inspectPending, reset: resetInspect } = inspect;
   const [localError, setLocalError] = useState<string>();
 
   const [accounts, setAccounts] = useState<
@@ -771,8 +778,11 @@ export const CloudflareTokenAssistant = ({
     setLocalError(undefined);
     setStatus(undefined);
     setAccounts([]);
-    resetInspect();
-  }, [resetInspect, resetKey]);
+
+    if (!inspectPending) {
+      resetInspect();
+    }
+  }, [inspectPending, resetInspect, resetKey]);
 
   const handleCheck = () => {
     if (inspect.isPending) {
