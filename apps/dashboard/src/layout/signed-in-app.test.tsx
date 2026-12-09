@@ -7,9 +7,10 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useLocation,
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { authClient } from "../auth/auth-client.ts";
@@ -193,6 +194,16 @@ const renderAppAt = (path: string, queryClient = createQueryClient()) => {
   act(() => authClient.$store.notify("$sessionSignal"));
 
   return { queryClient };
+};
+
+const SignInWithLocation = () => {
+  const { pathname } = useLocation();
+
+  return (
+    <SignedOutOnly>
+      <p>Sign in at {pathname}</p>
+    </SignedOutOnly>
+  );
 };
 
 describe("signed-in app loading", () => {
@@ -857,5 +868,39 @@ describe("signed-in app loading", () => {
           (observation) => observation.sessions === undefined
         )
     ).toBeTruthy();
+  });
+
+  it("redirects once from a router-subscribed signed-out page when the target route loads asynchronously", async () => {
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(ADA_SESSION))
+    );
+
+    const root = createRootRoute({ component: Outlet });
+
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ["/sign-in"] }),
+      routeTree: root.addChildren([
+        createRoute({
+          beforeLoad: async () => {
+            await delay(20);
+          },
+          component: () => <p>Home ready</p>,
+          getParentRoute: () => root,
+          path: "/",
+        }),
+        createRoute({
+          component: SignInWithLocation,
+          getParentRoute: () => root,
+          path: "/sign-in",
+        }),
+      ]),
+    });
+
+    const navigateSpy = vi.spyOn(router, "navigate");
+
+    render(<RouterProvider router={router} />);
+
+    await expect(screen.findByText("Home ready")).resolves.toBeDefined();
+    expect(navigateSpy).toHaveBeenCalledOnce();
   });
 });

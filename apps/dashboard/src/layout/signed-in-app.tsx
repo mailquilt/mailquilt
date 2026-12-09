@@ -1,7 +1,6 @@
 import type { Organization } from "@repo/domain";
 import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
-import { Navigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { callApi } from "../api.ts";
@@ -16,6 +15,7 @@ import {
 } from "../organizations/organizations.tsx";
 import { FrameLoading } from "./frame.tsx";
 import { PageLoadFailed } from "./page-states.tsx";
+import { Redirect } from "./redirect.tsx";
 import { AccountContext } from "./session-gates.tsx";
 
 const BETTER_AUTH_BROADCAST_KEY = "better-auth.message";
@@ -302,7 +302,7 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
   }
 
   if (!session) {
-    return <Navigate replace to="/sign-in" />;
+    return <Redirect replace to="/sign-in" />;
   }
 
   if (organizationsLoading) {

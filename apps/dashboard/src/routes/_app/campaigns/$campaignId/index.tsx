@@ -1,10 +1,11 @@
 import { CampaignIdSchema } from "@repo/domain";
-import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { Schema } from "effect";
 
 import { NeedsOrganization } from "../../../../audience/needs-organization.tsx";
 import { CampaignPage } from "../../../../campaigns/campaign-page.tsx";
 import { CAMPAIGNS_NEED_AN_ORGANIZATION } from "../../../../campaigns/campaign-search.ts";
+import { Redirect } from "../../../../layout/redirect.tsx";
 import { useOrganizations } from "../../../../organizations/organizations.tsx";
 
 const isCampaignId = Schema.is(CampaignIdSchema);
@@ -14,7 +15,7 @@ const OneCampaign = () => {
   const { campaignId } = Route.useParams();
 
   if (!isCampaignId(campaignId)) {
-    return <Navigate replace to="/campaigns" />;
+    return <Redirect replace to="/campaigns" />;
   }
 
   if (!active) {

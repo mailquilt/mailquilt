@@ -1,9 +1,10 @@
 import { ListIdSchema } from "@repo/domain";
-import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { Schema } from "effect";
 
 import { NeedsOrganization } from "../../../../audience/needs-organization.tsx";
 import { SignupFormPage } from "../../../../audience/signup-form-page.tsx";
+import { Redirect } from "../../../../layout/redirect.tsx";
 import { useOrganizations } from "../../../../organizations/organizations.tsx";
 
 const isListId = Schema.is(ListIdSchema);
@@ -13,7 +14,7 @@ const ListSignupForm = () => {
   const { listId } = Route.useParams();
 
   if (!isListId(listId)) {
-    return <Navigate replace to="/lists" />;
+    return <Redirect replace to="/lists" />;
   }
 
   if (!active) {
