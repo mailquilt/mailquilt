@@ -1274,7 +1274,8 @@ export const makeAuth: Effect.Effect<
         if (
           ctx.path === "/sign-in/email" ||
           ctx.path === "/sign-in/magic-link" ||
-          ctx.path === "/sign-in/social"
+          ctx.path === "/sign-in/social" ||
+          ctx.path === "/request-password-reset"
         ) {
           await verifyHostedCaptcha(ctx);
         }

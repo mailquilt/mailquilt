@@ -1,4 +1,4 @@
-import { Banner } from "@cloudflare/kumo";
+import { Banner, Link } from "@cloudflare/kumo";
 import { EmailAddress, Password } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
@@ -872,7 +872,21 @@ export const SignInForm = ({
         </form.Field>
         <form.Field name="password">
           {(field) => (
-            <PasswordField autoComplete="current-password" field={field} />
+            <PasswordField
+              autoComplete="current-password"
+              field={field}
+              labelAction={
+                magicLinkEnabled ? (
+                  <Link
+                    className="inline-flex min-h-6 items-center rounded-sm text-sm text-kumo-subtle underline decoration-kumo-hairline underline-offset-4 transition-none hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                    href="/forgot-password"
+                    variant="current"
+                  >
+                    Forgot password?
+                  </Link>
+                ) : undefined
+              }
+            />
           )}
         </form.Field>
         <TurnstileWidget

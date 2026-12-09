@@ -35,6 +35,16 @@ const TestRoutes = Layer.mergeAll(
   ),
   HttpRouter.add(
     "GET",
+    "/reset-password",
+    HttpServerResponse.text("<html></html>", {
+      contentType: "text/html; charset=utf-8",
+      headers: {
+        "cache-control": "no-cache",
+      },
+    })
+  ),
+  HttpRouter.add(
+    "GET",
     "/api/instance",
     HttpServerResponse.text("{}", { contentType: "application/json" })
   ),
@@ -463,6 +473,97 @@ describe("SecurityHeadersMiddleware through HttpRouter", () => {
 
         assert.strictEqual(malformed.status, 404);
         assertBaseHeaders(malformed, API_CSP);
+      })
+  );
+
+  it.effect(
+    "attaches token-safe headers on /reset-password while preserving DASHBOARD_CSP",
+    () =>
+      withRouter(async (handler) => {
+        const resetUrls = [
+          "https://mail.example.com/reset-password",
+          "https://mail.example.com/reset-password?token=reset_secret_123",
+          "https://mail.example.com/Reset-Password?error=EXPIRED_TOKEN",
+        ];
+
+        const resetResponses = await Promise.all(
+          resetUrls.map(async (url) => ({
+            response: await handler(new Request(url)),
+            url,
+          }))
+        );
+
+        for (const { response, url } of resetResponses) {
+          assert.strictEqual(response.status, 200, `expected 200 for ${url}`);
+          assert.strictEqual(
+            response.headers.get("content-security-policy"),
+            DASHBOARD_CSP,
+            `expected DASHBOARD_CSP for ${url}`
+          );
+          assert.strictEqual(
+            response.headers.get("cache-control"),
+            "no-store",
+            `expected Cache-Control: no-store for ${url}`
+          );
+          assert.strictEqual(
+            response.headers.get("referrer-policy"),
+            "no-referrer",
+            `expected Referrer-Policy: no-referrer for ${url}`
+          );
+          assert.strictEqual(
+            response.headers.get("x-robots-tag"),
+            "noindex",
+            `expected X-Robots-Tag: noindex for ${url}`
+          );
+          assert.strictEqual(response.headers.get("x-frame-options"), "DENY");
+          assert.strictEqual(
+            response.headers.get("x-content-type-options"),
+            "nosniff"
+          );
+        }
+
+        const unsafeReset = await handler(
+          new Request(
+            "https://mail.example.com/reset-password;foo?token=secret"
+          )
+        );
+
+        assert.strictEqual(unsafeReset.status, 200);
+        assert.strictEqual(
+          unsafeReset.headers.get("content-security-policy"),
+          API_CSP
+        );
+        assert.strictEqual(
+          unsafeReset.headers.get("cache-control"),
+          "no-store"
+        );
+        assert.strictEqual(
+          unsafeReset.headers.get("referrer-policy"),
+          "no-referrer"
+        );
+        assert.strictEqual(unsafeReset.headers.get("x-robots-tag"), "noindex");
+
+        const missingResetSubpath = await handler(
+          new Request("https://mail.example.com/reset-password/extra?token=abc")
+        );
+
+        assert.strictEqual(missingResetSubpath.status, 404);
+        assert.strictEqual(
+          missingResetSubpath.headers.get("content-security-policy"),
+          API_CSP
+        );
+        assert.strictEqual(
+          missingResetSubpath.headers.get("cache-control"),
+          "no-store"
+        );
+        assert.strictEqual(
+          missingResetSubpath.headers.get("referrer-policy"),
+          "no-referrer"
+        );
+        assert.strictEqual(
+          missingResetSubpath.headers.get("x-robots-tag"),
+          "noindex"
+        );
       })
   );
 

@@ -15,6 +15,7 @@ export const PasswordField = ({
   description,
   field,
   label = "Password",
+  labelAction,
   ref,
   size,
 }: {
@@ -24,6 +25,8 @@ export const PasswordField = ({
   field: AnyFieldApi;
   /** What the field is called, such as "Secret access key"; "Password" by default. */
   label?: string;
+  /** Optional right-aligned action on the label row, such as "Forgot password?". */
+  labelAction?: React.ReactNode;
   ref?: React.Ref<HTMLInputElement>;
   size?: React.ComponentProps<typeof FormField>["size"];
 }) => {
@@ -48,6 +51,7 @@ export const PasswordField = ({
       description={description}
       field={field}
       label={label}
+      labelAction={labelAction}
       ref={ref}
       required
       size={size}

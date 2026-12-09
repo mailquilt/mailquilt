@@ -563,4 +563,27 @@ describe("sign-in form", () => {
       )
     ).resolves.toBeDefined();
   });
+
+  it("shows Forgot password? in password mode only when a System Mailer is configured", () => {
+    const { unmount } = renderSignInForm();
+
+    expect(screen.queryByRole("link", { name: "Forgot password?" })).toBeNull();
+    unmount();
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SignInForm magicLinkEnabled />
+      </QueryClientProvider>
+    );
+
+    const forgotLink = screen.getByRole("link", { name: "Forgot password?" });
+
+    expect(forgotLink.getAttribute("href")).toBe("/forgot-password");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Email me a sign-in link instead" })
+    );
+
+    expect(screen.queryByRole("link", { name: "Forgot password?" })).toBeNull();
+  });
 });
