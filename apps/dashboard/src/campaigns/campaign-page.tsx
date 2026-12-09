@@ -1046,6 +1046,11 @@ const movedOnMessage = (now: Campaign | null | undefined, tried: string) => {
 const sectionsClass = (unsent: boolean) =>
   unsent ? "flex flex-col" : "flex flex-col border-t border-kumo-hairline pt-6";
 
+const scheduleResetKeyOf = (campaign: Campaign) =>
+  campaign.schedule === null
+    ? campaign.status
+    : `${campaign.status}:${DateTime.toEpochMillis(campaign.schedule.at)}:${campaign.schedule.timeZone}:${campaign.schedule.missed ?? ""}`;
+
 const CampaignView = ({
   campaign,
   connections,
@@ -1114,11 +1119,22 @@ const CampaignView = ({
   const canManage = hasOrgRole(organization.role, "admin");
   const editHref = `/campaigns/${campaign.id}/edit`;
   const toasts = useConfirmationToast();
+
   const cancelling = useCancelSchedule(organization.id, campaign.id);
-  const cancelProblem = useProblemToast(`cancel-schedule-${campaign.id}`);
+
+  const cancelProblem = useProblemToast(
+    `cancel-schedule-${campaign.id}`,
+    scheduleResetKeyOf(campaign)
+  );
+
   const pausing = usePauseCampaign(organization.id, campaign.id);
   const resuming = useResumeCampaign(organization.id, campaign.id);
-  const moveProblem = useProblemToast(`pause-or-resume-${campaign.id}`);
+
+  const moveProblem = useProblemToast(
+    `pause-or-resume-${campaign.id}`,
+    campaign.status
+  );
+
   const cancelCampaignButton = useRef<HTMLButtonElement>(null);
 
   const refuse = (reason: SendRefusal) => {
@@ -1143,6 +1159,7 @@ const CampaignView = ({
         const reason = refusalOf(error);
 
         if (reason !== undefined) {
+          cancelProblem.clear();
           refuse(reason);
 
           return;

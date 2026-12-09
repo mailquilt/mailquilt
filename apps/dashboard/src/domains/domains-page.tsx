@@ -59,18 +59,19 @@ interface DomainRow {
 const RowActions = ({ domain, onRemoved, organization }: DomainRow) => {
   const removing = useDialog();
   const menuButton = useRef<HTMLButtonElement>(null);
-
-  if (!hasOrgRole(organization.role, "admin")) {
-    return null;
-  }
+  const canManage = hasOrgRole(organization.role, "admin");
 
   return (
-    <span className="flex items-center justify-end">
-      <DomainMenu
-        domain={domain}
-        onRemove={() => removing.setOpen(true)}
-        triggerRef={menuButton}
-      />
+    <>
+      {canManage ? (
+        <span className="flex items-center justify-end">
+          <DomainMenu
+            domain={domain}
+            onRemove={() => removing.setOpen(true)}
+            triggerRef={menuButton}
+          />
+        </span>
+      ) : null}
       <RemoveDomainDialog
         domain={domain}
         finalFocus={menuButton}
@@ -81,7 +82,7 @@ const RowActions = ({ domain, onRemoved, organization }: DomainRow) => {
         open={removing.open}
         organization={organization}
       />
-    </span>
+    </>
   );
 };
 

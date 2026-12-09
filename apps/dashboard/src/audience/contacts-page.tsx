@@ -650,13 +650,16 @@ const NoContacts = ({
 
 const ContactsTable = ({
   addContactButton,
+  addToListButton,
   customFields,
+  filterFieldButton,
   list,
   lists,
   onAddContact,
+  onAddToList,
   onEditContact,
+  onFilterField,
   onSearch,
-  organization,
   page,
   query,
   search,
@@ -666,13 +669,16 @@ const ContactsTable = ({
   totalContacts,
 }: {
   addContactButton: React.RefObject<HTMLButtonElement | null>;
+  addToListButton: React.RefObject<HTMLButtonElement | null>;
   customFields: readonly ContactField[];
+  filterFieldButton: React.RefObject<HTMLButtonElement | null>;
   list: List | undefined;
   lists: readonly List[];
   onAddContact: () => void;
+  onAddToList: (contactIds: readonly ContactId[]) => void;
   onEditContact: (contact: Contact, trigger: HTMLButtonElement) => void;
+  onFilterField: () => void;
   onSearch: (search: ContactSearch) => void;
-  organization: Organization;
   page: Exclude<ContactPageResult, null>;
   query: ReturnType<typeof useContactPage>;
   search: ContactSearch;
@@ -683,17 +689,12 @@ const ContactsTable = ({
 }) => {
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [selectionFor, setSelectionFor] = useState(shownSearchKey);
-  const addingToList = useDialog();
-  const filteringField = useDialog();
-  const filterFieldButton = useRef<HTMLButtonElement>(null);
 
   if (selectionFor !== shownSearchKey) {
     setSelectionFor(shownSearchKey);
     setRowSelection({});
-    addingToList.setOpen(false);
   }
 
-  const addToListButton = useRef<HTMLButtonElement>(null);
   const showEdit = customFields.length > 0;
 
   const columns = useMemo(
@@ -803,7 +804,7 @@ const ContactsTable = ({
       {customFields.length === 0 ? null : (
         <button
           className="mq-press inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-(--mq-logo-slot) px-3 text-base text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
-          onClick={() => filteringField.setOpen(true)}
+          onClick={onFilterField}
           ref={filterFieldButton}
           type="button"
         >
@@ -840,7 +841,7 @@ const ContactsTable = ({
             className="mq-selbar-button"
             data-strong=""
             disabled={lists.length === 0}
-            onClick={() => addingToList.setOpen(true)}
+            onClick={() => onAddToList(selected)}
             ref={addToListButton}
             type="button"
           >
@@ -908,41 +909,6 @@ const ContactsTable = ({
           />
         )}
       </TableRegion>
-      {Arr.isReadonlyArrayNonEmpty(selected) ? (
-        <AddToListDialog
-          contactIds={selected}
-          finalFocus={addToListButton}
-          lists={lists}
-          key={addingToList.key}
-          onExited={addingToList.handleExited}
-          onOpenChange={addingToList.handleOpenChange}
-          open={addingToList.open}
-          organization={organization}
-        />
-      ) : null}
-      {customFields.length === 0 ? null : (
-        <FieldFilterDialog
-          fields={customFields}
-          finalFocus={filterFieldButton}
-          initialKey={search.fieldKey}
-          initialOp={search.fieldOp}
-          initialValue={search.fieldValue}
-          key={filteringField.key}
-          onApply={(filter) => {
-            const {
-              fieldKey: _fk,
-              fieldOp: _fo,
-              fieldValue: _fv,
-              ...rest
-            } = withoutCursors(search);
-
-            onSearch({ ...rest, ...filter });
-          }}
-          onExited={filteringField.handleExited}
-          onOpenChange={filteringField.handleOpenChange}
-          open={filteringField.open}
-        />
-      )}
     </>
   );
 };
@@ -1082,12 +1048,20 @@ export const ContactsPage = ({
   const page = useContactPage(organization.id, search);
   const everyone = useContactPage(organization.id, {});
   const adding = useDialog();
+  const addingToList = useDialog();
+  const filteringField = useDialog();
   const exporting = useDialog();
   const editing = useDialog();
   const { setOpen: setEditingOpen } = editing;
   const [editingContact, setEditingContact] = useState<Contact | undefined>();
+  const [addToListIds, setAddToListIds] = useState<readonly ContactId[]>([]);
 
   const startAdding = () => adding.setOpen(true);
+
+  const startAddingToList = (contactIds: readonly ContactId[]) => {
+    setAddToListIds(contactIds);
+    addingToList.setOpen(true);
+  };
 
   const startEditing = useCallback(
     (contact: Contact, trigger: HTMLButtonElement) => {
@@ -1099,6 +1073,8 @@ export const ContactsPage = ({
   );
 
   const addContactButton = useRef<HTMLButtonElement>(null);
+  const addToListButton = useRef<HTMLButtonElement>(null);
+  const filterFieldButton = useRef<HTMLButtonElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
   const editTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [shownSearch, setShownSearch] = useState(search);
@@ -1111,6 +1087,7 @@ export const ContactsPage = ({
     JSON.stringify(shownSearch) !== searchKey
   ) {
     setShownSearch(search);
+    addingToList.setOpen(false);
   }
 
   const customFields = customFieldsQuery.data;
@@ -1180,13 +1157,16 @@ export const ContactsPage = ({
     return (
       <ContactsTable
         addContactButton={addContactButton}
+        addToListButton={addToListButton}
         customFields={customFields}
+        filterFieldButton={filterFieldButton}
         list={list}
         lists={lists.data}
         onAddContact={startAdding}
+        onAddToList={startAddingToList}
         onEditContact={startEditing}
+        onFilterField={() => filteringField.setOpen(true)}
         onSearch={onSearch}
-        organization={organization}
         page={page.data}
         query={page}
         search={search}
@@ -1223,6 +1203,10 @@ export const ContactsPage = ({
     />
   ) : undefined;
 
+  const loadedLists = lists.data ?? [];
+  const loadedCustomFields = customFields ?? [];
+  const exportCount = loadedPage?.total ?? 0;
+
   return (
     <TablePage
       actions={actions}
@@ -1236,9 +1220,9 @@ export const ContactsPage = ({
     >
       {body()}
       <AddContactDialog
-        customFields={customFields ?? []}
+        customFields={loadedCustomFields}
         finalFocus={addContactButton}
-        lists={lists.data ?? []}
+        lists={loadedLists}
         key={adding.key}
         onExited={adding.handleExited}
         onOpenChange={adding.handleOpenChange}
@@ -1246,24 +1230,56 @@ export const ContactsPage = ({
         organization={organization}
         preselected={list === undefined ? [] : [list.id]}
       />
-      {ready ? (
-        <ExportContactsDialog
-          count={loadedPage.total}
-          customFields={customFields}
-          finalFocus={exportButton}
-          key={exporting.key}
-          list={shownList}
-          onExited={exporting.handleExited}
-          onOpenChange={exporting.handleOpenChange}
-          open={exporting.open}
-          organization={organization}
-          search={shownSearch}
-          stale={page.isPlaceholderData}
-        />
-      ) : null}
+      <AddToListDialog
+        contactIds={addToListIds}
+        finalFocus={addToListButton}
+        lists={loadedLists}
+        key={addingToList.key}
+        onExited={() => {
+          addingToList.handleExited();
+          setAddToListIds([]);
+        }}
+        onOpenChange={addingToList.handleOpenChange}
+        open={addingToList.open}
+        organization={organization}
+      />
+      <FieldFilterDialog
+        fields={loadedCustomFields}
+        finalFocus={filterFieldButton}
+        initialKey={search.fieldKey}
+        initialOp={search.fieldOp}
+        initialValue={search.fieldValue}
+        key={filteringField.key}
+        onApply={(filter) => {
+          const {
+            fieldKey: _fk,
+            fieldOp: _fo,
+            fieldValue: _fv,
+            ...rest
+          } = withoutCursors(search);
+
+          onSearch({ ...rest, ...filter });
+        }}
+        onExited={filteringField.handleExited}
+        onOpenChange={filteringField.handleOpenChange}
+        open={filteringField.open}
+      />
+      <ExportContactsDialog
+        count={exportCount}
+        customFields={loadedCustomFields}
+        finalFocus={exportButton}
+        key={exporting.key}
+        list={shownList}
+        onExited={exporting.handleExited}
+        onOpenChange={exporting.handleOpenChange}
+        open={exporting.open}
+        organization={organization}
+        search={shownSearch}
+        stale={page.isPlaceholderData}
+      />
       <EditContactDialog
         contact={editingContact}
-        customFields={customFields ?? []}
+        customFields={loadedCustomFields}
         finalFocus={editTriggerRef}
         key={editing.key}
         onExited={() => {

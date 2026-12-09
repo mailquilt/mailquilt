@@ -513,32 +513,30 @@ const DeleteOrganizationSection = ({
   const dialog = useDialog();
   const buttonRef = useRef<HTMLButtonElement>(null);
 
-  if (organization.role !== "owner") {
-    return null;
-  }
-
   return (
     <>
-      <SettingsSection
-        about={`Permanently deletes ${organization.name}, its contacts, lists, campaigns, and provider connections. Requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes.`}
-        title="Delete organization"
-      >
-        <div className="flex flex-col gap-4 rounded-xl border border-kumo-hairline bg-kumo-elevated px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-kumo-subtle">
-            This cannot be undone. All owners are notified by email when an
-            organization is deleted.
-          </p>
-          <Button
-            className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
-            onClick={() => dialog.setOpen(true)}
-            ref={buttonRef}
-            type="button"
-            variant="secondary-destructive"
-          >
-            Delete organization
-          </Button>
-        </div>
-      </SettingsSection>
+      {organization.role === "owner" ? (
+        <SettingsSection
+          about={`Permanently deletes ${organization.name}, its contacts, lists, campaigns, and provider connections. Requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes.`}
+          title="Delete organization"
+        >
+          <div className="flex flex-col gap-4 rounded-xl border border-kumo-hairline bg-kumo-elevated px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-kumo-subtle">
+              This cannot be undone. All owners are notified by email when an
+              organization is deleted.
+            </p>
+            <Button
+              className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
+              onClick={() => dialog.setOpen(true)}
+              ref={buttonRef}
+              type="button"
+              variant="secondary-destructive"
+            >
+              Delete organization
+            </Button>
+          </div>
+        </SettingsSection>
+      ) : null}
       <DeleteOrganizationDialog
         finalFocus={buttonRef}
         key={dialog.key}

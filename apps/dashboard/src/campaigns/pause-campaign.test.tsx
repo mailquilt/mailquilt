@@ -278,6 +278,31 @@ describe("pausing, resuming and cancelling a campaign", () => {
     expect(statusLine()).toContain("Sending to 100 contacts");
   });
 
+  it("clears a pause problem toast when polling shows the campaign moved out of sending", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, answering(PARTWAY, PARTWAY, SENT)),
+      http.post(PAUSE, () => HttpResponse.error())
+    );
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Pause" }));
+
+    await expect(
+      notifications().findByText("It’s still sending")
+    ).resolves.toBeDefined();
+
+    await act(() => vi.advanceTimersByTimeAsync(SENDING_POLL_MS));
+    expect(notifications().queryByText("It’s still sending")).not.toBeNull();
+
+    await act(() => vi.advanceTimersByTimeAsync(SENDING_POLL_MS));
+    await expect.poll(statusLine).toContain("Sent to 2 of 3 contacts");
+    await expect
+      .poll(() => notifications().queryByText("It’s still sending"))
+      .toBeNull();
+  });
+
   it("lists how many a paused campaign was sent to so far", async () => {
     server.use(
       ...ready(),

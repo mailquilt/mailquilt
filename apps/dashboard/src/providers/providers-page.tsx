@@ -159,11 +159,12 @@ const ConnectionActions = ({
   const [testIntro, setTestIntro] = useState(intro);
   const makeDefault = useMakeCampaignDefault(organization.id);
   const confirmations = useConfirmationToast();
-  const problem = useProblemToast(`make-default-${connection.id}`);
+  const canManage = hasOrgRole(organization.role, "admin");
 
-  if (!hasOrgRole(organization.role, "admin")) {
-    return null;
-  }
+  const problem = useProblemToast(
+    `make-default-${connection.id}`,
+    canMakeDefault && canManage
+  );
 
   const makeItDefault = () => {
     if (makeDefault.isPending) {
@@ -186,64 +187,75 @@ const ConnectionActions = ({
   };
 
   return (
-    <span className="flex items-center justify-end gap-1 max-sm:justify-between">
-      <Button
-        className="max-sm:h-9 max-sm:px-3"
-        icon={PaperPlaneTiltIcon}
-        onClick={() => {
-          setTestIntro(undefined);
-          testing.setOpen(true);
-        }}
-        ref={testButton}
-        size="sm"
-        variant="secondary"
-      >
-        Send test
-        <span className="sr-only"> for {connection.name}</span>
-      </Button>
-      <DropdownMenu>
-        <DropdownMenu.Trigger
-          className="mq-press flex size-9 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
-          ref={menuButton}
-          render={
-            <button aria-label={`More for ${connection.name}`} type="button" />
-          }
-        >
-          <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
-          {canMakeDefault ? (
-            <DropdownMenu.Item
-              disabled={makeDefault.isPending}
-              icon={MegaphoneIcon}
-              onClick={makeItDefault}
-            >
-              Make default for new Campaigns
-            </DropdownMenu.Item>
-          ) : null}
-          {connection.provider === "ses" ? (
-            <DropdownMenu.Item
-              href={`/providers/${connection.id}/bounces`}
-              icon={EnvelopeBlockIcon}
-            >
-              Bounces and complaints
-            </DropdownMenu.Item>
-          ) : null}
-          <DropdownMenu.Item
-            href={`/providers/${connection.id}/edit`}
-            icon={PencilSimpleIcon}
+    <>
+      {canManage ? (
+        <span className="flex items-center justify-end gap-1 max-sm:justify-between">
+          <Button
+            className="max-sm:h-9 max-sm:px-3"
+            icon={PaperPlaneTiltIcon}
+            onClick={() => {
+              setTestIntro(undefined);
+              testing.setOpen(true);
+            }}
+            ref={testButton}
+            size="sm"
+            variant="secondary"
           >
-            Edit
-          </DropdownMenu.Item>
-          <DropdownMenu.Item
-            icon={TrashIcon}
-            onClick={() => deleting.setOpen(true)}
-            variant="danger"
-          >
-            Delete
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu>
+            Send test
+            <span className="sr-only"> for {connection.name}</span>
+          </Button>
+          <DropdownMenu>
+            <DropdownMenu.Trigger
+              className="mq-press flex size-9 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+              ref={menuButton}
+              render={
+                <button
+                  aria-label={`More for ${connection.name}`}
+                  type="button"
+                />
+              }
+            >
+              <DotsThreeIcon
+                aria-hidden="true"
+                className="size-5"
+                weight="bold"
+              />
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
+              {canMakeDefault ? (
+                <DropdownMenu.Item
+                  disabled={makeDefault.isPending}
+                  icon={MegaphoneIcon}
+                  onClick={makeItDefault}
+                >
+                  Make default for new Campaigns
+                </DropdownMenu.Item>
+              ) : null}
+              {connection.provider === "ses" ? (
+                <DropdownMenu.Item
+                  href={`/providers/${connection.id}/bounces`}
+                  icon={EnvelopeBlockIcon}
+                >
+                  Bounces and complaints
+                </DropdownMenu.Item>
+              ) : null}
+              <DropdownMenu.Item
+                href={`/providers/${connection.id}/edit`}
+                icon={PencilSimpleIcon}
+              >
+                Edit
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                icon={TrashIcon}
+                onClick={() => deleting.setOpen(true)}
+                variant="danger"
+              >
+                Delete
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu>
+        </span>
+      ) : null}
       <TestEmailDialog
         connection={connection}
         defaultTo={defaultTo}
@@ -265,7 +277,7 @@ const ConnectionActions = ({
         open={deleting.open}
         organization={organization}
       />
-    </span>
+    </>
   );
 };
 
