@@ -1175,63 +1175,204 @@ export const ContactImportsLive = Layer.effect(
         }),
 
       processNextBatch: (id, batchSize, onPending, onContinue) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* runBatch() {
-              const organization = yield* currentOrganizationId;
+        Effect.gen(function* runBatchAndCleanup() {
+          const outcome = yield* db
+            .transaction(() =>
+              Effect.gen(function* runBatch() {
+                const organization = yield* currentOrganizationId;
 
-              const [importRow] = yield* db
-                .select(importColumns)
-                .from(contactImports)
-                .where(
-                  and(
-                    eq(contactImports.organizationId, organization),
-                    eq(contactImports.id, id),
-                    isNotNull(contactImports.stagedAt)
+                const [importRow] = yield* db
+                  .select(importColumns)
+                  .from(contactImports)
+                  .where(
+                    and(
+                      eq(contactImports.organizationId, organization),
+                      eq(contactImports.id, id),
+                      isNotNull(contactImports.stagedAt)
+                    )
                   )
-                )
-                .for("no key update")
-                .pipe(Effect.orDie);
+                  .for("no key update")
+                  .pipe(Effect.orDie);
 
-              if (
-                importRow === undefined ||
-                (importRow.status !== "queued" &&
-                  importRow.status !== "processing")
-              ) {
-                return { hasMore: false };
-              }
+                if (importRow === undefined) {
+                  return { cleanupStagedRows: false, hasMore: false };
+                }
 
-              if (importRow.mapping === null) {
-                return { hasMore: false };
-              }
+                if (importRow.status === "completed") {
+                  return { cleanupStagedRows: true, hasMore: false };
+                }
 
-              const mapping = decodeMapping(importRow.mapping);
-              const listIds = decodeListIds(importRow.listIds);
+                if (
+                  importRow.status !== "queued" &&
+                  importRow.status !== "processing"
+                ) {
+                  return { cleanupStagedRows: false, hasMore: false };
+                }
 
-              const stagedRows = yield* db
-                .select({
-                  rowNumber: contactImportRows.rowNumber,
-                  values: contactImportRows.values,
-                })
-                .from(contactImportRows)
-                .where(
-                  and(
-                    eq(contactImportRows.organizationId, organization),
-                    eq(contactImportRows.importId, id),
-                    gt(contactImportRows.rowNumber, importRow.processedRows)
+                if (importRow.mapping === null) {
+                  return { cleanupStagedRows: false, hasMore: false };
+                }
+
+                const mapping = decodeMapping(importRow.mapping);
+                const listIds = decodeListIds(importRow.listIds);
+
+                const stagedRows = yield* db
+                  .select({
+                    rowNumber: contactImportRows.rowNumber,
+                    values: contactImportRows.values,
+                  })
+                  .from(contactImportRows)
+                  .where(
+                    and(
+                      eq(contactImportRows.organizationId, organization),
+                      eq(contactImportRows.importId, id),
+                      gt(contactImportRows.rowNumber, importRow.processedRows)
+                    )
                   )
-                )
-                .orderBy(asc(contactImportRows.rowNumber))
-                .limit(batchSize)
-                .pipe(Effect.orDie);
+                  .orderBy(asc(contactImportRows.rowNumber))
+                  .limit(batchSize)
+                  .pipe(Effect.orDie);
 
-              if (stagedRows.length === 0) {
+                if (stagedRows.length === 0) {
+                  yield* db
+                    .update(contactImports)
+                    .set({
+                      completedAt: sql`now()`,
+                      status: "completed",
+                      updatedAt: sql`now()`,
+                    })
+                    .where(
+                      and(
+                        eq(contactImports.organizationId, organization),
+                        eq(contactImports.id, id)
+                      )
+                    )
+                    .pipe(Effect.orDie);
+
+                  return { cleanupStagedRows: true, hasMore: false };
+                }
+
+                const mappedKeys = Object.keys(mapping.fields);
+
+                const fieldRows =
+                  mappedKeys.length === 0
+                    ? []
+                    : yield* db
+                        .select({
+                          id: contactFields.id,
+                          key: contactFields.key,
+                          type: contactFields.type,
+                        })
+                        .from(contactFields)
+                        .where(
+                          and(
+                            eq(contactFields.organizationId, organization),
+                            inArray(contactFields.key, mappedKeys)
+                          )
+                        )
+                        .orderBy(asc(contactFields.id))
+                        .for("key share")
+                        .pipe(Effect.orDie);
+
+                const fieldDefinitionsByKey = new Map<string, FieldDefinition>(
+                  fieldRows.map((row) => [
+                    row.key,
+                    {
+                      id: row.id,
+                      key: row.key,
+                      type: decodeFieldType(row.type),
+                    },
+                  ])
+                );
+
+                const targetLists =
+                  listIds.length === 0
+                    ? []
+                    : yield* db
+                        .select({
+                          doubleOptIn: lists.doubleOptIn,
+                          id: lists.id,
+                        })
+                        .from(lists)
+                        .where(
+                          and(
+                            eq(lists.organizationId, organization),
+                            inArray(lists.id, [...listIds])
+                          )
+                        )
+                        .orderBy(asc(lists.id))
+                        .for("key share")
+                        .pipe(Effect.orDie);
+
+                const { mergedByLowerEmail, skipped, validRowCount } =
+                  validateBatchRows(stagedRows, mapping, fieldDefinitionsByKey);
+
+                let batchCreated = 0;
+                let batchUpdated = 0;
+
+                if (mergedByLowerEmail.size > 0) {
+                  const { batchCreated: created, contactByLowerEmail } =
+                    yield* resolveBatchContacts(
+                      organization,
+                      mergedByLowerEmail
+                    );
+
+                  batchCreated = created;
+                  batchUpdated = validRowCount - batchCreated;
+
+                  yield* upsertBatchFieldValues(
+                    organization,
+                    mergedByLowerEmail,
+                    contactByLowerEmail,
+                    fieldDefinitionsByKey
+                  );
+
+                  yield* subscribeBatchContacts(
+                    organization,
+                    targetLists,
+                    contactByLowerEmail,
+                    onPending
+                  );
+                }
+
+                if (skipped.length > 0) {
+                  yield* db
+                    .insert(contactImportSkippedRows)
+                    .values(
+                      skipped.map((entry) => ({
+                        email: entry.email,
+                        importId: id,
+                        organizationId: organization,
+                        reason: entry.reason,
+                        rowNumber: entry.rowNumber,
+                      }))
+                    )
+                    .onConflictDoNothing({
+                      target: [
+                        contactImportSkippedRows.importId,
+                        contactImportSkippedRows.rowNumber,
+                      ],
+                    })
+                    .pipe(Effect.orDie);
+                }
+
+                const lastRowNumber =
+                  stagedRows.at(-1)?.rowNumber ?? importRow.processedRows;
+
+                const isFinalBatch =
+                  stagedRows.length < batchSize ||
+                  lastRowNumber >= importRow.totalRows;
+
                 yield* db
                   .update(contactImports)
                   .set({
-                    completedAt: sql`now()`,
-                    status: "completed",
+                    completedAt: isFinalBatch ? sql`now()` : null,
+                    createdCount: sql`${contactImports.createdCount} + ${batchCreated}`,
+                    processedRows: lastRowNumber,
+                    skippedCount: sql`${contactImports.skippedCount} + ${skipped.length}`,
+                    status: isFinalBatch ? "completed" : "processing",
                     updatedAt: sql`now()`,
+                    updatedCount: sql`${contactImports.updatedCount} + ${batchUpdated}`,
                   })
                   .where(
                     and(
@@ -1241,164 +1382,25 @@ export const ContactImportsLive = Layer.effect(
                   )
                   .pipe(Effect.orDie);
 
-                yield* db
-                  .delete(contactImportRows)
-                  .where(
-                    and(
-                      eq(contactImportRows.organizationId, organization),
-                      eq(contactImportRows.importId, id)
-                    )
-                  )
-                  .pipe(Effect.orDie);
+                if (!isFinalBatch && onContinue !== undefined) {
+                  yield* onContinue();
+                }
 
-                return { hasMore: false };
-              }
+                return {
+                  cleanupStagedRows: isFinalBatch,
+                  hasMore: !isFinalBatch,
+                };
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
 
-              const mappedKeys = Object.keys(mapping.fields);
+          // WARNING: delete staged rows outside the batch transaction in bounded batches so a 100,000-row import completion never exceeds the 30s statement_timeout; retries and daily pruning sweep any rows left if cleanup is interrupted after commit.
+          if (outcome.cleanupStagedRows) {
+            yield* deleteStagedRowsForImports([id]);
+          }
 
-              const fieldRows =
-                mappedKeys.length === 0
-                  ? []
-                  : yield* db
-                      .select({
-                        id: contactFields.id,
-                        key: contactFields.key,
-                        type: contactFields.type,
-                      })
-                      .from(contactFields)
-                      .where(
-                        and(
-                          eq(contactFields.organizationId, organization),
-                          inArray(contactFields.key, mappedKeys)
-                        )
-                      )
-                      .orderBy(asc(contactFields.id))
-                      .for("key share")
-                      .pipe(Effect.orDie);
-
-              const fieldDefinitionsByKey = new Map<string, FieldDefinition>(
-                fieldRows.map((row) => [
-                  row.key,
-                  {
-                    id: row.id,
-                    key: row.key,
-                    type: decodeFieldType(row.type),
-                  },
-                ])
-              );
-
-              const targetLists =
-                listIds.length === 0
-                  ? []
-                  : yield* db
-                      .select({
-                        doubleOptIn: lists.doubleOptIn,
-                        id: lists.id,
-                      })
-                      .from(lists)
-                      .where(
-                        and(
-                          eq(lists.organizationId, organization),
-                          inArray(lists.id, [...listIds])
-                        )
-                      )
-                      .orderBy(asc(lists.id))
-                      .for("key share")
-                      .pipe(Effect.orDie);
-
-              const { mergedByLowerEmail, skipped, validRowCount } =
-                validateBatchRows(stagedRows, mapping, fieldDefinitionsByKey);
-
-              let batchCreated = 0;
-              let batchUpdated = 0;
-
-              if (mergedByLowerEmail.size > 0) {
-                const { batchCreated: created, contactByLowerEmail } =
-                  yield* resolveBatchContacts(organization, mergedByLowerEmail);
-
-                batchCreated = created;
-                batchUpdated = validRowCount - batchCreated;
-
-                yield* upsertBatchFieldValues(
-                  organization,
-                  mergedByLowerEmail,
-                  contactByLowerEmail,
-                  fieldDefinitionsByKey
-                );
-
-                yield* subscribeBatchContacts(
-                  organization,
-                  targetLists,
-                  contactByLowerEmail,
-                  onPending
-                );
-              }
-
-              if (skipped.length > 0) {
-                yield* db
-                  .insert(contactImportSkippedRows)
-                  .values(
-                    skipped.map((entry) => ({
-                      email: entry.email,
-                      importId: id,
-                      organizationId: organization,
-                      reason: entry.reason,
-                      rowNumber: entry.rowNumber,
-                    }))
-                  )
-                  .onConflictDoNothing({
-                    target: [
-                      contactImportSkippedRows.importId,
-                      contactImportSkippedRows.rowNumber,
-                    ],
-                  })
-                  .pipe(Effect.orDie);
-              }
-
-              const lastRowNumber =
-                stagedRows.at(-1)?.rowNumber ?? importRow.processedRows;
-
-              const isFinalBatch =
-                stagedRows.length < batchSize ||
-                lastRowNumber >= importRow.totalRows;
-
-              yield* db
-                .update(contactImports)
-                .set({
-                  completedAt: isFinalBatch ? sql`now()` : null,
-                  createdCount: sql`${contactImports.createdCount} + ${batchCreated}`,
-                  processedRows: lastRowNumber,
-                  skippedCount: sql`${contactImports.skippedCount} + ${skipped.length}`,
-                  status: isFinalBatch ? "completed" : "processing",
-                  updatedAt: sql`now()`,
-                  updatedCount: sql`${contactImports.updatedCount} + ${batchUpdated}`,
-                })
-                .where(
-                  and(
-                    eq(contactImports.organizationId, organization),
-                    eq(contactImports.id, id)
-                  )
-                )
-                .pipe(Effect.orDie);
-
-              if (isFinalBatch) {
-                yield* db
-                  .delete(contactImportRows)
-                  .where(
-                    and(
-                      eq(contactImportRows.organizationId, organization),
-                      eq(contactImportRows.importId, id)
-                    )
-                  )
-                  .pipe(Effect.orDie);
-              } else if (onContinue !== undefined) {
-                yield* onContinue();
-              }
-
-              return { hasMore: !isFinalBatch };
-            })
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+          return { hasMore: outcome.hasMore };
+        }),
 
       skippedRows: (id, filter) =>
         db
