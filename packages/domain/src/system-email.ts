@@ -54,12 +54,22 @@ const HTTP_ORIGIN =
 
 const PUBLIC_TLD = /^[a-z]{2,}$/u;
 
-const TRAILING_DOTS = /\.+$/u;
+const DOT = ".";
 
 const NON_PUBLIC_HOST_SUFFIXES = [".localhost", ".local", ".internal"] as const;
 
+const stripTrailingDots = (value: string) => {
+  let end = value.length;
+
+  while (end > 0 && value.at(end - 1) === DOT) {
+    end -= 1;
+  }
+
+  return value.slice(0, end);
+};
+
 const isPublicHttpsHost = (hostname: string) => {
-  const normalized = hostname.toLowerCase().replace(TRAILING_DOTS, "");
+  const normalized = stripTrailingDots(hostname.toLowerCase());
 
   if (
     normalized === "" ||
