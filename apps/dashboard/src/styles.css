@@ -1286,10 +1286,32 @@ aside.mq-frame {
   border: var(--mq-slot-dash) dashed var(--mq-logo-slot);
   border-radius: var(--radius-xl);
   background: var(--color-kumo-elevated);
-  transition:
-    transform var(--duration-fade) var(--ease-out-strong),
-    border-color var(--duration-press) ease,
-    background-color var(--duration-press) ease;
+  transition: transform var(--duration-fade) var(--ease-out-strong);
+}
+
+.mq-dropzone-cta {
+  transition: transform var(--duration-press) var(--ease-out-strong);
+}
+
+.mq-dropzone:has(> button:not([aria-disabled="true"]):active) .mq-dropzone-cta {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mq-dropzone:has(> button:hover:not([aria-disabled="true"])) {
+    background-color: var(--color-kumo-tint);
+  }
+
+  .mq-dropzone:not([data-invalid]):has(
+      > button:hover:not([aria-disabled="true"])
+    ) {
+    border-color: var(--mq-block-ink);
+  }
+
+  .mq-dropzone:has(> button:hover:not([aria-disabled="true"]))
+    .mq-dropzone-cta {
+    background-color: var(--color-kumo-brand-hover);
+  }
 }
 
 .mq-dropzone[data-dragging] {
@@ -1948,7 +1970,8 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
   .mq-frame-button:active,
   .mq-frame-icon-button:active,
   .mq-press:active,
-  .mq-selbar-button:active {
+  .mq-selbar-button:active,
+  .mq-dropzone:has(> button:active) .mq-dropzone-cta {
     transform: none !important;
   }
 
@@ -1962,9 +1985,7 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
   }
 
   .mq-dropzone {
-    transition:
-      border-color var(--duration-press) ease,
-      background-color var(--duration-press) ease;
+    transition: none;
   }
 
   .mq-dropzone[data-dragging] {

@@ -1,4 +1,4 @@
-import { Banner, Button, Checkbox, LinkButton } from "@cloudflare/kumo";
+import { Banner, Button, Checkbox, LinkButton, Loader } from "@cloudflare/kumo";
 import { MAX_CSV_IMPORT_BYTES, MAX_CSV_IMPORT_LISTS } from "@repo/domain";
 import type {
   ContactField,
@@ -200,6 +200,7 @@ const StepUpload = ({
   const upload = useUploadContactImport(organization.id);
   const fileInput = useRef<HTMLInputElement>(null);
   const uploadingRef = useRef(false);
+  const hintId = useId();
   const [clientError, setClientError] = useState<string | undefined>();
   const [dragging, setDragging] = useState(false);
 
@@ -249,12 +250,15 @@ const StepUpload = ({
       )}
 
       <div
-        className="mq-dropzone flex flex-col items-center justify-center gap-1 px-6 py-10 text-center max-sm:py-8"
+        className="mq-dropzone relative flex flex-col items-center justify-center gap-1 px-6 py-10 text-center max-sm:py-8"
         data-dragging={dragging ? "" : undefined}
         data-invalid={error === undefined ? undefined : ""}
         onDragEnter={(event) => {
           event.preventDefault();
-          setDragging(true);
+
+          if (!upload.isPending && !uploadingRef.current) {
+            setDragging(true);
+          }
         }}
         onDragLeave={(event) => {
           if (
@@ -269,7 +273,7 @@ const StepUpload = ({
         onDragOver={(event) => {
           event.preventDefault();
 
-          if (!dragging) {
+          if (!dragging && !upload.isPending && !uploadingRef.current) {
             setDragging(true);
           }
         }}
@@ -281,21 +285,46 @@ const StepUpload = ({
       >
         <FileArrowUpIcon
           aria-hidden="true"
-          className="size-7 text-kumo-subtle"
+          className="pointer-events-none size-7 text-kumo-subtle"
         />
         <h2
-          className="mt-3 text-base font-medium text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          className="pointer-events-none mt-3 text-base font-medium text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
           ref={headingRef}
           tabIndex={-1}
         >
-          Choose a CSV file
+          Upload a CSV file
         </h2>
-        <p className="text-sm text-kumo-subtle">
+        <p className="pointer-events-none text-sm text-kumo-subtle" id={hintId}>
           <span className="max-sm:hidden">
-            Drop one here, or use Choose CSV file.{" "}
+            Drop one here, or click to choose.{" "}
           </span>
+          <span className="sm:hidden">Tap here to choose. </span>
           Up to 10 MB and 100,000 rows.
         </p>
+
+        <span
+          aria-hidden="true"
+          className="mq-dropzone-cta pointer-events-none mt-4 inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-(--color-kumo-brand) px-3 text-base leading-5 font-medium text-kumo-inverse shadow-xs select-none"
+        >
+          {upload.isPending ? (
+            <>
+              <Loader size={14} />
+              Uploading…
+            </>
+          ) : (
+            "Choose CSV file"
+          )}
+        </span>
+
+        <button
+          aria-busy={upload.isPending}
+          aria-describedby={hintId}
+          aria-disabled={upload.isPending || undefined}
+          aria-label={upload.isPending ? "Uploading…" : "Choose CSV file"}
+          className="absolute inset-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-kumo-focus aria-disabled:cursor-default"
+          onClick={openPicker}
+          type="button"
+        />
 
         <input
           accept=".csv,text/csv"
@@ -311,22 +340,10 @@ const StepUpload = ({
         />
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 max-sm:flex-col max-sm:items-stretch">
-        <p className="text-sm text-pretty text-kumo-subtle">
-          Include column headers in the first row.{" "}
-          <span>Existing opt-outs are always preserved.</span>
-        </p>
-        <Button
-          aria-busy={upload.isPending}
-          className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
-          icon={FileArrowUpIcon}
-          onClick={openPicker}
-          type="button"
-          variant="primary"
-        >
-          {upload.isPending ? "Uploading…" : "Choose CSV file"}
-        </Button>
-      </div>
+      <p className="text-sm text-pretty text-kumo-subtle">
+        Include column headers in the first row.{" "}
+        <span>Existing opt-outs are always preserved.</span>
+      </p>
     </div>
   );
 };

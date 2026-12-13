@@ -241,7 +241,7 @@ describe("Contact CSV import page", () => {
     expect(onImportIdChange).toHaveBeenCalledWith(undefined);
 
     const uploadHeading = await screen.findByRole("heading", {
-      name: "Choose a CSV file",
+      name: "Upload a CSV file",
     });
 
     await waitFor(() => {
@@ -465,7 +465,18 @@ describe("Contact CSV import page", () => {
 
     const input = await screen.findByLabelText("CSV file");
 
+    const openFilePicker = vi.spyOn(input, "click");
+
+    const dropzoneButton = screen.getByRole("button", {
+      name: "Choose CSV file",
+    });
+
+    fireEvent.click(dropzoneButton);
+
     expect(input.getAttribute("tabindex")).toBe("-1");
+    expect(openFilePicker).toHaveBeenCalledOnce();
+
+    openFilePicker.mockClear();
 
     const csvFile = new File(["email\nada@example.com\n"], "one.csv", {
       type: "text/csv",
@@ -473,6 +484,14 @@ describe("Contact CSV import page", () => {
 
     fireEvent.change(input, { target: { files: [csvFile] } });
     fireEvent.change(input, { target: { files: [csvFile] } });
+
+    const pendingDropzoneButton = await screen.findByRole("button", {
+      name: "Uploading…",
+    });
+
+    fireEvent.click(pendingDropzoneButton);
+
+    expect(openFilePicker).not.toHaveBeenCalled();
 
     await expect(screen.findByText("Map CSV columns")).resolves.toBeTruthy();
     expect(uploadCalls).toBe(1);

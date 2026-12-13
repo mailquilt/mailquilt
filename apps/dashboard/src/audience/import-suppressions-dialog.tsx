@@ -282,6 +282,7 @@ export const ImportSuppressionsDialog = ({
   const sendBatch = useSuppressBatch(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
+  const dropzoneHintId = useId();
   const picker = useRef<HTMLInputElement>(null);
 
   // WARNING: a file dropped beside the drop zone would otherwise be opened by the browser, leaving the app.
@@ -466,7 +467,7 @@ export const ImportSuppressionsDialog = ({
               <Banner role="alert" title={step.refused} variant="error" />
             )}
             <div
-              className="mq-dropzone flex flex-col items-center justify-center gap-1 px-6 py-8 text-center max-sm:hidden"
+              className="mq-dropzone relative flex flex-col items-center justify-center gap-1 px-6 py-8 text-center max-sm:hidden"
               data-dragging={dragging ? "" : undefined}
               data-invalid={step.refused === undefined ? undefined : ""}
               onDragLeave={(event) => {
@@ -493,13 +494,26 @@ export const ImportSuppressionsDialog = ({
                 }
               }}
             >
-              <FileArrowUpIcon className="size-7 text-kumo-subtle" />
-              <p className="mt-3 text-base font-medium text-kumo-strong">
+              <FileArrowUpIcon
+                aria-hidden="true"
+                className="pointer-events-none size-7 text-kumo-subtle"
+              />
+              <p className="pointer-events-none mt-3 text-base font-medium text-kumo-strong">
                 Drop a CSV file here
               </p>
-              <p className="text-sm text-kumo-subtle">
-                or use Choose file. Up to 10 MB.
+              <p
+                className="pointer-events-none text-sm text-kumo-subtle"
+                id={dropzoneHintId}
+              >
+                or click to choose. Up to 10 MB.
               </p>
+              <button
+                aria-describedby={dropzoneHintId}
+                aria-label="Drop a CSV file here"
+                className="absolute inset-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-kumo-focus"
+                onClick={() => picker.current?.click()}
+                type="button"
+              />
             </div>
             <p className="text-base text-pretty text-kumo-default sm:hidden">
               Choose the CSV file exported from the tool you used before, up to

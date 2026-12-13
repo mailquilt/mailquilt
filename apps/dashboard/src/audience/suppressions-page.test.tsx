@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
@@ -508,6 +508,16 @@ describe("suppressions page", () => {
     renderPage();
 
     fireEvent.click(await screen.findByRole("button", { name: "Import CSV" }));
+
+    const openFilePicker = vi.spyOn(
+      await screen.findByLabelText("CSV file"),
+      "click"
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Drop a CSV file here" })
+    );
+    expect(openFilePicker).toHaveBeenCalledOnce();
 
     await expect(
       screen.findByText(/named email, e-mail or email address/u)
