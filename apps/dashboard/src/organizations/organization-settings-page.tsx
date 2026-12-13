@@ -321,7 +321,7 @@ const TrackingDomainSection = ({
     <SettingsSection
       about="Tracked links and open pixels use this domain instead of the app’s own address. Required on hosted installs to enable tracking."
       footer={
-        <div className="flex items-center gap-2">
+        <>
           {organization.trackingDomain === null ? null : (
             <BusyButton
               busy={clearing}
@@ -342,7 +342,7 @@ const TrackingDomainSection = ({
           >
             Save changes
           </BusyButton>
-        </div>
+        </>
       }
       title="Tracking domain"
     >

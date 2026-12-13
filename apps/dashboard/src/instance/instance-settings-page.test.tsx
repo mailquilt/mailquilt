@@ -764,4 +764,19 @@ describe("Instance settings", () => {
     );
     expect(toggle.getAttribute("aria-checked")).toBe("true");
   });
+
+  it("shows a validation summary for Account emails when fields are incomplete", async () => {
+    answerSettings({ signUp: "invite-only", systemMailer: null });
+    renderPage();
+
+    const section = within(
+      await screen.findByRole("region", { name: "Account emails" })
+    );
+
+    fireEvent.click(section.getByRole("button", { name: "Save provider" }));
+
+    await expect(
+      section.findByText(/Fix \d+ fields? to save provider\./u)
+    ).resolves.toBeDefined();
+  });
 });

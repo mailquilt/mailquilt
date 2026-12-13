@@ -456,7 +456,7 @@ const EnableTwoFactorSection = ({
     <SettingsSection
       about="Scan the QR code with your authenticator app, then enter the 6-digit code to confirm setup."
       footer={
-        <div className="flex items-center gap-2">
+        <>
           <Button
             aria-disabled={verify.isPending || undefined}
             onClick={() => {
@@ -486,7 +486,7 @@ const EnableTwoFactorSection = ({
           >
             {verify.isPending ? "Verifying…" : "Verify and enable"}
           </Button>
-        </div>
+        </>
       }
       title="Authenticator app"
     >
