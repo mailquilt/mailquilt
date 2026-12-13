@@ -145,6 +145,12 @@ const SHARED_PUBLIC_STATIC_ASSETS = [
     fileName: "favicon.svg",
     routePath: "/favicon.svg",
   },
+  {
+    cacheControl: "no-cache",
+    contentType: "image/png",
+    fileName: "mailquilt-logo-dark.png",
+    routePath: "/mailquilt-logo-dark.png",
+  },
 ] as const;
 
 const makeSharedPublicStaticRoutes = (root: string) =>
@@ -216,9 +222,10 @@ const DashboardPathGuardMiddleware = HttpRouter.middleware((httpEffect) =>
  * methods under API, image, and token-bearing public prefixes (`/unsubscribe/*`,
  * `/preferences/*`, `/confirm/*`, `/subscribe/*`, `/t/*`, `/legal/*`,
  * `/abuse/*`) return 404 with token-safe headers instead of falling back to the
- * dashboard `index.html`. Shared public assets (`/public-pages.css` and
- * `/favicon.svg`) are served by exact single-file routes so `PUBLIC_PAGES_URL`
- * never reaches wildcard `HttpStaticServer`.
+ * dashboard `index.html`. Shared public assets (`/public-pages.css`,
+ * `/favicon.svg`, and `/mailquilt-logo-dark.png`) are served by exact
+ * single-file routes so `PUBLIC_PAGES_URL` never reaches wildcard
+ * `HttpStaticServer`.
  */
 export const makeDashboardLive = (root: string) =>
   Layer.mergeAll(

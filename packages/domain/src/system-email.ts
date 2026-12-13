@@ -1,3 +1,7 @@
+import { escapeHtml } from "./html-scan.ts";
+import { INVITATION_LIFETIME_DAYS } from "./invitation.ts";
+import type { Role } from "./organization.ts";
+
 /**
  * The subject of the email that verifies a new account's address. The
  * dashboard searches the inbox for it, so the mailer and the dashboard must
@@ -33,3 +37,541 @@ export const securityAlertEmailSubject = (
   organizationName: string,
   action: string
 ) => `Security alert for ${organizationName}: ${action}`;
+
+/** Public path where the official dark-background Mailquilt logo PNG is served for app emails. */
+export const EMAIL_LOGO_PATH = "/mailquilt-logo-dark.png";
+
+const DISPLAY_FONT =
+  "Space Grotesk,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
+
+const BODY_FONT =
+  "Instrument Sans,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
+
+const PREHEADER_PADDING = "&#847;&zwnj;&nbsp;".repeat(40);
+
+const HTTP_ORIGIN =
+  /^(?<protocol>https?):\/\/(?<hostname>\[[0-9a-f:]+\]|[^/:?#@]+)(?<port>:\d+)?(?:[/?#].*)?$/iu;
+
+const PUBLIC_TLD = /^[a-z]{2,}$/u;
+
+const DOT = ".";
+
+const NON_PUBLIC_HOST_SUFFIXES = [".localhost", ".local", ".internal"] as const;
+
+const stripTrailingDots = (value: string) => {
+  let end = value.length;
+
+  while (end > 0 && value.at(end - 1) === DOT) {
+    end -= 1;
+  }
+
+  return value.slice(0, end);
+};
+
+const isPublicHttpsHost = (hostname: string) => {
+  const normalized = stripTrailingDots(hostname.toLowerCase());
+
+  if (
+    normalized === "" ||
+    normalized === "localhost" ||
+    normalized.includes(":")
+  ) {
+    return false;
+  }
+
+  for (const suffix of NON_PUBLIC_HOST_SUFFIXES) {
+    if (normalized.endsWith(suffix)) {
+      return false;
+    }
+  }
+
+  const labels = normalized.split(".");
+
+  if (labels.length < 2) {
+    return false;
+  }
+
+  const tld = labels.at(-1) ?? "";
+
+  return PUBLIC_TLD.test(tld);
+};
+
+const logoUrlFromOrigin = (appOrigin?: string | null) => {
+  if (
+    appOrigin === undefined ||
+    appOrigin === null ||
+    appOrigin.trim() === ""
+  ) {
+    return null;
+  }
+
+  const match = HTTP_ORIGIN.exec(appOrigin.trim());
+
+  if (match === null) {
+    return null;
+  }
+
+  const protocol = match.groups?.protocol?.toLowerCase() ?? "";
+  const hostname = match.groups?.hostname ?? "";
+  const port = match.groups?.port ?? "";
+
+  if (protocol !== "https" || !isPublicHttpsHost(hostname)) {
+    return null;
+  }
+
+  return `${protocol}://${hostname}${port}${EMAIL_LOGO_PATH}`;
+};
+
+const roleWithArticle = (role: Role) => {
+  if (role === "owner") {
+    return "an owner";
+  }
+
+  if (role === "admin") {
+    return "an admin";
+  }
+
+  return "a member";
+};
+
+const EMAIL_STYLES = [
+  ":root{color-scheme:light dark;supported-color-schemes:light dark}",
+  "body{margin:0;padding:0;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%}",
+  "table,td{border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt}",
+  "img{border:0;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic}",
+  "@media only screen and (max-width:600px){",
+  ".mq-outer{padding:12px !important}",
+  ".mq-header{padding:10px 12px 14px !important}",
+  ".mq-block{padding:24px 20px 22px !important}",
+  ".mq-title{font-size:21px !important}",
+  ".mq-btn-wrap,.mq-btn-link{display:block !important;width:100% !important;box-sizing:border-box !important;text-align:center !important}",
+  ".mq-kv-label{width:92px !important}",
+  "}",
+  "@media (prefers-color-scheme:dark){",
+  "body,.mq-outer-bg,.mq-outer{background-color:#0c0c0e !important}",
+  ".mq-frame{background-color:#111113 !important;border:1px solid #27272a !important}",
+  ".mq-block{background-color:#18181b !important}",
+  ".mq-title,.mq-kv-val{color:#f0f6fc !important}",
+  ".mq-title-muted,.mq-subtle,.mq-kv-label{color:#8b949e !important}",
+  ".mq-body,.mq-link{color:#a1a1aa !important}",
+  ".mq-rule,.mq-kv-row{border-color:#27272a !important}",
+  ".mq-btn{background-color:#f0f6fc !important}",
+  ".mq-btn-link{color:#111113 !important}",
+  "}",
+].join("");
+
+interface DetailRow {
+  readonly label: string;
+  readonly value: string;
+  readonly emphasis?: boolean;
+}
+
+interface ActionSection {
+  readonly kind: "action";
+  readonly buttonLabel: string;
+  readonly url: string;
+}
+
+interface DetailsSection {
+  readonly kind: "details";
+  readonly rows: readonly DetailRow[];
+}
+
+interface PlainSection {
+  readonly kind: "none";
+}
+
+interface InkFrameEmailSpec {
+  readonly title: string;
+  readonly preheader: string;
+  readonly heading: string;
+  readonly headingMuted?: string;
+  readonly bodyHtml: string;
+  readonly section: ActionSection | DetailsSection | PlainSection;
+  readonly note: string;
+  readonly appOrigin?: string | null | undefined;
+}
+
+const safeActionHref = (url: string) =>
+  HTTP_ORIGIN.test(url.trim()) ? url.trim() : null;
+
+const renderActionSection = (section: ActionSection) => {
+  const href = safeActionHref(section.url);
+  const escapedUrl = escapeHtml(href ?? section.url);
+  const escapedLabel = escapeHtml(section.buttonLabel);
+
+  if (href === null) {
+    return "";
+  }
+
+  return [
+    '<table class="mq-btn-wrap" role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 0">',
+    "<tr>",
+    `<td class="mq-btn" align="center" bgcolor="#111113" style="background-color:#111113;border-radius:7px">`,
+    `<a class="mq-btn-link" href="${escapedUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 22px;font-family:${BODY_FONT};font-size:14px;font-weight:600;line-height:1;color:#ffffff;text-decoration:none;border-radius:7px">${escapedLabel}</a>`,
+    "</td>",
+    "</tr>",
+    "</table>",
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 0">',
+    "<tr>",
+    `<td class="mq-rule" style="border-top:1px solid #e4e4e7;padding-top:18px;font-family:${BODY_FONT};font-size:12.5px;line-height:1.55;color:#6b6b73">`,
+    "If the button doesn&#8217;t open, copy and paste this link into your browser:<br>",
+    `<a class="mq-link" href="${escapedUrl}" target="_blank" rel="noopener noreferrer" style="color:#52525b;text-decoration:underline;word-break:break-all;overflow-wrap:anywhere">${escapedUrl}</a>`,
+    "</td>",
+    "</tr>",
+    "</table>",
+  ].join("");
+};
+
+const renderDetailsSection = (section: DetailsSection) => {
+  const rowsHtml = section.rows
+    .map((row, index) => {
+      const topBorder = index > 0 ? "border-top:1px solid #e4e4e7;" : "";
+      const rowClass = index > 0 ? "mq-kv-row" : "";
+      const fontWeight = row.emphasis === true ? "600" : "400";
+
+      return [
+        "<tr>",
+        `<td class="mq-kv-label ${rowClass}" valign="top" width="112" style="width:112px;padding:10px 16px 10px 0;${topBorder}font-family:${BODY_FONT};font-size:13.5px;font-weight:500;line-height:1.5;color:#6b6b73;white-space:nowrap">${escapeHtml(row.label)}</td>`,
+        `<td class="mq-kv-val ${rowClass}" valign="top" style="padding:10px 0;${topBorder}font-family:${BODY_FONT};font-size:13.5px;font-weight:${fontWeight};line-height:1.5;color:#111113;overflow-wrap:anywhere">${escapeHtml(row.value)}</td>`,
+        "</tr>",
+      ].join("");
+    })
+    .join("");
+
+  return [
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:22px 0 0">',
+    "<tr>",
+    '<td class="mq-rule" style="border-top:1px solid #e4e4e7;border-bottom:1px solid #e4e4e7;padding:2px 0">',
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">',
+    rowsHtml,
+    "</table>",
+    "</td>",
+    "</tr>",
+    "</table>",
+  ].join("");
+};
+
+const renderSection = (
+  section: ActionSection | DetailsSection | PlainSection
+) => {
+  if (section.kind === "action") {
+    return renderActionSection(section);
+  }
+
+  if (section.kind === "details") {
+    return renderDetailsSection(section);
+  }
+
+  return "";
+};
+
+const renderHeaderBrand = (logoUrl: string | null) => {
+  if (logoUrl !== null) {
+    return `<img src="${escapeHtml(logoUrl)}" alt="Mailquilt" width="98" height="22" style="display:block;border:0;width:98px;height:22px;font-family:${DISPLAY_FONT};font-size:17px;font-weight:700;letter-spacing:-0.03em;color:#f0f6fc">`;
+  }
+
+  return `<span style="font-family:${DISPLAY_FONT};font-size:18px;font-weight:700;letter-spacing:-0.04em;line-height:1;color:#f0f6fc">Mailquilt</span>`;
+};
+
+const renderInkFrameHtml = (spec: InkFrameEmailSpec) => {
+  const logoUrl = logoUrlFromOrigin(spec.appOrigin);
+
+  const mutedHeading =
+    spec.headingMuted === undefined || spec.headingMuted === ""
+      ? ""
+      : ` <span class="mq-title-muted" style="color:#71717a;font-weight:600">${escapeHtml(spec.headingMuted)}</span>`;
+
+  const middleHtml = renderSection(spec.section);
+
+  const noteTopBorder =
+    spec.section.kind === "none"
+      ? "margin:24px 0 0;padding-top:18px;border-top:1px solid #e4e4e7;"
+      : "margin:20px 0 0;";
+
+  const noteClass =
+    spec.section.kind === "none" ? "mq-subtle mq-rule" : "mq-subtle";
+
+  return [
+    '<!doctype html><html lang="en" xmlns="http://www.w3.org/1999/xhtml"><head>',
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width,initial-scale=1">',
+    '<meta http-equiv="x-ua-compatible" content="ie=edge">',
+    '<meta name="color-scheme" content="light dark">',
+    '<meta name="supported-color-schemes" content="light dark">',
+    `<title>${escapeHtml(spec.title)}</title>`,
+    `<style>${EMAIL_STYLES}</style>`,
+    "</head>",
+    `<body style="margin:0;padding:0;background-color:#f4f4f5;font-family:${BODY_FONT};color:#111113">`,
+    `<div style="display:none;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#f4f4f5">${escapeHtml(spec.preheader)}${PREHEADER_PADDING}</div>`,
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="mq-outer-bg" bgcolor="#f4f4f5" style="background-color:#f4f4f5">',
+    "<tr>",
+    '<td class="mq-outer" align="center" style="padding:28px 16px">',
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="mq-frame" bgcolor="#111113" style="max-width:560px;background-color:#111113;border-radius:14px;border-collapse:separate">',
+    "<tr>",
+    '<td style="padding:8px">',
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">',
+    "<tr>",
+    `<td class="mq-header" style="padding:12px 16px 14px">${renderHeaderBrand(logoUrl)}</td>`,
+    "</tr>",
+    "<tr>",
+    `<td class="mq-block" bgcolor="#ffffff" style="background-color:#ffffff;border-radius:8px;padding:32px 34px 28px">`,
+    `<h1 class="mq-title" style="margin:0 0 12px;font-family:${DISPLAY_FONT};font-size:24px;line-height:1.2;letter-spacing:-0.025em;font-weight:600;color:#111113">${escapeHtml(spec.heading)}${mutedHeading}</h1>`,
+    `<p class="mq-body" style="margin:0;font-family:${BODY_FONT};font-size:15px;line-height:1.6;color:#52525b">${spec.bodyHtml}</p>`,
+    middleHtml,
+    `<p class="${noteClass}" style="${noteTopBorder}font-family:${BODY_FONT};font-size:13px;line-height:1.55;color:#6b6b73">${escapeHtml(spec.note)}</p>`,
+    "</td>",
+    "</tr>",
+    "</table>",
+    "</td>",
+    "</tr>",
+    "</table>",
+    "</td>",
+    "</tr>",
+    "</table>",
+    "</body></html>",
+  ].join("");
+};
+
+/** Renders the HTML and plain-text parts of the new-account email verification message. */
+export const emailVerificationContent = (input: {
+  readonly url: string;
+  readonly appOrigin?: string | null | undefined;
+}) => {
+  const subject = VERIFICATION_EMAIL_SUBJECT;
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml: escapeHtml(
+        "Open the link below to confirm your email address and finish creating your Mailquilt account."
+      ),
+      heading: "Verify your email",
+      note: "This link works for one hour. If you didn’t sign up for Mailquilt, you can ignore this email.",
+      preheader:
+        "Confirm your email address within one hour to finish setting up your Mailquilt account.",
+      section: {
+        buttonLabel: "Verify email address",
+        kind: "action",
+        url: input.url,
+      },
+      title: subject,
+    }),
+    subject,
+    text: [
+      "Verify your email",
+      "",
+      "Open the link below to confirm your email address and finish creating your Mailquilt account:",
+      "",
+      input.url,
+      "",
+      "This link works for one hour. If you didn't sign up for Mailquilt, you can ignore this email.",
+    ].join("\n"),
+  };
+};
+
+/** Renders the HTML and plain-text parts of the one-time magic-link sign-in message. */
+export const magicLinkEmailContent = (input: {
+  readonly url: string;
+  readonly appOrigin?: string | null | undefined;
+}) => {
+  const subject = MAGIC_LINK_EMAIL_SUBJECT;
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml: escapeHtml(
+        "Use the link below to sign in to your Mailquilt account without a password."
+      ),
+      heading: "Sign in to Mailquilt",
+      note: "This link can only be used once and expires in 5 minutes. If you didn’t ask for it, you can ignore this email.",
+      preheader:
+        "Your one-time sign-in link is ready. It expires in 5 minutes.",
+      section: {
+        buttonLabel: "Sign in to Mailquilt",
+        kind: "action",
+        url: input.url,
+      },
+      title: subject,
+    }),
+    subject,
+    text: [
+      "Sign in to Mailquilt",
+      "",
+      "Use the link below to sign in to your Mailquilt account without a password:",
+      "",
+      input.url,
+      "",
+      "This link can only be used once and expires in 5 minutes. If you didn't ask for it, you can ignore this email.",
+    ].join("\n"),
+  };
+};
+
+/** Renders the HTML and plain-text parts of the password reset message. */
+export const passwordResetEmailContent = (input: {
+  readonly url: string;
+  readonly appOrigin?: string | null | undefined;
+}) => {
+  const subject = PASSWORD_RESET_EMAIL_SUBJECT;
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml: escapeHtml(
+        "Someone asked to reset the password for your Mailquilt account. Choose a new password using the link below."
+      ),
+      heading: "Reset your password",
+      note: "This link works once for one hour, and resetting your password signs out all active sessions. If you didn’t ask for this, you can ignore this email and your password won’t change.",
+      preheader:
+        "Choose a new password within one hour. Your current password won’t change unless you do.",
+      section: {
+        buttonLabel: "Reset password",
+        kind: "action",
+        url: input.url,
+      },
+      title: subject,
+    }),
+    subject,
+    text: [
+      "Reset your password",
+      "",
+      "Someone asked to reset the password for your Mailquilt account. Choose a new password using the link below:",
+      "",
+      input.url,
+      "",
+      "This link works once for one hour, and resetting your password signs out all active sessions. If you didn't ask for this, you can ignore this email and your password won't change.",
+    ].join("\n"),
+  };
+};
+
+/** Renders the HTML and plain-text parts of an Organization invitation email. */
+export const invitationEmailContent = (input: {
+  readonly organizationName: string;
+  readonly role: Role;
+  readonly url: string;
+  readonly appOrigin?: string | null | undefined;
+}) => {
+  const subject = invitationEmailSubject(input.organizationName);
+  const rolePhrase = roleWithArticle(input.role);
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml: escapeHtml(
+        `You’ve been invited to join ${input.organizationName} on Mailquilt as ${rolePhrase}.`
+      ),
+      heading: "Join",
+      headingMuted: input.organizationName,
+      note: `This invitation expires in ${INVITATION_LIFETIME_DAYS} days. If you weren’t expecting it, you can ignore this email.`,
+      preheader: `Join ${input.organizationName} as ${rolePhrase}. This invitation expires in ${INVITATION_LIFETIME_DAYS} days.`,
+      section: {
+        buttonLabel: "Accept invitation",
+        kind: "action",
+        url: input.url,
+      },
+      title: subject,
+    }),
+    subject,
+    text: [
+      `Join ${input.organizationName}`,
+      "",
+      `You've been invited to join ${input.organizationName} on Mailquilt as ${rolePhrase}.`,
+      "",
+      "Open this link to accept the invitation:",
+      "",
+      input.url,
+      "",
+      `This invitation expires in ${INVITATION_LIFETIME_DAYS} days. If you weren't expecting it, you can ignore this email.`,
+    ].join("\n"),
+  };
+};
+
+/** Renders the HTML and plain-text parts of a security alert email to Organization owners. */
+export const securityAlertEmailContent = (input: {
+  readonly organizationName: string;
+  readonly action: string;
+  readonly detail: string;
+  readonly actorEmail: string | null;
+  readonly appOrigin?: string | null | undefined;
+}) => {
+  const subject = securityAlertEmailSubject(
+    input.organizationName,
+    input.action
+  );
+
+  const rows: DetailRow[] = [
+    { emphasis: true, label: "Action", value: input.action },
+    { label: "Details", value: input.detail },
+  ];
+
+  if (input.actorEmail !== null) {
+    rows.push({ label: "Performed by", value: input.actorEmail });
+  }
+
+  const textLines = [
+    `Security alert — ${input.organizationName}`,
+    "",
+    `A security-sensitive action was performed in ${input.organizationName} on Mailquilt:`,
+    "",
+    `Action: ${input.action}`,
+    `Details: ${input.detail}`,
+  ];
+
+  if (input.actorEmail !== null) {
+    textLines.push(`Performed by: ${input.actorEmail}`);
+  }
+
+  textLines.push(
+    "",
+    "If you didn't expect this change, review your Organization's security event log and active sessions immediately."
+  );
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml: escapeHtml(
+        `A security-sensitive action was performed in ${input.organizationName} on Mailquilt.`
+      ),
+      heading: "Security alert",
+      headingMuted: input.organizationName,
+      note: "If you didn’t expect this change, review your Organization’s security event log and active sessions immediately.",
+      preheader: input.detail,
+      section: {
+        kind: "details",
+        rows,
+      },
+      title: subject,
+    }),
+    subject,
+    text: textLines.join("\n"),
+  };
+};
+
+/** Renders the HTML and plain-text parts of a Provider Connection test email. */
+export const providerTestEmailContent = (input: {
+  readonly connectionName: string;
+  readonly providerDetail: string;
+  readonly appOrigin?: string | null | undefined;
+}) => {
+  const subject = TEST_EMAIL_SUBJECT;
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml: `This test email was sent through <strong class="mq-kv-val" style="font-weight:600;color:#111113">${escapeHtml(input.connectionName)}</strong> (${escapeHtml(input.providerDetail)}). If you can read it, your provider connection is ready to send.`,
+      heading: "Your connection works",
+      note: "Sent from Mailquilt to verify your provider connection settings.",
+      preheader: `Sent through "${input.connectionName}" (${input.providerDetail}). Your provider connection is working.`,
+      section: {
+        kind: "none",
+      },
+      title: subject,
+    }),
+    subject,
+    text: [
+      "This is a test email from Mailquilt.",
+      "",
+      `It was sent through your provider connection "${input.connectionName}" (${input.providerDetail}). If you can read it, the connection works.`,
+    ].join("\n"),
+  };
+};

@@ -566,9 +566,16 @@ export { SystemMailerFromEnvironment } from "./system-mailer-from-environment.ts
 export { TelemetryDisabledByEnvironment } from "./telemetry-disabled-by-environment.ts";
 
 export {
+  EMAIL_LOGO_PATH,
+  emailVerificationContent,
+  invitationEmailContent,
   invitationEmailSubject,
   MAGIC_LINK_EMAIL_SUBJECT,
+  magicLinkEmailContent,
   PASSWORD_RESET_EMAIL_SUBJECT,
+  passwordResetEmailContent,
+  providerTestEmailContent,
+  securityAlertEmailContent,
   securityAlertEmailSubject,
   TEST_EMAIL_LIMIT,
   TEST_EMAIL_SUBJECT,

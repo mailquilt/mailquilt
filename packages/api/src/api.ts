@@ -1,5 +1,6 @@
 import { MailquiltApi } from "@repo/contract";
 import { PublicPagesUrl, PublicUrl } from "@repo/core";
+import { EMAIL_LOGO_PATH } from "@repo/domain";
 import { ByteSize, Effect, Layer, Option } from "effect";
 import {
   HttpIncomingMessage,
@@ -69,6 +70,7 @@ const PUBLIC_PAGES_ONLY_PREFIXES = [
 const SHARED_PUBLIC_STATIC_PATHS = new Set([
   "/public-pages.css",
   "/favicon.svg",
+  EMAIL_LOGO_PATH,
 ]);
 
 const isHostAllowedForRequest = (
