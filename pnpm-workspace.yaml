@@ -135,6 +135,13 @@ audit:
     - GHSA-rgjp-p5j7-w36x
     - GHSA-wpwg-r92p-fjjh
     - GHSA-xm6h-2993-3ch9
+    # css-what 6/7 inside cheerio-select@2.1.0 (unused transitive dep of
+    # @mailquilt/renderer) and css-select@4/5/6 + svgo@4.1.0 (build-only in
+    # apps/docs). The fix is css-what 8.1.0, a major bump those parents do not
+    # support yet.
+    - GHSA-2xp8-p559-r942
+    - GHSA-4x64-245j-54h4
+    - GHSA-9j36-46c5-8qff
 
 allowBuilds:
   esbuild: true
