@@ -2028,30 +2028,26 @@ export const ConnectionForm = ({
               )}
             </form.Subscribe>
             {failure(provider)}
-            {nested ? (
-              <div className="flex justify-end">{submit}</div>
-            ) : (
-              <div className="mq-form-end">
-                <form.Subscribe
-                  selector={(state) =>
-                    Object.values(state.fieldMeta).filter(
-                      (meta) => (meta?.errors.length ?? 0) > 0
-                    ).length
-                  }
-                >
-                  {(errors) =>
-                    errors === 0 ? null : (
-                      <p className="mr-auto text-sm text-kumo-danger">
-                        Fix {errors} {errors === 1 ? "field" : "fields"} to{" "}
-                        {submitLabel.toLowerCase()}.
-                      </p>
-                    )
-                  }
-                </form.Subscribe>
-                <CancelAction href={cancelHref} />
-                {submit}
-              </div>
-            )}
+            <div className="mq-form-end">
+              <form.Subscribe
+                selector={(state) =>
+                  Object.values(state.fieldMeta).filter(
+                    (meta) => (meta?.errors.length ?? 0) > 0
+                  ).length
+                }
+              >
+                {(errors) =>
+                  errors === 0 ? null : (
+                    <p className="mr-auto text-sm text-kumo-danger">
+                      Fix {errors} {errors === 1 ? "field" : "fields"} to{" "}
+                      {submitLabel.toLowerCase()}.
+                    </p>
+                  )
+                }
+              </form.Subscribe>
+              {nested ? null : <CancelAction href={cancelHref} />}
+              {submit}
+            </div>
           </Part>
         )}
       </form.Subscribe>

@@ -2089,8 +2089,9 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
  * A long form ends with Cancel and its submit button under the last
  * section's fields, right-aligned to the field column's edge, with no bar
  * and not sticky. After a submit with errors, how many are left to fix sits
- * on the left of the same row. On phones the buttons share the row equally,
- * and the count takes a row of its own above them.
+ * on the left of the same row. On phones the buttons share the row and wrap
+ * cleanly when labels need more space, and the count takes a row of its own
+ * above them.
  */
 .mq-form-end {
   display: flex;
@@ -2101,9 +2102,14 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
 }
 
 @media (max-width: 639px) {
-  .mq-form-end > * {
-    flex: 1;
+  .mq-form-end > :not(p) {
+    flex: 1 0 fit-content;
+    height: auto;
+    min-height: 2.25rem;
+    padding-block: 0.5rem;
     justify-content: center;
+    text-align: center;
+    max-width: 100%;
   }
 
   .mq-form-end > p {
