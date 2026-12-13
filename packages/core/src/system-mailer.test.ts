@@ -17,12 +17,18 @@ import { TestClock } from "effect/testing";
 
 import { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import { Instance } from "./instance.ts";
+import { PublicUrl } from "./public-url.ts";
 import { SendDeferred } from "./send-deferred.ts";
 import { SesProvider } from "./ses-provider.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
 import type { SystemMailerTarget } from "./system-mailer-config.ts";
 import {
+  sendEmailVerification,
+  sendInvitationEmail,
+  sendMagicLinkEmail,
+  sendPasswordResetEmail,
+  sendSecurityAlertEmail,
   SYSTEM_MAILER_DRAIN_TIMEOUT,
   SystemMailer,
   SystemMailerAfterResponding,
@@ -31,6 +37,7 @@ import {
 import type { SystemEmail } from "./system-mailer.ts";
 
 const EMAIL: SystemEmail = {
+  html: "<p>Open this link</p>",
   subject: "Verify your email address for Mailquilt",
   text: "Open this link",
   to: "person@example.com",
@@ -326,6 +333,36 @@ describe("SystemMailerLive warning logs", () => {
       Effect.gen(function* dispatchAcrossProviders() {
         const sesCalls: string[] = [];
         const cloudflareCalls: string[] = [];
+        const smtpCalls: string[] = [];
+
+        yield* Effect.gen(function* sendViaSmtp() {
+          const mailer = yield* SystemMailer;
+          yield* mailer.send(EMAIL);
+        }).pipe(
+          Effect.provide(
+            SystemMailerLive.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(SystemMailerConfig, CONFIGURED_MAILER),
+                  Layer.mock(Instance, {}),
+                  Layer.mock(SesProvider, {}),
+                  Layer.mock(CloudflareEmailProvider, {}),
+                  Layer.mock(SmtpProvider, {
+                    send: (_settings, email) => {
+                      smtpCalls.push(`${email.to}:${email.html ?? ""}`);
+
+                      return Effect.succeed({ messageId: "smtp_1" });
+                    },
+                  })
+                )
+              )
+            )
+          )
+        );
+
+        assert.deepStrictEqual(smtpCalls, [
+          "person@example.com:<p>Open this link</p>",
+        ]);
 
         const sesTarget: SystemMailerTarget = {
           credentials: {
@@ -351,7 +388,9 @@ describe("SystemMailerLive warning logs", () => {
                   Layer.mock(CloudflareEmailProvider, {}),
                   Layer.mock(SesProvider, {
                     send: (settings, email) => {
-                      sesCalls.push(`${settings.account.region}:${email.to}`);
+                      sesCalls.push(
+                        `${settings.account.region}:${email.to}:${email.html ?? ""}`
+                      );
 
                       return Effect.succeed({ messageId: "ses_1" });
                     },
@@ -362,7 +401,9 @@ describe("SystemMailerLive warning logs", () => {
           )
         );
 
-        assert.deepStrictEqual(sesCalls, ["eu-west-1:person@example.com"]);
+        assert.deepStrictEqual(sesCalls, [
+          "eu-west-1:person@example.com:<p>Open this link</p>",
+        ]);
 
         const cfTarget: SystemMailerTarget = {
           cloudflare: { accountId: "023e105f4ecef8ad9ca31a8372d0c353" },
@@ -386,7 +427,7 @@ describe("SystemMailerLive warning logs", () => {
                   Layer.mock(CloudflareEmailProvider, {
                     send: (settings, email) => {
                       cloudflareCalls.push(
-                        `${settings.account.accountId}:${email.to}`
+                        `${settings.account.accountId}:${email.to}:${email.html ?? ""}`
                       );
 
                       return Effect.succeed({ messageId: "cf_1" });
@@ -399,8 +440,87 @@ describe("SystemMailerLive warning logs", () => {
         );
 
         assert.deepStrictEqual(cloudflareCalls, [
-          "023e105f4ecef8ad9ca31a8372d0c353:person@example.com",
+          "023e105f4ecef8ad9ca31a8372d0c353:person@example.com:<p>Open this link</p>",
         ]);
+      })
+  );
+});
+
+describe("System Mailer account emails", () => {
+  it.effect(
+    "sends multipart HTML and plain-text account emails using PublicUrl branding and falls back without PublicUrl",
+    () =>
+      Effect.gen(function* sendsMultipartAccountEmails() {
+        const sent: SystemEmail[] = [];
+
+        const recordingMailer = Layer.succeed(SystemMailer, {
+          send: (email) =>
+            Effect.sync(() => {
+              sent.push(email);
+            }),
+        });
+
+        const publicUrl = Layer.succeed(PublicUrl, {
+          origin: "https://app.mailquilt.example",
+        });
+
+        yield* Effect.gen(function* triggerAllAccountEmails() {
+          yield* sendEmailVerification(
+            "ada@example.com",
+            "https://app.mailquilt.example/api/auth/verify-email?token=v1"
+          );
+          yield* sendMagicLinkEmail(
+            "ada@example.com",
+            "https://app.mailquilt.example/api/auth/magic-link/verify?token=m1"
+          );
+          yield* sendPasswordResetEmail(
+            "ada@example.com",
+            "https://app.mailquilt.example/reset-password?token=r1"
+          );
+          yield* sendInvitationEmail({
+            organizationName: "Acme Roasters",
+            role: "admin",
+            to: "sam@example.com",
+            url: "https://app.mailquilt.example/invitations/accept?token=i1",
+          });
+          yield* sendSecurityAlertEmail({
+            action: "API key created",
+            actorEmail: "ada@example.com",
+            detail: 'Created API key "Sync".',
+            organizationName: "Acme Roasters",
+            to: "owner@example.com",
+          });
+        }).pipe(Effect.provide(Layer.mergeAll(recordingMailer, publicUrl)));
+
+        assert.strictEqual(sent.length, 5);
+
+        for (const email of sent) {
+          assert.isString(email.html);
+          assert.include(email.html ?? "", "<!doctype html>");
+          assert.include(
+            email.html ?? "",
+            "https://app.mailquilt.example/mailquilt-logo-dark.png"
+          );
+        }
+
+        const withoutOrigin: SystemEmail[] = [];
+
+        yield* sendEmailVerification(
+          "ada@example.com",
+          "https://untrusted.example/api/auth/verify-email?token=v2"
+        ).pipe(
+          Effect.provide(
+            Layer.succeed(SystemMailer, {
+              send: (email) =>
+                Effect.sync(() => {
+                  withoutOrigin.push(email);
+                }),
+            })
+          )
+        );
+
+        assert.strictEqual(withoutOrigin.length, 1);
+        assert.notInclude(withoutOrigin[0]?.html ?? "", "<img ");
       })
   );
 });

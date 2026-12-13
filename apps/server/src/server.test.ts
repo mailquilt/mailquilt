@@ -838,6 +838,7 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
     writeFileSync(path.join(dir, "index.html"), "<html>dashboard</html>");
     writeFileSync(path.join(dir, "public-pages.css"), "body{}");
     writeFileSync(path.join(dir, "favicon.svg"), "<svg/>");
+    writeFileSync(path.join(dir, "mailquilt-logo-dark.png"), "png-bytes");
     mkdirSync(path.join(dir, "assets"));
     writeFileSync(
       path.join(dir, "assets", "app.js"),
@@ -931,6 +932,21 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
       assert.strictEqual(faviconOnAppHost.status, 200);
       assert.strictEqual(await faviconOnAppHost.text(), "<svg/>");
 
+      const logoOnAppHost = await app.handler(
+        new Request("https://app.mailquilt.test/mailquilt-logo-dark.png")
+      );
+
+      assert.strictEqual(logoOnAppHost.status, 200);
+      assert.include(
+        logoOnAppHost.headers.get("content-type") ?? "",
+        "image/png"
+      );
+      assert.strictEqual(
+        logoOnAppHost.headers.get("cache-control"),
+        "no-cache"
+      );
+      assert.strictEqual(await logoOnAppHost.text(), "png-bytes");
+
       const spaOnPublicHost = await app.handler(
         new Request("https://pages.mailquilt.test/organizations/org_123", {
           headers: { accept: "text/html" },
@@ -973,9 +989,37 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
       );
       assert.strictEqual(await faviconOnPublicHost.text(), "<svg/>");
 
+      const logoOnPublicHost = await app.handler(
+        new Request("https://pages.mailquilt.test/mailquilt-logo-dark.png")
+      );
+
+      assert.strictEqual(logoOnPublicHost.status, 200);
+      assert.include(
+        logoOnPublicHost.headers.get("content-type") ?? "",
+        "image/png"
+      );
+      assert.strictEqual(
+        logoOnPublicHost.headers.get("cache-control"),
+        "no-cache"
+      );
+      assert.strictEqual(
+        logoOnPublicHost.headers.get("content-security-policy"),
+        DASHBOARD_CSP
+      );
+      assert.strictEqual(
+        logoOnPublicHost.headers.get("x-content-type-options"),
+        "nosniff"
+      );
+      assert.strictEqual(
+        logoOnPublicHost.headers.get("x-frame-options"),
+        "DENY"
+      );
+      assert.strictEqual(await logoOnPublicHost.text(), "png-bytes");
+
       const publicHostDesyncPaths = [
         "/public-pages.css;x%2f..%2findex.html",
         "/favicon.svg;x%2f..%2findex.html",
+        "/mailquilt-logo-dark.png;x%2f..%2findex.html",
         "/public-pages.css;x%2f..%2fassets/app.js",
         "/assets/app.js",
         "/assets/public-pages.css",

@@ -206,6 +206,7 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
         assert.strictEqual(email.to, "ada@example.com");
         assert.strictEqual(email.subject, TEST_EMAIL_SUBJECT);
         assert.include(email.text, "Postmark");
+        assert.include(email.html ?? "", "Postmark");
       })
   );
 

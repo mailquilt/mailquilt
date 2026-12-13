@@ -1,10 +1,9 @@
 import {
-  INVITATION_LIFETIME_DAYS,
-  invitationEmailSubject,
-  MAGIC_LINK_EMAIL_SUBJECT,
-  PASSWORD_RESET_EMAIL_SUBJECT,
-  securityAlertEmailSubject,
-  VERIFICATION_EMAIL_SUBJECT,
+  emailVerificationContent,
+  invitationEmailContent,
+  magicLinkEmailContent,
+  passwordResetEmailContent,
+  securityAlertEmailContent,
 } from "@repo/domain";
 import type { Role } from "@repo/domain";
 import {
@@ -21,16 +20,18 @@ import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
 import { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import { Instance } from "./instance.ts";
 import { scrubLogText } from "./log-scrub.ts";
+import { PublicUrl } from "./public-url.ts";
 import { SesProvider } from "./ses-provider.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
 import type { SystemMailerTarget } from "./system-mailer-config.ts";
 
-/** One of Mailquilt's own account emails, in plain text. */
+/** One of Mailquilt's own account emails, in plain text with an optional HTML part. */
 export interface SystemEmail {
   readonly to: string;
   readonly subject: string;
   readonly text: string;
+  readonly html?: string;
 }
 
 /**
@@ -186,21 +187,20 @@ export const SystemMailerAfterResponding = Layer.effect(
   })
 );
 
+const resolveAppOrigin = Effect.serviceOption(PublicUrl).pipe(
+  Effect.map((publicUrl) =>
+    Option.isSome(publicUrl) ? publicUrl.value.origin : null
+  )
+);
+
 /** Sends the link that verifies a new account's email address. */
 export const sendEmailVerification = (to: string, url: string) =>
   Effect.gen(function* sendVerificationLink() {
     const mailer = yield* SystemMailer;
-    yield* mailer.send({
-      subject: VERIFICATION_EMAIL_SUBJECT,
-      text: [
-        "Open this link to verify your email address and finish signing up for Mailquilt:",
-        "",
-        url,
-        "",
-        "If you didn't sign up, you can ignore this email.",
-      ].join("\n"),
-      to,
-    });
+    const appOrigin = yield* resolveAppOrigin;
+    const rendered = emailVerificationContent({ appOrigin, url });
+
+    yield* mailer.send({ ...rendered, to });
   });
 
 /** Sends an invitation to join an Organization through the System Mailer. */
@@ -212,53 +212,36 @@ export const sendInvitationEmail = (input: {
 }) =>
   Effect.gen(function* sendInvitationLink() {
     const mailer = yield* SystemMailer;
-    yield* mailer.send({
-      subject: invitationEmailSubject(input.organizationName),
-      text: [
-        `You've been invited to join ${input.organizationName} on Mailquilt as a ${input.role}.`,
-        "",
-        "Open this link to accept the invitation:",
-        "",
-        input.url,
-        "",
-        `This invitation expires in ${INVITATION_LIFETIME_DAYS} days. If you weren't expecting it, you can ignore this email.`,
-      ].join("\n"),
-      to: input.to,
+    const appOrigin = yield* resolveAppOrigin;
+
+    const rendered = invitationEmailContent({
+      appOrigin,
+      organizationName: input.organizationName,
+      role: input.role,
+      url: input.url,
     });
+
+    yield* mailer.send({ ...rendered, to: input.to });
   });
 
 /** Sends a one-time magic link to sign in through the System Mailer. */
 export const sendMagicLinkEmail = (to: string, url: string) =>
   Effect.gen(function* sendMagicLink() {
     const mailer = yield* SystemMailer;
-    yield* mailer.send({
-      subject: MAGIC_LINK_EMAIL_SUBJECT,
-      text: [
-        "Open this link to sign in to Mailquilt:",
-        "",
-        url,
-        "",
-        "This link can be used once. If you didn't ask for it, you can ignore this email.",
-      ].join("\n"),
-      to,
-    });
+    const appOrigin = yield* resolveAppOrigin;
+    const rendered = magicLinkEmailContent({ appOrigin, url });
+
+    yield* mailer.send({ ...rendered, to });
   });
 
 /** Sends a password reset link through the System Mailer. */
 export const sendPasswordResetEmail = (to: string, url: string) =>
   Effect.gen(function* sendPasswordReset() {
     const mailer = yield* SystemMailer;
-    yield* mailer.send({
-      subject: PASSWORD_RESET_EMAIL_SUBJECT,
-      text: [
-        "Open this link to reset your Mailquilt password:",
-        "",
-        url,
-        "",
-        "If you didn't ask to reset your password, you can ignore this email.",
-      ].join("\n"),
-      to,
-    });
+    const appOrigin = yield* resolveAppOrigin;
+    const rendered = passwordResetEmailContent({ appOrigin, url });
+
+    yield* mailer.send({ ...rendered, to });
   });
 
 /**
@@ -274,22 +257,15 @@ export const sendSecurityAlertEmail = (input: {
 }) =>
   Effect.gen(function* sendSecurityAlert() {
     const mailer = yield* SystemMailer;
+    const appOrigin = yield* resolveAppOrigin;
 
-    const lines = [
-      `A security-sensitive action was performed in ${input.organizationName} on Mailquilt:`,
-      "",
-      `Action: ${input.action}`,
-      `Details: ${input.detail}`,
-      ...(input.actorEmail === null
-        ? []
-        : [`Performed by: ${input.actorEmail}`]),
-      "",
-      "If you didn't expect this change, review your Organization's security event log and active sessions immediately.",
-    ];
-
-    yield* mailer.send({
-      subject: securityAlertEmailSubject(input.organizationName, input.action),
-      text: lines.join("\n"),
-      to: input.to,
+    const rendered = securityAlertEmailContent({
+      action: input.action,
+      actorEmail: input.actorEmail,
+      appOrigin,
+      detail: input.detail,
+      organizationName: input.organizationName,
     });
+
+    yield* mailer.send({ ...rendered, to: input.to });
   });

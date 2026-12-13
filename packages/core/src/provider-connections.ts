@@ -20,11 +20,11 @@ import {
   CredentialsRequired as CredentialsRequiredError,
   PROVIDER_INSPECT_LIMIT,
   ProviderConnectionNotFound as ProviderConnectionNotFoundError,
+  providerTestEmailContent,
   SendFailed,
   SES_IDENTITY_CREATE_LIMIT,
   SesSetupSessionExpired,
   TEST_EMAIL_LIMIT,
-  TEST_EMAIL_SUBJECT,
   TestEmailSent,
 } from "@repo/domain";
 import { Context, DateTime, Duration, Effect, Option } from "effect";
@@ -37,6 +37,7 @@ import { CurrentUser } from "./current-user.ts";
 import { requireOrganizationNotSuspended } from "./organizations.ts";
 import { sendThrough } from "./provider.ts";
 import type { ProviderConnectionWithCredentials } from "./provider.ts";
+import { PublicUrl } from "./public-url.ts";
 import { consumeRateLimit } from "./rate-limiter.ts";
 import { checkRecentSignIn } from "./recent-sign-in.ts";
 import {
@@ -555,10 +556,11 @@ const sendsThrough = (opened: ProviderConnectionWithCredentials) => {
 };
 
 /**
- * Sends a short plain-text email to `to` through a Provider Connection, from
- * its default sender, to show that the connection works. Each person may send
- * `TEST_EMAIL_LIMIT` of them, in any Organization, since each one opens a
- * connection to a server they chose and emails any address.
+ * Sends a short multipart (HTML and plain-text) email to `to` through a
+ * Provider Connection, from its default sender, to show that the connection
+ * works. Each person may send `TEST_EMAIL_LIMIT` of them, in any Organization,
+ * since each one opens a connection to a server they chose and emails any
+ * address.
  */
 export const sendTestEmail = (id: ProviderConnectionId, to: string) =>
   Effect.gen(function* sendProviderTestEmail() {
@@ -584,14 +586,23 @@ export const sendTestEmail = (id: ProviderConnectionId, to: string) =>
     const { connection } = opened;
     const organizationId = yield* currentOrganizationId;
 
+    const appOrigin = yield* Effect.serviceOption(PublicUrl).pipe(
+      Effect.map((publicUrl) =>
+        Option.isSome(publicUrl) ? publicUrl.value.origin : null
+      )
+    );
+
+    const rendered = providerTestEmailContent({
+      appOrigin,
+      connectionName: connection.name,
+      providerDetail: sendsThrough(opened),
+    });
+
     const sent = yield* sendThrough(opened, {
       from: connection.from,
-      subject: TEST_EMAIL_SUBJECT,
-      text: [
-        "This is a test email from Mailquilt.",
-        "",
-        `It was sent through your provider connection "${connection.name}" (${sendsThrough(opened)}). If you can read it, the connection works.`,
-      ].join("\n"),
+      html: rendered.html,
+      subject: rendered.subject,
+      text: rendered.text,
       to,
     }).pipe(
       Effect.tapError((error) =>

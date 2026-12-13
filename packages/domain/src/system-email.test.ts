@@ -1,0 +1,193 @@
+import { assert, describe, it } from "@effect/vitest";
+
+import {
+  EMAIL_LOGO_PATH,
+  emailVerificationContent,
+  invitationEmailContent,
+  invitationEmailSubject,
+  MAGIC_LINK_EMAIL_SUBJECT,
+  magicLinkEmailContent,
+  PASSWORD_RESET_EMAIL_SUBJECT,
+  passwordResetEmailContent,
+  providerTestEmailContent,
+  securityAlertEmailContent,
+  securityAlertEmailSubject,
+  TEST_EMAIL_SUBJECT,
+  VERIFICATION_EMAIL_SUBJECT,
+} from "./system-email.ts";
+
+describe("system email rendering", () => {
+  it("renders multipart verification, magic-link, and password-reset emails with truthful lifetimes and escaped links", () => {
+    const verify = emailVerificationContent({
+      appOrigin: "https://app.mailquilt.example",
+      url: "https://app.mailquilt.example/api/auth/verify-email?token=tok_1&next=%2F",
+    });
+
+    assert.strictEqual(verify.subject, VERIFICATION_EMAIL_SUBJECT);
+    assert.include(verify.html, "Verify your email");
+    assert.include(verify.html, "Verify email address");
+    assert.include(
+      verify.html,
+      'href="https://app.mailquilt.example/api/auth/verify-email?token=tok_1&amp;next=%2F"'
+    );
+    assert.include(verify.html, "one hour");
+    assert.include(
+      verify.html,
+      `src="https://app.mailquilt.example${EMAIL_LOGO_PATH}"`
+    );
+    assert.include(
+      verify.text,
+      "https://app.mailquilt.example/api/auth/verify-email?token=tok_1&next=%2F"
+    );
+    assert.include(verify.text, "one hour");
+
+    const magic = magicLinkEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      url: "https://app.mailquilt.example/api/auth/magic-link/verify?token=tok_2",
+    });
+
+    assert.strictEqual(magic.subject, MAGIC_LINK_EMAIL_SUBJECT);
+    assert.include(magic.html, "Sign in to Mailquilt");
+    assert.include(magic.html, "5 minutes");
+    assert.include(magic.text, "5 minutes");
+
+    const reset = passwordResetEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      url: "https://app.mailquilt.example/reset-password?token=tok_3",
+    });
+
+    assert.strictEqual(reset.subject, PASSWORD_RESET_EMAIL_SUBJECT);
+    assert.include(reset.html, "Reset your password");
+    assert.include(reset.html, "signs out all active sessions");
+    assert.include(reset.text, "signs out all active sessions");
+  });
+
+  it("uses grammatical role articles and escapes organization names in invitation emails", () => {
+    const ownerInvite = invitationEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      organizationName: "Acme <Roasters> & Co",
+      role: "owner",
+      url: "https://app.mailquilt.example/invitations/accept?token=inv_1&ref=a",
+    });
+
+    assert.strictEqual(
+      ownerInvite.subject,
+      invitationEmailSubject("Acme <Roasters> & Co")
+    );
+    assert.notInclude(ownerInvite.html, "<Roasters>");
+    assert.include(ownerInvite.html, "Acme &lt;Roasters&gt; &amp; Co");
+    assert.include(ownerInvite.html, "as an owner.");
+    assert.include(ownerInvite.text, "as an owner.");
+    assert.include(ownerInvite.html, "Accept invitation");
+    assert.include(
+      ownerInvite.html,
+      'href="https://app.mailquilt.example/invitations/accept?token=inv_1&amp;ref=a"'
+    );
+
+    const adminInvite = invitationEmailContent({
+      organizationName: "Acme",
+      role: "admin",
+      url: "https://app.mailquilt.example/invitations/accept?token=inv_2",
+    });
+
+    assert.include(adminInvite.text, "as an admin.");
+
+    const memberInvite = invitationEmailContent({
+      organizationName: "Acme",
+      role: "member",
+      url: "https://app.mailquilt.example/invitations/accept?token=inv_3",
+    });
+
+    assert.include(memberInvite.text, "as a member.");
+  });
+
+  it("renders escaped security alert details and omits Performed by when actorEmail is null", () => {
+    const withActor = securityAlertEmailContent({
+      action: "API key <created>",
+      actorEmail: "alex+ops@acmeroasters.example",
+      appOrigin: "https://app.mailquilt.example",
+      detail: 'Created key "Prod & <Stage>"',
+      organizationName: "Acme <HQ>",
+    });
+
+    assert.strictEqual(
+      withActor.subject,
+      securityAlertEmailSubject("Acme <HQ>", "API key <created>")
+    );
+    assert.notInclude(withActor.html, "<created>");
+    assert.notInclude(withActor.html, "<Stage>");
+    assert.notInclude(withActor.html, "<HQ>");
+    assert.include(withActor.html, "API key &lt;created&gt;");
+    assert.include(
+      withActor.html,
+      "Created key &quot;Prod &amp; &lt;Stage&gt;&quot;"
+    );
+    assert.include(withActor.html, "Performed by");
+    assert.include(withActor.html, "alex+ops@acmeroasters.example");
+    assert.include(
+      withActor.text,
+      "Performed by: alex+ops@acmeroasters.example"
+    );
+
+    const withoutActor = securityAlertEmailContent({
+      action: "Organization deleted",
+      actorEmail: null,
+      detail: "Deleted permanently.",
+      organizationName: "Acme",
+    });
+
+    assert.notInclude(withoutActor.html, "Performed by");
+    assert.notInclude(withoutActor.text, "Performed by");
+  });
+
+  it("renders provider test emails with escaped connection details and plain-text parity", () => {
+    const testEmail = providerTestEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      connectionName: 'Main <SMTP> & "Relay"',
+      providerDetail: "Amazon SES, eu-west-1",
+    });
+
+    assert.strictEqual(testEmail.subject, TEST_EMAIL_SUBJECT);
+    assert.notInclude(testEmail.html, "<SMTP>");
+    assert.include(testEmail.html, "Main &lt;SMTP&gt; &amp; &quot;Relay&quot;");
+    assert.include(testEmail.html, "Amazon SES, eu-west-1");
+    assert.include(testEmail.html, "Your connection works");
+    assert.include(
+      testEmail.text,
+      'It was sent through your provider connection "Main <SMTP> & "Relay"" (Amazon SES, eu-west-1).'
+    );
+  });
+
+  it.each([
+    ["plain HTTP on public host", "http://app.mailquilt.example"],
+    ["HTTPS localhost", "https://localhost"],
+    ["trailing-dot localhost", "https://localhost."],
+    ["userinfo in origin", "https://user.name@localhost"],
+    ["loopback IP", "https://127.0.0.1:8443"],
+    ["shorthand IPv4", "https://127.1"],
+    ["hex IPv4", "https://0x7f.0.0.1"],
+    ["IPv6 loopback", "https://[::1]:8443"],
+    ["local mDNS host", "https://mailquilt.local."],
+    ["internal host", "https://mail.internal"],
+    ["missing origin", null],
+  ])(
+    "falls back to text brand header without broken remote img for %s",
+    (_label, appOrigin) => {
+      const rendered = emailVerificationContent({
+        appOrigin,
+        url: "https://app.mailquilt.example/api/auth/verify-email?token=tok_local",
+      });
+
+      assert.notInclude(rendered.html, "<img ");
+      assert.include(rendered.html, ">Mailquilt</span>");
+    }
+  );
+
+  it("omits action links with non-http(s) URL schemes", () => {
+    const scriptUrl = `${"java"}script:alert(1)`;
+    const rendered = emailVerificationContent({ url: scriptUrl });
+
+    assert.notInclude(rendered.html, "alert(1)");
+    assert.notInclude(rendered.html, "<a ");
+  });
+});
