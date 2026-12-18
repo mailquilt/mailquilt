@@ -153,6 +153,876 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "sendingDomains.update",
 ]);
 
+interface OperationMetadata {
+  readonly description?: string;
+  readonly summary: string;
+}
+
+const OPERATION_METADATA = new Map<string, OperationMetadata>([
+  [
+    "organizations.list",
+    {
+      description:
+        "Returns every Organization the signed-in user belongs to, along with their role.",
+      summary: "List Organizations",
+    },
+  ],
+  [
+    "organizations.create",
+    {
+      description:
+        "Creates a new Organization and makes the signed-in user its owner.",
+      summary: "Create an Organization",
+    },
+  ],
+  [
+    "organizations.get",
+    {
+      description:
+        "Returns details for a single Organization the signed-in user belongs to.",
+      summary: "Get an Organization",
+    },
+  ],
+  [
+    "organizations.delete",
+    {
+      description:
+        "Permanently deletes an Organization and all of its data. Requires owner role and a sign-in within the last 10 minutes.",
+      summary: "Delete an Organization",
+    },
+  ],
+  [
+    "organizations.updatePostalAddress",
+    {
+      description:
+        "Sets or updates the physical postal address included in every Campaign footer. Requires admin or owner role.",
+      summary: "Update postal address",
+    },
+  ],
+  [
+    "organizations.updateTrackingDomain",
+    {
+      description:
+        "Sets or clears the Organization's custom open- and click-tracking domain. Requires admin or owner role.",
+      summary: "Update tracking domain",
+    },
+  ],
+  [
+    "apiKeys.list",
+    {
+      description:
+        "Lists all API keys for the Organization without returning their secret tokens. Requires admin or owner role.",
+      summary: "List API keys",
+    },
+  ],
+  [
+    "apiKeys.create",
+    {
+      description:
+        "Creates a scoped Organization API key (`mq_...`) and returns the plaintext token once. Requires admin or owner role and a sign-in within the last 10 minutes.",
+      summary: "Create an API key",
+    },
+  ],
+  [
+    "apiKeys.revoke",
+    {
+      description:
+        "Immediately revokes an Organization API key so further requests with it are rejected. Requires admin or owner role.",
+      summary: "Revoke an API key",
+    },
+  ],
+  [
+    "members.list",
+    {
+      description: "Lists all Members of the Organization and their roles.",
+      summary: "List Members",
+    },
+  ],
+  [
+    "members.updateRole",
+    {
+      description:
+        "Changes a Member's role (`owner`, `admin`, or `member`), preserving at least one owner. Requires owner role and a sign-in within the last 10 minutes.",
+      summary: "Update a Member's role",
+    },
+  ],
+  [
+    "members.remove",
+    {
+      description:
+        "Removes a Member from the Organization while preserving at least one owner. Requires owner role and a sign-in within the last 10 minutes.",
+      summary: "Remove a Member",
+    },
+  ],
+  [
+    "invitations.list",
+    {
+      description:
+        "Lists pending invitations for the Organization. Requires owner role.",
+      summary: "List invitations",
+    },
+  ],
+  [
+    "invitations.create",
+    {
+      description:
+        "Creates an Organization invitation and emails a 7-day signed link through the System Mailer. Requires owner role and a sign-in within the last 10 minutes.",
+      summary: "Create an invitation",
+    },
+  ],
+  [
+    "invitations.resend",
+    {
+      description:
+        "Resends a pending Organization invitation with a fresh 7-day signed link through the System Mailer. Requires owner role and a sign-in within the last 10 minutes.",
+      summary: "Resend an invitation",
+    },
+  ],
+  [
+    "invitations.revoke",
+    {
+      description:
+        "Revokes a pending Organization invitation so its token can no longer be redeemed. Requires owner role.",
+      summary: "Revoke an invitation",
+    },
+  ],
+  [
+    "invitations.preview",
+    {
+      description:
+        "Public endpoint that validates a signed invitation token and returns the Organization name, assigned role, and expiry without revealing personal data.",
+      summary: "Preview an invitation",
+    },
+  ],
+  [
+    "invitations.accept",
+    {
+      description:
+        "Redeems a signed invitation token for a signed-in user whose email matches the invitation.",
+      summary: "Accept an invitation",
+    },
+  ],
+  [
+    "invitations.acceptNewAccount",
+    {
+      description:
+        "Public endpoint that atomically creates a verified account bound to an invitation's email address, joins the Organization, and consumes the token.",
+      summary: "Create account from invitation",
+    },
+  ],
+  [
+    "invitations.listPending",
+    {
+      description:
+        "Lists pending Organization invitations addressed to the signed-in user's verified email address.",
+      summary: "List your pending invitations",
+    },
+  ],
+  [
+    "invitations.acceptPending",
+    {
+      description:
+        "Accepts one of the signed-in verified user's pending Organization invitations in-app.",
+      summary: "Accept a pending invitation",
+    },
+  ],
+  [
+    "contactFields.list",
+    {
+      description:
+        "Lists all typed Contact custom field definitions in the Organization.",
+      summary: "List Contact fields",
+    },
+  ],
+  [
+    "contactFields.create",
+    {
+      description:
+        "Defines a new typed Contact custom field (`text`, `number`, `date`, or `boolean`, up to 100 per Organization). Its `key` and `type` are immutable after creation.",
+      summary: "Create a Contact field",
+    },
+  ],
+  [
+    "contactFields.get",
+    {
+      description: "Returns a single Contact custom field definition by ID.",
+      summary: "Get a Contact field",
+    },
+  ],
+  [
+    "contactFields.update",
+    {
+      description: "Renames a Contact custom field's display name.",
+      summary: "Rename a Contact field",
+    },
+  ],
+  [
+    "contactFields.remove",
+    {
+      description:
+        "Deletes a Contact custom field definition and cascades removal of all stored values for it.",
+      summary: "Delete a Contact field",
+    },
+  ],
+  [
+    "contactImports.list",
+    {
+      description:
+        "Returns a cursor-paged list of Contact CSV import jobs, newest first.",
+      summary: "List Contact imports",
+    },
+  ],
+  [
+    "contactImports.upload",
+    {
+      description:
+        "Streams a CSV file (up to 10 MiB, 100 columns, 100,000 rows) to stage a Contact import and inspect its sample rows.",
+      summary: "Upload a Contact CSV",
+    },
+  ],
+  [
+    "contactImports.get",
+    {
+      description:
+        "Returns a Contact CSV import job's status, detected headers, sample rows, and processing counts.",
+      summary: "Get a Contact import",
+    },
+  ],
+  [
+    "contactImports.start",
+    {
+      description:
+        "Maps CSV columns to `email` and Contact custom fields, optionally selects target Lists, and enqueues the background import job.",
+      summary: "Start a Contact import",
+    },
+  ],
+  [
+    "contactImports.skippedRows",
+    {
+      description:
+        "Returns a cursor-paged list of rows skipped during a Contact CSV import along with their validation reasons.",
+      summary: "List skipped import rows",
+    },
+  ],
+  [
+    "contacts.list",
+    {
+      description:
+        "Returns a cursor-paged list of Contacts (50 per page, newest first) with optional email search, List/Subscription status filters, and typed custom field filters.",
+      summary: "List Contacts",
+    },
+  ],
+  [
+    "contacts.create",
+    {
+      description:
+        "Creates a Contact in the Organization with optional custom field values and initial List Subscriptions.",
+      summary: "Create a Contact",
+    },
+  ],
+  [
+    "contacts.export",
+    {
+      description:
+        "Streams a formula-escaped CSV export of Contacts matching the supplied filters. Requires a sign-in within the last 10 minutes.",
+      summary: "Export Contacts as CSV",
+    },
+  ],
+  [
+    "contacts.get",
+    {
+      description:
+        "Returns a single Contact with its custom fields, Subscriptions, and engagement summary.",
+      summary: "Get a Contact",
+    },
+  ],
+  [
+    "contacts.update",
+    {
+      description:
+        "Merges updates to a Contact's custom field values (`null` clears a field; omitted keys stay unchanged).",
+      summary: "Update a Contact",
+    },
+  ],
+  [
+    "suppressions.list",
+    {
+      description:
+        "Returns a cursor-paged list of Suppressed email addresses in the Organization, newest first.",
+      summary: "List Suppressions",
+    },
+  ],
+  [
+    "suppressions.add",
+    {
+      description:
+        "Adds up to 250 manual Suppressions in one request; addresses already Suppressed keep their existing reason.",
+      summary: "Add manual Suppressions",
+    },
+  ],
+  [
+    "suppressions.remove",
+    {
+      description:
+        "Removes a `manual` Suppression. Bounce and complaint Suppressions cannot be removed (`409 SuppressionNotRemovable`).",
+      summary: "Remove a manual Suppression",
+    },
+  ],
+  [
+    "lists.list",
+    {
+      description:
+        "Returns all Lists in the Organization with their Subscription counts and double opt-in settings.",
+      summary: "List Lists",
+    },
+  ],
+  [
+    "lists.create",
+    {
+      description:
+        "Creates a new List with optional double opt-in and confirmation email settings.",
+      summary: "Create a List",
+    },
+  ],
+  [
+    "lists.get",
+    {
+      description: "Returns details for a single List by ID.",
+      summary: "Get a List",
+    },
+  ],
+  [
+    "lists.update",
+    {
+      description:
+        "Updates a List's name, double opt-in mode, and confirmation email settings.",
+      summary: "Update a List",
+    },
+  ],
+  [
+    "lists.addContacts",
+    {
+      description:
+        "Subscribes up to 50 Contacts to a List (`pending` when double opt-in is enabled, `subscribed` otherwise) without overwriting existing Subscriptions.",
+      summary: "Add Contacts to a List",
+    },
+  ],
+  [
+    "lists.getSignupForm",
+    {
+      description:
+        "Returns the public signup form configuration and published slug for a List.",
+      summary: "Get List signup form",
+    },
+  ],
+  [
+    "lists.updateSignupForm",
+    {
+      description:
+        "Enables, disables, or updates the public signup form copy (heading, description, button label, success message) and slug for a List.",
+      summary: "Update List signup form",
+    },
+  ],
+  [
+    "providerConnections.list",
+    {
+      description:
+        "Lists all Provider Connections in the Organization without returning stored credentials.",
+      summary: "List Provider Connections",
+    },
+  ],
+  [
+    "providerConnections.create",
+    {
+      description:
+        "Creates an Amazon SES, SMTP, or Cloudflare Email (beta) Provider Connection with encrypted write-only credentials. Requires admin or owner role and a sign-in within the last 10 minutes.",
+      summary: "Create a Provider Connection",
+    },
+  ],
+  [
+    "providerConnections.update",
+    {
+      description:
+        "Updates a Provider Connection's sender, rate limit, or credentials. Changing an SMTP server, access-key SES Region, or Cloudflare account ID requires re-entering credentials; IAM-role SES Region and Role ARN cannot be changed in place. Requires admin or owner role and a sign-in within the last 10 minutes.",
+      summary: "Update a Provider Connection",
+    },
+  ],
+  [
+    "providerConnections.delete",
+    {
+      description:
+        "Deletes a Provider Connection. Requires admin or owner role and a sign-in within the last 10 minutes.",
+      summary: "Delete a Provider Connection",
+    },
+  ],
+  [
+    "providerConnections.makeCampaignDefault",
+    {
+      description:
+        "Sets this Provider Connection as the Organization's default for new Campaigns. Requires admin or owner role and a sign-in within the last 10 minutes.",
+      summary: "Set default Campaign Provider",
+    },
+  ],
+  [
+    "providerConnections.sesNotificationsUrl",
+    {
+      description:
+        "Returns the signed Amazon SNS webhook URL for an Amazon SES Provider Connection's bounce and complaint notifications. Requires admin or owner role.",
+      summary: "Get SES notifications URL",
+    },
+  ],
+  [
+    "providerConnections.createSesSetupSession",
+    {
+      description:
+        "Starts a 24-hour guided 1-click AWS CloudFormation setup session and returns a pre-filled launch link with a reserved SNS webhook URL. Requires admin or owner role.",
+      summary: "Start guided SES setup session",
+    },
+  ],
+  [
+    "providerConnections.getSesSetupSession",
+    {
+      description:
+        "Checks the state of a guided Amazon SES CloudFormation setup session, including whether SNS has confirmed its subscription. Requires admin or owner role.",
+      summary: "Get guided SES setup session",
+    },
+  ],
+  [
+    "providerConnections.inspect",
+    {
+      description:
+        "Verifies Provider credentials before saving—running an SMTP handshake, checking Amazon SES quotas and identities, or discovering Cloudflare accounts. Requires admin or owner role.",
+      summary: "Inspect Provider credentials",
+    },
+  ],
+  [
+    "providerConnections.createSesDomainIdentity",
+    {
+      description:
+        "Creates a domain identity in Amazon SES (with optional custom MAIL FROM subdomain) using an existing SES Provider Connection. Requires admin or owner role.",
+      summary: "Create SES domain identity",
+    },
+  ],
+  [
+    "providerConnections.sendTestEmail",
+    {
+      description:
+        "Sends a test email through a Provider Connection's default sender (rate-limited to 10 per 10 minutes per user). Requires admin or owner role.",
+      summary: "Send Provider test email",
+    },
+  ],
+  [
+    "securityEvents.list",
+    {
+      description:
+        "Returns a cursor-paged list of Organization security events retained for 90 days. Requires owner role.",
+      summary: "List security events",
+    },
+  ],
+  [
+    "sendingDomains.list",
+    {
+      description:
+        "Lists all Sending Domains configured for the Organization and their last DNS check results.",
+      summary: "List Sending Domains",
+    },
+  ],
+  [
+    "sendingDomains.create",
+    {
+      description:
+        "Adds a Sending Domain with its DKIM selectors and optional custom return path. Requires admin or owner role.",
+      summary: "Add a Sending Domain",
+    },
+  ],
+  [
+    "sendingDomains.get",
+    {
+      description:
+        "Returns a Sending Domain along with its DKIM selectors, return path, detected DNS host, and latest DNS check.",
+      summary: "Get a Sending Domain",
+    },
+  ],
+  [
+    "sendingDomains.update",
+    {
+      description:
+        "Updates a Sending Domain's DKIM selectors or custom return path. Requires admin or owner role.",
+      summary: "Update a Sending Domain",
+    },
+  ],
+  [
+    "sendingDomains.check",
+    {
+      description:
+        "Runs live DNS lookups for DKIM, DMARC, SPF, and return-path MX records and stores the result. Requires admin or owner role.",
+      summary: "Check Sending Domain DNS",
+    },
+  ],
+  [
+    "sendingDomains.publishCloudflareDns",
+    {
+      description:
+        "Previews or applies missing DNS records to Cloudflare using a one-time ephemeral API token that is never stored (`proxied: false`, never overwrites existing DMARC, SPF, or apex MX). Requires admin or owner role.",
+      summary: "Publish DNS records to Cloudflare",
+    },
+  ],
+  [
+    "sendingDomains.remove",
+    {
+      description:
+        "Removes a Sending Domain from the Organization. Campaigns can no longer send from it. Requires admin or owner role.",
+      summary: "Remove a Sending Domain",
+    },
+  ],
+  [
+    "campaigns.list",
+    {
+      description:
+        "Returns a cursor-paged list of Campaigns in the Organization, newest first.",
+      summary: "List Campaigns",
+    },
+  ],
+  [
+    "campaigns.create",
+    {
+      description:
+        "Creates a new draft Campaign targeting up to 20 included Lists and 20 excluded Lists (HTML capped at 60 KiB UTF-8 JSON).",
+      summary: "Create a Campaign",
+    },
+  ],
+  [
+    "campaigns.overview",
+    {
+      description:
+        "Returns aggregate Campaign counts and recent delivery overview metrics for the Organization.",
+      summary: "Get Campaign overview",
+    },
+  ],
+  [
+    "campaigns.countRecipients",
+    {
+      description:
+        "Counts deduplicated eligible recipients for a set of included and excluded Lists using the exact query used when sending.",
+      summary: "Count Campaign recipients",
+    },
+  ],
+  [
+    "campaigns.get",
+    {
+      description: "Returns a single Campaign by ID.",
+      summary: "Get a Campaign",
+    },
+  ],
+  [
+    "campaigns.report",
+    {
+      description:
+        "Returns delivery and engagement totals for a Campaign (`sent`, `delivered`, `bounced`, `hardBounced`, `softBounced`, `complained`, `unsubscribed`, `opened`, `clicked`, and `opensInflatedByPrivacyProtection`).",
+      summary: "Get Campaign report",
+    },
+  ],
+  [
+    "campaigns.update",
+    {
+      description:
+        "Updates a draft Campaign. Campaigns that are scheduled, sending, paused, sent, or cancelled cannot be edited.",
+      summary: "Update a Campaign",
+    },
+  ],
+  [
+    "campaigns.send",
+    {
+      description:
+        "Runs live DKIM/DMARC verification on the From domain, verifies the Organization's postal address, snapshots eligible recipients, and starts background delivery.",
+      summary: "Send a Campaign now",
+    },
+  ],
+  [
+    "campaigns.schedule",
+    {
+      description:
+        "Schedules a draft Campaign for a future minute in an IANA time zone (or reschedules an already scheduled Campaign) after verifying its Sending Domain and prerequisites.",
+      summary: "Schedule a Campaign",
+    },
+  ],
+  [
+    "campaigns.cancelSchedule",
+    {
+      description:
+        "Cancels a Campaign's schedule (or clears a missed-schedule notice) and returns it to draft.",
+      summary: "Cancel a Campaign schedule",
+    },
+  ],
+  [
+    "campaigns.pause",
+    {
+      description:
+        "Pauses a sending Campaign before its next unclaimed recipient email.",
+      summary: "Pause a Campaign",
+    },
+  ],
+  [
+    "campaigns.resume",
+    {
+      description:
+        "Resumes a paused Campaign (re-queueing remaining batches after a pause or interruption) after re-checking its Sending Domain.",
+      summary: "Resume a Campaign",
+    },
+  ],
+  [
+    "campaigns.cancel",
+    {
+      description:
+        "Permanently cancels a sending or paused Campaign; unsent recipients are left unsent.",
+      summary: "Cancel a Campaign",
+    },
+  ],
+  [
+    "campaigns.preview",
+    {
+      description:
+        "Renders a Campaign's HTML, plain-text part, and subject with merge tags resolved (optionally for a specific Contact) and the required footer appended.",
+      summary: "Preview a Campaign",
+    },
+  ],
+  [
+    "campaigns.testSend",
+    {
+      description:
+        "Sends a preview test email of a Campaign through its Provider Connection (rate-limited to 10 per 10 minutes per user).",
+      summary: "Send Campaign test email",
+    },
+  ],
+  [
+    "templates.list",
+    {
+      description:
+        "Returns a cursor-paged list of reusable Templates (`visual`, `mjml`, or `html`), newest first.",
+      summary: "List Templates",
+    },
+  ],
+  [
+    "templates.create",
+    {
+      description:
+        "Creates a reusable Template storing its editor document or source alongside rendered HTML and generated plain text (60 KiB combined budget).",
+      summary: "Create a Template",
+    },
+  ],
+  [
+    "templates.get",
+    {
+      description: "Returns a single Template by ID.",
+      summary: "Get a Template",
+    },
+  ],
+  [
+    "templates.update",
+    {
+      description:
+        "Updates a Template without altering any Campaigns previously created from it.",
+      summary: "Update a Template",
+    },
+  ],
+  [
+    "templates.remove",
+    {
+      description:
+        "Deletes a Template without affecting existing Campaigns created from it.",
+      summary: "Delete a Template",
+    },
+  ],
+  [
+    "templates.createCampaign",
+    {
+      description:
+        "Creates an independent draft Campaign copying the Template's rendered HTML (and default subject when omitted).",
+      summary: "Create Campaign from Template",
+    },
+  ],
+  [
+    "images.list",
+    {
+      description:
+        "Returns a cursor-paged list of uploaded images in the Organization, newest first.",
+      summary: "List images",
+    },
+  ],
+  [
+    "images.upload",
+    {
+      description:
+        "Uploads a PNG, JPEG, GIF, or WebP image (up to 5 MiB, validated via magic bytes; SVG rejected) to the configured S3-compatible store.",
+      summary: "Upload an image",
+    },
+  ],
+  [
+    "images.remove",
+    {
+      description:
+        "Deletes an uploaded image's metadata and object from S3-compatible storage.",
+      summary: "Delete an image",
+    },
+  ],
+  [
+    "instance.status",
+    {
+      description:
+        "Public endpoint reporting whether first-run setup is complete, sign-up policy, OAuth providers, and Turnstile site key.",
+      summary: "Get instance status",
+    },
+  ],
+  [
+    "instance.setUp",
+    {
+      description:
+        "Public one-time first-run setup endpoint that creates the instance admin and closes permanently with `409 SetupClosed`.",
+      summary: "Complete first-run setup",
+    },
+  ],
+  [
+    "instance.settings",
+    {
+      description:
+        "Returns instance-wide settings including sign-up policy, System Mailer status, and telemetry settings. Requires instance admin.",
+      summary: "Get instance settings",
+    },
+  ],
+  [
+    "instance.updateSignUp",
+    {
+      description:
+        "Changes whether new accounts are invite-only or open on this install. Requires instance admin.",
+      summary: "Update sign-up policy",
+    },
+  ],
+  [
+    "instance.updateSystemMailer",
+    {
+      description:
+        "Configures the instance's System Mailer (SMTP, Amazon SES, or Cloudflare Email) unless overridden by `SYSTEM_MAILER_*` environment variables. Requires instance admin.",
+      summary: "Update System Mailer",
+    },
+  ],
+  [
+    "instance.updateTelemetry",
+    {
+      description:
+        "Toggles anonymous server-side usage telemetry unless disabled by `DISABLE_TELEMETRY=true` or `DO_NOT_TRACK=1`. Requires instance admin.",
+      summary: "Update telemetry setting",
+    },
+  ],
+  [
+    "instance.update",
+    {
+      description:
+        "Checks whether a newer Mailquilt release is available on GitHub (cached in memory; disabled by `DISABLE_UPDATE_CHECK=true`). Requires instance admin.",
+      summary: "Check for updates",
+    },
+  ],
+  [
+    "instance.listOrganizations",
+    {
+      description:
+        "Lists all Organizations on the install with their suspension status. Requires instance admin.",
+      summary: "List all Organizations",
+    },
+  ],
+  [
+    "instance.suspendOrganization",
+    {
+      description:
+        "Suspends an Organization, blocking all outbound sending paths and public signup forms. Requires instance admin.",
+      summary: "Suspend an Organization",
+    },
+  ],
+  [
+    "instance.unsuspendOrganization",
+    {
+      description:
+        "Lifts a suspension on an Organization. Requires instance admin.",
+      summary: "Unsuspend an Organization",
+    },
+  ],
+  [
+    "health",
+    {
+      description:
+        "Public health check verifying the server process and PostgreSQL connectivity for container orchestrators and reverse proxies.",
+      summary: "Health check",
+    },
+  ],
+]);
+
+const TAG_DESCRIPTIONS = new Map<string, string>([
+  [
+    "organizations",
+    "Top-level tenant boundaries owning Contacts, Lists, Templates, Campaigns, Provider Connections, and settings.",
+  ],
+  [
+    "apiKeys",
+    "Scoped server-to-server Bearer tokens (`mq_...`) managed by Organization admins and owners.",
+  ],
+  [
+    "members",
+    "Organization team Members and their roles (`owner`, `admin`, `member`).",
+  ],
+  [
+    "invitations",
+    "Signed 7-day Organization invitations delivered through the System Mailer and in-app pending invites.",
+  ],
+  [
+    "contactFields",
+    "Typed Organization-level custom field definitions (`text`, `number`, `date`, `boolean`) attached to Contacts.",
+  ],
+  [
+    "contactImports",
+    "Two-step background CSV Contact imports (up to 10 MiB and 100,000 rows) with column mapping and skipped-row reports.",
+  ],
+  [
+    "contacts",
+    "Individual people identified by unique case-insensitive email addresses within an Organization.",
+  ],
+  [
+    "suppressions",
+    "Organization-wide sending blocks from hard bounces, repeated soft bounces, complaints, or manual additions.",
+  ],
+  [
+    "lists",
+    "Named consent groups with per-List double opt-in settings, editable confirmation emails, and public signup forms.",
+  ],
+  [
+    "providerConnections",
+    "Encrypted credentials, rate limits, and guided setup sessions for Amazon SES, SMTP, and Cloudflare Email (beta).",
+  ],
+  [
+    "securityEvents",
+    "90-day Organization security audit trail visible to Organization owners.",
+  ],
+  [
+    "sendingDomains",
+    "Domains authenticated via live DKIM, DMARC, SPF, and return-path DNS checks, with optional ephemeral Cloudflare DNS publishing.",
+  ],
+  [
+    "campaigns",
+    "One-time emails targeting included and excluded Lists with live DNS checks, scheduling, pause/resume/cancel, previews, and reports.",
+  ],
+  [
+    "templates",
+    "Reusable visual, MJML, and raw HTML email designs copied independently into Campaigns.",
+  ],
+  [
+    "images",
+    "Magic-byte-validated PNG, JPEG, GIF, and WebP assets stored in an S3-compatible object store.",
+  ],
+  [
+    "instance",
+    "First-run setup and instance-admin settings for sign-up policy, System Mailer, telemetry, updates, and suspensions.",
+  ],
+  ["system", "Process and database health endpoints."],
+]);
+
 const appendDescription = (existing: string | undefined, note: string) =>
   existing ? `${existing}\n\n${note}` : note;
 
@@ -171,32 +1041,59 @@ const describeApiKeyAuth = (auth: ApiKeyOperationAuth) => {
 };
 
 const annotateOperation = (operation: OpenApi.OpenAPISpecOperation) => {
+  const metadata = OPERATION_METADATA.get(operation.operationId);
+  const summary = metadata?.summary ?? operation.summary;
+
+  const baseDescription =
+    metadata?.description === undefined
+      ? operation.description
+      : appendDescription(operation.description, metadata.description);
+
   const auth = API_KEY_OPERATION_SCOPES.get(operation.operationId);
+  const updated: OpenApi.OpenAPISpecOperation = { ...operation };
+
+  if (summary !== undefined) {
+    updated.summary = summary;
+  }
 
   if (auth !== undefined) {
-    return {
-      ...operation,
-      description: appendDescription(
-        operation.description,
-        describeApiKeyAuth(auth)
-      ),
-      security: [{ bearerAuth: [] }],
-    };
+    updated.description = appendDescription(
+      baseDescription,
+      describeApiKeyAuth(auth)
+    );
+    updated.security = [{ bearerAuth: [] }];
+
+    return updated;
   }
 
   if (SESSION_ONLY_OPERATIONS.has(operation.operationId)) {
-    return {
-      ...operation,
-      description: appendDescription(
-        operation.description,
-        "Session-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
-      ),
-      security: [],
-    };
+    updated.description = appendDescription(
+      baseDescription,
+      "Session-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+    );
+    updated.security = [];
+
+    return updated;
   }
 
-  return operation;
+  if (baseDescription !== undefined) {
+    updated.description = baseDescription;
+  }
+
+  return updated;
 };
+
+const annotateTags = (tags: readonly OpenApi.OpenAPISpecTag[]) =>
+  tags.map((tag) => {
+    const description = TAG_DESCRIPTIONS.get(tag.name) ?? tag.description;
+    const updated: OpenApi.OpenAPISpecTag = { ...tag };
+
+    if (description !== undefined) {
+      updated.description = description;
+    }
+
+    return updated;
+  });
 
 const annotatePaths = (paths: OpenApi.OpenAPISpecPaths) => {
   const updated: OpenApi.OpenAPISpecPaths = {};
@@ -245,5 +1142,6 @@ export const mailquiltOpenApiDocument = () => {
       },
     },
     paths: annotatePaths(spec.paths),
+    tags: annotateTags(spec.tags),
   } satisfies OpenApi.OpenAPISpec;
 };

@@ -241,4 +241,31 @@ describe("OpenAPI security metadata", () => {
     expect(previewDescription).toContain("`contacts:read`");
     expect(previewDescription).toContain("`contactId`");
   });
+
+  it("provides a non-empty summary and description for every operation and display metadata for every tag", () => {
+    const spec = mailquiltOpenApiDocument();
+    const operations = collectOperations(spec);
+
+    expect(operations.size).toBeGreaterThan(0);
+
+    for (const [operationId, operation] of operations) {
+      expect(
+        operation.summary?.trim(),
+        `${operationId} should have a non-empty summary`
+      ).toBeTruthy();
+      expect(
+        operation.description?.trim(),
+        `${operationId} should have a non-empty description`
+      ).toBeTruthy();
+    }
+
+    expect(spec.tags.length).toBeGreaterThan(0);
+
+    for (const tag of spec.tags) {
+      expect(
+        tag.description?.trim(),
+        `tag ${tag.name} should have a non-empty description`
+      ).toBeTruthy();
+    }
+  });
 });

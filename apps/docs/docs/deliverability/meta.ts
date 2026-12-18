@@ -1,0 +1,8 @@
+import { defineMeta } from "blume";
+
+export default defineMeta({
+  icon: "shield-check",
+  order: 30,
+  pages: ["sending-domains", "consent-and-suppressions"],
+  title: "Deliverability",
+});

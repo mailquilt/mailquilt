@@ -1,9 +1,28 @@
 ---
-title: Public API Reference
-description: Authenticate server-to-server requests with scoped Mailquilt API keys and explore the OpenAPI 3.1 specification.
+title: Public API Guide
+description: Authenticate server-to-server requests with scoped Mailquilt API keys, understand TypeIDs, cursor pagination, rate limits, and explore the OpenAPI 3.1 reference.
+sidebar:
+  label: Public API Guide
+  icon: key-round
+  order: 3
 ---
 
 Mailquilt exposes a typed HTTP API under `/api` backed by an OpenAPI 3.1 document generated directly from `@repo/contract`.
+
+<CardGroup cols={2}>
+  <Card title="Browse API Endpoints" href="/reference" icon="code">
+    Explore every endpoint, parameter, request/response schema, error type, and
+    generated cURL, JavaScript, and Python code samples.
+  </Card>
+  <Card
+    title="Live OpenAPI 3.1 Schema"
+    href="#openapi-specification"
+    icon="file-json"
+  >
+    Every Mailquilt deployment also serves the live machine-readable document at
+    `GET /api/openapi.json`.
+  </Card>
+</CardGroup>
 
 ## OpenAPI specification
 
@@ -13,21 +32,21 @@ Every Mailquilt deployment serves its machine-readable OpenAPI 3.1 schema at:
 GET /api/openapi.json
 ```
 
-Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types.
+Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types, or browse all 100 operations directly in the [API Endpoints Reference](/reference).
 
 ## Authentication
 
-Create an API key for an Organization as an **admin** or **owner**. Each key:
+Create an API key for an Organization in **Organization settings → API keys** (from the Organization switcher in the sidebar) as an **admin** or **owner** (requires a sign-in within the last 10 minutes). Each key:
 
-- Starts with the `mq_` prefix so secret scanners can detect accidental leaks.
+- Starts with the `mq_` prefix so GitHub secret scanning and other scanners catch accidental leaks.
 - Is shown **once** at creation time and stored only as a SHA-256 hash.
 - Is scoped to a single Organization and an explicit set of permissions.
-- Tracks `lastUsedAt` and can be revoked at any time.
+- Tracks `lastUsedAt` and can be revoked immediately.
 
 Pass the key in the `Authorization` header:
 
 ```bash
-curl https://your-mailquilt-host/api/organizations/org_.../contacts \
+curl https://mail.example.com/api/organizations/org_01h455vb4pex5vsknk084sn02q/contacts \
   -H "Authorization: Bearer mq_..."
 ```
 
@@ -54,13 +73,47 @@ The following endpoints require a signed-in browser session and reject API keys 
 
 - **Contacts and Campaigns**: Exporting Contacts (`contacts.export`) and sending Campaign test emails (`campaigns.testSend`).
 - **Organizations**: Listing, creating, and reading Organizations, updating postal address or tracking domain, and deleting an Organization.
-- **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, inspecting connection credentials (`POST /api/organizations/:organizationId/provider-connections/inspect`), setting the Campaign default, fetching the SES notifications URL, creating SES domain identities (`POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-identities`), creating and reading SES setup sessions (`POST /api/organizations/:organizationId/ses-setup-sessions`, `GET /api/organizations/:organizationId/ses-setup-sessions/:setupSessionId`), and sending provider test emails.
-- **Sending Domains**: Listing, reading, adding, updating DKIM selectors or return path (`PUT /api/organizations/:organizationId/sending-domains/:sendingDomainId`), checking, previewing or applying Cloudflare DNS records (`POST /api/organizations/:organizationId/sending-domains/:sendingDomainId/cloudflare-dns`), and removing Sending Domains.
-- **Members and Invitations**: Listing members, changing member roles, removing members, and listing, creating, resending (`invitations.resend`), revoking, or accepting invitations.
+- **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, inspecting connection credentials (`POST /api/organizations/:organizationId/provider-connections/inspect`), setting the Campaign default, fetching the SES notifications URL, creating SES domain identities, creating and reading SES setup sessions, and sending provider test emails.
+- **Sending Domains**: Listing, reading, adding, updating DKIM selectors or return path, checking, previewing or applying Cloudflare DNS records, and removing Sending Domains.
+- **Members and Invitations**: Listing Members, changing roles, removing Members, and listing, creating, resending, revoking, or accepting invitations.
 - **API Keys and Security Events**: Listing, creating, and revoking API keys, and viewing Organization security events.
-- **Instance Administration**: Viewing and updating instance settings, sign-up policy, system mailer, update checks, and listing, suspending, or unsuspending Organizations.
+- **Instance Administration**: Viewing and updating instance settings, sign-up policy, System Mailer, telemetry, update checks, and listing, suspending, or unsuspending Organizations.
 
-In `GET /api/openapi.json`, API-key-compatible operations declare `security: [{ bearerAuth: [] }]`, while session-only and public endpoints omit `bearerAuth`.
+In `GET /api/openapi.json` and the [API Endpoints Reference](/reference), API-key-compatible operations declare `security: [{ bearerAuth: [] }]`, while session-only and public endpoints omit `bearerAuth`.
+
+## Conventions
+
+### Tenant scoping and TypeIDs
+
+Every Organization-scoped endpoint names the Organization in its path (`/api/organizations/:organizationId/…`). IDs follow the [TypeID](https://github.com/jetify-com/typeid) format (a resource prefix plus a UUIDv7 encoded in 26 lowercase Crockford base32 characters):
+
+| Prefix | Resource             | Prefix | Resource               |
+| ------ | -------------------- | ------ | ---------------------- |
+| `org_` | Organization         | `cmp_` | Campaign               |
+| `mem_` | Member               | `tpl_` | Template               |
+| `inv_` | Invitation           | `img_` | Image                  |
+| `key_` | API Key              | `pcn_` | Provider Connection    |
+| `cnt_` | Contact              | `pss_` | Provider Setup Session |
+| `fld_` | Contact custom field | `sdm_` | Sending Domain         |
+| `imp_` | Contact CSV import   | `sup_` | Suppression            |
+| `lst_` | List                 | `sec_` | Security Event         |
+
+### Cursor pagination
+
+Collections that grow with your audience (**Contacts**, **Contact Imports**, **Suppressions**, **Campaigns**, **Templates**, **Images**, and **Security Events**) return up to **50 items per page**, newest first, with:
+
+- `total` — total matching items
+- `start` — how many matching items come before this page (`0` on the first page)
+- `next` — cursor ID to pass as `?after=<id>` for older items (`null` on the last page)
+- `previous` — cursor ID to pass as `?before=<id>` for newer items (`null` on the first page)
+
+Pass either `after` or `before`, never both in the same request. **Lists** and **Organizations** are returned whole.
+
+### Request size limits
+
+- Standard JSON API requests: **64 KiB** (Campaign HTML and Template content are capped at **60 KiB** UTF-8 JSON)
+- Image uploads (`POST /api/organizations/:organizationId/images`): **5 MiB** (PNG, JPEG, GIF, WebP validated via magic bytes; SVG rejected)
+- Contact CSV imports (`POST /api/organizations/:organizationId/contact-imports`): **10 MiB**, up to 100 columns and 100,000 rows
 
 ## Rate limits
 

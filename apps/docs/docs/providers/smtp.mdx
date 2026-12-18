@@ -1,0 +1,93 @@
+---
+title: Connect SMTP
+description: Connect Postmark, Mailgun, Resend, Brevo, SendGrid, Microsoft 365, or any custom SMTP relay to Mailquilt with STARTTLS/TLS verification and rate limiting.
+---
+
+Mailquilt can send Campaigns through any standard SMTP server—either a hosted relay using Mailquilt's one-click presets or your own self-hosted mail transfer agent.
+
+## Built-in SMTP presets
+
+In **Providers → Connect a provider → SMTP**, click any preset to pre-fill its server settings, recommended rate, and username convention:
+
+| Provider | Host | Port | Encryption | Notes |
+| --- | --- | --- | --- | --- |
+| **Postmark** | `smtp.postmarkapp.com` | `587` | `STARTTLS` | Use your Server API token for both username and password. |
+| **Mailgun** | `smtp.mailgun.org` | `587` | `STARTTLS` | For EU domains, change the host to `smtp.eu.mailgun.org`. |
+| **Resend** | `smtp.resend.com` | `587` | `STARTTLS` | Username is always `resend`; password is your Resend API key. |
+| **Brevo** | `smtp-relay.brevo.com` | `587` | `STARTTLS` | Use your Brevo SMTP login and SMTP key. |
+| **SendGrid** | `smtp.sendgrid.net` | `587` | `STARTTLS` | Username is always `apikey`; password is your SendGrid API key. |
+| **Microsoft 365** | `smtp.office365.com` | `587` | `STARTTLS` | Pre-fills a recommended rate of `30` emails/minute to match Microsoft 365's submission cap. |
+
+## Connect an SMTP server
+
+<Steps>
+  <Step title="Open the SMTP connection form">
+    As an Organization **admin** or **owner**, go to **Deliverability → Providers → Connect a provider** and choose **SMTP**.
+  </Step>
+
+  <Step title="Enter server and encryption settings">
+    Click a preset above or enter your relay's **Host**, **Port**, and **Encryption**:
+
+    - **STARTTLS** (usually port `587`, often labelled "TLS" by providers): starts plain and upgrades to TLS. Mailquilt refuses servers that do not offer `STARTTLS` rather than falling back to cleartext.
+    - **TLS** (usually port `465`, often labelled "SSL" by providers): wraps the connection in TLS from the first byte.
+    - **None** (usually port `25`): unencrypted—use only for a local relay on your own trusted network.
+
+  </Step>
+
+  <Step title="Add credentials and verify the handshake">
+    Enter your SMTP **Username** and **Password** (or select no sign-in for an IP-authenticated internal relay). Both username and password are stored encrypted and write-only.
+
+    Click **Verify server** to run a live SMTP handshake and sign-in check before saving. If DNS resolution, TLS negotiation, or authentication fails, Mailquilt displays the exact server or connection reason.
+
+  </Step>
+
+  <Step title="Set sender, sending rate, and save">
+    Enter a **Connection name**, **Default sender** (`From name` and `From email`), and an optional **Sending rate** (`10`–`60,000` emails/minute). Save the connection and use **Send test** from **Providers** to confirm a message arrives.
+  </Step>
+</Steps>
+
+## Retries and error handling
+
+During Campaign delivery, Mailquilt distinguishes temporary SMTP deferrals from permanent refusals:
+
+- **Deferred (`4xx` replies or failed initial connection):** Mailquilt leaves the message queued and retries on the batch's next delivery with exponential backoff across up to 5 queue retries (roughly 15–23 minutes).
+- **Permanent recipient refusal (`5xx`):** Recorded as `failed` with the server's reply; Mailquilt continues sending to the remaining recipients in the batch.
+- **Server-level failure (TLS error, authentication failure, or dropped mid-send connection):** Fails the rest of the batch immediately so a broken server cannot stall the queue for minutes per recipient.
+
+## Local SMTP relays and SSRF protection
+
+Every outbound SMTP connection passes through Mailquilt's `OutboundGuard`, which resolves DNS first and connects directly to the checked IP address:
+
+- Cloud metadata (`169.254.169.254`), link-local, and reserved addresses are **always blocked**.
+- On **self-hosted installs**, RFC 1918 private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) and loopback addresses are **allowed by default** so you can connect to an internal relay or Mailpit. Set `BLOCK_PRIVATE_NETWORKS=true` in `.env` if you want to block internal network targets too.
+- On **hosted installs** (`MAILQUILT_HOSTED=true`), private networks and loopback addresses are always blocked.
+
+## Bounce handling on plain SMTP
+
+<Callout type="note" title="Send-only in P1">
+  Plain SMTP connections do not ingest bounces or complaints automatically in P1
+  (SMTP bounce-mailbox polling and native adapters with webhooks for Postmark,
+  Mailgun, Resend, SendGrid, and Brevo are planned for Phase 2).
+</Callout>
+
+When sending through plain SMTP in P1:
+
+- Export bounced or complained addresses from your SMTP provider periodically and import them on **Audience → Suppressions** (CSV upload runs client-side in batches of 250, or add them via `POST /api/organizations/:organizationId/suppressions`).
+- If you need automatic bounce and complaint Suppressions today, use [Amazon SES](/providers/amazon-ses).
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Sending Domain DNS Setup"
+    href="/deliverability/sending-domains"
+    icon="shield-check"
+  >
+    Add your SMTP provider's DKIM selectors and a DMARC record before sending
+    Campaigns.
+  </Card>
+  <Card title="Amazon SES" href="/providers/amazon-ses" icon="cloud">
+    Want automatic bounce and complaint Suppressions? Connect Amazon SES with
+    SNS.
+  </Card>
+</CardGroup>

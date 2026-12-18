@@ -2,7 +2,12 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "includeEntryExports": true,
   "tags": ["-public"],
-  "ignore": [".agents/**", ".claude/**", "apps/docs/blume.config.ts"],
+  "ignore": [
+    ".agents/**",
+    ".claude/**",
+    "apps/docs/blume.config.ts",
+    "apps/docs/docs/**/meta.ts"
+  ],
   "ignoreIssues": {
     "apps/docs/src/facts.ts": ["exports", "types"]
   },
@@ -11,7 +16,7 @@
       "entry": ["src/router.tsx", "src/routes/**/*.{ts,tsx}"]
     },
     "apps/docs": {
-      "entry": ["src/marketing-client.ts", "src/schema.ts"]
+      "entry": ["scripts/*.ts", "src/marketing-client.ts", "src/schema.ts"]
     },
     "packages/db": {
       "entry": ["scripts/*.ts"]

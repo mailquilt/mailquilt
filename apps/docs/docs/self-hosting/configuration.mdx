@@ -1,0 +1,100 @@
+---
+title: Configuration Reference
+description: Complete reference of every Mailquilt environment variable for Docker, Coolify, PostgreSQL, System Mailer, S3 storage, OAuth, Turnstile, observability, and telemetry.
+---
+
+Mailquilt validates every environment variable on startup before running database migrations or accepting HTTP traffic. Partial or malformed configuration stops the process immediately with a clear scrubbed error in the JSON logs so an install never boots in a half-configured state.
+
+<Callout type="note" title="Boolean flags">
+  Boolean environment flags (`BLOCK_PRIVATE_NETWORKS`, `MAILQUILT_HOSTED`,
+  `DISABLE_UPDATE_CHECK`, `DISABLE_TELEMETRY`, `OTEL_SDK_DISABLED`) strictly
+  accept `true`, `1`, `false`, `0`, or blank (unset). Values such as `yes` stop
+  startup.
+</Callout>
+
+## Core settings
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `APP_URL` | Yes | `http://localhost:3000` in `compose.yaml` | Exact `http://` or `https://` origin where the dashboard is served (used for Better Auth `trustedOrigins`, cookies, and signed email links). Must be `https://` anywhere except `localhost`. |
+| `DATABASE_URL` | Yes | Set by Compose | PostgreSQL connection URL (for example `postgres://mailquilt:<password>@postgres:5432/mailquilt`). |
+| `AUTH_SECRET` | Yes | — | At least 32 random characters (`openssl rand -base64 32`) used by Better Auth to sign sessions and encrypt 2FA secrets. |
+| `ENCRYPTION_KEYS` | Yes | — | Comma-separated `<version>:<32-byte-base64-key>` list, such as `1:$(openssl rand -base64 32)`. Seals Provider Connection credentials (AES-256-GCM, row-bound) and derives HMAC-SHA-256 keys for signed email and webhook links. Add a higher version (`2:<new>,1:<old>`) to rotate keys without breaking existing secrets or links. |
+| `PORT` | No | `3000` | TCP port the HTTP server listens on inside the container (in `compose.yaml`, sets only the `127.0.0.1` host port mapped to container port `3000`). |
+| `MAILQUILT_VERSION` | No | `latest` | Docker image tag used by `compose.yaml` and `compose.coolify.yaml`. Pin a release tag such as `0.1.0` in production. |
+
+## Networking, DNS, and security
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `CLIENT_IP_HEADER` | Unset (direct peer IP) | Single header name overwritten by your trusted reverse proxy with the visitor's IP (for example `X-Real-IP` behind Traefik or Nginx, or `CF-Connecting-IP` behind Cloudflare). Never set `X-Forwarded-For` unless your proxy strips client-supplied values. |
+| `BLOCK_PRIVATE_NETWORKS` | `false` (`true` when `MAILQUILT_HOSTED=true`) | Blocks outbound SMTP connections to RFC 1918 private networks and loopback addresses in addition to cloud metadata, link-local, and reserved ranges (which are always blocked). Leave `false` if you send through an internal SMTP relay. |
+| `DNS_SERVERS` | System resolvers | Comma-separated DNS resolver IPs used for Sending Domain checks (for example `1.1.1.1,8.8.8.8`). Each lookup waits up to 5 seconds and tries twice. |
+| `PUBLIC_PAGES_URL` | Falls back to `APP_URL` | Separate `http://` or `https://` origin serving public recipient pages (`/unsubscribe`, `/preferences`, `/confirm`, `/subscribe/:slug`, `/t/*`, `/legal/*`, `/abuse`) and uploaded images (`/images/*`) without session cookies. **Required** with a distinct hostname from `APP_URL` when `MAILQUILT_HOSTED=true`. |
+| `ABUSE_EMAIL` | Unset | Contact email displayed on the public `/abuse` page. |
+
+## System Mailer
+
+Account emails (email verification, magic links, password resets, security alerts, and Organization invitations) are sent through the **System Mailer**. You can configure it in the dashboard under **Instance settings → Account emails**, or lock it via environment variables.
+
+Setting `SYSTEM_MAILER_*` variables takes precedence over the dashboard and disables edits there (`409 SystemMailerFromEnvironment`). Set all required variables for **one** provider, or leave all `SYSTEM_MAILER_*` variables unset.
+
+| Variable | Applies to | Description |
+| --- | --- | --- |
+| `SYSTEM_MAILER_FROM_EMAIL` | All providers | Required sender email address for account emails. |
+| `SYSTEM_MAILER_FROM_NAME` | All providers | Optional display name for account emails. |
+| `SYSTEM_MAILER_PROVIDER` | Optional | Explicitly picks `smtp`, `ses`, or `cloudflare` (inferred automatically from the provider variables when omitted). |
+| `SYSTEM_MAILER_SMTP_HOST` | SMTP | SMTP server hostname. |
+| `SYSTEM_MAILER_SMTP_PORT` | SMTP | SMTP server port (`1`–`65535`). |
+| `SYSTEM_MAILER_SMTP_SECURITY` | SMTP | `starttls`, `tls`, or `none`. |
+| `SYSTEM_MAILER_SMTP_USERNAME` | SMTP | Optional SMTP username (must be paired with `SYSTEM_MAILER_SMTP_PASSWORD`). |
+| `SYSTEM_MAILER_SMTP_PASSWORD` | SMTP | Optional SMTP password (must be paired with `SYSTEM_MAILER_SMTP_USERNAME`). |
+| `SYSTEM_MAILER_SES_REGION` | Amazon SES | AWS Region code (for example `us-east-1`). |
+| `SYSTEM_MAILER_SES_ACCESS_KEY_ID` | Amazon SES | IAM access key ID with `ses:SendEmail`. |
+| `SYSTEM_MAILER_SES_SECRET_ACCESS_KEY` | Amazon SES | IAM secret access key. |
+| `SYSTEM_MAILER_CLOUDFLARE_ACCOUNT_ID` | Cloudflare Email | 32-character hexadecimal Cloudflare Account ID. |
+| `SYSTEM_MAILER_CLOUDFLARE_API_TOKEN` | Cloudflare Email | Cloudflare API token with `Email Sending: Edit`. |
+
+## S3-compatible object storage
+
+Image uploads in the visual Template editor (`POST /api/organizations/:organizationId/images`, PNG/JPEG/GIF/WebP up to 5 MiB) use path-style AWS Signature Version 4 requests, working identically across AWS S3, Cloudflare R2, and MinIO. Set all required variables or leave all `S3_*` variables unset.
+
+| Variable | Required when enabled | Default | Description |
+| --- | --- | --- | --- |
+| `S3_ENDPOINT` | Yes | — | Absolute `https://` (or local `http://`) S3 API endpoint, such as `https://<account-id>.r2.cloudflarestorage.com` or `https://s3.us-east-1.amazonaws.com`. |
+| `S3_BUCKET` | Yes | — | Bucket name storing uploaded images under `organizations/<organizationId>/images/<imageId>`. |
+| `S3_REGION` | No | `us-east-1` | Signing region (use `auto` for Cloudflare R2, or your bucket's region on AWS S3). |
+| `S3_ACCESS_KEY_ID` | Yes | — | S3 access key ID. |
+| `S3_SECRET_ACCESS_KEY` | Yes | — | S3 secret access key. |
+
+## OAuth sign-in and CAPTCHA
+
+Set both variables in a pair, or leave both unset. On invite-only installs, OAuth sign-up is still restricted to email addresses with a pending, unexpired Organization invitation.
+
+| Variable | Description |
+| --- | --- |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Enables Google OAuth sign-in. Register `<APP_URL>/api/auth/callback/google` as the authorized redirect URI in Google Cloud Console. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Enables GitHub OAuth sign-in. Register `<APP_URL>/api/auth/callback/github` as the authorization callback URL in your GitHub OAuth App. |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Enables Cloudflare Turnstile on public signup forms (and on sign-up/sign-in when `MAILQUILT_HOSTED=true`). When unset on self-hosted installs, public signup forms use a hidden honeypot field instead. |
+
+## Retention, observability, and telemetry
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `EVENT_RETENTION_MONTHS` | `13` | Number of months (`1`–`1200`) to keep raw monthly `delivery_events` partitions before the daily 03:00 UTC maintenance job drops them, or `forever` to keep all partitions. Campaign totals and Contact engagement summaries never expire. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Unset | Base `http://` or `https://` URL of an OTLP/HTTP collector (for example `http://otel-collector:4318`). Exports traces to `/v1/traces` and logs to `/v1/logs` while keeping structured JSON logs on stdout. |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Unset | Comma-separated `key=value` headers sent to the OTLP collector (URL-encode spaces, e.g. `Authorization=Bearer%20<token>`). |
+| `OTEL_SERVICE_NAME` | `mailquilt` | OpenTelemetry `service.name` resource attribute. |
+| `OTEL_SDK_DISABLED` | `false` | Set to `true` to disable OTLP export even when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. |
+| `DISABLE_UPDATE_CHECK` | `false` | Set to `true` to disable the 24-hour cached GitHub release check shown to Instance admins. |
+| `DISABLE_TELEMETRY` | `false` | Set to `true` to disable anonymous server-side usage telemetry completely (zero outbound requests, timers, or reads). Mailquilt also honors `DO_NOT_TRACK=1` and lets you toggle telemetry in **Instance settings → Usage telemetry**. |
+| `POSTHOG_API_KEY` | Built-in self-hosted key | Overrides the write-only PostHog project API key. When `MAILQUILT_HOSTED=true`, telemetry stays disabled unless you set `POSTHOG_API_KEY` to isolate hosted analytics. |
+| `POSTHOG_HOST` | `https://us.i.posthog.com` | Overrides the `https://` PostHog ingestion base URL. |
+
+## Hosted mode and AWS CloudFormation overrides
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `MAILQUILT_HOSTED` | `false` | Enables multi-tenant hosted mode: requires `TURNSTILE_*` and `PUBLIC_PAGES_URL` on a distinct hostname from `APP_URL`, defaults new Lists to double opt-in, always blocks private networks, and keeps telemetry off unless `POSTHOG_API_KEY` is set. |
+| `SES_CFN_ROLE_TEMPLATE_URL`, `SES_CFN_USER_TEMPLATE_URL` | Official Mailquilt v1 S3 URLs | Optional `https://` URLs overriding the CloudFormation templates launched by 1-click Amazon SES setup (the templates live in [`infra/cloudformation/`](https://github.com/mailquilt/mailquilt/tree/main/infra/cloudformation)). |
+| `HOSTED_AWS_ACCOUNT_ID`, `HOSTED_AWS_ACCESS_KEY_ID`, `HOSTED_AWS_SECRET_ACCESS_KEY` | Unset | Optional 12-digit AWS account ID and credentials for cross-account IAM Role (`sts:AssumeRole`) Amazon SES setup on hosted installs. Set all three or leave all three unset. |

@@ -1,0 +1,76 @@
+---
+title: Deploy on Coolify
+description: Deploy Mailquilt and PostgreSQL on Coolify using compose.coolify.yaml with automatic secret generation, HTTPS routing, and Traefik client IP forwarding.
+---
+
+Mailquilt ships a dedicated [`compose.coolify.yaml`](https://github.com/mailquilt/mailquilt/blob/main/compose.coolify.yaml) tailored for [Coolify](https://coolify.io). Coolify evaluates its `SERVICE_*` magic variables on first deploy to generate `AUTH_SECRET`, `ENCRYPTION_KEYS`, and the PostgreSQL password, and configures Traefik HTTPS routing automatically.
+
+## Deploy with Coolify
+
+<Steps>
+  <Step title="Create a Docker Compose resource">
+    In your Coolify project, choose **+ New Resource → Docker Compose Empty** (or connect the `mailquilt/mailquilt` Git repository and set the Compose File path to `compose.coolify.yaml`).
+
+    If using **Docker Compose Empty**, paste the contents of [`compose.coolify.yaml`](https://github.com/mailquilt/mailquilt/blob/main/compose.coolify.yaml).
+
+  </Step>
+
+  <Step title="Assign an HTTPS domain before the first deploy">
+    Open the **`mailquilt`** service settings and assign a custom **`https://`** domain (for example `https://mail.example.com`).
+
+    <Callout type="warning" title="Do not deploy on plain HTTP sslip.io">
+      Without a custom `https://` domain, Coolify generates an `http://…sslip.io` URL. Browsers refuse Mailquilt's `Secure` sign-in cookie over plain HTTP, so you will not be able to stay signed in after setup.
+    </Callout>
+
+    Coolify wires `SERVICE_URL_MAILQUILT_3000` to port `3000` and sets `APP_URL=${SERVICE_URL_MAILQUILT}` automatically.
+
+  </Step>
+
+  <Step title="Set CLIENT_IP_HEADER and optional variables">
+    In Coolify's **Environment Variables** tab, set `CLIENT_IP_HEADER` so rate limiting and security logs record the real visitor IP instead of the reverse proxy:
+
+    | Proxy setup | `CLIENT_IP_HEADER` value |
+    | --- | --- |
+    | Coolify default (Traefik) | `X-Real-IP` |
+    | Cloudflare proxy in front of Coolify | `CF-Connecting-IP` |
+    | Caddy (unless configured to overwrite `X-Real-IP`) | Leave empty |
+
+    You can also pin `MAILQUILT_VERSION` to a release tag (such as `0.1.0`) and add any optional variables—such as `S3_*` for image uploads, `SYSTEM_MAILER_*`, OAuth credentials, or `OTEL_EXPORTER_OTLP_ENDPOINT`—from the [Configuration Reference](/self-hosting/configuration).
+
+  </Step>
+
+  <Step title="Deploy and run first-run setup">
+    Click **Deploy**. Coolify generates the required secrets once on first deploy:
+
+    - `SERVICE_BASE64_64_AUTH` → `AUTH_SECRET` (64 random characters)
+    - `SERVICE_REALBASE64_32_ENCRYPTION` → `ENCRYPTION_KEYS=1:<32-byte-base64-key>`
+    - `SERVICE_PASSWORD_POSTGRES` → PostgreSQL password inside `DATABASE_URL`
+
+    Once the `mailquilt` service passes its `/health` check, open your `https://` domain to complete first-run setup and create the Instance admin account.
+
+  </Step>
+</Steps>
+
+## Important operational notes
+
+- **Keep your generated `ENCRYPTION_KEYS` backed up.** Copy the evaluated value of `ENCRYPTION_KEYS` from Coolify's environment tab into your password manager or backup vault. Losing it makes saved Provider Connection credentials unreadable and invalidates existing signed links and Amazon SNS webhook URLs.
+- **Persistent PostgreSQL volume.** `compose.coolify.yaml` mounts a named `postgres` volume at `/var/lib/postgresql` and schedules regular health checks with `pg_isready`. Enable Coolify's scheduled PostgreSQL backups for production installs.
+- **Graceful stops.** `stop_grace_period: 45s` lets active Campaign batches and System Mailer sends finish cleanly during redeployments.
+- **Separate public domain (optional).** To serve unsubscribe, preferences, confirmation, signup pages, and uploaded images from a cookieless domain (for example `https://pages.example.com`), point a second HTTPS domain at the same `mailquilt` service and set `PUBLIC_PAGES_URL=https://pages.example.com`.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Configuration Reference"
+    href="/self-hosting/configuration"
+    icon="sliders-horizontal"
+  >
+    Configure S3 image storage, System Mailer, OAuth sign-in, Turnstile,
+    retention, and telemetry.
+  </Card>
+  <Card title="Quickstart" href="/quickstart" icon="rocket">
+    Connect a Provider, verify a Sending Domain, import Contacts, and send your
+    first Campaign.
+  </Card>
+</CardGroup>

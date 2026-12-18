@@ -1,0 +1,63 @@
+---
+title: Consent, Opt-outs & Suppressions
+description: How Mailquilt enforces List Subscriptions, double opt-in confirmation, RFC 8058 one-click unsubscribe, preference centers, Opt-outs, and bounce/complaint Suppressions.
+---
+
+Mailquilt treats recipient consent and deliverability protection as hard invariants enforced inside PostgreSQL before every email is sent.
+
+## Lists, Subscriptions, and Double Opt-in
+
+A **Contact** belongs to an **Organization** (unique per Organization, case-insensitive). A **Subscription** links one Contact to one **List** with one of three statuses:
+
+| Status | Receives Campaigns to this List? | How it happens |
+| --- | --- | --- |
+| `subscribed` | Yes (unless excluded, opted out, or Suppressed) | Added to a single opt-in List, confirmed double opt-in, or re-subscribed by the Contact in the preference center. |
+| `pending` | No | Added to a List with **double opt-in** enabled; waiting for the Contact to confirm via `/confirm?token=…`. |
+| `unsubscribed` | No | Clicked unsubscribe, one-click unsubscribed, or toggled the List off in the preference center. |
+
+- **Double opt-in defaults:** New Lists default to double opt-in on hosted installs (`MAILQUILT_HOSTED=true`) and single opt-in on self-hosted installs. Any Member (or an API key with `lists:write`) can toggle double opt-in per List and customize the confirmation email (`subject`, plain-text `body`, `buttonLabel`, and optional `providerConnectionId` override).
+- **Scanner-safe confirmation links:** Confirmation links expire after 7 days. Opening `GET /confirm?token=…` changes nothing so link-checking security scanners never confirm anyone; clicking the confirmation button (`POST`) promotes `pending` to `subscribed` with `consentSource: "double-opt-in"`.
+- **Existing Subscriptions are never overwritten:** Adding Contacts to a List via the dashboard, CSV import, or API never re-subscribes someone who `unsubscribed` and never skips a `pending` confirmation.
+
+## Public signup forms
+
+Every List can publish a hosted signup page at `/subscribe/<slug>` (and an embeddable form snippet) from **Audience → Lists → `⋯` menu → Signup form**:
+
+- Protected by **Cloudflare Turnstile** when `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are configured, or a hidden honeypot field on self-hosted installs without Turnstile.
+- Rate-limited to **10 submissions per minute per client IP**.
+- Responses never reveal whether an email address is already subscribed, opted out, or Suppressed, and never re-subscribe an opted-out Contact.
+
+## Unsubscribe, Preference Center, and Opt-out
+
+Every Campaign email automatically includes:
+
+- **`List-Unsubscribe`** and **`List-Unsubscribe-Post: List-Unsubscribe=One-Click`** headers (RFC 8058), signed specifically for that Contact and Campaign.
+- A footer containing the **Unsubscribe** link, the **Manage preferences** link, and the Organization's **name and physical postal address** (escaped in HTML and appended to the generated plain-text part).
+
+How each recipient action behaves:
+
+1. **Unsubscribe (`/unsubscribe?token=…`):**
+   - `GET` only renders a confirmation button so mail scanners never unsubscribe recipients accidentally.
+   - `POST` (from the button or a mail client's RFC 8058 one-click header) unsubscribes the Contact from **every List the Campaign targeted**.
+2. **Stop all marketing email (Opt-out):**
+   - Offered on the unsubscribe page; sets an Organization-wide **Opt-out** on the Contact (`opted_out_at`).
+   - Blocks every future Campaign in that Organization, regardless of List Subscriptions.
+   - **Only the Contact can lift an Opt-out**—imports, public signup forms, Members, and API keys can never lift it.
+3. **Preference center (`/preferences?token=…`):**
+   - Lists only the Lists the Contact already has a Subscription to (never exposing internal Lists they never joined) and works without JavaScript.
+   - If the Contact has an Opt-out, all Lists show as off. Subscribing to one List lifts the Opt-out and unsubscribes all other Lists in one atomic statement so the Contact receives only what they explicitly chose.
+
+## Suppressions
+
+A **Suppression** blocks an email address across the entire Organization (case-insensitive), whether or not a Contact record exists for it. Every Suppression carries a reason:
+
+| Reason | Created by | Removable by hand? |
+| --- | --- | --- |
+| `hard-bounce` | Immediate permanent bounce from Amazon SES SNS | No (`409 SuppressionNotRemovable`) |
+| `soft-bounce` | 3rd soft bounce (`Transient` or `Undetermined`) within 7 days via Amazon SES SNS | No (`409 SuppressionNotRemovable`) |
+| `complaint` | Immediate spam complaint from Amazon SES SNS | No (`409 SuppressionNotRemovable`) |
+| `manual` | Added by a Member in **Suppressions**, client-side CSV import (up to 10 MB, sent 250 per request), or the API (`suppressions:write`) | Yes |
+
+- Bounce and complaint Suppressions upgrade an existing `manual` Suppression so an address that bounced or complained can no longer be removed by hand.
+- **Just-in-time send check:** Even after a Campaign starts sending, Mailquilt re-verifies each recipient's Subscription, Opt-out, and Suppression status immediately before handing that email to the Provider, so an unsubscribe or bounce recorded mid-Campaign stops the send.
+- **Campaign exclusion lists:** A Campaign can target up to 20 included Lists and up to 20 excluded Lists. Anyone with a Subscription to an excluded List—even an `unsubscribed` one—is left out of the Campaign.
