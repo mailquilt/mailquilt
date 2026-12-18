@@ -105,22 +105,28 @@ const LedgerRow = ({
   tone?: BlockTone;
   value: number;
 }) => (
-  <div className="flex items-baseline justify-between gap-4 border-b border-kumo-hairline py-2.5 last:border-b-0">
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <span className="inline-flex items-center gap-2 text-sm text-kumo-default">
-        {tone === undefined ? null : <StatusBlock tone={tone} />}
-        {label}
+  <div className="flex items-start gap-2 border-b border-kumo-hairline py-2.5 last:border-b-0">
+    {tone === undefined ? null : (
+      <span className="flex h-lh shrink-0 items-center text-sm">
+        <StatusBlock tone={tone} />
       </span>
+    )}
+    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex items-baseline justify-between gap-4">
+        <span className="text-sm text-kumo-default">{label}</span>
+        <div className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
+          <span className="text-sm font-medium text-kumo-strong">
+            {formatCount(value)}
+          </span>
+          {rate === undefined ? null : (
+            <span className="w-12 text-right text-xs text-kumo-subtle">
+              {rate}
+            </span>
+          )}
+        </div>
+      </div>
       {detail === undefined ? null : (
         <span className="text-xs text-kumo-subtle">{detail}</span>
-      )}
-    </div>
-    <div className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
-      <span className="text-sm font-medium text-kumo-strong">
-        {formatCount(value)}
-      </span>
-      {rate === undefined ? null : (
-        <span className="w-12 text-right text-xs text-kumo-subtle">{rate}</span>
       )}
     </div>
   </div>
