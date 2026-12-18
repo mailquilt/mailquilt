@@ -59,7 +59,7 @@ export const TemplateText = Schema.String.check(
 
 /**
  * Serialized `@mailquilt/editor` `BlocksDocument` JSON object. Structural
- * validation against `@mailquilt/core`'s `loadDocument` runs in `@repo/core`.
+ * validation against `@mailquilt/core`'s `loadBlocksDocument` runs in `@repo/core`.
  */
 export const TemplateDocument = Schema.Record(
   Schema.String,

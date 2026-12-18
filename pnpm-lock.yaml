@@ -37,11 +37,11 @@ catalogs:
       specifier: 0.1.1
       version: 0.1.1
     '@mailquilt/core':
-      specifier: 0.4.1
-      version: 0.4.1
-    '@mailquilt/react':
-      specifier: 0.4.1
-      version: 0.4.1
+      specifier: 1.0.0
+      version: 1.0.0
+    '@mailquilt/editor':
+      specifier: 1.0.0
+      version: 1.0.0
     '@opentelemetry/api':
       specifier: 1.10.0
       version: 1.10.0
@@ -198,6 +198,8 @@ overrides:
   glob@14>minimatch: 11.0.10
   dompurify: 3.5.0
 
+packageExtensionsChecksum: sha256-391mXbXJcqjgq9CP1eXm4FFEqUQbIIT9Vcl3hwae6Rs=
+
 importers:
 
   .:
@@ -249,10 +251,10 @@ importers:
         version: 1.1.10(react@19.3.1)
       '@mailquilt/core':
         specifier: 'catalog:'
-        version: 0.4.1(typescript@7.0.2)
-      '@mailquilt/react':
+        version: 1.0.0(typescript@7.0.2)
+      '@mailquilt/editor':
         specifier: 'catalog:'
-        version: 0.4.1(react@19.3.1)(typescript@7.0.2)
+        version: 1.0.0(react@19.3.1)(typescript@7.0.2)
       '@phosphor-icons/react':
         specifier: 'catalog:'
         version: 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -506,7 +508,7 @@ importers:
     dependencies:
       '@mailquilt/core':
         specifier: 'catalog:'
-        version: 0.4.1(typescript@7.0.2)
+        version: 1.0.0(typescript@7.0.2)
       '@repo/domain':
         specifier: workspace:*
         version: link:../domain
@@ -1761,28 +1763,27 @@ packages:
   '@lit/reactive-element@2.1.2':
     resolution: {integrity: sha512-pbCDiVMnne1lYUIaYNN5wrwQXDtHaYtg7YEFPeW+hws6U47WeFvISGUWekPGKWOP1ygrs0ef0o1VJMk1exos5A==}
 
-  '@mailquilt/core@0.4.1':
-    resolution: {integrity: sha512-dr6Vt7oCjQzy7/XOt0dIKV0xjydmdyBGIQ617tUtUdA7CyCVejlVfnqWWZVmTRX9cfkyRlvLexb67MpMCOL9MA==}
+  '@mailquilt/core@1.0.0':
+    resolution: {integrity: sha512-1or+t2IX2okqBwHf2dh2MXq9y/sJmNtFlFNK+lZfE/0YdethNRSHq4EBOkiT9qbkKPksCSs8pSNlpeNXIJkxNw==}
     engines: {node: '>=22'}
 
-  '@mailquilt/editor@0.4.1':
-    resolution: {integrity: sha512-3RFdlskxz9f9eTAO1fmcBdJvleRreja9Espaj8KEvFtQPM+ys6HUuT8f3svZQh0HOsnW26SFlyWRLu2AIeELsA==}
+  '@mailquilt/editor@1.0.0':
+    resolution: {integrity: sha512-mWmjcYI9w9U3XiCLM92fl9YSgwGktoOuCMTTs/ae/RGYYDLHcjMU8U1tktwllwc4WpvAyzU8/qw0btfCFJdpPA==}
+    engines: {node: '>=22'}
     peerDependencies:
+      react: '*'
       svelte: '*'
       vue: '*'
     peerDependenciesMeta:
+      react:
+        optional: true
       svelte:
         optional: true
       vue:
         optional: true
 
-  '@mailquilt/react@0.4.1':
-    resolution: {integrity: sha512-SYBL0CInJKa5F1pE/tuDjygmgegQNbtSLpSevv0oe/K52GyBV0YrkiLAgQlE7KPE/dK8aVzEKboyLBx+BweupA==}
-    peerDependencies:
-      react: ^18.0.0 || ^19.0.0
-
-  '@mailquilt/renderer@0.4.1':
-    resolution: {integrity: sha512-txaihXLu218PmKdTR+Ul8/9dPfVESM7AJWlA343fGiy8rDaRIpJc0uJzuTE8q+yCn143HyCIQzFuOdzS4v7ffQ==}
+  '@mailquilt/renderer@1.0.0':
+    resolution: {integrity: sha512-TJk4jklSz0sM7Gp1vZDMO+E7CZwRgpDq7HVoQkfc0gZL3X422DTkSQwnXXPI5q/8byu2S1g224RAKUc/4gCE9g==}
     engines: {node: '>=22'}
 
   '@mapbox/node-pre-gyp@2.0.3':
@@ -5351,6 +5352,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
@@ -6939,6 +6941,9 @@ packages:
   prosemirror-transform@1.12.7:
     resolution: {integrity: sha512-/e87cbxcM5WJOJrL1IrM9gJqO3EK8LdQoPvs+r4ss1lRO5t5QeqkU0SlmDvcitCSDUbm8s/MxbBB6ds4pY6Xlg==}
 
+  prosemirror-transform@1.13.0:
+    resolution: {integrity: sha512-vWI7Z5+bhUhc7Ntx4zLAUKKUMTMBEFtDXLU33fiWqOcyq3TMZhB0TRtQwWVVJPf45rGAB6DRxc26EJa+PaGdAA==}
+
   prosemirror-view@1.42.9:
     resolution: {integrity: sha512-bKbfzeKZOu2H2JQU2TaJmYu6EBcor3VnGIR4jR31cbEt1ztUnfUB6bKGV1+fJzOJdrVWR+tRU0208zM3oQx4wA==}
 
@@ -7649,8 +7654,8 @@ packages:
   undici-types@8.9.0:
     resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
 
-  undici@7.30.1:
-    resolution: {integrity: sha512-03KrMbjIFDWQR5RNPrSw3bd1r12JpyFQl9/yxjUbJtqkjmllqC5lFjZh6ujeuJCKr8EOQvRW872Oy/az+nLYxg==}
+  undici@7.30.5:
+    resolution: {integrity: sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==}
     engines: {node: '>=20.18.1'}
 
   undici@8.12.3:
@@ -9258,41 +9263,31 @@ snapshots:
     dependencies:
       '@lit-labs/ssr-dom-shim': 1.6.0
 
-  '@mailquilt/core@0.4.1(typescript@7.0.2)':
+  '@mailquilt/core@1.0.0(typescript@7.0.2)':
     dependencies:
       valibot: 1.5.0(typescript@7.0.2)
     transitivePeerDependencies:
       - typescript
 
-  '@mailquilt/editor@0.4.1(typescript@7.0.2)':
+  '@mailquilt/editor@1.0.0(react@19.3.1)(typescript@7.0.2)':
     dependencies:
-      '@mailquilt/core': 0.4.1(typescript@7.0.2)
-      '@mailquilt/renderer': 0.4.1(typescript@7.0.2)
+      '@mailquilt/core': 1.0.0(typescript@7.0.2)
+      '@mailquilt/renderer': 1.0.0(typescript@7.0.2)
       lit: 3.3.3
-      postcss-selector-parser: 6.1.6
       prosemirror-commands: 1.7.2
       prosemirror-keymap: 1.2.3
       prosemirror-model: 1.25.13
       prosemirror-state: 1.4.4
-      prosemirror-transform: 1.12.7
+      prosemirror-transform: 1.13.0
       prosemirror-view: 1.42.9
-    transitivePeerDependencies:
-      - typescript
-
-  '@mailquilt/react@0.4.1(react@19.3.1)(typescript@7.0.2)':
-    dependencies:
-      '@mailquilt/editor': 0.4.1(typescript@7.0.2)
+    optionalDependencies:
       react: 19.3.1
     transitivePeerDependencies:
-      - svelte
       - typescript
-      - vue
 
-  '@mailquilt/renderer@0.4.1(typescript@7.0.2)':
+  '@mailquilt/renderer@1.0.0(typescript@7.0.2)':
     dependencies:
-      '@mailquilt/core': 0.4.1(typescript@7.0.2)
-      cheerio: 1.2.0
-      mjml-browser: 5.4.1
+      '@mailquilt/core': 1.0.0(typescript@7.0.2)
     transitivePeerDependencies:
       - typescript
 
@@ -11819,7 +11814,7 @@ snapshots:
       parse5: 7.3.0
       parse5-htmlparser2-tree-adapter: 7.1.0
       parse5-parser-stream: 7.1.2
-      undici: 7.30.1
+      undici: 7.30.5
       whatwg-mimetype: 4.0.0
 
   chevrotain@13.2.0:
@@ -13620,6 +13615,7 @@ snapshots:
   mjml-browser@5.4.1:
     dependencies:
       buffer: 6.0.3
+      cheerio: 1.2.0
       html-minifier-terser: 7.2.0
       path-browserify: 1.0.1
       process: 0.11.10
@@ -14255,6 +14251,10 @@ snapshots:
       prosemirror-view: 1.42.9
 
   prosemirror-transform@1.12.7:
+    dependencies:
+      prosemirror-model: 1.25.13
+
+  prosemirror-transform@1.13.0:
     dependencies:
       prosemirror-model: 1.25.13
 
@@ -15135,7 +15135,7 @@ snapshots:
 
   undici-types@8.9.0: {}
 
-  undici@7.30.1: {}
+  undici@7.30.5: {}
 
   undici@8.12.3: {}
 

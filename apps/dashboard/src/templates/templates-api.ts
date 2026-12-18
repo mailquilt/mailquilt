@@ -1,10 +1,16 @@
 import type {
+  MediaItem,
+  MediaListQuery,
+  MediaListResult,
+} from "@mailquilt/editor";
+import type {
   OrganizationId,
   Template,
   TemplateDraft,
   TemplateId,
 } from "@repo/domain";
 import {
+  ImageIdSchema,
   MAX_IMAGE_BYTES,
   MAX_IMAGE_FILENAME_LENGTH,
   SignInRequired,
@@ -15,7 +21,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Effect, Stream } from "effect";
+import { Effect, Option, Schema, Stream } from "effect";
 
 import { matchApiError } from "../api-errors.ts";
 import { callApi, updateQueryData } from "../api.ts";
@@ -229,6 +235,147 @@ export const uploadEditorImage = async (
 
     throw new Error(
       imageUploadErrorMessage(error instanceof Error ? error : null),
+      { cause: error }
+    );
+  }
+};
+
+const decodeImageId = Schema.decodeUnknownOption(ImageIdSchema);
+
+const MAX_MEDIA_SEARCH_PAGES = 20;
+
+const mediaListErrorMessage = (error: Error | null) => {
+  if (error === null) {
+    return "Couldn’t load uploaded images. Try again.";
+  }
+
+  return matchApiError(error, {
+    fallback: "Couldn’t load uploaded images. Try again.",
+    overrides: {
+      RateLimited: "Too many requests right now. Wait a moment and try again.",
+      SignInRequired: "Your session expired. Sign in again to browse images.",
+    },
+  });
+};
+
+interface FetchEditorImagePageInput {
+  readonly cursor: string | undefined;
+  readonly needle: string;
+  readonly organizationId: OrganizationId;
+  readonly remainingPages: number;
+  readonly signal: AbortSignal;
+}
+
+type FetchEditorImagePage = (
+  input: FetchEditorImagePageInput
+) => Promise<MediaListResult>;
+
+const abortErrorFor = (signal: AbortSignal) =>
+  signal.reason instanceof Error
+    ? signal.reason
+    : new DOMException("The operation was aborted.", "AbortError");
+
+const fetchEditorImagePage: FetchEditorImagePage = async ({
+  cursor,
+  needle,
+  organizationId,
+  remainingPages,
+  signal,
+}) => {
+  if (signal.aborted) {
+    throw abortErrorFor(signal);
+  }
+
+  let after: typeof ImageIdSchema.Type | undefined;
+
+  if (cursor !== undefined) {
+    const parsedCursor = decodeImageId(cursor);
+
+    if (Option.isNone(parsedCursor)) {
+      return {
+        items: [],
+        nextCursor: null,
+      } satisfies MediaListResult;
+    }
+
+    after = parsedCursor.value;
+  }
+
+  const page = await callApi(
+    (client) =>
+      client.images.list({
+        params: { organizationId },
+        query: after === undefined ? {} : { after },
+      }),
+    signal
+  );
+
+  const items: MediaItem[] = [];
+
+  for (const image of page.items) {
+    if (needle === "" || image.filename.toLowerCase().includes(needle)) {
+      items.push({
+        id: image.id,
+        mimeType: image.contentType,
+        name: image.filename,
+        sizeBytes: image.byteSize,
+        thumbnailUrl: image.url,
+        url: image.url,
+      });
+    }
+  }
+
+  if (
+    needle !== "" &&
+    items.length === 0 &&
+    page.next !== null &&
+    remainingPages > 1
+  ) {
+    return fetchEditorImagePage({
+      cursor: page.next,
+      needle,
+      organizationId,
+      remainingPages: remainingPages - 1,
+      signal,
+    });
+  }
+
+  return {
+    items,
+    nextCursor: needle !== "" && items.length === 0 ? null : page.next,
+  } satisfies MediaListResult;
+};
+
+/**
+ * Lists uploaded images for the email editor's built-in Media Library modal,
+ * paging by cursor through the Organization's image store.
+ */
+export const listEditorImages = async (
+  organizationId: OrganizationId,
+  query: MediaListQuery
+) => {
+  const { cursor, query: searchText, signal } = query;
+  const needle = searchText?.trim().toLowerCase() ?? "";
+
+  try {
+    return await fetchEditorImagePage({
+      cursor,
+      needle,
+      organizationId,
+      remainingPages: MAX_MEDIA_SEARCH_PAGES,
+      signal,
+    });
+  } catch (error) {
+    if (signal.aborted) {
+      throw abortErrorFor(signal);
+    }
+
+    if (error instanceof SignInRequired) {
+      notifySignInRequired();
+    }
+
+    throw new Error(
+      mediaListErrorMessage(error instanceof Error ? error : null),
       { cause: error }
     );
   }
