@@ -17,11 +17,11 @@ minimumReleaseAgeExclude:
   - dompurify@3.5.0
   - minimatch@11.0.10
   - tar@7.5.24
-  # First-party Mailquilt editor packages published 2026-12-06.
-  - "@mailquilt/core@0.4.1"
-  - "@mailquilt/editor@0.4.1"
-  - "@mailquilt/react@0.4.1"
-  - "@mailquilt/renderer@0.4.1"
+  # First-party Mailquilt editor packages published 2026-12-17 (and transitive prosemirror-transform@1.13.0 published 2026-12-12).
+  - "@mailquilt/core@1.0.0"
+  - "@mailquilt/editor@1.0.0"
+  - "@mailquilt/renderer@1.0.0"
+  - prosemirror-transform@1.13.0
 
 catalog:
   "@astrojs/compiler-rs": 0.5.3
@@ -34,8 +34,8 @@ catalog:
   "@hugeicons/core-free-icons": 4.4.0
   "@hugeicons/react": 1.1.10
   "@interfere/landmines": 0.1.1
-  "@mailquilt/core": 0.4.1
-  "@mailquilt/react": 0.4.1
+  "@mailquilt/core": 1.0.0
+  "@mailquilt/editor": 1.0.0
   "@opentelemetry/api": 1.10.0
   "@phosphor-icons/react": 2.1.10
   "@playwright/test": 1.65.1
@@ -135,8 +135,8 @@ audit:
     - GHSA-rgjp-p5j7-w36x
     - GHSA-wpwg-r92p-fjjh
     - GHSA-xm6h-2993-3ch9
-    # css-what 6/7 inside cheerio-select@2.1.0 (unused transitive dep of
-    # @mailquilt/renderer) and css-select@4/5/6 + svgo@4.1.0 (build-only in
+    # css-what 6/7 inside cheerio-select@2.1.0 (transitive dep of
+    # mjml-browser) and css-select@4/5/6 + svgo@4.1.0 (build-only in
     # apps/docs). The fix is css-what 8.1.0, a major bump those parents do not
     # support yet.
     - GHSA-2xp8-p559-r942
@@ -149,3 +149,9 @@ allowBuilds:
   cpu-features: false
   protobufjs: false
   ssh2: false
+
+# mjml-browser@5.4.1 UMD bundle calls require("cheerio") without declaring it.
+packageExtensions:
+  mjml-browser:
+    dependencies:
+      cheerio: 1.2.0

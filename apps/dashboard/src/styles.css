@@ -2332,3 +2332,31 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
 .mq-preview-frame-dark {
   background: var(--mq-preview-bg);
 }
+
+/* ---------- Visual email editor (<mailquilt-editor>) ---------- */
+
+/*
+ * WARNING: :root[data-theme="mailquilt"] defines --mq-accent as brand orange
+ * (#d4380f), which <mailquilt-editor> also reads for its interactive controls.
+ * Scope the editor to Mailquilt's ink accent and surface tokens so controls
+ * match the dashboard and keep WCAG AA contrast in both light and dark modes.
+ */
+[data-theme="mailquilt"] mailquilt-editor {
+  --mq-accent: #111113;
+  --mq-color-on-accent: #ffffff;
+  --mq-font-family: var(--font-sans);
+  --mq-color-surface: var(--color-kumo-base);
+  --mq-color-workspace: var(--color-kumo-recessed);
+  --mq-color-surface-muted: var(--color-kumo-tint);
+  --mq-color-surface-hover: var(--color-kumo-fill);
+  --mq-color-text: var(--text-color-kumo-strong);
+  --mq-color-text-muted: var(--mq-body);
+  --mq-color-border: var(--color-kumo-line);
+  --mq-color-scrim: var(--mq-scrim);
+}
+
+[data-theme="mailquilt"][data-mode="dark"] mailquilt-editor {
+  --mq-accent: #f0f6fc;
+  --mq-color-on-accent: #111113;
+  --mq-color-surface-hover: var(--color-kumo-fill-hover);
+}

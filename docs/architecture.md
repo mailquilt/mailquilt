@@ -68,7 +68,7 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
 - A page that keeps what it shows in the address reads only the search its route decodes; a route redirects an address with a part that doesn't parse to the cleaned one ([ADR 0012](adr/0012-a-page-reads-only-the-search-its-route-decodes.md)).
 - TanStack Query for queries and mutations, through the typed client generated from `contract`.
 - TanStack Form for forms, validated with the Effect schemas in `domain` through Standard Schema, so the dashboard and the API check the same rules.
-- Kumo (Base UI and Tailwind v4) for components; `@mailquilt/editor` (through `@mailquilt/react`) for email design.
+- Kumo (Base UI and Tailwind v4) for components; `@mailquilt/editor` (`<mailquilt-editor>` Web Component with `@mailquilt/editor/react` types) for email design.
 
 ## Public pages
 

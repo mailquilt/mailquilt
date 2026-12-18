@@ -81,6 +81,7 @@ layer(TestApp, { timeout: "120 seconds" })("templates", (it) => {
         assert.strictEqual(visual.subject, "Spring update");
         assert.isNotNull(visual.document);
         assert.strictEqual(visual.document?.["kind"], "blocks");
+        assert.strictEqual(visual.document?.["version"], 7);
         assert.isNull(visual.mjml);
         assert.strictEqual(
           visual.html,
@@ -189,6 +190,25 @@ layer(TestApp, { timeout: "120 seconds" })("templates", (it) => {
         );
 
         assert.strictEqual(invalidDoc._tag, "InvalidTemplateContent");
+
+        const htmlKindInVisual = yield* Effect.flip(
+          client.templates.create({
+            params,
+            payload: {
+              document: {
+                html: "<p>Full HTML doc</p>",
+                kind: "html",
+                settings: {},
+                version: 7,
+              },
+              format: "visual",
+              html: "<p>Full HTML doc</p>",
+              name: "Wrong visual kind",
+            },
+          })
+        );
+
+        assert.strictEqual(htmlKindInVisual._tag, "InvalidTemplateContent");
 
         const missing = yield* Effect.flip(
           client.templates.get({

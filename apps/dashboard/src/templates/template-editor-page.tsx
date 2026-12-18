@@ -1,8 +1,20 @@
 import { Badge, Banner, Button, Input, LinkButton } from "@cloudflare/kumo";
-import { createEmail, loadDocument } from "@mailquilt/core";
-import { MailQuilt } from "@mailquilt/react";
-import type { BlocksDocument, MailQuiltElement } from "@mailquilt/react";
+import {
+  createEmail,
+  isBlocksDocument,
+  loadBlocksDocument,
+} from "@mailquilt/core";
 import type {
+  BlocksDocument,
+  CheckRule,
+  MailquiltChangeEvent,
+  MailquiltEditor,
+  MailquiltErrorEvent,
+  MediaLibraryProvider,
+} from "@mailquilt/editor";
+import "@mailquilt/editor/react";
+import type {
+  ContactField,
   Organization,
   Template,
   TemplateDraft,
@@ -20,7 +32,9 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { Option, Schema } from "effect";
 import {
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -38,6 +52,7 @@ import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { compileMjml } from "./mjml.ts";
 import {
+  listEditorImages,
   uploadEditorImage,
   useCreateTemplate,
   useTemplate,
@@ -67,8 +82,62 @@ const PLACEHOLDER_TEMPLATE_ID = TemplateIdSchema.make(
 );
 
 const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
+
+const decodeRawDocumentRecord = Schema.decodeUnknownOption(
+  Schema.Record(Schema.String, Schema.Unknown)
+);
+
 const decodeTemplateName = Schema.decodeUnknownOption(TemplateName);
 const decodeCampaignSubject = Schema.decodeUnknownOption(CampaignSubject);
+
+const MAX_TEMPLATE_KB = Math.floor(MAX_TEMPLATE_CONTENT_BYTES / 1024);
+
+/**
+ * Custom Check Mode rule flagging visual templates whose combined serialized
+ * document, HTML, and plain text exceed Mailquilt's 60 KB API limit.
+ */
+export const checkTemplateContentBudget: CheckRule = ({
+  document,
+  html,
+  text,
+}) => {
+  const rawDocument = decodeRawDocumentRecord(document);
+
+  const bytes = templateContentBytes({
+    document: Option.isSome(rawDocument) ? rawDocument.value : undefined,
+    html,
+    text,
+  });
+
+  if (bytes <= MAX_TEMPLATE_CONTENT_BYTES) {
+    return [];
+  }
+
+  const sizeKb = (Math.ceil((bytes / 1024) * 10) / 10).toFixed(1);
+
+  return [
+    {
+      code: "mailquilt-template-size",
+      message: `This template is ${sizeKb} KB combined (document, HTML, and plain text). Mailquilt templates must stay under ${MAX_TEMPLATE_KB} KB to save.`,
+      severity: "problem",
+      title: `Template exceeds Mailquilt’s ${MAX_TEMPLATE_KB} KB limit`,
+    },
+  ];
+};
+
+const TEMPLATE_CHECK_RULES: readonly CheckRule[] = [checkTemplateContentBudget];
+
+const sampleForContactField = (field: ContactField) => {
+  if (field.type === "number") {
+    return "42";
+  }
+
+  if (field.type === "date") {
+    return "2026-06-01";
+  }
+
+  return field.type === "boolean" ? "true" : field.name;
+};
 
 const readMode = () => {
   if (typeof document === "undefined") {
@@ -121,7 +190,7 @@ const initialBlocksDocument = (initial: Template | null) => {
     return { ok: false } satisfies InitialDocumentResult;
   }
 
-  const loaded = loadDocument(initial.document);
+  const loaded = loadBlocksDocument(initial.document);
 
   if (!loaded.ok) {
     return { ok: false } satisfies InitialDocumentResult;
@@ -170,7 +239,7 @@ const buildTemplatePayload = async ({
   subject,
 }: {
   readonly documentValue: BlocksDocument;
-  readonly editorElement: MailQuiltElement | null;
+  readonly editorElement: MailquiltEditor | null;
   readonly format: TemplateFormat;
   readonly htmlSource: string;
   readonly mjmlSource: string;
@@ -450,9 +519,173 @@ const CodeTemplatePane = ({
   );
 };
 
+const isEditorElementDefined = () =>
+  typeof customElements !== "undefined" &&
+  customElements.get("mailquilt-editor") !== undefined;
+
+const loadMailquiltEditor = () => import("@mailquilt/editor");
+
+const MailquiltEditorSurface = ({
+  documentValue,
+  editorRef,
+  media,
+  mergeTags,
+  mode,
+  onChangeDocument,
+  onError,
+  organizationName,
+  subject,
+  uploadImage,
+}: {
+  readonly documentValue: BlocksDocument;
+  readonly editorRef: React.RefObject<MailquiltEditor | null>;
+  readonly media: MediaLibraryProvider;
+  readonly mergeTags: readonly {
+    readonly group: string;
+    readonly label: string;
+    readonly name: string;
+    readonly sample: string;
+  }[];
+  readonly mode: "light" | "dark";
+  readonly onChangeDocument: (doc: BlocksDocument) => void;
+  readonly onError: (reason: string) => void;
+  readonly organizationName: string;
+  readonly subject: string;
+  readonly uploadImage: (
+    file: File,
+    options: { readonly signal: AbortSignal }
+  ) => Promise<{ readonly url: string }>;
+}) => {
+  const [loaded, setLoaded] = useState(isEditorElementDefined);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const localRef = useRef<MailquiltEditor | null>(null);
+  const onChangeRef = useRef(onChangeDocument);
+  const onErrorRef = useRef(onError);
+
+  useEffect(() => {
+    onChangeRef.current = onChangeDocument;
+  }, [onChangeDocument]);
+
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
+
+  useEffect(() => {
+    if (loaded || loadError !== null) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const load = async () => {
+      try {
+        await loadMailquiltEditor();
+
+        if (!cancelled) {
+          setLoaded(true);
+        }
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+
+        const reason = error instanceof Error ? error.message : String(error);
+        const message = `The visual editor couldn’t load: ${reason}`;
+        setLoadError(message);
+        onErrorRef.current(message);
+      }
+    };
+
+    void load();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [loadError, loaded]);
+
+  const setEditorNode = useCallback(
+    (node: MailquiltEditor | null) => {
+      localRef.current = node;
+      editorRef.current = node;
+      setMounted(node !== null);
+    },
+    [editorRef]
+  );
+
+  // WARNING: attach mq-error before assigning value so initial load refusals are never missed.
+  useLayoutEffect(() => {
+    const node = localRef.current;
+
+    if (!mounted || node === null) {
+      return;
+    }
+
+    const handleChange = (event: MailquiltChangeEvent) => {
+      if (isBlocksDocument(event.detail.document)) {
+        onChangeRef.current(event.detail.document);
+      }
+    };
+
+    const handleError = (event: MailquiltErrorEvent) => {
+      onErrorRef.current(event.detail.reason);
+    };
+
+    node.addEventListener("mq-change", handleChange);
+    node.addEventListener("mq-error", handleError);
+
+    return () => {
+      node.removeEventListener("mq-change", handleChange);
+      node.removeEventListener("mq-error", handleError);
+    };
+  }, [mounted]);
+
+  useLayoutEffect(() => {
+    const node = localRef.current;
+
+    if (mounted && node !== null) {
+      node.value = documentValue;
+    }
+  }, [documentValue, mounted]);
+
+  if (loadError !== null) {
+    return (
+      <div className="flex min-h-[600px] flex-1 items-center justify-center p-6">
+        <LoadFailed
+          description={loadError}
+          onRetry={() => setLoadError(null)}
+          retrying={false}
+          title="The visual editor didn’t load"
+        />
+      </div>
+    );
+  }
+
+  if (!loaded) {
+    return <div className="min-h-[600px] flex-1" />;
+  }
+
+  return (
+    <mailquilt-editor
+      checkRules={TEMPLATE_CHECK_RULES}
+      chrome="docked"
+      className="block min-h-[600px] w-full flex-1"
+      media={media}
+      mergeTagSyntax="liquid"
+      mergeTags={mergeTags}
+      ref={setEditorNode}
+      sender={organizationName}
+      subject={subject === "" ? undefined : subject}
+      theme={mode}
+      uploadImage={uploadImage}
+    />
+  );
+};
+
 const VisualTemplatePane = ({
   documentValue,
   editorRef,
+  media,
   mergeTags,
   mode,
   onChangeDocument,
@@ -465,8 +698,10 @@ const VisualTemplatePane = ({
   uploadImage,
 }: {
   readonly documentValue: BlocksDocument;
-  readonly editorRef: React.RefObject<MailQuiltElement | null>;
+  readonly editorRef: React.RefObject<MailquiltEditor | null>;
+  readonly media: MediaLibraryProvider;
   readonly mergeTags: readonly {
+    readonly group: string;
     readonly label: string;
     readonly name: string;
     readonly sample: string;
@@ -502,19 +737,18 @@ const VisualTemplatePane = ({
         </pre>
       </div>
     ) : null}
-    <div className="flex min-h-[560px] flex-1 flex-col">
-      <MailQuilt
-        chrome="docked"
-        className="flex min-h-[560px] w-full flex-1 flex-col"
+    <div className="flex min-h-[600px] flex-1 flex-col">
+      <MailquiltEditorSurface
+        documentValue={documentValue}
+        editorRef={editorRef}
+        media={media}
         mergeTags={mergeTags}
-        onChange={onChangeDocument}
+        mode={mode}
+        onChangeDocument={onChangeDocument}
         onError={onError}
-        ref={editorRef}
-        sender={organizationName}
-        subject={subject === "" ? undefined : subject}
-        theme={mode}
+        organizationName={organizationName}
+        subject={subject}
         uploadImage={uploadImage}
-        value={documentValue}
       />
     </div>
   </div>
@@ -737,7 +971,7 @@ const TemplateStudio = ({
   );
 
   const initialSources = initialSourcesFor(initial);
-  const editorRef = useRef<MailQuiltElement>(null);
+  const editorRef = useRef<MailquiltEditor>(null);
   const [name, setName] = useState(initial?.name ?? "");
   const [subject, setSubject] = useState(initial?.subject ?? "");
 
@@ -761,14 +995,27 @@ const TemplateStudio = ({
 
   const mergeTags = useMemo(
     () => [
-      { label: "Email", name: "email", sample: "reader@example.com" },
+      {
+        group: "Contact",
+        label: "Email",
+        name: "email",
+        sample: "reader@example.com",
+      },
       ...(fieldsQuery.data ?? []).map((field) => ({
+        group: "Custom fields",
         label: field.name,
         name: field.key,
-        sample: field.name,
+        sample: sampleForContactField(field),
       })),
     ],
     [fieldsQuery.data]
+  );
+
+  const media = useMemo<MediaLibraryProvider>(
+    () => ({
+      list: (query) => listEditorImages(organization.id, query),
+    }),
+    [organization.id]
   );
 
   const uploadImage = useMemo(
@@ -886,7 +1133,7 @@ const TemplateStudio = ({
   };
 
   return (
-    <div className="flex min-h-[calc(100dvh-2rem)] flex-col lg:h-[calc(100svh-1rem)]">
+    <div className="flex min-h-[calc(100dvh-2rem)] flex-col lg:min-h-[calc(100svh-1rem)]">
       <StudioTopBar
         format={format}
         name={name}
@@ -922,6 +1169,7 @@ const TemplateStudio = ({
         <VisualTemplatePane
           documentValue={documentValue}
           editorRef={editorRef}
+          media={media}
           mergeTags={mergeTags}
           mode={mode}
           onChangeDocument={(next) => {

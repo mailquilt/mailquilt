@@ -1,4 +1,4 @@
-import { loadDocument } from "@mailquilt/core";
+import { loadBlocksDocument } from "@mailquilt/core";
 import type {
   CampaignFromTemplateDraft,
   Template,
@@ -82,7 +82,7 @@ const normalizeTemplateDraft = (draft: typeof TemplateDraft.Type) =>
         });
       }
 
-      const loaded = loadDocument(draft.document);
+      const loaded = loadBlocksDocument(draft.document);
 
       if (!loaded.ok) {
         return yield* new InvalidTemplateContent({

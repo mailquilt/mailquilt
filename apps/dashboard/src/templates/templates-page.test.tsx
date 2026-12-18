@@ -1,6 +1,10 @@
+import { createEmail, richText } from "@mailquilt/core";
+import type { MailquiltEditor } from "@mailquilt/editor";
 import {
+  ContactFieldIdSchema,
   ImageIdSchema,
   MAX_IMAGE_BYTES,
+  MAX_TEMPLATE_CONTENT_BYTES,
   Organization,
   TemplateDraft,
   TemplateIdSchema,
@@ -29,9 +33,13 @@ import {
 } from "../organizations/test-organizations.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
-import { EditTemplatePage, NewTemplatePage } from "./template-editor-page.tsx";
+import {
+  checkTemplateContentBudget,
+  EditTemplatePage,
+  NewTemplatePage,
+} from "./template-editor-page.tsx";
 import type { TemplateSearch } from "./template-search.ts";
-import { uploadEditorImage } from "./templates-api.ts";
+import { listEditorImages, uploadEditorImage } from "./templates-api.ts";
 import { TemplatesPage } from "./templates-page.tsx";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
@@ -48,6 +56,11 @@ const SECOND_TEMPLATE_ID = TemplateIdSchema.make(
 );
 
 const IMAGE_ID = ImageIdSchema.make("img_01h455vb4pex5vsknk084sn02q");
+const SECOND_IMAGE_ID = ImageIdSchema.make("img_01h455vb4pex5vsknk084sn02r");
+
+const CONTACT_FIELD_ID = ContactFieldIdSchema.make(
+  "fld_01h455vb4pex5vsknk084sn02q"
+);
 
 const VISUAL_SUMMARY = {
   createdAt: "2026-12-04T10:00:00.000Z",
@@ -1150,5 +1163,377 @@ describe("templates dashboard UI", () => {
 
     await expect(screen.findByRole("alert")).resolves.toBeDefined();
     expect(screen.getByRole("alertdialog")).toBeDefined();
+  });
+
+  it("lists and searches uploaded images for the editor Media Library with cursor paging", async () => {
+    const seenCursors: (string | null)[] = [];
+
+    server.use(
+      http.get(IMAGES_URL, ({ request }) => {
+        const after = new URL(request.url).searchParams.get("after");
+        seenCursors.push(after);
+
+        if (after === null) {
+          return HttpResponse.json({
+            items: [
+              {
+                byteSize: 2048,
+                contentType: "image/png",
+                createdAt: "2026-12-04T10:00:00.000Z",
+                filename: "banner.png",
+                id: IMAGE_ID,
+                url: `https://mail.example.com/images/${ACME.id}/${IMAGE_ID}`,
+              },
+            ],
+            next: IMAGE_ID,
+            previous: null,
+            start: 0,
+            total: 2,
+          });
+        }
+
+        return HttpResponse.json({
+          items: [
+            {
+              byteSize: 1024,
+              contentType: "image/webp",
+              createdAt: "2026-12-04T09:00:00.000Z",
+              filename: "acme-logo.webp",
+              id: SECOND_IMAGE_ID,
+              url: `https://mail.example.com/images/${ACME.id}/${SECOND_IMAGE_ID}`,
+            },
+          ],
+          next: null,
+          previous: SECOND_IMAGE_ID,
+          start: 1,
+          total: 2,
+        });
+      })
+    );
+
+    const controller = new AbortController();
+
+    const firstPage = await listEditorImages(organization.id, {
+      signal: controller.signal,
+    });
+
+    expect(firstPage).toStrictEqual({
+      items: [
+        {
+          id: IMAGE_ID,
+          mimeType: "image/png",
+          name: "banner.png",
+          sizeBytes: 2048,
+          thumbnailUrl: `https://mail.example.com/images/${ACME.id}/${IMAGE_ID}`,
+          url: `https://mail.example.com/images/${ACME.id}/${IMAGE_ID}`,
+        },
+      ],
+      nextCursor: IMAGE_ID,
+    });
+
+    const filtered = await listEditorImages(organization.id, {
+      query: "logo",
+      signal: controller.signal,
+    });
+
+    expect(seenCursors).toStrictEqual([null, null, IMAGE_ID]);
+    expect(filtered).toStrictEqual({
+      items: [
+        {
+          id: SECOND_IMAGE_ID,
+          mimeType: "image/webp",
+          name: "acme-logo.webp",
+          sizeBytes: 1024,
+          thumbnailUrl: `https://mail.example.com/images/${ACME.id}/${SECOND_IMAGE_ID}`,
+          url: `https://mail.example.com/images/${ACME.id}/${SECOND_IMAGE_ID}`,
+        },
+      ],
+      nextCursor: null,
+    });
+  });
+
+  it("notifies the session signal when listEditorImages receives SignInRequired", async () => {
+    let notified = false;
+
+    const unsubscribe = authClient.$store.atoms.$sessionSignal?.listen(() => {
+      notified = true;
+    });
+
+    server.use(
+      http.get(IMAGES_URL, () =>
+        HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 })
+      )
+    );
+
+    const controller = new AbortController();
+
+    await expect(
+      listEditorImages(organization.id, { signal: controller.signal })
+    ).rejects.toThrow("Your session expired. Sign in again to browse images.");
+    expect(notified).toBeTruthy();
+    unsubscribe?.();
+  });
+
+  it("returns an empty page for an invalid cursor and surfaces RateLimited and aborts", async () => {
+    let requests = 0;
+
+    server.use(
+      http.get(IMAGES_URL, () => {
+        requests += 1;
+
+        return HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 30 },
+          { status: 429 }
+        );
+      })
+    );
+
+    const controller = new AbortController();
+
+    const invalid = await listEditorImages(organization.id, {
+      cursor: "not-a-valid-image-id",
+      signal: controller.signal,
+    });
+
+    expect(invalid).toStrictEqual({ items: [], nextCursor: null });
+    expect(requests).toBe(0);
+
+    await expect(
+      listEditorImages(organization.id, { signal: controller.signal })
+    ).rejects.toThrow(
+      "Too many requests right now. Wait a moment and try again."
+    );
+
+    const aborted = new AbortController();
+    aborted.abort(new DOMException("Cancelled", "AbortError"));
+
+    await expect(
+      listEditorImages(organization.id, { signal: aborted.signal })
+    ).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("flags templates exceeding Mailquilt's 60 KB combined budget in Check Mode", () => {
+    const smallDoc = createEmail();
+
+    expect(
+      checkTemplateContentBudget({
+        document: smallDoc,
+        html: "<p>Short email</p>",
+        text: "Short email",
+      })
+    ).toStrictEqual([]);
+
+    const docWithNul = {
+      ...smallDoc,
+      settings: {
+        ...smallDoc.settings,
+        preheader: `\0${"x".repeat(MAX_TEMPLATE_CONTENT_BYTES)}`,
+      },
+    };
+
+    const oversizedDoc = checkTemplateContentBudget({
+      document: docWithNul,
+      html: "<p>Ok</p>",
+      text: "Ok",
+    });
+
+    expect(oversizedDoc).toMatchObject([
+      {
+        code: "mailquilt-template-size",
+        severity: "problem",
+      },
+    ]);
+
+    const exactBoundaryHtml = "a".repeat(
+      MAX_TEMPLATE_CONTENT_BYTES +
+        1 -
+        JSON.stringify(smallDoc).length -
+        '""'.length -
+        '""'.length
+    );
+
+    const boundaryFindings = checkTemplateContentBudget({
+      document: smallDoc,
+      html: exactBoundaryHtml,
+      text: "",
+    });
+
+    expect(boundaryFindings).toHaveLength(1);
+    expect(boundaryFindings).toMatchObject([
+      {
+        code: "mailquilt-template-size",
+        message: expect.stringContaining("60.1 KB"),
+      },
+    ]);
+  });
+
+  it("saves a visual template from <mailquilt-editor> after mq-change and loads it in EditTemplatePage", async () => {
+    const saved = Deferred.makeUnsafe<typeof TemplateDraft.Type>();
+
+    const savedTemplate = {
+      ...VISUAL_SUMMARY,
+      document: createEmail({ settings: { preheader: "Updated preheader" } }),
+      html: "<p>Rendered visual HTML</p>",
+      mjml: null,
+      name: "Visual Launch",
+      subject: "Launch day",
+      text: "Rendered visual text",
+    };
+
+    server.use(
+      organizationsHandler,
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      ),
+      http.post(TEMPLATES_URL, async ({ request }) => {
+        const draft = decodeDraft(await request.json());
+        Deferred.doneUnsafe(saved, Effect.succeed(draft));
+
+        return HttpResponse.json(
+          {
+            ...savedTemplate,
+            document: draft.document ?? savedTemplate.document,
+            html: draft.html,
+            text: draft.text ?? savedTemplate.text,
+          },
+          { status: 201 }
+        );
+      }),
+      http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
+        HttpResponse.json(savedTemplate)
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    await vi.waitUntil(
+      () => document.querySelector<MailquiltEditor>("mailquilt-editor") !== null
+    );
+
+    const editor = document.querySelector<MailquiltEditor>("mailquilt-editor");
+
+    if (editor === null) {
+      throw new Error("Expected <mailquilt-editor> to mount");
+    }
+
+    act(() => {
+      editor.apply({
+        blockType: "text",
+        props: { content: richText("Hello {{first_name}} from Mailquilt") },
+        rowIndex: 0,
+        type: "insertBlockInNewRow",
+      });
+    });
+
+    fireEvent.change(screen.getByLabelText("Template name"), {
+      target: { value: "Visual Launch" },
+    });
+    fireEvent.change(screen.getByLabelText("Default subject (optional)"), {
+      target: { value: "Launch day" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+
+    const submitted = await Effect.runPromise(Deferred.await(saved));
+
+    expect(submitted).toMatchObject({
+      format: "visual",
+      name: "Visual Launch",
+      subject: "Launch day",
+    });
+    expect(submitted.html).toContain("Hello {{ first_name }} from Mailquilt");
+    expect(submitted.text).toContain("Hello {{ first_name }} from Mailquilt");
+
+    cleanup();
+
+    renderWithOrganizations(
+      <EditTemplatePage organization={organization} templateId={TEMPLATE_ID} />
+    );
+
+    await expect(
+      screen.findByDisplayValue("Visual Launch")
+    ).resolves.toBeDefined();
+    await vi.waitUntil(() => {
+      const mounted =
+        document.querySelector<MailquiltEditor>("mailquilt-editor");
+
+      return (
+        mounted?.value?.kind === "blocks" &&
+        mounted.value.settings.preheader === "Updated preheader"
+      );
+    });
+  });
+
+  it("configures <mailquilt-editor> with Liquid merge tags, media library, and surfaces mq-error", async () => {
+    server.use(
+      organizationsHandler,
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-04T10:00:00.000Z",
+            id: CONTACT_FIELD_ID,
+            key: "renewal_date",
+            name: "Renewal date",
+            type: "date",
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    await vi.waitUntil(
+      () => document.querySelector<MailquiltEditor>("mailquilt-editor") !== null
+    );
+
+    const editor = document.querySelector<MailquiltEditor>("mailquilt-editor");
+
+    if (editor === null) {
+      throw new Error("Expected <mailquilt-editor> to mount");
+    }
+
+    await vi.waitUntil(() => (editor.mergeTags?.length ?? 0) === 2);
+
+    expect({
+      checkRuleCount: editor.checkRules?.length ?? 0,
+      chrome: editor.chrome,
+      hasMedia: editor.media !== undefined,
+      hasUploadImage: editor.uploadImage !== undefined,
+      mergeTagSyntax: editor.mergeTagSyntax,
+      mergeTags: editor.mergeTags,
+      sender: editor.sender,
+    }).toStrictEqual({
+      checkRuleCount: 1,
+      chrome: "docked",
+      hasMedia: true,
+      hasUploadImage: true,
+      mergeTagSyntax: "liquid",
+      mergeTags: [
+        {
+          group: "Contact",
+          label: "Email",
+          name: "email",
+          sample: "reader@example.com",
+        },
+        {
+          group: "Custom fields",
+          label: "Renewal date",
+          name: "renewal_date",
+          sample: "2026-06-01",
+        },
+      ],
+      sender: organization.name,
+    });
+
+    act(() => {
+      editor.dispatchEvent(
+        new CustomEvent("mq-error", {
+          detail: { reason: "Document format is not supported." },
+        })
+      );
+    });
+
+    await expect(
+      screen.findByText("Document format is not supported.")
+    ).resolves.toBeDefined();
   });
 });
