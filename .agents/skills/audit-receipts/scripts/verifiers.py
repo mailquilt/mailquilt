@@ -1,4 +1,5 @@
-"""The `spots`, `verify-plan`, `sweep-plan` and `dedupe-candidates` commands: verifier spot-checks, batching/inputs, and duplicate hints."""
+"""The `spots`, `verify-plan`, `sweep-plan` and `dedupe-candidates` commands: globally capped spot-checks,
+balanced medium+ verifier packing, bar/high-default variant sweeps, and duplicate hints."""
 
 import hashlib
 import math
@@ -6,33 +7,47 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from ledger import SWEEP_SEVERITIES, VERIFIED, build, files_by_slice, final_severity, owner, primary, read_ledger, read_scope
+from ledger import SWEEP_SEVERITIES, VERIFIED, VERIFY_REQUIRED_SEVERITIES, build, files_by_slice, final_severity, owner, primary, read_ledger, read_scope
 from shared import finding_order, slice_order
 
-# Share of each slice's files whose notes a verifier checks against the file.
+# Spot checks sample notes against code to catch fabricated coverage, capped globally so large repos don't
+# burn 150+ full file re-reads.
 SPOT_SHARE = 0.05
 MIN_SPOTS = 2
+MAX_TOTAL_SPOTS = 15
 
-# Findings at medium+ are packed into balanced verifier groups (~15 findings each) so large repos don't spawn
-# dozens of 1-3 finding verifiers; findings below medium are sharded into low/nit batches (~40 each).
-BATCHED = {"low", "nit"}
-DEFAULT_VERIFY_SIZE = 15
+# Balanced verifier groups (~12 findings each) for medium+; low findings are opt-in (--verify-low); nits are never verified.
+DEFAULT_VERIFY_SIZE = 12
 DEFAULT_BATCH_SIZE = 40
 DEFAULT_DEDUPE_WINDOW = 10
 
 
 def spot_sample(commit, rows):
-    """The files whose notes a verifier must check, chosen from the commit so they can't be guessed."""
+    """Deterministically sampled files whose FILE notes a verifier checks, capped globally at MAX_TOTAL_SPOTS."""
+    by_slice = files_by_slice(rows)
+    if not by_slice:
+        return set()
     chosen = set()
-    for paths in files_by_slice(rows).values():
-        count = min(len(paths), max(MIN_SPOTS, math.ceil(len(paths) * SPOT_SHARE)))
+    if len(by_slice) <= 7:
+        for paths in by_slice.values():
+            count = min(len(paths), max(MIN_SPOTS, math.ceil(len(paths) * SPOT_SHARE)))
+            ranked = sorted(paths, key=lambda p: hashlib.sha256(f"{commit}:{p}".encode()).hexdigest())
+            chosen.update(ranked[:count])
+        if len(chosen) <= MAX_TOTAL_SPOTS:
+            return chosen
+        ranked_all = sorted(chosen, key=lambda p: hashlib.sha256(f"{commit}:cap:{p}".encode()).hexdigest())
+        return set(ranked_all[:MAX_TOTAL_SPOTS])
+    # On larger repos (>7 slices), pick at most 1 file per slice across up to MAX_TOTAL_SPOTS slices.
+    slice_names = sorted(by_slice, key=lambda s: hashlib.sha256(f"{commit}:slice:{s}".encode()).hexdigest())
+    for name in slice_names[:MAX_TOTAL_SPOTS]:
+        paths = by_slice[name]
         ranked = sorted(paths, key=lambda p: hashlib.sha256(f"{commit}:{p}".encode()).hexdigest())
-        chosen.update(ranked[:count])
+        chosen.add(ranked[0])
     return chosen
 
 
 def spots(args):
-    """Prints each slice's files whose notes a verifier checks."""
+    """Prints each slice's sampled files whose notes a verifier checks."""
     commit, rows = read_scope(Path(args.dir))
     chosen = spot_sample(commit, rows)
     by_slice = defaultdict(list)
@@ -45,7 +60,6 @@ def spots(args):
 
 
 def _owner_kind(name):
-    """Groups slice owners with slices, flow owners with flows, and system/sweep/lead together when packing verifiers."""
     if re.match(r"^S\d+$", name):
         return "slice"
     if re.match(r"^F\d+$", name):
@@ -53,11 +67,31 @@ def _owner_kind(name):
     return "other"
 
 
-def pack_medium_groups(own, spot_files, verify_size):
+def _next_numbered(folder, sub, prefix):
+    """Next free integer suffix for <sub/<prefix>-<n>.txt> so resumed or post-sweep runs never overwrite earlier files."""
+    target = folder / sub
+    if not target.is_dir():
+        return 1
+    pat = re.compile(rf"^{re.escape(prefix)}-(\d+)$")
+    nums = [int(m.group(1)) for f in target.glob(f"{prefix}-*.txt") if (m := pat.match(f.stem))]
+    return max(nums, default=0) + 1
+
+
+def _unique_name(folder, sub, base):
+    """Return base if <sub/base.txt> does not exist yet, otherwise base-2, base-3, ..."""
+    target = folder / sub
+    if not target.is_dir() or not (target / f"{base}.txt").exists():
+        return base
+    idx = max(2, _next_numbered(folder, sub, base))
+    while (target / f"{base}-{idx}.txt").exists():
+        idx += 1
+    return f"{base}-{idx}"
+
+
+def pack_medium_groups(own, spot_files, verify_size, folder=None):
     """Packs neighboring medium+ owners into balanced verifier groups up to verify_size findings.
 
-    A group holding one owner keeps that owner's name (such as S1 or F2). Combined groups are named verify-1,
-    verify-2, ...; oversized single owners (> 2 * verify_size) are sharded as <name>-1, <name>-2, ...
+    Oversized single owners (> verify_size) are sharded into <name>-1, <name>-2, ... so no verifier context-rots.
     """
     raw_groups = []
     cur_owners, cur_fids, cur_spots, cur_kind = [], [], [], None
@@ -71,14 +105,15 @@ def pack_medium_groups(own, spot_files, verify_size):
     for name in sorted(own, key=slice_order):
         fids = own[name]
         spots_list = sorted(spot_files.get(name, ()))
-        if len(fids) > verify_size * 2:
+        if len(fids) > verify_size:
             flush()
             chunks = [fids[i:i + verify_size] for i in range(0, len(fids), verify_size)]
             spot_buckets = [[] for _ in chunks]
             for idx, path in enumerate(spots_list):
                 spot_buckets[idx % len(chunks)].append(path)
-            for idx, (chunk, sp) in enumerate(zip(chunks, spot_buckets), 1):
-                raw_groups.append(([f"{name}-{idx}"], chunk, sp))
+            start_idx = _next_numbered(folder, "verify", name) if folder else 1
+            for offset, (chunk, sp) in enumerate(zip(chunks, spot_buckets)):
+                raw_groups.append(([f"{name}-{start_idx + offset}"], chunk, sp))
             continue
         kind = _owner_kind(name)
         if cur_fids and (kind != cur_kind or len(cur_fids) + len(fids) > verify_size):
@@ -90,11 +125,11 @@ def pack_medium_groups(own, spot_files, verify_size):
     flush()
 
     named = []
-    packed_idx = 0
+    packed_idx = (_next_numbered(folder, "verify", "verify") - 1) if folder else 0
     for owners, fids, spots_list in raw_groups:
         if len(owners) == 1:
-            gname = owners[0]
-            label = gname
+            gname = _unique_name(folder, "verify", owners[0]) if folder else owners[0]
+            label = gname if gname == owners[0] else f"{gname} ({owners[0]})"
         else:
             packed_idx += 1
             gname = f"verify-{packed_idx}"
@@ -104,11 +139,11 @@ def pack_medium_groups(own, spot_files, verify_size):
 
 
 def verify_plan(args):
-    """Prints which findings and spot checks each verifier gets: balanced verifier groups for findings at
-    medium and above, and sharded batches for low and nit findings and the spot checks of slices with no verifier."""
+    """Plans balanced verifier groups for medium+ findings (and optional low batches with --verify-low)."""
     folder = Path(args.dir)
     verify_size = max(1, getattr(args, "verify_size", DEFAULT_VERIFY_SIZE))
     batch_size = max(1, getattr(args, "batch_size", DEFAULT_BATCH_SIZE))
+    verify_low = getattr(args, "verify_low", False)
     write_inputs = getattr(args, "write_inputs", False)
     ledger, problems, _ = build(folder)
     bad = [p for p in problems if p.startswith(("BAD LINE", "DUPLICATE ID"))]
@@ -116,33 +151,38 @@ def verify_plan(args):
         print("Fix these lines first, or their findings are left out of the plan:")
         for row in bad:
             print(f"  {row}")
-    own, batch, done = findings_to_verify(ledger)
-    spot_files = spots_to_check(ledger)
+    own, low_batch, skipped_low, done = findings_to_verify(ledger, include_low=verify_low)
+    use_spots = ledger["mode"] in (None, "standard", "deep")
+    spot_files = spots_to_check(ledger) if use_spots else {}
     batch_spots = []
     for name in sorted(set(spot_files) - set(own), key=slice_order):
         batch_spots += sorted(spot_files[name])
     groups = []
-    for gname, label, fids, spots_list in pack_medium_groups(own, spot_files, verify_size):
+    for gname, label, fids, spots_list in pack_medium_groups(own, spot_files, verify_size, folder=folder):
         spots_text = f"; spot checks {' '.join(spots_list)}" if spots_list else ""
         print(f"{label}: one verifier for {len(fids)} at medium or above: {' '.join(fids)}{spots_text}")
         groups.append((gname, fids, spots_list))
-    if batch or batch_spots:
-        if len(batch) <= batch_size:
+    if low_batch or batch_spots:
+        if len(low_batch) <= batch_size:
+            gname = _unique_name(folder, "verify", "batch")
             spots_text = f"; spot checks {' '.join(batch_spots)}" if batch_spots else ""
-            print(f"batch: one verifier for {len(batch)} low and nit findings: {' '.join(batch) or 'none'}{spots_text}")
-            groups.append(("batch", batch, batch_spots))
+            print(f"{gname}: one verifier for {len(low_batch)} low findings: {' '.join(low_batch) or 'none'}{spots_text}")
+            groups.append((gname, low_batch, batch_spots))
         else:
-            chunks = [batch[i:i + batch_size] for i in range(0, len(batch), batch_size)]
+            chunks = [low_batch[i:i + batch_size] for i in range(0, len(low_batch), batch_size)]
             spot_buckets = [[] for _ in chunks]
             for idx, path in enumerate(batch_spots):
                 spot_buckets[idx % len(chunks)].append(path)
-            for idx, (chunk, spots_list) in enumerate(zip(chunks, spot_buckets), 1):
-                gname = f"batch-{idx}"
+            start_batch = _next_numbered(folder, "verify", "batch")
+            for offset, (chunk, spots_list) in enumerate(zip(chunks, spot_buckets)):
+                gname = f"batch-{start_batch + offset}"
                 spots_text = f"; spot checks {' '.join(spots_list)}" if spots_list else ""
-                print(f"{gname}: one verifier for {len(chunk)} low and nit findings: {' '.join(chunk)}{spots_text}")
+                print(f"{gname}: one verifier for {len(chunk)} low findings: {' '.join(chunk)}{spots_text}")
                 groups.append((gname, chunk, spots_list))
-    if not own and not batch and not batch_spots:
+    if not own and not low_batch and not batch_spots:
         print("nothing left to verify")
+    if skipped_low:
+        print(f"{skipped_low} low/nit findings skipped by default (pass --verify-low to batch-verify low findings)")
     if done:
         print(f"{done} findings already have a verdict and are left out; duplicates are verified through the finding they duplicate")
     if write_inputs and groups:
@@ -151,11 +191,7 @@ def verify_plan(args):
 
 
 def write_verifier_inputs(folder, groups, rows=None):
-    """Writes inputs/<group>.txt for every verifier group from the exact FIND/CITE/FIX/BARPOINT/FILE lines.
-
-    For spot-check files, only FILE lines written by that file's own slice reviewer(s) are included — never
-    narrow flow-reviewer FILE lines from notes/F*.txt, which only describe one flow through the file.
-    """
+    """Writes inputs/<group>.txt for every verifier group from exact FIND/CITE/FIX/BARPOINT/FILE lines."""
     if rows is None:
         _, rows = read_scope(folder)
     slice_of = {r["path"]: r["slice"] for r in rows if r["slice"] != "excluded"}
@@ -164,7 +200,8 @@ def write_verifier_inputs(folder, groups, rows=None):
     file_lines = defaultdict(list)
     for kind, m, where in entries:
         rel, _ = where.rsplit(":", 1)
-        if not (rel.startswith("notes/") or rel == "lead.txt"):
+        rel_parts = Path(rel).parts
+        if not ((rel_parts and rel_parts[0] == "notes") or rel == "lead.txt"):
             continue
         if kind in ("FIND", "CITE", "FIX", "BARPOINT"):
             finding_lines[m["id"]].append(m.string)
@@ -186,13 +223,22 @@ def write_verifier_inputs(folder, groups, rows=None):
 
 
 def sweep_plan(args):
-    """Groups unswept verified findings (medium and above by default, or low+ with --include-low) into parallel sweep batches."""
+    """Groups unswept verified findings (bar+high in standard/deep; none in gate/quick unless opted in) into parallel sweep batches."""
     folder = Path(args.dir)
     batch_size = max(1, getattr(args, "batch_size", DEFAULT_BATCH_SIZE))
     write_inputs = getattr(args, "write_inputs", False)
+    include_medium = getattr(args, "include_medium", False)
     include_low = getattr(args, "include_low", False)
-    allowed = SWEEP_SEVERITIES | ({"low"} if include_low else set())
     ledger, _, _ = build(folder)
+    if ledger["mode"] in ("quick", "gate"):
+        base_allowed = set()
+    else:
+        base_allowed = set(SWEEP_SEVERITIES)
+    allowed = set(base_allowed)
+    if include_low:
+        allowed |= {"bar", "high", "medium", "low"}
+    elif include_medium:
+        allowed |= {"bar", "high", "medium"}
     swept = {primary(ledger, f) for f in ledger["swept"] if f in ledger["finds"]}
     by_owner = defaultdict(list)
     for fid in sorted(ledger["finds"], key=finding_order):
@@ -201,7 +247,6 @@ def sweep_plan(args):
         if ledger["verdicts"].get(fid, ("",))[0] not in VERIFIED or final_severity(ledger, fid) not in allowed:
             continue
         by_owner[owner(ledger["finds"][fid]["where"]) or "lead"].append(fid)
-    # Keep each slice's or flow's findings together where they fit in a batch.
     batches, current = [], []
     for name in sorted(by_owner, key=slice_order):
         group = by_owner[name]
@@ -219,19 +264,28 @@ def sweep_plan(args):
     if not batches:
         print("nothing left to sweep")
         return 0
-    for idx, fids in enumerate(batches, 1):
-        print(f"SWEEP-{idx}: {len(fids)} findings: {' '.join(fids)}")
+    start_sweep = _next_numbered(folder, "notes", "SWEEP")
+    for offset, fids in enumerate(batches):
+        print(f"SWEEP-{start_sweep + offset}: {len(fids)} findings: {' '.join(fids)}")
     if write_inputs:
         entries, _, _ = read_ledger(folder)
-        lines_by_id = defaultdict(list)
+        base_lines = defaultdict(list)
         for kind, m, _ in entries:
-            if kind in ("FIND", "CITE", "VERDICT", "SEVERITY"):
-                lines_by_id[m["id"]].append(m.string)
+            if kind in ("FIND", "CITE"):
+                base_lines[m["id"]].append(m.string)
         inputs_dir = folder / "inputs"
         inputs_dir.mkdir(parents=True, exist_ok=True)
-        for idx, fids in enumerate(batches, 1):
-            lines = [line for fid in fids for line in lines_by_id.get(fid, [])]
-            (inputs_dir / f"SWEEP-{idx}.txt").write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+        for offset, fids in enumerate(batches):
+            lines = []
+            for fid in fids:
+                lines.extend(base_lines.get(fid, []))
+                if fid in ledger["verdicts"]:
+                    vname, vtext, _ = ledger["verdicts"][fid]
+                    lines.append(f"VERDICT {fid} {vname}: {vtext}")
+                if fid in ledger["severity"]:
+                    sval, stext, _ = ledger["severity"][fid]
+                    lines.append(f"SEVERITY {fid} {sval}: {stext}")
+            (inputs_dir / f"SWEEP-{start_sweep + offset}.txt").write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
         print(f"wrote {len(batches)} sweep input {'file' if len(batches) == 1 else 'files'} in {inputs_dir}")
     return 0
 
@@ -271,19 +325,24 @@ def dedupe_candidates(args):
     return 0
 
 
-def findings_to_verify(ledger):
-    """Findings with no verdict yet, by the reviewer that raised them, and the batch; and how many already have one."""
-    own, batch, done = defaultdict(list), [], 0
+def findings_to_verify(ledger, include_low=False):
+    """Medium+ findings needing verification, optional low batch, skipped low/nit count, and already-verified count."""
+    own, low_batch, skipped_low, done = defaultdict(list), [], 0, 0
     for fid, find in sorted(ledger["finds"].items(), key=lambda item: finding_order(item[0])):
         if fid in ledger["dups"]:
             continue
         if fid in ledger["verdicts"]:
             done += 1
-        elif find["sev"] in BATCHED:
-            batch.append(fid)
+        elif find["sev"] in VERIFY_REQUIRED_SEVERITIES:
+            own[owner(find["where"]) or "lead"].append(fid)
+        elif find["sev"] in ("low", "nit"):
+            if find["sev"] == "low" and include_low:
+                low_batch.append(fid)
+            else:
+                skipped_low += 1
         else:
             own[owner(find["where"]) or "lead"].append(fid)
-    return own, batch, done
+    return own, low_batch, skipped_low, done
 
 
 def spots_to_check(ledger):

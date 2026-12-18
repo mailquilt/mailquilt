@@ -79,7 +79,6 @@ function tones(P, prm) {
   // the middle tone: a perceptual mix, or a lighter or darker step of the background when the
   // two hues would turn muddy together
   const mid = fits ? color.mix(bg, top, 0.42) : color.withLightness(bg, (color.lab(bg)[0] * 3 + color.lab(top)[0] * 2) / 5);
-
   return [bg, mid, top];
 }
 
@@ -88,15 +87,14 @@ function uniforms({ palette, params, rng, dpr, width, height }) {
   const [t0, t1, t2] = tones(palette, params);
   const asp = width && height ? width / height : 1.6;
   // calm area in centred height units (y up)
-  const cx = (params.calmX - 0.5) * asp; const cy = 0.5 - params.calmY;
+  const cx = (params.calmX - 0.5) * asp, cy = 0.5 - params.calmY;
   // the light sits across the frame from the calm area, between two thirds of the way and the edge
   let ang = Math.hypot(cx, cy) < 0.06 ? r() * Math.PI * 2 : Math.atan2(-cy, -cx);
   ang += (r() - 0.5) * 0.6;
-  const dx = Math.cos(ang); const dy = Math.sin(ang);
+  const dx = Math.cos(ang), dy = Math.sin(ang);
   const edge = Math.min(Math.abs(dx) > 1e-3 ? asp / 2 / Math.abs(dx) : 1e9, Math.abs(dy) > 1e-3 ? 0.5 / Math.abs(dy) : 1e9);
   const k = 0.62 + 0.36 * r();
   const rot = r() * Math.PI;
-
   return {
     u_t0: color.vec3(t0),
     u_t1: color.vec3(t1),
@@ -128,7 +126,6 @@ export default {
       still: 2,
       fallback: ({ palette: P, params: prm }) => {
         const [t0, t1] = tones(P, prm);
-
         return `${grainCSS(0.06, 1.4)}, radial-gradient(70% 90% at ${(1 - prm.calmX) * 100}% ${(1 - prm.calmY) * 100}%, ${t1}, transparent 70%), ${t0}`;
       },
     });

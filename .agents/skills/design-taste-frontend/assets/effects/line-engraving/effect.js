@@ -137,7 +137,7 @@ void main() {
 `;
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const lin = c => color.rgb(c).map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+const lin = c => color.rgb(c).map(v => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
 
 function inkOf(P, prm) {
   const { bg } = P;
@@ -145,11 +145,8 @@ function inkOf(P, prm) {
   const sub = color.lab(P.ink)[0] < Lp;
   let ink = prm.accent >= 0.5 ? P.accent : P.ink;
   const L = color.lab(ink)[0];
-
-  if (sub && L > Lp - 0.12) {ink = color.withLightness(ink, Math.max(0.2, Lp - 0.35));}
-
-  if (!sub && L < Lp + 0.12) {ink = color.withLightness(ink, Math.min(0.95, Lp + 0.35));}
-
+  if (sub && L > Lp - 0.12) ink = color.withLightness(ink, Math.max(0.2, Lp - 0.35));
+  if (!sub && L < Lp + 0.12) ink = color.withLightness(ink, Math.min(0.95, Lp + 0.35));
   return { sub, ink };
 }
 
@@ -169,7 +166,6 @@ function layout(params, r, asp, seed) {
   const corners = [[-asp / 2, -0.5], [asp / 2, -0.5], [-asp / 2, 0.5], [asp / 2, 0.5]];
   const far = corners.reduce((a, b) => (Math.hypot(b[0] - C[0], b[1] - C[1]) > Math.hypot(a[0] - C[0], a[1] - C[1]) ? b : a));
   const span = Math.max(0.3, Math.hypot(far[0] - C[0], far[1] - C[1]));
-
   return { mode, C, R, fx, fy, lightA, far, span };
 }
 
@@ -179,7 +175,6 @@ function uniforms({ palette, params, seed, rng: r, width, height }) {
   const base = k.sub ? P : P.map(v => 1 - v);
   const T = lin(k.ink).map((v, i) => (k.sub ? clamp(v / Math.max(P[i], 1e-4), 0, 1) : clamp((1 - v) / Math.max(1 - P[i], 1e-4), 0, 1)));
   const L = layout(params, r, width && height ? width / height : 4 / 3, seed);
-
   return {
     u_base: base, u_sub: k.sub ? 1 : 0, u_T: T, u_mode: L.mode,
     u_form: [L.fx, L.fy, L.R], u_lightA: L.lightA, u_angR: (params.angle + 90) * Math.PI / 180, // the lines' normal
@@ -191,16 +186,14 @@ function uniforms({ palette, params, seed, rng: r, width, height }) {
 // sphere across from the calm area, or the hills rising away from it)
 const svgUrl = s => `url("data:image/svg+xml,${encodeURIComponent(s)}")`;
 const f1 = v => +v.toFixed(1);
-
 function fallback({ palette: P, params: prm, seed, rng: r, width, height }) {
-  const W = Math.max(40, Math.round(width || 800)); const H = Math.max(40, Math.round(height || 600));
+  const W = Math.max(40, Math.round(width || 800)), H = Math.max(40, Math.round(height || 600));
   const { sub, ink } = inkOf(P, prm);
   const L = layout(prm, r, W / H, seed);
   const px = (x, y) => [f1(W / 2 + x * H), f1(H / 2 - y * H)];
   const pitch = Math.max(4, prm.pitch);
   const N = 6;
   let grad;
-
   if (L.mode === 0) {
     const [cx, cy] = px(L.fx, L.fy);
     const [hx, hy] = px(L.fx + Math.cos(L.lightA) * L.R * 0.45, L.fy + Math.sin(L.lightA) * L.R * 0.45);
@@ -210,39 +203,31 @@ function fallback({ palette: P, params: prm, seed, rng: r, width, height }) {
     const [x2, y2] = px(L.far[0], L.far[1]);
     grad = (id, stops) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops}</linearGradient>`;
   }
-
-  let body = ''; let defs = '';
-
+  let defs = '', body = '';
   for (let i = 0; i < N; i++) {
     const t = (i + 0.5) / N;
-    const a = L.mode === 0 ? (sub ? 0.1 + 0.85 * t : 0.85 - 0.6 * t) : Math.max(0, (t - 0.15) / 0.85) * (sub ? 0.9 : 0.75);
-
-    if (a < 0.04) {continue;}
-
+    let a = L.mode === 0 ? (sub ? 0.1 + 0.85 * t : 0.85 - 0.6 * t) : Math.max(0, (t - 0.15) / 0.85) * (sub ? 0.9 : 0.75);
+    if (a < 0.04) continue;
     const w = f1(Math.max(0.6, pitch * (prm.minWidth + (prm.maxWidth - prm.minWidth) * a) * 0.9));
-    const s = i / N; const e = (i + 1) / N;
+    const s = i / N, e = (i + 1) / N;
     const stop = (o, v) => `<stop offset="${Math.min(1, Math.max(0, o)).toFixed(3)}" stop-color="${v ? '#fff' : '#000'}"/>`;
     defs += `<pattern id="p${i}" width="${pitch}" height="${pitch}" patternUnits="userSpaceOnUse" patternTransform="rotate(${-prm.angle})"><rect y="${f1((pitch - w) / 2)}" width="${pitch}" height="${w}" fill="${ink}"/></pattern>`;
     defs += grad(`g${i}`, stop(s - 0.002, 0) + stop(s, 1) + stop(e, 1) + stop(e + 0.002, 0));
     defs += `<mask id="m${i}"><rect width="${W}" height="${H}" fill="url(#g${i})"/></mask>`;
     body += `<rect width="${W}" height="${H}" fill="url(#p${i})" mask="url(#m${i})"/>`;
   }
-
   return `${svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs>${defs}</defs>${body}</svg>`)} center / 100% 100% no-repeat, ${P.bg}`;
 }
 
 // a still plate draws once; with drift above 0 it runs, slowly
 function holdStill(c, read) {
-  let user = false; let cur = read();
+  let user = false, cur = read();
   const sync = () => ((user || cur.drift <= 0) ? c.pause() : c.resume());
   sync();
-
   return {
     pause() { user = true; sync(); },
     resume() { user = false; sync(); },
-    set(next) { cur = c.set(next); sync();
-
- return cur; },
+    set(next) { cur = c.set(next); sync(); return cur; },
     setPalette: p => c.setPalette(p),
     redraw: () => c.redraw(),
     destroy: () => c.destroy(),
@@ -270,7 +255,6 @@ export default {
       still: 0,
       fallback,
     });
-
     return holdStill(c, () => resolveParams(params, given));
   },
 };

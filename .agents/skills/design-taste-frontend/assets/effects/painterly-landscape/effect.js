@@ -117,7 +117,6 @@ function tones(P, kind) {
   const { bg, ink, muted, accent } = P;
   const acc = color.chroma(accent) > 0.03 ? accent : color.mix(ink, muted, 0.4);
   const Lb = L(bg);
-
   if (kind === 'dark') {
     // dusk: a deep sky that lights up only near the horizon, hills as dark shapes with a lit crest
     return {
@@ -133,7 +132,6 @@ function tones(P, kind) {
       ground: bg,
     };
   }
-
   if (kind === 'colour') {
     // a sky of the page colour, blue-ish far hills in its deeper shade, a field of the accent when it
     // sits far in hue (yellow on cobalt), else a deep shade of the ground
@@ -141,7 +139,6 @@ function tones(P, kind) {
     const light = L(ink) > Lb ? ink : sat(color.lighten(bg, Math.min(0.16, 0.98 - Lb)), 0.5);
     const field = accFar ? acc : color.lighten(bg, -0.2);
     const Ll = Math.min(0.8, Math.max(L(field), Lb + 0.12));
-
     return {
       skyTop: color.lighten(bg, -0.06),
       skyMid: bg,
@@ -155,13 +152,11 @@ function tones(P, kind) {
       ground: bg,
     };
   }
-
   // light: a pale, almost neutral sky (no accent in it), hazy far hills, a hill of the accent whose crest
   // is lit warm; the hill sits at least a quarter of the lightness scale below the sky
   const cool = sat(color.mix(bg, ink, 0.12), 0.25);
   const Ls = Math.min(0.97, Lb + 0.05);
   const Llit = Math.min(Ls - 0.28, Math.max(0.52, L(acc) + 0.12));
-
   return {
     skyTop: at(cool, Lb - 0.07),
     skyMid: sat(color.lighten(bg, 0.02), 0.35),
@@ -182,25 +177,22 @@ function uniforms({ palette, params, rng, kind, width, height }) {
   const r = rng;
   const coin = r() < 0.5 ? -1 : 1;
   // the hill rises away from the calm area (where text sits); a centred calm area lets the seed choose
-  const dir = params.side === 0 ? Math.abs(params.calmX - 0.5) > 0.12 ? (params.calmX < 0.5 ? 1 : -1) : coin : Math.sign(params.side);
+  const dir = params.side !== 0 ? Math.sign(params.side) : Math.abs(params.calmX - 0.5) > 0.12 ? (params.calmX < 0.5 ? 1 : -1) : coin;
   // the calm patch keeps the ground on the far side of the text colour from the ink
   const inkLight = color.lab(palette.ink)[0] > color.lab(palette.bg)[0];
   const Lg = color.lab(palette.bg)[0];
-
   const u = {
     u_dir: dir, u_sun: [-dir * asp * (0.16 + 0.14 * r()), params.horizon - 0.06 - 0.06 * r()],
     u_cap: inkLight ? Lg + (kind === 'dark' ? 0.08 : 0.03) : Lg - 0.02, u_capDir: inkLight ? -1 : 1,
   };
-
-  for (const [name, c] of Object.entries(k)) {u[`u_${  name}`] = color.labVec(c);}
-
+  for (const [name, c] of Object.entries(k)) u['u_' + name] = color.labVec(c);
   return u;
 }
 
 // film grain as a CSS layer at full resolution, blended soft-light so it shades both ways
 function grainLayer(amount) {
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/><feComponentTransfer><feFuncA type='table' tableValues='1 1'/></feComponentTransfer></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>`;
-  const url = `url("data:image/svg+xml,${svg.replaceAll('<', '%3C').replaceAll('>', '%3E').replaceAll(' ', '%20')}")`;
+  const url = `url("data:image/svg+xml,${svg.replace(/</g, '%3C').replace(/>/g, '%3E').replace(/ /g, '%20')}")`;
   const d = document.createElement('div');
   d.className = 'fx-grain';
   d.setAttribute('aria-hidden', 'true');
@@ -208,7 +200,6 @@ function grainLayer(amount) {
     position: 'absolute', inset: '0', zIndex: '-1', pointerEvents: 'none', borderRadius: 'inherit',
     backgroundImage: url, mixBlendMode: 'soft-light', opacity: String(Math.min(1, amount * 9)),
   });
-
   return d;
 }
 
@@ -230,36 +221,25 @@ export default {
       fallback: ({ palette: P, kind, params: prm, rng }) => {
         const k = tones(P, kind);
         const h = prm.horizon * 100;
-        const dir = prm.side === 0 ? Math.abs(prm.calmX - 0.5) > 0.12 ? (prm.calmX < 0.5 ? 1 : -1) : rng() < 0.5 ? -1 : 1 : Math.sign(prm.side);
+        const dir = prm.side !== 0 ? Math.sign(prm.side) : Math.abs(prm.calmX - 0.5) > 0.12 ? (prm.calmX < 0.5 ? 1 : -1) : rng() < 0.5 ? -1 : 1;
         const ang = 180 + dir * (8 + prm.slope * 0.8);
-
         // a still landscape: the near hill as an angled band over sky and far hills
         return `${grainCSS(0.05)}, linear-gradient(${ang}deg, transparent ${h + prm.hillY * 100 - 2}%, ${k.nearLit} ${h + prm.hillY * 100 + 4}%, ${k.near} ${h + prm.hillY * 100 + 22}%, ${k.deep}), linear-gradient(${k.skyTop}, ${k.skyMid} ${h * 0.6}%, ${k.skyLow} ${h - 1}%, ${k.far} ${h + 1}%, ${k.mid} ${h + 9}%)`;
       },
     });
-
     let grain = null;
-
     const sync = p => {
-      if (el.dataset.fxFallback || p.grain <= 0) { grain?.remove(); grain = null;
-
- return; }
-
+      if (el.dataset.fxFallback || p.grain <= 0) { grain?.remove(); grain = null; return; }
       // above the canvas (which fx.shader puts first), under the content
       if (!grain) { grain = grainLayer(p.grain); const cv = el.querySelector(':scope > canvas.fx-canvas'); el.insertBefore(grain, cv ? cv.nextSibling : el.firstChild); }
-
       grain.style.opacity = String(Math.min(1, p.grain * 9));
     };
-
     sync({ grain: (given && given.grain != null) ? +given.grain : params.grain.default });
-
     return {
       pause: () => ctrl.pause(),
       resume: () => ctrl.resume(),
       redraw: () => ctrl.redraw(),
-      set(next) { const p = ctrl.set(next); sync(p);
-
- return p; },
+      set(next) { const p = ctrl.set(next); sync(p); return p; },
       setPalette: p => ctrl.setPalette(p),
       destroy() { ctrl.destroy(); grain?.remove(); grain = null; },
       get canvas() { return ctrl.canvas; },

@@ -1,7 +1,7 @@
 """Which file imports which, for `links.tsv`, and the import cycles that exist at run time, for `cycles.tsv`.
 
-Imports are read from the text of JS, TS, Python and Go files, without running or building anything.
-Other languages get a GAP line instead of links.
+Imports are read from the text of JS, TS, Python and Go files (with comments stripped and tsconfig aliases
+resolved), without running or building anything. Other languages get a GAP line instead of links.
 """
 
 import json
@@ -12,23 +12,28 @@ from collections import Counter, defaultdict, deque
 from shared import read_text, slice_order
 
 JS_EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue", ".svelte", ".astro")
-# An import of `./x.js` in TypeScript means `./x.ts`.
 JS_SOURCE_FOR = {".js": (".ts", ".tsx"), ".jsx": (".tsx",), ".mjs": (".mts",), ".cjs": (".cts",)}
 JS_IMPORT = re.compile(r"""(?:\bfrom|\bimport|\b(?:require|import)\s*\()\s*(['"])([^'"\n]+)\1""")
-# Imports that load a module when the importing file loads, for cycles: static `import` and
-# `export ... from` statements and `require`, with the line each starts on. Dynamic `import()`
-# loads later, so it can't close a cycle at load time.
 JS_STATIC = re.compile(r"""^[ \t]*(?:import|export)\b([^;'"]*?)\bfrom\s*(['"])([^'"\n]+)\2|^[ \t]*import\s*(['"])([^'"\n]+)\4""", re.MULTILINE)
 JS_REQUIRE = re.compile(r"""\brequire\(\s*(['"])([^'"\n]+)\1\s*\)""")
-# Where a package's build output usually goes, to map an exports entry back to its source.
 BUILT_FOLDERS = ("dist/", "build/", "lib/", "out/")
 PY_IMPORT = re.compile(r"^[ \t]*import[ \t]+([\w. \t,]+)", re.MULTILINE)
-PY_FROM = re.compile(r"^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+\(?([\w \t,*]+)", re.MULTILINE)
+PY_FROM = re.compile(r"^[ \t]*from[ \t]+(\.*)([A-Za-z_][\w.]*)?[ \t]+import[ \t]+\(?([\w \t,*]+)", re.MULTILINE)
 GO_BLOCK = re.compile(r"^import\s*\(([^)]*)\)", re.MULTILINE)
 GO_SINGLE = re.compile(r'^import\s+(?:[\w.]+\s+)?"([^"]+)"', re.MULTILINE)
 GO_PATH = re.compile(r'"([^"]+)"')
 GO_MODULE = re.compile(r"^module\s+(\S+)", re.MULTILINE)
-# Code whose imports scope can't read. Its links are missing, and scope says so in a GAP line.
+
+# Single-pass string-aware JS/TS/Go/JSONC comment stripper: strings stay intact so globs like "@/*" and "src/**/*" survive.
+JS_TOKEN = re.compile(
+    r'"(?:[^"\\\n]|\\.)*"'
+    r"|'(?:[^'\\\n]|\\.)*'"
+    r"|`(?:[^`\\]|\\.)*`"
+    r"|/\*[\s\S]*?\*/"
+    r"|(?<!\\)//[^\n]*"
+)
+PY_COMMENT = re.compile(r"(?m)#[^\n]*")
+
 OTHER_CODE = {
     ".rs": "Rust", ".java": "Java", ".kt": "Kotlin", ".kts": "Kotlin", ".scala": "Scala", ".rb": "Ruby",
     ".php": "PHP", ".cs": "C#", ".fs": "F#", ".swift": "Swift", ".m": "Objective-C", ".c": "C", ".h": "C",
@@ -37,14 +42,28 @@ OTHER_CODE = {
 }
 
 
-def import_graph(root, paths, listed):
-    """Which file imports which, the import cycles at run time, and GAP lines for code whose imports can't be read.
+def strip_js_comments_preserve_lines(text):
+    """Strip JS/TS/Go/JSONC comments outside string/template literals while keeping exact line counts."""
+    def repl(match):
+        tok = match.group(0)
+        if tok[0] in ('"', "'", "`"):
+            return tok
+        if tok.startswith("/*"):
+            return "\n" * tok.count("\n") if "\n" in tok else " "
+        return ""
 
-    `paths` are the files in scope. `listed` is every tracked file, so package.json, go.mod and __init__.py files
-    outside the scope still count.
-    """
+    return JS_TOKEN.sub(repl, text)
+
+
+def strip_py_comments(text):
+    return PY_COMMENT.sub("", text)
+
+
+def import_graph(root, paths, listed):
+    """Which file imports which, the import cycles at run time, and GAP lines for code whose imports can't be read."""
     files, tracked = set(paths), set(listed)
     packages = workspace_packages(root, listed)
+    aliases = tsconfig_aliases(root, listed)
     modules = python_modules(paths, tracked)
     go_modules = {}
     for mod in (p for p in listed if posixpath.basename(p) == "go.mod"):
@@ -54,20 +73,20 @@ def import_graph(root, paths, listed):
     go_packages = defaultdict(list)
     for path in (p for p in paths if p.endswith(".go") and not p.endswith("_test.go")):
         go_packages[posixpath.dirname(path) or "."].append(path)
-    # `edges` is every import, for links; `runtime` only those that load a file when its importer loads, for cycles.
+
     edges, runtime, unread = {}, {}, Counter()
     for path in paths:
         extension = posixpath.splitext(path)[1]
         if path.endswith(JS_EXTENSIONS):
-            text = read_text(root / path)
-            edges[path] = js_imports(path, text, files, packages)
-            runtime[path] = js_runtime_imports(path, text, files, packages)
+            text = strip_js_comments_preserve_lines(read_text(root / path))
+            edges[path] = js_imports(path, text, files, packages, aliases)
+            runtime[path] = js_runtime_imports(path, text, files, packages, aliases)
         elif extension == ".py":
-            text = read_text(root / path)
+            text = strip_py_comments(read_text(root / path))
             edges[path] = python_imports(path, text, files, modules)
             runtime[path] = python_runtime_imports(path, text, files, modules)
         elif extension == ".go":
-            edges[path] = go_imports(path, read_text(root / path), files, go_modules, go_packages)
+            edges[path] = go_imports(path, strip_js_comments_preserve_lines(read_text(root / path)), files, go_modules, go_packages)
         elif extension in OTHER_CODE:
             unread[OTHER_CODE[extension]] += 1
     gaps = [
@@ -93,23 +112,56 @@ def workspace_packages(root, listed):
     return packages
 
 
-def js_imports(path, text, files, packages):
+def tsconfig_aliases(root, listed):
+    """Extract prefix path aliases (like '@/*' -> 'src/*') from tsconfig.json files."""
+    aliases = []
+    for path in (p for p in listed if posixpath.basename(p) == "tsconfig.json"):
+        raw = strip_js_comments_preserve_lines(read_text(root / path))
+        raw = re.sub(r",(\s*[}\]])", r"\1", raw)
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(data, dict):
+            continue
+        opts = data.get("compilerOptions")
+        if not isinstance(opts, dict):
+            continue
+        paths = opts.get("paths")
+        if not isinstance(paths, dict):
+            continue
+        folder = posixpath.dirname(path)
+        base_url = opts.get("baseUrl")
+        base_dir = posixpath.normpath(posixpath.join(folder, base_url.lstrip("/"))) if isinstance(base_url, str) and base_url else folder
+        if base_dir == ".":
+            base_dir = ""
+        for key, vals in paths.items():
+            if not isinstance(key, str) or not key.endswith("/*") or not isinstance(vals, list) or not vals:
+                continue
+            target = vals[0]
+            if isinstance(target, str) and target.endswith("/*"):
+                clean_target = target[:-1].lstrip("/")
+                aliases.append((folder, key[:-1], posixpath.normpath(posixpath.join(base_dir, clean_target))))
+    return sorted(aliases, key=lambda a: (-len(a[0]), -len(a[1])))
+
+
+def js_imports(path, text, files, packages, aliases=()):
     """Every file in scope that a JS or TS file imports, at load time or later."""
     targets = set()
     for _, spec in JS_IMPORT.findall(text):
-        found = resolve_import(path, spec, files, packages)
+        found = resolve_import(path, spec, files, packages, aliases)
         if found and found != path:
             targets.add(found)
     return targets
 
 
-def js_runtime_imports(path, text, files, packages):
+def js_runtime_imports(path, text, files, packages, aliases=()):
     """(line, file) for each import that loads another file in scope when this one loads."""
     found = []
     specs = [(m.start(), m.group(3) or m.group(5)) for m in JS_STATIC.finditer(text) if m.group(5) or not type_only(m.group(1))]
     specs += [(m.start(), m.group(2)) for m in JS_REQUIRE.finditer(text)]
     for start, spec in specs:
-        target = resolve_import(path, spec, files, packages)
+        target = resolve_import(path, spec, files, packages, aliases)
         if target and target != path:
             found.append((text.count("\n", 0, start) + 1, target))
     return found
@@ -125,19 +177,31 @@ def type_only(clause):
     return bool(items) and all(re.match(r"type\s", n) for n in items)
 
 
-def resolve_import(path, spec, files, packages):
-    """The file in scope that an import in `path` loads: a relative path, or a workspace package by name."""
+def resolve_import(path, spec, files, packages, aliases=()):
+    """The file in scope that an import in `path` loads: relative path, tsconfig alias, or workspace package."""
     spec = spec.split("?")[0]
     if spec.startswith("."):
         return resolve_js(posixpath.join(posixpath.dirname(path), spec), files)
+    for folder, prefix, target_prefix in aliases:
+        if (not folder or path.startswith(folder + "/")) and spec.startswith(prefix):
+            found = resolve_js(posixpath.join(target_prefix, spec[len(prefix):]), files)
+            if found:
+                return found
     return resolve_package(spec, packages, files)
 
 
 def resolve_js(base, files):
     """The file a JS or TS import of `base` loads, trying extensions and index files the way bundlers do."""
     base = posixpath.normpath(base)
-    stem, extension = posixpath.splitext(base)
-    tries = [base] + [stem + e for e in JS_SOURCE_FOR.get(extension, ())]
+    tries = [base]
+    for decl_ext, repls in ((".d.ts", (".ts", ".tsx")), (".d.mts", (".mts",)), (".d.cts", (".cts",))):
+        if base.endswith(decl_ext):
+            stem = base[: -len(decl_ext)]
+            tries += [stem + e for e in repls]
+            break
+    else:
+        stem, extension = posixpath.splitext(base)
+        tries += [stem + e for e in JS_SOURCE_FOR.get(extension, ())]
     tries += [base + e for e in JS_EXTENSIONS] + [f"{base}/index{e}" for e in JS_EXTENSIONS]
     return next((t for t in tries if t in files), None)
 
@@ -180,14 +244,15 @@ def export_target(value):
 
 
 def built_to_source(target):
-    """`dist/index.js` was most likely built from `src/index.ts`."""
-    target = posixpath.normpath(target)
-    if target.endswith(".d.ts"):
-        target = target[: -len(".d.ts")] + ".ts"
+    """`dist/index.js` or `dist/index.d.ts` was most likely built from `src/index.ts` or `src/index.tsx`."""
+    clean = target
+    while clean.startswith("./"):
+        clean = clean[2:]
+    clean = posixpath.normpath(clean)
     for folder in BUILT_FOLDERS:
-        if target.startswith(folder):
-            return "src/" + target[len(folder):]
-    return target
+        if clean.startswith(folder):
+            return "src/" + clean[len(folder):]
+    return clean
 
 
 # ---------------------------------------------------------------- Python and Go
@@ -200,7 +265,7 @@ def python_modules(paths, tracked):
         parts = path[: -len(".py")].split("/")
         for start in range(len(parts)):
             if start and "/".join(parts[:start]) + "/__init__.py" in tracked:
-                continue  # inside a package, so it's imported by its package's name
+                continue
             module = parts[start:]
             if module[-1] == "__init__":
                 module = module[:-1]
@@ -218,6 +283,8 @@ def python_imports(path, text, files, modules):
             found = next((modules[".".join(parts[:n])] for n in range(len(parts), 0, -1) if ".".join(parts[:n]) in modules), set())
             targets |= found
     for dots, module, names in PY_FROM.findall(text):
+        if not dots and not module:
+            continue
         names = [n.split()[0] for n in names.split(",") if n.strip() and n.strip() != "*"]
         if dots:
             base = posixpath.dirname(path)
@@ -233,8 +300,7 @@ def python_imports(path, text, files, modules):
 
 
 def python_runtime_imports(path, text, files, modules):
-    """(line, file) for each import at the top level of a module. Imports inside a function or an
-    `if TYPE_CHECKING:` block are indented, and run later or never, so they can't close a cycle."""
+    """(line, file) for each import at the top level of a module."""
     found = []
     for number, line in enumerate(text.splitlines(), 1):
         if line.startswith(("import ", "from ")):
@@ -264,16 +330,12 @@ def runtime_cycles(edges):
     cycles = []
     for group in import_groups(graph):
         files = shortest_cycle(graph, group)
-        # Each step gives the first line where one file imports the next.
         cycles.append([(x, min(n for n, t in edges[x] if t == y), y) for x, y in zip(files, files[1:])])
     return sorted(cycles)
 
 
 def import_groups(graph):
-    """Groups of two or more files that each reach the others by imports: Tarjan's strongly connected components.
-
-    It walks with its own stack rather than by recursion, so a long chain of imports can't hit Python's recursion limit.
-    """
+    """Groups of two or more files that each reach the others by imports: Tarjan's strongly connected components."""
     index, low, stack, on_stack, groups = {}, {}, [], set(), []
     counter = [0]
 
@@ -316,7 +378,7 @@ def import_groups(graph):
 
 
 def shortest_cycle(graph, group):
-    """The shortest cycle through a group's first file, found breadth first, as its files with the first one repeated at the end."""
+    """The shortest cycle through a group's first file, found breadth first."""
     start = min(group)
     previous, queue, last = {start: None}, deque([start]), None
     while last is None:
@@ -338,10 +400,7 @@ def shortest_cycle(graph, group):
 
 
 def write_links(out, commit, slices, edges, gaps):
-    """links.tsv: for each slice, the slices it imports and the slices that import it, then each import that crosses slices.
-
-    Returns the number of imports between files in scope, and how many of them cross slices.
-    """
+    """links.tsv: for each slice, the slices it imports and the slices that import it, then each cross-slice import."""
     slice_of = slice_names(slices)
     cross = sorted(
         (slice_of[a], a, slice_of[b], b)
@@ -354,7 +413,7 @@ def write_links(out, commit, slices, edges, gaps):
         imports[source].add(target)
         importers[target].add(source)
     with open(out / "links.tsv", "w", encoding="utf-8") as handle:
-        handle.write(f"# commit {commit}\n# from static imports in JS, TS, Python and Go: relative paths and workspace package names\n")
+        handle.write(f"# commit {commit}\n# from static imports in JS, TS, Python and Go: relative paths, tsconfig aliases and workspace packages\n")
         handle.write("slice\timports\timported_by\n")
         for number in range(1, len(slices) + 1):
             name = f"S{number}"

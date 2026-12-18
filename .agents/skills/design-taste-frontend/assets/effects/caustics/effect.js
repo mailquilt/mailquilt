@@ -105,7 +105,6 @@ export function tones(P) {
   const [Lb, Cb, hb] = color.lch(bg);
   const [, Ca, ha] = color.lch(accent);
   const useAcc = Ca > 0.04 && !violet(ha);
-
   if (Lb < 0.6) {
     // dark: the water keeps the page's lightness; a cool accent (green to blue) may turn its hue,
     // but never drags it darker or browner. Warm accents only warm the light lines.
@@ -113,7 +112,6 @@ export function tones(P) {
     const water = cool ? color.fromLch([Lb + 0.02, Math.max(Cb, 0.035), ha]) : color.lighten(bg, 0.012);
     const [Lw, Cw, hw] = color.lch(water);
     const pale = color.fromLch([0.9, Math.min(0.05, Cw * 0.6 + 0.01), hw]);
-
     return {
       deep: color.fromLch([Math.max(0, Lw - 0.025), Cw, hw]),
       shallow: color.fromLch([Lw + 0.045, Cw * 1.1, hw]),
@@ -121,7 +119,6 @@ export function tones(P) {
       light: useAcc && (Cb < 0.07 || color.hueDistance(bg, accent) < 50) ? color.mix(pale, color.withLightness(accent, 0.9), cool ? 0.25 : 0.3) : color.mix(pale, ink, 0.15),
     };
   }
-
   // light: the floor is the page itself in its own hue (no accent mixed in), deeper in the dark
   // patches, and the light lines go toward white
   return {
@@ -133,7 +130,6 @@ export function tones(P) {
 
 function uniforms({ palette }) {
   const k = tones(palette);
-
   return { u_deep: color.labVec(k.deep), u_shallow: color.labVec(k.shallow), u_light: color.labVec(k.light) };
 }
 
@@ -154,7 +150,6 @@ export default {
       maxDpr: 1.5, // a Voronoi net per pixel: 1.5 keeps the lines crisp and retina screens smooth
       fallback: ({ palette: P }) => {
         const k = tones(P);
-
         return `radial-gradient(60% 50% at 72% 28%, ${color.mix(k.shallow, k.light, 0.3)}, transparent 75%), radial-gradient(50% 40% at 30% 80%, ${k.shallow}, transparent 70%), ${k.deep}`;
       },
     });

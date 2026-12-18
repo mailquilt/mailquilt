@@ -8,6 +8,9 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from ledger import (
+    AREA_GATES,
+    AREA_HEALTH,
+    FINDING_ID_SHAPE,
     FLOW,
     ID,
     KEPT,
@@ -15,19 +18,19 @@ from ledger import (
     SWEEP_SEVERITIES,
     VERDICTS,
     VERIFIED,
+    VERIFY_REQUIRED_SEVERITIES,
     build,
     files_by_slice,
     final_severity,
-    lens_needs,
     owner,
     primary,
     refuted,
+    unverified,
 )
 from quotes import check_quote
-from shared import finding_order, glob_matches, slice_order
+from shared import finding_order, slice_order
 from verifiers import spot_sample
 
-# A note or reason has to say something specific, so "ok" or "fine" isn't accepted.
 MIN_NOTE_CHARS = 20
 MIN_REASON_CHARS = 12
 
@@ -44,7 +47,7 @@ def check(args):
     finds = ledger["finds"]
     verdicts = Counter(ledger["verdicts"][f][0] for f in finds if f in ledger["verdicts"] and f not in ledger["dups"])
     files = sum(1 for r in ledger["rows"] if r["slice"] != "excluded")
-    noted = sum(1 for r in ledger["rows"] if r["slice"] != "excluded" and r["path"] in ledger["notes"])
+    noted = sum(1 for r in ledger["rows"] if r["slice"] != "excluded" and has_slice_note(ledger, r))
     print(
         f"{'FAIL' if problems else 'PASS'}: {noted}/{files} files noted, {len(finds)} findings "
         f"({len(ledger['dups'])} duplicates; " + ", ".join(f"{v} {k}" for k, v in sorted(verdicts.items())) + f"), {len(problems)} problems"
@@ -53,47 +56,49 @@ def check(args):
 
 
 def validate(ledger, problems, source):
-    """Every problem with the ledger, in the order check prints them. `problems` are those found while reading it."""
-    full = ledger["mode"] != "quick"  # no MODE line is checked as Standard, the default
-    problems = problems + note_problems(ledger) + spot_problems(ledger) + finding_problems(ledger, source)
-    problems += score_problems(ledger) + decision_problems(ledger, source)
+    """Every problem with the ledger, in the order check prints them."""
+    mode = ledger["mode"] or "standard"
+    full = mode != "quick"
+    problems = problems + note_problems(ledger)
+    if mode in ("standard", "deep"):
+        problems += spot_problems(ledger)
+    problems += finding_problems(ledger, source)
+    problems += area_and_score_problems(ledger) + decision_problems(ledger, source)
+    problems += prior_problems(ledger)
     if not ledger["summary"]:
         problems.append("NO SUMMARY   add a SUMMARY line: the overall verdict in one sentence")
-    if not ledger["scores"]:
-        problems.append("NO SCORES    add SCORE lines for each area")
+    if not ledger["areas"] and not ledger["scores"]:
+        problems.append("NO AREAS     add AREA lines for each package or subsystem: AREA <name> <ready|blocked> <strong|solid|debt|risky>: <why>")
     if ledger["mode"] is None:
-        problems.append("NO MODE      add a MODE line to lead.txt: MODE quick, MODE standard or MODE deep")
-    problems += lens_problems(ledger)
-    if full:
-        problems += part_problems(ledger)
-        if not ledger["bars"] and not ledger["bar_default"]:
-            problems.append("NO BAR       copy the project's release bar into lead.txt as BAR B-1, B-2 ... lines, or write BAR default to use the skill's own bar")
+        problems.append("NO MODE      add a MODE line to lead.txt: MODE gate, MODE quick, MODE standard or MODE deep")
+    if full and not ledger["bars"] and not ledger["bar_default"]:
+        problems.append("NO BAR       copy the project's release bar into lead.txt as BAR B-1, B-2 ... lines, or write BAR default to use the skill's own bar")
     problems += bar_point_problems(ledger)
     problems += lesson_problems(ledger)
-    if full:
-        problems += unswept(ledger)
+    if mode in ("standard", "deep"):
+        problems += unswept(ledger, mode)
         problems += unlessoned_clusters(ledger)
-    # Listed first, so a run stopped midway knows what to start again.
     return missing_returns(ledger) + problems
 
 
-# The readers of a slice, each with its reading order: three on a hotspot slice in Deep mode, and two on any
-# other slice when the user asked for two readers.
 READERS = {"a": "as listed", "b": "reversed", "c": "largest file first"}
 
 
 def missing_returns(ledger):
-    """Slices, slice readers and flows with no notes file yet: what a stopped run starts again.
-
-    A slice has one reviewer, or readers a and b on a hotspot slice in Deep mode (three readers a, b and c
-    when reader c was requested). A slice with a reader a or b also needs its pair.
-    """
+    """Slices, slice readers, flows, and (in Deep mode) SYS with no notes file yet."""
     problems = []
+    mode = ledger["mode"] or "standard"
     hot = {r["slice"] for r in ledger["rows"] if r["slice"] != "excluded" and r["note"] == "hot"}
-    for name in sorted(set(files_by_slice(ledger["rows"])) | set(ledger["flows"]), key=slice_order):
+    slice_names = set(files_by_slice(ledger["rows"]))
+    expected = set(slice_names)
+    if mode != "quick":
+        expected |= set(ledger["flows"])
+        if len(slice_names) >= 2 and not ledger["flows"]:
+            problems.append("NO FLOWS     add 3 to 8 `- F1. <question>` trust-boundary flows to map.md")
+    for name in sorted(expected, key=slice_order):
         if f"{name}-c" in ledger["returned"]:
             readers = "abc"
-        elif (ledger["mode"] == "deep" and name in hot) or f"{name}-a" in ledger["returned"] or f"{name}-b" in ledger["returned"]:
+        elif (mode == "deep" and name in hot) or f"{name}-a" in ledger["returned"] or f"{name}-b" in ledger["returned"]:
             readers = "ab"
         else:
             if name not in ledger["returned"]:
@@ -106,22 +111,27 @@ def missing_returns(ledger):
                     f"NO RETURN    {name}-{reader}: no notes file; start slice {name}'s reader {reader}, "
                     f"reading {READERS[reader]}, which writes notes/{name}-{reader}.txt"
                 )
+    if mode == "deep" and "SYS" not in ledger["returned"]:
+        problems.append("NO RETURN    SYS: Deep mode requires a system reviewer, which writes notes/SYS.txt")
     return problems
 
 
 # ---------------------------------------------------------------- notes and spot checks
 
 
-def note_problems(ledger):
-    """Every file in scope has a note that says something about it.
+def has_slice_note(ledger, row):
+    """True when the file's OWN slice reviewer (not merely a narrow flow reviewer) wrote a FILE note for it."""
+    entries = ledger["notes"].get(row["path"], [])
+    return any(owner(where) == row["slice"] for _, where in entries)
 
-    A note on a file outside the scope, such as one a flow followed a call into, is kept but counts for nothing.
-    """
+
+def note_problems(ledger):
+    """Every file in scope has a FILE note from its own slice reviewer."""
     problems = []
     for row in (r for r in ledger["rows"] if r["slice"] != "excluded"):
-        entries = ledger["notes"].get(row["path"])
+        entries = [(note, where) for note, where in ledger["notes"].get(row["path"], []) if owner(where) == row["slice"]]
         if not entries:
-            problems.append(f"NOT COVERED  {row['slice']} {row['path']}: no FILE note; have it read and noted")
+            problems.append(f"NOT COVERED  {row['slice']} {row['path']}: no FILE note from slice {row['slice']}; have it read and noted")
         elif all(len(note) < MIN_NOTE_CHARS for note, _ in entries):
             problems.append(f"THIN NOTE    {row['path']}: say what the file does and what was checked")
     return problems
@@ -145,7 +155,6 @@ def spot_problems(ledger):
 def finding_problems(ledger, source):
     """Each finding's shape, quotes, verdict and proof, then any verdict with no finding."""
     problems = []
-    # scope.tsv's paths, left-out files included; a finding elsewhere must name a file that exists.
     in_scope = {r["path"] for r in ledger["rows"]}
     for fid in sorted(ledger["finds"]):
         problems += problems_with_finding(ledger, source, fid, in_scope)
@@ -162,13 +171,21 @@ def problems_with_finding(ledger, source, fid, in_scope):
         problems.append(f"BAD SEVERITY {fid}: use one of {', '.join(SEVERITIES)}")
     if find["path"] not in in_scope and source.lines(find["path"]) is None:
         problems.append(f"NO SUCH FILE {fid}: {find['path']}")
-    # A duplicate is verified through the finding it duplicates.
     if fid in ledger["dups"]:
         target = ledger["dups"][fid]
         if target not in finds:
             problems.append(f"BAD DUP      {fid}: marked a duplicate of {target}, which doesn't exist")
         elif primary(ledger, fid) == fid:
             problems.append(f"BAD DUP      {fid}: duplicates form a loop")
+        else:
+            root_id = primary(ledger, fid)
+            if refuted(ledger, root_id):
+                problems.append(f"BAD DUP      {fid}: cannot mark duplicate of Refuted finding {root_id}; verify {fid} on its own")
+            elif find["sev"] in VERIFY_REQUIRED_SEVERITIES and root_id in finds:
+                # Compare pre-verification severities so legitimate verifier Overstated downgrades on root_id don't trip BAD DUP.
+                root_sev = finds[root_id]["sev"]
+                if root_sev in SEVERITIES and SEVERITIES.index(root_sev) > SEVERITIES.index(find["sev"]):
+                    problems.append(f"BAD DUP      {fid}: {find['sev']} finding cannot be merged into lower-severity {root_id} ({root_sev})")
         return problems
     cites = ledger["cites"].get(fid, [])
     if not cites:
@@ -178,7 +195,8 @@ def problems_with_finding(ledger, source, fid, in_scope):
             problems.append(f"BAD CITE     {fid} {path}:{line}: {error} ({where})")
     verdict = ledger["verdicts"].get(fid)
     if verdict is None:
-        problems.append(f"NO VERDICT   {fid}: a verifier must give Confirmed, Likely, Overstated, Understated, Refuted or Unverified")
+        if find["sev"] in VERIFY_REQUIRED_SEVERITIES or final_severity(ledger, fid) in VERIFY_REQUIRED_SEVERITIES:
+            problems.append(f"NO VERDICT   {fid}: a verifier must give Confirmed, Likely, Overstated, Understated, Refuted or Unverified")
         return problems
     name, text, _ = verdict
     if name not in VERDICTS:
@@ -197,13 +215,17 @@ def problems_with_finding(ledger, source, fid, in_scope):
         new = ledger["severity"].get(fid)
         if new is None:
             problems.append(f"NO SEVERITY  {fid}: Overstated needs a SEVERITY line with the lower severity")
-        elif new[0] in SEVERITIES and find["sev"] in SEVERITIES and SEVERITIES.index(new[0]) <= SEVERITIES.index(find["sev"]):
+        elif new[0] not in SEVERITIES:
+            problems.append(f"BAD SEVERITY {fid}: SEVERITY '{new[0]}' must be one of {', '.join(SEVERITIES)}")
+        elif find["sev"] in SEVERITIES and SEVERITIES.index(new[0]) <= SEVERITIES.index(find["sev"]):
             problems.append(f"NOT LOWER    {fid}: Overstated must lower the severity, from {find['sev']}")
     if name == "Understated":
         new = ledger["severity"].get(fid)
         if new is None:
             problems.append(f"NO SEVERITY  {fid}: Understated needs a SEVERITY line with the higher severity")
-        elif new[0] in SEVERITIES and find["sev"] in SEVERITIES and SEVERITIES.index(new[0]) >= SEVERITIES.index(find["sev"]):
+        elif new[0] not in SEVERITIES:
+            problems.append(f"BAD SEVERITY {fid}: SEVERITY '{new[0]}' must be one of {', '.join(SEVERITIES)}")
+        elif find["sev"] in SEVERITIES and SEVERITIES.index(new[0]) >= SEVERITIES.index(find["sev"]):
             problems.append(f"NOT HIGHER   {fid}: Understated must raise the severity, from {find['sev']}")
     if name in KEPT and final_severity(ledger, fid) == "bar":
         if name not in ("Confirmed", "Understated") or not ledger["proofs"].get(fid):
@@ -211,28 +233,112 @@ def problems_with_finding(ledger, source, fid, in_scope):
     return problems
 
 
-# ---------------------------------------------------------------- scores and decisions
+# ---------------------------------------------------------------- area health, scores, decisions, priors
 
 
-def score_problems(ledger):
-    """Scores point at real findings, so every point lost has a reason."""
+def verified_bar_ids(ledger):
+    """Primary finding IDs verified at severity `bar`."""
+    return {
+        fid
+        for fid in ledger["finds"]
+        if fid not in ledger["dups"]
+        and ledger["verdicts"].get(fid, ("",))[0] in VERIFIED
+        and final_severity(ledger, fid) == "bar"
+    }
+
+
+def _cited_finding_ids(ledger, text):
+    """Finding IDs cited in free-form AREA/SCORE text, ignoring bar/lesson/decision IDs (B-1, L-1, D-1) and tokens like UTF-8."""
+    return {
+        tok
+        for tok in re.findall(ID, text)
+        if tok in ledger["finds"] or FINDING_ID_SHAPE.fullmatch(tok)
+    }
+
+
+def area_and_score_problems(ledger):
+    """Checks AREA lines (binary gate + architectural health) and legacy SCORE lines."""
     problems = []
+    bar_ids = verified_bar_ids(ledger)
+    seen_areas = set()
+    any_blocked = False
+    for area, gate, health, text, where in ledger["areas"]:
+        key = area.lower()
+        if key in seen_areas:
+            problems.append(f"DUP AREA     {area}: listed more than once ({where})")
+        seen_areas.add(key)
+        if gate not in AREA_GATES:
+            problems.append(f"BAD AREA     {area}: gate '{gate}' must be ready or blocked ({where})")
+        if health not in AREA_HEALTH:
+            problems.append(f"BAD AREA     {area}: health '{health}' must be strong, solid, debt or risky ({where})")
+        ids = _cited_finding_ids(ledger, text)
+        cited_bars = set()
+        for fid in sorted(ids):
+            if fid not in ledger["finds"]:
+                problems.append(f"AREA REASON  {area}: {fid} isn't a finding ({where})")
+            else:
+                root_id = primary(ledger, fid)
+                if root_id not in ledger["finds"]:
+                    problems.append(f"AREA REASON  {area}: {fid} points to missing finding {root_id} ({where})")
+                elif refuted(ledger, root_id):
+                    problems.append(f"AREA REASON  {area}: {fid} was refuted ({where})")
+                elif unverified(ledger, root_id):
+                    problems.append(f"AREA REASON  {area}: {fid} is unverified, so it cannot determine gate or health ({where})")
+                elif final_severity(ledger, root_id) == "nit":
+                    problems.append(f"AREA REASON  {area}: {fid} is a nit, so it cannot determine gate or health ({where})")
+                elif root_id in bar_ids:
+                    cited_bars.add(root_id)
+        if gate == "blocked":
+            any_blocked = True
+            if not cited_bars:
+                problems.append(f"AREA REASON  {area}: marked blocked without naming a verified release-bar finding ({where})")
+        elif gate == "ready" and cited_bars:
+            problems.append(f"AREA REASON  {area}: marked ready while citing verified release-bar finding(s) {' '.join(sorted(cited_bars))} ({where})")
+    if ledger["areas"] and bar_ids and not any_blocked:
+        problems.append(f"AREA GATE    verified release-bar finding(s) exist ({' '.join(sorted(bar_ids))}), so at least one AREA must be marked blocked")
+
+    seen_scores = set()
     for area, score, text, where in ledger["scores"]:
-        ids = set(re.findall(ID, text))
+        key = area.lower()
+        if key in seen_scores:
+            problems.append(f"DUP SCORE    {area}: listed more than once ({where})")
+        seen_scores.add(key)
+        ids = _cited_finding_ids(ledger, text)
         if score > 10:
             problems.append(f"BAD SCORE    {area}: over 10 ({where})")
         if score < 10 and not ids:
             problems.append(f"SCORE REASON {area}: name the finding IDs behind each point lost ({where})")
+        non_nit = 0
         for fid in sorted(ids):
             if fid not in ledger["finds"]:
                 problems.append(f"SCORE REASON {area}: {fid} isn't a finding ({where})")
-            elif refuted(ledger, primary(ledger, fid)):
-                problems.append(f"SCORE REASON {area}: {fid} was refuted, so it can't cost points ({where})")
+            else:
+                root_id = primary(ledger, fid)
+                if root_id not in ledger["finds"]:
+                    problems.append(f"SCORE REASON {area}: {fid} points to missing finding {root_id} ({where})")
+                elif refuted(ledger, root_id):
+                    problems.append(f"SCORE REASON {area}: {fid} was refuted, so it can't cost points ({where})")
+                elif unverified(ledger, root_id):
+                    problems.append(f"SCORE REASON {area}: {fid} is unverified, so it can't cost points ({where})")
+                elif final_severity(ledger, root_id) == "nit":
+                    problems.append(f"SCORE REASON {area}: {fid} is a nit, so it can't cost points ({where})")
+                else:
+                    non_nit += 1
+        if score < 10 and ids and non_nit == 0 and not any(p.startswith(f"SCORE REASON {area}:") for p in problems):
+            problems.append(f"SCORE REASON {area}: no valid verified finding justifies points lost ({where})")
+    return problems
+
+
+def prior_problems(ledger):
+    """In a follow-up audit (`prior.tsv` present), every earlier finding must have a PRIOR line in lead.txt."""
+    problems = []
+    for fid, sev in ledger["prior_ids"]:
+        if fid not in ledger["priors"]:
+            problems.append(f"NO PRIOR     {fid} ({sev}): listed in prior.tsv with no PRIOR {fid}: <fixed|partly|still>: <evidence> line in lead.txt")
     return problems
 
 
 def decision_problems(ledger, source):
-    """A questioned decision names a file in the repo and the evidence against it."""
     problems = []
     for did, (path, _, text) in ledger["decisions"].items():
         if source.lines(path) is None:
@@ -242,46 +348,10 @@ def decision_problems(ledger, source):
     return problems
 
 
-# ---------------------------------------------------------------- lenses, parts and the bar
-
-
-def lens_problems(ledger):
-    """Each returned slice wrote a LENS line for every lens its parts need."""
-    problems = []
-    for name, needed in sorted(lens_needs(ledger).items(), key=lambda s: slice_order(s[0])):
-        if name not in ledger["returned"]:
-            continue  # NO RETURN already says to start it
-        for lens in sorted(set(needed) - set(ledger["lenses"].get(name, {}))):
-            problems.append(f"NO LENS      {name} {lens}: part {needed[lens]} needs it; have a reviewer of {name} check it and write a LENS line")
-    return problems
-
-
-def part_problems(ledger):
-    """Every part is reached by a flow or by the system reviewer."""
-    return [
-        f"UNREACHED PART {pattern}: no flow's FILE lines and no system reviewer's notes touch it ({where}); add a flow through it or have the system reviewer cover it"
-        for pattern, _, _, _, where in ledger["parts"]
-        if not part_reached(ledger, pattern)
-    ]
-
-
-def part_reached(ledger, pattern):
-    """Whether a flow's FILE lines, or the system reviewer's notes, touch a part."""
-    for who, paths in ledger["touched"].items():
-        if (FLOW.match(who) or who == "SYS") and any(glob_matches(pattern, p) for p in paths):
-            return True
-    folder = re.split(r"[*?\[]", pattern)[0].rstrip("/")
-    if not folder:
-        return False
-    # The system reviewer may name the part's folder in a LENS line or a finding rather than note its files.
-    mention = re.compile(rf"(^|[\s`'\"(]){re.escape(folder)}($|[/\s`'\").,:;])")
-    return any(mention.search(text) for text in ledger["lenses"].get("SYS", {}).values()) or any(
-        mention.search(f["claim"]) for f in ledger["finds"].values() if owner(f["where"]) == "SYS"
-    )
+# ---------------------------------------------------------------- the bar, lessons and sweeps
 
 
 def bar_point_problems(ledger):
-    """BARPOINT lines name real findings and bar points, and every finding at the bar names its point."""
     finds = ledger["finds"]
     problems = []
     for fid, (point, _, where) in sorted(ledger["barpoints"].items()):
@@ -296,16 +366,11 @@ def bar_point_problems(ledger):
     return problems
 
 
-# ---------------------------------------------------------------- lessons and sweeps
-
-
 def counts_for_lesson(ledger, fid):
-    """A finding counts toward a lesson if it's verified and, after any Overstated, at low or above: nits never do."""
     return ledger["verdicts"].get(fid, ("",))[0] in VERIFIED and final_severity(ledger, fid) != "nit"
 
 
 def lesson_problems(ledger):
-    """LIKE lines name real findings, and each lesson rests on enough verified findings."""
     finds = ledger["finds"]
     problems = []
     for fid, of, where in ledger["likes"]:
@@ -322,18 +387,17 @@ def lesson_problems(ledger):
     return problems
 
 
-def counts_for_sweep(ledger, fid):
-    """A finding requires a sweep if it's verified and at medium or above."""
+def counts_for_sweep(ledger, fid, mode="standard"):
+    if mode in ("quick", "gate"):
+        return False
     return ledger["verdicts"].get(fid, ("",))[0] in VERIFIED and final_severity(ledger, fid) in SWEEP_SEVERITIES
 
 
-def unswept(ledger):
-    """Every verified finding at medium or above, other than the sweep's own, says what was searched for more of its cause."""
+def unswept(ledger, mode="standard"):
     swept = {primary(ledger, f) for f in ledger["swept"] if f in ledger["finds"]}
     problems = []
     for fid in sorted(ledger["finds"], key=finding_order):
-        # Findings with a P ID (P1-, P2-) come from the sweep agents.
-        if re.match(r"P\d*-", fid) or fid in ledger["dups"] or not counts_for_sweep(ledger, fid) or fid in swept:
+        if re.match(r"P\d*-", fid) or fid in ledger["dups"] or not counts_for_sweep(ledger, fid, mode) or fid in swept:
             continue
         problems.append(f"NOT SWEPT    {fid}: search the repo for more of its cause and add SWEPT {fid}: <what you searched> -> <what it found>")
     for fid, (text, where) in sorted(ledger["swept"].items()):
@@ -345,7 +409,6 @@ def unswept(ledger):
 
 
 def unlessoned_clusters(ledger):
-    """A cluster of two verified findings at low or above, or one at the bar, needs a lesson or a reason for none."""
     problems = []
     lessons = [{primary(ledger, f) for f in lesson["ids"] if f in ledger["finds"]} for lesson in ledger["lessons"].values()]
     excused = {primary(ledger, f) for f in ledger["nolessons"] if f in ledger["finds"]}
@@ -362,7 +425,6 @@ def unlessoned_clusters(ledger):
 
 
 def like_clusters(ledger):
-    """Findings that LIKE lines say share one mistake, joined transitively, each as its primary finding."""
     group = {}
 
     def root(fid):

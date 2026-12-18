@@ -105,7 +105,6 @@ function tones(P) {
   const dark = color.isDark(bg);
   // an accent that barely shows on the ground is replaced by a step of the ink
   const acc = color.contrast(bg, accent) < 1.35 ? color.mix(bg, ink, 0.7) : accent;
-
   return {
     ground: bg,
     ink,
@@ -119,7 +118,6 @@ function tones(P) {
 function uniforms({ palette, seed }) {
   const k = tones(palette);
   const off = [((seed * 0.0173) % 37) + 3.1, ((seed * 0.0291) % 41) - 7.7];
-
   return {
     u_kGround: color.labVec(k.ground),
     u_kInk: color.labVec(k.ink),
@@ -136,39 +134,32 @@ function uniforms({ palette, seed }) {
 function fallback({ palette: P, params: prm, seed }) {
   const k = tones(P);
   const r = makeRng(`contour-fb:${seed}`);
-  const H = 625; const W = 1000;
-  const cx = W * (0.55 + r() * 0.25); const cy = H * (0.25 + r() * 0.3);
+  const W = 1000, H = 625;
+  const cx = W * (0.55 + r() * 0.25), cy = H * (0.25 + r() * 0.3);
   const ph = [r() * 6.28, r() * 6.28, r() * 6.28];
   const line = color.mix(P.bg, P.ink, Math.min(0.9, prm.opacity * 0.9));
   const idx = color.mix(P.bg, k.idx, Math.min(1, prm.opacity * 1.3));
   const paths = [];
-
   for (let n = 0; n < 16; n++) {
     const R = 26 + n * 44 + n * n * 1.6;
     const pts = [];
-
     for (let i = 0; i < 28; i++) {
       const a = (i / 28) * Math.PI * 2;
       const q = 1 + 0.2 * Math.sin(2 * a + ph[0] + n * 0.11) + 0.09 * Math.sin(3 * a + ph[1] - n * 0.17) + 0.05 * Math.sin(5 * a + ph[2] + n * 0.3);
       pts.push([cx + Math.cos(a) * R * q * 1.25, cy + Math.sin(a) * R * q]);
     }
-
     // closed Catmull-Rom curve as cubic Beziers
     let d = `M${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
-
     for (let i = 0; i < pts.length; i++) {
-      const p0 = pts[(i - 1 + pts.length) % pts.length]; const p1 = pts[i]; const p2 = pts[(i + 1) % pts.length]; const p3 = pts[(i + 2) % pts.length];
-      const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6]; const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+      const p0 = pts[(i - 1 + pts.length) % pts.length], p1 = pts[i], p2 = pts[(i + 1) % pts.length], p3 = pts[(i + 2) % pts.length];
+      const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6], c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
       d += `C${c1[0].toFixed(1)} ${c1[1].toFixed(1)} ${c2[0].toFixed(1)} ${c2[1].toFixed(1)} ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
     }
-
     const heavy = prm.indexEvery > 0 && (n + 1) % prm.indexEvery === 0;
     paths.push(`<path d='${d}' stroke='${heavy ? idx : line}' stroke-width='${heavy ? 1.7 : 1}' vector-effect='non-scaling-stroke'/>`);
   }
-
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${W} ${H}' preserveAspectRatio='xMidYMid slice'><g fill='none'>${paths.join('')}</g></svg>`;
-  const url = `url("data:image/svg+xml,${encodeURIComponent(svg).replaceAll('\'', '%27')}")`;
-
+  const url = `url("data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, '%27')}")`;
   return `${url} center / cover no-repeat, radial-gradient(60% 70% at ${(cx / W * 100).toFixed(0)}% ${(cy / H * 100).toFixed(0)}%, ${k.high}, ${P.bg} 70%), ${P.bg}`;
 }
 

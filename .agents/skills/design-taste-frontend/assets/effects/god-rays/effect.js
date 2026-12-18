@@ -103,10 +103,7 @@ void main() {
 
 // the accent only when it will not turn muddy against the background
 const fits = (bg, c) => color.chroma(bg) < 0.035 || color.chroma(c) < 0.035 || color.hueDistance(bg, c) < 55;
-
-const warm = c => { const [, C, h] = color.lch(c);
-
- return C > 0.035 && h >= 25 && h <= 115; };
+const warm = c => { const [, C, h] = color.lch(c); return C > 0.035 && h >= 25 && h <= 115; };
 
 export function tones(P, prm) {
   const { bg, ink, accent } = P;
@@ -115,12 +112,10 @@ export function tones(P, prm) {
   // the warm end of the light: a warm accent if the palette has one, else the ink
   const warmSrc = warm(accent) ? accent : ink;
   const [, Cw, hw] = color.lch(warmSrc);
-
   if (Lb < 0.6) {
     // dark or deep ground: pale light tinted by the accent
     const base = color.adjust(bg, { l: 0.92 - Lb, c: 0.35 });
     const light = acc ? color.mix(base, color.withLightness(acc, 0.84), 0.2 + 0.6 * prm.tint) : base;
-
     return {
       gFar: color.darken(bg, Math.min(0.06, Lb * 0.18)),
       gNear: acc ? color.mix(bg, acc, 0.05 + 0.06 * prm.tint) : color.lighten(bg, 0.02),
@@ -131,12 +126,10 @@ export function tones(P, prm) {
       gain: 1,
     };
   }
-
   // light ground: the room stays at the page's lightness; the gaps between the shafts take a soft
   // shade of the page and the shafts a warm white of it
   const base = color.fromLch([Math.min(0.995, Lb + 0.1), Cb * 0.5, hb]);
   const light = acc ? color.mix(base, color.withLightness(acc, 0.95), 0.12 * prm.tint) : base;
-
   return {
     gFar: color.darken(bg, 0.012),
     gNear: bg,
@@ -152,18 +145,14 @@ export function tones(P, prm) {
 // the source keeps away from a text block near the top, and the fan leans into the frame
 export function aim(prm) {
   let ox = prm.originX;
-
-  if (prm.calm > 0.05 && prm.calmY < 0.45 && Math.abs(ox - prm.calmX) < 0.35) {ox = prm.calmX < 0.5 ? Math.max(ox, prm.calmX + 0.45) : Math.min(ox, prm.calmX - 0.45);}
-
+  if (prm.calm > 0.05 && prm.calmY < 0.45 && Math.abs(ox - prm.calmX) < 0.35) ox = prm.calmX < 0.5 ? Math.max(ox, prm.calmX + 0.45) : Math.min(ox, prm.calmX - 0.45);
   const tilt = ox > 0.6 ? -Math.abs(prm.tilt) : ox < 0.4 ? Math.abs(prm.tilt) : prm.tilt;
-
   return { ox, tilt };
 }
 
 function uniforms({ palette, params }) {
   const k = tones(palette, params);
   const g = aim(params);
-
   return {
     u_ox: g.ox, u_tiltE: g.tilt,
     u_gFar: color.labVec(k.gFar), u_gNear: color.labVec(k.gNear), u_lightFar: color.labVec(k.lightFar), u_lightNear: color.labVec(k.lightNear),
@@ -188,7 +177,6 @@ export default {
       fallback: ({ palette: P, params: prm }) => {
         const k = tones(P, prm);
         const at = `${aim(prm).ox * 100}% ${prm.originY * 100}%`;
-
         return `radial-gradient(60% 90% at ${at}, ${k.lightNear}, transparent 75%), linear-gradient(${k.gNear}, ${k.gFar})`;
       },
     });

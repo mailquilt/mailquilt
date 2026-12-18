@@ -7,7 +7,6 @@
 import { still, palette, tone, color, bag } from '../shared.js';
 
 const GAP = 48;
-
 // every effect the band takes, tuned quiet: thin lines, no accent floods, no calm hole (the host is
 // already kept off the copy), no motion. ridgeline only when the page names it (it reads as a record cover).
 const PARAMS = {
@@ -24,26 +23,18 @@ export default function init(root) {
   const copy = root.querySelector('.cx-band__copy');
   const page = palette(root);
   const card = tone(page, 0.035);
-
   // the copy's right edge is its widest line, not its max-width box
   const place = () => {
-    if (getComputedStyle(root).flexDirection === 'column' || root.clientWidth < 900) { host.style.left = '';
-
- return; }
-
+    if (getComputedStyle(root).flexDirection === 'column' || root.clientWidth < 900) { host.style.left = ''; return; }
     const rr = root.getBoundingClientRect();
     let right = 0;
-
     for (const n of copy.children) {
       const range = document.createRange();
       range.selectNodeContents(n);
-
-      for (const r of range.getClientRects()) {right = Math.max(right, r.right);}
+      for (const r of range.getClientRects()) right = Math.max(right, r.right);
     }
-
     host.style.left = `${Math.round(right - rr.left + GAP)}px`;
   };
-
   place();
   const ro = new ResizeObserver(place);
   ro.observe(root);
@@ -56,6 +47,5 @@ export default function init(root) {
     // thin lines need more strength on a dark ground to read at all
     params: { ...(PARAMS[effect] || { calm: 0 }), ...(effect === 'contour-lines' && color.isDark(page.bg) ? { opacity: 0.62 } : {}), speed: 0, drift: 0 },
   }));
-
   return b;
 }

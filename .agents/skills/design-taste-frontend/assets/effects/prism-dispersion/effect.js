@@ -107,24 +107,13 @@ void main() {
 }
 `;
 
-const hd = (a, b) => { const d = Math.abs((((a - b) % 360) + 360) % 360);
-
- return d > 180 ? 360 - d : d; };
-
+const hd = (a, b) => { const d = Math.abs((((a - b) % 360) + 360) % 360); return d > 180 ? 360 - d : d; };
 // the centre hue nearest the accent whose span (centre +- s) stays clear of violet and lavender (262..338 in OKLCH)
 function spectrumCentre(h, s) {
-  const hi = 338; const lo = 262;
-
-  const clear = c => { for (let k = -s; k <= s; k += 2) { const x = (((c + k) % 360) + 360) % 360;
-
- if (x >= lo && x <= hi) {return false;} }
-
- return true; };
-
-  if (clear(h)) {return h;}
-
-  const a = lo - s - 1; const b = hi + s + 1;
-
+  const lo = 262, hi = 338;
+  const clear = c => { for (let k = -s; k <= s; k += 2) { const x = (((c + k) % 360) + 360) % 360; if (x >= lo && x <= hi) return false; } return true; };
+  if (clear(h)) return h;
+  const a = lo - s - 1, b = hi + s + 1;
   return hd(h, a) <= hd(h, b) ? a : b;
 }
 
@@ -140,11 +129,9 @@ export function tones(P, prm) {
   const C = grey ? 0.06 : Math.min(0.15, Math.max(0.085, Ca * 1.3));
   const Lmid = dark ? 0.82 : Math.max(0.45, Lb - 0.14);
   const ramp = [-1, -0.5, 0, 0.5, 1].map(u => color.fromLch([Lmid - (dark ? 0.06 : 0.03) * Math.abs(u), C * (1 - 0.15 * Math.abs(u)), centre + u * s]));
-
   if (dark) {
     const ground = color.darken(bg, Math.min(0.03, Lb * 0.1));
     const pale = color.adjust(bg, { l: 0.95 - Lb, c: 0.2 });
-
     return {
       ground, ramp, dark,
       beam: color.mix(pale, color.withLightness(ink, 0.97), 0.5),
@@ -153,7 +140,6 @@ export function tones(P, prm) {
       amb: 0.02, lit: 1,
     };
   }
-
   // a light ground (not what it is made for): the beam does not show on a pale wall, only the
   // spectrum it throws, a shade darker than the page so text in the page ink stays readable
   return {
@@ -169,20 +155,16 @@ function layout(prm) {
   let left = prm.splitX < 0.5;
   const d = Math.min(0.3, Math.max(0.12, left ? prm.splitX : 1 - prm.splitX)); // distance from the near edge
   const ys = 0.12 + 0.3 * prm.splitY;
-
   if (prm.calm > 0.05) {
     const lx = left ? 0.78 : 0.22;
-
-    if (Math.abs(prm.calmX - lx) < 0.3 && Math.abs(prm.calmY - 0.8) < 0.35) {left = !left;}
+    if (Math.abs(prm.calmX - lx) < 0.3 && Math.abs(prm.calmY - 0.8) < 0.35) left = !left;
   }
-
   return { S: [left ? d : 1 - d, ys], L: [left ? 0.78 : 0.22, 0.76], side: left ? 1 : -1 };
 }
 
 function uniforms({ palette, params: prm }) {
   const k = tones(palette, prm);
   const g = layout(prm);
-
   return {
     u_ground: color.labVec(k.ground), u_beam: color.labVec(k.beam), u_hot: color.labVec(k.hot), u_glowA: color.labVec(k.glowA),
     u_r0: color.labVec(k.ramp[0]), u_r1: color.labVec(k.ramp[1]), u_r2: color.labVec(k.ramp[2]), u_r3: color.labVec(k.ramp[3]), u_r4: color.labVec(k.ramp[4]),
@@ -207,8 +189,7 @@ export default {
       fallback: ({ palette: P, params: prm }) => {
         const k = tones(P, prm);
         const g = layout(prm);
-        const [sx, sy] = g.S.map(v => v * 100); const [lx, ly] = g.L.map(v => v * 100);
-
+        const [sx, sy] = g.S.map(v => v * 100), [lx, ly] = g.L.map(v => v * 100);
         return `radial-gradient(5% 8% at ${sx}% ${sy}%, ${k.hot}, transparent 70%), `
           + `radial-gradient(11% 20% at ${lx + 2.5 * g.side}% ${ly - 3}%, ${k.ramp[1]}, transparent 80%), `
           + `radial-gradient(11% 20% at ${lx - 2.5 * g.side}% ${ly + 3}%, ${k.ramp[3]}, transparent 80%), `

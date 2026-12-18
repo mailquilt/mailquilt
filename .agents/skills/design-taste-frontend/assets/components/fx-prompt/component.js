@@ -7,8 +7,8 @@ export default function init(root) {
   const box = root.querySelector('.cx-prompt__box');
   const input = root.querySelector('.cx-prompt__input');
   const page = palette(root);
-  const inset = Number.parseFloat(getComputedStyle(root).getPropertyValue('--inset')) || 20;
-  const radius = Number.parseFloat(getComputedStyle(root).getPropertyValue('--r-lg')) || 16;
+  const inset = parseFloat(getComputedStyle(root).getPropertyValue('--inset')) || 20;
+  const radius = parseFloat(getComputedStyle(root).getPropertyValue('--r-lg')) || 16;
   const p = b.add(pauser(root, { label: 'the light around the field' }));
   b.add(p.add(mount(box, 'edge-glow', {
     palette: { ...page, surface: tone(page, 0.035) },
@@ -17,10 +17,8 @@ export default function init(root) {
   })));
   root.querySelectorAll('.cx-prompt__hints button').forEach(h => {
     const f = () => { input.value = h.textContent; input.focus(); };
-
     h.addEventListener('click', f);
     b.add(() => h.removeEventListener('click', f));
   });
-
   return b;
 }

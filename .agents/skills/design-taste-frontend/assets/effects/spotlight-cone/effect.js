@@ -94,12 +94,10 @@ export function tones(P) {
   const { bg, ink, accent } = P;
   const [Lb] = color.lab(bg);
   const tinted = color.chroma(bg) < 0.035 && color.chroma(accent) > 0.035 && !(color.lch(accent)[2] >= 262 && color.lch(accent)[2] <= 338);
-
   if (Lb < 0.6) {
     // dark: the light is a white tinted by the palette
     const base = color.adjust(bg, { l: 0.9 - Lb, c: 0.3 });
     const light = tinted ? color.mix(base, color.withLightness(accent, 0.88), 0.16) : base;
-
     return {
       ground: color.darken(bg, Math.min(0.03, Lb * 0.1)),
       light,
@@ -107,7 +105,6 @@ export function tones(P) {
       floor: 0.012, vig: 0.04,
     };
   }
-
   // light page: the room stays within a few points of the page lightness (no added colour), only
   // the corners away from the light dim; the light goes toward white
   return {
@@ -120,10 +117,8 @@ export function tones(P) {
 
 // where the pool lands: the asked x, moved to the far side of the text (calm) when the two would meet
 export function poolX(prm) {
-  let {x} = prm;
-
-  if (prm.calm > 0.05 && Math.abs(x - prm.calmX) < 0.34) {x = prm.calmX < 0.5 ? prm.calmX + 0.42 : prm.calmX - 0.42;}
-
+  let x = prm.x;
+  if (prm.calm > 0.05 && Math.abs(x - prm.calmX) < 0.34) x = prm.calmX < 0.5 ? prm.calmX + 0.42 : prm.calmX - 0.42;
   return Math.min(0.78, Math.max(0.22, x));
 }
 
@@ -132,7 +127,6 @@ function uniforms({ palette, params: prm, width, height }) {
   const x = poolX(prm);
   // the lamp leans in from the side with more room
   const lean = (x < 0.5 ? 1 : -1) * prm.lean;
-
   return { u_ground: color.labVec(k.ground), u_light: color.labVec(k.light), u_hot: color.labVec(k.hot), u_floor: k.floor, u_vig: k.vig, u_cx: x, u_leanS: lean };
 }
 
@@ -152,8 +146,7 @@ export default {
       still: 2,
       fallback: ({ palette: P, params: prm }) => {
         const k = tones(P);
-        const x = poolX(prm) * 100; const y = prm.poolY * 100;
-
+        const x = poolX(prm) * 100, y = prm.poolY * 100;
         return `radial-gradient(${prm.width * 110}% ${prm.width * 40}% at ${x}% ${y}%, ${color.mix(k.ground, k.hot, 0.75)}, transparent 100%), `
           + `radial-gradient(${prm.width * 90}% ${y}% at ${x}% 0%, ${color.mix(k.ground, k.light, 0.3)}, transparent 80%), ${k.ground}`;
       },

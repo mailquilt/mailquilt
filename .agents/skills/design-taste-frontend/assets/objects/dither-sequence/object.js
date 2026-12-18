@@ -19,7 +19,6 @@ import { stage, tones, setTones, GLSL_PRINT, photoURL, loadImage, levels, cover,
 
 // test pictures that belong together (four buildings, looking up), never shipped as a client's
 const UNSPLASH = 'https://unsplash.com/license';
-
 export const DEFAULT_SEQUENCE = [
   { id: 315, ratio: 1.4, focus: [0.5, 0.45], alt: 'Looking straight up a dark lightwell to a square of bright sky', by: 'Liam Andrew', licence: 'Unsplash licence', licenceUrl: UNSPLASH, page: 'https://unsplash.com/photos/W7CopGaHkEM' },
   { id: 951, ratio: 1.6, focus: [0.5, 0.5], alt: 'A building facade of red, yellow and white panels', by: 'Sérgio Rola', licence: 'Unsplash licence', licenceUrl: UNSPLASH, page: 'https://unsplash.com/photos/4aQY2CrXsa8' },
@@ -91,12 +90,12 @@ export default {
     let given = palette || null;
     let T = tones(paletteOf(el, given));
     let prog = null;
-    const imgs = new Array(list.length).fill(null); const lvs = new Array(list.length).fill([0, 1]);
+    const imgs = new Array(list.length).fill(null), lvs = new Array(list.length).fill([0, 1]);
     let texes = new Array(list.length).fill(null);
     // the frames that loaded, in order (a failed photograph is left out, with its caption)
     let order = [];
-    let clock = 0; let last = ''; let pos = 0; let scrubbing = false; let target = 0;
-    const hold = params.hold ?? 2.2; const move = 1.5;
+    let pos = 0, target = 0, clock = 0, scrubbing = false, last = '';
+    const hold = params.hold ?? 2.2, move = 1.5;
     const captionOf = k => (params.captions ? params.captions[k] || '' : null);
 
     // a small player pill: the caption of the frame and a timeline with one segment per photograph
@@ -111,7 +110,6 @@ export default {
     ctl.append(cap, bar);
     el.append(ctl);
     let segs = [];
-
     const layoutPill = () => {
       bar.innerHTML = '';
       bar.style.width = `${Math.min(140, 30 * order.length)}px`;
@@ -121,17 +119,14 @@ export default {
         const f = document.createElement('i');
         Object.assign(f.style, { position: 'absolute', inset: '0', transformOrigin: 'left', transform: 'scaleX(0)' });
         sg.append(f); bar.append(sg);
-
         return [sg, f];
       });
       ctl.style.display = order.length > 1 && !s?.fallen ? 'flex' : 'none';
       style();
     };
-
     const style = () => {
       for (const [sg, f] of segs) { sg.style.background = color.mix(T.hex.bg, T.hex.ink, 0.2); f.style.background = T.hex.ink; }
-
-      Object.assign(ctl.style, { color: T.hex.ink, background: T.hex.bg, boxShadow: `0 0 0 1px ${  color.mix(T.hex.bg, T.hex.ink, 0.12)}` });
+      Object.assign(ctl.style, { color: T.hex.ink, background: T.hex.bg, boxShadow: '0 0 0 1px ' + color.mix(T.hex.bg, T.hex.ink, 0.12) });
     };
 
     let resolveReady;
@@ -141,22 +136,15 @@ export default {
     let settled = 0;
     urls.forEach((u, i) => loadImage(u).then(im => {
       imgs[i] = im; lvs[i] = levels(im);
-
-      if (s && s.gl) {texes[i] = s.texture(im, { mipmap: true });}
-    }).catch(error => console.warn(error.message)).finally(() => {
-      if (++settled < urls.length) {return;}
-
+      if (s && s.gl) texes[i] = s.texture(im, { mipmap: true });
+    }).catch(err => console.warn(err.message)).finally(() => {
+      if (++settled < urls.length) return;
       order = imgs.map((im, k) => (im ? k : -1)).filter(k => k >= 0);
-
-      if (order.length) {
+      if (!order.length) s?.fail();
+      else {
         layoutPill(); s?.syncPause(); s?.redraw();
-
-        if (!params.alt) { const al = order.map(k => list[k].alt).filter(Boolean).join('; ');
-
- if (al) {el.setAttribute('aria-label', al);} }
+        if (!params.alt) { const al = order.map(k => list[k].alt).filter(Boolean).join('; '); if (al) el.setAttribute('aria-label', al); }
       }
-      else {s?.fail();}
-
       resolveReady();
     }));
 
@@ -175,83 +163,60 @@ export default {
       ready: () => order.length > 0 && !!texes[order[0]],
       pointer(kind, st) {
         const N = order.length;
-
-        if (kind === 'enter' || kind === 'down') {scrubbing = true;}
-
+        if (kind === 'enter' || kind === 'down') scrubbing = true;
         if (kind === 'leave') { scrubbing = false; clock = 0; target = Math.round(pos); }
-
         if (st.reduced && st.pointer.inside && N) { pos = target = Math.floor(st.pointer.u * N * 0.999); }
       },
       frame(gl, t, dt, st) {
         const N = order.length;
-
-        if (!N) {return;}
-
+        if (!N) return;
         const P = st.pointer;
-
         if (!st.reduced && dt > 0 && N > 1) {
           if (scrubbing && P.inside) {
             // the pointer picks a place on the timeline; the picture follows at a steady pace.
             // Each frame holds for most of its stretch and wipes to the next near its end
-            const at = P.u * N * 0.9999; const seg = Math.floor(at); const fr = at - seg;
+            const at = P.u * N * 0.9999, seg = Math.floor(at), fr = at - seg;
             const snapped = seg + (seg < N - 1 ? Math.min(1, Math.max(0, (fr - 0.68) / 0.3)) : 0);
             const want = Math.floor((pos + 0.0001) / N) * N + snapped;
-            const d = want - pos; const sp = 2.4 * dt;
+            const d = want - pos, sp = 2.4 * dt;
             pos += Math.sign(d) * Math.min(Math.abs(d), sp + Math.abs(d) * 4 * dt);
           } else if (autoplay) {
             clock += dt;
-
             if (clock > hold + move) { clock = 0; target = Math.floor(target + 0.001) + 1; }
-
             const d = target - pos;
             pos += Math.sign(d) * Math.min(Math.abs(d), dt / move);
           }
         }
-
         if (pos > N * 50) { pos -= N * 40; target -= N * 40; }
-
-        const k = Math.floor(pos); const f = pos - k;
-        const ia = ((k % N) + N) % N; const ib = (ia + 1) % N;
+        const k = Math.floor(pos), f = pos - k;
+        const ia = ((k % N) + N) % N, ib = (ia + 1) % N;
         const p = f < 1e-4 ? 0 : Math.min(1, Math.max(0, (f - 0.02) / 0.96));
         const pe = p * p * (3 - 2 * p);
         const drift = params.drift === 1 && !st.reduced;
         // a hold: nothing changes, nothing is drawn
         const key = `${ia}:${ib}:${pe.toFixed(4)}`;
-
-        if (dt > 0 && !st.dirty && !drift && key === last) {return;}
-
+        if (dt > 0 && !st.dirty && !drift && key === last) return;
         last = key;
         segs.forEach(([, fill], i) => { fill.style.transform = `scaleX(${i <= ia ? 1 : i === ib ? pe : 0})`; });
         const at = pe > 0.5 ? ib : ia;
-        const c = captionOf(order[at]) ?? `${String(at + 1).padStart(2, '0')  } / ${  String(N).padStart(2, '0')}`;
-
-        if (cap.textContent !== c) {cap.textContent = c;}
-
-        const A = order[ia]; const B = order[ib];
-        const ta = texes[A]; const tb = texes[B] || ta;
-
-        if (!ta) {return;}
-
+        const c = captionOf(order[at]) ?? String(at + 1).padStart(2, '0') + ' / ' + String(N).padStart(2, '0');
+        if (cap.textContent !== c) cap.textContent = c;
+        const A = order[ia], B = order[ib];
+        const ta = texes[A], tb = texes[B] || ta;
+        if (!ta) return;
         const contain = params.fit === 'contain';
-
         const fitOf = j => {
-          const im = imgs[j]; const ia_ = im.naturalWidth / im.naturalHeight;
+          const im = imgs[j], ia_ = im.naturalWidth / im.naturalHeight;
           const fo = (params.focus && params.focus[j]) || (list[j] && list[j].focus) || [0.5, 0.5];
-
-          if (contain) {return { fit: [1, 1, 0, 0], cn: (st.w / st.h) > ia_ ? [ia_ / (st.w / st.h), 1] : [1, (st.w / st.h) / ia_] };}
-
+          if (contain) return { fit: [1, 1, 0, 0], cn: (st.w / st.h) > ia_ ? [ia_ / (st.w / st.h), 1] : [1, (st.w / st.h) / ia_] };
           return { fit: cover(st.w, st.h, ia_, fo[0], fo[1], 1), cn: [1, 1] };
         };
-
         const kOf = j => {
-          if (!drift) {return [1, 0, 0, 0];}
-
+          if (!drift) return [1, 0, 0, 0];
           const a = t * 0.11 + j * 2.1;
-
           return [1.035 + 0.015 * Math.sin(a), 0.006 * Math.sin(a * 0.8 + 1), 0.005 * Math.cos(a * 0.7), 0];
         };
-
-        const fa = fitOf(A); const fb = fitOf(B);
+        const fa = fitOf(A), fb = fitOf(B);
         prog.use();
         setTones(gl, prog, T);
         ta.bind(0); tb.bind(1);
@@ -265,19 +230,14 @@ export default {
       failed() { ctl.style.display = 'none'; },
     });
     const alt = params.alt || list.map(p => p.alt).filter(Boolean).join('; ');
-
     if (alt) { el.setAttribute('role', 'img'); el.setAttribute('aria-label', alt); }
-
     el.style.touchAction = 'pan-y';
-
     return {
       ready,
       destroy() { s.destroy(); ctl.remove(); },
       pause: () => s.pause(),
       resume: () => s.resume(),
-      setPalette(p) { if (p !== undefined) {given = p;}
-
- T = tones(paletteOf(el, given)); style(); s.redraw(); },
+      setPalette(p) { if (p !== undefined) given = p; T = tones(paletteOf(el, given)); style(); s.redraw(); },
     };
   },
 };

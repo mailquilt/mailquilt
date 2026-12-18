@@ -133,6 +133,6 @@ export default definePrint({
   place: {
     card: { transparent: 1, size: 1.12, x: -0.2, y: -0.22, narrow: { size: 0.92, x: -0.1, y: -0.24 } },
     tile: { transparent: 1, size: 0.92, y: -0.1 },
-    hero: { transparent: 1, size: 1, x: 0.2, y: -0.1, narrow: { size: 0.8, x: 0.05, y: -0.26 } },
+    hero: { transparent: 1, size: 1.0, x: 0.2, y: -0.1, narrow: { size: 0.8, x: 0.05, y: -0.26 } },
   },
 });

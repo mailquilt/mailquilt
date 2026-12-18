@@ -21,11 +21,7 @@ export default function init(root) {
   const grid = root.querySelector('.cx-chart__grid');
   const axis = root.querySelector('.cx-chart__axis');
   const page = palette(root);
-
-  const days = DATA.map((_, i) => { const d = new Date(2026, 9, 18 + i);
-
- return d; });
-
+  const days = DATA.map((_, i) => { const d = new Date(2026, 9, 18 + i); return d; });
   const fmtDay = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   const fmtM = v => `${(v / 1e6).toFixed(2)}M`;
 
@@ -36,15 +32,11 @@ export default function init(root) {
 
   // a smooth line through the points (monotone-ish cubic), in a 0..1000 x 0..1000 box
   const pts = DATA.map((v, i) => [i / (DATA.length - 1) * 1000, (1 - v / MAX) * 1000]);
-
   const d = pts.map((p, i) => {
-    if (!i) {return `M${p[0]},${p[1]}`;}
-
-    const a = pts[i - 1]; const dx = (p[0] - a[0]) / 2.6;
-
+    if (!i) return `M${p[0]},${p[1]}`;
+    const a = pts[i - 1], dx = (p[0] - a[0]) / 2.6;
     return `C${a[0] + dx},${a[1]} ${p[0] - dx},${p[1]} ${p[0]},${p[1]}`;
   }).join(' ');
-
   line.setAttribute('viewBox', '0 0 1000 1000');
   path.setAttribute('d', d);
   const areaPath = `${d} L1000,1000 L0,1000 Z`;
@@ -59,11 +51,9 @@ export default function init(root) {
   // the ruling takes a palette near the card: the dots are the accent, the ground one step off the card
   const card = tone(page, 0.035);
   const effect = root.dataset.cxEffect || 'fade';
-
   const PARAMS = {
     'ruled-grounds': { cell: 12, major: 0, ink: 1, focus: 0, speed: 0, grain: 0.3, calm: 0 },
   };
-
   // 'fade' draws no effect: the CSS accent fade stays
   if (effect !== 'fade') {
     b.add(still(area, effect, {
@@ -76,10 +66,9 @@ export default function init(root) {
   // reading: pointer or arrow keys. The tooltip is pinned inside the plot beside the point, on the
   // side with room, so it never covers the header above the chart.
   let at = -1;
-
   const show = i => {
     at = Math.max(0, Math.min(DATA.length - 1, i));
-    const x = at / (DATA.length - 1) * 100; const y = (1 - DATA[at] / MAX) * 100;
+    const x = at / (DATA.length - 1) * 100, y = (1 - DATA[at] / MAX) * 100;
     cursor.style.left = `${x}%`;
     dot.style.top = `calc(${y}% - 5.5px)`;
     tip.style.left = `${x}%`;
@@ -88,26 +77,19 @@ export default function init(root) {
     tip.innerHTML = `<span>${fmtDay(days[at])}</span><b>${fmtM(DATA[at])}</b>`;
     root.classList.add('is-reading');
   };
-
   const hide = () => root.classList.remove('is-reading');
   const move = e => { const r = plot.getBoundingClientRect(); show(Math.round((e.clientX - r.left) / r.width * (DATA.length - 1))); };
-
   const key = e => {
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); show((at < 0 ? DATA.length - 1 : at) + (e.key === 'ArrowRight' ? 1 : -1)); }
-
     if (e.key === 'Home') { e.preventDefault(); show(0); }
-
     if (e.key === 'End') { e.preventDefault(); show(DATA.length - 1); }
-
-    if (e.key === 'Escape') {hide();}
+    if (e.key === 'Escape') hide();
   };
-
   plot.addEventListener('pointermove', move);
   plot.addEventListener('pointerleave', hide);
   plot.addEventListener('keydown', key);
   plot.addEventListener('focus', () => show(at < 0 ? DATA.length - 1 : at));
   plot.addEventListener('blur', hide);
   b.add(() => { plot.removeEventListener('pointermove', move); plot.removeEventListener('pointerleave', hide); plot.removeEventListener('keydown', key); });
-
   return b;
 }

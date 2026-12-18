@@ -12,7 +12,6 @@ export default function init(root) {
   const tabs = [...bar.querySelectorAll('[role="tab"]')];
   const page = palette(root);
   const effect = root.dataset.cxEffect || 'grain-gradient';
-
   // 'flat' mounts nothing: the pill keeps its plain accent fill
   if (effect !== 'flat') {
     b.add(still(ind, effect, {
@@ -23,47 +22,32 @@ export default function init(root) {
   }
 
   const place = (tab, animate = true) => {
-    if (!animate) {ind.style.transition = 'none';}
-
+    if (!animate) ind.style.transition = 'none';
     ind.style.setProperty('--x', `${tab.offsetLeft}px`);
     ind.style.setProperty('--w', `${tab.offsetWidth}px`);
-
-    if (!animate) {requestAnimationFrame(() => { ind.style.transition = ''; });}
+    if (!animate) requestAnimationFrame(() => { ind.style.transition = ''; });
   };
-
   const choose = (tab, focus = true) => {
     tabs.forEach(t => {
       const on = t === tab;
       t.setAttribute('aria-selected', String(on));
       t.tabIndex = on ? 0 : -1;
-      const panel = root.querySelector(`#${  t.getAttribute('aria-controls')}`);
-
-      if (panel) {panel.hidden = !on;}
+      const panel = root.querySelector('#' + t.getAttribute('aria-controls'));
+      if (panel) panel.hidden = !on;
     });
     place(tab);
-
-    if (focus) {tab.focus();}
-
+    if (focus) tab.focus();
     tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
-
-  const click = e => { const t = e.target.closest('[role="tab"]');
-
- if (t) {choose(t, false);} };
-
+  const click = e => { const t = e.target.closest('[role="tab"]'); if (t) choose(t, false); };
   const key = e => {
     const i = tabs.indexOf(document.activeElement);
-
-    if (i === -1) {return;}
-
+    if (i < 0) return;
     const n = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null;
-
-    if (n == null) {return;}
-
+    if (n == null) return;
     e.preventDefault();
     choose(tabs[(n + tabs.length) % tabs.length]);
   };
-
   bar.addEventListener('click', click);
   bar.addEventListener('keydown', key);
   // the faded far edge shows only while there is more bar to scroll to
@@ -78,6 +62,5 @@ export default function init(root) {
   document.fonts?.ready.then(() => { place(current(), false); edge(); });
   edge();
   b.add(() => { ro.disconnect(); bar.removeEventListener('click', click); bar.removeEventListener('keydown', key); scroller.removeEventListener('scroll', edge); });
-
   return b;
 }

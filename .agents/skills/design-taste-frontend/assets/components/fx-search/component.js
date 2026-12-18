@@ -20,11 +20,9 @@ export default function init(root) {
   const empty = root.querySelector('.cx-search__empty');
   const items = [...list.querySelectorAll('[role="option"]')];
   const page = palette(root);
-  let ctrl = null; let dead = false; let freeT = 0; let pending = null; let timer = 0; let active = -1;
-
+  let ctrl = null, pending = null, dead = false, timer = 0, freeT = 0, active = -1;
   const ensure = () => {
-    if (ctrl || pending) {return;}
-
+    if (ctrl || pending) return;
     const effect = root.dataset.cxEffect || (color.isDark(page.bg) ? 'aurora-curtains' : 'grain-gradient');
     pending = mount(glow, effect, {
       // the effect's own ground is already an accent tint, so the blurred light reaches all round the field
@@ -33,88 +31,63 @@ export default function init(root) {
       params: tuned(PARAMS, effect, { speed: 0.12, calm: 0 }),
     }).then(c => {
       pending = null;
-
-      if (dead) { c.destroy();
-
- return; }
-
+      if (dead) { c.destroy(); return; }
       ctrl = c;
-
-      if (!root.classList.contains('is-focus')) {c.pause();}
-    }, error => { pending = null; console.warn('fx-search:', error); });
+      if (!root.classList.contains('is-focus')) c.pause();
+    }, err => { pending = null; console.warn('fx-search:', err); });
   };
-
   const free = () => { ctrl?.destroy(); ctrl = null; };
-
   b.add(() => { dead = true; clearTimeout(freeT); free(); });
 
   const visible = () => items.filter(li => !li.hidden);
-
   const select = n => {
     const v = visible();
     items.forEach(li => li.setAttribute('aria-selected', 'false'));
-
-    if (!v.length) { active = -1; input.removeAttribute('aria-activedescendant');
-
- return; }
-
+    if (!v.length) { active = -1; input.removeAttribute('aria-activedescendant'); return; }
     active = (n + v.length) % v.length;
     v[active].setAttribute('aria-selected', 'true');
     input.setAttribute('aria-activedescendant', v[active].id);
   };
-
   const open = yes => {
     const v = visible();
     list.hidden = !yes || !v.length;
     empty.hidden = !yes || !!v.length;
     input.setAttribute('aria-expanded', String(yes && !!v.length));
   };
-
   const filter = () => {
     const q = input.value.trim().toLowerCase();
     items.forEach(li => { li.hidden = !!q && !li.textContent.toLowerCase().includes(q); });
     select(0);
     open(true);
   };
-
   const focus = () => { clearTimeout(timer); clearTimeout(freeT); root.classList.add('is-focus'); ensure(); ctrl?.resume(); filter(); };
-
   const blur = () => {
     root.classList.remove('is-focus');
     open(false);
     timer = setTimeout(() => ctrl?.pause(), 700);
     freeT = setTimeout(free, 4000);
   };
-
   const key = e => {
     if (e.key === 'ArrowDown') { e.preventDefault(); select(active + 1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); select(active - 1); }
     else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); input.value = visible()[active].lastChild.textContent.trim(); filter(); }
     else if (e.key === 'Escape') { input.value = ''; input.blur(); }
   };
-
   const pick = e => {
     const li = e.target.closest('[role="option"]');
-
-    if (!li) {return;}
-
+    if (!li) return;
     e.preventDefault();
     input.value = li.lastChild.textContent.trim();
     filter();
   };
-
   // "/" focuses the field from anywhere on the page (the kbd hint shows it)
   const slash = e => {
-    if (e.key !== '/' || e.defaultPrevented || /input|textarea|select/i.test(document.activeElement?.tagName || '') || document.activeElement?.isContentEditable) {return;}
-
+    if (e.key !== '/' || e.defaultPrevented || /input|textarea|select/i.test(document.activeElement?.tagName || '') || document.activeElement?.isContentEditable) return;
     const r = root.getBoundingClientRect();
-
-    if (r.bottom < 0 || r.top > innerHeight) {return;}
-
+    if (r.bottom < 0 || r.top > innerHeight) return;
     e.preventDefault();
     input.focus();
   };
-
   input.addEventListener('focus', focus);
   input.addEventListener('blur', blur);
   input.addEventListener('input', filter);
@@ -127,6 +100,5 @@ export default function init(root) {
     input.removeEventListener('input', filter); input.removeEventListener('keydown', key);
     list.removeEventListener('mousedown', pick); document.removeEventListener('keydown', slash);
   });
-
   return b;
 }

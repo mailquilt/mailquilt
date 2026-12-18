@@ -3,17 +3,18 @@
 import { shader, color, fallbackCSS } from '../fx.js';
 
 const params = {
+  show:{default:0,min:0,max:1,step:1}, phase:{default:0,min:0,max:1,step:.01},
   speed:       { default: 0.5,  min: 0, max: 2, step: 0.01 },  // how fast the shapes drift
-  softness:    { default: 0.45, min: 0, max: 1, step: 0.01 },  // size and edge softness of the blobs
-  warp:        { default: 0.6,  min: 0, max: 1, step: 0.01 },  // slow organic bending of the shapes
-  grain:       { default: 0.6,  min: 0, max: 1, step: 0.01 },  // film grain strength
-  scatter:     { default: 0.5,  min: 0, max: 1, step: 0.01 },  // grainy dissolve between colours
+  softness:    { default: 0.74, min: 0, max: 1, step: 0.01 },  // size and edge softness of the blobs
+  warp:        { default: 0.38,  min: 0, max: 1, step: 0.01 },  // slow organic bending of the shapes
+  grain:       { default: 0.32,  min: 0, max: 1, step: 0.01 },  // film grain strength
+  scatter:     { default: 0.28,  min: 0, max: 1, step: 0.01 },  // grainy dissolve between colours
   tint:        { default: 0.5,  min: 0, max: 1, step: 0.01 },  // how much accent enters
   contrast:    { default: 0.55, min: 0, max: 1, step: 0.01 },  // how far the colours move from the background
   calm:        { default: 0.5,  min: 0, max: 1, step: 0.01 },  // flatten the area where text sits
   calmX:       { default: 0.25, min: 0, max: 1, step: 0.01 },  // calm area centre, 0 left .. 1 right
   calmY:       { default: 0.7,  min: 0, max: 1, step: 0.01 },  // calm area centre, 0 top .. 1 bottom
-  grainMotion: { default: 1,    min: 0, max: 1, step: 1 },     // 1 grain moves like film, 0 still grain
+  grainMotion: { default: 0,    min: 0, max: 1, step: 1 },     // 1 grain moves like film, 0 still grain
 };
 
 const frag = /* glsl */ `
@@ -34,7 +35,7 @@ float dissolve(float w, float z) {
 void main() {
   vec2 uv = fx_uv();
   vec2 p = fx_p();
-  float t = u_time * u_speed * 0.12 + u_seed * 0.37;
+  float t = sin(u_time * 6.2831853 / 52.0 * (u_speed / 0.5)) + u_seed * 0.37;
 
   // grains are one CSS pixel (whole device pixels), so the texture looks the same at any DPR
   float gc = max(1.0, floor(u_dpr + 0.5));
@@ -61,7 +62,7 @@ void main() {
   col = mix(col, u_kNear, m);
 
   // film grain on lightness (24 frames a second when it moves)
-  float frame = u_grainMotion > 0.5 ? floor(u_time * 24.0) : 0.0;
+  float frame = u_grainMotion > 0.5 ? floor(mod(u_time, 52.0) * 24.0) : 0.0;
   // softer near pure white and black, where clipped grain reads as dirt
   float amp = u_grainAmp * u_grain * (1.0 - 0.6 * smoothstep(0.86, 1.0, col.x)) * (1.0 - 0.5 * smoothstep(0.22, 0.0, col.x));
   col.x += fx_grain(gp, frame) * amp;
@@ -73,14 +74,13 @@ void main() {
 // every colour is a mix, shade or tint of a palette colour; no hue is invented
 function tones(P, prm, kind) {
   const { bg, surface, ink, accent } = P;
-  const c = prm.contrast; const tn = prm.tint;
+  const c = prm.contrast, tn = prm.tint;
   const neutral = color.chroma(bg) < 0.035;
   // an accent that will not turn muddy when mixed with the background
   const acc = neutral || color.hueDistance(bg, accent) < 55 ? accent : color.withLightness(color.saturate(bg, 1.1), color.lab(accent)[0]);
-  const [Lb] = color.lab(bg); const [Li] = color.lab(ink);
+  const [Lb] = color.lab(bg), [Li] = color.lab(ink);
   const away = Li > Lb ? -1 : 1; // the lightness direction that adds contrast to the ink
   const near = color.saturate(color.lighten(bg, away * (0.012 + 0.03 * c)), 1.1);
-
   if (kind === 'dark') {
     return {
       grain: 0.04,
@@ -93,7 +93,6 @@ function tones(P, prm, kind) {
       ],
     };
   }
-
   if (kind === 'colour') {
     return {
       grain: 0.05,
@@ -106,11 +105,9 @@ function tones(P, prm, kind) {
       ],
     };
   }
-
   // light: a tone between ink and accent gives rich, clean shades instead of grey ones; mixing toward
   // a near-neutral ink loses chroma, so the shades get it back (the printed-pigment look, not grey)
   const tone = color.mix(ink, acc, 0.45 + 0.55 * tn);
-
   return {
     grain: 0.06,
     near,
@@ -134,18 +131,15 @@ function uniforms({ palette, params, rng, kind, width, height }) {
   const span = Math.max(0.3, Math.hypot(far[0] - calm[0], far[1] - calm[1]));
   const dir = [(far[0] - calm[0]) / span, (far[1] - calm[1]) / span];
   const perp = [-dir[1], dir[0]];
-
   // a point along the calm-to-far axis, kept inside the frame
   const at = (along, side) => [
     Math.max(-asp / 2 + 0.12, Math.min(asp / 2 - 0.12, calm[0] + dir[0] * span * along + perp[0] * side)),
     Math.max(-0.38, Math.min(0.38, calm[1] + dir[1] * span * along + perp[1] * side)),
   ];
-
   const side = r() < 0.5 ? -1 : 1;
   const b0 = at(0.7 + 0.2 * r(), side * (0.05 + 0.2 * r()));       // accent, across from the calm area
   const b1 = at(0.3 + 0.2 * r(), -side * (0.2 + 0.25 * r()));      // pale light, near the middle
   const b2 = at(0.6 + 0.3 * r(), -side * (0.15 + 0.3 * r()));      // deep, beside the accent
-
   const u = {
     u_kNear: color.labVec(set.near),
     u_kFar: color.labVec(set.far),
@@ -159,9 +153,7 @@ function uniforms({ palette, params, rng, kind, width, height }) {
     u_b1: [...b1, 0.36 + 0.12 * r(), r() * 6.283],
     u_b2: [...b2, 0.3 + 0.12 * r(), r() * 6.283],
   };
-
-  set.k.forEach((k, i) => { u[`u_k${  i}`] = color.labVec(k); });
-
+  set.k.forEach((k, i) => { u['u_k' + i] = color.labVec(k); });
   return u;
 }
 
@@ -171,6 +163,27 @@ export default {
   family: 'grain',
   params,
   mount(el, { palette, params: given, seed }) {
+    if(given?.show){
+      const frag=`void main(){
+        vec2 uv=fx_uv();
+        float drift=.10*sin(u_time*6.2831853/48.);
+        vec2 dir=vec2(.190809,.981627);
+float t=.5+dot((uv-.5)*u_res,dir)/dot(u_res,dir)+drift*.22;
+vec3 tint=mix(u_base,u_first,smoothstep(.04,.34,t));
+tint=mix(tint,u_second,smoothstep(.34,.46,t));
+tint=mix(tint,u_third,smoothstep(.46,.57,t));
+tint=mix(tint,u_last,smoothstep(.57,.64,t));
+tint=mix(tint,u_second,smoothstep(.64,.67,t));
+tint=mix(tint,u_base,smoothstep(.67,.97,t));
+        tint=mix(u_base,tint,.065+.935*smoothstep(.38,.67,uv.x));
+        fxColor=vec4(fx_dither(fx_rgb(tint)),1.);
+      }`;
+      return shader(el,{frag,palette,seed,maxDpr:1.25,still:0,
+        uniforms:({palette})=>({u_phase:given.phase??0,u_base:color.labVec(palette.bg),u_first:color.labVec(palette.accent),
+          u_second:color.labVec(palette.surface),u_third:color.labVec(palette.muted),u_last:color.labVec(palette.accentInk)}),
+        fallback:({palette})=>`linear-gradient(110deg,${palette.bg} 38%,${palette.accent},${palette.surface},${palette.muted},${palette.accentInk})`
+      });
+    }
     return shader(el, {
       frag,
       schema: params,
@@ -178,10 +191,10 @@ export default {
       palette,
       seed,
       uniforms,
-      still: 4,
+      still: 0,
+      maxDpr: 1.25,
       fallback: ({ palette: P, params: prm, kind }) => {
-        const {k} = tones(P, prm, kind);
-
+        const k = tones(P, prm, kind).k;
         return fallbackCSS({ ...P, accent: k[0] }, { at: `${(1 - prm.calmX) * 100}% ${(1 - prm.calmY) * 100}%`, tint: 1 });
       },
     });

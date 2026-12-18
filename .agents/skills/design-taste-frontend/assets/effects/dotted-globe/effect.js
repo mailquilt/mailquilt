@@ -26,33 +26,25 @@ const params = {
   calmY:   { default: 0.7,  min: 0,   max: 1,   step: 0.01 },
 };
 
-const MAX_DPR = 2; const MAX_DPR_2D = 1.5;
+const MAX_DPR = 2, MAX_DPR_2D = 1.5;
 const DEG = Math.PI / 180;
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 const LIGHT = [-0.5, 0.55, 0.67];                  // view-space light, upper left, toward the viewer
-const DRAW = 1.8; const FADE = 1.1; const HOLD = 1.7;          // an arc: travel, stay, fade (seconds)
+const DRAW = 1.8, HOLD = 1.7, FADE = 1.1;          // an arc: travel, stay, fade (seconds)
 const LIFE = DRAW + HOLD + FADE;
 const HUBS = 12;
 const STILL_T = 7;                                 // the reduced-motion frame
 const BOX = 1.32;                                  // canvases cover the globe's centre +- BOX * R
 const reducedQuery = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 
-const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-
- return t * t * (3 - 2 * t); };
-
-const easeInOut = s => (s < 0.5 ? 4 * s * s * s : 1 - (-2 * s + 2) ** 3 / 2);
-const easeOut = s => 1 - (1 - s) ** 3;
-
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const easeInOut = s => (s < 0.5 ? 4 * s * s * s : 1 - Math.pow(-2 * s + 2, 3) / 2);
+const easeOut = s => 1 - Math.pow(1 - s, 3);
 const rgba = (hex, a) => {
   const [r, g, b] = color.rgb(hex).map(v => Math.round(v * 255));
-
   return `rgba(${r},${g},${b},${Math.max(0, Math.min(1, a)).toFixed(4)})`;
 };
-
-const unit = (lon, lat) => { const p = lat * DEG; const l = lon * DEG;
-
- return [Math.cos(p) * Math.sin(l), Math.sin(p), Math.cos(p) * Math.cos(l)]; };
+const unit = (lon, lat) => { const p = lat * DEG, l = lon * DEG; return [Math.cos(p) * Math.sin(l), Math.sin(p), Math.cos(p) * Math.cos(l)]; };
 
 /* ------------------------------------------------------------------ the continents */
 
@@ -113,69 +105,51 @@ const LAND = [
   // Antarctica
   [-180,-78,-160,-77,-150,-76,-130,-74,-110,-74,-100,-73,-80,-73,-70,-69,-62,-65,-57,-63.3,-60,-67,-62,-71,-61,-75,-45,-78,-35,-77,-20,-73,0,-70,20,-70,40,-69,60,-67,80,-66.5,100,-66,120,-66.5,140,-66.5,160,-70,170,-72,170,-77,180,-78,180,-90,-180,-90],
 ];
-
 const LAKES = [
   [29.1,41.2,27.5,42.5,27.9,43.2,28.7,44.3,29.6,45.1,30.7,46.5,31.8,46.6,32.5,45.4,33.5,44.5,35.2,44.8,36.5,45.3,35.3,45.9,37,46.7,39.2,47.2,38.3,46.2,37.3,44.9,38.5,44.3,39.7,43.6,41.6,41.6,40.5,41,39.7,41,37.9,41.1,36.3,41.3,35.1,42,33.4,42,31.5,41.3],
   [47,44.5,47.5,45.8,49,46.5,51.9,47.1,53.1,46.6,53,45.2,51.2,44.6,52.8,42.2,53,40,53.9,38.9,53.9,37,51.5,36.7,49.9,37.4,48.9,38.4,49.9,40.4,48.3,42,47.5,43],
 ];
-
 // network nodes on the real map: lon, lat
 const CITIES = [
   [-122.4, 37.8], [-74, 40.7], [-87.6, 41.9], [-99.1, 19.4], [-74.1, 4.7], [-46.6, -23.5], [-58.4, -34.6],
   [-0.1, 51.5], [8.7, 50.1], [-3.7, 40.4], [18, 59.3], [3.4, 6.5], [31.2, 30], [36.8, -1.3], [28, -26.2],
   [55.3, 25.2], [72.9, 19.1], [103.8, 1.35], [114.2, 22.3], [127, 37.6], [139.7, 35.7], [151.2, -33.9], [106.8, -6.2],
 ];
-
 // front longitudes that show a well-filled hemisphere in the still frame
 const VIEWS = [-80, -38, 12, 30, 78, 112];
 
 // one 512 x 256 equirectangular coverage map, rasterised on first use and shared by every globe
 let earthMask = null;
-
 function earthSampler() {
-  if (earthMask !== null) {return earthMask;}
-
+  if (earthMask !== null) return earthMask;
   earthMask = false;
-
   try {
-    const h = 256; const w = 512; const c = document.createElement('canvas');
+    const w = 512, h = 256, c = document.createElement('canvas');
     c.width = w; c.height = h;
     const x = c.getContext('2d', { willReadFrequently: true });
-    const sx = w / 360; const sy = h / 180;
-
+    const sx = w / 360, sy = h / 180;
     const fill = (poly, off) => {
       x.beginPath();
       x.moveTo((poly[0] + 180 + off) * sx, (90 - poly[1]) * sy);
-
-      for (let i = 2; i < poly.length; i += 2) {x.lineTo((poly[i] + 180 + off) * sx, (90 - poly[i + 1]) * sy);}
-
+      for (let i = 2; i < poly.length; i += 2) x.lineTo((poly[i] + 180 + off) * sx, (90 - poly[i + 1]) * sy);
       x.closePath();
       x.fill();
     };
-
     x.fillStyle = '#fff';
-
-    for (const off of [-360, 0, 360]) {for (const p of LAND) {fill(p, off);}}
-
+    for (const off of [-360, 0, 360]) for (const p of LAND) fill(p, off);
     x.globalCompositeOperation = 'destination-out';
-
-    for (const p of LAKES) {fill(p, 0);}
-
-    const d = x.getImageData(0, 0, w, h).data; const a = new Uint8Array(w * h);
-
-    for (let i = 0; i < w * h; i++) {a[i] = d[i * 4 + 3];}
-
+    for (const p of LAKES) fill(p, 0);
+    const d = x.getImageData(0, 0, w, h).data, a = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3];
     earthMask = (lon, lat) => {
-      const u = ((lon + 180) / 360) * w - 0.5; const v = ((90 - lat) / 180) * h - 0.5;
-      const u0 = Math.floor(u); const v0 = Math.floor(v); const fu = u - u0; const fv = v - v0;
+      const u = ((lon + 180) / 360) * w - 0.5, v = ((90 - lat) / 180) * h - 0.5;
+      const u0 = Math.floor(u), v0 = Math.floor(v), fu = u - u0, fv = v - v0;
       const at = (i, j) => a[Math.min(h - 1, Math.max(0, j)) * w + (((i % w) + w) % w)];
       const top = at(u0, v0) + (at(u0 + 1, v0) - at(u0, v0)) * fu;
       const bot = at(u0, v0 + 1) + (at(u0 + 1, v0 + 1) - at(u0, v0 + 1)) * fu;
-
       return (top + (bot - top) * fv) / 255;
     };
-  } catch { earthMask = false; }
-
+  } catch (_) { earthMask = false; }
   return earthMask;
 }
 
@@ -183,45 +157,32 @@ function earthSampler() {
 
 // R = Rz(roll) * Rx(tilt) * Ry(spin), row-major; spin turns the front surface left to right (west to east)
 function rotMat(spin, tilt, roll) {
-  const cs = Math.cos(spin); const ss = Math.sin(spin); const ct = Math.cos(tilt); const st = Math.sin(tilt); const cr = Math.cos(roll); const sr = Math.sin(roll);
+  const cs = Math.cos(spin), ss = Math.sin(spin), ct = Math.cos(tilt), st = Math.sin(tilt), cr = Math.cos(roll), sr = Math.sin(roll);
   const a = [cs, 0, ss, st * ss, ct, -st * cs, -ct * ss, st, ct * cs]; // Rx * Ry
-
   return [
     cr * a[0] - sr * a[3], cr * a[1] - sr * a[4], cr * a[2] - sr * a[5],
     sr * a[0] + cr * a[3], sr * a[1] + cr * a[4], sr * a[2] + cr * a[5],
     a[6], a[7], a[8],
   ];
 }
-
 const rot = (m, x, y, z) => [m[0] * x + m[1] * y + m[2] * z, m[3] * x + m[4] * y + m[5] * z, m[6] * x + m[7] * y + m[8] * z];
-
-const fib = (i, N) => { const y = 1 - (2 * i + 1) / N; const r = Math.sqrt(Math.max(0, 1 - y * y)); const ph = i * GOLDEN;
-
- return [Math.cos(ph) * r, y, Math.sin(ph) * r]; };
+const fib = (i, N) => { const y = 1 - (2 * i + 1) / N, r = Math.sqrt(Math.max(0, 1 - y * y)), ph = i * GOLDEN; return [Math.cos(ph) * r, y, Math.sin(ph) * r]; };
 
 // seeded 3D value noise with a quintic fade, about -1..1
 function makeNoise3(seed) {
   const r = rng(`land:${seed}`);
   const p = Array.from({ length: 256 }, (_, i) => i);
-
   for (let i = 255; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; }
-
   const perm = new Uint8Array(512);
-
-  for (let i = 0; i < 512; i++) {perm[i] = p[i & 255];}
-
+  for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
   const val = new Float32Array(256);
-
-  for (let i = 0; i < 256; i++) {val[i] = r() * 2 - 1;}
-
+  for (let i = 0; i < 256; i++) val[i] = r() * 2 - 1;
   const h = (x, y, z) => val[perm[perm[perm[x & 255] + (y & 255)] + (z & 255)]];
   const f = t => t * t * t * (t * (t * 6 - 15) + 10);
   const lerp = (a, b, t) => a + (b - a) * t;
-
   return (x, y, z) => {
-    const xi = Math.floor(x); const yi = Math.floor(y); const zi = Math.floor(z);
-    const u = f(x - xi); const v = f(y - yi); const w = f(z - zi);
-
+    const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+    const u = f(x - xi), v = f(y - yi), w = f(z - zi);
     return lerp(
       lerp(lerp(h(xi, yi, zi), h(xi + 1, yi, zi), u), lerp(h(xi, yi + 1, zi), h(xi + 1, yi + 1, zi), u), v),
       lerp(lerp(h(xi, yi, zi + 1), h(xi + 1, yi, zi + 1), u), lerp(h(xi, yi + 1, zi + 1), h(xi + 1, yi + 1, zi + 1), u), v),
@@ -233,30 +194,23 @@ function makeNoise3(seed) {
 // reference lattice so the land never depends on the dot count
 function noiseLand(seed, share) {
   const nz = makeNoise3(seed);
-
   const field = (x, y, z) => {
     const wx = x + 0.2 * nz(x * 1.5 + 31.7, y * 1.5, z * 1.5);
     const wy = y + 0.2 * nz(x * 1.5, y * 1.5 + 47.1, z * 1.5);
     const wz = z + 0.2 * nz(x * 1.5, y * 1.5, z * 1.5 + 13.9);
-    let a = 0.62; let f = 0.9; let s = 0;
-
+    let s = 0, a = 0.62, f = 0.9;
     for (let o = 0; o < 3; o++) {
-      const X = wx * f + o * 17.3; const Y = (wy * 0.8 + wz * 0.6) * f - o * 9.1; const Z = (wz * 0.8 - wy * 0.6) * f + o * 5.7;
+      const X = wx * f + o * 17.3, Y = (wy * 0.8 + wz * 0.6) * f - o * 9.1, Z = (wz * 0.8 - wy * 0.6) * f + o * 5.7;
       s += a * nz(X, Y, Z);
       f *= 2.2; a *= 0.3;
     }
-
-    return s - 0.2 * Math.abs(y) ** 4;
+    return s - 0.2 * Math.pow(Math.abs(y), 4);
   };
-
-  const M = 4096; const ref = new Float32Array(M);
-
+  const M = 4096, ref = new Float32Array(M);
   for (let i = 0; i < M; i++) { const [x, y, z] = fib(i, M); ref[i] = field(x, y, z); }
-
   ref.sort();
   const q = f => ref[Math.max(0, Math.min(M - 1, Math.floor(f * (M - 1))))];
-  const thr = q(1 - share); const w = (q(0.84) - q(0.16)) * 0.018;
-
+  const thr = q(1 - share), w = (q(0.84) - q(0.16)) * 0.018;
   return (x, y, z) => sstep(thr - w, thr + w, field(x, y, z));
 }
 
@@ -264,26 +218,21 @@ function noiseLand(seed, share) {
 function landFn(prm, seed) {
   if (prm.map >= 0.5) {
     const s = earthSampler();
-
-    if (s) {return (x, y, z) => sstep(0.28, 0.72, s(Math.atan2(x, z) / DEG, Math.asin(Math.max(-1, Math.min(1, y))) / DEG));}
+    if (s) return (x, y, z) => sstep(0.28, 0.72, s(Math.atan2(x, z) / DEG, Math.asin(Math.max(-1, Math.min(1, y))) / DEG));
   }
-
-  if (prm.land <= 0) {return () => 1;}
-
+  if (prm.land <= 0) return () => 1;
   return noiseLand(seed, prm.land);
 }
 
 function lattice(N, seed, land) {
-  const pos = new Float32Array(N * 3); const lv = new Float32Array(N); const rnd = new Float32Array(N);
+  const pos = new Float32Array(N * 3), lv = new Float32Array(N), rnd = new Float32Array(N);
   const r = rng(`dots:${seed}`);
-
   for (let i = 0; i < N; i++) {
     const [x, y, z] = fib(i, N);
     pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
     lv[i] = land(x, y, z);
     rnd[i] = r();
   }
-
   return { N, pos, land: lv, rnd };
 }
 
@@ -291,42 +240,28 @@ function lattice(N, seed, land) {
 function pickHubs(prm, seed, land) {
   const r = rng(`hubs:${seed}`);
   let pool;
-
-  if (prm.map >= 0.5 && earthSampler()) {pool = CITIES.map(([lo, la]) => unit(lo, la));}
+  if (prm.map >= 0.5 && earthSampler()) pool = CITIES.map(([lo, la]) => unit(lo, la));
   else {
     pool = [];
-
     for (let k = 0; k < 3000 && pool.length < 160; k++) {
       const v = unit(r() * 360 - 180, Math.asin(r() * 1.5 - 0.75) / DEG);
-
-      if (land(v[0], v[1], v[2]) > 0.9) {pool.push(v);}
+      if (land(v[0], v[1], v[2]) > 0.9) pool.push(v);
     }
-
-    for (let k = 0; pool.length < HUBS * 2 && k < 400; k++) {pool.push(unit(r() * 360 - 180, r() * 90 - 45));}
+    for (let k = 0; pool.length < HUBS * 2 && k < 400; k++) pool.push(unit(r() * 360 - 180, r() * 90 - 45));
   }
-
   const hubs = [pool[Math.floor(r() * pool.length)]];
-
   while (hubs.length < HUBS && hubs.length < pool.length) {
-    let best = null; let bd = -1;
-
+    let best = null, bd = -1;
     for (const c of pool) {
-      if (hubs.includes(c)) {continue;}
-
+      if (hubs.includes(c)) continue;
       let md = 9;
-
-      for (const h of hubs) {md = Math.min(md, 1 - (h[0] * c[0] + h[1] * c[1] + h[2] * c[2]));}
-
+      for (const h of hubs) md = Math.min(md, 1 - (h[0] * c[0] + h[1] * c[1] + h[2] * c[2]));
       const sc = md * (0.75 + 0.5 * r());
-
       if (sc > bd) { bd = sc; best = c; }
     }
-
-    if (!best) {break;}
-
+    if (!best) break;
     hubs.push(best);
   }
-
   return hubs;
 }
 
@@ -334,60 +269,44 @@ function pickHubs(prm, seed, land) {
 // the short side), the halo fading out before the edge; with the text above it rises from the bottom
 // edge, cut on purpose with a third or more of it below the frame
 function place(W, H, prm, seed) {
-  const S = Math.min(W, H); const r = rng(`place:${seed}`);
+  const S = Math.min(W, H), r = rng(`place:${seed}`);
   const m = Math.max(48, 0.08 * S);
-  const cx = prm.calmX; const cy = prm.calmY;
+  const cx = prm.calmX, cy = prm.calmY;
   let side = cx < 0.42 ? 1 : cx > 0.58 ? -1 : 0;
-
-  if (side === 0 && Math.abs(cy - 0.5) < 0.18) {side = r() < 0.5 ? -1 : 1;}
-
+  if (side === 0 && Math.abs(cy - 0.5) < 0.18) side = r() < 0.5 ? -1 : 1;
   if (side !== 0 && W > H * 1.2) {
     const R = Math.max(S * 0.16, Math.min(prm.size * S * 0.5, H / 2 - m, W * 0.27));
     const edge = Math.max(R + m, R * 1.25);
     const gx = W / 2 + side * Math.max(0, Math.min(W / 2 - edge, W * 0.25));
     const slack = Math.max(0, H / 2 - R - m);
     const gy = H / 2 + (0.5 - cy) * 1.2 * slack;
-
     return { gx, gy, R };
   }
-
   const gx = W / 2 + (0.5 - cx) * W * 0.2;
-
   if (cy < 0.5) {
     const R = Math.min(prm.size * S * 0.7, W / 2 - m * 0.5);
     let top = Math.max((cy + 0.2) * H, 0.3 * H);
     top = Math.max(top, H - 1.65 * R);             // at least 0.35 R hides: a clear cut, never a near-tangent
     top = Math.min(top, H - 0.6 * R);              // at least 0.6 R shows
-
     return { gx, gy: top + R, R };
   }
-
   const room = Math.max(S * 0.32, (cy - 0.12) * H - m);
   const R = Math.max(S * 0.16, Math.min(prm.size * S * 0.5, room / 2, W / 2 - m));
-
   return { gx, gy: m + R, R };
 }
 
 /* ------------------------------------------------------------------ colours */
 
-const hueIn = (c, a, b) => { const [, C, h] = color.lch(c);
-
- return C > 0.035 && h >= a && h <= b; };
-
+const hueIn = (c, a, b) => { const [, C, h] = color.lch(c); return C > 0.035 && h >= a && h <= b; };
 const violet = c => hueIn(c, 275, 350);
-
 // a colour that reads on bg: c itself, or c with its lightness moved a little; null when that takes much
 function readableOn(bg, c, min) {
-  if (color.contrast(bg, c) >= min) {return c;}
-
-  const L0 = color.lab(c)[0]; const dir = color.lab(bg)[0] >= 0.6 ? -1 : 1;
-
+  if (color.contrast(bg, c) >= min) return c;
+  const L0 = color.lab(c)[0], dir = color.lab(bg)[0] >= 0.6 ? -1 : 1;
   for (let d = 0.02; d <= 0.16; d += 0.02) {
     const out = color.withLightness(c, L0 + dir * d);
-
-    if (color.contrast(bg, out) >= min) {return out;}
+    if (color.contrast(bg, out) >= min) return out;
   }
-
   return null;
 }
 
@@ -397,21 +316,18 @@ function tones(P, prm) {
   const { bg, ink, accent } = P;
   const dark = color.isDark(bg);
   const g = prm.glow;
-  const Lb = color.lab(bg)[0]; const Li = color.lab(ink)[0];
+  const Lb = color.lab(bg)[0], Li = color.lab(ink)[0];
   const inkGrey = color.chroma(ink) < 0.035;
   // the accent may tint the dots only when it agrees with the ink, is not violet, and (on light grounds,
   // where it is mixed toward a dark ink) is not a yellow that would turn olive
   let tint = !violet(accent) && (inkGrey || color.hueDistance(ink, accent) <= 55);
-
-  if (!dark && hueIn(accent, 75, 125) && (inkGrey || color.hueDistance(ink, accent) > 25)) {tint = false;}
-
+  if (!dark && hueIn(accent, 75, 125) && (inkGrey || color.hueDistance(ink, accent) > 25)) tint = false;
   // arcs and nodes: the accent, its lightness nudged to read; the ink when the accent cannot read
   const arc = readableOn(bg, accent, 2.2) || color.mix(ink, bg, 0.12);
   const off = c => violet(c) && !violet(bg);    // an area colour that turned violet in the mix
 
   if (kind === 'colour') {
     const up = Li >= Lb; // a light ink lights the halo; a dark ink on a light field would only smudge it
-
     return {
       kind, dark, gain: 0.78, arc, head: color.mix(arc, '#ffffff', 0.35),
       // a dark ink mixed far toward a light colour field turns olive or brown, so it stays near the ink
@@ -421,19 +337,13 @@ function tones(P, prm) {
       rim: up ? color.mix(bg, ink, 0.45) : color.adjust(bg, { l: 0.13, c: 0.88 }), rimA: (up ? 0.14 : 0.3) * g,
     };
   }
-
   if (dark) {
     const src = tint ? color.mix(accent, ink, 0.25) : ink;
-    let lit = color.mix(bg, src, 0.15 * g); let edge = color.mix(bg, tint ? accent : ink, 0.012 * g);
-
+    let lit = color.mix(bg, src, 0.15 * g), edge = color.mix(bg, tint ? accent : ink, 0.012 * g);
     if (off(lit) || off(edge)) { lit = color.lighten(bg, 0.05 * g); edge = color.lighten(bg, 0.004 * g); }
-
-    let halo = tint ? accent : ink; let rim = tint ? color.mix(accent, ink, 0.2) : ink;
-
-    if (off(color.mix(bg, halo, 0.3))) {halo = color.lighten(bg, 0.25);}
-
-    if (off(color.mix(bg, rim, 0.3))) {rim = color.lighten(bg, 0.3);}
-
+    let halo = tint ? accent : ink, rim = tint ? color.mix(accent, ink, 0.2) : ink;
+    if (off(color.mix(bg, halo, 0.3))) halo = color.lighten(bg, 0.25);
+    if (off(color.mix(bg, rim, 0.3))) rim = color.lighten(bg, 0.3);
     return {
       kind, dark, gain: 0.85, arc, head: color.mix(arc, '#ffffff', 0.55),
       dot: tint ? color.mix(ink, accent, 0.3) : ink,
@@ -441,11 +351,8 @@ function tones(P, prm) {
       lit, edge, halo, haloA: 0.15 * g, rim, rimA: 0.16 * g,
     };
   }
-
   let edge = color.mix(bg, ink, 0.07 * g);
-
-  if (off(edge)) {edge = color.darken(bg, 0.03 * g);}
-
+  if (off(edge)) edge = color.darken(bg, 0.03 * g);
   return {
     kind, dark, gain: 0.68, arc, head: arc,
     dot: tint ? color.mix(ink, accent, 0.3) : ink,
@@ -493,7 +400,6 @@ void main() {
   vec2 c = s / u_res * 2.0 - 1.0;
   gl_Position = vec4(c.x, -c.y, 0.0, 1.0);
 }`;
-
 const FS = `
 precision mediump float;
 varying float v_a, v_r;
@@ -509,24 +415,18 @@ void main() {
 
 function makeGL(canvas) {
   let gl = null;
-
-  try { gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false }); } catch { gl = null; }
-
-  if (!gl) {return null;}
-
+  try { gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false }); } catch (_) { gl = null; }
+  if (!gl) return null;
   try {
     const sh = (type, src) => {
       const s = gl.createShader(type);
       gl.shaderSource(s, src);
       gl.compileShader(s);
-
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) {throw new Error(gl.getShaderInfoLog(s));}
-
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s));
       return s;
     };
-
     const prog = gl.createProgram();
-    const v = sh(gl.VERTEX_SHADER, VS); const f = sh(gl.FRAGMENT_SHADER, FS);
+    const v = sh(gl.VERTEX_SHADER, VS), f = sh(gl.FRAGMENT_SHADER, FS);
     gl.attachShader(prog, v);
     gl.attachShader(prog, f);
     gl.bindAttribLocation(prog, 0, 'a_pos');
@@ -534,19 +434,13 @@ function makeGL(canvas) {
     gl.linkProgram(prog);
     gl.deleteShader(v);
     gl.deleteShader(f);
-
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS) && !gl.isContextLost()) {throw new Error(gl.getProgramInfoLog(prog));}
-
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(prog));
     const u = {};
-
-    for (const n of ['rot', 'res', 'globe', 'dot', 'pass', 'k', 'light', 'calm', 'col', 'col2']) {u[n] = gl.getUniformLocation(prog, `u_${  n}`);}
-
+    for (const n of ['rot', 'res', 'globe', 'dot', 'pass', 'k', 'light', 'calm', 'col', 'col2']) u[n] = gl.getUniformLocation(prog, 'u_' + n);
     return { gl, prog, buf: gl.createBuffer(), u, n: 0 };
-  } catch (error) {
-    console.warn(`dotted-globe: ${  error.message}`);
-
-    try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* gone */ }
-
+  } catch (err) {
+    console.warn('dotted-globe: ' + err.message);
+    try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch (_) { /* gone */ }
     return null;
   }
 }
@@ -558,25 +452,20 @@ function mountGlobe(el, { palette, params: given, seed }) {
   let prm = resolveParams(params, given);
   const sd = hashSeed(seed ?? 1);
   const cs = getComputedStyle(el);
-
-  if (cs.position === 'static') {el.style.position = 'relative';}
-
-  if (cs.isolation !== 'isolate') {el.style.isolation = 'isolate';}
-
+  if (cs.position === 'static') el.style.position = 'relative';
+  if (cs.isolation !== 'isolate') el.style.isolation = 'isolate';
   const ownBg = !!el.dataset.fxOwnBg || !cs.backgroundColor || cs.backgroundColor === 'transparent' || /rgba\(.*,\s*0\)$/.test(cs.backgroundColor);
-
   if (ownBg) { el.style.backgroundColor = P.bg; el.dataset.fxOwnBg = '1'; }
-
   let T = tones(P, prm);
   const r0 = rng(`globe:${sd}`);
   const view = VIEWS[Math.floor(r0() * VIEWS.length)] + (r0() - 0.5) * 16;
   const roll = (r0() - 0.5) * 22 * DEG;
   const free0 = r0() * 360;
 
-  let H = 0; let L = null; let W = 0; let box = null; let dpr = 1; let pl = null; let hubs = []; let land = null; let landKey = '';
-  let dead = false; let dotsCv = null; let fallbackOn = false; let glr = null; let losses = 0; let shown = false; let use2D = false;
-  let arcCache = new Map(); let stillSet = null; let headSprite = null; let lastT = 0; let acc = 0;
-  let rebuildTimer = 0; let releaseTimer = 0; let fbEls = []; let glDone = null;
+  let W = 0, H = 0, dpr = 1, pl = null, box = null, L = null, hubs = [], landKey = '', land = null;
+  let shown = false, fallbackOn = false, dead = false, use2D = false, glr = null, dotsCv = null, losses = 0;
+  let arcCache = new Map(), stillSet = null, headSprite = null, lastT = 0, acc = 0;
+  let rebuildTimer = 0, releaseTimer = 0, fbEls = [], glDone = null;
   // this globe's place in the page's WebGL budget: off screen, the budget may free it for another effect
   const holder = { seen: 0, get visible() { return lc.visible; }, release: () => releaseGL() };
   const lattices = new Map();
@@ -586,17 +475,14 @@ function mountGlobe(el, { palette, params: given, seed }) {
     c.className = 'fx-canvas';
     c.setAttribute('aria-hidden', 'true');
     Object.assign(c.style, { position: 'absolute', left: '0', top: '0', display: 'block', zIndex: '-1', pointerEvents: 'none', opacity: shown ? '1' : '0', transition: 'opacity .6s ease' });
-
     return c;
   };
-
-  const ground = mk(); const over = mk();
+  const ground = mk(), over = mk();
   const grainEl = document.createElement('div');
   grainEl.setAttribute('aria-hidden', 'true');
   const gctx = ground.getContext('2d');
   const ctx = over.getContext('2d');
-
-  if (config.forceFallback || !gctx || !ctx) {fallbackOn = true;}
+  if (config.forceFallback || !gctx || !ctx) fallbackOn = true;
   else {
     el.insertBefore(over, el.firstChild);
     el.insertBefore(grainEl, over);
@@ -605,18 +491,16 @@ function mountGlobe(el, { palette, params: given, seed }) {
 
   /* ---- the still CSS stand-in: a lit body, a halo and two dot layers masked into a sphere ---- */
   function fallbackPaint() {
-    const w = W || el.clientWidth || 1200; const h = H || el.clientHeight || 675;
+    const w = W || el.clientWidth || 1200, h = H || el.clientHeight || 675;
     const { gx, gy, R } = pl || place(w, h, prm, sd);
-    const px = v => `${v.toFixed(1)}px`; const at = `${px(gx)} ${px(gy)}`;
+    const px = v => `${v.toFixed(1)}px`, at = `${px(gx)} ${px(gy)}`;
     el.style.background = `${grainCSS(T.dark ? 0.045 : 0.05)}, ` +
       `radial-gradient(circle at ${at}, ${rgba(T.halo, 0)} ${px(R)}, ${rgba(T.halo, T.haloA * 0.5)} ${px(R + 1)}, ${rgba(T.halo, 0)} ${px(R * 1.25)}), ` +
       `radial-gradient(circle at ${at}, transparent ${px(R - 0.5)}, ${P.bg} ${px(R + 0.5)}), ` +
       `radial-gradient(circle at ${px(gx - 0.38 * R)} ${px(gy - 0.42 * R)}, ${T.lit}, ${T.edge} ${px(R * 1.5)}), ${P.bg}`;
-    const sp = Math.max(8, 2 * Math.round(prm.spacing * 0.6)); const d = Math.max(0.8, prm.dot);
-
+    const sp = Math.max(8, 2 * Math.round(prm.spacing * 0.6)), d = Math.max(0.8, prm.dot);
     const layer = (i, shift, dot, alpha, mask) => {
       let e = fbEls[i];
-
       if (!e) {
         e = document.createElement('div');
         e.setAttribute('aria-hidden', 'true');
@@ -624,59 +508,49 @@ function mountGlobe(el, { palette, params: given, seed }) {
         el.insertBefore(e, el.firstChild);
         fbEls[i] = e;
       }
-
-      const ox = Math.round(gx) + shift; const oy = Math.round(gy) + shift;
+      const ox = Math.round(gx) + shift, oy = Math.round(gy) + shift;
       e.style.background = `radial-gradient(circle, ${rgba(T.dot, alpha)} 0 ${dot}px, transparent ${dot + 0.7}px) ${ox - sp / 2}px ${oy - sp / 2}px / ${sp}px ${sp}px`;
       e.style.webkitMaskImage = mask;
       e.style.maskImage = mask;
     };
-
     // the front: an even grid (whole-pixel cells, so no dot smears) that thins toward the rim; the
     // limb: the same grid shifted half a cell fills in, twice the density, as foreshortening packs the
     // dots there
     layer(0, 0, d, T.gain * 0.8, `radial-gradient(circle at ${at}, #000 0, rgba(0,0,0,.85) ${px(R * 0.45)}, rgba(0,0,0,.3) ${px(R * 0.9)}, transparent ${px(R)})`);
     layer(1, sp / 2, d * 0.8, T.gain * 0.6, `radial-gradient(circle at ${at}, transparent ${px(R * 0.6)}, rgba(0,0,0,.7) ${px(R * 0.86)}, rgba(0,0,0,.4) ${px(R * 0.97)}, transparent ${px(R)})`);
   }
-
   function applyFallback(reason) {
     fallbackOn = true;
     releaseGL();
-
-    for (const c of [ground, over, grainEl]) {c.remove();}
-
+    for (const c of [ground, over, grainEl]) c.remove();
     fallbackPaint();
     el.dataset.fxFallback = reason;
   }
 
   /* ---- the body, halo and rim light: painted on resize and palette change ---- */
   function paintGround() {
-    const g = gctx; const { gx, gy, R } = pl; const k = scaleOf(ground);
+    const g = gctx, { gx, gy, R } = pl, k = scaleOf(ground);
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, ground.width, ground.height);
     g.setTransform(k, 0, 0, k, -box.x * k, -box.y * k);
-
     if (T.haloA > 0.001) {
       const R1 = R * 1.25;
       const hg = g.createRadialGradient(gx, gy, R * 0.94, gx, gy, R1);
-
       for (let i = 0; i <= 10; i++) { const s = i / 10; hg.addColorStop(s, rgba(T.halo, T.haloA * Math.exp(-s * s * 4.2) * (1 - s))); }
-
       g.fillStyle = hg;
       g.fillRect(gx - R1, gy - R1, R1 * 2, R1 * 2);
     }
-
     g.save();
     g.beginPath();
     g.arc(gx, gy, R, 0, Math.PI * 2);
     g.clip();
-    const lx = gx - 0.38 * R; const ly = gy - 0.42 * R;
+    const lx = gx - 0.38 * R, ly = gy - 0.42 * R;
     const bd = g.createRadialGradient(lx, ly, 0, lx, ly, R * 1.6);
     bd.addColorStop(0, T.lit);
     bd.addColorStop(0.45, color.mix(T.lit, T.edge, 0.45));
     bd.addColorStop(1, T.edge);
     g.fillStyle = bd;
     g.fillRect(gx - R, gy - R, R * 2, R * 2);
-
     if (T.rimA > 0.001) {
       // a thin lit atmosphere just inside the limb
       const rg = g.createRadialGradient(gx, gy, R * 0.8, gx, gy, R);
@@ -686,205 +560,142 @@ function mountGlobe(el, { palette, params: given, seed }) {
       g.fillStyle = rg;
       g.fillRect(gx - R, gy - R, R * 2, R * 2);
     }
-
     g.restore();
     // a still grain over the whole frame (one CSS tile), so the body's soft gradient never bands
     Object.assign(grainEl.style, { position: 'absolute', inset: '0', zIndex: '-1', pointerEvents: 'none', borderRadius: 'inherit', backgroundImage: grainCSS(T.dark ? 0.045 : 0.05) });
   }
-
   function makeHead() {
-    const S = 32; const c = document.createElement('canvas');
+    const S = 32, c = document.createElement('canvas');
     c.width = c.height = S;
     const x = c.getContext('2d');
     const gr = x.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
-
     for (let i = 0; i <= 8; i++) { const s = i / 8; gr.addColorStop(s, rgba(T.head, Math.exp(-s * s * 6) * (1 - s))); }
-
     x.fillStyle = gr;
     x.fillRect(0, 0, S, S);
-
     return c;
   }
 
   /* ---- WebGL: made when the globe comes on screen, released a few seconds after it leaves ---- */
   function onLost(e) {
     e.preventDefault();
-
-    if (dead) {return;}
-
+    if (dead) return;
     const c = dotsCv;
     glr = null; dotsCv = null;
-
     if (glDone) { glDone(); glDone = null; }
-
     if (c) { c.removeEventListener('webglcontextlost', onLost); c.remove(); }
-
     if (++losses > 2) { use2D = true; fit(true); }
-
-    setTimeout(() => { if (!dead) {lc.redraw();} }, 60);
+    setTimeout(() => { if (!dead) lc.redraw(); }, 60);
   }
-
   function ensureGL() {
-    if (glr || use2D || dead || fallbackOn) {return;}
-
+    if (glr || use2D || dead || fallbackOn) return;
     const c = mk();
     glDone = glBudget(holder);
     const r = makeGL(c);
-
-    if (!r) { glDone(); glDone = null; use2D = true; fit(true);
-
- return; }
-
+    if (!r) { glDone(); glDone = null; use2D = true; fit(true); return; }
     glr = r; dotsCv = c;
     c.addEventListener('webglcontextlost', onLost);
     sizeCanvas(c);
     el.insertBefore(c, over);
     upload();
   }
-
   function releaseGL() {
     clearTimeout(releaseTimer);
     releaseTimer = 0;
-    const r = glr; const c = dotsCv;
+    const r = glr, c = dotsCv;
     glr = null; dotsCv = null;
-
     if (glDone) { glDone(); glDone = null; }
-
-    if (c) {c.removeEventListener('webglcontextlost', onLost);}
-
+    if (c) c.removeEventListener('webglcontextlost', onLost);
     if (r && !r.gl.isContextLost()) {
-      try { r.gl.deleteBuffer(r.buf); r.gl.deleteProgram(r.prog); r.gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* gone */ }
+      try { r.gl.deleteBuffer(r.buf); r.gl.deleteProgram(r.prog); r.gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch (_) { /* gone */ }
     }
-
-    if (c) {c.remove();}
+    if (c) c.remove();
   }
 
   /* ---- layout and data ---- */
   function upload() {
-    if (!glr || !L) {return;}
-
-    const g = glr.gl; const n = L.N; const data = new Float32Array(n * 5);
-
+    if (!glr || !L) return;
+    const g = glr.gl, n = L.N, data = new Float32Array(n * 5);
     for (let i = 0; i < n; i++) {
       data[i * 5] = L.pos[i * 3]; data[i * 5 + 1] = L.pos[i * 3 + 1]; data[i * 5 + 2] = L.pos[i * 3 + 2];
       data[i * 5 + 3] = L.land[i]; data[i * 5 + 4] = L.rnd[i];
     }
-
     g.bindBuffer(g.ARRAY_BUFFER, glr.buf);
     g.bufferData(g.ARRAY_BUFFER, data, g.STATIC_DRAW);
     glr.n = n;
   }
-
   // the dot count follows the radius in 10% steps, so most resizes keep the lattice
   function wantN() {
     const sp = use2D ? Math.max(prm.spacing, 10) : prm.spacing;
-    const Rq = 1.1 ** Math.round(Math.log(Math.max(20, pl.R)) / Math.log(1.1));
-
-    return Math.round(Math.min(36_000, Math.max(300, (4 * Math.PI * Rq * Rq) / (sp * sp))));
+    const Rq = Math.pow(1.1, Math.round(Math.log(Math.max(20, pl.R)) / Math.log(1.1)));
+    return Math.round(Math.min(36000, Math.max(300, (4 * Math.PI * Rq * Rq) / (sp * sp))));
   }
-
   function latticeFor(N) {
     const key = `${landKey}|${N}`;
     let Lx = lattices.get(key);
-
     if (!Lx) {
       Lx = lattice(N, sd, land);
       Lx.key = key;
       lattices.set(key, Lx);
-
-      if (lattices.size > 3) {lattices.delete(lattices.keys().next().value);}
+      if (lattices.size > 3) lattices.delete(lattices.keys().next().value);
     }
-
     return Lx;
   }
-
   function setLand() {
     const key = prm.map >= 0.5 && earthSampler() ? 'earth' : `noise:${prm.land}`;
-
-    if (key === landKey) {return false;}
-
+    if (key === landKey) return false;
     landKey = key;
     land = landFn(prm, sd);
     lattices.clear();
     hubs = pickHubs(prm, sd, land);
     arcCache = new Map();
     stillSet = null;
-
     return true;
   }
-
   // a new lattice at once when there is none (or the land changed); after a resize it waits 150 ms and
   // the old one is drawn at the new size meanwhile
   function ensureLattice(now) {
     const N = wantN();
-
-    if (L && L.key === `${landKey}|${N}`) {return;}
-
+    if (L && L.key === `${landKey}|${N}`) return;
     clearTimeout(rebuildTimer);
     rebuildTimer = 0;
-
-    if (!L || now) { L = latticeFor(N); upload();
-
- return; }
-
+    if (!L || now) { L = latticeFor(N); upload(); return; }
     rebuildTimer = setTimeout(() => {
       rebuildTimer = 0;
-
-      if (dead || fallbackOn) {return;}
-
+      if (dead || fallbackOn) return;
       L = latticeFor(wantN());
       upload();
       lc.redraw();
     }, 150);
   }
-
   // the body is soft gradients only, so its canvas stays at 1x; dots and arcs get the full (capped) DPR
   const scaleOf = c => (c === ground ? Math.min(dpr, 1) : dpr);
-
   function sizeCanvas(c) {
     const k = scaleOf(c);
-    const cw = Math.max(1, Math.round(box.w * k)); const ch = Math.max(1, Math.round(box.h * k));
-
-    if (c.width !== cw) {c.width = cw;}
-
-    if (c.height !== ch) {c.height = ch;}
-
+    const cw = Math.max(1, Math.round(box.w * k)), ch = Math.max(1, Math.round(box.h * k));
+    if (c.width !== cw) c.width = cw;
+    if (c.height !== ch) c.height = ch;
     Object.assign(c.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` });
   }
-
   function fit(force) {
-    const w = el.clientWidth; const h = el.clientHeight;
-
-    if (!w || !h) {return false;}
-
+    const w = el.clientWidth, h = el.clientHeight;
+    if (!w || !h) return false;
     const d = Math.min(window.devicePixelRatio || 1, use2D ? MAX_DPR_2D : MAX_DPR);
-
-    if (!force && w === W && h === H && d === dpr && L) {return false;}
-
+    if (!force && w === W && h === H && d === dpr && L) return false;
     const moved = w !== W || h !== H;
     W = w; H = h; dpr = d;
     pl = place(W, H, prm, sd);
-
-    if (fallbackOn) { fallbackPaint();
-
- return false; }
-
+    if (fallbackOn) { fallbackPaint(); return false; }
     const k = BOX * pl.R;
-    const x0 = Math.max(0, Math.floor(pl.gx - k)); const y0 = Math.max(0, Math.floor(pl.gy - k));
-    const x1 = Math.min(W, Math.ceil(pl.gx + k)); const y1 = Math.min(H, Math.ceil(pl.gy + k));
+    const x0 = Math.max(0, Math.floor(pl.gx - k)), y0 = Math.max(0, Math.floor(pl.gy - k));
+    const x1 = Math.min(W, Math.ceil(pl.gx + k)), y1 = Math.min(H, Math.ceil(pl.gy + k));
     box = { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
-
-    for (const c of [ground, over, dotsCv]) {if (c) {sizeCanvas(c);}}
-
+    for (const c of [ground, over, dotsCv]) if (c) sizeCanvas(c);
     setLand();
     ensureLattice(!moved);
     paintGround();
-
     // arcs not yet born are chosen again for the new layout; the live one stays
-    for (const [kk, a] of arcCache) {if (!a || a.born > lastT) {arcCache.delete(kk);}}
-
+    for (const [kk, a] of arcCache) if (!a || a.born > lastT) arcCache.delete(kk);
     stillSet = null;
-
     return true;
   }
 
@@ -894,86 +705,63 @@ function mountGlobe(el, { palette, params: given, seed }) {
   const calmRadius = () => (0.35 + 0.4 * prm.calm) * H;
   const calmAt = (x, y) => prm.calm * (1 - sstep(calmRadius() * 0.35, calmRadius(), Math.hypot(x - prm.calmX * W, y - prm.calmY * H)));
   const screen = p => [pl.gx + p[0] * pl.R, pl.gy - p[1] * pl.R];
-
   // a hub can carry an arc at matrix m when it faces the viewer, is inside the frame and off the text
   function hubOk(m) {
     return hubs.map(h => {
       const p = rot(m, h[0], h[1], h[2]);
-
-      if (p[2] < 0.45) {return false;}
-
+      if (p[2] < 0.45) return false;
       const [x, y] = screen(p);
-
       return x > W * 0.05 && x < W * 0.95 && y > H * 0.08 && y < H * 0.92 && calmAt(x, y) < 0.3;
     });
   }
-
   function pairs(okA, okB, r) {
     const out = [];
-    const lo = Math.cos(74 * DEG); const hi = Math.cos(22 * DEG);
-
-    for (let i = 0; i < hubs.length; i++) {for (let j = i + 1; j < hubs.length; j++) {
-      if (!okA[i] || !okA[j] || !okB[i] || !okB[j]) {continue;}
-
-      const a = hubs[i]; const b = hubs[j]; const c = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-
-      if (c < lo || c > hi) {continue;}
-
+    const lo = Math.cos(74 * DEG), hi = Math.cos(22 * DEG);
+    for (let i = 0; i < hubs.length; i++) for (let j = i + 1; j < hubs.length; j++) {
+      if (!okA[i] || !okA[j] || !okB[i] || !okB[j]) continue;
+      const a = hubs[i], b = hubs[j], c = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      if (c < lo || c > hi) continue;
       out.push(r() < 0.5 ? [i, j] : [j, i]);
-    }}
-
+    }
     return out;
   }
-
   // arc k is born at (k - 0.5) * period; its two hubs follow from the seed and k alone, so a frozen
   // clock or a still frame always shows the same scene
   function arcFor(k) {
-    if (arcCache.has(k)) {return arcCache.get(k);}
-
+    if (arcCache.has(k)) return arcCache.get(k);
     const born = (k - 0.5) * prm.arcs;
     const r = rng(`arc:${sd}:${k}`);
     const list = pairs(hubOk(matAt(born)), hubOk(matAt(born + LIFE)), r);
     const pick = list.length ? list[Math.floor(r() * list.length)] : null;
     const arc = pick ? { i: pick[0], j: pick[1], born } : null;
-
-    if (arcCache.size > 48) {arcCache.delete(arcCache.keys().next().value);}
-
+    if (arcCache.size > 48) arcCache.delete(arcCache.keys().next().value);
     arcCache.set(k, arc);
-
     return arc;
   }
-
   // reduced motion: two finished arcs from one shared hub, no busier than the live globe
   function stillArcs(t) {
-    if (stillSet && stillSet.t === t) {return stillSet.arcs;}
-
+    if (stillSet && stillSet.t === t) return stillSet.arcs;
     const r = rng(`still:${sd}`);
     const ok = hubOk(matAt(t));
     const list = pairs(ok, ok, r);
     const arcs = [];
-
     if (list.length) {
       const [i, j] = list.splice(Math.floor(r() * list.length), 1)[0];
       arcs.push({ i, j, born: t - DRAW - HOLD * 0.5 });
       const idx = list.findIndex(([a, b]) => a === i || b === i || a === j || b === j);
-
-      if (idx !== -1) { const [a, b] = list[idx]; arcs.push({ i: a, j: b, born: t - DRAW - HOLD * 0.5 }); }
+      if (idx >= 0) { const [a, b] = list[idx]; arcs.push({ i: a, j: b, born: t - DRAW - HOLD * 0.5 }); }
     }
-
     stillSet = { t, arcs };
-
     return arcs;
   }
 
   /* ---- drawing (2D contexts work in CSS px of the frame; the transform maps them into the box) ---- */
   function glDraw(m) {
-    const g = glr.gl; const U = glr.u;
+    const g = glr.gl, U = glr.u;
     g.viewport(0, 0, dotsCv.width, dotsCv.height);
     g.clearColor(0, 0, 0, 0);
     g.clear(g.COLOR_BUFFER_BIT);
-
-    if (!glr.n) {return;}
-
+    if (!glr.n) return;
     g.useProgram(glr.prog);
     g.enable(g.BLEND);
     g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
@@ -991,82 +779,63 @@ function mountGlobe(el, { palette, params: given, seed }) {
     g.uniform4f(U.calm, (prm.calmX * W - box.x) * dpr, (prm.calmY * H - box.y) * dpr, calmRadius() * dpr, prm.calm * 0.85);
     g.uniform3fv(U.col, color.rgb(T.dot));
     g.uniform3fv(U.col2, color.rgb(T.dot2));
-
     if (prm.back > 0) { g.uniform1f(U.pass, 0); g.drawArrays(g.POINTS, 0, glr.n); }
-
     g.uniform1f(U.pass, 1);
     g.drawArrays(g.POINTS, 0, glr.n);
   }
-
   // the same dots on the 2D canvas when WebGL is missing: grouped by alpha into a few filled paths
   function dots2D(m) {
-    const B = 12; const paths = Array.from({ length: B }, () => new Path2D());
+    const B = 12, paths = Array.from({ length: B }, () => new Path2D());
     const used = new Uint8Array(B);
-    const n = L.N; const {R} = pl;
-
+    const n = L.N, R = pl.R;
     for (let i = 0; i < n; i++) {
-      const x0 = L.pos[i * 3]; const y0 = L.pos[i * 3 + 1]; const z0 = L.pos[i * 3 + 2];
+      const x0 = L.pos[i * 3], y0 = L.pos[i * 3 + 1], z0 = L.pos[i * 3 + 2];
       const z = m[6] * x0 + m[7] * y0 + m[8] * z0;
-
-      if (z < 0 && prm.back <= 0) {continue;}
-
-      const x = m[0] * x0 + m[1] * y0 + m[2] * z0; const y = m[3] * x0 + m[4] * y0 + m[5] * z0;
+      if (z < 0 && prm.back <= 0) continue;
+      const x = m[0] * x0 + m[1] * y0 + m[2] * z0, y = m[3] * x0 + m[4] * y0 + m[5] * z0;
       const lv = L.land[i];
-      let a; let r;
-
+      let a, r;
       if (z >= 0) {
         const lit = 0.68 + 0.32 * Math.max(0, x * LIGHT[0] + y * LIGHT[1] + z * LIGHT[2]);
-        a = (0.1 + 0.9 * z ** 0.8) * lit * (prm.sea + (1 - prm.sea) * lv);
+        a = (0.1 + 0.9 * Math.pow(z, 0.8)) * lit * (prm.sea + (1 - prm.sea) * lv);
         r = prm.dot * (0.55 + 0.45 * z) * (0.72 + 0.28 * lv);
       } else {
         a = prm.back * (0.4 + 0.6 * (1 + z)) * (prm.sea * 0.5 + (1 - prm.sea * 0.5) * lv);
         r = prm.dot * 0.6;
       }
-
-      const sx = pl.gx + x * R; const sy = pl.gy - y * R;
+      const sx = pl.gx + x * R, sy = pl.gy - y * R;
       a *= T.gain * (1 - 0.85 * calmAt(sx, sy));
-
-      if (a < 0.01) {continue;}
-
+      if (a < 0.01) continue;
       const b = Math.min(B - 1, Math.floor(a * B));
       const rr = Math.max(0.5, r);
       paths[b].moveTo(sx + rr, sy);
       paths[b].arc(sx, sy, rr, 0, Math.PI * 2);
       used[b] = 1;
     }
-
     ctx.fillStyle = T.dot;
-
-    for (let b = 0; b < B; b++) {if (used[b]) { ctx.globalAlpha = (b + 0.5) / B; ctx.fill(paths[b]); }}
-
+    for (let b = 0; b < B; b++) if (used[b]) { ctx.globalAlpha = (b + 0.5) / B; ctx.fill(paths[b]); }
     ctx.globalAlpha = 1;
   }
-
   // points of the arc from hub a to hub b up to share `upto`, lifted off the surface, with visibility
   function arcPath(a, b, upto, m) {
     const c = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
-    const om = Math.acos(c); const so = Math.sin(om) || 1e-6;
+    const om = Math.acos(c), so = Math.sin(om) || 1e-6;
     const lift = 0.08 + 0.26 * (om / (Math.PI / 2));
     const n = Math.max(2, Math.ceil(upto * 64));
     const pts = new Float32Array((n + 1) * 3);
-
     for (let i = 0; i <= n; i++) {
       const s = (i / n) * upto;
-      const wa = Math.sin((1 - s) * om) / so; const wb = Math.sin(s * om) / so; const h = 1 + lift * Math.sin(Math.PI * s);
+      const wa = Math.sin((1 - s) * om) / so, wb = Math.sin(s * om) / so, h = 1 + lift * Math.sin(Math.PI * s);
       const p = rot(m, (wa * a[0] + wb * b[0]) * h, (wa * a[1] + wb * b[1]) * h, (wa * a[2] + wb * b[2]) * h);
       const vis = p[2] >= 0 ? 1 : 1 - (1 - sstep(0.985, 1.02, Math.hypot(p[0], p[1]))) * sstep(0, 0.05, -p[2]);
       pts[i * 3] = pl.gx + p[0] * pl.R; pts[i * 3 + 1] = pl.gy - p[1] * pl.R; pts[i * 3 + 2] = vis;
     }
-
     return pts;
   }
-
   function strokeArc(pts, alpha) {
     const n = pts.length / 3;
-    const x0 = pts[0]; const y0 = pts[1]; const x1 = pts[(n - 1) * 3]; const y1 = pts[(n - 1) * 3 + 1];
-
-    if (Math.hypot(x1 - x0, y1 - y0) < 0.5) {return;}
-
+    const x0 = pts[0], y0 = pts[1], x1 = pts[(n - 1) * 3], y1 = pts[(n - 1) * 3 + 1];
+    if (Math.hypot(x1 - x0, y1 - y0) < 0.5) return;
     const gr = ctx.createLinearGradient(x0, y0, x1, y1);
     gr.addColorStop(0, rgba(T.arc, alpha * 0.08));
     gr.addColorStop(0.5, rgba(T.arc, alpha * 0.42));
@@ -1077,16 +846,12 @@ function mountGlobe(el, { palette, params: given, seed }) {
     ctx.lineJoin = 'round';
     ctx.beginPath();
     let pen = false;
-
     for (let i = 0; i < n; i++) {
       if (pts[i * 3 + 2] < 0.5) { pen = false; continue; }
-
-      if (pen) {ctx.lineTo(pts[i * 3], pts[i * 3 + 1]);} else { ctx.moveTo(pts[i * 3], pts[i * 3 + 1]); pen = true; }
+      if (pen) ctx.lineTo(pts[i * 3], pts[i * 3 + 1]); else { ctx.moveTo(pts[i * 3], pts[i * 3 + 1]); pen = true; }
     }
-
     ctx.stroke();
   }
-
   function dot(x, y, r, fill, a) {
     ctx.globalAlpha = a;
     ctx.fillStyle = fill;
@@ -1094,7 +859,6 @@ function mountGlobe(el, { palette, params: given, seed }) {
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
-
   function ring(x, y, r, stroke, a, w = 1) {
     ctx.globalAlpha = a;
     ctx.strokeStyle = stroke;
@@ -1106,48 +870,38 @@ function mountGlobe(el, { palette, params: given, seed }) {
 
   function drawNetwork(t, m, still) {
     const live = [];
-
     if (prm.arcs > 0 && hubs.length > 1) {
-      if (still) {live.push(...stillArcs(t));}
+      if (still) live.push(...stillArcs(t));
       else {
         const P0 = prm.arcs;
-
         for (let k = Math.max(0, Math.floor((t - LIFE) / P0 + 0.5)); k <= Math.floor(t / P0 + 0.5); k++) {
           const a = arcFor(k);
-
-          if (a && t >= a.born && t < a.born + LIFE) {live.push(a);}
+          if (a && t >= a.born && t < a.born + LIFE) live.push(a);
         }
       }
     }
-
     // hubs: small steady nodes that never change with the traffic
     hubs.forEach(h => {
       const p = rot(m, h[0], h[1], h[2]);
-
-      if (p[2] <= 0.15) {return;}
-
+      if (p[2] <= 0.15) return;
       const [x, y] = screen(p);
       // nodes near the rim fade out early, so none sits on the limb as a stray speck
       const fade = sstep(0.15, 0.5, p[2]) * (1 - 0.9 * calmAt(x, y));
-
-      if (fade < 0.01) {return;}
-
+      if (fade < 0.01) return;
       dot(x, y, 1.6, T.arc, fade * 0.7);
       ring(x, y, 4.2, T.arc, fade * 0.2);
     });
-
     for (const a of live) {
       const age = t - a.born;
       const head = still ? 1 : easeInOut(Math.min(1, age / DRAW));
       const f = still ? 1 : (age > DRAW + HOLD ? 1 - (age - DRAW - HOLD) / FADE : 1) * sstep(0, 0.25, age);
-      const A = hubs[a.i]; const B = hubs[a.j];
+      const A = hubs[a.i], B = hubs[a.j];
       const pts = arcPath(A, B, Math.max(0.002, head), m);
       const n = pts.length / 3;
-      const hx = pts[(n - 1) * 3]; const hy = pts[(n - 1) * 3 + 1];
+      const hx = pts[(n - 1) * 3], hy = pts[(n - 1) * 3 + 1];
       const cm = 1 - 0.85 * calmAt((pts[0] + hx) / 2, (pts[1] + hy) / 2);
       ctx.globalAlpha = 1;
       strokeArc(pts, (T.dark ? 0.9 : 0.95) * f * cm);
-
       if (!still && head < 1 && pts[(n - 1) * 3 + 2] > 0.5) {
         // the travelling head: a small soft point
         const s = 8;
@@ -1155,7 +909,6 @@ function mountGlobe(el, { palette, params: given, seed }) {
         ctx.drawImage(headSprite, hx - s / 2, hy - s / 2, s, s);
         dot(hx, hy, 1.3, T.head, f * cm);
       }
-
       if (!still && age >= DRAW && age < DRAW + 1) {
         // one faint ring on arrival, 7 px at most
         const q = age - DRAW;
@@ -1163,42 +916,29 @@ function mountGlobe(el, { palette, params: given, seed }) {
         ring(x, y, 2.5 + 4.5 * easeOut(q), T.arc, 0.3 * (1 - q) * (1 - q) * cm);
       }
     }
-
     ctx.globalAlpha = 1;
   }
 
   function draw(t, dt) {
-    if (dead || fallbackOn || !W || !H || !L) {return;}
-
+    if (dead || fallbackOn || !W || !H || !L) return;
     // a 60 fps cap on fast screens (30 without WebGL); stills and redraws always draw
     if (dt > 0) {
       acc += dt;
-
-      if (acc < 1 / (use2D ? 30 : 60) - 0.004) {return;}
-
+      if (acc < 1 / (use2D ? 30 : 60) - 0.004) return;
       acc = 0;
     }
-
     lastT = t;
     const still = !!(reducedQuery && reducedQuery.matches) && config.clock == null;
-
-    if (!use2D) {ensureGL();}
-
+    if (!use2D) ensureGL();
     holder.seen = performance.now();
     const m = matAt(t);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, over.width, over.height);
     ctx.setTransform(dpr, 0, 0, dpr, -box.x * dpr, -box.y * dpr);
-
-    if (glr) {glDraw(m);} else {dots2D(m);}
-
-    if (!headSprite) {headSprite = makeHead();}
-
+    if (glr) glDraw(m); else dots2D(m);
+    if (!headSprite) headSprite = makeHead();
     drawNetwork(t, m, still);
-
-    if (!shown) { shown = true;
-
- for (const c of [ground, over, dotsCv]) {if (c) {c.style.opacity = '1';}} }
+    if (!shown) { shown = true; for (const c of [ground, over, dotsCv]) if (c) c.style.opacity = '1'; }
   }
 
   const lc = lifecycle(el, {
@@ -1209,29 +949,18 @@ function mountGlobe(el, { palette, params: given, seed }) {
     onShow() { clearTimeout(releaseTimer); releaseTimer = 0; },
     onHide() { clearTimeout(releaseTimer); releaseTimer = setTimeout(releaseGL, 4000); },
   });
-
-  if (fallbackOn) {applyFallback(config.forceFallback ? 'forced' : 'no-canvas');}
-
-  const ro = new ResizeObserver(() => { if (fit(false)) {lc.redraw();} });
+  if (fallbackOn) applyFallback(config.forceFallback ? 'forced' : 'no-canvas');
+  const ro = new ResizeObserver(() => { if (fit(false)) lc.redraw(); });
   ro.observe(el);
-
-  if (fit(false)) {lc.redraw();}
+  if (fit(false)) lc.redraw();
 
   function refresh() {
     T = tones(P, prm);
-
-    if (ownBg) {el.style.backgroundColor = P.bg;}
-
+    if (ownBg) el.style.backgroundColor = P.bg;
     headSprite = null;
-
-    if (fallbackOn) { pl = place(W || el.clientWidth || 1200, H || el.clientHeight || 675, prm, sd); fallbackPaint();
-
- return; }
-
-    if (!W || !H) {return;}
-
+    if (fallbackOn) { pl = place(W || el.clientWidth || 1200, H || el.clientHeight || 675, prm, sd); fallbackPaint(); return; }
+    if (!W || !H) return;
     if (setLand()) { L = null; }
-
     fit(true);
     lc.redraw();
   }
@@ -1244,7 +973,6 @@ function mountGlobe(el, { palette, params: given, seed }) {
       prm = resolveParams(params, { ...prm, ...next });
       arcCache = new Map();
       refresh();
-
       return prm;
     },
     setPalette(p) {
@@ -1257,16 +985,11 @@ function mountGlobe(el, { palette, params: given, seed }) {
       lc.destroy();
       ro.disconnect();
       releaseGL();
-
-      for (const c of [ground, over, grainEl]) {c.remove();}
-
-      for (const e of fbEls) {e.remove();}
-
+      for (const c of [ground, over, grainEl]) c.remove();
+      for (const e of fbEls) e.remove();
       fbEls = [];
-
       if (fallbackOn) { el.style.background = ''; delete el.dataset.fxFallback; }
-
-      if (ownBg) {el.style.backgroundColor = P.bg;}
+      if (ownBg) el.style.backgroundColor = P.bg;
     },
     get canvas() { return over; },
     get info() {

@@ -16,17 +16,14 @@ export default function init(root) {
   const page = palette(root);
   b.add(windows(host, chips));
   const effect = root.dataset.cxEffect || 'grain-gradient';
-
   const s = b.add(still(host, effect, {
     palette: accentPalette(page, { lift: 0.16 }),
     seed: root.dataset.cxSeed,
     // still: six chips that drift would be six small loops on one screen
     params: { ...tuned(PARAMS, effect), speed: 0, drift: 0 },
   }));
-
   // the chips keep their plain accent fill until the picture is in place
   s.ready.then(() => root.classList.add('is-live'));
   b.add(() => root.classList.remove('is-live'));
-
   return b;
 }

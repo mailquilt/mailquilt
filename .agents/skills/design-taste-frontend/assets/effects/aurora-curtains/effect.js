@@ -107,7 +107,6 @@ const at = (c, l) => color.withLightness(c, Math.min(0.97, Math.max(0.03, l)));
 function tones(P, kind) {
   const { bg, surface, ink, muted, accent } = P;
   const acc = color.chroma(accent) > 0.03 ? accent : color.mix(ink, muted, 0.3);
-
   if (kind === 'light') {
     // veils of the accent on the page ground: darker where they are dense
     return {
@@ -119,12 +118,10 @@ function tones(P, kind) {
       star: bg,
     };
   }
-
   if (kind === 'colour') {
     // a deep night of the page colour; white-blue light (a far-hued accent would turn grey when added)
     const deep = color.lighten(bg, -0.24);
     const near = color.hueDistance(bg, acc) < 55;
-
     return {
       skyTop: color.lighten(deep, -0.04),
       skyLow: color.mix(deep, bg, 0.55),
@@ -134,9 +131,7 @@ function tones(P, kind) {
       star: color.mix(bg, ink, 0.8),
     };
   }
-
   const dark = bg;
-
   return {
     skyTop: color.lighten(dark, -0.015),
     skyLow: color.mix(color.mix(dark, surface, 0.5), acc, 0.13),
@@ -151,7 +146,6 @@ function uniforms({ palette, params, rng, kind, width, height }) {
   const k = tones(palette, kind);
   const asp = width && height ? width / height : 1.6;
   const r = rng;
-
   const u = {
     u_skyTop: color.vec3(k.skyTop),
     u_skyLow: color.vec3(k.skyLow),
@@ -161,19 +155,15 @@ function uniforms({ palette, params, rng, kind, width, height }) {
     u_starC: color.vec3(k.star),
     u_night: kind === 'light' ? 0 : 1,
   };
-
   // curtains of different lengths and heights, spread across the frame, the nearest hanging lowest
   const spots = [-0.32, 0.3, -0.05, 0.42].map(v => v + (r() - 0.5) * 0.2);
-
-  if (r() < 0.5) {spots.reverse();}
-
+  if (r() < 0.5) spots.reverse();
   for (let i = 0; i < 4; i++) {
     const half = asp * (0.24 + 0.16 * r()) * (1 - 0.08 * i);
-    u[`u_a${  i}`] = [spots[i] * asp, half, params.height - i * 0.1 - 0.06 * r(), (0.2 + 0.08 * r()) * (1 + 0.15 * i)];
+    u['u_a' + i] = [spots[i] * asp, half, params.height - i * 0.1 - 0.06 * r(), (0.2 + 0.08 * r()) * (1 + 0.15 * i)];
     const freq = 5.5 + 5 * r();
-    u[`u_b${  i}`] = [(0.85 + 0.35 * r()) / freq, freq, r() * 6.283, [1, 0.82, 0.68, 0.58][i]];
+    u['u_b' + i] = [(0.85 + 0.35 * r()) / freq, freq, r() * 6.283, [1, 0.82, 0.68, 0.58][i]];
   }
-
   return u;
 }
 
@@ -195,7 +185,6 @@ export default {
       fallback: ({ palette: P, kind, params: prm }) => {
         const k = tones(P, kind);
         const h = prm.height * 100;
-
         return `${grainCSS(0.04)}, radial-gradient(60% 40% at 32% ${h - 14}%, ${color.mix(k.skyLow, k.hem, 0.38)}, transparent 70%), radial-gradient(50% 34% at 70% ${h - 22}%, ${color.mix(k.skyLow, k.top, 0.5)}, transparent 70%), linear-gradient(${k.skyTop}, ${k.skyLow})`;
       },
     });

@@ -104,12 +104,10 @@ void main() {
 // purple-magenta toward pink, so no tint reads periwinkle, lavender or orchid
 function lit(c, L, ck = 1) {
   let [, C, h] = color.lch(c);
-
   if (C > 0.03 && L >= 0.5) {
-    if (h > 250 && h < 300) {h = Math.max(236, h - 26);}
-    else if (h >= 300 && h < 340) {h = Math.min(352, h + 20);}
+    if (h > 250 && h < 300) h = Math.max(236, h - 26);
+    else if (h >= 300 && h < 340) h = Math.min(352, h + 20);
   }
-
   return color.fromLch([L, C * ck, h]);
 }
 
@@ -118,34 +116,29 @@ function lit(c, L, ck = 1) {
 function tones(P, prm, kind) {
   const { bg, ink, accent } = P;
   const bold = prm.background > 0.5;
-  const [Lb] = color.lab(bg); const [Li] = color.lab(ink);
+  const [Lb] = color.lab(bg), [Li] = color.lab(ink);
   const away = Li > Lb ? -1 : 1;
   const near = color.lighten(bg, away * 0.015);
-
   if (kind === 'dark') {
     // a lit accent, a deeper shade of it and a pale glint, on the dark page
     const La = color.lab(accent)[0];
-
     return {
       near, far: color.mix(bg, accent, 0.08), lightK: 1.15,
       k: [color.mix(bg, lit(accent, Math.max(0.55, Math.min(0.7, La))), bold ? 0.85 : 0.6), color.mix(bg, lit(accent, 0.4, 0.9), 0.75), color.mix(bg, lit(accent, 0.86, 0.5), 0.55)],
     };
   }
-
   if (kind === 'colour') {
     // the accent as one firm shape, and a deeper and a lighter tone of the page colour
     const Lbg = Lb;
-
     return {
       near, far: color.lighten(bg, -away * 0.05), lightK: 1.1,
-      k: [accent, lit(bg, Math.max(0.2, Lbg - 0.14), 1), lit(bg, Math.min(0.9, Lbg + 0.2), 0.9)],
+      k: [accent, lit(bg, Math.max(0.2, Lbg - 0.14), 1.0), lit(bg, Math.min(0.9, Lbg + 0.2), 0.9)],
     };
   }
-
   // light: the accent mixed half back into the page (a full accent through ribs reads as a barcode),
   // a deeper accent shade that is small, and a white glint
   return {
-    near, far: color.mix(bg, accent, 0.06), lightK: 1,
+    near, far: color.mix(bg, accent, 0.06), lightK: 1.0,
     // (the half-strength accent is a lighter, softer accent, not a mix with the page: a page of another
     // hue would turn it grey or mauve)
     k: [bold ? accent : lit(accent, color.lab(color.mix(bg, accent, 0.5))[0], 0.62), color.mix(bg, lit(accent, Math.min(0.5, color.lab(accent)[0]), 0.9), 0.62), color.mix(bg, '#ffffff', 0.7)],
@@ -164,15 +157,12 @@ function uniforms({ palette, params, rng, kind, width, height }) {
   const sx = calm[0] < 0 ? 1 : -1;
   const clamp = (v, a) => Math.max(-a, Math.min(a, v));
   const bold = params.background > 0.5;
-
   const b0 = bold
     ? [clamp(sx * asp * (0.16 + 0.08 * r()), asp / 2 - 0.25), 0.04 + 0.12 * (r() - 0.5), 0.36 + 0.06 * r(), r() * 6.283]
     : [clamp(sx * asp * (0.16 + 0.1 * r()), asp / 2 - 0.15), 0.06 + 0.16 * (r() - 0.5), 0.36 + 0.08 * r(), r() * 6.283];
-
   // the deeper shape sits on the main one's edge, toward the middle; the glint on its far side
   const b1 = [b0[0] - sx * (0.18 + 0.1 * r()), b0[1] + (r() < 0.5 ? 1 : -1) * (0.2 + 0.08 * r()), 0.2 + 0.08 * r(), r() * 6.283];
   const b2 = [clamp(b0[0] + sx * (0.22 + 0.12 * r()), asp / 2), b0[1] - 0.26 - 0.1 * r(), 0.2 + 0.07 * r(), r() * 6.283];
-
   return {
     u_kNear: color.labVec(set.near),
     u_kFar: color.labVec(set.far),
@@ -207,9 +197,8 @@ export default {
       uniforms,
       still: 5,
       fallback: ({ palette: P, params: prm, kind }) => {
-        const {k} = tones(P, prm, kind);
+        const k = tones(P, prm, kind).k;
         const ribs = `repeating-linear-gradient(${90 + prm.angle}deg, rgba(255,255,255,0.07) 0 1px, transparent 1px ${prm.ribWidth - 2}px, rgba(0,0,0,0.08) ${prm.ribWidth - 1}px ${prm.ribWidth}px)`;
-
         return `${ribs}, ${fallbackCSS({ ...P, accent: k[0] }, { at: `${(1 - prm.calmX) * 100}% 45%`, tint: 1 })}`;
       },
     });

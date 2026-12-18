@@ -19,72 +19,56 @@ export default function init(root, opts = {}) {
   const next = root.querySelector('[data-term-next]');
   const outs = [...root.querySelectorAll('[data-term-out]')];
   const typed = next && next.querySelector('.ui-term__typed');
-
-  if (!screen || !track || !cmd || !next || !typed || !outs.length) {return null;}
-
+  if (!screen || !track || !cmd || !next || !typed || !outs.length) return null;
   // opts.cmd replaces the command as written, so the first prompt and the typed one always agree
-  if (typeof opts.cmd === 'string' && opts.cmd) {cmd.textContent = opts.cmd;}
-
+  if (typeof opts.cmd === 'string' && opts.cmd) cmd.textContent = opts.cmd;
   const text = cmd.textContent;
   // the fresh prompt as written (empty, its caret on), for the end of each run
   const fresh = next.cloneNode(true);
-  delete fresh.dataset.termNext;
+  fresh.removeAttribute('data-term-next');
 
   // the meter: its bar at --p (0..1) and its count's first figure, the words kept as written
-  const steps = outs.filter(o => Object.hasOwn(o.dataset, "termStep")).length || 1;
-
+  const steps = outs.filter(o => o.hasAttribute('data-term-step')).length || 1;
   const meter = (el, k) => {
     const bar = el.querySelector('.ui-term__bar');
-
-    if (bar) {bar.style.setProperty('--p', String(k / steps));}
-
+    if (bar) bar.style.setProperty('--p', String(k / steps));
     const c = el.querySelector('[data-term-count]');
-
     if (c) {
-      if (c.dataset.termText == null) {c.dataset.termText = c.textContent;}
-
+      if (c.dataset.termText == null) c.dataset.termText = c.textContent;
       c.textContent = c.dataset.termText.replace(/\d+/, String(k));
     }
   };
 
   // scroll by whole 20px rows (every line is one row) and fade out whole each line that leaves the top
   const ROW = 20;
-  const pad = () => Number.parseFloat(getComputedStyle(track).paddingTop) || 0;
+  const pad = () => parseFloat(getComputedStyle(track).paddingTop) || 0;
   let added = [];
-
   const scroll = () => {
     const over = Math.max(0, track.offsetHeight - screen.clientHeight);
     const dy = Math.max(0, Math.ceil((over - 2) / ROW)) * ROW;
     track.style.transform = dy ? `translateY(${-dy}px)` : '';
     const top = dy + pad();
-
-    for (const ln of track.children) {ln.classList.toggle('is-gone', ln.offsetTop < top - 1);}
+    for (const ln of track.children) ln.classList.toggle('is-gone', ln.offsetTop < top - 1);
   };
-
   const add = el => {
     el.classList.add('is-new');
     el.classList.remove('is-gone');
-    delete el.dataset.termOut;
+    el.removeAttribute('data-term-out');
     el.setAttribute('aria-hidden', 'true');
     track.append(el);
     added.push(el);
     scroll();
   };
-
   // a file's line arrives running: the kit's spinner where its tick goes
   const running = el => {
     const tick = el.querySelector('.ui-term__tick');
-
-    if (!tick) {return () => {};}
-
+    if (!tick) return () => {};
     const wait = document.createElement('span');
     wait.className = 'ui-term__wait';
     wait.innerHTML = '<i class="ui-spin"></i>';
     tick.replaceWith(wait);
-
     return () => { tick.classList.add('is-new'); wait.replaceWith(tick); };
   };
-
   // back to the markup as written: no copies, no scroll, no faded line, the fresh prompt empty with
   // its caret; nothing transitions on the way back
   const reset = () => {
@@ -108,7 +92,6 @@ export default function init(root, opts = {}) {
   // scroll, 0.15 s running with a spinner, then its tick), the summary and the status in 0.45 s, the
   // fresh prompt held 0.4 s (about 13% of the cycle)
   const per = Math.max(50, Math.min(80, 800 / Math.max(1, text.length)));
-
   return loop(root, async api => {
     reset();
     screen.style.height = `${screen.offsetHeight}px`;
@@ -119,37 +102,29 @@ export default function init(root, opts = {}) {
     let shown = 0;
     await api.tween(Math.round(per * text.length), k => {
       const n = Math.min(text.length, Math.ceil(k * text.length));
-
       if (n !== shown) { shown = n; typed.textContent = text.slice(0, n); }
     }, k => k);
     root.classList.remove('is-typing');
     await api.wait(100);
     next.classList.add('is-ran');
-    let bar = null; let k = 0;
-
+    let bar = null, k = 0;
     for (const o of outs) {
       const c = o.cloneNode(true);
-
-      if (Object.hasOwn(o.dataset, "termMeter")) { bar = c; meter(c, 0); }
-
-      if (Object.hasOwn(o.dataset, "termStep")) {
+      if (o.hasAttribute('data-term-meter')) { bar = c; meter(c, 0); }
+      if (o.hasAttribute('data-term-step')) {
         const finish = running(c);
         add(c);
         await api.wait(80);      // the scroll, then the row arrives
         await api.wait(150);     // running: a spinner long enough to read
         finish();
-
-        if (bar) {meter(bar, ++k);}
-
+        if (bar) meter(bar, ++k);
         await api.wait(30);
       } else {
         add(c);
-
         // the blank row comes with the line after it
-        if (c.textContent.trim()) {await api.wait(Object.hasOwn(o.dataset, "termDone") ? 260 : 100);}
+        if (c.textContent.trim()) await api.wait(o.hasAttribute('data-term-done') ? 260 : 100);
       }
     }
-
     add(fresh.cloneNode(true));
     await api.wait(400);
   }, { still: reset });

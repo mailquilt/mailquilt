@@ -14,22 +14,17 @@ export default function init(root) {
   const b = bag();
   const plan = root.querySelector('.cx-plan.is-featured');
   const host = plan?.querySelector('.cx-plan__fx');
-
-  if (!host) {return b;}
-
+  if (!host) return b;
   const page = palette(root);
   const ring = accentPalette(page, { min: 1, lift: 0.22 });
   const effect = root.dataset.cxEffect || 'gradient-mesh';
-
   const s = b.add(still(host, effect, {
     palette: { ...ring, bg: color.mix(page.accent, page.bg, 0.2) },
     seed: root.dataset.cxSeed,
     // still: a ring that keeps drifting would need a pause button on a pricing card
     params: { ...tuned(PARAMS, effect), speed: 0, drift: 0 },
   }));
-
   s.ready.then(() => plan.classList.add('is-live'));
   b.add(() => plan.classList.remove('is-live'));
-
   return b;
 }

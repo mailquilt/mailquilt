@@ -7,25 +7,16 @@ import { loop } from '../ui.js';
 
 export default function init(root, opts = {}) {
   const lines = [...root.querySelectorAll('.ui-code__ln')];
-  const hint = root.querySelector('[data-code-hint]'); const text = root.querySelector('[data-code-text]');
-
-  if (!lines.length || !hint || !text) {return null;}
-
+  const hint = root.querySelector('[data-code-hint]'), text = root.querySelector('[data-code-text]');
+  if (!lines.length || !hint || !text) return null;
   const first = lines.find(l => l.classList.contains('is-mark')) || lines.find(l => l.dataset.note) || lines[0];
-
   const steps = opts.steps || [
     { line: +first.dataset.n, text: text.textContent },
     ...lines.filter(l => l !== first && l.dataset.note).map(l => ({ line: +l.dataset.n, text: l.dataset.note })),
   ];
-
   const mark = n => lines.forEach(l => l.classList.toggle('is-mark', +l.dataset.n === n));
-
-  const put = s => { mark(s.line);
-
- if (text.textContent !== s.text) {text.textContent = s.text;} };
-
+  const put = s => { mark(s.line); if (text.textContent !== s.text) text.textContent = s.text; };
   let k = 0;
-
   // one cycle (2.7 s): the highlight moves through three changed lines, the note naming each; the
   // last is held 0.4 s
   return loop(root, async api => {
