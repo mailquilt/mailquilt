@@ -1,0 +1,23 @@
+:root {
+  --blume-background: #ffffff;
+  --blume-foreground: #111113;
+  --blume-muted: #f4f4f5;
+  --blume-muted-foreground: #63636d;
+  --blume-border: rgba(17, 17, 19, 0.11);
+  --blume-accent: #b82e0a;
+  --blume-accent-foreground: #ffffff;
+  --blume-action: #111113;
+  --blume-action-foreground: #ffffff;
+}
+
+:root[data-theme="dark"] {
+  --blume-background: #111113;
+  --blume-foreground: #f0f6fc;
+  --blume-muted: #1b1b21;
+  --blume-muted-foreground: #9ca3af;
+  --blume-border: rgba(255, 255, 255, 0.12);
+  --blume-accent: #ff7b54;
+  --blume-accent-foreground: #111113;
+  --blume-action: #f0f6fc;
+  --blume-action-foreground: #111113;
+}

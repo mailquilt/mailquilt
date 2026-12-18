@@ -1,0 +1,76 @@
+---
+interface Props {
+  label?: string;
+  mobileInline?: boolean;
+  small?: boolean;
+  state: "done" | "next" | "planned";
+}
+
+const { label = "", mobileInline = false, small = false, state } = Astro.props;
+
+const getIconSize = (smallFlag: boolean, mobileFlag: boolean) => {
+  if (smallFlag) {
+    return 14;
+  }
+
+  if (mobileFlag) {
+    return 16;
+  }
+
+  return 18;
+};
+
+const iconSize = getIconSize(small, mobileInline);
+---
+
+{state === "done" && (
+  <span
+    aria-hidden="true"
+    class:list={[
+      "mq-step-blk",
+      "is-done",
+      small && "is-sm",
+      mobileInline && "is-mob-inline",
+    ]}
+  >
+    <svg
+      fill="none"
+      height={iconSize}
+      stroke="currentColor"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      stroke-width="2.4"
+      viewBox="0 0 20 20"
+      width={iconSize}
+    >
+      <polyline points="4.5 10.5 8.2 14.2 15.5 6.5" />
+    </svg>
+  </span>
+)}
+{state === "next" && (
+  <span
+    aria-hidden="true"
+    class:list={[
+      "mq-step-blk",
+      "is-next",
+      small && "is-sm",
+      mobileInline && "is-mob-inline",
+    ]}
+  >
+    <span class="mq-step-slot" />
+    <span class="mq-step-lift">{label}</span>
+  </span>
+)}
+{state === "planned" && (
+  <span
+    aria-hidden="true"
+    class:list={[
+      "mq-step-blk",
+      "is-slot",
+      small && "is-sm",
+      mobileInline && "is-mob-inline",
+    ]}
+  >
+    {label}
+  </span>
+)}

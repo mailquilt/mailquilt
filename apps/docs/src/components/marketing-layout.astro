@@ -1,0 +1,133 @@
+---
+import DiscoveryLinks from "blume/components/layout/DiscoveryLinks.astro";
+import Favicon from "blume/components/layout/Favicon.astro";
+import { THEME_INIT_SCRIPT } from "blume/components/layout/head-scripts.ts";
+import data from "blume:data";
+
+import "../marketing.css";
+import type { MarketingPageId } from "../facts.ts";
+import { SITE_URL } from "../facts.ts";
+import { buildMarketingJsonLd } from "../schema.ts";
+import MarketingFooter from "./marketing-footer.astro";
+import MarketingHeader from "./marketing-header.astro";
+
+const OG_IMAGE_WIDTH = 1200;
+const OG_IMAGE_HEIGHT = 630;
+const OG_IMAGE_TYPE = "image/png";
+
+interface Props {
+  activePage: MarketingPageId;
+  betaAnchor: string;
+  description: string;
+  idPrefix: string;
+  includeSoftwareSchema?: boolean;
+  markdownAlternate?: string | null;
+  route: string;
+  title: string;
+}
+
+const {
+  activePage,
+  betaAnchor,
+  description,
+  idPrefix,
+  includeSoftwareSchema = false,
+  markdownAlternate = null,
+  route,
+  title,
+} = Astro.props;
+
+const siteBase = (data.config.site ?? SITE_URL).replace(/\/$/u, "");
+const canonicalUrl = route === "/" ? `${siteBase}/` : `${siteBase}${route}`;
+const ogSlug = route === "/" ? "index" : route.slice(1);
+const ogImageUrl = `${siteBase}/og/${ogSlug}.png`;
+
+const resolvedMarkdownMirror =
+  markdownAlternate ?? (route === "/" ? "/index.md" : null);
+
+const jsonLd = buildMarketingJsonLd(
+  {
+    description,
+    includeSoftwareApplication: includeSoftwareSchema,
+    ogImageUrl,
+    route,
+    title,
+  },
+  siteBase
+);
+
+const jsonLdText = JSON.stringify(jsonLd).replaceAll("<", "\\u003c");
+---
+
+<!doctype html>
+<html dir="ltr" lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1" name="viewport" />
+    <title>{title}</title>
+    <Favicon appleIcon={data.config.appleIcon} favicon={data.config.favicon} />
+    <link
+      as="font"
+      crossorigin="anonymous"
+      href="/fonts/space-grotesk-latin-wght-normal.woff2"
+      rel="preload"
+      type="font/woff2"
+    />
+    <link
+      as="font"
+      crossorigin="anonymous"
+      href="/fonts/instrument-sans-latin-wght-normal.woff2"
+      rel="preload"
+      type="font/woff2"
+    />
+    <link href={canonicalUrl} rel="canonical" />
+    <meta content={description} name="description" />
+    <meta content="website" property="og:type" />
+    <meta content={data.config.title} property="og:site_name" />
+    <meta content={title} property="og:title" />
+    <meta content={description} property="og:description" />
+    <meta content={canonicalUrl} property="og:url" />
+    <meta content={ogImageUrl} property="og:image" />
+    <meta content={OG_IMAGE_TYPE} property="og:image:type" />
+    <meta content={String(OG_IMAGE_WIDTH)} property="og:image:width" />
+    <meta content={String(OG_IMAGE_HEIGHT)} property="og:image:height" />
+    <meta content={title} property="og:image:alt" />
+    <meta content="summary_large_image" name="twitter:card" />
+    <meta content={title} name="twitter:title" />
+    <meta content={description} name="twitter:description" />
+    <meta content={ogImageUrl} name="twitter:image" />
+    <meta content={title} name="twitter:image:alt" />
+    <DiscoveryLinks
+      discovery={data.config.discovery}
+      markdownMirror={resolvedMarkdownMirror}
+    />
+    <script is:inline set:html={jsonLdText} type="application/ld+json" />
+    <script
+      data-fixed={data.config.theme.toggle ? undefined : ""}
+      data-mode={data.config.theme.mode}
+      is:inline
+      set:html={THEME_INIT_SCRIPT}
+    />
+  </head>
+  <body>
+    <div class="mq-page-root">
+      <a class="mq-skip-link" href="#main-content">
+        Skip to main content
+      </a>
+      <MarketingHeader
+        activePage={activePage}
+        betaAnchor={betaAnchor}
+        idPrefix={idPrefix}
+      />
+      <main id="main-content" tabindex="-1">
+        <slot />
+      </main>
+      <MarketingFooter idPrefix={idPrefix} />
+    </div>
+    <script>
+      import { initMarketingPage } from "../marketing-client.ts";
+
+      initMarketingPage();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,335 @@
+---
+import BetaFinale from "../src/components/beta-finale.astro";
+import FlyingGeeseQuilt from "../src/components/flying-geese-quilt.astro";
+import KumoSlider from "../src/components/kumo-slider.astro";
+import MarketingLayout from "../src/components/marketing-layout.astro";
+import StepBlock from "../src/components/step-block.astro";
+import ThemeShot from "../src/components/theme-shot.astro";
+import {
+  AGENCY_AVG_SLIDER,
+  AGENCY_ORGS_SLIDER,
+  PRICING,
+  calculateAgencyMargin,
+} from "../src/facts.ts";
+
+const initialMargin = calculateAgencyMargin({
+  avgContactsK: 25,
+  organizations: 10,
+});
+---
+
+<MarketingLayout
+  activePage="agencies"
+  betaAnchor="ag-beta"
+  description="Run unlimited isolated customer Organizations under one flat ~$99/mo plan ($0 in beta) with per-Organization Sending Domains, Suppressions, and Providers."
+  idPrefix="ag"
+  markdownAlternate="/agencies.md"
+  route="/agencies"
+  title="Agencies — Mailquilt"
+>
+  <section class="mq-hero">
+    <div class="mq-wrap mq-hero-grid">
+      <div class="mq-hero-copy">
+        <h1 class="mq-h1">Every customer Organization. One flat fee.</h1>
+        <p class="mq-hero-deck">
+          Stop juggling ten separate per-Contact subscriptions. Run unlimited
+          isolated Organizations under one login — each with its own Contacts,
+          Sending Domains, Suppressions, and Provider Connections.
+        </p>
+        <div class="mq-hero-actions">
+          <a class="mq-btn mq-btn-primary" href="#ag-beta">
+            Join Agency beta
+          </a>
+          <a class="mq-btn mq-btn-secondary" href="#ag-calc">
+            Estimate agency margin
+          </a>
+        </div>
+        <p class="mq-hero-note">
+          <strong>$0 during hosted beta.</strong> Planned Agency flat fee ~$
+          {PRICING.agencyMonthly}/mo with unlimited Organizations. Fair use
+          above {PRICING.fairUseLabel}.
+        </p>
+      </div>
+
+      <div class="mq-quilt-stage">
+        <FlyingGeeseQuilt cols={4} height={700} threadCol={2} />
+
+        <div class="ag-hero-switcher">
+          <ThemeShot
+            alt="Mailquilt Organization Switcher listing Fernhill Coffee, Northstar Press, Kestrel Goods, and New organization"
+            asset="cropSwitcher"
+            eager
+          />
+        </div>
+
+        <figure class="mq-sewn-label">
+          <p class="mq-sewn-head mq-num">
+            10 Organizations.
+            <br />
+            250,000 Contacts.
+            <br />
+            <span class="mq-sewn-accent">
+              ~${PRICING.agencyMonthly}/mo flat.
+            </span>
+          </p>
+          <figcaption class="mq-sewn-cap">
+            Plus each Organization’s wholesale Provider bill directly to AWS or
+            SMTP. Zero per-Member or per-Contact markups.
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="mq-band-alt-sec" data-ag-calc id="ag-calc">
+    <div class="mq-wrap">
+      <div
+        aria-atomic="true"
+        aria-live="polite"
+        class="mq-sr-only"
+        data-ag-live
+      ></div>
+      <div class="mq-econ-top">
+        <div>
+          <h2 class="mq-h2">Keep the software margin you create.</h2>
+          <p class="mq-econ-sub">
+            Weekly sending (4 Campaigns/month per Organization) via Amazon SES
+            vs. separate per-Contact platform subscriptions.
+          </p>
+        </div>
+      </div>
+
+      <div class="ag-calc-controls">
+        <KumoSlider
+          controlName="ag-orgs"
+          id="ag-orgs-slider"
+          label="Organizations managed"
+          max={AGENCY_ORGS_SLIDER.max}
+          maxLabel={`${AGENCY_ORGS_SLIDER.max} Orgs`}
+          min={AGENCY_ORGS_SLIDER.min}
+          minLabel={`${AGENCY_ORGS_SLIDER.min} Org`}
+          step={AGENCY_ORGS_SLIDER.step}
+          value={AGENCY_ORGS_SLIDER.defaultValue}
+          valueLabel={`${AGENCY_ORGS_SLIDER.defaultValue} Orgs`}
+          valueText={`${AGENCY_ORGS_SLIDER.defaultValue} Organizations`}
+        />
+
+        <KumoSlider
+          controlName="ag-avg"
+          id="ag-avg-slider"
+          label="Average Contacts per Organization"
+          max={AGENCY_AVG_SLIDER.max}
+          maxLabel={`${AGENCY_AVG_SLIDER.max}k avg`}
+          min={AGENCY_AVG_SLIDER.min}
+          minLabel={`${AGENCY_AVG_SLIDER.min}k avg`}
+          step={AGENCY_AVG_SLIDER.step}
+          value={AGENCY_AVG_SLIDER.defaultValue}
+          valueLabel={`${AGENCY_AVG_SLIDER.defaultValue}k avg`}
+          valueText={`${(AGENCY_AVG_SLIDER.defaultValue * 1000).toLocaleString("en-US")} average Contacts per Organization`}
+        />
+      </div>
+
+      <div class="mq-econ-grid">
+        <div>
+          <div class="mq-econ-label" data-ag-lbl>
+            Mailquilt Agency + Amazon SES (10 Orgs ·{" "}
+            {initialMargin.contactsLabel} Contacts)
+          </div>
+          <div class="mq-econ-num-row">
+            <span class="mq-econ-big mq-num" data-ag-total>
+              ~${initialMargin.combinedMonthly.toLocaleString("en-US")}
+            </span>
+            <span class="mq-econ-unit">/ month</span>
+          </div>
+          <p class="mq-econ-detail">
+            <strong>~${PRICING.agencyMonthly} planned flat Agency fee</strong> +{" "}
+            <strong data-ag-ses>
+              ${initialMargin.sesCost.toLocaleString("en-US")}
+            </strong>{" "}
+            combined Amazon SES wholesale across{" "}
+            <span data-ag-emails>{initialMargin.emailsLabel} emails/month</span>
+            . During beta, Mailquilt is <strong>$0</strong>.
+            <span data-ag-fair-use hidden>
+              {" "}
+              Hits the {PRICING.fairUseLabel} fair-use check-in.
+            </span>
+          </p>
+        </div>
+
+        <div aria-hidden="true" class="mq-econ-divider"></div>
+
+        <div>
+          <div class="mq-econ-label">Separate per-Contact platform plans</div>
+          <div class="mq-econ-num-row">
+            <span class="mq-econ-big is-muted mq-num" data-ag-esp>
+              ~${initialMargin.separatePlatformsMonthly.toLocaleString("en-US")}
+            </span>
+            <span class="mq-econ-unit">/ month</span>
+          </div>
+          <div class="mq-savings-patch mq-num" data-ag-save>
+            Retain ~${initialMargin.annualSavings.toLocaleString("en-US")} every
+            year
+          </div>
+          <p class="mq-calc-note pr-no-save" data-ag-no-save hidden>
+            Running 1 Organization? Mailquilt Pro (~${PRICING.proMonthly}/mo
+            planned) fits single-Organization teams better than Agency.
+          </p>
+        </div>
+      </div>
+
+      <p class="mq-calc-note">
+        Illustrative comparison against typical published per-Contact tiers.
+        Amazon SES sending costs are billed directly to each Organization’s AWS
+        account.
+      </p>
+    </div>
+  </section>
+
+  <section class="mq-band-paper-sec">
+    <div class="mq-wrap">
+      <h2 class="mq-h2">
+        Strict Organization isolation.{" "}
+        <span class="mq-tone">Built into every table.</span>
+      </h2>
+      <p class="mq-sub-p">
+        Every database query, Provider Connection, Sending Domain, and
+        Suppression is scoped to a single Organization — never mixed across
+        customers.
+      </p>
+
+      <div class="mq-bento" style="margin-top:36px;">
+        <div class="mq-bento-row-a is-agency">
+          <article class="mq-panel mq-panel-light">
+            <div class="mq-panel-head">
+              <h3>Each Sending Domain verified independently.</h3>
+              <p>
+                One customer’s unverified DKIM selector holds only that
+                Organization’s Campaign — never blocking another customer’s
+                scheduled dispatch.
+              </p>
+              <div class="mq-crop-hint">
+                Swipe horizontally to inspect full view
+              </div>
+            </div>
+            <div
+              class="mq-crop-dns-well"
+              data-scroll-crop="Scrollable DNS verification screenshot"
+            >
+              <div class="mq-crop-dns-inner">
+                <ThemeShot
+                  alt="1:1 Mailquilt Sending Domain DNS checks passing for fernhillcoffee.com"
+                  asset="cropDns"
+                />
+              </div>
+            </div>
+          </article>
+
+          <article class="mq-panel mq-panel-ink">
+            <div class="mq-panel-head">
+              <h3>Stakeholder-ready Campaign reports.</h3>
+              <p>
+                Share real delivery rates, Amazon SES hard vs. soft bounces,
+                clicks, and clear Apple Mail Privacy Protection open disclosures
+                — zero vanity spin.
+              </p>
+            </div>
+            <div class="mq-crop-b-stage">
+              <div class="mq-crop-report-inner">
+                <ThemeShot
+                  alt="1:1 dark-mode Mailquilt Campaign Report showing 99.6 percent delivered and Apple Mail Privacy Protection disclosure"
+                  asset="cropReport"
+                  fixedTheme="dark"
+                />
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <article class="mq-panel mq-panel-light">
+          <div class="ag-wide-row">
+            <div class="mq-panel-head ag-wide-head">
+              <h3>Connect each Organization to its own sending Provider.</h3>
+              <p>
+                Attach each Organization directly to its own Amazon SES IAM
+                role, Cloudflare Email (beta), or SMTP Provider Connection.
+                Reputation stays isolated, and each customer pays its own
+                sending bill directly.
+              </p>
+              <div class="mq-crop-hint">
+                Swipe horizontally to inspect full view
+              </div>
+            </div>
+            <div class="ag-wide-media">
+              <div
+                class="mq-crop-prov-well"
+                data-scroll-crop="Scrollable Providers table screenshot"
+              >
+                <div class="mq-crop-prov-inner">
+                  <ThemeShot
+                    alt="1:1 Mailquilt Providers table showing Amazon SES Production, Postmark SMTP, and Cloudflare Email Beta"
+                    asset="cropProviders"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="mq-band-soft-sec">
+    <div class="mq-wrap">
+      <h2 class="mq-h2">What’s built in Phase 1 vs. what’s coming next.</h2>
+      <div class="ag-honest-grid">
+        <div class="ag-honest-col">
+          <div class="ag-state-row">
+            <StepBlock state="done" />
+            <h3>Built in Phase 1 for hosted beta</h3>
+          </div>
+          <ul class="pr-check-list" style="margin-top:18px;">
+            <li>Unlimited isolated Organizations under one sign-in</li>
+            <li>Owner, Admin &amp; Member roles with email invitations</li>
+            <li>
+              Per-Organization Contacts, Lists, Suppressions &amp; Templates
+            </li>
+            <li>Per-Organization Provider Connections &amp; Sending Domains</li>
+            <li>Zero per-Member fees and CSV Contact export</li>
+          </ul>
+        </div>
+
+        <div class="ag-honest-col">
+          <div class="ag-state-row">
+            <StepBlock state="planned" />
+            <h3>Planned on the roadmap</h3>
+          </div>
+          <ul class="ag-planned-list">
+            <li>
+              <strong>Phase 2:</strong> Importers from Mailchimp, Kit, Substack,
+              Sendy &amp; listmonk; Tags, Segments &amp; core Automations
+            </li>
+            <li>
+              <strong>Phase 3:</strong> Draft comments for stakeholder review,
+              Shopify &amp; WooCommerce revenue reporting
+            </li>
+            <li>
+              <strong>Phase 4:</strong> White-label branding, SSO/SAML, pre-send
+              approval workflow, combined billing across an agency’s
+              Organizations &amp; SIEM audit log
+            </li>
+          </ul>
+          <p class="mq-exit-note" style="margin-top:16px;">
+            See full phase exit bars on the{" "}
+            <a href="/roadmap">public roadmap</a>.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <BetaFinale
+    deck="Request invite-only Agency beta access at $0. Once invited, connect each Organization’s Amazon SES, Cloudflare Email (beta), or SMTP Provider."
+    headline="Bring your first customer Organization over at $0."
+    id="ag-beta"
+  />
+</MarketingLayout>

@@ -1,0 +1,398 @@
+---
+import BetaFinale from "../src/components/beta-finale.astro";
+import KumoSlider from "../src/components/kumo-slider.astro";
+import MarketingLayout from "../src/components/marketing-layout.astro";
+import {
+  CAMPAIGNS_SLIDER,
+  CONTACTS_SLIDER,
+  PRICING,
+  PRICING_FAQS,
+  PROVIDER_RATES,
+  calculateSingleOrgBill,
+} from "../src/facts.ts";
+
+const initialBill = calculateSingleOrgBill({
+  annual: false,
+  campaignsPerMonth: 4,
+  contactsK: 100,
+  provider: "ses",
+});
+---
+
+<MarketingLayout
+  activePage="pricing"
+  betaAnchor="pr-beta"
+  description="Flat-price email marketing on your own Provider: Pro ~$29/mo, Agency ~$99/mo planned, $0 during hosted beta. Zero per-Contact tiers or sending markups."
+  idPrefix="pr"
+  includeSoftwareSchema
+  markdownAlternate="/pricing.md"
+  route="/pricing"
+  title="Pricing — Mailquilt"
+>
+  <section class="mq-sub-hero">
+    <div class="mq-wrap">
+      <div class="pr-hero-head">
+        <div>
+          <h1 class="mq-h1-sub">
+            One flat price.
+            <br />
+            <span class="mq-tone">Your Provider’s wholesale rate.</span>
+          </h1>
+          <p class="mq-sub-deck">
+            No per-Contact tiers, no feature gates, and no markup on email
+            volume. Invite-only hosted beta is $0; paid plans launch after core
+            Automations ship.
+          </p>
+        </div>
+        <div
+          aria-atomic="true"
+          aria-live="polite"
+          class="mq-sr-only"
+          data-billing-live
+        ></div>
+        <div
+          aria-label="Planned billing cycle"
+          class="mq-view-tabs"
+          data-billing-toggle
+          role="group"
+        >
+          <button
+            aria-pressed="true"
+            class="mq-view-tab"
+            data-cycle="monthly"
+            type="button"
+          >
+            Monthly
+          </button>
+          <button
+            aria-pressed="false"
+            class="mq-view-tab"
+            data-cycle="annual"
+            type="button"
+          >
+            Annual ({PRICING.annualMonthsFree} months free)
+          </button>
+        </div>
+      </div>
+
+      <div class="pr-plans" data-pricing-plans>
+        <article class="mq-tier pr-tier-pro">
+          <div>
+            <div class="mq-tier-top">
+              <h2 class="mq-tier-name">Pro</h2>
+              <div class="mq-tier-cost mq-num">
+                <span class="pr-price-val" data-plan-price="pro">
+                  ~${PRICING.proMonthly}
+                </span>{" "}
+                <span class="pr-price-unit" data-plan-unit>
+                  / mo planned
+                </span>
+              </div>
+            </div>
+            <div class="mq-tier-beta" data-plan-sub="pro">
+              $0 during beta · {PRICING.trialDaysAtLaunch}-day trial at launch
+            </div>
+            <p class="pr-tier-desc">
+              Everything a business needs to run one Organization at any list
+              size.
+            </p>
+            <ul class="pr-check-list">
+              <li>Unlimited Contacts, Lists &amp; Campaigns</li>
+              <li>Visual, MJML &amp; raw HTML Templates</li>
+              <li>
+                Amazon SES (IAM role on hosted, access key on self-hosted),
+                Cloudflare Email (beta) &amp; SMTP
+              </li>
+              <li>
+                Live DKIM &amp; DMARC send gate, return-path checks &amp;
+                Suppressions
+              </li>
+              <li>Hosted signup pages, embeddable forms &amp; REST API</li>
+              <li>Unlimited Members with Owner, Admin &amp; Member roles</li>
+            </ul>
+          </div>
+          <div class="mq-tier-foot">
+            <span>1 Organization · Fair use above {PRICING.fairUseLabel}</span>
+            <a class="mq-btn mq-btn-pro mq-btn-sm" href="#pr-beta">
+              Join Pro beta
+            </a>
+          </div>
+        </article>
+
+        <article class="mq-tier pr-tier-agency">
+          <div>
+            <div class="mq-tier-top">
+              <h2 class="mq-tier-name">Agency</h2>
+              <div class="mq-tier-cost mq-num">
+                <span class="pr-price-val" data-plan-price="agency">
+                  ~${PRICING.agencyMonthly}
+                </span>{" "}
+                <span class="pr-price-unit" data-plan-unit>
+                  / mo planned
+                </span>
+              </div>
+            </div>
+            <div class="mq-tier-beta" data-plan-sub="agency">
+              $0 during beta · {PRICING.trialDaysAtLaunch}-day trial at launch
+            </div>
+            <p class="pr-tier-desc">
+              Unlimited isolated Organizations under one flat subscription for
+              agencies and multi-Organization teams.
+            </p>
+            <ul class="pr-check-list">
+              <li>Everything in Pro across unlimited Organizations</li>
+              <li>
+                Per-Organization Provider Connections &amp; Sending Domains
+              </li>
+              <li>Strict isolation of Contacts, Lists &amp; Suppressions</li>
+              <li>Role-based Member invitations per Organization</li>
+              <li>No per-Member fees or per-Contact penalties</li>
+              <li>White-label &amp; approval workflow (planned in Phase 4)</li>
+            </ul>
+          </div>
+          <div class="mq-tier-foot">
+            <span>
+              Unlimited Organizations · Fair use above {PRICING.fairUseLabel}
+            </span>
+            <a class="mq-btn mq-btn-paper mq-btn-sm" href="#pr-beta">
+              Join Agency beta
+            </a>
+          </div>
+        </article>
+      </div>
+
+      <p class="pr-guarantee">
+        Every core feature is included on both plans. Email delivery cost is
+        paid directly to your Provider and never appears on a Mailquilt invoice.
+      </p>
+    </div>
+  </section>
+
+  <section class="mq-band-alt-sec" data-pr-calc id="pr-calc">
+    <div class="mq-wrap pr-calc-grid">
+      <div>
+        <h2 class="mq-h2">Estimate your real monthly bill.</h2>
+        <p class="mq-sub-p">
+          Pick your list size, how often you send each month, and your sending
+          Provider.
+        </p>
+
+        <div class="pr-control-group">
+          <KumoSlider
+            controlName="pr-contacts"
+            id="pr-contacts-slider"
+            label="Contacts in your Organization"
+            max={CONTACTS_SLIDER.max}
+            maxLabel={`${CONTACTS_SLIDER.max}k`}
+            min={CONTACTS_SLIDER.min}
+            minLabel={`${CONTACTS_SLIDER.min}k`}
+            step={CONTACTS_SLIDER.step}
+            value={CONTACTS_SLIDER.defaultValue}
+            valueLabel={`${CONTACTS_SLIDER.defaultValue}k`}
+            valueText={`${(CONTACTS_SLIDER.defaultValue * 1000).toLocaleString("en-US")} Contacts`}
+          />
+        </div>
+
+        <div class="pr-control-group">
+          <KumoSlider
+            controlName="pr-freq"
+            id="pr-freq-slider"
+            label="Campaigns sent per month"
+            max={CAMPAIGNS_SLIDER.max}
+            maxLabel={`${CAMPAIGNS_SLIDER.max} / mo`}
+            min={CAMPAIGNS_SLIDER.min}
+            minLabel={`${CAMPAIGNS_SLIDER.min} / mo`}
+            step={CAMPAIGNS_SLIDER.step}
+            value={CAMPAIGNS_SLIDER.defaultValue}
+            valueLabel={`${CAMPAIGNS_SLIDER.defaultValue} / mo`}
+            valueText={`${CAMPAIGNS_SLIDER.defaultValue} Campaigns per month`}
+          />
+        </div>
+
+        <div class="pr-control-group">
+          <div class="pr-control-label" id="pr-lbl-p">
+            Your connected Provider
+          </div>
+          <div
+            aria-labelledby="pr-lbl-p"
+            class="mq-view-tabs pr-prov-tabs"
+            role="group"
+          >
+            <button
+              aria-pressed="true"
+              class="mq-view-tab"
+              data-p="ses"
+              type="button"
+            >
+              {PROVIDER_RATES.ses.label}
+            </button>
+            <button
+              aria-pressed="false"
+              class="mq-view-tab"
+              data-p="smtp"
+              type="button"
+            >
+              {PROVIDER_RATES.smtp.label}
+            </button>
+          </div>
+        </div>
+
+        <p class="mq-calc-note">
+          Illustrative comparison against typical published per-Contact tiers.
+          Provider email cost is billed directly by your Provider.
+        </p>
+      </div>
+
+      <aside aria-label="Estimated monthly bill" class="pr-receipt">
+        <div
+          aria-atomic="true"
+          aria-live="polite"
+          class="mq-sr-only"
+          data-r-live
+        ></div>
+        <div class="pr-receipt-head">
+          <span>Estimated monthly breakdown</span>
+          <span class="mq-num pr-nowrap" data-r-emails>
+            {initialBill.emailsFullLabel}
+          </span>
+        </div>
+
+        <div class="pr-receipt-rows">
+          <div class="pr-receipt-row">
+            <div>
+              <strong>Mailquilt Pro</strong>
+              <span data-r-plan-sub>Flat software fee ($0 during beta)</span>
+            </div>
+            <span class="mq-num pr-row-amt" data-r-plan-amt>
+              ~${initialBill.planMonthly}
+            </span>
+          </div>
+          <div class="pr-receipt-row">
+            <div>
+              <strong data-r-prov-name>{initialBill.providerName}</strong>
+              <span data-r-prov-rate>{initialBill.providerDescription}</span>
+            </div>
+            <span class="mq-num pr-row-amt" data-r-prov-cost>
+              ${initialBill.providerCost}
+            </span>
+          </div>
+        </div>
+
+        <div class="pr-receipt-total">
+          <div>
+            <div class="pr-tot-label">Combined total</div>
+            <div class="pr-tot-sub" data-r-beta-note>
+              ${initialBill.providerCost}/mo in $0 beta
+            </div>
+          </div>
+          <div class="pr-tot-num mq-num">
+            <span data-r-total-val>~${initialBill.combinedMonthly}</span>
+            <span class="pr-tot-unit">/mo</span>
+          </div>
+        </div>
+
+        <div class="pr-receipt-compare">
+          <div class="pr-cmp-line">
+            <span>Typical per-Contact email platform</span>
+            <span class="mq-num pr-nowrap" data-r-esp>
+              ~${initialBill.typicalPlatformMonthly.toLocaleString("en-US")}/mo
+            </span>
+          </div>
+          <div
+            class="mq-savings-patch mq-num"
+            data-r-save
+            style="margin-top:12px;"
+          >
+            Keep ~${initialBill.annualSavings.toLocaleString("en-US")} every
+            year
+          </div>
+          <p class="mq-calc-note pr-no-save" data-r-no-save hidden>
+            High-volume SMTP relays cost more per send — switching to Amazon SES
+            ($0.10/1k) restores flat-price savings.
+          </p>
+          <p class="mq-calc-note pr-fair-use" data-r-fair-use hidden>
+            Hits the {PRICING.fairUseLabel} fair-use check-in — we coordinate
+            infrastructure sizing with you.
+          </p>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <section class="mq-band-paper-sec">
+    <div class="mq-wrap">
+      <h2 class="mq-h2">No lock-in, written into the policy.</h2>
+      <div class="pr-policy-grid">
+        <div class="pr-policy-col">
+          <div class="pr-policy-stat mq-num">
+            {PRICING.rawEventRetentionMonths} months
+          </div>
+          <h3>Raw delivery event retention</h3>
+          <p>
+            Per-Contact delivery, open, click, and bounce events are retained
+            for {PRICING.rawEventRetentionMonths} months (with per-Contact
+            timelines coming in Phase 2). Aggregate Campaign totals and Contact
+            engagement summaries remain as long as your plan is active.
+          </p>
+        </div>
+        <div class="pr-policy-col">
+          <div class="pr-policy-stat mq-num">
+            {PRICING.postCancelExportDays} days
+          </div>
+          <h3>Read-only export after cancelling</h3>
+          <p>
+            Cancel anytime without losing access overnight. Your Organization
+            stays read-only for {PRICING.postCancelExportDays} days with full
+            data export before permanent deletion.
+          </p>
+        </div>
+        <div class="pr-policy-col">
+          <div class="pr-policy-stat mq-num">0%</div>
+          <h3>Markup on sending — plus full portability</h3>
+          <p>
+            Your Provider Connection and Sending Domain reputation stay yours.
+            If you ever choose to move to your own servers, the AGPL-3.0 core
+            runs on Docker and PostgreSQL, with an optional commercial Business
+            license (white-label, SSO/SAML, full audit log) planned in Phase 4.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="mq-band-soft-sec">
+    <div class="mq-wrap pr-faq-wrap">
+      <h2 class="mq-h2">Common questions.</h2>
+      <div class="pr-faq-list">
+        {PRICING_FAQS.map((faq, index) => (
+          <details class="pr-faq" open={index === 0}>
+            <summary>
+              {faq.question}
+              <svg
+                aria-hidden="true"
+                class="mq-faq-chev"
+                fill="none"
+                height="16"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.8"
+                viewBox="0 0 16 16"
+                width="16"
+              >
+                <polyline points="4 6 8 10 12 6" />
+              </svg>
+            </summary>
+            <p>{faq.answer}</p>
+          </details>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <BetaFinale
+    deck="Request invite-only hosted beta access at $0. Once invited, connect Amazon SES, Cloudflare Email (beta), or SMTP and send your first verified Campaign."
+    headline="Request $0 hosted beta access."
+    id="pr-beta"
+  />
+</MarketingLayout>

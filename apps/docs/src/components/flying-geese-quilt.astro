@@ -1,0 +1,80 @@
+---
+interface Props {
+  cols?: number;
+  height?: number;
+  threadCol?: number;
+}
+
+const { cols = 4, height = 740, threadCol = 1 } = Astro.props;
+
+const SASHING = 50;
+const GW = 144;
+const GH = 72;
+const width = SASHING * (cols + 1) + GW * cols;
+const rowCount = Math.ceil(height / GH) + 1;
+
+const columns = Array.from({ length: cols }, (_col, colIndex) => {
+  const x = SASHING * (colIndex + 1) + GW * colIndex;
+  const isThread = colIndex === threadCol;
+
+  const geese = Array.from({ length: rowCount }, (_row, rowIndex) => {
+    const y = rowIndex * GH - GH / 2;
+    const points = `${x},${y + GH} ${x + GW / 2},${y} ${x + GW},${y + GH}`;
+
+    let fill = "var(--mq-quilt-goose-b)";
+
+    if (isThread) {
+      fill =
+        rowIndex % 2 === 0
+          ? "var(--mq-quilt-thread-a)"
+          : "var(--mq-quilt-thread-b)";
+    } else if (rowIndex % 2 === 0) {
+      fill = "var(--mq-quilt-goose-a)";
+    }
+
+    return { fill, points };
+  });
+
+  return { geese, x };
+});
+---
+
+<svg
+  aria-hidden="true"
+  class="mq-quilt-svg"
+  focusable="false"
+  preserveAspectRatio="xMidYMid slice"
+  viewBox={`0 0 ${width} ${height}`}
+>
+  <rect fill="var(--mq-quilt-sashing)" height={height} width={width} />
+  {columns.map((column) => (
+    <g>
+      <rect
+        fill="var(--mq-quilt-sky)"
+        height={height}
+        width={GW}
+        x={column.x}
+        y={0}
+      />
+      {column.geese.map((goose) => (
+        <polygon fill={goose.fill} points={goose.points} />
+      ))}
+      <line
+        stroke="rgba(255,255,255,0.08)"
+        stroke-dasharray="4 4"
+        x1={column.x - 0.5}
+        x2={column.x - 0.5}
+        y1={0}
+        y2={height}
+      />
+      <line
+        stroke="rgba(255,255,255,0.08)"
+        stroke-dasharray="4 4"
+        x1={column.x + GW + 0.5}
+        x2={column.x + GW + 0.5}
+        y1={0}
+        y2={height}
+      />
+    </g>
+  ))}
+</svg>

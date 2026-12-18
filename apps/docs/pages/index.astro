@@ -1,0 +1,581 @@
+---
+import BetaFinale from "../src/components/beta-finale.astro";
+import FlyingGeeseQuilt from "../src/components/flying-geese-quilt.astro";
+import KumoSlider from "../src/components/kumo-slider.astro";
+import MarketingLayout from "../src/components/marketing-layout.astro";
+import ThemeShot from "../src/components/theme-shot.astro";
+import {
+  CONTACTS_SLIDER,
+  GITHUB_REPO_URL,
+  HERO_CAMPAIGN_SIZES,
+  PRICING,
+  calculateHeroCampaignCost,
+  calculateSingleOrgBill,
+} from "../src/facts.ts";
+
+const initialHero = calculateHeroCampaignCost(12_480);
+
+const initialBill = calculateSingleOrgBill({
+  annual: false,
+  campaignsPerMonth: 4,
+  contactsK: 100,
+  provider: "ses",
+});
+
+const initialMqFrac = Math.max(
+  0.025,
+  PRICING.proMonthly / initialBill.typicalPlatformMonthly
+);
+
+const initialCombinedFrac = Math.max(
+  initialMqFrac + 0.015,
+  initialBill.combinedMonthly / initialBill.typicalPlatformMonthly
+);
+---
+
+<MarketingLayout
+  activePage="product"
+  betaAnchor="beta"
+  description="Write Campaigns, verify your Sending Domain, and dispatch through your own Amazon SES, Cloudflare Email (beta), or SMTP Provider — for one flat monthly fee."
+  idPrefix="home"
+  includeSoftwareSchema
+  route="/"
+  title="Mailquilt — Email marketing at your Provider’s price"
+>
+  <section class="mq-hero" id="top">
+    <div class="mq-wrap mq-hero-grid">
+      <div class="mq-hero-copy">
+        <h1 class="mq-h1">Email marketing at your Provider’s price.</h1>
+        <p class="mq-hero-deck">
+          Write Campaigns, verify your Sending Domain, and dispatch through your
+          own Amazon SES, Cloudflare Email (beta), or SMTP Provider — for one
+          flat monthly fee.
+        </p>
+        <div class="mq-hero-actions">
+          <a class="mq-btn mq-btn-primary" href="#beta">
+            Join hosted beta
+          </a>
+          <a class="mq-btn mq-btn-secondary" href="#economics">
+            Compare monthly cost
+          </a>
+        </div>
+        <p class="mq-hero-note">
+          <strong>$0 during hosted beta.</strong> Planned Pro plan ~$
+          {PRICING.proMonthly}/mo with unlimited Contacts.
+        </p>
+      </div>
+
+      <div class="mq-quilt-stage">
+        <FlyingGeeseQuilt cols={4} height={740} threadCol={1} />
+
+        <div class="mq-hero-canvas-layer">
+          <ThemeShot
+            alt="Mailquilt visual Template editor showing Fernhill Coffee Autumn harvest dispatch with merge tags"
+            asset="cropStudio"
+            eager
+            fixedTheme="light"
+          />
+        </div>
+
+        <figure class="mq-sewn-label" id="mq-sewn-hero">
+          <p aria-atomic="true" aria-live="polite" class="mq-sewn-head mq-num">
+            <span data-sewn-contacts>{initialHero.contactsFormatted}</span>{" "}
+            Contacts.
+            <br />
+            One Campaign.
+            <br />
+            <span class="mq-sewn-accent">
+              <span data-sewn-cost>{initialHero.costFormatted}</span> to send
+              it.
+            </span>
+          </p>
+          <figcaption class="mq-sewn-cap">
+            Sent through your own Amazon SES at $0.10 per 1,000 emails.
+            Mailquilt never charges per Contact.
+          </figcaption>
+          <div
+            aria-label="Sample Campaign size"
+            class="mq-sewn-pills"
+            role="group"
+          >
+            {HERO_CAMPAIGN_SIZES.map((size) => (
+              <button
+                aria-pressed={size === 12_480 ? "true" : "false"}
+                class="mq-sewn-pill"
+                data-sewn={String(size)}
+                type="button"
+              >
+                {size.toLocaleString("en-US")}
+              </button>
+            ))}
+          </div>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="mq-stage-sec" id="product">
+    <div class="mq-wrap">
+      <h2 class="mq-h2">
+        Built like the paid tools.{" "}
+        <span class="mq-tone">Without the contact tax.</span>
+      </h2>
+      <div class="mq-stage-toolbar">
+        <div
+          aria-label="Mailquilt screens"
+          class="mq-view-tabs mq-stage-tabs-mob"
+          data-stage-tabs
+          role="tablist"
+        >
+          <button
+            aria-controls="panel-home"
+            aria-selected="true"
+            class="mq-view-tab"
+            data-view="home"
+            id="tab-home"
+            role="tab"
+            tabindex="0"
+            type="button"
+          >
+            Overview
+          </button>
+          <button
+            aria-controls="panel-studio"
+            aria-selected="false"
+            class="mq-view-tab"
+            data-view="studio"
+            id="tab-studio"
+            role="tab"
+            tabindex="-1"
+            type="button"
+          >
+            Templates
+          </button>
+          <button
+            aria-controls="panel-domain"
+            aria-selected="false"
+            class="mq-view-tab"
+            data-view="domain"
+            id="tab-domain"
+            role="tab"
+            tabindex="-1"
+            type="button"
+          >
+            Sending Domains
+          </button>
+          <button
+            aria-controls="panel-campaign"
+            aria-selected="false"
+            class="mq-view-tab"
+            data-view="campaign"
+            id="tab-campaign"
+            role="tab"
+            tabindex="-1"
+            type="button"
+          >
+            Campaign Report
+          </button>
+        </div>
+        <span class="mq-stage-meta">
+          Actual Mailquilt dashboard — Fernhill Coffee
+        </span>
+      </div>
+
+      <div class="mq-window-wrap">
+        <div
+          aria-labelledby="tab-home"
+          class="mq-window-frame"
+          data-view-panel="home"
+          id="panel-home"
+          role="tabpanel"
+          tabindex="0"
+        >
+          <ThemeShot
+            alt="Mailquilt Home Overview for Fernhill Coffee showing 14,820 Contacts, 194,280 emails sent, recent Campaigns, Lists, and Sending Domains"
+            asset="home"
+          />
+        </div>
+        <div
+          aria-labelledby="tab-studio"
+          class="mq-window-frame"
+          data-view-panel="studio"
+          hidden
+          id="panel-studio"
+          role="tabpanel"
+          tabindex="0"
+        >
+          <ThemeShot
+            alt="Mailquilt visual Template editor with block palette, merge tag pill, and style inspector"
+            asset="studio"
+          />
+        </div>
+        <div
+          aria-labelledby="tab-domain"
+          class="mq-window-frame"
+          data-view-panel="domain"
+          hidden
+          id="panel-domain"
+          role="tabpanel"
+          tabindex="0"
+        >
+          <ThemeShot
+            alt="Mailquilt Sending Domain verification timeline for fernhillcoffee.com"
+            asset="domain"
+          />
+        </div>
+        <div
+          aria-labelledby="tab-campaign"
+          class="mq-window-frame"
+          data-view-panel="campaign"
+          hidden
+          id="panel-campaign"
+          role="tabpanel"
+          tabindex="0"
+        >
+          <ThemeShot
+            alt="Mailquilt Campaign Report showing 99.6 percent delivered and Apple Mail Privacy Protection notice"
+            asset="campaign"
+          />
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="mq-mosaic-sec" id="deliverability">
+    <div class="mq-wrap">
+      <div class="mq-mosaic-intro">
+        <h2 class="mq-h2">Every sharp edge handled before you send.</h2>
+      </div>
+
+      <div class="mq-bento">
+        <div class="mq-bento-row-a">
+          <article class="mq-panel mq-panel-light">
+            <div class="mq-panel-head">
+              <h3>Blocked until DNS passes.</h3>
+              <p>
+                Mailquilt requires DKIM and DMARC to pass before a Campaign can
+                send, warns on custom return-path or SPF issues, and adds
+                missing Cloudflare records with a one-time token it never
+                stores.
+              </p>
+              <div class="mq-crop-hint">
+                Swipe horizontally to inspect full view
+              </div>
+            </div>
+            <div
+              class="mq-crop-dns-well"
+              data-scroll-crop="Scrollable DNS verification screenshot"
+            >
+              <div class="mq-crop-dns-inner">
+                <ThemeShot
+                  alt="1:1 view of Mailquilt DNS verification timeline showing three Amazon SES DKIM selectors, DMARC, and return path passing"
+                  asset="cropDns"
+                />
+              </div>
+            </div>
+          </article>
+
+          <article class="mq-panel mq-panel-ink">
+            <div class="mq-panel-head">
+              <h3>Every Organization isolated.</h3>
+              <p>
+                Run multiple businesses or customer Organizations from one
+                login. Contacts, Lists, Suppressions, Sending Domains, and
+                Provider Connections stay separated per Organization.
+              </p>
+            </div>
+            <div class="mq-crop-org-stage">
+              <div class="mq-org-popover-cutout">
+                <ThemeShot
+                  alt="1:1 Mailquilt Organization Switcher showing Fernhill Coffee, Northstar Press, Kestrel Goods, and New organization"
+                  asset="cropSwitcher"
+                />
+              </div>
+              <div class="mq-org-foot">
+                <span>
+                  <strong>Role-based invites</strong> (Owner, Admin, Member)
+                </span>
+                <span>No per-Member fees</span>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="mq-bento-row-b">
+          <article class="mq-panel mq-panel-ink">
+            <div class="mq-panel-head">
+              <h3>Honest Campaign reports, not vanity opens.</h3>
+              <p>
+                Delivered totals, clicks, unsubscribes, and Amazon SES hard and
+                soft bounces and complaints — plus an explicit notice right
+                under Opens reminding you that Apple Mail Privacy Protection
+                pre-fetches inflate open counts.
+              </p>
+            </div>
+            <div class="mq-crop-b-stage">
+              <div class="mq-crop-report-inner">
+                <ThemeShot
+                  alt="1:1 dark-mode Mailquilt Campaign Report showing 99.6 percent delivered, bounce breakdown, and Apple Mail Privacy Protection pre-fetch notice"
+                  asset="cropReport"
+                  fixedTheme="dark"
+                />
+              </div>
+              <div class="mq-b-foot">
+                <span>
+                  <strong>SES auto-suppression</strong> on hard bounces, 3 soft
+                  bounces &amp; complaints
+                </span>
+                <span>Totals kept after raw events expire</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="mq-panel mq-panel-light">
+            <div class="mq-panel-head">
+              <h3>Amazon SES, Cloudflare Email (beta), or any SMTP.</h3>
+              <p>
+                Connect Amazon SES with a guided AWS CloudFormation IAM role on
+                hosted (or a least-privilege access key on self-hosted), plug in
+                Cloudflare Email (beta), or bring Postmark, Mailgun, or your own
+                SMTP server.
+              </p>
+              <div class="mq-crop-hint">
+                Swipe horizontally to inspect full view
+              </div>
+            </div>
+            <div class="mq-crop-b-stage">
+              <div
+                class="mq-crop-prov-well"
+                data-scroll-crop="Scrollable Providers table screenshot"
+              >
+                <div class="mq-crop-prov-inner">
+                  <ThemeShot
+                    alt="1:1 Mailquilt Providers table showing Amazon SES Production Default, Postmark SMTP, and Cloudflare Email Beta"
+                    asset="cropProviders"
+                  />
+                </div>
+              </div>
+              <div class="mq-b-foot">
+                <span>
+                  <strong>Per-connection rate limits</strong> enforced
+                  automatically
+                </span>
+                <span>
+                  <strong>Switch Providers</strong> without migrating Contacts
+                </span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="mq-econ-sec" data-econ id="economics">
+    <div class="mq-wrap">
+      <div
+        aria-atomic="true"
+        aria-live="polite"
+        class="mq-sr-only"
+        data-e-live
+      ></div>
+      <div class="mq-econ-top has-slider">
+        <div>
+          <h2 class="mq-h2">Pay for software, not for growing your list.</h2>
+          <p class="mq-econ-sub">
+            Comparing weekly sending (4 Campaigns/month) on Mailquilt Pro +
+            Amazon SES vs. bundled per-Contact email platforms.
+          </p>
+        </div>
+        <div class="mq-econ-slider">
+          <KumoSlider
+            controlName="home-contacts"
+            id="home-contacts-slider"
+            label="Contacts in your Organization"
+            max={CONTACTS_SLIDER.max}
+            maxLabel={`${CONTACTS_SLIDER.max}k`}
+            min={CONTACTS_SLIDER.min}
+            minLabel={`${CONTACTS_SLIDER.min}k`}
+            step={CONTACTS_SLIDER.step}
+            value={CONTACTS_SLIDER.defaultValue}
+            valueLabel={`${CONTACTS_SLIDER.defaultValue}k`}
+            valueText={`${(CONTACTS_SLIDER.defaultValue * 1000).toLocaleString("en-US")} Contacts`}
+          />
+        </div>
+      </div>
+
+      <div class="mq-econ-grid">
+        <div>
+          <div class="mq-econ-label">
+            Mailquilt Pro + Amazon SES (4 sends/month)
+          </div>
+          <div class="mq-econ-num-row">
+            <span class="mq-econ-big mq-num" data-e-total>
+              ~${initialBill.combinedMonthly}
+            </span>
+            <span class="mq-econ-unit">/ month</span>
+          </div>
+          <p class="mq-econ-detail">
+            <strong>~${PRICING.proMonthly} planned flat fee</strong> +{" "}
+            <strong data-e-ses>${initialBill.providerCost}</strong> paid
+            directly to Amazon SES for{" "}
+            <span data-e-emails>{initialBill.emailsCompactLabel} emails</span>{" "}
+            ($0.10 / 1,000). During beta, Mailquilt is <strong>$0</strong>.
+          </p>
+        </div>
+
+        <div aria-hidden="true" class="mq-econ-divider"></div>
+
+        <div>
+          <div class="mq-econ-label">Typical per-Contact email platform</div>
+          <div class="mq-econ-num-row">
+            <span class="mq-econ-big is-muted mq-num" data-e-esp>
+              ~${initialBill.typicalPlatformMonthly.toLocaleString("en-US")}
+            </span>
+            <span class="mq-econ-unit">/ month</span>
+          </div>
+          <div class="mq-savings-patch mq-num" data-e-save>
+            Keep ~${initialBill.annualSavings.toLocaleString("en-US")} every
+            year
+          </div>
+        </div>
+      </div>
+
+      <div class="mq-scale-wrap">
+        <div class="mq-scale-row">
+          <span style="font-weight:500;">Mailquilt + SES</span>
+          <div aria-hidden="true" class="mq-scale-track">
+            <div
+              class="mq-scale-layer mq-scale-ses"
+              data-bar-combined
+              style={`transform:scaleX(${initialCombinedFrac.toFixed(4)})`}
+            ></div>
+            <div
+              class="mq-scale-layer mq-scale-mq"
+              data-bar-mq
+              style={`transform:scaleX(${initialMqFrac.toFixed(4)})`}
+            ></div>
+          </div>
+          <span class="mq-scale-val mq-num" data-e-total-sm>
+            ~${initialBill.combinedMonthly}/mo
+          </span>
+        </div>
+        <div class="mq-scale-row">
+          <span style="color:var(--mq-grey);">Per-Contact platform</span>
+          <div aria-hidden="true" class="mq-scale-track">
+            <div
+              class="mq-scale-layer mq-scale-esp"
+              style="transform:scaleX(1)"
+            ></div>
+          </div>
+          <span class="mq-scale-val is-muted mq-num" data-e-esp-sm>
+            ~${initialBill.typicalPlatformMonthly.toLocaleString("en-US")}/mo
+          </span>
+        </div>
+        <div class="mq-scale-legend">
+          <span class="mq-legend-item">
+            <span class="mq-swatch" style="background:var(--mq-ink);"></span>
+            Mailquilt Pro (~${PRICING.proMonthly} planned)
+          </span>
+          <span class="mq-legend-item">
+            <span class="mq-swatch" style="background:var(--mq-accent);"></span>
+            Amazon SES ($0.10 / 1k emails)
+          </span>
+          <span class="mq-legend-item">
+            <span
+              class="mq-swatch"
+              style="background:var(--mq-bar-other);"
+            ></span>
+            Typical per-Contact email platform
+          </span>
+        </div>
+      </div>
+
+      <p class="mq-calc-note">
+        Illustrative comparison against typical published per-Contact tiers.
+        Provider email cost is billed directly by your Provider.
+      </p>
+    </div>
+  </section>
+
+  <section class="mq-price-sec" id="pricing">
+    <div class="mq-wrap">
+      <h2 class="mq-h2">
+        Two flat plans. <span class="mq-tone">Free while we’re in beta.</span>
+      </h2>
+
+      <div class="mq-price-grid">
+        <article class="mq-tier pr-tier-pro">
+          <div>
+            <div class="mq-tier-top">
+              <h3 class="mq-tier-name">Pro</h3>
+              <div class="mq-tier-cost mq-num">
+                ~${PRICING.proMonthly}{" "}
+                <span class="pr-price-unit">/ mo planned</span>
+              </div>
+            </div>
+            <div class="mq-tier-beta">
+              $0 during beta · {PRICING.trialDaysAtLaunch}-day trial at launch
+            </div>
+            <ul class="mq-tier-list">
+              <li>Unlimited Contacts &amp; Lists</li>
+              <li>Visual, MJML &amp; HTML Templates</li>
+              <li>Amazon SES, Cloudflare Email (beta) &amp; SMTP</li>
+              <li>Live DKIM &amp; DMARC gate &amp; Suppressions</li>
+            </ul>
+          </div>
+          <div class="mq-tier-foot">
+            <span>Best for a single Organization</span>
+            <a class="mq-btn mq-btn-pro mq-btn-sm" href="#beta">
+              Join Pro beta
+            </a>
+          </div>
+        </article>
+
+        <article class="mq-tier pr-tier-agency">
+          <div>
+            <div class="mq-tier-top">
+              <h3 class="mq-tier-name">Agency</h3>
+              <div class="mq-tier-cost mq-num">
+                ~${PRICING.agencyMonthly}{" "}
+                <span class="pr-price-unit">/ mo planned</span>
+              </div>
+            </div>
+            <div class="mq-tier-beta">
+              $0 during beta · {PRICING.trialDaysAtLaunch}-day trial at launch
+            </div>
+            <ul class="mq-tier-list">
+              <li>Unlimited isolated Organizations</li>
+              <li>Per-Organization Providers &amp; Sending Domains</li>
+              <li>Owner, Admin &amp; Member roles</li>
+              <li>Unlimited Contacts per Organization</li>
+            </ul>
+          </div>
+          <div class="mq-tier-foot">
+            <span>Best for agencies &amp; multi-Organization teams</span>
+            <a class="mq-btn mq-btn-paper mq-btn-sm" href="#beta">
+              Join Agency beta
+            </a>
+          </div>
+        </article>
+      </div>
+
+      <p class="mq-exit-note">
+        See the full <a href="/pricing">plan breakdown and bill estimator</a>,
+        explore <a href="/agencies">agency isolation</a>, follow the{" "}
+        <a href="/roadmap">public roadmap</a>, or{" "}
+        <a href={GITHUB_REPO_URL} rel="noopener noreferrer" target="_blank">
+          self-host the AGPL-3.0 stack
+        </a>{" "}
+        on your own infrastructure anytime.
+      </p>
+    </div>
+  </section>
+
+  <BetaFinale
+    deck="Request invite-only hosted beta access at $0. Once invited, connect Amazon SES, Cloudflare Email (beta), or SMTP and send your first verified Campaign."
+    headline="Keep your audience."
+    headlineSecondLine="Keep your margin."
+    id="beta"
+  />
+</MarketingLayout>

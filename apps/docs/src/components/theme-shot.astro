@@ -1,0 +1,50 @@
+---
+import type { DashboardAssetKey } from "../facts.ts";
+import { DASHBOARD_ASSETS } from "../facts.ts";
+
+interface Props {
+  alt: string;
+  asset: DashboardAssetKey;
+  eager?: boolean;
+  fixedTheme?: "dark" | "light";
+}
+
+const { alt, asset, eager = false, fixedTheme }: Props = Astro.props;
+const meta = DASHBOARD_ASSETS[asset];
+const loading = eager ? "eager" : "lazy";
+const fetchpriority = eager && fixedTheme ? "high" : undefined;
+---
+
+{fixedTheme ? (
+  <img
+    alt={alt}
+    class="mq-img"
+    decoding="auto"
+    fetchpriority={fetchpriority}
+    height={meta.height}
+    loading={loading}
+    src={fixedTheme === "dark" ? meta.dark : meta.light}
+    width={meta.width}
+  />
+) : (
+  <>
+    <img
+      alt={alt}
+      class="mq-img mq-only-light"
+      decoding="auto"
+      height={meta.height}
+      loading={loading}
+      src={meta.light}
+      width={meta.width}
+    />
+    <img
+      alt={alt}
+      class="mq-img mq-only-dark"
+      decoding="auto"
+      height={meta.height}
+      loading={loading}
+      src={meta.dark}
+      width={meta.width}
+    />
+  </>
+)}
