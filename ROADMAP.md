@@ -4,8 +4,9 @@ Mailquilt ships in four phases. Each phase ends with a demonstrable outcome, wri
 
 | Phase | Goal | Ends with |
 | --- | --- | --- |
-| **P1: MVP** | Send a real Campaign on Docker and Postgres | Open-source release and a free hosted beta |
-| **P2: Replace Sendy, listmonk and Kit** | Everything a switcher needs: importers, Tags, Segments and core Automations | Paid hosted launch, after core Automations |
+| **P1: MVP** _(shipped in `v0.1.0`)_ | Send a real Campaign on Docker and Postgres | Open-source release (`v0.1.0`) and a free hosted beta |
+| **P2 Core: Replace Sendy, listmonk and Kit** _(`v0.2.0` – `v0.4.0`)_ | Everything a switcher needs: Contact/List management, Tags, Segments, importers, Events, Transactional Messages, Core Automations, and Cloud billing | Paid hosted launch (`v0.4.0`) |
+| **P2b: Post-launch expansion** | Native Provider adapters, SMTP bounce polling, content polish, public archive, outbound webhooks, SDK, and ecosystem plugins | — |
 | **P3: Commerce, deliverability and growth** | Shopify and WooCommerce, deliverability tooling, more Integrations | — |
 | **P4: Business and scale** | `ee/` features and the self-host Business license | Self-host Business license on sale |
 
@@ -75,7 +76,7 @@ Every pull request gets a review of its own diff against the release bar in [doc
 - Providers: **SES** (API plus SNS webhooks for bounces and complaints), **SMTP** (send only), **Cloudflare Email** (labelled beta)
 - Several Provider Connections per Organization, with a default for Campaigns and an override per Campaign (the default for Transactional Messages arrives with the Transactional Messages API in P2)
 - Provider credentials encrypted at rest and never returned by the API
-- Sending Domain DNS checker for SPF, DKIM, DMARC and return path. A Campaign is blocked on a DKIM failure or missing DMARC record and warned on weaker problems
+- Sending Domain DNS checker for SPF, DKIM, DMARC and return path, plus 1-click ephemeral Cloudflare DNS publishing ([ADR 0023](docs/adr/0023-provider-onboarding-uses-least-privilege-discovery-and-ephemeral-dns-writes.md)). A Campaign is blocked on a DKIM failure or missing DMARC record and warned on weaker problems
 - Campaigns: several Lists with exclusions and deduplication (Segments as targets arrive with Segments in P2), scheduling with time zones, sending now
 - Pause, resume and cancel a Campaign that's mid-send
 - Throttling per Provider Connection, reading the SES sending limit automatically
@@ -101,81 +102,93 @@ Every pull request gets a review of its own diff against the release bar in [doc
 
 ---
 
-## P2: Replace Sendy, listmonk and Kit
+## P2 Core: Replace Sendy, listmonk and Kit (`v0.2.0` – `v0.4.0`)
 
 **Exit criteria:** someone on Sendy, listmonk, Mailchimp or Kit can import everything, keep sending through their own Provider, and run their newsletter without missing a feature they relied on, including a welcome series and a follow-up triggered by a click. Paid hosted billing is live.
 
-### Build order
+### Build order and minor releases
 
-The paid launch comes after core Automations, because "replace Kit" doesn't hold without them. Automations depend on Tags, Events and single-recipient sending, so those come first.
+P2 Core ships in three incremental minor releases so self-hosters and hosted beta users get audience, importer, and Automation improvements immediately without waiting for one monolithic release. The paid launch (`v0.4.0`) comes after core Automations (`v0.3.0`), because "replace Kit" doesn't hold without them.
 
-1. Contact and List management
-2. Importers and address checks
-3. Tags and Segments
-4. Events API, incoming webhooks and Transactional Messages
-5. Core Automations
-6. Paid launch
-7. Everything else in P2
+- **`v0.2.0` — Audience, Tags, Segments & Switcher Imports**
+  1. Contact & List management, consent records, per-Contact GDPR export, and Duplicate a Campaign
+  2. Tags and Segments (with live SQL evaluation and Segment-targeted Campaigns)
+  3. Built-in address checks, platform file-export importers, optional ZeroBounce Integration, Sample-first sending, and automatic Campaign pause
+- **`v0.3.0` — Events, Incoming Webhooks, Transactional Messages, Tracking & Core Automations** 4. Per-link click reporting and guided Tracking Domain CNAME verification + automated TLS (hosted Caddy `on_demand_tls`) 5. Events API, Incoming Webhooks, and Transactional Messages API ([ADR 0025](docs/adr/0025-transactional-messages-validate-synchronously-and-deliver-on-a-priority-queue.md)) 6. Core Automations engine and visual vertical flowchart builder ([ADR 0026](docs/adr/0026-automations-run-as-acyclic-immutable-versions-on-postgres-and-pg-boss.md))
+- **`v0.4.0` — Paid Hosted Launch** 7. Priority `pg-boss` queues & sliding-window per-Organization fair Campaign dispatch ([ADR 0027](docs/adr/0027-campaigns-dispatch-in-a-bounded-sliding-window-across-priority-queues.md)) 8. Billing Accounts, Creem billing for Pro/Scale/Agency, monthly send-volume metering, 30-day read-only post-cancellation deletion, and DPA / subprocessor pages ([ADR 0028](docs/adr/0028-hosted-billing-attaches-to-a-billing-account-rather-than-an-organization.md))
 
-### 1. Contact and List management
+### 1. Contact and List management, GDPR & Campaign duplication (`v0.2.0`)
 
-- A page per Contact: edit the email address, every Subscription with its status, add to a List or unsubscribe, delete
-- A page per List: rename, delete, counts, its Contacts
+- A page per Contact: edit the email address (rejecting duplicates with 409, keeping Subscriptions/Tags/Opt-out intact), view every Subscription with its status, add to a new List or unsubscribe an active/pending Subscription (never overriding `unsubscribed` or Opt-out), and delete
+- Deleting a Contact who has an Opt-out or any `unsubscribed` Subscription leaves a non-removable `unsubscribed` Suppression on the address (so re-adding them can't email them again) and anonymizes `campaign_recipients.email` to `null` while keeping `campaign_totals` and ID-only `delivery_events` intact
+- A page per List: rename, counts, its Contacts, and hard delete (refusing with 409 `ListInUse` when referenced by any `scheduled`/`sending`/`paused` Campaign, Segment, or Automation; cascading `campaign_lists` on drafts and past Campaigns)
 - Row actions on the Contacts and Lists tables
-- Deleting a Contact who unsubscribed or has an Opt-out leaves a Suppression on the address, so re-adding them can't email them again
+- Append-only consent records (`contact_consent_events`) and per-Contact GDPR JSON data export
+- Duplicate any Campaign into a clean draft
 
-### 2. Importers and address checks
+### 2. Tags and Segments (`v0.2.0`)
 
-- **Importers** from Mailchimp, Kit, Substack, Sendy and listmonk, keeping Subscription status, Opt-outs and Suppressions
-- **Address checks in our own code**, run on signup forms, imports and the API. Each check is set per Organization to Block, Flag or Off. Flag marks the Contact so a Segment can find it:
+- Flat Organization-scoped Tags (`tag_…`, case-insensitive unique, up to 500 per Organization and 50 per Contact), bulk tagging, and `tags:read` / `tags:write` API scopes
+- Segments (`seg_…`) with a two-level `all`/`any` rule tree (max 25 predicates) compiled to one parameterized SQL query (live evaluation, no materialized cache), supporting email, custom fields, Tags, List Subscriptions, Opt-out, address-check flags, and engagement summary (plus Events in `v0.3.0`), and `segments:read` / `segments:write` scopes
+- Segments usable as Campaign targets and exclusions (up to 10 each alongside 20 Lists); every Campaign recipient must have at least one `subscribed` Subscription, and clicking Unsubscribe on a Segment-only Campaign records an Opt-out
+
+### 3. Importers, address checks & deliverability safety nets (`v0.2.0`)
+
+- **File-export importers** (CSV + Mailchimp multi-CSV ZIP) from Mailchimp, Kit, Substack, Sendy and listmonk on top of the staged import pipeline, keeping Subscription status, Tags, custom fields, Opt-outs and Suppressions (optional live-API pulls deferred to P2b)
+- **Address checks in our own code**, run on signup forms, imports and the API. Each check is set per Organization (`admin`+ role) to Block, Flag or Off. Flag stores `address_flags` directly on Contacts so Segments filter them cleanly:
   - Syntax: always on
   - Typo suggestion on signup forms (`gmial.com` → "did you mean gmail.com?"): never changes an address silently
-  - The domain accepts mail (mail-server lookup through the DNS port): Block by default
+  - The domain accepts mail (mail-server lookup through the DNS port, cached per domain during import batches): Block by default
   - Throwaway domains, from a bundled open list refreshed with each release: Block on forms, Flag on imports by default
   - Role addresses (`info@`, `sales@`): Flag by default
   - Never probing a recipient's mail server to test a mailbox. It needs port 25, gets the server's IP blocklisted, and big providers and catch-all domains answer yes to everything
-- **Sample first:** a Campaign to a newly imported List sends to a small slice first and measures bounces before sending the rest
-- Automatic pause when complaints approach 0.3% or bounces spike
+- **Sample first:** Campaign toggle (defaulted ON for newly imported Lists, gated to feedback-capable Providers such as SES) sending a 5% slice (clamped 100–1,000, skipped under 200 recipients) and checking bounces/complaints 30 minutes later before sending the remaining 95%
+- **Automatic pause:** pauses any Campaign past 100 sends when complaint rate reaches ≥ 0.2% or hard-bounce rate reaches ≥ 5%, recording `pause_reason`, alerting Organization owners via the System Mailer, and allowing manual resume or cancel
 - **Address verification Integration** (optional, the customer's own account, on hosted and self-hosted). The customer pays the vendor directly; Mailquilt never resells credits:
   - Starts with ZeroBounce, behind one port so each further vendor is one adapter
   - Key stored like a Provider Connection: encrypted, write-only, calls through the outbound guard
-  - Toggles: use it on imports, signup forms or both; check only addresses never sent to; reuse a result for 90 days
+  - Toggles: use it on imports, signup forms or both; check only addresses never sent to; reuse a result for 90 days (stored on Contacts)
   - Shows how many addresses an import will check before it runs
   - On signup forms, a slow or failing vendor never blocks the signup; the address is checked afterwards
   - The screen says addresses go to the chosen vendor, which is the customer's subprocessor, not Mailquilt's
 
-### 3. Tags and Segments
+### 4. Per-link click reporting & Tracking Domain verification (`v0.3.0`)
 
-- Tags on Contacts
-- Segments (rule builder), usable as Campaign targets
+- Per-link click reporting: record clicked `url` on `delivery_events`, maintain permanent `campaign_link_clicks` (total & unique clicks) + recipient-link dedupe tables, and expose per-link clicks on Campaign reports
+- Guided Tracking Domain CNAME verification (`TRACKING_CNAME_TARGET`), 1-click ephemeral Cloudflare DNS CNAME publishing ([ADR 0023](docs/adr/0023-provider-onboarding-uses-least-privilege-discovery-and-ephemeral-dns-writes.md)), verified-domain enforcement on hosted tracking, and secret-gated `/api/internal/tls-allow` endpoint for Caddy `on_demand_tls` on Hetzner
 
-### 4. Events, incoming webhooks and Transactional Messages
+### 5. Events, Incoming Webhooks and Transactional Messages (`v0.3.0`)
 
-- **Events API:** an app reports what a Contact did ("signed up", "order placed"), which Automations and Segments can use
-- **Incoming webhooks:** any tool that can send a webhook (Typeform, Tally, Calendly, Cal.com…) creates or updates Contacts or records Events, with a field mapping and a signed secret, no custom code
-- **Transactional Messages API** with Templates and idempotency keys
+- **Events API (`evt_…`):** an app reports what a Contact did (`signed_up`, `order_placed`, etc.) by `contactId` or `email` (auto-creating unknown Contacts with zero List Subscriptions), with optional 24h `idempotencyKey`, bounded JSON properties (max 32 keys, 4 KiB) in monthly-partitioned `contact_events` (`EVENT_RETENTION_MONTHS`), `events:read`/`events:write` scopes, and Segment Event predicates
+- **Incoming Webhooks (`whk_…`):** signed endpoints with HMAC-SHA256 presets (Typeform, Tally, Cal.com, Calendly, custom) plus shared-secret header fallback, 24h 5-payload sample capture buffer, and visual JSON-path mapping to Contact upserts, Lists, Tags, or Events with no custom code
+- **Transactional Messages API (`trx_…`):** validates synchronously and delivers via the high-priority `send-transactional` queue (`202 Accepted`, optional 24h `Idempotency-Key`), 15-min cached Sending Domain DNS checks, dedicated `defaultForTransactional` Provider Connection, bounce/complaint-only Suppression blocking, SES bounce/complaint feedback matching, and `transactional:send`/`transactional:read` scopes ([ADR 0025](docs/adr/0025-transactional-messages-validate-synchronously-and-deliver-on-a-priority-queue.md))
 
-### 5. Core Automations
+### 6. Core Automations (`v0.3.0`)
 
-- Visual builder
-- **Triggers:** joined a List, Tag added or removed, field changed, an Event (from the API or an incoming webhook), clicked a link (any link or a chosen one), opened
-- **Opens are unreliable as a trigger:** Apple Mail opens every email automatically. The builder says so, recommends clicks, and offers "opened, excluding automatic opens" as a best-effort option
-- **Steps:** send, wait (a duration or until a time), branch on a condition (clicked, opened, has a Tag, field value), add or remove a Tag, update a field, exit
-- Every send step checks the Contact's Subscription, Opt-out and Suppression at the moment it sends, and a Contact never gets the same send step twice in one run through an Automation
-- Counts per step (entered, waiting, sent, exited)
+- Acyclic tree/DAG Automations (`aut_…`) with immutable published versions (`auv_…`), structured vertical flowchart visual builder, and `draft`/`active`/`paused`/`archived` states (pausing halts both new Triggers and waiting Runs) ([ADR 0026](docs/adr/0026-automations-run-as-acyclic-immutable-versions-on-postgres-and-pg-boss.md))
+- **Triggers:** joined a List, Tag added or removed, field changed, an Event (from the API or an Incoming Webhook), clicked a link (any link or a chosen one), opened — with configurable re-entry (`once` default, `when_not_active`, `always` capped at 10 active concurrent Runs) and a 5-hop cross-Automation loop guard
+- **Opens are unreliable as a trigger:** Apple Mail opens every email automatically. The builder warns authors, recommends clicks, and offers "opened, excluding automatic opens" backed by a best-effort `likely_machine_open` heuristic
+- **Steps:** send (holding its own content copy and using 15-min cached Sending Domain checks), wait (a duration or until a time via `pg-boss` `startAfter`), branch on a condition (clicked, opened, has a Tag, field value), add or remove a Tag, update a field, exit
+- Every Send Step checks consent at send time (Opt-out, Suppression, List Subscription or Event-onboarding zero-Subscription rule), includes `List-Unsubscribe` headers and the postal-address footer, records `automation_deliveries` for SES bounce/click/open tracking, and enforces a unique `(run_id, step_id)` constraint so a Contact never gets the same Send Step twice in one Automation Run
+- Counts per Step (`entered`, `waiting`, `sent`, `exited`)
 
-### 6. Paid launch
+### 7. Paid launch & Cloud fairness (`v0.4.0`)
 
-- Creem billing for Pro, Scale, and Agency, trials, failed-payment handling
-- Data processing agreement (DPA) and subprocessor list
-- 30-day read-only period after cancellation, then deletion
+- Four priority `pg-boss` queues (`send-transactional`, `send-automation`, `send-campaign-scale`, `send-campaign`) and sliding-window Campaign batch dispatch (max 4 in-flight batches per Campaign) for Postgres-only tenant fairness and Scale priority ([ADR 0027](docs/adr/0027-campaigns-dispatch-in-a-bounded-sliding-window-across-priority-queues.md))
+- Billing Accounts (`bac_…`) and Creem billing behind a `BillingProvider` port for Pro, Scale, and Agency (5-Org bundle + extra Orgs), cardless 14-day trial (10,000-send cap), instance-admin `beta` status, 7-day `past_due` grace period, and 30-day `read_only` export window before automated deletion ([ADR 0028](docs/adr/0028-hosted-billing-attaches-to-a-billing-account-rather-than-an-organization.md))
+- Monthly send-volume metering (`billing_usage_periods`), 80%/100% owner alerts, explicit 1-click Creem upgrade / `+10M block` flow (no silent charges), soft buffers for in-flight Campaigns and Transactional/Automation sends, and one-time admin verification before bursts past 10M/mo
+- Data Processing Agreement (`/legal/dpa`) and public Subprocessor List (`/legal/subprocessors`), mirrored in `apps/docs`
 
-### 7. Everything else in P2
+---
+
+## P2b: Post-launch expansion
+
+Shipped after Paid Hosted Launch (`v0.4.0`), in priority order driven by hosted and self-hoster feedback.
 
 **Audience**
 
 - Timeline per Contact (every email, open, click, List change and Event)
-- Consent records; GDPR data export and deletion per Contact
+- Optional live-API importers for Mailchimp, Kit and listmonk
 
 **Content**
 
@@ -189,21 +202,19 @@ The paid launch comes after core Automations, because "replace Kit" doesn't hold
 
 - Native Provider adapters with bounce and complaint webhooks: Resend, Postmark, Mailgun, SendGrid, Brevo and more
 - Bounce-mailbox polling for plain SMTP
-- Custom tracking domain setup; custom domains for public pages (reverse proxy with automated TLS on hosted)
-- One-click DNS setup when the domain is on Cloudflare
+- Custom domains for public pages (beyond Tracking Domains)
 - Readiness check against the Gmail, Yahoo and Microsoft sender rules before sending
-- Automatic UTM tagging; resend to non-openers; duplicate a Campaign
+- Automatic UTM tagging; resend to non-openers
 
 **Analytics**
 
-- Click report per link
 - Filtering out opens and clicks from bots and security scanners
 - List growth and engagement dashboards
 
 **Integrations**
 
 - Outbound webhooks: signed, with retries, through the outbound guard that blocks internal networks
-- Apps for Zapier, Make, n8n and Activepieces (open source), built on the Events API, incoming and outbound webhooks
+- Apps for Zapier, Make, n8n and Activepieces (open source), built on the Events API, Incoming Webhooks and outbound webhooks
 - **First native Integrations:**
   - **EmDash** plugin: signup forms, and send a new post as a Campaign
   - **WordPress** plugin: the same
@@ -273,9 +284,8 @@ Shop owners pay Klaviyo and Omnisend per contact for this, so it fits the one-fl
 
 **Exit criteria:** the self-host Business license is on sale and its features work on the Docker image.
 
-- `ee/` (commercial license): white-label, SSO/SAML, full audit log (every change, exportable to a SIEM), advanced roles, approval workflow before sending
+- `ee/` (commercial license): white-label, SSO/SAML, full audit log (every change, exportable to a SIEM), advanced roles, approval workflow before sending, and agency-wide governance on top of Billing Accounts ([ADR 0028](docs/adr/0028-hosted-billing-attaches-to-a-billing-account-rather-than-an-organization.md))
 - License keys checked through the Merchant of Record, with a generous offline grace period
-- Combined billing across an agency's Organizations
 - Paid external penetration test, once revenue allows
 
 ---
