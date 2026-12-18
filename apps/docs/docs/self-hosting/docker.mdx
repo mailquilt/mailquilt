@@ -1,0 +1,214 @@
+---
+title: Self-Host with Docker Compose
+description: Run Mailquilt and PostgreSQL on any Linux server or local machine with Docker Compose, HTTPS, release signature verification, and automatic boot migrations.
+---
+
+Mailquilt runs as a single Node.js 24 container backed by PostgreSQL (and optional S3-compatible object storage for image uploads). It serves the dashboard, the JSON API, public recipient pages, and background `pg-boss` sending workers from one process—no Redis or separate worker container required.
+
+## Prerequisites
+
+- **Docker Engine** with the **Docker Compose** plugin (`docker compose version`)
+- A domain name pointing to your server (for example `mail.example.com`) and an HTTPS reverse proxy such as Caddy, Nginx, or Traefik
+- Optional: an S3-compatible bucket (AWS S3, Cloudflare R2, or MinIO) if you plan to upload images in the visual Template editor
+
+<Callout type="warning" title="HTTPS is required off localhost">
+  Browsers drop Mailquilt's `Secure` sign-in cookie over plain HTTP on any host
+  other than `localhost`. Always set `APP_URL` to an `https://` address on a
+  server and terminate TLS in a reverse proxy in front of port `3000`.
+</Callout>
+
+## Deploy with Docker Compose
+
+<Steps>
+  <Step title="Download compose.yaml">
+    Create a directory for your install and fetch the official [`compose.yaml`](https://github.com/mailquilt/mailquilt/blob/main/compose.yaml):
+
+    ```bash
+    mkdir -p mailquilt && cd mailquilt
+    curl -fsSLO https://raw.githubusercontent.com/mailquilt/mailquilt/main/compose.yaml
+    ```
+
+    The compose stack runs two services: `app` (`ghcr.io/mailquilt/mailquilt`, non-root Alpine image on `linux/amd64` and `linux/arm64`) bound to `127.0.0.1:3000`, and `postgres` (PostgreSQL 18 Alpine) with a named volume.
+
+  </Step>
+
+  <Step title="Generate secrets and create .env">
+    Generate the three required secrets with `openssl`:
+
+    ```bash
+    cat <<EOF > .env
+    # Pin a specific release tag (for example 0.1.0) in production
+    MAILQUILT_VERSION=latest
+
+    # Public origin people open Mailquilt at (use https:// on a server)
+    APP_URL=https://mail.example.com
+
+    # At least 32 random characters for Better Auth session signing
+    AUTH_SECRET=$(openssl rand -base64 32)
+
+    # Versioned 32-byte base64 key sealing Provider credentials and signed email links
+    ENCRYPTION_KEYS=1:$(openssl rand -base64 32)
+
+    # Alphanumeric only, embedded into DATABASE_URL
+    POSTGRES_PASSWORD=$(openssl rand -hex 32)
+
+    # Header your reverse proxy overwrites with the real client IP
+    CLIENT_IP_HEADER=X-Real-IP
+    EOF
+    chmod 600 .env
+    ```
+
+    To try Mailquilt locally on your own machine without a reverse proxy, set `APP_URL=http://localhost:3000` and leave `CLIENT_IP_HEADER` unset.
+
+  </Step>
+
+  <Step title="Start Mailquilt">
+    Start both containers in the background:
+
+    ```bash
+    docker compose up -d
+    ```
+
+    On boot, Mailquilt validates its environment configuration, acquires a PostgreSQL advisory lock, applies database migrations automatically, starts the HTTP server, and starts `pg-boss` background workers. Watch the startup logs and health check until `app` reports `healthy`:
+
+    ```bash
+    docker compose ps
+    docker compose logs -f app
+    ```
+
+  </Step>
+
+  <Step title="Configure your reverse proxy">
+    Forward HTTPS traffic for `APP_URL` to `127.0.0.1:3000` (or the `PORT` you configured) and pass the real client IP in the header you named in `CLIENT_IP_HEADER`:
+
+    <Tabs>
+      <Tab title="Caddy">
+        ```text Caddyfile
+        mail.example.com {
+          reverse_proxy 127.0.0.1:3000 {
+            header_up X-Real-IP {remote_host}
+          }
+        }
+        ```
+      </Tab>
+
+      <Tab title="Nginx">
+        ```nginx /etc/nginx/sites-available/mailquilt.conf
+        server {
+          listen 443 ssl http2;
+          server_name mail.example.com;
+
+          client_max_body_size 11m;
+
+          location / {
+            proxy_pass http://127.0.0.1:3000;
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header X-Real-IP $remote_addr;
+          }
+        }
+        ```
+      </Tab>
+    </Tabs>
+
+    <Callout type="tip" title="Client IP header behind Cloudflare">
+      If Cloudflare proxies traffic in front of your reverse proxy, set `CLIENT_IP_HEADER=CF-Connecting-IP` instead of `X-Real-IP` so rate limits apply per visitor instead of per proxy node. Mailquilt ignores `X-Forwarded-For` by default because clients can forge it.
+    </Callout>
+
+  </Step>
+
+  <Step title="Complete first-run setup">
+    Open `APP_URL` in your browser. Mailquilt opens the one-time first-run setup screen:
+
+    1. Enter your name, email address, and password (8–128 characters).
+    2. Choose whether to keep anonymous server-side usage telemetry on or turn it off.
+    3. Submit to create the **Instance admin** account and close setup permanently.
+
+    Your Instance admin email is marked verified immediately because a fresh install has no System Mailer yet. Sign-up defaults to **invite-only**, so nobody else can register without an invitation.
+
+  </Step>
+</Steps>
+
+## Configure the System Mailer
+
+Account emails—verification links, magic links, password resets, security alerts, and Organization invitations—are sent through the **System Mailer**, which is separate from every Organization's Provider Connections.
+
+After signing in as the Instance admin, open **Instance settings → Account emails** to configure an SMTP server, Amazon SES account, or Cloudflare Email account, or pass `SYSTEM_MAILER_*` variables in `.env` (see [Configuration Reference](/self-hosting/configuration#system-mailer)).
+
+## Optional: S3-compatible image uploads
+
+If you want Members to upload images in the visual Template editor, configure an S3-compatible bucket (AWS S3, Cloudflare R2, or MinIO) in `.env`:
+
+```bash
+S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+S3_BUCKET=mailquilt-images
+S3_REGION=auto
+S3_ACCESS_KEY_ID=<your-s3-access-key-id>
+S3_SECRET_ACCESS_KEY=<your-s3-secret-access-key>
+```
+
+Leave all `S3_*` variables unset if you do not need image uploads; Mailquilt runs cleanly without object storage and only fails upload calls with `503 StorageUnavailable`.
+
+## Verify a release image
+
+Every tagged release publishes multi-arch images (`linux/amd64`, `linux/arm64`) to `ghcr.io/mailquilt/mailquilt` with BuildKit OCI SBOM/provenance attestations, keyless [Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) signatures, and per-architecture SPDX SBOMs on the GitHub Release.
+
+Verify an image digest before deploying:
+
+```bash
+cosign verify \
+  --certificate-identity-regexp='^https://github\.com/mailquilt/mailquilt/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer='https://token.actions.githubusercontent.com' \
+  ghcr.io/mailquilt/mailquilt@sha256:<digest>
+```
+
+Verify a platform image's signed SPDX SBOM attestation:
+
+```bash
+cosign verify-attestation \
+  --type spdxjson \
+  --certificate-identity-regexp='^https://github\.com/mailquilt/mailquilt/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer='https://token.actions.githubusercontent.com' \
+  ghcr.io/mailquilt/mailquilt@sha256:<platform-digest>
+```
+
+## Health checks, backups, and upgrades
+
+- **Health endpoint:** `GET /health` returns HTTP `200` when the server and PostgreSQL are healthy. `compose.yaml` checks it every 10 seconds with a 30-second start period.
+- **Graceful shutdown:** `compose.yaml` sets `stop_grace_period: 45s` so an in-flight Campaign batch and System Mailer queue can drain cleanly before exit.
+- **Backups:** Back up both your PostgreSQL database (`pg_dump`) and your `.env` file. Losing `ENCRYPTION_KEYS` makes stored Provider Connection credentials unreadable and invalidates existing signed unsubscribe, preferences, confirmation, and Amazon SNS webhook links.
+- **Upgrades:** Pin `MAILQUILT_VERSION` to the new release tag, pull the image, and recreate the `app` container. Migrations are expand-then-contract and run automatically on boot:
+
+```bash
+docker compose pull app
+docker compose up -d app
+```
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Configuration Reference"
+    href="/self-hosting/configuration"
+    icon="sliders-horizontal"
+  >
+    Every environment variable for networking, System Mailer, S3, OAuth,
+    Turnstile, OpenTelemetry, and telemetry.
+  </Card>
+  <Card title="Connect Amazon SES" href="/providers/amazon-ses" icon="cloud">
+    Connect your Organization's first Provider Connection with 1-click
+    CloudFormation or an IAM access key.
+  </Card>
+  <Card title="Connect SMTP" href="/providers/smtp" icon="mail">
+    Send through Postmark, Mailgun, Resend, Brevo, SendGrid, Microsoft 365, or a
+    custom relay.
+  </Card>
+  <Card
+    title="Sending Domain DNS"
+    href="/deliverability/sending-domains"
+    icon="shield-check"
+  >
+    Publish DKIM, DMARC, and SPF records so Campaigns pass inbox authentication
+    checks.
+  </Card>
+</CardGroup>

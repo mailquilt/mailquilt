@@ -1,4 +1,5 @@
 import { defineConfig } from "blume";
+import { openapi } from "blume/reference";
 
 import { GITHUB_REPO_URL, SITE_URL } from "./src/facts.ts";
 
@@ -51,6 +52,15 @@ export default defineConfig({
       { label: "Docs", path: "/docs" },
     ],
   },
+  reference: [
+    openapi({
+      codeSamples: ["curl", "js", "python"],
+      overlays: ["./overlays/openapi.yaml"],
+      playground: false,
+      route: "/reference",
+      spec: "./openapi.json",
+    }),
+  ],
   seo: {
     og: {
       description:

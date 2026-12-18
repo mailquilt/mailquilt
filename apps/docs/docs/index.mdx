@@ -1,13 +1,59 @@
 ---
 title: Mailquilt Documentation
-description: Documentation for Mailquilt covering Organizations, Contacts, Lists, Sending Domains, Provider Connections, and the scoped HTTP API.
+description: Documentation for Mailquilt covering self-hosting on Docker and Coolify, connecting Amazon SES, SMTP, and Cloudflare Email, Sending Domain DNS setup, and the OpenAPI 3.1 HTTP API.
+sidebar:
+  label: Introduction
+  icon: book-open
+  order: 1
 ---
 
-**Mailquilt** is a flat-price email marketing platform — hosted or self-hosted on Docker and PostgreSQL — built around Organizations, Contacts, Lists, Templates, Suppressions, Sending Domains, and your own sending Providers.
+**Mailquilt** is an open-source, flat-price email marketing platform that sends through your own Provider—**Amazon SES**, **SMTP**, or **Cloudflare Email (beta)**. Run the AGPL-3.0 core yourself on Docker and PostgreSQL, or join the hosted beta.
 
-## Public HTTP API
+## Where to start
 
-Automate Contact sync, List management, Campaign delivery, Templates, Images, and Suppressions from your backend using scoped Organization API keys (`mq_...`).
+<CardGroup cols={2}>
+  <Card title="Quickstart" href="/quickstart" icon="rocket">
+    Go from a fresh install or hosted Organization to sending your first real
+    Campaign.
+  </Card>
+  <Card title="Self-Host with Docker" href="/self-hosting/docker" icon="server">
+    Deploy Mailquilt and PostgreSQL with `compose.yaml`, HTTPS, and verified
+    GHCR images.
+  </Card>
+  <Card title="Deploy on Coolify" href="/self-hosting/coolify" icon="layers">
+    One-stack deployment using `compose.coolify.yaml` with automatic secrets and
+    Traefik HTTPS.
+  </Card>
+  <Card title="Connect a Provider" href="/providers" icon="plug">
+    Wire Amazon SES (1-click CloudFormation + SNS bounces), SMTP relays, or
+    Cloudflare Email (beta).
+  </Card>
+  <Card
+    title="Sending Domain DNS"
+    href="/deliverability/sending-domains"
+    icon="shield-check"
+  >
+    Publish DKIM, DMARC, and SPF records (including 1-click ephemeral Cloudflare
+    DNS setup).
+  </Card>
+  <Card title="Public HTTP API" href="/api-reference" icon="code">
+    Authenticate with scoped `mq_…` API keys and browse all 100 endpoints in the
+    OpenAPI 3.1 reference.
+  </Card>
+</CardGroup>
 
-- [Public API Reference](/api-reference) — authentication, API key scopes, session-only endpoints, and rate limits.
-- `GET /api/openapi.json` — machine-readable OpenAPI 3.1 specification served by every Mailquilt instance.
+## Core concepts
+
+Mailquilt uses a small, consistent vocabulary across the dashboard, documentation, and HTTP API:
+
+| Term | Meaning |
+| --- | --- |
+| **Organization** | Top-level tenant owning Contacts, Lists, Templates, Campaigns, Provider Connections, Sending Domains, and settings. Users belong to Organizations as **Members** (`owner`, `admin`, or `member`). |
+| **Instance admin** | The operator who completed first-run setup and manages instance settings (sign-up policy, System Mailer, telemetry, and Organization suspensions). Instance admins have no automatic access to any Organization's data. |
+| **Contact** | One person identified by one unique case-insensitive email address inside an Organization, with optional typed custom fields (`text`, `number`, `date`, `boolean`). |
+| **List & Subscription** | A named consent group (**List**) and a Contact's membership status in it (**Subscription**: `pending`, `subscribed`, or `unsubscribed`), with optional double opt-in and hosted signup forms. |
+| **Opt-out & Suppression** | An **Opt-out** is a Contact's refusal of all marketing email (liftable only by the Contact). A **Suppression** is an Organization-wide block from a hard bounce, repeated soft bounces, spam complaint, or manual block. |
+| **Template & Campaign** | A reusable email design (**Template**, authored visually, in MJML, or in raw HTML) and a one-time email (**Campaign**) that copies its content independently and sends now or on a schedule. |
+| **Provider Connection** | One Organization's encrypted credentials and optional sending rate for Amazon SES, SMTP, or Cloudflare Email (beta). |
+| **Sending Domain** | A domain your Organization sends from whose live DKIM, DMARC, SPF, and return-path DNS records Mailquilt checks before every Campaign send. |
+| **System Mailer** | The instance-level sender used exclusively for Mailquilt's own account emails (verification, magic links, password resets, invitations, and security alerts). |

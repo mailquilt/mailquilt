@@ -7,12 +7,14 @@
     "build": "blume build",
     "check-types": "tsc --noEmit && blume check --isolated --strict",
     "doctor": "blume doctor",
+    "sync-openapi": "node scripts/sync-openapi.ts",
     "test": "vitest run"
   },
   "dependencies": {
     "blume": "catalog:"
   },
   "devDependencies": {
+    "@repo/contract": "workspace:*",
     "happy-dom": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

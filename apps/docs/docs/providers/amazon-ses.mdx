@@ -1,0 +1,163 @@
+---
+title: Connect Amazon SES
+description: Connect Amazon SES to Mailquilt with 1-click AWS CloudFormation or an IAM access key, automatic send-rate throttling, and SNS bounce and complaint notifications.
+---
+
+Amazon SES is Mailquilt's most complete Provider: it supports 1-click AWS CloudFormation onboarding, live account and identity discovery, automatic throttling against your AWS account's `MaxSendRate`, and automated bounce and complaint Suppressions via Amazon SNS.
+
+## Prerequisites
+
+- An AWS account with Amazon SES available in your chosen Region
+- Organization **admin** or **owner** role (and a sign-in within the last 10 minutes to save the connection)
+- If your AWS account is still in the **Amazon SES sandbox**, SES only delivers to verified recipient addresses until you request production access in the AWS Console
+
+## Option 1: 1-click AWS CloudFormation setup (recommended)
+
+Mailquilt ships auditable, versioned CloudFormation templates under [`infra/cloudformation/`](https://github.com/mailquilt/mailquilt/tree/main/infra/cloudformation) that provision every required AWS resource in one stack without handing Mailquilt broad AWS write credentials.
+
+<Steps>
+  <Step title="Start a guided setup session in Mailquilt">
+    Open **Providers → Connect a provider → Amazon SES**, select your **AWS Region**, and optionally enter your **From address** (Mailquilt pre-fills its domain for SES identity creation) and a **Configuration set name** (defaults to `mailquilt-feedback`).
+
+    Click **Start 1-click AWS setup**. Mailquilt reserves a 24-hour setup session with your connection's permanent signed SNS notifications URL and displays **Launch CloudFormation in `<region>`**.
+
+  </Step>
+
+  <Step title="Launch the stack in AWS CloudFormation">
+    Click **Launch CloudFormation in `<region>`** to open AWS CloudFormation with parameters pre-filled. Review the template, acknowledge IAM resource creation, and click **Create stack**.
+
+    The stack creates:
+    - A least-privilege IAM identity scoped strictly to SES sending and identity discovery:
+      - **Self-hosted installs** (`mailquilt-ses-user-v1.yaml`): creates an `AWS::IAM::User` and outputs a link to generate an access key in IAM (static secrets are never written into CloudFormation Outputs).
+      - **Hosted installs** (`mailquilt-ses-role-v1.yaml`): creates a cross-account `AWS::IAM::Role` guarded by a server-issued `ExternalId` (`sts:AssumeRole`) with zero static access keys.
+    - An **Amazon SNS topic** with an access policy allowing `ses.amazonaws.com` to call `sns:Publish`.
+    - An **HTTPS SNS subscription** pointing to Mailquilt's signed `/api/webhooks/ses?token=…` webhook with `RawMessageDelivery: false`.
+    - An **SES Configuration Set** routing `bounce` and `complaint` events to that SNS topic.
+    - Optional: an **SES domain identity** (if you supplied `SendingDomain`) and **Route 53 Easy DKIM CNAME records** (if you supplied `Route53HostedZoneId`).
+
+  </Step>
+
+  <Step title="Wait for live SNS confirmation">
+    While CloudFormation finishes creating the stack, SNS sends a `SubscriptionConfirmation` request to your Mailquilt instance. Mailquilt confirms it automatically and updates the setup card to **SNS bounce notifications confirmed**.
+
+    <Callout type="note" title="Public HTTPS required for SNS">
+      Amazon SNS can only deliver to a publicly reachable `https://` `APP_URL`. On `http://localhost:3000`, CloudFormation cannot subscribe SNS until Mailquilt is deployed behind HTTPS.
+    </Callout>
+
+  </Step>
+
+  <Step title="Paste credentials and verify">
+    Open the CloudFormation stack's **Outputs** tab:
+
+    - **Self-hosted (IAM User):** open `CreateAccessKeyConsoleUrl`, create an access key (use case **Application running outside AWS**), and paste the **Access key ID** and **Secret access key** into Mailquilt.
+    - **Hosted (IAM Role):** copy `RoleArn` and paste it into Mailquilt.
+
+    Click **Check credentials and discover domains** to confirm your AWS sending quota, sandbox status, and verified identities. Pick a discovered domain identity to auto-fill your sender address and register its DKIM selectors and custom `MAIL FROM` return path in **Domains**, then click **Connect**.
+
+  </Step>
+</Steps>
+
+## Option 2: Manual IAM access key setup
+
+If you manage AWS IAM through Terraform, CDK, or an existing policy, create an IAM user or access key with this least-privilege policy:
+
+```json iam-policy.json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "MailquiltSesSendingAndDiscovery",
+      "Effect": "Allow",
+      "Action": [
+        "ses:SendEmail",
+        "ses:GetAccount",
+        "ses:ListEmailIdentities",
+        "ses:GetEmailIdentity",
+        "ses:CreateEmailIdentity",
+        "ses:PutEmailIdentityMailFromAttributes"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
+```
+
+<Callout type="tip" title="Narrow send-only keys work too">
+  Only `ses:SendEmail` is strictly required to send Campaigns. If you omit
+  `ses:GetAccount` or `ses:ListEmailIdentities`, Mailquilt still connects
+  cleanly—it skips automatic domain discovery and defaults to 1 email/second
+  unless you enter a custom sending rate on the connection.
+</Callout>
+
+Then in **Providers → Connect a provider → Amazon SES**:
+
+1. Choose your **AWS Region** and paste your **Access key ID** and **Secret access key** (leading/trailing whitespace is trimmed automatically).
+2. Optional: enter an existing SES **Configuration set name** if you route bounces and complaints through a configuration set.
+3. Click **Check credentials and discover domains** to verify the key and inspect verified identities.
+4. Enter a **Connection name** and **Default sender** (`From name` and `From email`), optionally set a custom **Sending rate**, and save.
+5. Send a test email from **Providers** to confirm end-to-end delivery.
+
+## Bounces and complaints through Amazon SNS
+
+If you used 1-click CloudFormation setup, bounces and complaints are already wired through your Configuration Set—no extra steps are needed.
+
+If you connected manually without a Configuration Set, wire SNS in three steps from **Providers → `<your SES connection>` → Bounces and complaints**:
+
+<Steps>
+  <Step title="Create an SNS Standard topic in the same AWS Region">
+    In Amazon SNS, create a **Standard** topic in the exact Region your SES connection sends from (for example `mailquilt-feedback`). Under **Access policy**, allow the service principal `ses.amazonaws.com` to call `sns:Publish` on that topic (scoped to your `aws:SourceAccount`). Without this policy, SES cannot publish notifications.
+  </Step>
+
+  <Step title="Subscribe Mailquilt's signed notifications URL">
+    Copy the masked notifications URL from Mailquilt's **Bounces and complaints** page (`/api/webhooks/ses?token=…`) and create an **HTTPS** subscription on your SNS topic:
+
+    - **Protocol:** `HTTPS`
+    - **Endpoint:** paste the exact notifications URL from Mailquilt
+    - **Enable raw message delivery:** **Off** (must stay unchecked—raw delivery removes SNS's cryptographic signature, causing Mailquilt to reject requests with HTTP `403`)
+
+    Mailquilt verifies the `SubscribeURL` on `sns.<region>.amazonaws.com` and confirms the subscription automatically. Refresh SNS to verify the status reads **Confirmed**.
+
+    <Callout type="warning" title="Treat the notifications URL like a secret">
+      The signed token in the URL identifies your Organization and SES connection. If it ever leaks, delete the Provider Connection and create a new one to rotate the URL.
+    </Callout>
+
+  </Step>
+
+  <Step title="Attach the topic to your SES identities or Configuration Set">
+    In Amazon SES (same Region), open each verified domain identity you send from → **Notifications** → **Feedback notifications**, and assign your SNS topic to both **Bounce feedback** and **Complaint feedback** (or attach the SNS topic as a destination on the **Configuration set** configured on your Mailquilt SES connection).
+  </Step>
+</Steps>
+
+### How Mailquilt handles SES feedback
+
+- **Hard bounce** (`Permanent`): recorded immediately and adds a permanent `hard-bounce` Suppression.
+- **Spam complaint**: recorded immediately and adds a permanent `complaint` Suppression.
+- **Soft bounce** (`Transient` or `Undetermined`): tracked across Campaigns and double opt-in confirmation emails; the **3rd soft bounce within 7 days** adds a permanent `soft-bounce` Suppression.
+- **Other SES traffic is ignored:** Mailquilt matches notifications by the SES message ID recorded when Mailquilt sent the email, so bounces from other apps sharing your AWS account never alter your Mailquilt Contacts or Suppressions.
+
+## Sending rate and throttling
+
+- Leave **Sending rate** blank to follow your SES account's live `MaxSendRate` (queried via `ses:GetAccount` before each Campaign batch, so AWS quota increases take effect automatically).
+- If you attach **two** SES Provider Connections to the same AWS account and Region, give each connection an explicit `emailsPerMinute` rate whose sum stays within your AWS account limit.
+- When SES returns HTTP `429`, `503`, or a throttling error, Mailquilt defers the remaining emails in the batch and retries with exponential backoff rather than failing recipients immediately.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Sending Domain DNS Setup"
+    href="/deliverability/sending-domains"
+    icon="shield-check"
+  >
+    Publish SES Easy DKIM CNAMEs, DMARC, and optional custom MAIL FROM SPF/MX
+    records.
+  </Card>
+  <Card
+    title="Consent & Suppressions"
+    href="/deliverability/consent-and-suppressions"
+    icon="shield-alert"
+  >
+    Understand how hard bounces, soft bounces, complaints, and Opt-outs protect
+    your sender reputation.
+  </Card>
+</CardGroup>

@@ -1,0 +1,101 @@
+---
+title: Quickstart
+description: Set up an Organization, connect Amazon SES, SMTP, or Cloudflare Email, verify your Sending Domain DNS, import Contacts, and send your first Campaign in Mailquilt.
+sidebar:
+  icon: rocket
+  order: 2
+---
+
+Follow this walkthrough to go from a fresh Mailquilt deployment (or a hosted beta account) to sending your first real Campaign with live DKIM/DMARC verification, unsubscribe links, and delivery reporting.
+
+## Before you begin
+
+- **Self-hosting?** Start Mailquilt first with [Docker Compose](/self-hosting/docker) or [Coolify](/self-hosting/coolify) and complete first-run setup.
+- **Using hosted beta?** Sign in to your Mailquilt account and create or open your **Organization**.
+
+## Send your first Campaign
+
+<Steps>
+  <Step title="Add your Organization's physical postal address">
+    Every Campaign email includes your Organization's name and physical postal address in both the HTML and plain-text footers, and Mailquilt blocks sending until one is saved (`409 PostalAddressRequired`).
+
+    As an Organization **admin** or **owner**, open the Organization switcher in the sidebar → **Organization settings → General → Postal address**, enter your physical mailing address, and save.
+
+  </Step>
+
+  <Step title="Connect a sending Provider">
+    Open **Deliverability → Providers → Connect a provider** and add your own sending service:
+
+    - **[Amazon SES](/providers/amazon-ses)** — recommended for marketing Campaigns: 1-click AWS CloudFormation setup, automatic `MaxSendRate` throttling, and automatic SNS bounce and complaint Suppressions.
+    - **[SMTP](/providers/smtp)** — one-click presets for Postmark, Mailgun, Resend, Brevo, SendGrid, and Microsoft 365, or any custom SMTP relay.
+    - **[Cloudflare Email (Beta)](/providers/cloudflare-email)** — send through Cloudflare's Email Sending REST API.
+
+    Your first Provider Connection automatically becomes the Organization's **default for Campaigns**. Click **Send test** from **Providers** to confirm credentials work before continuing.
+
+  </Step>
+
+  <Step title="Verify your Sending Domain's DNS">
+    Mailquilt checks DKIM and DMARC live before every Campaign send and schedule.
+
+    1. Open **Deliverability → Domains → Add a domain** (skipped if Amazon SES identity discovery already added your domain).
+    2. Enter the domain you send from (for example `example.com` or `news.example.com`), your Provider's **DKIM selectors**, and any optional custom **Return path**.
+    3. Publish the **DKIM** and **DMARC** records shown on the domain page—either manually, via the **BIND zone file export**, or in one click with an ephemeral token if your DNS is on **Cloudflare**.
+    4. Click **Check now** until the domain shows **Ready** (or **Ready, with warnings** for non-blocking SPF/DMARC-`none` advisories).
+
+    See [Sending Domain DNS Setup](/deliverability/sending-domains) for detailed record formats and troubleshooting.
+
+  </Step>
+
+  <Step title="Create a List and add Contacts">
+    Open **Audience → Lists** and create your first List (for example `Product updates`). To switch between single opt-in and double opt-in or edit the confirmation email, open the List row's **`⋯` menu → Double opt-in**.
+
+    Then populate your audience from **Audience → Contacts**:
+    - Add a single Contact directly, or
+    - Click **Import CSV** to upload up to 10 MiB / 100,000 rows, map columns to `email` and any typed custom fields (**Contacts → Custom fields**), and assign target Lists, or
+    - Enable a hosted signup page (`/subscribe/<slug>`) from the List row's **`⋯` menu → Signup form**, or
+    - Sync Contacts from your backend with the [Public HTTP API](/api-reference).
+
+  </Step>
+
+  <Step title="Design a Template">
+    Open **Send → Templates → New template** and pick your authoring mode:
+
+    - **Visual:** drag-and-drop email builder (`@mailquilt/editor`) with Liquid merge tags (for example `{{ first_name | default: "there" }}`) and optional S3-backed image uploads.
+    - **MJML:** write responsive MJML compiled directly in the browser.
+    - **HTML:** paste or edit raw HTML.
+
+    Mailquilt automatically generates the plain-text version and keeps each Template within the 60 KiB payload budget.
+
+  </Step>
+
+  <Step title="Create, preview, and send a Campaign">
+    From your Template, click **Use in campaign** (or go to **Send → Campaigns → New campaign**):
+
+    1. Set the **Subject**, **From name**, and **From email** (at your verified Sending Domain), and confirm the **Provider Connection**.
+    2. Choose your **Target Lists** (and any **Excluded Lists**); Mailquilt shows the live deduplicated recipient count.
+    3. Use **Preview** to inspect desktop, mobile, dark mode, merge tags for a real Contact, and the automatic unsubscribe/preferences/postal-address footer, then send a **Test email** to your own inbox.
+    4. Click **Send now** or **Schedule** (with an IANA time zone). While sending, you can **Pause**, **Resume**, or **Cancel** mid-flight.
+
+  </Step>
+
+  <Step title="Read your Campaign report">
+    Open the Campaign after sending to view **Sent**, **Delivered** (`sent - bounced`), **Opened** (with a clear notice noting Apple Mail Privacy Protection inflation), **Clicked**, **Bounced** (`hardBounced` / `softBounced`), **Complained**, and **Unsubscribed** totals.
+  </Step>
+</Steps>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Consent & Suppressions"
+    href="/deliverability/consent-and-suppressions"
+    icon="shield-alert"
+  >
+    Learn how double opt-in, RFC 8058 unsubscribe, Opt-outs, and bounce
+    Suppressions work.
+  </Card>
+  <Card title="API Endpoints Reference" href="/reference" icon="code">
+    Browse all 100 OpenAPI 3.1 endpoints with request/response schemas and cURL,
+    JavaScript, and Python samples.
+  </Card>
+</CardGroup>

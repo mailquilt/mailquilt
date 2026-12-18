@@ -1,0 +1,61 @@
+overlay: 1.1.0
+info:
+  title: Mailquilt Docs OpenAPI Overlay
+  version: 1.0.0
+actions:
+  - target: $
+    update:
+      servers:
+        - url: https://mail.example.com
+          description: Replace with your Mailquilt instance APP_URL (or your hosted Mailquilt URL)
+  - target: $.tags[?@.name=='organizations']
+    update:
+      x-displayName: Organizations
+  - target: $.tags[?@.name=='apiKeys']
+    update:
+      x-displayName: API Keys
+  - target: $.tags[?@.name=='members']
+    update:
+      x-displayName: Members
+  - target: $.tags[?@.name=='invitations']
+    update:
+      x-displayName: Invitations
+  - target: $.tags[?@.name=='contactFields']
+    update:
+      x-displayName: Contact Fields
+  - target: $.tags[?@.name=='contactImports']
+    update:
+      x-displayName: Contact Imports
+  - target: $.tags[?@.name=='contacts']
+    update:
+      x-displayName: Contacts
+  - target: $.tags[?@.name=='suppressions']
+    update:
+      x-displayName: Suppressions
+  - target: $.tags[?@.name=='lists']
+    update:
+      x-displayName: Lists
+  - target: $.tags[?@.name=='providerConnections']
+    update:
+      x-displayName: Provider Connections
+  - target: $.tags[?@.name=='securityEvents']
+    update:
+      x-displayName: Security Events
+  - target: $.tags[?@.name=='sendingDomains']
+    update:
+      x-displayName: Sending Domains
+  - target: $.tags[?@.name=='campaigns']
+    update:
+      x-displayName: Campaigns
+  - target: $.tags[?@.name=='templates']
+    update:
+      x-displayName: Templates
+  - target: $.tags[?@.name=='images']
+    update:
+      x-displayName: Images
+  - target: $.tags[?@.name=='instance']
+    update:
+      x-displayName: Instance
+  - target: $.tags[?@.name=='system']
+    update:
+      x-displayName: System
