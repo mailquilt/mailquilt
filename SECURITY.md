@@ -14,7 +14,7 @@ Only the maintainers can see the report. We reply in the report's thread, work o
 
 ## Supported versions
 
-Mailquilt hasn't had its first release yet. Until then, fixes land only on `main`. After it, the latest release gets security fixes.
+The latest release (`0.1.x`) receives security fixes. When reporting an issue, please confirm whether it reproduces on the newest release if you can.
 
 ## What we protect
 
