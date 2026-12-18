@@ -12,6 +12,10 @@ Mailquilt is an open-source email platform for newsletters, automations and tran
 
 **Instance admin**: The person who runs a Mailquilt install and manages its settings, such as the System Mailer and who may sign up; first-run setup makes them. Being one gives no access to any Organization's data. _Avoid_: Site admin, root
 
+**Billing Account**: The hosted billing owner that holds a Creem customer record, one **Plan**, and one or more Organizations (one on Pro or Scale, five or more on Agency). _Avoid_: Customer, workspace group, subscription account
+
+**Plan**: A hosted Billing Account's paid tier (Pro, Scale or Agency), billing status and monthly email allowance on Mailquilt Cloud. _Avoid_: Subscription, tier, license
+
 ### Audience
 
 **Contact**: One person, identified by one email address, within an Organization. _Avoid_: Subscriber, recipient, member, lead
@@ -26,7 +30,7 @@ Mailquilt is an open-source email platform for newsletters, automations and tran
 
 **Segment**: A saved rule over Contacts (fields, Tags, Subscriptions, activity) whose members are worked out at the moment it is used. _Avoid_: Filter, view, smart list
 
-**Suppression**: An Organization-wide block on an email address (from a hard bounce, repeated soft bounces, a complaint or a manual action) that overrides every Subscription. _Avoid_: Blocklist, blacklist, unsubscribe
+**Suppression**: An Organization-wide block on an email address (from a hard bounce, repeated soft bounces, a complaint, a deleted unsubscribed or opted-out Contact, or a manual action) that overrides every Subscription. _Avoid_: Blocklist, blacklist, unsubscribe
 
 ### Content and sending
 
@@ -36,6 +40,20 @@ Mailquilt is an open-source email platform for newsletters, automations and tran
 
 **Template**: A reusable email design that a Campaign or other message starts from. _Avoid_: Layout, theme
 
+### Automations and events
+
+**Automation**: A reusable multi-step flow that enrolls a Contact when a Trigger fires and moves them through ordered Steps. _Avoid_: Workflow, sequence, drip, journey
+
+**Trigger**: The entry rule that starts an Automation Run for a Contact, such as joining a List, a Tag or field change, an Event, or clicking or opening an email. _Avoid_: Entry point, listener, start rule
+
+**Step**: One action, wait or condition branch inside an Automation. _Avoid_: Node, block, action
+
+**Automation Run**: One Contact's single trip through an Automation, tracking their current Step and which send Steps they have already received. _Avoid_: Enrollment, execution, instance
+
+**Event**: A named fact reported about a Contact (such as `signed_up` or `order_placed`) through the API or an Incoming Webhook, carrying optional structured properties, distinct from internal delivery events. _Avoid_: Activity, signal, delivery event
+
+**Incoming Webhook**: A signed Organization endpoint that turns JSON payloads from external tools into Contact updates or Events through saved field mappings. _Avoid_: Catch hook, trigger webhook
+
 ### Delivery
 
 **Provider**: A kind of external email sending service Mailquilt can deliver through, such as SES, SMTP or Cloudflare Email. _Avoid_: ESP, integration, mailer, transport
@@ -43,6 +61,8 @@ Mailquilt is an open-source email platform for newsletters, automations and tran
 **Provider Connection**: One Organization's configured credentials for a Provider. _Avoid_: Integration, account, sender
 
 **Sending Domain**: A domain an Organization sends email from, whose DNS authentication (SPF, DKIM, DMARC) Mailquilt checks, with the DKIM selectors its Provider signs under and, optionally, the return path its Provider sends bounces to. A Campaign is sent only from an address at one that passes DKIM and DMARC. _Avoid_: Sender domain, verified domain, identity
+
+**Tracking Domain**: An Organization's custom hostname that serves open-tracking pixels and click-tracking redirects so emails never link to a shared hosted domain. _Avoid_: Click domain, branded link domain
 
 **System Mailer**: The sending setup Mailquilt uses for its own account emails (sign-in links, invitations, receipts), separate from every Organization's Provider Connections. _Avoid_: System SMTP, platform sender, internal mailer
 
