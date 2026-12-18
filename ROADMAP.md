@@ -38,7 +38,7 @@ Every pull request gets a review of its own diff against the release bar in [doc
 - CI: lint, type-check, tests, `pnpm audit`, CodeQL, secret scanning
 - Docker image (non-root, minimal base, SBOM, cosign) published to GHCR; docker-compose file with Postgres
 - `/health` endpoint, structured JSON logs, OpenTelemetry export when configured
-- `SECURITY.md` with private vulnerability reporting, `CONTRIBUTING.md`, code of conduct, CLA bot
+- `SECURITY.md` with private vulnerability reporting, `CONTRIBUTING.md`, `TRADEMARK.md`, code of conduct, CLA bot
 
 ### Accounts and Organizations
 
@@ -169,7 +169,6 @@ The paid launch comes after core Automations, because "replace Kit" doesn't hold
 - Creem billing for Pro, Scale, and Agency, trials, failed-payment handling
 - Data processing agreement (DPA) and subprocessor list
 - 30-day read-only period after cancellation, then deletion
-- `TRADEMARK.md`
 
 ### 7. Everything else in P2
 

@@ -19,8 +19,8 @@ import { parseOptionalBooleanFlag } from "./env-flags.ts";
 import type { InstanceAdmin } from "./instance-admin.ts";
 
 /**
- * The only endpoint Mailquilt ever calls home to, when update checks are
- * enabled. No version, instance ID or usage data is sent.
+ * GitHub Releases endpoint polled when update checks are enabled. No version,
+ * instance ID, or usage data is sent.
  */
 export const UPDATE_CHECK_URL =
   "https://api.github.com/repos/mailquilt/mailquilt/releases/latest";

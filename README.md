@@ -6,18 +6,18 @@ It runs anywhere Docker runs, backed by Postgres and optional S3-compatible obje
 
 ## Status
 
-Mailquilt isn't released yet. P1, the first release, is being built; [ROADMAP.md](ROADMAP.md) lists what it includes.
+**v0.1.0** is Mailquilt's first open-source release (Phase 1 MVP). See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) for what comes next.
 
 What works today:
 
 - First-run setup, which creates the instance admin. Sign-up is invite-only by default, with email verification, magic links, optional Google/GitHub OAuth, password reset, Have I Been Pwned checks, and optional TOTP two-factor sign-in.
 - Organizations with role-based access (`owner`, `admin`, `member`), signed invitations, security event logs, and scoped Bearer API keys (`mq_…`) with a generated OpenAPI 3.1 spec.
 - Contacts with typed custom fields, filtering, CSV import and export, Lists with double opt-in and public signup forms, and Suppressions (manual, CSV, and bounce/complaint).
-- Sending Domains with live DKIM and DMARC verification, plus SMTP, Amazon SES (with SNS bounce/complaint webhooks), and Cloudflare Email (beta) Provider Connections.
+- Sending Domains with live DKIM and DMARC verification, plus SMTP, Amazon SES (with 1-click CloudFormation and SNS bounce/complaint webhooks), and Cloudflare Email (beta) Provider Connections.
 - Visual, MJML, and raw HTML Templates with S3-compatible image uploads.
 - Campaigns sent immediately or scheduled in a chosen time zone, with pause/resume/cancel, unsubscribe and preference-center public pages, open/click tracking, and delivery reports.
 
-P1 is still in pre-release testing and hardening, so treat it as beta until the first tagged release.
+The hosted cloud beta and Phase 2 (importers, Tags, Segments, Events, Transactional Messages, and core Automations) come next.
 
 ## Run it with Docker
 
@@ -79,6 +79,9 @@ cosign verify-attestation \
 
 ## Learn more
 
+- [Documentation](https://mailquilt.com/docs): self-hosting, Provider, DNS, and API guides
+- [CHANGELOG.md](CHANGELOG.md): release history
+- [ROADMAP.md](ROADMAP.md): what ships now and what comes next
 - [GLOSSARY.md](GLOSSARY.md): the terms Mailquilt uses, such as Organization, Contact and Provider Connection
 - [docs/architecture.md](docs/architecture.md): how it's built
 - [docs/security.md](docs/security.md): the threat model and its controls
@@ -88,4 +91,4 @@ cosign verify-attestation \
 
 ## License
 
-Mailquilt's core is licensed under the [GNU Affero General Public License v3.0](LICENSE). Contributors sign a [Contributor License Agreement](CLA.md).
+Mailquilt's core is licensed under the [GNU Affero General Public License v3.0](LICENSE). Contributors sign a [Contributor License Agreement](CLA.md). Use of the Mailquilt name and logo is governed by [TRADEMARK.md](TRADEMARK.md).
