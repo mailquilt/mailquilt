@@ -65,63 +65,113 @@ describe("marketing cost calculators", () => {
     });
 
     expect(bill).toMatchObject({
-      annualSavings: 5772,
-      combinedMonthly: 69,
+      annualSavings: 5652,
+      combinedMonthly: 79,
       emailsCompactLabel: "400k",
       emailsFullLabel: "400,000 emails / mo",
       emailsK: 400,
+      extraCapacityBlocks: 0,
+      planAnnualYearly: PRICING.proAnnualYearly,
       planMonthly: PRICING.proMonthly,
+      planName: "Mailquilt Pro",
+      planTier: "pro",
       providerApprox: false,
       providerCost: 40,
       typicalPlatformMonthly: 550,
     });
   });
 
-  it("computes single-Organization annual SMTP totals and fractional/exact million labels", () => {
-    const smtpAnnual = calculateSingleOrgBill({
+  it("switches smoothly from Pro to Scale past 1M emails/month and adds +$150 per extra 10M block", () => {
+    const smtpAnnualScale = calculateSingleOrgBill({
       annual: true,
       campaignsPerMonth: 8,
       contactsK: 250,
       provider: "smtp",
     });
 
-    expect(smtpAnnual).toMatchObject({
-      annualSavings: 1512,
-      combinedMonthly: 1024,
+    expect(smtpAnnualScale).toMatchObject({
+      annualSavings: 312,
+      combinedMonthly: 1124,
       emailsCompactLabel: "2M",
       emailsFullLabel: "2M emails / mo",
-      planMonthly: PRICING.proAnnualMonthly,
+      extraCapacityBlocks: 0,
+      planAnnualYearly: PRICING.scaleAnnualYearly,
+      planMonthly: PRICING.scaleAnnualMonthly,
+      planName: "Mailquilt Scale",
+      planTier: "scale",
       providerApprox: true,
       providerCost: 1000,
       typicalPlatformMonthly: 1150,
     });
 
-    const fractional = calculateSingleOrgBill({
+    const fractionalScale = calculateSingleOrgBill({
       annual: false,
       campaignsPerMonth: 4,
       contactsK: 260,
       provider: "ses",
     });
 
-    expect(fractional).toMatchObject({
+    expect(fractionalScale).toMatchObject({
+      combinedMonthly: 253,
       emailsCompactLabel: "1.04M",
       emailsFullLabel: "1.04M emails / mo",
-      hitsFairUseThreshold: false,
+      extraCapacityBlocks: 0,
+      planMonthly: PRICING.scaleMonthly,
+      planTier: "scale",
       providerCost: 104,
     });
 
-    const overFairUse = calculateSingleOrgBill({
+    const scale20M = calculateSingleOrgBill({
       annual: false,
-      campaignsPerMonth: 12,
-      contactsK: 500,
+      campaignsPerMonth: 10,
+      contactsK: 2000,
       provider: "ses",
     });
 
-    expect(overFairUse).toMatchObject({
-      emailsCompactLabel: "6M",
-      emailsFullLabel: "6M emails / mo",
-      hitsFairUseThreshold: true,
-      providerCost: 600,
+    const scale50M = calculateSingleOrgBill({
+      annual: false,
+      campaignsPerMonth: 10,
+      contactsK: 5000,
+      provider: "ses",
+    });
+
+    const scale100M = calculateSingleOrgBill({
+      annual: false,
+      campaignsPerMonth: 10,
+      contactsK: 10_000,
+      provider: "ses",
+    });
+
+    expect({
+      scale100M: {
+        blocks: scale100M.extraCapacityBlocks,
+        planMonthly: scale100M.planMonthly,
+      },
+      scale20M: {
+        blocks: scale20M.extraCapacityBlocks,
+        planMonthly: scale20M.planMonthly,
+        planName: scale20M.planName,
+        planTier: scale20M.planTier,
+      },
+      scale50M: {
+        blocks: scale50M.extraCapacityBlocks,
+        planMonthly: scale50M.planMonthly,
+      },
+    }).toStrictEqual({
+      scale100M: {
+        blocks: 9,
+        planMonthly: 1499,
+      },
+      scale20M: {
+        blocks: 1,
+        planMonthly: 299,
+        planName: "Mailquilt Scale",
+        planTier: "scale",
+      },
+      scale50M: {
+        blocks: 4,
+        planMonthly: 749,
+      },
     });
 
     const highSmtp = calculateSingleOrgBill({
@@ -133,40 +183,61 @@ describe("marketing cost calculators", () => {
 
     expect(highSmtp).toMatchObject({
       annualSavings: 0,
-      combinedMonthly: 629,
+      combinedMonthly: 749,
+      planTier: "scale",
       typicalPlatformMonthly: 550,
     });
   });
 
-  it("computes Agency totals and flags the 5M emails/month fair-use threshold", () => {
-    const belowThreshold = calculateAgencyMargin({
+  it("computes Agency base plus per-Org add-ons and extra 10M capacity blocks past 10M emails/month", () => {
+    const withinIncluded = calculateAgencyMargin({
+      avgContactsK: 25,
+      organizations: 5,
+    });
+
+    expect(withinIncluded).toMatchObject({
+      agencyPlanMonthly: PRICING.agencyMonthly,
+      annualSavings: 10_812,
+      combinedMonthly: 149,
+      contactsLabel: "125k",
+      emailsLabel: "500k",
+      extraCapacityBlocks: 0,
+      extraOrganizations: 0,
+      separatePlatformsMonthly: 1050,
+      sesCost: 50,
+    });
+
+    const tenOrgs = calculateAgencyMargin({
       avgContactsK: 25,
       organizations: 10,
     });
 
-    expect(belowThreshold).toMatchObject({
-      annualSavings: 22_812,
-      combinedMonthly: 199,
+    expect(tenOrgs).toMatchObject({
+      agencyPlanMonthly: 174,
+      annualSavings: 21_912,
+      combinedMonthly: 274,
       contactsLabel: "250k",
       emailsLabel: "1M",
-      hitsFairUseThreshold: false,
+      extraCapacityBlocks: 0,
+      extraOrganizations: 5,
       separatePlatformsMonthly: 2100,
       sesCost: 100,
     });
 
-    const atThreshold = calculateAgencyMargin({
-      avgContactsK: 50,
-      organizations: 25,
+    const aboveTenMillion = calculateAgencyMargin({
+      avgContactsK: 100,
+      organizations: 30,
     });
 
-    expect(atThreshold).toMatchObject({
-      annualSavings: 88_812,
-      combinedMonthly: 599,
-      contactsLabel: "1.25M",
-      emailsK: 5000,
-      emailsLabel: "5M",
-      hitsFairUseThreshold: true,
-      separatePlatformsMonthly: 8000,
+    expect(aboveTenMillion).toMatchObject({
+      agencyPlanMonthly: 624,
+      combinedMonthly: 1824,
+      contactsLabel: "3M",
+      emailsK: 12_000,
+      emailsLabel: "12M",
+      extraCapacityBlocks: 1,
+      extraOrganizations: 25,
+      separatePlatformsMonthly: 16_500,
     });
   });
 

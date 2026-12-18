@@ -60,8 +60,9 @@ const initialCombinedFrac = Math.max(
           </a>
         </div>
         <p class="mq-hero-note">
-          <strong>$0 during hosted beta.</strong> Planned Pro plan ~$
-          {PRICING.proMonthly}/mo with unlimited Contacts.
+          <strong>$0 during hosted beta.</strong> Pro starts at $
+          {PRICING.proMonthly}/mo (up to {PRICING.proMaxMonthlyLabel}) with
+          unlimited Contacts.
         </p>
       </div>
 
@@ -406,18 +407,18 @@ const initialCombinedFrac = Math.max(
 
       <div class="mq-econ-grid">
         <div>
-          <div class="mq-econ-label">
-            Mailquilt Pro + Amazon SES (4 sends/month)
+          <div class="mq-econ-label" data-e-plan-label>
+            {initialBill.planName} + Amazon SES (4 sends/month)
           </div>
           <div class="mq-econ-num-row">
             <span class="mq-econ-big mq-num" data-e-total>
-              ~${initialBill.combinedMonthly}
+              ${initialBill.combinedMonthly}
             </span>
             <span class="mq-econ-unit">/ month</span>
           </div>
           <p class="mq-econ-detail">
-            <strong>~${PRICING.proMonthly} planned flat fee</strong> +{" "}
-            <strong data-e-ses>${initialBill.providerCost}</strong> paid
+            <strong data-e-plan-fee>${initialBill.planMonthly} flat fee</strong>{" "}
+            + <strong data-e-ses>${initialBill.providerCost}</strong> paid
             directly to Amazon SES for{" "}
             <span data-e-emails>{initialBill.emailsCompactLabel} emails</span>{" "}
             ($0.10 / 1,000). During beta, Mailquilt is <strong>$0</strong>.
@@ -457,7 +458,7 @@ const initialCombinedFrac = Math.max(
             ></div>
           </div>
           <span class="mq-scale-val mq-num" data-e-total-sm>
-            ~${initialBill.combinedMonthly}/mo
+            ${initialBill.combinedMonthly}/mo
           </span>
         </div>
         <div class="mq-scale-row">
@@ -475,7 +476,9 @@ const initialCombinedFrac = Math.max(
         <div class="mq-scale-legend">
           <span class="mq-legend-item">
             <span class="mq-swatch" style="background:var(--mq-ink);"></span>
-            Mailquilt Pro (~${PRICING.proMonthly} planned)
+            <span data-e-legend-plan>
+              {initialBill.planName} (${initialBill.planMonthly}/mo)
+            </span>
           </span>
           <span class="mq-legend-item">
             <span class="mq-swatch" style="background:var(--mq-accent);"></span>
@@ -501,7 +504,8 @@ const initialCombinedFrac = Math.max(
   <section class="mq-price-sec" id="pricing">
     <div class="mq-wrap">
       <h2 class="mq-h2">
-        Two flat plans. <span class="mq-tone">Free while we’re in beta.</span>
+        Three flat Cloud plans.{" "}
+        <span class="mq-tone">Free while we’re in beta.</span>
       </h2>
 
       <div class="mq-price-grid">
@@ -510,8 +514,7 @@ const initialCombinedFrac = Math.max(
             <div class="mq-tier-top">
               <h3 class="mq-tier-name">Pro</h3>
               <div class="mq-tier-cost mq-num">
-                ~${PRICING.proMonthly}{" "}
-                <span class="pr-price-unit">/ mo planned</span>
+                ${PRICING.proMonthly} <span class="pr-price-unit">/ mo</span>
               </div>
             </div>
             <div class="mq-tier-beta">
@@ -519,15 +522,42 @@ const initialCombinedFrac = Math.max(
             </div>
             <ul class="mq-tier-list">
               <li>Unlimited Contacts &amp; Lists</li>
+              <li>Up to {PRICING.proMaxMonthlyLabel}</li>
               <li>Visual, MJML &amp; HTML Templates</li>
               <li>Amazon SES, Cloudflare Email (beta) &amp; SMTP</li>
-              <li>Live DKIM &amp; DMARC gate &amp; Suppressions</li>
             </ul>
           </div>
           <div class="mq-tier-foot">
-            <span>Best for a single Organization</span>
+            <span>1 Organization · Mailquilt Cloud</span>
             <a class="mq-btn mq-btn-pro mq-btn-sm" href="#beta">
               Join Pro beta
+            </a>
+          </div>
+        </article>
+
+        <article class="mq-tier pr-tier-pro">
+          <div>
+            <div class="mq-tier-top">
+              <h3 class="mq-tier-name">Scale</h3>
+              <div class="mq-tier-cost mq-num">
+                ${PRICING.scaleMonthly} <span class="pr-price-unit">/ mo</span>
+              </div>
+            </div>
+            <div class="mq-tier-beta">
+              $0 during beta · +${PRICING.scaleExtraBlockMonthly}/mo per extra
+              10M
+            </div>
+            <ul class="mq-tier-list">
+              <li>Unlimited Contacts &amp; Members</li>
+              <li>Up to {PRICING.scaleMaxMonthlyLabel} included</li>
+              <li>Priority sending throughput</li>
+              <li>Scales to 100M+ on Cloud ($1,499 at 100M)</li>
+            </ul>
+          </div>
+          <div class="mq-tier-foot">
+            <span>1 Organization · High volume</span>
+            <a class="mq-btn mq-btn-pro mq-btn-sm" href="#beta">
+              Join Scale beta
             </a>
           </div>
         </article>
@@ -537,22 +567,24 @@ const initialCombinedFrac = Math.max(
             <div class="mq-tier-top">
               <h3 class="mq-tier-name">Agency</h3>
               <div class="mq-tier-cost mq-num">
-                ~${PRICING.agencyMonthly}{" "}
-                <span class="pr-price-unit">/ mo planned</span>
+                ${PRICING.agencyMonthly} <span class="pr-price-unit">/ mo</span>
               </div>
             </div>
             <div class="mq-tier-beta">
-              $0 during beta · {PRICING.trialDaysAtLaunch}-day trial at launch
+              $0 during beta · {PRICING.agencyIncludedOrgs} Orgs included (+$
+              {PRICING.agencyExtraOrgMonthly}/mo extra)
             </div>
             <ul class="mq-tier-list">
-              <li>Unlimited isolated Organizations</li>
+              <li>
+                {PRICING.agencyIncludedOrgs} isolated Organizations included
+              </li>
               <li>Per-Organization Providers &amp; Sending Domains</li>
               <li>Owner, Admin &amp; Member roles</li>
               <li>Unlimited Contacts per Organization</li>
             </ul>
           </div>
           <div class="mq-tier-foot">
-            <span>Best for agencies &amp; multi-Organization teams</span>
+            <span>Best for agencies &amp; multi-brand teams</span>
             <a class="mq-btn mq-btn-paper mq-btn-sm" href="#beta">
               Join Agency beta
             </a>
