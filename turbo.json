@@ -7,6 +7,21 @@
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": [".output/**", "dist/**"]
     },
+    "docs#build": {
+      "dependsOn": ["^build"],
+      "env": ["PUBLIC_APP_URL", "PUBLIC_PAGES_URL", "PUBLIC_WAITLIST_URL"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*", "$TURBO_ROOT$/.env*"],
+      "outputs": [".output/**", "dist/**"]
+    },
+    "docs#dev": {
+      "cache": false,
+      "passThroughEnv": [
+        "PUBLIC_APP_URL",
+        "PUBLIC_PAGES_URL",
+        "PUBLIC_WAITLIST_URL"
+      ],
+      "persistent": true
+    },
     "check-types": {
       "dependsOn": ["^check-types"]
     },

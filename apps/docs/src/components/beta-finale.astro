@@ -1,0 +1,57 @@
+---
+import { GITHUB_REPO_URL, parseHttpsUrl } from "../facts.ts";
+import FlyingGeeseQuilt from "./flying-geese-quilt.astro";
+
+interface Props {
+  deck: string;
+  headline: string;
+  headlineSecondLine?: string;
+  id: string;
+}
+
+const { deck, headline, headlineSecondLine, id } = Astro.props;
+const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
+---
+
+<section class="mq-finale" id={id} tabindex="-1">
+  <FlyingGeeseQuilt cols={8} height={480} threadCol={6} />
+  <div class="mq-wrap">
+    <div class="mq-finale-card">
+      <h2>
+        {headline}
+        {headlineSecondLine && (
+          <>
+            <br />
+            {headlineSecondLine}
+          </>
+        )}
+      </h2>
+      <p>{deck}</p>
+
+      <div class="mq-finale-actions">
+        {waitlistUrl ? (
+          <a
+            class="mq-btn mq-btn-primary"
+            href={waitlistUrl}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            Join hosted beta
+          </a>
+        ) : (
+          <a
+            class="mq-btn mq-btn-primary"
+            href={GITHUB_REPO_URL}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            Follow hosted beta on GitHub
+          </a>
+        )}
+        <a class="mq-btn mq-btn-secondary" href="/docs">
+          Read the docs
+        </a>
+      </div>
+    </div>
+  </div>
+</section>

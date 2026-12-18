@@ -1,4 +1,9 @@
 {
   "extends": "../../packages/typescript-config/library.json",
-  "include": ["blume.config.ts"]
+  "compilerOptions": {
+    "declaration": false,
+    "declarationMap": false,
+    "lib": ["ES2024", "DOM", "DOM.Iterable"]
+  },
+  "include": ["blume.config.ts", "vitest.config.ts", "src/**/*.ts"]
 }

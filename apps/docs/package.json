@@ -5,13 +5,16 @@
   "scripts": {
     "dev": "blume dev",
     "build": "blume build",
-    "check-types": "tsc --noEmit",
-    "doctor": "blume doctor"
+    "check-types": "tsc --noEmit && blume check --isolated --strict",
+    "doctor": "blume doctor",
+    "test": "vitest run"
   },
   "dependencies": {
     "blume": "catalog:"
   },
   "devDependencies": {
-    "typescript": "catalog:"
+    "happy-dom": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

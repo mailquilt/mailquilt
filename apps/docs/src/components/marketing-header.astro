@@ -1,0 +1,157 @@
+---
+import data from "blume:data";
+
+import type { MarketingPageId } from "../facts.ts";
+import { PRIMARY_NAV_ITEMS, parseHttpsUrl } from "../facts.ts";
+import MailquiltLogo from "./mailquilt-logo.astro";
+
+interface Props {
+  activePage: MarketingPageId;
+  betaAnchor: string;
+  idPrefix: string;
+}
+
+const { activePage, betaAnchor, idPrefix } = Astro.props;
+
+const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
+});
+
+const signInHref = appUrl ? `${appUrl}/sign-in` : null;
+const showThemeToggle = data.config.theme.toggle;
+const drawerId = `${idPrefix}-mob-nav`;
+---
+
+<header class:list={["mq-header", activePage === "product" && "is-home"]}>
+  <div class="mq-wrap mq-nav">
+    <a aria-label="Mailquilt home" class="mq-nav-brand" href="/">
+      <MailquiltLogo decorative height={22} idSuffix={`${idPrefix}-nav`} />
+    </a>
+
+    <nav aria-label="Primary" class="mq-nav-links">
+      {PRIMARY_NAV_ITEMS.map((item) => (
+        <a
+          aria-current={item.id === activePage ? "page" : undefined}
+          href={item.href}
+        >
+          {item.label}
+        </a>
+      ))}
+    </nav>
+
+    <div class="mq-nav-right">
+      {showThemeToggle && (
+        <button
+          aria-label="Switch to dark theme"
+          class="mq-icon-btn"
+          data-theme-toggle
+          type="button"
+        >
+          <svg
+            aria-hidden="true"
+            class="mq-theme-icon-sun"
+            fill="none"
+            height="16"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.8"
+            viewBox="0 0 18 18"
+            width="16"
+          >
+            <circle cx="9" cy="9" r="3.2" />
+            <line x1="9" x2="9" y1="1.8" y2="3.4" />
+            <line x1="9" x2="9" y1="14.6" y2="16.2" />
+            <line x1="1.8" x2="3.4" y1="9" y2="9" />
+            <line x1="14.6" x2="16.2" y1="9" y2="9" />
+            <line x1="3.9" x2="5" y1="3.9" y2="5" />
+            <line x1="13" x2="14.1" y1="13" y2="14.1" />
+            <line x1="14.1" x2="13" y1="3.9" y2="5" />
+            <line x1="5" x2="3.9" y1="13" y2="14.1" />
+          </svg>
+          <svg
+            aria-hidden="true"
+            class="mq-theme-icon-moon"
+            fill="none"
+            height="16"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.8"
+            viewBox="0 0 18 18"
+            width="16"
+          >
+            <path d="M14.7 11.4A6.5 6.5 0 0 1 6.6 3.3a6.5 6.5 0 1 0 8.1 8.1Z" />
+          </svg>
+        </button>
+      )}
+
+      {signInHref && (
+        <a class="mq-signin" href={signInHref}>
+          Sign in
+        </a>
+      )}
+
+      <a
+        class="mq-btn mq-btn-primary mq-btn-sm mq-nav-cta"
+        href={`#${betaAnchor}`}
+      >
+        Join hosted beta
+      </a>
+
+      <button
+        aria-controls={drawerId}
+        aria-expanded="false"
+        aria-label="Toggle navigation menu"
+        class="mq-mob-toggle"
+        data-mob-toggle
+        type="button"
+      >
+        <svg
+          aria-hidden="true"
+          fill="none"
+          height="18"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-width="1.8"
+          viewBox="0 0 18 18"
+          width="18"
+        >
+          <line x1="2.5" x2="15.5" y1="5.5" y2="5.5" />
+          <line x1="2.5" x2="15.5" y1="12.5" y2="12.5" />
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <nav
+    aria-label="Mobile navigation"
+    class="mq-mob-drawer"
+    data-mob-drawer
+    hidden
+    id={drawerId}
+  >
+    <div class="mq-wrap mq-mob-drawer-inner">
+      {PRIMARY_NAV_ITEMS.map((item) => (
+        <a
+          aria-current={item.id === activePage ? "page" : undefined}
+          class="mq-mob-drawer-link"
+          href={item.href}
+        >
+          {item.label}
+        </a>
+      ))}
+      {signInHref && (
+        <a class="mq-mob-drawer-link" href={signInHref}>
+          Sign in
+        </a>
+      )}
+      <a
+        class="mq-btn mq-btn-primary mq-mob-drawer-cta"
+        href={`#${betaAnchor}`}
+      >
+        Join hosted beta
+      </a>
+    </div>
+  </nav>
+</header>

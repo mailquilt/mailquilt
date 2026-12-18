@@ -3,9 +3,15 @@
   "includeEntryExports": true,
   "tags": ["-public"],
   "ignore": [".agents/**", ".claude/**", "apps/docs/blume.config.ts"],
+  "ignoreIssues": {
+    "apps/docs/src/facts.ts": ["exports", "types"]
+  },
   "workspaces": {
     "apps/dashboard": {
       "entry": ["src/router.tsx", "src/routes/**/*.{ts,tsx}"]
+    },
+    "apps/docs": {
+      "entry": ["src/marketing-client.ts", "src/schema.ts"]
     },
     "packages/db": {
       "entry": ["scripts/*.ts"]

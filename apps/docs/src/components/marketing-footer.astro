@@ -1,0 +1,55 @@
+---
+import {
+  GITHUB_REPO_URL,
+  PRIMARY_NAV_ITEMS,
+  SITE_TAGLINE,
+  parseHttpsUrl,
+} from "../facts.ts";
+import MailquiltLogo from "./mailquilt-logo.astro";
+
+interface Props {
+  idPrefix: string;
+}
+
+const { idPrefix } = Astro.props;
+
+const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
+});
+
+const pagesUrl = parseHttpsUrl(import.meta.env.PUBLIC_PAGES_URL, {
+  stripTrailingSlash: true,
+});
+
+const signInHref = appUrl ? `${appUrl}/sign-in` : null;
+
+const legalLinks = pagesUrl
+  ? [
+      { href: `${pagesUrl}/legal/terms`, label: "Terms" },
+      { href: `${pagesUrl}/legal/privacy`, label: "Privacy" },
+      { href: `${pagesUrl}/legal/acceptable-use`, label: "Acceptable Use" },
+      { href: `${pagesUrl}/abuse`, label: "Report abuse" },
+    ]
+  : [];
+---
+
+<footer class="mq-footer">
+  <div class="mq-wrap mq-footer-inner">
+    <div class="mq-footer-brand">
+      <MailquiltLogo height={19} idSuffix={`${idPrefix}-foot`} />
+      <span>{SITE_TAGLINE}</span>
+    </div>
+    <nav aria-label="Footer" class="mq-footer-links">
+      {PRIMARY_NAV_ITEMS.map((item) => (
+        <a href={item.href}>{item.label}</a>
+      ))}
+      {signInHref && <a href={signInHref}>Sign in</a>}
+      {legalLinks.map((item) => (
+        <a href={item.href}>{item.label}</a>
+      ))}
+      <a href={GITHUB_REPO_URL} rel="noopener noreferrer" target="_blank">
+        GitHub
+      </a>
+    </nav>
+  </div>
+</footer>
