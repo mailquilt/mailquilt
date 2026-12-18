@@ -586,9 +586,9 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
   );
 
   test.effect(
-    "enrols an authenticator app, requires the second factor to sign in, and encrypts secrets at rest",
+    "validates two-factor enrolment requests and keeps sign-in open until verified",
     () =>
-      Effect.gen(function* enrolAndVerifyTotp() {
+      Effect.gen(function* validateTwoFactorEnrolment() {
         const { cookie, email } = yield* signedInAccount;
 
         const wrongPassword = yield* send(
@@ -644,6 +644,27 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         assert.strictEqual(
           (yield* sessionFor(activeCookies(signInBeforeVerify)))?.user.email,
           email
+        );
+      })
+  );
+
+  test.effect(
+    "rotates an unverified TOTP secret, encrypts secrets at rest, and rejects re-enrolment",
+    () =>
+      Effect.gen(function* verifyAndEncryptTwoFactorSecrets() {
+        const { cookie } = yield* signedInAccount;
+
+        const firstEnable = yield* send("POST", "/api/auth/two-factor/enable", {
+          body: { password: PASSWORD },
+          headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+        });
+
+        assert.strictEqual(firstEnable.status, 200);
+
+        const firstEnrolment = yield* Effect.promise(() =>
+          firstEnable.json()
+        ).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(EnableTwoFactorResponse))
         );
 
         const secondEnable = yield* send(
@@ -738,6 +759,14 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
           )?.code,
           "TOTP_ALREADY_ENABLED"
         );
+      })
+  );
+
+  test.effect(
+    "requires the second factor to complete sign-in once TOTP is enrolled",
+    () =>
+      Effect.gen(function* requireSecondFactorOnSignIn() {
+        const { email, totpURI } = yield* enrolledTwoFactorAccount;
 
         const passwordStep = yield* signIn(email, PASSWORD, uniqueIp());
 
@@ -777,7 +806,7 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
           "POST",
           "/api/auth/two-factor/verify-totp",
           {
-            body: { code: wrongTotpForUri(enrolment.totpURI) },
+            body: { code: wrongTotpForUri(totpURI) },
             headers: {
               cookie: challengeCookie,
               [TRUSTED_IP_HEADER]: uniqueIp(),
@@ -792,7 +821,7 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
           "POST",
           "/api/auth/two-factor/verify-totp",
           {
-            body: { code: totpFromUri(enrolment.totpURI) },
+            body: { code: totpFromUri(totpURI) },
             headers: {
               cookie: challengeCookie,
               [TRUSTED_IP_HEADER]: uniqueIp(),
@@ -813,7 +842,7 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         assert.deepStrictEqual(yield* signedInApi.organizations.list(), []);
 
         const replay = yield* send("POST", "/api/auth/two-factor/verify-totp", {
-          body: { code: totpFromUri(enrolment.totpURI) },
+          body: { code: totpFromUri(totpURI) },
           headers: {
             cookie: challengeCookie,
             [TRUSTED_IP_HEADER]: uniqueIp(),
@@ -825,19 +854,14 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
   );
 
   test.effect(
-    "lets a backup code complete sign-in once, and replaces old codes when regenerated",
+    "lets a backup code complete sign-in once and rejects reuse",
     () =>
-      Effect.gen(function* backupCodes() {
-        const {
-          backupCodes: initialCodes,
-          cookie,
-          email,
-        } = yield* enrolledTwoFactorAccount;
+      Effect.gen(function* backupCodesSingleUse() {
+        const { backupCodes: initialCodes, email } =
+          yield* enrolledTwoFactorAccount;
 
         const firstCode = initialCodes[0] ?? assert.fail();
         const secondCode = initialCodes[1] ?? assert.fail();
-        const afterFailedRegenCode = initialCodes[2] ?? assert.fail();
-        const unusedOldCode = initialCodes[3] ?? assert.fail();
 
         const firstChallenge = activeCookies(
           yield* signIn(email, PASSWORD, uniqueIp())
@@ -908,6 +932,20 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         );
 
         assert.strictEqual(anotherCode.status, 200);
+      })
+  );
+
+  test.effect(
+    "keeps existing backup codes when regeneration fails password verification",
+    () =>
+      Effect.gen(function* backupCodesRegenerationRequiresPassword() {
+        const {
+          backupCodes: initialCodes,
+          cookie,
+          email,
+        } = yield* enrolledTwoFactorAccount;
+
+        const existingCode = initialCodes[0] ?? assert.fail();
 
         const wrongPasswordRegen = yield* send(
           "POST",
@@ -928,7 +966,7 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
           "POST",
           "/api/auth/two-factor/verify-backup-code",
           {
-            body: { code: afterFailedRegenCode },
+            body: { code: existingCode },
             headers: {
               cookie: afterFailedRegenChallenge,
               [TRUSTED_IP_HEADER]: uniqueIp(),
@@ -941,6 +979,20 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
           (yield* sessionFor(activeCookies(originalStillUsable)))?.user.email,
           email
         );
+      })
+  );
+
+  test.effect(
+    "replaces old backup codes with a fresh set when regenerated",
+    () =>
+      Effect.gen(function* regenerateBackupCodes() {
+        const {
+          backupCodes: initialCodes,
+          cookie,
+          email,
+        } = yield* enrolledTwoFactorAccount;
+
+        const unusedOldCode = initialCodes[0] ?? assert.fail();
 
         const regenerated = yield* send(
           "POST",
@@ -959,7 +1011,7 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
 
         assert.lengthOf(newCodes, 10);
 
-        const thirdChallenge = activeCookies(
+        const challenge = activeCookies(
           yield* signIn(email, PASSWORD, uniqueIp())
         );
 
@@ -969,7 +1021,7 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
           {
             body: { code: unusedOldCode },
             headers: {
-              cookie: thirdChallenge,
+              cookie: challenge,
               [TRUSTED_IP_HEADER]: uniqueIp(),
             },
           }
@@ -983,7 +1035,7 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
           {
             body: { code: newCodes[0] ?? assert.fail() },
             headers: {
-              cookie: thirdChallenge,
+              cookie: challenge,
               [TRUSTED_IP_HEADER]: uniqueIp(),
             },
           }
@@ -1563,34 +1615,51 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
       })
   );
 
-  test.effect(
-    "does not reveal whether an account exists on sign-in or password reset, and rate-limits resets to 3 per hour per email",
-    () =>
-      Effect.gen(function* nonEnumeratingAuth() {
-        const verified = yield* signedInAccount;
-        const unverifiedEmail = uniqueEmail();
-        yield* signUp(unverifiedEmail);
-        const missingEmail = uniqueEmail();
+  test.effect("does not reveal whether an account exists on sign-in", () =>
+    Effect.gen(function* nonEnumeratingSignIn() {
+      const verifiedEmail = uniqueEmail();
+      yield* signUp(verifiedEmail);
 
-        const [wrongForVerified, wrongForUnverified, wrongForMissing] =
-          yield* Effect.all([
-            signIn(verified.email, "wrong password", uniqueIp()),
-            signIn(unverifiedEmail, "wrong password", uniqueIp()),
-            signIn(missingEmail, "wrong password", uniqueIp()),
-          ]);
+      const verificationLink = yield* verificationLinkFor(verifiedEmail);
 
-        assert.strictEqual(wrongForVerified.status, 401);
-        assert.strictEqual(wrongForUnverified.status, 401);
-        assert.strictEqual(wrongForMissing.status, 401);
+      if (verificationLink === undefined) {
+        return yield* Effect.die(new Error("No verification email was sent"));
+      }
 
-        const [bodyVerified, bodyUnverified, bodyMissing] = yield* Effect.all([
-          Effect.promise(() => wrongForVerified.text()),
-          Effect.promise(() => wrongForUnverified.text()),
-          Effect.promise(() => wrongForMissing.text()),
+      yield* send("GET", verificationLink.slice(APP_URL.length));
+
+      const unverifiedEmail = uniqueEmail();
+      yield* signUp(unverifiedEmail);
+      const missingEmail = uniqueEmail();
+
+      const [wrongForVerified, wrongForUnverified, wrongForMissing] =
+        yield* Effect.all([
+          signIn(verifiedEmail, "wrong password", uniqueIp()),
+          signIn(unverifiedEmail, "wrong password", uniqueIp()),
+          signIn(missingEmail, "wrong password", uniqueIp()),
         ]);
 
-        assert.strictEqual(bodyVerified, bodyMissing);
-        assert.strictEqual(bodyUnverified, bodyMissing);
+      assert.strictEqual(wrongForVerified.status, 401);
+      assert.strictEqual(wrongForUnverified.status, 401);
+      assert.strictEqual(wrongForMissing.status, 401);
+
+      const [bodyVerified, bodyUnverified, bodyMissing] = yield* Effect.all([
+        Effect.promise(() => wrongForVerified.text()),
+        Effect.promise(() => wrongForUnverified.text()),
+        Effect.promise(() => wrongForMissing.text()),
+      ]);
+
+      assert.strictEqual(bodyVerified, bodyMissing);
+      assert.strictEqual(bodyUnverified, bodyMissing);
+    })
+  );
+
+  test.effect(
+    "does not reveal whether an account exists on password reset, and rate-limits resets to 3 per hour per email",
+    () =>
+      Effect.gen(function* nonEnumeratingPasswordReset() {
+        const verified = yield* signedInAccount;
+        const missingEmail = uniqueEmail();
 
         const resetExisting = yield* send(
           "POST",
@@ -1876,9 +1945,9 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
   );
 
   test.effect(
-    "verifies email via /verify-email without auto-signing in for both 2FA and non-2FA users",
+    "verifies email via /verify-email without auto-signing in for a 2FA user",
     () =>
-      Effect.gen(function* verifyEmailNoAutoSignIn() {
+      Effect.gen(function* verifyEmailNoAutoSignInTwoFactor() {
         const sql = yield* SqlClient.SqlClient;
         const { email, totpURI } = yield* enrolledTwoFactorAccount;
 
@@ -1939,7 +2008,14 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
           (yield* sessionFor(activeCookies(completed)))?.user.email,
           email
         );
+      })
+  );
 
+  test.effect(
+    "verifies email via /verify-email without auto-signing in for a non-2FA user",
+    () =>
+      Effect.gen(function* verifyEmailNoAutoSignInStandard() {
+        const sql = yield* SqlClient.SqlClient;
         const nonTwoFactor = yield* signedInAccount;
         const client = yield* clientWithCookie(nonTwoFactor.cookie);
 
