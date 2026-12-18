@@ -96,7 +96,7 @@ export const buildMarketingJsonLd = (
         "@type": "Offer",
         availability: "https://schema.org/LimitedAvailability",
         description:
-          "Invite-only hosted beta at $0 while Phase 2 Automations and migration importers are completed. Planned flat-price Pro and Agency subscriptions launch after core Automations ship.",
+          "Invite-only hosted beta at $0 while Phase 2 Automations and migration importers are completed. Hosted Pro ($39/mo up to 1M emails), Scale ($149/mo up to 10M emails, +$150/mo per extra 10M block), and Agency ($99/mo for 5 Organizations + $15/extra Org) subscriptions launch after core Automations ship.",
         name: "Mailquilt Hosted Beta (Invite-only)",
         price: String(PRICING.betaMonthlyPrice),
         priceCurrency: "USD",

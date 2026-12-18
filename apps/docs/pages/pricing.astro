@@ -22,7 +22,7 @@ const initialBill = calculateSingleOrgBill({
 <MarketingLayout
   activePage="pricing"
   betaAnchor="pr-beta"
-  description="Flat-price email marketing on your own Provider: Pro ~$29/mo, Agency ~$99/mo planned, $0 during hosted beta. Zero per-Contact tiers or sending markups."
+  description="Flat-price email marketing on your own Provider: Pro $39/mo (1M emails), Scale $149/mo (10M emails + $150 per extra 10M), Agency $99/mo (5 Orgs + $15/extra). $0 during hosted beta."
   idPrefix="pr"
   includeSoftwareSchema
   markdownAlternate="/pricing.md"
@@ -34,12 +34,12 @@ const initialBill = calculateSingleOrgBill({
       <div class="pr-hero-head">
         <div>
           <h1 class="mq-h1-sub">
-            One flat price.
+            Simple flat pricing.
             <br />
             <span class="mq-tone">Your Provider’s wholesale rate.</span>
           </h1>
           <p class="mq-sub-deck">
-            No per-Contact tiers, no feature gates, and no markup on email
+            Unlimited Contacts, zero feature gates, and zero markup on email
             volume. Invite-only hosted beta is $0; paid plans launch after core
             Automations ship.
           </p>
@@ -51,7 +51,7 @@ const initialBill = calculateSingleOrgBill({
           data-billing-live
         ></div>
         <div
-          aria-label="Planned billing cycle"
+          aria-label="Billing cycle"
           class="mq-view-tabs"
           data-billing-toggle
           role="group"
@@ -82,10 +82,10 @@ const initialBill = calculateSingleOrgBill({
               <h2 class="mq-tier-name">Pro</h2>
               <div class="mq-tier-cost mq-num">
                 <span class="pr-price-val" data-plan-price="pro">
-                  ~${PRICING.proMonthly}
+                  ${PRICING.proMonthly}
                 </span>{" "}
                 <span class="pr-price-unit" data-plan-unit>
-                  / mo planned
+                  / mo
                 </span>
               </div>
             </div>
@@ -94,10 +94,11 @@ const initialBill = calculateSingleOrgBill({
             </div>
             <p class="pr-tier-desc">
               Everything a business needs to run one Organization at any list
-              size.
+              size, up to {PRICING.proMaxMonthlyLabel}.
             </p>
             <ul class="pr-check-list">
-              <li>Unlimited Contacts, Lists &amp; Campaigns</li>
+              <li>Unlimited Contacts, Lists, Campaigns &amp; Members</li>
+              <li>Up to {PRICING.proMaxMonthlyLabel} on shared cloud</li>
               <li>Visual, MJML &amp; raw HTML Templates</li>
               <li>
                 Amazon SES (IAM role on hosted, access key on self-hosted),
@@ -108,13 +109,55 @@ const initialBill = calculateSingleOrgBill({
                 Suppressions
               </li>
               <li>Hosted signup pages, embeddable forms &amp; REST API</li>
-              <li>Unlimited Members with Owner, Admin &amp; Member roles</li>
             </ul>
           </div>
           <div class="mq-tier-foot">
-            <span>1 Organization · Fair use above {PRICING.fairUseLabel}</span>
+            <span>1 Organization · Up to {PRICING.proMaxMonthlyLabel}</span>
             <a class="mq-btn mq-btn-pro mq-btn-sm" href="#pr-beta">
               Join Pro beta
+            </a>
+          </div>
+        </article>
+
+        <article class="mq-tier pr-tier-pro">
+          <div>
+            <div class="mq-tier-top">
+              <h2 class="mq-tier-name">Scale</h2>
+              <div class="mq-tier-cost mq-num">
+                <span class="pr-price-val" data-plan-price="scale">
+                  ${PRICING.scaleMonthly}
+                </span>{" "}
+                <span class="pr-price-unit" data-plan-unit>
+                  / mo
+                </span>
+              </div>
+            </div>
+            <div class="mq-tier-beta" data-plan-sub="scale">
+              $0 during beta · {PRICING.trialDaysAtLaunch}-day trial at launch
+            </div>
+            <p class="pr-tier-desc">
+              High-volume Cloud sending for growing newsletters, SaaS, and
+              e-commerce stores up to {PRICING.scaleMaxMonthlyLabel} — and
+              beyond.
+            </p>
+            <ul class="pr-check-list">
+              <li>Everything in Pro with unlimited Contacts &amp; Members</li>
+              <li>Up to {PRICING.scaleMaxMonthlyLabel} included</li>
+              <li>
+                +${PRICING.scaleExtraBlockMonthly}/mo per extra{" "}
+                {PRICING.scaleExtraBlockLabel} (50M: $749 · 100M: $1,499)
+              </li>
+              <li>Priority sending throughput &amp; worker concurrency</li>
+              <li>Zero per-email markup — pay your Provider wholesale</li>
+              <li>Full REST API, webhooks &amp; custom tracking domains</li>
+            </ul>
+          </div>
+          <div class="mq-tier-foot">
+            <span>
+              1 Org · +${PRICING.scaleExtraBlockMonthly}/mo per extra 10M
+            </span>
+            <a class="mq-btn mq-btn-pro mq-btn-sm" href="#pr-beta">
+              Join Scale beta
             </a>
           </div>
         </article>
@@ -125,34 +168,43 @@ const initialBill = calculateSingleOrgBill({
               <h2 class="mq-tier-name">Agency</h2>
               <div class="mq-tier-cost mq-num">
                 <span class="pr-price-val" data-plan-price="agency">
-                  ~${PRICING.agencyMonthly}
+                  ${PRICING.agencyMonthly}
                 </span>{" "}
                 <span class="pr-price-unit" data-plan-unit>
-                  / mo planned
+                  / mo
                 </span>
               </div>
             </div>
             <div class="mq-tier-beta" data-plan-sub="agency">
-              $0 during beta · {PRICING.trialDaysAtLaunch}-day trial at launch
+              $0 during beta · Includes {PRICING.agencyIncludedOrgs} Orgs (+$
+              {PRICING.agencyExtraOrgMonthly}/mo per extra Org)
             </div>
             <p class="pr-tier-desc">
-              Unlimited isolated Organizations under one flat subscription for
-              agencies and multi-Organization teams.
+              Isolated Organizations under one login for agencies and
+              multi-brand teams — without per-Contact subscriptions.
             </p>
             <ul class="pr-check-list">
-              <li>Everything in Pro across unlimited Organizations</li>
+              <li>
+                Includes {PRICING.agencyIncludedOrgs} isolated Organizations (+$
+                {PRICING.agencyExtraOrgMonthly}/mo per extra Org)
+              </li>
+              <li>
+                Up to {PRICING.proMaxMonthlyLabel} per Org (up to{" "}
+                {PRICING.scaleMaxMonthlyLabel} combined, then +$
+                {PRICING.scaleExtraBlockMonthly}/10M)
+              </li>
               <li>
                 Per-Organization Provider Connections &amp; Sending Domains
               </li>
               <li>Strict isolation of Contacts, Lists &amp; Suppressions</li>
-              <li>Role-based Member invitations per Organization</li>
               <li>No per-Member fees or per-Contact penalties</li>
               <li>White-label &amp; approval workflow (planned in Phase 4)</li>
             </ul>
           </div>
           <div class="mq-tier-foot">
             <span>
-              Unlimited Organizations · Fair use above {PRICING.fairUseLabel}
+              {PRICING.agencyIncludedOrgs} Orgs included · +$
+              {PRICING.agencyExtraOrgMonthly}/mo each extra
             </span>
             <a class="mq-btn mq-btn-paper mq-btn-sm" href="#pr-beta">
               Join Agency beta
@@ -162,8 +214,10 @@ const initialBill = calculateSingleOrgBill({
       </div>
 
       <p class="pr-guarantee">
-        Every core feature is included on both plans. Email delivery cost is
-        paid directly to your Provider and never appears on a Mailquilt invoice.
+        Every core feature is included on every Cloud plan, and email delivery
+        cost is paid directly to your Provider. Need to run inside your own AWS
+        VPC? Self-host the AGPL-3.0 stack free, or add an Enterprise VPC license
+        ($1,999–$4,999/yr in Phase 4).
       </p>
     </div>
   </section>
@@ -260,11 +314,11 @@ const initialBill = calculateSingleOrgBill({
         <div class="pr-receipt-rows">
           <div class="pr-receipt-row">
             <div>
-              <strong>Mailquilt Pro</strong>
+              <strong data-r-plan-name>{initialBill.planName}</strong>
               <span data-r-plan-sub>Flat software fee ($0 during beta)</span>
             </div>
             <span class="mq-num pr-row-amt" data-r-plan-amt>
-              ~${initialBill.planMonthly}
+              ${initialBill.planMonthly}
             </span>
           </div>
           <div class="pr-receipt-row">
@@ -286,7 +340,7 @@ const initialBill = calculateSingleOrgBill({
             </div>
           </div>
           <div class="pr-tot-num mq-num">
-            <span data-r-total-val>~${initialBill.combinedMonthly}</span>
+            <span data-r-total-val>${initialBill.combinedMonthly}</span>
             <span class="pr-tot-unit">/mo</span>
           </div>
         </div>
@@ -310,9 +364,15 @@ const initialBill = calculateSingleOrgBill({
             High-volume SMTP relays cost more per send — switching to Amazon SES
             ($0.10/1k) restores flat-price savings.
           </p>
-          <p class="mq-calc-note pr-fair-use" data-r-fair-use hidden>
-            Hits the {PRICING.fairUseLabel} fair-use check-in — we coordinate
-            infrastructure sizing with you.
+          <p class="mq-calc-note pr-fair-use" data-r-scale-note hidden>
+            Above {PRICING.proMaxMonthlyLabel}, automatically priced on Scale ($
+            {PRICING.scaleMonthly}/mo up to {PRICING.scaleMaxMonthlyLabel}, then
+            +${PRICING.scaleExtraBlockMonthly}/mo per extra 10M).
+          </p>
+          <p class="mq-calc-note pr-fair-use" data-r-extra-block hidden>
+            Above {PRICING.scaleMaxMonthlyLabel}, adds +$
+            {PRICING.scaleExtraBlockMonthly}/mo per extra{" "}
+            {PRICING.scaleExtraBlockLabel} block on Mailquilt Cloud.
           </p>
         </div>
       </aside>

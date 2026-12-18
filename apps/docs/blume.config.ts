@@ -7,7 +7,7 @@ export default defineConfig({
   agents: {
     llmsTxt: {
       details:
-        "Mailquilt is a flat-price email marketing platform that sends through your own Amazon SES, Cloudflare Email (beta), or SMTP Provider Connection. Planned hosted plans are Pro (~$29/month for one Organization) and Agency (~$99/month for unlimited isolated Organizations), free at $0 during invite-only hosted beta with no per-Contact fees and no markup on sending volume. See [Pricing](https://mailquilt.com/pricing.md) for planned pricing and data retention policies, [Agencies](https://mailquilt.com/agencies.md) for multi-Organization isolation, and [Roadmap](https://mailquilt.com/roadmap.md) for shipped vs. planned capabilities. The AGPL-3.0 core can also be self-hosted on Docker and PostgreSQL.",
+        "Mailquilt is a flat-price email marketing platform that sends through your own Amazon SES, Cloudflare Email (beta), or SMTP Provider Connection. Hosted Cloud plans are Pro ($39/month for 1 Organization up to 1M emails/month), Scale ($149/month up to 10M emails/month, +$150/month per additional 10M emails/month), and Agency ($99/month for 5 isolated Organizations + $15/month per additional Organization), free at $0 during invite-only hosted beta with no per-Contact fees and no markup on sending volume. See [Pricing](https://mailquilt.com/pricing.md) for full plan details and data retention policies, [Agencies](https://mailquilt.com/agencies.md) for multi-Organization isolation, and [Roadmap](https://mailquilt.com/roadmap.md) for shipped vs. planned capabilities. The AGPL-3.0 core can also be self-hosted on Docker and PostgreSQL.",
       enabled: true,
     },
   },
@@ -89,8 +89,8 @@ export default defineConfig({
       site: "mailquilt.com",
       titles: {
         "/": "Email marketing at your Provider’s price",
-        "/agencies": "Every customer Organization. One flat fee.",
-        "/pricing": "One flat price. Your Provider’s wholesale rate.",
+        "/agencies": "Every customer Organization. Simple flat agency pricing.",
+        "/pricing": "Simple flat tiers. Your Provider’s wholesale rate.",
         "/roadmap": "Public roadmap — Mailquilt",
       },
     },

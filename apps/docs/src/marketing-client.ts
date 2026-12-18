@@ -396,6 +396,9 @@ const initHomeEconomics = (signal: AbortSignal) => {
     '[data-slider-input="home-contacts"]'
   );
 
+  const planLabelEl = root.querySelector<HTMLElement>("[data-e-plan-label]");
+  const planFeeEl = root.querySelector<HTMLElement>("[data-e-plan-fee]");
+  const legendPlanEl = root.querySelector<HTMLElement>("[data-e-legend-plan]");
   const totalEl = root.querySelector<HTMLElement>("[data-e-total]");
   const totalSmallEl = root.querySelector<HTMLElement>("[data-e-total-sm]");
   const platformEl = root.querySelector<HTMLElement>("[data-e-esp]");
@@ -423,12 +426,24 @@ const initHomeEconomics = (signal: AbortSignal) => {
       );
     }
 
+    if (planLabelEl) {
+      planLabelEl.textContent = `${bill.planName} + Amazon SES (4 sends/month)`;
+    }
+
+    if (planFeeEl) {
+      planFeeEl.textContent = `$${bill.planMonthly} flat fee`;
+    }
+
+    if (legendPlanEl) {
+      legendPlanEl.textContent = `${bill.planName} ($${bill.planMonthly}/mo)`;
+    }
+
     if (totalEl) {
-      totalEl.textContent = `~$${bill.combinedMonthly}`;
+      totalEl.textContent = `$${bill.combinedMonthly}`;
     }
 
     if (totalSmallEl) {
-      totalSmallEl.textContent = `~$${bill.combinedMonthly}/mo`;
+      totalSmallEl.textContent = `$${bill.combinedMonthly}/mo`;
     }
 
     if (platformEl) {
@@ -454,7 +469,7 @@ const initHomeEconomics = (signal: AbortSignal) => {
     if (barMq && barCombined) {
       const mqFrac = Math.max(
         0.025,
-        PRICING.proMonthly / bill.typicalPlatformMonthly
+        bill.planMonthly / bill.typicalPlatformMonthly
       );
 
       const combinedFrac = Math.max(
@@ -467,7 +482,7 @@ const initHomeEconomics = (signal: AbortSignal) => {
     }
 
     if (liveEl && announce) {
-      liveEl.textContent = `For ${contactsK}k Contacts, Mailquilt Pro plus Amazon SES is about $${bill.combinedMonthly} per month versus about $${bill.typicalPlatformMonthly} on a typical per-Contact platform, saving about $${bill.annualSavings.toLocaleString("en-US")} per year.`;
+      liveEl.textContent = `For ${contactsK}k Contacts, ${bill.planName} plus Amazon SES is $${bill.combinedMonthly} per month versus about $${bill.typicalPlatformMonthly} on a typical per-Contact platform, saving about $${bill.annualSavings.toLocaleString("en-US")} per year.`;
     }
   };
 
@@ -539,15 +554,17 @@ const initPricingCalculators = (signal: AbortSignal) => {
 
     const provPrefix = bill.providerApprox ? "~$" : "$";
     const provFormatted = `${provPrefix}${bill.providerCost.toLocaleString("en-US")}`;
+    const totalPrefix = bill.providerApprox ? "~$" : "$";
     const hasSavings = bill.annualSavings > 0;
 
     setText(calcRoot, "[data-r-emails]", bill.emailsFullLabel);
-    setText(calcRoot, "[data-r-plan-amt]", `~$${bill.planMonthly}`);
+    setText(calcRoot, "[data-r-plan-name]", bill.planName);
+    setText(calcRoot, "[data-r-plan-amt]", `$${bill.planMonthly}`);
     setText(
       calcRoot,
       "[data-r-plan-sub]",
       state.isAnnual
-        ? `Flat fee billed annually (~$${PRICING.proAnnualYearly}/yr · $0 in beta)`
+        ? `Flat fee billed annually ($${bill.planAnnualYearly.toLocaleString("en-US")}/yr · $0 in beta)`
         : "Flat software fee ($0 during beta)"
     );
     setText(calcRoot, "[data-r-prov-name]", bill.providerName);
@@ -556,7 +573,7 @@ const initPricingCalculators = (signal: AbortSignal) => {
     setText(
       calcRoot,
       "[data-r-total-val]",
-      `~$${bill.combinedMonthly.toLocaleString("en-US")}`
+      `${totalPrefix}${bill.combinedMonthly.toLocaleString("en-US")}`
     );
     setText(calcRoot, "[data-r-beta-note]", `${provFormatted}/mo in $0 beta`);
     setText(
@@ -566,7 +583,8 @@ const initPricingCalculators = (signal: AbortSignal) => {
     );
     setHidden(calcRoot, "[data-r-save]", !hasSavings);
     setHidden(calcRoot, "[data-r-no-save]", hasSavings);
-    setHidden(calcRoot, "[data-r-fair-use]", !bill.hitsFairUseThreshold);
+    setHidden(calcRoot, "[data-r-scale-note]", bill.planTier !== "scale");
+    setHidden(calcRoot, "[data-r-extra-block]", bill.extraCapacityBlocks === 0);
 
     if (hasSavings) {
       setText(
@@ -581,14 +599,15 @@ const initPricingCalculators = (signal: AbortSignal) => {
         ? `saving about $${bill.annualSavings.toLocaleString("en-US")} per year`
         : "higher than a typical per-Contact platform at this SMTP rate";
 
-      const fairUseNote = bill.hitsFairUseThreshold
-        ? ` Hits the ${PRICING.fairUseLabel} fair-use check-in.`
-        : "";
+      const blockNote =
+        bill.extraCapacityBlocks > 0
+          ? ` Includes ${bill.extraCapacityBlocks} extra ${PRICING.scaleExtraBlockLabel} capacity block${bill.extraCapacityBlocks === 1 ? "" : "s"} (+$${PRICING.scaleExtraBlockMonthly}/mo each).`
+          : "";
 
       setText(
         calcRoot,
         "[data-r-live]",
-        `Estimated total about $${bill.combinedMonthly.toLocaleString("en-US")} per month for ${bill.emailsFullLabel}, ${savingsSummary}.${fairUseNote}`
+        `Estimated total ${totalPrefix}${bill.combinedMonthly.toLocaleString("en-US")} per month on ${bill.planName} for ${bill.emailsFullLabel}, ${savingsSummary}.${blockNote}`
       );
     }
   };
@@ -726,6 +745,10 @@ const initPricingCalculators = (signal: AbortSignal) => {
       '[data-plan-price="pro"]'
     );
 
+    const scalePrice = document.querySelector<HTMLElement>(
+      '[data-plan-price="scale"]'
+    );
+
     const agencyPrice = document.querySelector<HTMLElement>(
       '[data-plan-price="agency"]'
     );
@@ -735,6 +758,10 @@ const initPricingCalculators = (signal: AbortSignal) => {
     ];
 
     const proSub = document.querySelector<HTMLElement>('[data-plan-sub="pro"]');
+
+    const scaleSub = document.querySelector<HTMLElement>(
+      '[data-plan-sub="scale"]'
+    );
 
     const agencySub = document.querySelector<HTMLElement>(
       '[data-plan-sub="agency"]'
@@ -750,44 +777,82 @@ const initPricingCalculators = (signal: AbortSignal) => {
 
         if (proPrice) {
           proPrice.textContent = state.isAnnual
-            ? `~$${PRICING.proAnnualMonthly}`
-            : `~$${PRICING.proMonthly}`;
+            ? `$${PRICING.proAnnualMonthly}`
+            : `$${PRICING.proMonthly}`;
+        }
+
+        if (scalePrice) {
+          scalePrice.textContent = state.isAnnual
+            ? `$${PRICING.scaleAnnualMonthly}`
+            : `$${PRICING.scaleMonthly}`;
         }
 
         if (agencyPrice) {
           agencyPrice.textContent = state.isAnnual
-            ? `~$${PRICING.agencyAnnualMonthly}`
-            : `~$${PRICING.agencyMonthly}`;
+            ? `$${PRICING.agencyAnnualMonthly}`
+            : `$${PRICING.agencyMonthly}`;
         }
 
         for (const unit of units) {
-          unit.textContent = state.isAnnual
-            ? "/ mo billed annually"
-            : "/ mo planned";
+          unit.textContent = state.isAnnual ? "/ mo billed annually" : "/ mo";
         }
 
         if (proSub) {
           proSub.textContent = state.isAnnual
-            ? `~$${PRICING.proAnnualYearly}/yr planned (${PRICING.annualMonthsFree} months free) · $0 during beta`
+            ? `$${PRICING.proAnnualYearly}/yr (${PRICING.annualMonthsFree} months free) · $0 during beta`
+            : `$0 during beta · ${PRICING.trialDaysAtLaunch}-day trial at launch`;
+        }
+
+        if (scaleSub) {
+          scaleSub.textContent = state.isAnnual
+            ? `$${PRICING.scaleAnnualYearly.toLocaleString("en-US")}/yr (${PRICING.annualMonthsFree} months free) · $0 during beta`
             : `$0 during beta · ${PRICING.trialDaysAtLaunch}-day trial at launch`;
         }
 
         if (agencySub) {
           agencySub.textContent = state.isAnnual
-            ? `~$${PRICING.agencyAnnualYearly}/yr planned (${PRICING.annualMonthsFree} months free) · $0 during beta`
-            : `$0 during beta · ${PRICING.trialDaysAtLaunch}-day trial at launch`;
+            ? `$${PRICING.agencyAnnualYearly}/yr for ${PRICING.agencyIncludedOrgs} Orgs + $${PRICING.agencyAnnualExtraOrgYearly}/yr per extra Org · $0 during beta`
+            : `$0 during beta · Includes ${PRICING.agencyIncludedOrgs} Orgs (+$${PRICING.agencyExtraOrgMonthly}/mo per extra Org)`;
         }
 
         if (billingLive) {
           billingLive.textContent = state.isAnnual
-            ? `Annual billing selected: Pro about $${PRICING.proAnnualMonthly} per month (~$${PRICING.proAnnualYearly}/year), Agency about $${PRICING.agencyAnnualMonthly} per month (~$${PRICING.agencyAnnualYearly}/year).`
-            : `Monthly billing selected: Pro about $${PRICING.proMonthly} per month, Agency about $${PRICING.agencyMonthly} per month.`;
+            ? `Annual billing selected: Pro $${PRICING.proAnnualMonthly} per month ($${PRICING.proAnnualYearly}/year), Scale $${PRICING.scaleAnnualMonthly} per month ($${PRICING.scaleAnnualYearly.toLocaleString("en-US")}/year), Agency $${PRICING.agencyAnnualMonthly} per month ($${PRICING.agencyAnnualYearly}/year for ${PRICING.agencyIncludedOrgs} Organizations).`
+            : `Monthly billing selected: Pro $${PRICING.proMonthly} per month, Scale $${PRICING.scaleMonthly} per month, Agency $${PRICING.agencyMonthly} per month for ${PRICING.agencyIncludedOrgs} Organizations.`;
         }
 
         syncReceipt(false);
       });
     }
   }
+};
+
+const formatAgencyFeeBreakdown = (
+  agencyPlanMonthly: number,
+  extraOrganizations: number,
+  extraCapacityBlocks: number
+) => {
+  const parts: string[] = [`$${PRICING.agencyMonthly} base`];
+
+  if (extraOrganizations > 0) {
+    parts.push(
+      `${extraOrganizations} extra × $${PRICING.agencyExtraOrgMonthly}`
+    );
+  }
+
+  if (extraCapacityBlocks > 0) {
+    const blockWord = extraCapacityBlocks === 1 ? "block" : "blocks";
+
+    parts.push(
+      `${extraCapacityBlocks} extra 10M ${blockWord} × $${PRICING.scaleExtraBlockMonthly}`
+    );
+  }
+
+  if (parts.length === 1) {
+    return `$${agencyPlanMonthly} Agency base fee (up to ${PRICING.agencyIncludedOrgs} Orgs)`;
+  }
+
+  return `$${agencyPlanMonthly} Agency fee (${parts.join(" + ")})`;
 };
 
 const initAgencyCalculator = (signal: AbortSignal) => {
@@ -806,10 +871,11 @@ const initAgencyCalculator = (signal: AbortSignal) => {
   );
 
   const labelEl = root.querySelector<HTMLElement>("[data-ag-lbl]");
+  const feeEl = root.querySelector<HTMLElement>("[data-ag-fee]");
   const totalEl = root.querySelector<HTMLElement>("[data-ag-total]");
   const sesEl = root.querySelector<HTMLElement>("[data-ag-ses]");
   const emailsEl = root.querySelector<HTMLElement>("[data-ag-emails]");
-  const fairUseEl = root.querySelector<HTMLElement>("[data-ag-fair-use]");
+  const extraBlockEl = root.querySelector<HTMLElement>("[data-ag-extra-block]");
   const platformEl = root.querySelector<HTMLElement>("[data-ag-esp]");
   const saveEl = root.querySelector<HTMLElement>("[data-ag-save]");
   const noSaveEl = root.querySelector<HTMLElement>("[data-ag-no-save]");
@@ -828,8 +894,16 @@ const initAgencyCalculator = (signal: AbortSignal) => {
       labelEl.textContent = `Mailquilt Agency + Amazon SES (${agencyState.organizations} ${orgWord} · ${result.contactsLabel} Contacts)`;
     }
 
+    if (feeEl) {
+      feeEl.textContent = formatAgencyFeeBreakdown(
+        result.agencyPlanMonthly,
+        result.extraOrganizations,
+        result.extraCapacityBlocks
+      );
+    }
+
     if (totalEl) {
-      totalEl.textContent = `~$${result.combinedMonthly.toLocaleString("en-US")}`;
+      totalEl.textContent = `$${result.combinedMonthly.toLocaleString("en-US")}`;
     }
 
     if (sesEl) {
@@ -840,8 +914,8 @@ const initAgencyCalculator = (signal: AbortSignal) => {
       emailsEl.textContent = `${result.emailsLabel} emails/month`;
     }
 
-    if (fairUseEl) {
-      fairUseEl.hidden = !result.hitsFairUseThreshold;
+    if (extraBlockEl) {
+      extraBlockEl.hidden = result.extraCapacityBlocks === 0;
     }
 
     if (platformEl) {
@@ -865,13 +939,14 @@ const initAgencyCalculator = (signal: AbortSignal) => {
     if (liveEl && announce) {
       const savingsSummary = hasSavings
         ? `retaining about $${result.annualSavings.toLocaleString("en-US")} per year`
-        : `for a single Organization, Mailquilt Pro (~$${PRICING.proMonthly}/mo planned) is lower`;
+        : `for 1 to 2 Organizations, Mailquilt Pro ($${PRICING.proMonthly}/mo per Organization) is lower`;
 
-      const fairUseNote = result.hitsFairUseThreshold
-        ? ` Hits the ${PRICING.fairUseLabel} fair-use check-in.`
-        : "";
+      const blockNote =
+        result.extraCapacityBlocks > 0
+          ? ` Includes ${result.extraCapacityBlocks} extra ${PRICING.scaleExtraBlockLabel} capacity block (+$${PRICING.scaleExtraBlockMonthly}/mo).`
+          : "";
 
-      liveEl.textContent = `Estimated agency total about $${result.combinedMonthly.toLocaleString("en-US")} per month across ${agencyState.organizations} ${orgFullWord}, ${savingsSummary}.${fairUseNote}`;
+      liveEl.textContent = `Estimated agency total $${result.combinedMonthly.toLocaleString("en-US")} per month across ${agencyState.organizations} ${orgFullWord}, ${savingsSummary}.${blockNote}`;
     }
   };
 

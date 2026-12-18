@@ -166,7 +166,7 @@ The paid launch comes after core Automations, because "replace Kit" doesn't hold
 
 ### 6. Paid launch
 
-- Creem billing for Pro and Agency, trials, failed-payment handling
+- Creem billing for Pro, Scale, and Agency, trials, failed-payment handling
 - Data processing agreement (DPA) and subprocessor list
 - 30-day read-only period after cancellation, then deletion
 - `TRADEMARK.md`

@@ -21,7 +21,7 @@ const initialMargin = calculateAgencyMargin({
 <MarketingLayout
   activePage="agencies"
   betaAnchor="ag-beta"
-  description="Run unlimited isolated customer Organizations under one flat ~$99/mo plan ($0 in beta) with per-Organization Sending Domains, Suppressions, and Providers."
+  description="Run isolated customer Organizations under one Agency plan ($99/mo for 5 Orgs + $15/mo per extra Org; $0 in beta) with per-Organization Sending Domains, Suppressions, and Providers."
   idPrefix="ag"
   markdownAlternate="/agencies.md"
   route="/agencies"
@@ -30,11 +30,11 @@ const initialMargin = calculateAgencyMargin({
   <section class="mq-hero">
     <div class="mq-wrap mq-hero-grid">
       <div class="mq-hero-copy">
-        <h1 class="mq-h1">Every customer Organization. One flat fee.</h1>
+        <h1 class="mq-h1">Every customer Organization. Simple flat pricing.</h1>
         <p class="mq-hero-deck">
-          Stop juggling ten separate per-Contact subscriptions. Run unlimited
-          isolated Organizations under one login — each with its own Contacts,
-          Sending Domains, Suppressions, and Provider Connections.
+          Stop juggling ten separate per-Contact subscriptions. Run isolated
+          Organizations under one login — each with its own Contacts, Sending
+          Domains, Suppressions, and Provider Connections.
         </p>
         <div class="mq-hero-actions">
           <a class="mq-btn mq-btn-primary" href="#ag-beta">
@@ -45,9 +45,11 @@ const initialMargin = calculateAgencyMargin({
           </a>
         </div>
         <p class="mq-hero-note">
-          <strong>$0 during hosted beta.</strong> Planned Agency flat fee ~$
-          {PRICING.agencyMonthly}/mo with unlimited Organizations. Fair use
-          above {PRICING.fairUseLabel}.
+          <strong>$0 during hosted beta.</strong> Agency is $
+          {PRICING.agencyMonthly}/mo for {PRICING.agencyIncludedOrgs}{" "}
+          Organizations (+${PRICING.agencyExtraOrgMonthly}/mo per extra Org).
+          Above {PRICING.scaleMaxMonthlyLabel} combined, extra capacity adds +$
+          {PRICING.scaleExtraBlockMonthly}/mo per 10M emails/month.
         </p>
       </div>
 
@@ -69,12 +71,13 @@ const initialMargin = calculateAgencyMargin({
             250,000 Contacts.
             <br />
             <span class="mq-sewn-accent">
-              ~${PRICING.agencyMonthly}/mo flat.
+              ${initialMargin.agencyPlanMonthly}/mo software.
             </span>
           </p>
           <figcaption class="mq-sewn-cap">
-            Plus each Organization’s wholesale Provider bill directly to AWS or
-            SMTP. Zero per-Member or per-Contact markups.
+            ${PRICING.agencyMonthly}/mo for {PRICING.agencyIncludedOrgs} Orgs +
+            ${PRICING.agencyExtraOrgMonthly}/mo per extra Org, plus each
+            Organization’s wholesale Provider bill directly to AWS or SMTP.
           </figcaption>
         </figure>
       </div>
@@ -137,21 +140,28 @@ const initialMargin = calculateAgencyMargin({
           </div>
           <div class="mq-econ-num-row">
             <span class="mq-econ-big mq-num" data-ag-total>
-              ~${initialMargin.combinedMonthly.toLocaleString("en-US")}
+              ${initialMargin.combinedMonthly.toLocaleString("en-US")}
             </span>
             <span class="mq-econ-unit">/ month</span>
           </div>
           <p class="mq-econ-detail">
-            <strong>~${PRICING.agencyMonthly} planned flat Agency fee</strong> +{" "}
+            <strong data-ag-fee>
+              ${initialMargin.agencyPlanMonthly} Agency fee ($
+              {PRICING.agencyMonthly} base + {initialMargin.extraOrganizations}{" "}
+              extra × ${PRICING.agencyExtraOrgMonthly})
+            </strong>{" "}
+            +{" "}
             <strong data-ag-ses>
               ${initialMargin.sesCost.toLocaleString("en-US")}
             </strong>{" "}
             combined Amazon SES wholesale across{" "}
             <span data-ag-emails>{initialMargin.emailsLabel} emails/month</span>
             . During beta, Mailquilt is <strong>$0</strong>.
-            <span data-ag-fair-use hidden>
+            <span data-ag-extra-block hidden>
               {" "}
-              Hits the {PRICING.fairUseLabel} fair-use check-in.
+              Includes +${PRICING.scaleExtraBlockMonthly}/mo per extra{" "}
+              {PRICING.scaleExtraBlockLabel} block above{" "}
+              {PRICING.scaleMaxMonthlyLabel}.
             </span>
           </p>
         </div>
@@ -171,8 +181,8 @@ const initialMargin = calculateAgencyMargin({
             year
           </div>
           <p class="mq-calc-note pr-no-save" data-ag-no-save hidden>
-            Running 1 Organization? Mailquilt Pro (~${PRICING.proMonthly}/mo
-            planned) fits single-Organization teams better than Agency.
+            Running 1–2 Organizations? Mailquilt Pro (${PRICING.proMonthly}/mo
+            per Organization) fits smaller setups better than Agency.
           </p>
         </div>
       </div>
@@ -288,7 +298,7 @@ const initialMargin = calculateAgencyMargin({
             <h3>Built in Phase 1 for hosted beta</h3>
           </div>
           <ul class="pr-check-list" style="margin-top:18px;">
-            <li>Unlimited isolated Organizations under one sign-in</li>
+            <li>Isolated Organizations under one sign-in</li>
             <li>Owner, Admin &amp; Member roles with email invitations</li>
             <li>
               Per-Organization Contacts, Lists, Suppressions &amp; Templates

@@ -64,8 +64,8 @@ describe("marketing DOM widgets", () => {
           <input data-slider-input="home-contacts" max="500" min="10" step="10" type="range" value="20" />
           <span data-slider-badge="home-contacts">100k</span>
         </div>
-        <span data-e-total>~$69</span>
-        <span data-e-save>Keep ~$5,772 every year</span>
+        <span data-e-total>$79</span>
+        <span data-e-save>Keep ~$5,652 every year</span>
       </section>
     `;
 
@@ -89,7 +89,7 @@ describe("marketing DOM widgets", () => {
       badge: "20k",
       nearMax: "false",
       nearMin: "true",
-      total: "~$37",
+      total: "$47",
     });
 
     if (slider) {
@@ -116,11 +116,12 @@ describe("marketing DOM widgets", () => {
         <button aria-pressed="true" data-cycle="monthly" type="button">Monthly</button>
         <button aria-pressed="false" data-cycle="annual" type="button">Annual</button>
       </div>
-      <span data-plan-price="pro">~$29</span>
-      <span data-plan-price="agency">~$99</span>
+      <span data-plan-price="pro">$39</span>
+      <span data-plan-price="scale">$149</span>
+      <span data-plan-price="agency">$99</span>
       <section data-pr-calc>
         <div data-r-live></div>
-        <span data-r-total-val>~$69</span>
+        <span data-r-total-val>$79</span>
       </section>
     `;
 
@@ -128,19 +129,25 @@ describe("marketing DOM widgets", () => {
 
     document.querySelector<HTMLButtonElement>('[data-cycle="annual"]')?.click();
 
-    expect(document.querySelector('[data-plan-price="pro"]')?.textContent).toBe(
-      "~$24"
-    );
+    expect({
+      agency: document.querySelector('[data-plan-price="agency"]')?.textContent,
+      pro: document.querySelector('[data-plan-price="pro"]')?.textContent,
+      receiptLive: document.querySelector("[data-r-live]")?.textContent,
+      receiptTotal: document.querySelector("[data-r-total-val]")?.textContent,
+      scale: document.querySelector('[data-plan-price="scale"]')?.textContent,
+    }).toStrictEqual({
+      agency: "$83",
+      pro: "$33",
+      receiptLive: "",
+      receiptTotal: "$73",
+      scale: "$124",
+    });
     expect(
       document.querySelector("[data-billing-live]")?.textContent
     ).toContain("Annual billing selected");
-    expect(document.querySelector("[data-r-live]")?.textContent).toBe("");
-    expect(document.querySelector("[data-r-total-val]")?.textContent).toBe(
-      "~$64"
-    );
   });
 
-  it("surfaces pricing fair-use check-in and hides zero-savings pill on high-volume SMTP", () => {
+  it("switches calculator receipt to Scale above 1M emails and hides zero-savings pill on high-volume SMTP", () => {
     document.body.innerHTML = `
       <section data-pr-calc>
         <div data-kumo-slider="pr-contacts" style="--slider-pct:0.1837">
@@ -154,10 +161,13 @@ describe("marketing DOM widgets", () => {
         <button aria-pressed="true" data-p="ses" type="button">SES</button>
         <button aria-pressed="false" data-p="smtp" type="button">SMTP</button>
         <div data-r-live></div>
+        <strong data-r-plan-name>Mailquilt Pro</strong>
+        <span data-r-plan-amt>$39</span>
         <span data-r-emails>400,000 emails / mo</span>
-        <div data-r-save>Keep ~$5,772 every year</div>
+        <div data-r-save>Keep ~$5,652 every year</div>
         <p data-r-no-save hidden>SMTP note</p>
-        <p data-r-fair-use hidden>Fair use</p>
+        <p data-r-scale-note hidden>Scale note</p>
+        <p data-r-extra-block hidden>Extra block note</p>
       </section>
     `;
 
@@ -180,14 +190,23 @@ describe("marketing DOM widgets", () => {
 
     expect({
       emails: document.querySelector("[data-r-emails]")?.textContent,
-      fairUseHidden:
-        document.querySelector<HTMLElement>("[data-r-fair-use]")?.hidden,
+      extraBlockHidden: document.querySelector<HTMLElement>(
+        "[data-r-extra-block]"
+      )?.hidden,
+      planAmt: document.querySelector("[data-r-plan-amt]")?.textContent,
+      planName: document.querySelector("[data-r-plan-name]")?.textContent,
+      scaleNoteHidden: document.querySelector<HTMLElement>(
+        "[data-r-scale-note]"
+      )?.hidden,
     }).toStrictEqual({
       emails: "6M emails / mo",
-      fairUseHidden: false,
+      extraBlockHidden: true,
+      planAmt: "$149",
+      planName: "Mailquilt Scale",
+      scaleNoteHidden: false,
     });
     expect(document.querySelector("[data-r-live]")?.textContent).toContain(
-      "fair-use check-in"
+      "Mailquilt Scale"
     );
 
     document.querySelector<HTMLButtonElement>('[data-p="smtp"]')?.click();
@@ -205,7 +224,7 @@ describe("marketing DOM widgets", () => {
     );
   });
 
-  it("updates agency fair-use check-in and single-Org neutral note", () => {
+  it("updates agency extra 10M capacity block above 10M emails and single-Org neutral note", () => {
     document.body.innerHTML = `
       <section data-ag-calc>
         <div data-ag-live></div>
@@ -217,8 +236,9 @@ describe("marketing DOM widgets", () => {
           <input data-slider-input="ag-avg" max="100" min="5" step="5" type="range" value="25" />
           <span data-slider-badge="ag-avg">25k avg</span>
         </div>
-        <span data-ag-fair-use hidden>Fair use</span>
-        <div data-ag-save>Retain ~$22,812 every year</div>
+        <strong data-ag-fee>$174</strong>
+        <span data-ag-extra-block hidden>Extra block</span>
+        <div data-ag-save>Retain ~$21,912 every year</div>
         <p data-ag-no-save hidden>Try Pro</p>
       </section>
     `;
@@ -234,20 +254,23 @@ describe("marketing DOM widgets", () => {
     );
 
     if (orgsSlider && avgSlider) {
-      orgsSlider.value = "25";
+      orgsSlider.value = "30";
       orgsSlider.dispatchEvent(new Event("input"));
-      avgSlider.value = "50";
+      avgSlider.value = "100";
       avgSlider.dispatchEvent(new Event("change"));
     }
 
     expect({
       badge: document.querySelector('[data-slider-badge="ag-orgs"]')
         ?.textContent,
-      fairUseHidden:
-        document.querySelector<HTMLElement>("[data-ag-fair-use]")?.hidden,
+      extraBlockHidden: document.querySelector<HTMLElement>(
+        "[data-ag-extra-block]"
+      )?.hidden,
+      fee: document.querySelector("[data-ag-fee]")?.textContent,
     }).toStrictEqual({
-      badge: "25 Orgs",
-      fairUseHidden: false,
+      badge: "30 Orgs",
+      extraBlockHidden: false,
+      fee: "$624 Agency fee ($99 base + 25 extra × $15 + 1 extra 10M block × $150)",
     });
 
     if (orgsSlider && avgSlider) {
