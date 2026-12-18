@@ -82,7 +82,6 @@ function chip(text) {
     borderRadius: '999px', font: `500 11.5px/1 ${MONO}`, letterSpacing: '0.03em',
     pointerEvents: 'none', whiteSpace: 'nowrap', transition: 'opacity .3s ease',
   });
-
   return c;
 }
 
@@ -98,9 +97,9 @@ export default {
     const left = params.side !== 'right';
     let given = palette || null;
     let T = tones(paletteOf(el, given));
-    let img = null; let soft = null; let lv = [0, 1]; let prog = null; let tex = null; let stex = null; let softW = 0;
+    let img = null, soft = null, lv = [0, 1], prog = null, tex = null, stex = null, softW = 0;
     const rest = clamp(params.split ?? meta.split ?? 0.5, 0.1, 0.9);
-    let split = rest; let dragging = false; let keyed = false; let drawn = -1;
+    let split = rest, dragging = false, keyed = false, drawn = -1;
     // the screen pitch: coarse enough that a dot is a dot at card size (under about 5 px it turns
     // into a pixel checkerboard), a little coarser on a dark ground, where light tones take the ink
     const cellOf = st => params.cell || clamp(Math.min(st.cssW, st.cssH) / 84, 5, 8) * (T.dark ? 1.15 : 1);
@@ -120,26 +119,20 @@ export default {
     });
     handle.innerHTML = '<span style="display:flex;gap:8px;align-items:center"><i style="width:0;height:0;border:4.5px solid transparent;border-right:5.5px solid currentColor;border-left:0"></i><i style="width:0;height:0;border:4.5px solid transparent;border-left:5.5px solid currentColor;border-right:0"></i></span>';
     const chips = params.labels === 1 ? [chip(params.labelPrint || 'Print'), chip(params.labelPhoto || 'Photograph')] : [];
-
     if (chips.length) { chips[0].style[left ? 'left' : 'right'] = '16px'; chips[1].style[left ? 'right' : 'left'] = '16px'; }
-
     el.append(handle, ...chips);
-
     const style = () => {
       Object.assign(handle.style, { background: T.hex.bg, color: T.hex.ink, boxShadow: `0 0 0 1px ${color.mix(T.hex.bg, T.hex.ink, 0.18)}, 0 6px 18px rgb(0 0 0 / 0.18)` });
-
-      for (const c of chips) {Object.assign(c.style, { color: T.hex.ink, background: T.hex.bg, boxShadow: `0 0 0 1px ${color.mix(T.hex.bg, T.hex.ink, 0.14)}` });}
+      for (const c of chips) Object.assign(c.style, { color: T.hex.ink, background: T.hex.bg, boxShadow: `0 0 0 1px ${color.mix(T.hex.bg, T.hex.ink, 0.14)}` });
     };
-
     style();
 
     const place = st => {
       handle.style.transform = `translateX(${split * st.cssW}px)`;
       handle.setAttribute('aria-valuenow', String(Math.round(split * 100)));
-
       if (chips.length) {
         const room = st.cssW >= 480;
-        const a = left ? split : 1 - split; const b = 1 - a;
+        const a = left ? split : 1 - split, b = 1 - a;
         chips[0].style.opacity = room ? String(smooth(0.14, 0.28, a)) : '0';
         chips[1].style.opacity = room ? String(smooth(0.14, 0.28, b)) : '0';
       }
@@ -150,31 +143,22 @@ export default {
     const ready = new Promise(r => (resolveReady = r));
     const width = Math.min(1920, Math.max(960, Math.ceil(((el.clientWidth || 800) * Math.min(window.devicePixelRatio || 1, 1.5)) / 320) * 320));
     const url = photoURL(photo, width);
-
     // the softened copy for the tone, at about two texels per screen cell across the cover crop
     const softFor = st => {
-      if (!img) {return null;}
-
+      if (!img) return null;
       const fit = cover(st.w, st.h, img.naturalWidth / img.naturalHeight, focus[0], focus[1]);
       const want = Math.round(clamp(((st.cssW / cellOf(st)) * 2) / fit[0], 64, 1400));
-
-      if (soft && Math.abs(want - softW) / want < 0.25) {return soft;}
-
+      if (soft && Math.abs(want - softW) / want < 0.25) return soft;
       softW = want;
       soft = softCopy(img, want, 0.9);
-
       if (stex && st.gl) { st.gl.deleteTexture(stex.t); stex = null; }
-
       return soft;
     };
-
     loadImage(url).then(im => {
       img = im; lv = levels(im);
-
-      if (s && s.gl && !tex) {tex = s.texture(img, { mipmap: true });}
-
+      if (s && s.gl && !tex) tex = s.texture(img, { mipmap: true });
       s?.redraw(); resolveReady();
-    }).catch(error => { console.warn(error.message); s?.fail(); resolveReady(); });
+    }).catch(err => { console.warn(err.message); s?.fail(); resolveReady(); });
 
     s = stage(el, {
       name: 'split',
@@ -187,35 +171,24 @@ export default {
       ready: () => !!tex,
       pointer(kind, st) {
         const P = st.pointer;
-
-        if (kind === 'down') {dragging = true;}
-
-        if (kind === 'up' || kind === 'leave') {dragging = false;}
-
-        if (P.inside && (P.type === 'mouse' || dragging)) {keyed = false;}
-
-        if (st.reduced && P.inside && (P.type === 'mouse' || dragging)) {split = clamp(P.u, 0.02, 0.98);}
+        if (kind === 'down') dragging = true;
+        if (kind === 'up' || kind === 'leave') dragging = false;
+        if (P.inside && (P.type === 'mouse' || dragging)) keyed = false;
+        if (st.reduced && P.inside && (P.type === 'mouse' || dragging)) split = clamp(P.u, 0.02, 0.98);
       },
       frame(gl, t, dt, st) {
         const P = st.pointer;
         const follow = P.inside && (P.type === 'mouse' || dragging);
         const target = follow ? clamp(P.u, 0.02, 0.98) : keyed ? split : rest;
-
-        if (st.reduced || dt === 0) { if (!follow && !keyed) {split = rest;} }
-        else {split = Math.abs(target - split) < 1e-4 ? target : approach(split, target, follow ? 11 : 4, dt);}
-
+        if (st.reduced || dt === 0) { if (!follow && !keyed) split = rest; }
+        else split = Math.abs(target - split) < 1e-4 ? target : approach(split, target, follow ? 11 : 4, dt);
         place(st);
-
-        if (!tex) {return;}
-
+        if (!tex) return;
         // nothing moved: the canvas keeps its picture
-        if (dt > 0 && !st.dirty && Math.abs(split - drawn) < 1e-4) {return;}
-
+        if (dt > 0 && !st.dirty && Math.abs(split - drawn) < 1e-4) return;
         drawn = split;
         const sc = softFor(st);
-
-        if (!stex && sc) {stex = st.texture(sc);}
-
+        if (!stex && sc) stex = st.texture(sc);
         const fit = cover(st.w, st.h, img.naturalWidth / img.naturalHeight, focus[0], focus[1]);
         prog.use();
         tex.bind(0); prog.int('u_img', 0);
@@ -229,29 +202,25 @@ export default {
       },
       resize() { drawn = -1; },
       fallback: () => fallbackImage(url, alt, 'cover', focus),
-      failed() { for (const n of [handle, ...chips]) {n.style.display = 'none';} },
+      failed() { for (const n of [handle, ...chips]) n.style.display = 'none'; },
     });
 
     // keyboard on the handle
     handle.addEventListener('keydown', e => {
       const step = e.shiftKey ? 0.1 : 0.04;
       let v = split;
-
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {v -= step;}
-      else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {v += step;}
-      else if (e.key === 'Home') {v = 0.02;}
-      else if (e.key === 'End') {v = 0.98;}
-      else {return;}
-
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') v -= step;
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') v += step;
+      else if (e.key === 'Home') v = 0.02;
+      else if (e.key === 'End') v = 0.98;
+      else return;
       e.preventDefault();
       keyed = true;
       split = clamp(v, 0.02, 0.98);
       place(s);
       s.redraw();
     });
-
     if (alt) { el.setAttribute('role', 'group'); el.setAttribute('aria-label', alt); }
-
     el.style.touchAction = 'pan-y';
 
     return {
@@ -259,9 +228,7 @@ export default {
       destroy() { s.destroy(); handle.remove(); chips.forEach(c => c.remove()); },
       pause: () => s.pause(),
       resume: () => s.resume(),
-      setPalette(p) { if (p !== undefined) {given = p;}
-
- T = tones(paletteOf(el, given)); style(); s.redraw(); },
+      setPalette(p) { if (p !== undefined) given = p; T = tones(paletteOf(el, given)); style(); s.redraw(); },
     };
   },
 };

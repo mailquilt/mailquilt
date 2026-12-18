@@ -76,18 +76,11 @@ void main() {
 
 // the violet guard: no derived colour, and no mix the shader makes between two of them, may land in the
 // violet or lavender band (OKLCH hue 274-336 with any real chroma)
-const inBand = c => { const [, C, h] = color.lch(c);
-
- return C > 0.025 && h > 274 && h < 336; };
-
-const clean = (a, b) => { for (let i = 1; i <= 10; i++) {if (inBand(color.mix(a, b, i / 10))) {return false;}}
-
- return true; };
-
+const inBand = c => { const [, C, h] = color.lch(c); return C > 0.025 && h > 274 && h < 336; };
+const clean = (a, b) => { for (let i = 1; i <= 10; i++) if (inBand(color.mix(a, b, i / 10))) return false; return true; };
 // the ground's own hue at another lightness, nearly grey (a hue at the band's edge leans a little bluer)
 const step = (bg, L, cmax = 0.02) => {
   const [, C, h] = color.lch(bg);
-
   return color.fromLch([Math.min(1, Math.max(0, L)), Math.min(C, cmax), h > 262 && h < 276 ? 262 : h]);
 };
 
@@ -95,13 +88,12 @@ const step = (bg, L, cmax = 0.02) => {
 // accent for the light only when it sits with the ground
 function tones(P, kind) {
   const { bg, surface, ink, accent } = P;
-  const Lb = color.lab(bg)[0]; const Li = color.lab(ink)[0];
+  const Lb = color.lab(bg)[0], Li = color.lab(ink)[0];
   const up = Li > Lb ? 1 : -1;                         // toward the ink
   const neutral = color.chroma(bg) < 0.02;
   const line = clean(bg, ink) ? ink : step(bg, Li);
   const accOk = color.chroma(accent) > 0.03 && !inBand(accent) && clean(bg, accent) && (neutral || color.hueDistance(bg, accent) < 55);
   let T;
-
   if (kind === 'dark') {
     const lift = color.lighten(color.mix(bg, surface, 0.7), 0.008);
     T = {
@@ -129,11 +121,8 @@ function tones(P, kind) {
       glow: accOk ? color.darken(accent, 0.04) : line,
     };
   }
-
   T.line = line;
-
-  for (const k of ['far', 'pool', 'glow']) {if (!clean(bg, T[k]) || inBand(T[k])) {T[k] = k === 'glow' ? line : step(bg, color.lab(T[k])[0]);}}
-
+  for (const k of ['far', 'pool', 'glow']) if (!clean(bg, T[k]) || inBand(T[k])) T[k] = k === 'glow' ? line : step(bg, color.lab(T[k])[0]);
   return T;
 }
 
@@ -148,13 +137,10 @@ function geometry(prm, r, asp) {
   // the light wanders across the side away from the text
   const pc = [asp * 0.5 + (asp * 0.5 - C[0]) * 0.35, Math.min(0.7, Math.max(0.3, 0.5 + (0.5 - C[1]) * 0.5))];
   const ph = [r() * 6.283, r() * 6.283];
-
   return { C, corner, span, pc, amp: [0.28 * asp, 0.12], pr: 0.38 + 0.06 * r(), ph };
 }
-
 const lightAt = (g, prm, t) => {
   const tt = t * prm.speed * 0.2513 + g.ph[0];
-
   return [g.pc[0] + g.amp[0] * Math.sin(tt), g.pc[1] + g.amp[1] * Math.sin(tt * 0.647 + g.ph[1])];
 };
 
@@ -164,7 +150,6 @@ function uniforms({ palette, params, rng, kind, dpr, width, height }) {
   const T = tones(palette, kind);
   const s = 0.4 + 1.2 * params.ink;
   const D = Math.max(1, dpr || 1);
-
   const u = {
     u_calmP: g.C,
     u_span: g.span,
@@ -179,9 +164,7 @@ function uniforms({ palette, params, rng, kind, dpr, width, height }) {
     u_arm: Math.max(2, Math.round(3 * D)),             // cross arm, 3 CSS px
     u_grainAmp: T.grain * (0.4 + 1.2 * params.grain),
   };
-
-  for (const key of ['near', 'far', 'pool', 'line', 'glow']) {u[`u_k${  key[0].toUpperCase()  }${key.slice(1)}`] = color.labVec(T[key]);}
-
+  for (const key of ['near', 'far', 'pool', 'line', 'glow']) u['u_k' + key[0].toUpperCase() + key.slice(1)] = color.labVec(T[key]);
   return u;
 }
 
@@ -191,11 +174,7 @@ function fallback({ palette: P, params: prm, kind, rng, width, height }) {
   const g = geometry(prm, rng, asp);
   const T = tones(P, kind);
   const s = 0.4 + 1.2 * prm.ink;
-
-  const rgba = (c, a) => { const [r, gg, b] = color.rgb(c).map(v => Math.round(v * 255));
-
- return `rgba(${r},${gg},${b},${a.toFixed(3)})`; };
-
+  const rgba = (c, a) => { const [r, gg, b] = color.rgb(c).map(v => Math.round(v * 255)); return `rgba(${r},${gg},${b},${a.toFixed(3)})`; };
   const pct = (x, y) => `${((x / asp) * 100).toFixed(1)}% ${(y * 100).toFixed(1)}%`;
   const c = prm.cell;
   const dot = color.mix(T.near, T.line, Math.min(0.5, T.aDot * s * 0.9));
@@ -203,26 +182,22 @@ function fallback({ palette: P, params: prm, kind, rng, width, height }) {
   const ang = (Math.atan2(g.corner[0] - g.C[0], -(g.corner[1] - g.C[1])) * 180) / Math.PI;
   const R = 0.3 + 0.4 * prm.calm;
   const L = lightAt(g, prm, 6);
-
   const layers = [
     grainCSS(0.05),
     `radial-gradient(${((R / asp) * 100).toFixed(1)}% ${(R * 100).toFixed(1)}% at ${at}, ${rgba(T.near, Math.min(1, prm.calm * 1.6))} 35%, transparent 100%)`,
     `linear-gradient(${ang.toFixed(1)}deg, ${rgba(T.near, 0.75 - 0.6 * prm.reach)}, transparent 75%)`,
     `radial-gradient(ellipse 58% 60% at 50% 50%, transparent 72%, ${rgba(P.bg, 0.92)} 100%)`,
   ];
-
   if (prm.major > 2.5) {
-    const M = c * prm.major; const h = M / 2;
+    const M = c * prm.major, h = M / 2;
     const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${M}' height='${M}'><path d='M${h - 3} ${h + 0.5}h7M${h + 0.5} ${h - 3}v7' stroke='${color.mix(T.near, T.line, Math.min(0.5, T.aDot * s * 0.8))}' stroke-width='1' shape-rendering='crispEdges'/></svg>`;
     layers.push(`url("data:image/svg+xml,${encodeURIComponent(svg)}") calc(50% - ${h}px) calc(50% - ${h}px) / ${M}px ${M}px`);
   }
-
   layers.push(
     `radial-gradient(circle at 50% 50%, ${dot} 0.8px, transparent 1.3px) 50% 50% / ${c}px ${c}px`,
     `radial-gradient(${((g.pr * 1.6 / asp) * 100).toFixed(1)}% ${(g.pr * 160).toFixed(1)}% at ${pct(L[0], L[1])}, ${rgba(T.pool, prm.focus * 0.8)}, transparent 72%)`,
     `linear-gradient(${ang.toFixed(1)}deg, ${T.near}, ${color.mix(T.near, T.far, 0.5)} 55%, ${T.far})`,
   );
-
   return `${layers.join(', ')}, ${P.bg}`;
 }
 

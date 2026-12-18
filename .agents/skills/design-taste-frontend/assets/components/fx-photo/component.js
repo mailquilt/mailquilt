@@ -9,10 +9,8 @@ import { still, palette, color, bag } from '../shared.js';
 export default function init(root) {
   const b = bag();
   const frame = root.querySelector('.cx-photo__frame');
-
   // only the hand-set grade: a dealt effect (data-cx-effect) never filters a photograph
-  if (root.dataset.cxGrade !== 'duotone') {return b;}
-
+  if (root.dataset.cxGrade !== 'duotone') return b;
   // is-graded (page ink, no scrim) only once the graded picture is in place (below): until then the scrim and white type stay
   b.add(() => root.classList.remove('is-graded'));
   const page = palette(root);
@@ -28,6 +26,5 @@ export default function init(root) {
     seed: frame.dataset.cxSeed,
     params: { tones: 3, contrast: 0.42, exposure: 0.08, grain: 0.3, ink: neutral && color.isDark(page.bg) ? 1 : 0, scrim: 0.5, calm: 0.72, calmX: narrow ? 0.3 : 0.2, calmY: narrow ? 0.82 : 0.74, drift: 0 },
   })).ready.then(() => root.classList.add('is-graded'));
-
   return b;
 }

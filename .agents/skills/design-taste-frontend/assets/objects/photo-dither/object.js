@@ -84,28 +84,24 @@ void main() {
 `;
 
 const FLAT = { data: new Uint8Array([128, 128, 128, 255]), width: 1, height: 1, filter: 'nearest', wrap: 'repeat', key: 'flat' };
-
 // the print's ink and middle colour (sRGB 0..1): from the photograph's palette, or the page's ink and
 // accent (colour 0, or a photograph that cannot be read). The ink is the picture's deepest colour (its
 // lightest on dark paper), held well apart from the paper; the middle is its most colourful one, held
 // between ink and paper in lightness, so the scale stays in order
 function inks(image, P, p, color) {
-  const paper = color.lab(p.ground > 0.5 ? P.surface : P.bg); const light = color.lab(P.bg)[0] >= color.lab(P.ink)[0];
+  const paper = color.lab(p.ground > 0.5 ? P.surface : P.bg), light = color.lab(P.bg)[0] >= color.lab(P.ink)[0];
   const pal = p.colour > 0.5 && image ? photoPalette(image, 8) : null;
-  let ink = color.lab(P.ink); let mid = color.lab(P.accent);
-
+  let ink = color.lab(P.ink), mid = color.lab(P.accent);
   if (pal) {
-    ink = [...light ? pal[0] : pal.at(-1)];
+    ink = (light ? pal[0] : pal[pal.length - 1]).slice();
     const chroma = c => Math.hypot(c[1], c[2]);
     const inner = pal.slice(1, -1).sort((a, b) => chroma(b) - chroma(a));
-    mid = inner[0] && chroma(inner[0]) > 0.035 ? [...inner[0]] : [(ink[0] + paper[0]) / 2, (ink[1] + paper[1]) / 2, (ink[2] + paper[2]) / 2];
+    mid = inner[0] && chroma(inner[0]) > 0.035 ? inner[0].slice() : [(ink[0] + paper[0]) / 2, (ink[1] + paper[1]) / 2, (ink[2] + paper[2]) / 2];
   }
-
   // the ink at least 0.55 from the paper in lightness; the middle between, a quarter of the way in from each
   ink[0] = light ? Math.min(ink[0], paper[0] - 0.55) : Math.max(ink[0], paper[0] + 0.55);
-  const lo = Math.min(ink[0], paper[0]); const hi = Math.max(ink[0], paper[0]);
+  const lo = Math.min(ink[0], paper[0]), hi = Math.max(ink[0], paper[0]);
   mid[0] = Math.min(hi - 0.25 * (hi - lo), Math.max(lo + 0.25 * (hi - lo), mid[0]));
-
   return { u_inkC: color.rgb(color.fromLab ? color.fromLab(ink) : ink), u_midC: color.rgb(color.fromLab ? color.fromLab(mid) : mid) };
 }
 

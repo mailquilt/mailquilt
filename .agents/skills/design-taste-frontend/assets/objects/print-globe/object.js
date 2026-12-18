@@ -105,50 +105,34 @@ void surf(float id, vec3 p, vec3 n, inout Surf s) {
 // the same test as the shader's: a blue or teal accent (blue well above red and green)
 function seaAccent(hex) {
   let h = String(hex || '').replace('#', '');
-
-  if (h.length === 3) {h = h.split('').map(c => c + c).join('');}
-
-  const n = Number.parseInt(h.slice(0, 6), 16);
-
-  if (!Number.isFinite(n)) {return false;}
-
-  const r = ((n >> 16) & 255) / 255; const g = ((n >> 8) & 255) / 255; const b = (n & 255) / 255;
-
+  if (h.length === 3) h = h.split('').map(c => c + c).join('');
+  const n = parseInt(h.slice(0, 6), 16);
+  if (!Number.isFinite(n)) return false;
+  const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
   return b - Math.max(r, g * 0.85) >= 0.06;
 }
 
 // the land as a 1024 x 512 equirectangular mask (white land on clear), made once per page
 let landCanvas = null;
-
 function landMask() {
-  if (landCanvas) {return landCanvas;}
-
-  const h = 512; const w = 1024; const c = document.createElement('canvas');
+  if (landCanvas) return landCanvas;
+  const w = 1024, h = 512, c = document.createElement('canvas');
   c.width = w; c.height = h;
   const x = c.getContext('2d');
-  const sx = w / 360; const sy = h / 180;
-
+  const sx = w / 360, sy = h / 180;
   const fill = (poly, off) => {
     x.beginPath();
     x.moveTo((poly[0] + 180 + off) * sx, (90 - poly[1]) * sy);
-
-    for (let i = 2; i < poly.length; i += 2) {x.lineTo((poly[i] + 180 + off) * sx, (90 - poly[i + 1]) * sy);}
-
+    for (let i = 2; i < poly.length; i += 2) x.lineTo((poly[i] + 180 + off) * sx, (90 - poly[i + 1]) * sy);
     x.closePath();
     x.fill();
   };
-
   x.filter = 'blur(0.6px)';
   x.fillStyle = '#fff';
-
-  for (const off of [-360, 0, 360]) {for (const p of LAND) {fill(p, off);}}
-
+  for (const off of [-360, 0, 360]) for (const p of LAND) fill(p, off);
   x.globalCompositeOperation = 'destination-out';
-
-  for (const p of LAKES) {fill(p, 0);}
-
+  for (const p of LAKES) fill(p, 0);
   landCanvas = c;
-
   return c;
 }
 
@@ -187,7 +171,6 @@ export default definePrint({
   // the Earth turns on its axis; a click flicks it, and the spin runs down
   update(state, dt) {
     const flick = state.kicks ? 300 * Math.exp(-state.kick * 0.85) : 0;
-
     return { spin: state.spin + dt * (9 + flick) * state.params.speed * DEG };
   },
 });

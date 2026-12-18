@@ -146,24 +146,16 @@ void main() {
 // of a purple-magenta (300..340) reads orchid: turn them toward azure and pink. Deep shades keep hue.
 function cool(c) {
   const [L, C, h] = color.lch(c);
-
-  if (C < 0.03 || L < 0.55) {return c;}
-
-  if (h > 255 && h < 300) {return color.fromLch([L, C, Math.max(238, h - 26)]);}
-
-  if (h >= 300 && h < 340) {return color.fromLch([L, C, Math.min(352, h + 20)]);}
-
+  if (C < 0.03 || L < 0.55) return c;
+  if (h > 255 && h < 300) return color.fromLch([L, C, Math.max(238, h - 26)]);
+  if (h >= 300 && h < 340) return color.fromLch([L, C, Math.min(352, h + 20)]);
   return c;
 }
-
 // how far (radians) the sheen turns the hue of a violet-leaning blue toward azure as it lightens
 function sheenTurn(c) {
   const [, C, h] = color.lch(c);
-
-  if (C < 0.03 || h <= 250 || h >= 340) {return 0;}
-
-  if (h < 300) {return -((Math.min(18, h - 238) * Math.PI) / 180);}
-
+  if (C < 0.03 || h <= 250 || h >= 340) return 0;
+  if (h < 300) return -((Math.min(18, h - 238) * Math.PI) / 180);
   return (Math.min(16, 352 - h) * Math.PI) / 180;
 }
 
@@ -175,7 +167,6 @@ function tones(P, prm, kind) {
   const darkText = color.lab(ink)[0] < color.lab(bg)[0];
   const useGround = prm.tone >= 1.5 || (prm.tone < 0.5 && color.chroma(bg) > 0.04 && (La > 0.82 || (kind === 'colour' && darkText)));
   let base = useGround ? bg : accent;
-
   if (kind === 'light' && !useGround) {
     // on a light page the cloth is a muted tint of the accent, not a full-strength panel of it (made
     // from the accent alone: mixed with a page colour of another hue it would turn grey or mauve)
@@ -183,27 +174,20 @@ function tones(P, prm, kind) {
     const Ca = color.chroma(accent);
     base = cool(color.fromLch([Math.min(0.8, Math.max(0.68, Lm)), Math.min(0.11, Math.max(Ca * 0.55, Math.min(Ca, 0.05))), color.lch(accent)[2]]));
   }
-
   const [L] = color.lab(base);
   // keep the cloth in a range where both the shadows and the sheen can show; on a dark page a
   // deeper shade of the colour, so the cloth does not glare
   const top = kind === 'dark' ? 0.5 : 0.8;
-
-  if (L > top) {base = color.withLightness(base, top);}
-
-  if (L < 0.3) {base = color.withLightness(base, 0.3);}
-
+  if (L > top) base = color.withLightness(base, top);
+  if (L < 0.3) base = color.withLightness(base, 0.3);
   const Lb = color.lab(base)[0];
   // the readable tone for the calm area: the cloth's lightness moved away from the page text
   const dir = color.lab(ink)[0] > Lb ? -1 : 1;
   let calm = base;
   const mutedGoal = Math.min(4.5, color.contrast(bg, muted) * 0.95);
-
-  for (let i = 0; i < 40 && (color.contrast(calm, ink) < 5.5 || color.contrast(calm, muted) < mutedGoal); i++) {calm = color.lighten(calm, dir * 0.012);}
-
+  for (let i = 0; i < 40 && (color.contrast(calm, ink) < 5.5 || color.contrast(calm, muted) < mutedGoal); i++) calm = color.lighten(calm, dir * 0.012);
   // the calm tone keeps the cloth's hue, turned out of lavender if lifting it made it periwinkle
   const calmLab = color.lab(cool(calm));
-
   return {
     base,
     turn: sheenTurn(base),
@@ -216,7 +200,6 @@ function tones(P, prm, kind) {
 
 function uniforms({ palette, params, kind }) {
   const t = tones(palette, params, kind);
-
   return { u_base: color.labVec(t.base), u_calmL: t.calmL, u_calmAB: t.calmAB, u_shadowK: t.shadowK, u_sheenL: t.sheenL, u_turn: t.turn };
 }
 
@@ -236,8 +219,7 @@ export default {
       still: 6,
       fallback: ({ palette: P, params: prm, kind }) => {
         const b = tones(P, prm, kind).base;
-        const lo = color.darken(b, 0.1); const hi = color.adjust(b, { l: 0.1, c: 0.7 });
-
+        const lo = color.darken(b, 0.1), hi = color.adjust(b, { l: 0.1, c: 0.7 });
         return `linear-gradient(${115 + prm.angle}deg, ${lo} 0%, ${b} 24%, ${hi} 36%, ${b} 50%, ${lo} 64%, ${b} 80%, ${hi} 92%, ${b} 100%)`;
       },
     });

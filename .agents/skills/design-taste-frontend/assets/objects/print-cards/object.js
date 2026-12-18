@@ -115,7 +115,7 @@ export default definePrint({
   light: [-0.45, 1.25, 0.55],
   turn: { mode: 'spin', speed: 6 },
   step: 'toggle',
-  stepTime: 1,
+  stepTime: 1.0,
   shadowSteps: 32,
   floorReach: 0.04,
   press: 'Press to fan the cards out.',
@@ -124,8 +124,8 @@ export default definePrint({
   // panel about as tall as wide (a phone) less cut, so the thing still reads; tile: whole, low; hero:
   // right of the text, smaller and under it in a phone-shaped frame
   place: {
-    card: { transparent: 1, size: 1.2, x: -0.22, y: -0.14, narrow: { size: 1, x: -0.12, y: -0.12 } },
-    tile: { transparent: 1, size: 1, y: -0.04 },
+    card: { transparent: 1, size: 1.2, x: -0.22, y: -0.14, narrow: { size: 1.0, x: -0.12, y: -0.12 } },
+    tile: { transparent: 1, size: 1.0, y: -0.04 },
     hero: { transparent: 1, size: 1.05, x: 0.22, y: -0.04, narrow: { size: 0.8, x: 0.05, y: -0.22 } },
   },
 });

@@ -154,19 +154,13 @@ void main() {
 }
 `;
 
-const lin = c => color.rgb(c).map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+const lin = c => color.rgb(c).map(v => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-
-const lc = (c, L, C) => { const [, , h] = color.lch(c);
-
- return color.fromLch([L, C, h]); };
-
+const lc = (c, L, C) => { const [, , h] = color.lch(c); return color.fromLch([L, C, h]); };
 // blues lightened at a fixed hue drift toward lavender: keep their hue at 248 and their chroma modest
 function noLavender(c) {
   const [L, C, h] = color.lch(c);
-
-  if (C < 0.02 || h < 248 || h > 284) {return color.hex(c);}
-
+  if (C < 0.02 || h < 248 || h > 284) return color.hex(c);
   return color.fromLch([L, L > 0.6 ? Math.min(C, 0.12) : C, 248]);
 }
 
@@ -178,10 +172,8 @@ function tones(P) {
   const light = color.lab(ink)[0] < color.lab(bg)[0];
   const Ca = color.chroma(accent);
   let hue = accent;
-
-  if (light) {hue = Ca >= 0.04 ? accent : color.chroma(ink) >= 0.04 ? ink : color.chroma(bg) >= 0.04 ? bg : accent;}
-  else if (kind === 'colour' && (color.hueDistance(bg, accent) > 55 || Ca < 0.03)) {hue = bg;}
-
+  if (light) hue = Ca >= 0.04 ? accent : color.chroma(ink) >= 0.04 ? ink : color.chroma(bg) >= 0.04 ? bg : accent;
+  else if (kind === 'colour' && (color.hueDistance(bg, accent) > 55 || Ca < 0.03)) hue = bg;
   const C = color.chroma(hue);
   // yellows and yellow-greens turn olive or brown when darkened: there the body stays near the ink
   // and the light is kept high, so the colour reads as light on dark instead of mud
@@ -189,8 +181,7 @@ function tones(P) {
   const olive = C > 0.04 && h > 75 && h < 140;
   // the orb's light: a lively light step of the hue, at least some chroma so a muted accent still glows
   const tone = noLavender(C > 0.02 ? lc(hue, olive ? 0.82 : 0.74, clamp(C * 1.1, 0.1, 0.16)) : color.withLightness(hue, 0.76));
-  let deep; let glow; let ground;
-
+  let ground, deep, glow;
   if (light) {
     ground = bg;
     // a deep glass of the hue with some of the page ink in it
@@ -203,7 +194,6 @@ function tones(P) {
     deep = color.mix(ground, lc(hue, 0.3, Math.min(C, 0.08)), olive ? 0.12 : 0.3);
     glow = color.mix(ground, tone, 0.55);
   }
-
   return {
     kind, light, ground, tone, deep, glow,
     rim: noLavender(color.mix('#ffffff', tone, 0.3)),
@@ -219,45 +209,30 @@ function tones(P) {
 function placeOrb(prm, w, h) {
   const R0 = prm.size * Math.min(w, h);
   const want = [prm.orbX * w, prm.orbY * h];
-
   const inside = (m) => {
-    const lo = [m, m]; const hi = [w - m, h - m];
-
+    const lo = [m, m], hi = [w - m, h - m];
     return p => [hi[0] > lo[0] ? clamp(p[0], lo[0], hi[0]) : w / 2, hi[1] > lo[1] ? clamp(p[1], lo[1], hi[1]) : h / 2];
   };
-
   const start = inside(R0 * 1.12)(want);
-
-  if (prm.calm <= 0.05) {return [...start, 1];}
-
+  if (prm.calm <= 0.05) return [...start, 1];
   const cc = [prm.calmX * w, prm.calmY * h];
   // clearance around the calm centre: text runs wider than it is tall
   const rc = (0.3 + 0.35 * prm.calm) * h;
   const clearFor = R => p => ((p[0] - cc[0]) / (R + 0.9 * rc)) ** 2 + ((p[1] - cc[1]) / (R + 0.5 * rc)) ** 2;
-
-  if (clearFor(R0)(start) >= 1) {return [...start, 1];}
-
+  if (clearFor(R0)(start) >= 1) return [...start, 1];
   // the nearest clear spot: whole orb in frame first (a little smaller if need be), then cropped by the edge
-  let far = start; let farD = clearFor(R0)(start);
-
+  let far = start, farD = clearFor(R0)(start);
   for (const [s, m] of [[1, 1.12], [0.84, 1.12], [0.7, 1.12], [1, 0.25]]) {
-    const R = R0 * s; const f = inside(R * m); const clear = clearFor(R);
-    let best = null; let bestE = Infinity;
-
-    for (let i = 0; i <= 32; i++) {for (let j = 0; j <= 20; j++) {
+    const R = R0 * s, f = inside(R * m), clear = clearFor(R);
+    let best = null, bestE = Infinity;
+    for (let i = 0; i <= 32; i++) for (let j = 0; j <= 20; j++) {
       const p = f([w * i / 32, h * j / 20]);
       const dd = clear(p);
-
-      if (dd >= 1) { const e = Math.hypot(p[0] - want[0], p[1] - want[1]);
-
- if (e < bestE) { bestE = e; best = p; } }
-
+      if (dd >= 1) { const e = Math.hypot(p[0] - want[0], p[1] - want[1]); if (e < bestE) { bestE = e; best = p; } }
       if (s === 1 && dd > farD + 1e-3) { farD = dd; far = p; }
-    }}
-
-    if (best) {return [...best, s];}
+    }
+    if (best) return [...best, s];
   }
-
   return [...far, 1];
 }
 
@@ -266,9 +241,8 @@ function uniforms({ palette, params, width, height }) {
   const grid = 11;
   // stars spread over the near and far shell: 6 faces * grid^2 cells
   const p = Math.min(0.5, params.stars / (6 * grid * grid) * 1.25);
-  const w = width || 800; const h = height || 500;
+  const w = width || 800, h = height || 500;
   const [cx, cy, s] = placeOrb(params, w, h);
-
   return {
     u_orbS: s,
     u_kGround: lin(k.ground),
@@ -288,7 +262,7 @@ function uniforms({ palette, params, width, height }) {
 // CSS stand-in: a soft body with an offset highlight, a thin rim and a glow that fades outward, in px
 function fallback({ palette: P, params: prm, width, height }) {
   const k = tones(P);
-  const w = width || 800; const h = height || 500;
+  const w = width || 800, h = height || 500;
   const [cx, cy, s] = placeOrb(prm, w, h);
   const R = prm.size * s * Math.min(w, h);
   const f = v => `${v.toFixed(1)}px`;
@@ -299,7 +273,6 @@ function fallback({ palette: P, params: prm, width, height }) {
   const deepE = color.mix(k.deep, k.tone, 0.32);
   const rim = color.mix(deepE, k.rim, Math.min(1, 0.45 + 0.35 * prm.rim));
   const hl = color.mix(k.deep, k.rim, 0.3);
-
   return [
     // the lit side (light ground: a glass reflection; dark field: the glow inside)
     `radial-gradient(circle ${f(R * 0.42)} at ${f(cx - R * 0.34)} ${f(cy - R * 0.4)}, ${hl}${k.light ? 'cc' : '55'}, ${hl}00)`,

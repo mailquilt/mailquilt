@@ -138,24 +138,19 @@ void main() {
 `;
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const lin = c => color.rgb(c).map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+const lin = c => color.rgb(c).map(v => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
 
 function inks(P) {
   const { bg, ink, accent } = P;
   const Lp = color.lab(bg)[0];
   const sub = color.lab(ink)[0] < Lp;
-
   const side = c => {
     const L = color.lab(c)[0];
-
-    if (sub) {return L < Lp - 0.12 ? c : color.withLightness(c, Math.max(0.25, Lp - 0.3));}
-
+    if (sub) return L < Lp - 0.12 ? c : color.withLightness(c, Math.max(0.25, Lp - 0.3));
     // a near-white ink on dark paper reads as heavy white dots: print it as a light tint of itself
-    if (L > Lp + 0.55) {return color.mix(bg, c, 0.72);}
-
+    if (L > Lp + 0.55) return color.mix(bg, c, 0.72);
     return L > Lp + 0.12 ? c : color.withLightness(c, Math.min(0.94, Lp + 0.32));
   };
-
   return { sub, ink: side(ink), second: side(accent) };
 }
 
@@ -176,7 +171,6 @@ function layout(params, r, asp, seed) {
   const corners = [[-asp / 2, -0.5], [asp / 2, -0.5], [-asp / 2, 0.5], [asp / 2, 0.5]];
   const far = corners.reduce((a, b) => (Math.hypot(b[0] - C[0], b[1] - C[1]) > Math.hypot(a[0] - C[0], a[1] - C[1]) ? b : a));
   const span = Math.max(0.3, Math.hypot(far[0] - C[0], far[1] - C[1]));
-
   return { mode, C, R, fx, fy, lightA, far, span };
 }
 
@@ -186,7 +180,6 @@ function uniforms({ palette, params, seed, rng: r, width, height }) {
   const base = k.sub ? P : P.map(v => 1 - v);
   const T = [k.ink, k.second].map(c => lin(c).map((v, i) => (k.sub ? clamp(v / Math.max(P[i], 1e-4), 0, 1) : clamp((1 - v) / Math.max(1 - P[i], 1e-4), 0, 1))));
   const L = layout(params, r, width && height ? width / height : 4 / 3, seed);
-
   return {
     u_base: base, u_sub: k.sub ? 1 : 0, u_T1: T[0], u_T2: T[1],
     u_mode: L.mode, u_cap: k.sub ? 0.9 : 0.6,
@@ -200,9 +193,8 @@ function uniforms({ palette, params, seed, rng: r, width, height }) {
 // (the sphere across from the calm area, or the field rising away from it)
 const svgUrl = s => `url("data:image/svg+xml,${encodeURIComponent(s)}")`;
 const f1 = v => +v.toFixed(1);
-
 function fallback({ palette: P, params: prm, seed, rng: r, width, height }) {
-  const W = Math.max(40, Math.round(width || 800)); const H = Math.max(40, Math.round(height || 600));
+  const W = Math.max(40, Math.round(width || 800)), H = Math.max(40, Math.round(height || 600));
   const k = inks(P);
   const L = layout(prm, r, W / H, seed);
   const px = (x, y) => [f1(W / 2 + x * H), f1(H / 2 - y * H)];
@@ -210,7 +202,6 @@ function fallback({ palette: P, params: prm, seed, rng: r, width, height }) {
   const cap = k.sub ? 0.85 : 0.55;
   const N = 6;
   let grad;
-
   if (L.mode === 0) {
     const [cx, cy] = px(L.fx, L.fy);
     const [hx, hy] = px(L.fx + Math.cos(L.lightA) * L.R * 0.45, L.fy + Math.sin(L.lightA) * L.R * 0.45);
@@ -220,27 +211,22 @@ function fallback({ palette: P, params: prm, seed, rng: r, width, height }) {
     const [x2, y2] = px(L.far[0], L.far[1]);
     grad = (id, stops) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops}</linearGradient>`;
   }
-
-  let body = ''; let defs = '';
-
+  let defs = '', body = '';
   for (let i = 0; i < N; i++) {
     // tone along the gradient: the sphere darkens from its highlight to the rim on paper (on dark
     // paper the light ink fades instead); the field rises from the calm area
     const t = (i + 0.5) / N;
     let a = L.mode === 0 ? (k.sub ? 0.08 + 0.9 * t : 0.75 - 0.6 * t) : Math.max(0, (t - 0.18) / 0.82);
     a = Math.min(cap, a);
-
-    if (a < 0.03) {continue;}
-
+    if (a < 0.03) continue;
     const rad = f1(cell * Math.sqrt(Math.min(a, 0.78) / Math.PI));
-    const s = i / N; const e = (i + 1) / N;
+    const s = i / N, e = (i + 1) / N;
     const stop = (o, v) => `<stop offset="${Math.min(1, Math.max(0, o)).toFixed(3)}" stop-color="${v ? '#fff' : '#000'}"/>`;
     defs += `<pattern id="p${i}" width="${cell}" height="${cell}" patternUnits="userSpaceOnUse" patternTransform="rotate(${-prm.angle})"><circle cx="${cell / 2}" cy="${cell / 2}" r="${rad}" fill="${k.ink}"/></pattern>`;
     defs += grad(`g${i}`, stop(s - 0.002, 0) + stop(s, 1) + stop(e, 1) + stop(e + 0.002, 0));
     defs += `<mask id="m${i}"><rect width="${W}" height="${H}" fill="url(#g${i})"/></mask>`;
     body += `<rect width="${W}" height="${H}" fill="url(#p${i})" mask="url(#m${i})"/>`;
   }
-
   return `${svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs>${defs}</defs>${body}</svg>`)} center / 100% 100% no-repeat, ${P.bg}`;
 }
 

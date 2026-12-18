@@ -27,15 +27,13 @@ export default function init(root) {
   })));
 
   let i = Math.max(0, people.findIndex(p => p.classList.contains('is-speaking')));
-
   const place = () => {
     const ava = people[i].querySelector('.cx-call__ava');
-    const r = root.getBoundingClientRect(); const a = ava.getBoundingClientRect();
+    const r = root.getBoundingClientRect(), a = ava.getBoundingClientRect();
     const pad = (host.offsetWidth - a.width) / 2;
     root.style.setProperty('--fx-x', `${(a.left - r.left - pad).toFixed(1)}px`);
     root.style.setProperty('--fx-y', `${(a.top - r.top - pad).toFixed(1)}px`);
   };
-
   const speak = n => {
     people[i].classList.remove('is-speaking');
     i = n;
@@ -43,7 +41,6 @@ export default function init(root) {
     name.textContent = people[i].querySelector('.cx-call__name').textContent;
     place();
   };
-
   // the first placement without a glide
   host.style.transition = 'none';
   place();
@@ -54,6 +51,5 @@ export default function init(root) {
   const order = [0, 2, 1, 0, 3, 2];
   let step = 0;
   b.add(whileVisible(root, { every: 3400, run: () => { step = (step + 1) % order.length; speak(order[step] % people.length); } }));
-
   return b;
 }

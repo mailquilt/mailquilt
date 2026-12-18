@@ -21,7 +21,6 @@
         rate, 0.9-0.995, default 0.985: a ripple fades in a second or two).
 */
 const VERT = 'attribute vec2 a_pos; varying vec2 v_uv; void main() { v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }';
-
 // the flow map: a 2-channel vector field stored around 0.5 in 8 bits; each frame it diffuses, decays,
 // loses a dead zone of 1.5 levels (so a stored value within a level of the centre drains to zero) and
 // takes the pointer's velocity under a gaussian brush
@@ -39,7 +38,6 @@ void main() {
   fl = clamp(fl, -1.0, 1.0);
   gl_FragColor = vec4(fl * 0.5 + 0.5, 0.0, 1.0);
 }`;
-
 // the picture, displaced by the flow (the same dead zone, so a resting map draws the plain picture),
 // with a hair of colour split along the push and a wet shine: the slope of the flow's strength is
 // lit from the upper left, so a ripple has a bright crest and a shaded trough like water does
@@ -61,57 +59,27 @@ void main() {
   col += shine + smoothstep(0.03, 0.5, m) * 0.06;
   gl_FragColor = vec4(col, 1.0);
 }`;
-
 const FS = 128;
 
 export default function (root, opts, lib) {
   const img = root.querySelector('img');
-
-  if (!img) {return {};}
-
+  if (!img) return {};
   root.classList.add('mo-lq');
-
-  if (lib.reduced() || lib.coarse() || root.dataset.momentOff != null) {return {};}
-
+  if (lib.reduced() || lib.coarse() || root.dataset.momentOff != null) return {};
   const amp = 0.2 * lib.clamp(+opts.strength || 0.7, 0.1, 1);
   const radius = lib.clamp(+opts.radius || 0.14, 0.05, 0.3);
   const decay = lib.clamp(+opts.decay || 0.985, 0.9, 0.995);
-  let canvas = null; let gl = null; let progDraw = null; let progFlow = null; let tex = null; let fbo = []; let dead = false; let energy = 0; let freeTimer = 0; let lastT = 0; let near = false; let ping = 0; let raf = 0;
+  let canvas = null, gl = null, progFlow = null, progDraw = null, tex = null, fbo = [], raf = 0, near = false, dead = false, energy = 0, ping = 0, freeTimer = 0, lastT = 0;
   const pt = { x: 0.5, y: 0.5, vx: 0, vy: 0, has: false };
   // the page's one count of live WebGL contexts (window.__tpGl, at most __tpGlMax or 4): refused, the photograph stays as it is
   const tpMax = () => window.__tpGlMax || 4;
   let held = false;
-
-  const take = () => { const n = window.__tpGl || 0;
-
- if (n >= tpMax()) {return false;}
-
- window.__tpGl = n + 1; held = true;
-
- return true; };
-
+  const take = () => { const n = window.__tpGl || 0; if (n >= tpMax()) return false; window.__tpGl = n + 1; held = true; return true; };
   const give = () => { if (held) { window.__tpGl = Math.max(0, (window.__tpGl || 0) - 1); held = false; } };
+  const fail = why => { give(); if (canvas) { try { gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* gone */ } canvas.remove(); } canvas = gl = null; fbo = []; root.dataset.momentFallback = why; dead = true; };
 
-  const fail = why => { give();
-
- if (canvas) { try { gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* gone */ }
-
- canvas.remove(); }
-
- canvas = gl = null; fbo = []; root.dataset.momentFallback = why; dead = true; };
-
-  const compile = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-
- if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {throw new Error(gl.getShaderInfoLog(s) || 'shader');}
-
- return s; };
-
-  const program = frag => { const p = gl.createProgram(); gl.attachShader(p, compile(gl.VERTEX_SHADER, VERT)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, frag)); gl.bindAttribLocation(p, 0, 'a_pos'); gl.linkProgram(p);
-
- if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {throw new Error(gl.getProgramInfoLog(p) || 'link');}
-
- return p; };
-
+  const compile = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || 'shader'); return s; };
+  const program = frag => { const p = gl.createProgram(); gl.attachShader(p, compile(gl.VERTEX_SHADER, VERT)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, frag)); gl.bindAttribLocation(p, 0, 'a_pos'); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'link'); return p; };
   const target = () => {
     const t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
@@ -122,42 +90,31 @@ export default function (root, opts, lib) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, f);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-
     return { t, f };
   };
-
   // both flow buffers to the centre value: no flow anywhere
   const clear = () => {
-    if (!gl) {return;}
-
+    if (!gl) return;
     gl.clearColor(0.5, 0.5, 0, 1);
-
     for (const { f } of fbo) { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.clear(gl.COLOR_BUFFER_BIT); }
-
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   };
-
   const size = () => {
-    const w = root.clientWidth; const h = root.clientHeight;
+    const w = root.clientWidth, h = root.clientHeight;
     const dpr = Math.min(devicePixelRatio || 1, 1.5);
     const cap = Math.sqrt(1.2e6 / Math.max(1, w * h));          // about 1.2 megapixels at most
     const s = Math.min(dpr, cap);
     canvas.width = Math.max(2, Math.round(w * s)); canvas.height = Math.max(2, Math.round(h * s));
   };
-
   const mount = () => {
-    if (dead || canvas || !img.naturalWidth) {return;}
-
-    if (!take()) {return;}
-
+    if (dead || canvas || !img.naturalWidth) return;
+    if (!take()) return;
     canvas = document.createElement('canvas');
     canvas.className = 'mo-lq__gl';
     canvas.setAttribute('aria-hidden', 'true');
     const attrs = { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: 'low-power' };
     gl = canvas.getContext('webgl', attrs) || canvas.getContext('experimental-webgl', attrs);
-
-    if (!gl) {return fail('no-webgl');}
-
+    if (!gl) return fail('no-webgl');
     try {
       progFlow = program(FLOW); progDraw = program(DRAW);
       const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -170,44 +127,25 @@ export default function (root, opts, lib) {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-
-      if (gl.getError() !== gl.NO_ERROR) {throw new Error('texture');}
-
+      if (gl.getError() !== gl.NO_ERROR) throw new Error('texture');
       fbo = [target(), target()];
       clear();
-    } catch (error) { console.warn('liquid-hover:', error.message);
-
- return fail('shader-error'); }
-
+    } catch (e) { console.warn('liquid-hover:', e.message); return fail('shader-error'); }
     size();
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); free(); }, { once: true });
     root.append(canvas);
     draw();
   };
-
-  const free = () => { give();
-
- if (!canvas) {return;}
-
- try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* gone */ }
-
- canvas.remove(); canvas = gl = null; fbo = [];
-
- if (raf) {cancelAnimationFrame(raf);}
-
- raf = 0; energy = 0; };
-
+  const free = () => { give(); if (!canvas) return; try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* gone */ } canvas.remove(); canvas = gl = null; fbo = []; if (raf) cancelAnimationFrame(raf); raf = 0; energy = 0; };
   const u = (p, n) => gl.getUniformLocation(p, n);
-
   const draw = () => {
-    if (!gl) {return;}
-
-    const ca = canvas.width / canvas.height; const ia = img.naturalWidth / img.naturalHeight;
+    if (!gl) return;
+    const ca = canvas.width / canvas.height, ia = img.naturalWidth / img.naturalHeight;
     // the decay and the drain are per 16.7 ms of wall time, not per frame, so a ripple lives about a
     // second on a slow machine too (a dropped frame decays as the frames it stood for, 6 at most)
-    const now = performance.now(); const frames = lastT ? Math.min(6, Math.max(0.25, (now - lastT) / 16.67)) : 1;
+    const now = performance.now(), frames = lastT ? Math.min(6, Math.max(0.25, (now - lastT) / 16.67)) : 1;
     lastT = now;
-    const decayF = decay ** frames; const drain = Math.min(0.04, 1 / 255 * frames);
+    const decayF = Math.pow(decay, frames), drain = Math.min(0.04, 1 / 255 * frames);
     // the flow step
     gl.useProgram(progFlow);
     gl.viewport(0, 0, FS, FS);
@@ -242,52 +180,34 @@ export default function (root, opts, lib) {
     energy = Math.min(1, Math.max(0, energy * decayF - drain) + Math.hypot(pt.vx, pt.vy));
     pt.vx *= 0.55; pt.vy *= 0.55;
   };
-
   const loop = () => {
     raf = 0;
-
-    if (!gl || !near || document.hidden) {return;}
-
+    if (!gl || !near || document.hidden) return;
     draw();
-
-    if (energy > 0) {raf = requestAnimationFrame(loop);}
+    if (energy > 0) raf = requestAnimationFrame(loop);
     else { pt.vx = pt.vy = 0; clear(); draw(); energy = 0; lastT = 0; }   // the ripple spent: no flow, the plain picture
   };
-
-  const wake = () => { if (!raf && gl && near) { if (!energy) {lastT = 0;}
-
- raf = requestAnimationFrame(loop); } };
-
+  const wake = () => { if (!raf && gl && near) { if (!energy) lastT = 0; raf = requestAnimationFrame(loop); } };
   const move = e => {
     const r = root.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width; const y = 1 - (e.clientY - r.top) / r.height;
-
-    if (pt.has) { pt.vx = lib.clamp(pt.vx + (x - pt.x) * 4, -1, 1); pt.vy = lib.clamp(pt.vy + (y - pt.y) * 4, -1, 1); }
-
+    const x = (e.clientX - r.left) / r.width, y = 1 - (e.clientY - r.top) / r.height;
+    if (pt.has) { pt.vx = lib.clamp(pt.vx + (x - pt.x) * 4.0, -1, 1); pt.vy = lib.clamp(pt.vy + (y - pt.y) * 4.0, -1, 1); }
     pt.x = x; pt.y = y; pt.has = true;
     wake();
   };
-
   const leave = () => { pt.has = false; };
-
   const io = new IntersectionObserver(es => {
-    near = es.at(-1).isIntersecting;
+    near = es[es.length - 1].isIntersecting;
     clearTimeout(freeTimer);
-
-    if (near) { if (img.complete && img.naturalWidth) {mount();} else {img.addEventListener('load', mount, { once: true });}
-
- wake(); }
-    else {freeTimer = setTimeout(free, 4000);}
+    if (near) { if (img.complete && img.naturalWidth) mount(); else img.addEventListener('load', mount, { once: true }); wake(); }
+    else freeTimer = setTimeout(free, 4000);
   }, { rootMargin: '20% 0px' });
-
   io.observe(root);
   const ro = new ResizeObserver(() => { if (canvas) { size(); draw(); } });
   ro.observe(root);
   root.addEventListener('pointermove', move, { passive: true });
   root.addEventListener('pointerleave', leave);
-  const vis = () => { if (!document.hidden) {wake();} };
-
+  const vis = () => { if (!document.hidden) wake(); };
   document.addEventListener('visibilitychange', vis);
-
   return { destroy() { io.disconnect(); ro.disconnect(); clearTimeout(freeTimer); root.removeEventListener('pointermove', move); root.removeEventListener('pointerleave', leave); document.removeEventListener('visibilitychange', vis); free(); } };
 }

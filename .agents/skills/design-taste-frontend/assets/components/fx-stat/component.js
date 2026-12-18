@@ -15,13 +15,10 @@ export default function init(root) {
   const light = !isDark(palette(root));
   root.classList.toggle('cx-stat--fade', light);
   b.add(() => root.classList.remove('cx-stat--fade'));
-
-  if (light) {return b;}
-
+  if (light) return b;
   root.querySelectorAll('[data-cx-fill]').forEach(el => {
-    const params = { ...tuned(PARAMS, el.dataset.cxFill), ...paramsOf(el), speed: 0 };
+    const params = { ...tuned(PARAMS, el.dataset.cxFill), ...(paramsOf(el) || {}), speed: 0 };
     b.add(fill(el, el.dataset.cxFill, { still: true, seed: el.dataset.cxSeed, params }));
   });
-
   return b;
 }

@@ -11,52 +11,33 @@ import { loop } from '../ui.js';
 const clamp = x => Math.min(0.92, Math.max(0.08, x));
 
 export default function init(root, opts = {}) {
-  const track = root.querySelector('[data-slider-track]'); const out = root.querySelector('[data-slider-val]');
-
-  if (!track) {return null;}
-
-  const {drive} = opts;
-
-  if (opts.compact) {root.classList.add('ui-slider--compact');}
-
-  const ground = () => { const g = root.closest('[data-fx-mounted]');
-
- return g && g.__fx; };
-
-  const v0 = Math.min(1, Math.max(0, Number.parseFloat(track.style.getPropertyValue('--v')) || Number.parseFloat(getComputedStyle(track).getPropertyValue('--v')) || 0.5));
+  const track = root.querySelector('[data-slider-track]'), out = root.querySelector('[data-slider-val]');
+  if (!track) return null;
+  const drive = opts.drive;
+  if (opts.compact) root.classList.add('ui-slider--compact');
+  const ground = () => { const g = root.closest('[data-fx-mounted]'); return g && g.__fx; };
+  const v0 = Math.min(1, Math.max(0, parseFloat(track.style.getPropertyValue('--v')) || parseFloat(getComputedStyle(track).getPropertyValue('--v')) || 0.5));
   const out0 = out ? out.textContent : '';
   const num = out0.match(/-?\d+(?:[.,]\d+)?/);
-  const fig0 = num ? Number.parseFloat(num[0].replace(',', '.')) : null;
+  const fig0 = num ? parseFloat(num[0].replace(',', '.')) : null;
   const dec = num && /[.,]/.test(num[0]) ? num[0].split(/[.,]/)[1].length : 0;
   const scale = opts.scale || (fig0 != null && v0 > 0 ? fig0 / v0 : 100);
-
   const figure = x => {
-    if (!num) {return out0;}
-
+    if (!num) return out0;
     let f = (x * scale).toFixed(dec);
-
-    if (num[0].includes(',')) {f = f.replace('.', ',');}
-
+    if (num[0].includes(',')) f = f.replace('.', ',');
     return out0.slice(0, num.index) + f + out0.slice(num.index + num[0].length);
   };
-
   const far = v0 <= 0.5 ? clamp(v0 + 0.36) : clamp(v0 - 0.36);
   const near = v0 - 0.22 >= 0.08 ? v0 - 0.22 : clamp(v0 + 0.2);
   const stops = opts.stops || [far, near];
-
   const set = (x, exact) => {
     track.style.setProperty('--v', x.toFixed(4));
-
-    if (out) {out.textContent = exact ? out0 : figure(x);}
-
-    if (drive) { const fx = ground();
-
- if (fx) {fx.set({ [drive.param]: drive.min + (drive.max - drive.min) * x });} }
+    if (out) out.textContent = exact ? out0 : figure(x);
+    if (drive) { const fx = ground(); if (fx) fx.set({ [drive.param]: drive.min + (drive.max - drive.min) * x }); }
   };
-
-  const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+  const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   let k = 0;
-
   return loop(root, async api => {
     const to = stops[k++ % stops.length];
     await api.wait(200);

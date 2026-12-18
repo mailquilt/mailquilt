@@ -1,6 +1,8 @@
 """The `scope` command: which files to audit, in which slices, and what was left out and why.
 
-It writes scope.tsv, then links.tsv and cycles.tsv (from links.py) and inventory.md (from inventory.py).
+It writes scope.tsv (pinning commit and repo root), links.tsv, cycles.tsv and inventory.md.
+With `--runtime-only` (default for Gate mode on large repos) it focuses strictly on runtime source,
+package manifests and READMEs, skipping tests, standalone docs sites, and locale data tables.
 With `--since` it keeps only the files changed since an earlier audit, and writes prior.tsv.
 """
 
@@ -15,12 +17,11 @@ from pathlib import Path
 
 from inventory import write_inventory
 from ledger import build, final_severity, read_scope, refuted
-from links import JS_EXTENSIONS, import_graph, write_cycles, write_links
+from links import JS_EXTENSIONS, import_graph, strip_js_comments_preserve_lines, write_cycles, write_links
 from shared import finding_order, git, glob_matches, read_text
 
-# A slice is what one reviewer reads in full. Long contexts lose detail in the middle,
-# so slices stay small enough to read whole.
 DEFAULT_MAX_LINES = 4000
+RUNTIME_ONLY_MAX_LINES = 8000
 
 LOCK_FILES = (
     r"package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|go\.sum|Cargo\.lock|poetry\.lock|uv\.lock"
@@ -28,7 +29,7 @@ LOCK_FILES = (
 )
 
 # Files nobody reviews line by line. Each is listed in scope as excluded, with the reason,
-# and `--include` puts any of them back. A rule with a `folder` group names the folder.
+# and `--include` puts any of them back.
 SKIPPED = [
     (re.compile(r"(^|/)(?P<folder>vendor|vendored|third_party)/"), "vendored code"),
     (re.compile(r"(^|/)(?P<folder>node_modules)/"), "installed dependencies"),
@@ -39,13 +40,15 @@ SKIPPED = [
     (re.compile(r"\.(svg|png|jpe?g|gif|webp|ico|pdf|woff2?|ttf|otf|eot|mp4|mp3|zip|gz|tgz|jar|wasm)$"), "binary or image, by its name"),
     (re.compile(r"\.(pb|generated|gen)\.\w+$|(^|/)[^/]*\.gen\.\w+$"), "generated, by its name"),
     (re.compile(r"(^|/)migrations/(?:.+/)?(?:[^/]*_)?snapshot\.json$"), "migration snapshot"),
+    (re.compile(r"(^|/)docs/(?:design|qa|mockups)/"), "historical design or QA artifact"),
+    (re.compile(r"(^|/)(?P<folder>\.changeset)/"), "release changeset metadata"),
 ]
 
-# Lockfiles of copied code: the folders each one's entries are installed into.
 SKILL_LOCK = "skills-lock.json"
 SKILL_FOLDERS = (".agents/skills", ".claude/skills")
+SAFE_SKILL_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+MONOREPO_CONTAINERS = frozenset({"packages", "apps", "services", "libs", "crates", "cmd", "modules"})
 
-# A file that says in its first lines that a tool wrote it.
 GENERATED_HEAD_LINES = 5
 GENERATED = re.compile(
     r"@generated\b|\bdo not edit\b|\bauto-?generated\b|\bautomatically generated\b"
@@ -53,55 +56,103 @@ GENERATED = re.compile(
     re.IGNORECASE,
 )
 
-# Tests that compare output with a file: `toMatchFileSnapshot("expected/a.html")`.
 SNAPSHOT_CALL = re.compile(r"\.toMatch(?:File)?Snapshot\(\s*(['\"`])((?:(?!\1).)+)\1", re.DOTALL)
 
-# Hotspots: files changed most often, weighted by size, get the extra passes.
+TEST_FILE = re.compile(
+    r"(^|/)(?:tests?|__tests__|browser-tests|e2e|fixtures?)/"
+    r"|(?:^|/)(?:[^/]+\.(?:test|spec)\.[^/]+|test_[^/]+\.py|[^/]+_test\.go)$",
+    re.IGNORECASE,
+)
+
+# Exclusions applied only when `--runtime-only` is passed (Gate mode).
+RUNTIME_ONLY_SKIPPED = [
+    (TEST_FILE, "test file (--runtime-only)"),
+    (re.compile(r"(^|/)apps/docs/|(^|/)docs/"), "docs site or prose docs (--runtime-only)"),
+    (re.compile(r"(^|/)(?:\.agents|\.claude)/"), "agent metadata or local skill (--runtime-only)"),
+    (
+        re.compile(
+            r"(^|/)locales?/(?:[a-z]{2}(?:-[A-Za-z0-9]+)?(?:/(?:package\.json|[^/]+\.(?:json|ts|js))|\.(?:json|ts|js))|[^/]+(?:/[^/]+)*\.json)$",
+            re.IGNORECASE,
+        ),
+        "locale data table (--runtime-only)",
+    ),
+]
+LOCALE_KEEP = re.compile(r"(^|/)locales?/(?:index|types)\.[^/]+$", re.IGNORECASE)
+
+# Docs, tests, styles, and config/CI manifests change often, so they shouldn't crowd out runtime code for hotspot passes.
+NON_HOTSPOT = re.compile(
+    r"(^|/)(?:docs?|tests?|__tests__|browser-tests|e2e|fixtures?|\.github)/"
+    r"|\.(?:md|mdx|txt|rst|css|scss|less|json|ya?ml|toml|ini|cfg)$"
+    r"|(?:^|/)(?:[^/]+\.(?:test|spec)\.[^/]+|test_[^/]+\.py|[^/]+_test\.go)$",
+    re.IGNORECASE,
+)
+
+# Risk-weighted hotspot signals: security, parsing, persistence, money, concurrency, public boundaries.
+RISK_PATH = re.compile(
+    r"(?:auth|security|sanitiz|escap|parser|parse|render|compile|sql|query|db|migrat|crypto|token|secret|"
+    r"permission|rbac|tenant|lock|payment|billing|invoice|refund|webhook|upload|server|handler|route|"
+    r"command|controller|sync|collab|import|export|cli|mcp|worker|queue|session)",
+    re.IGNORECASE,
+)
+
 HOTSPOT_SHARE = 0.1
+COST_CIRCUIT_BREAKER = 30
 
 
 def scope(args):
-    """Lists and slices the files to audit, pins the commit, and writes the files the audit starts from."""
-    root = Path(git("rev-parse", "--show-toplevel").strip())
-    commit = git("rev-parse", "HEAD", cwd=root).strip()
+    """Lists and slices the files to audit, pins the commit and repo root, and writes starter files."""
+    top = git("rev-parse", "--show-toplevel")
+    if top is None:
+        raise SystemExit("audit.py scope must be run inside a git repository")
+    root = Path(top.strip())
+    raw_head = git("rev-parse", "HEAD", cwd=root)
+    if raw_head is None:
+        raise SystemExit("audit.py scope requires at least one git commit (HEAD is unborn)")
+    commit = raw_head.strip()
     dirty = bool((git("status", "--porcelain", cwd=root) or "").strip())
-    everything = (git("ls-files", cwd=root) or "").splitlines()
-    listed = (git("ls-files", "--", *(args.paths or ["."]), cwd=root) or "").splitlines()
+    everything = (git("-c", "core.quotepath=false", "ls-files", cwd=root) or "").splitlines()
+    listed = (git("-c", "core.quotepath=false", "ls-files", "--", *(args.paths or ["."]), cwd=root) or "").splitlines()
 
-    included, excluded = classify(root, listed, args)
+    runtime_only = getattr(args, "runtime_only", False)
+    max_lines = args.max_lines if args.max_lines is not None else (RUNTIME_ONLY_MAX_LINES if runtime_only else DEFAULT_MAX_LINES)
+    if max_lines <= 0:
+        raise SystemExit("--max-lines must be a positive integer")
+
+    included, excluded, skipped_tests = classify(root, listed, args)
     edges, cycles, gaps = import_graph(root, [p for p, _ in included], everything)
     header = []
+    if runtime_only:
+        header.append("# runtime-only: tests, standalone docs and locale data tables excluded (put any back with --include)")
     if args.since:
         old = Path(args.since)
-        old_commit, included, unchanged = changed_since(old, root, included)
+        old_commit, included, unchanged, changed_set = changed_since(old, root, included)
         excluded += unchanged
+        skipped_tests = [p for p in skipped_tests if p in changed_set]
         header.append(f"# since {old} at commit {old_commit}: {len(included)} changed {'file' if len(included) == 1 else 'files'}")
         changed = {p for p, _ in included}
         cycles = [c for c in cycles if any(step[0] in changed for step in c)]
 
     changes = churn(args.months, root)
     hot = hotspots(included, changes)
-    # On larger repos, pack hot runtime files into their own slices (so Deep mode's extra reader
-    # covers high-churn code without duplicating cold slices) and pack test files separately at
-    # 2x max_lines so test-heavy repos don't spawn dozens of low-yield slices.
-    if sum(n for _, n in included) > args.max_lines * 2:
+    if sum(n for _, n in included) > max_lines * 2:
         hot_files = sorted(f for f in included if f[0] in hot)
         cold_code = sorted(f for f in included if f[0] not in hot and not TEST_FILE.search(f[0]))
         test_files = sorted(f for f in included if f[0] not in hot and TEST_FILE.search(f[0]))
         slices = (
-            pack_small_slices(slice_files(hot_files, args.max_lines), args.max_lines)
-            + slice_files(cold_code, args.max_lines)
-            + slice_files(test_files, args.max_lines * 2)
+            pack_small_slices(slice_files(hot_files, max_lines), max_lines)
+            + merge_tiny_same_package(slice_files(cold_code, max_lines), max_lines)
+            + merge_tiny_same_package(slice_files(test_files, max_lines * 2), max_lines * 2)
         )
     else:
-        slices = slice_files(sorted(included), args.max_lines)
+        slices = slice_files(sorted(included), max_lines)
 
     out = Path(args.out)
     (out / "notes").mkdir(parents=True, exist_ok=True)
-    write_scope(out, commit, header, dirty, slices, changes, hot, excluded)
+    (out / "verify").mkdir(parents=True, exist_ok=True)
+    write_scope(out, root, commit, header, dirty, slices, changes, hot, excluded)
     imports, crossing = write_links(out, commit, slices, edges, gaps)
     write_cycles(out, commit, slices, cycles)
-    inventory = write_inventory(out, commit, root, [p for p, _ in included], everything, edges)
+    inventory = write_inventory(out, commit, root, [p for p, _ in included], everything, edges, test_paths=skipped_tests)
 
     total = sum(n for _, n in included)
     print(f"commit {commit[:12]}{' (uncommitted changes present)' if dirty else ''}")
@@ -109,14 +160,18 @@ def scope(args):
         print(row[2:])
     print(f"{len(included)} files, {total} lines, in {len(slices)} slices; {len(excluded)} excluded; {len(hot)} hotspots")
     print_slices(slices, hot)
-    print_budget(slices, hot)
+    print_budget(slices, hot, runtime_only=getattr(args, "runtime_only", False))
     if excluded:
         print_excluded(excluded)
     print(f"links: {imports} imports between files in scope, {crossing} of them across slices")
     for gap in gaps:
         print(f"  {gap}  (copy into lead.txt)")
     print(f"cycles: {len(cycles)} import {'cycle' if len(cycles) == 1 else 'cycles'} at run time{' touching a changed file' if args.since else ''}")
-    print(f"inventory: {inventory[0]} dependencies used by one file or none, {inventory[1]} package surface rows, {inventory[2]} groups of tests with the same body, {inventory[3]} source files nothing imports")
+    print(
+        f"inventory: {inventory[0]} dependencies used by one file or none, {inventory[1]} package surface rows, "
+        f"{inventory[2]} groups of tests with the same body, {inventory[3]} source files nothing imports, "
+        f"{inventory[4]} potentially weak or skipped test leads"
+    )
     print(f"wrote {out / 'scope.tsv'}, {out / 'links.tsv'}, {out / 'cycles.tsv'} and {out / 'inventory.md'}")
     if args.since:
         count = write_prior(Path(args.since), out)
@@ -127,52 +182,79 @@ def scope(args):
 # ---------------------------------------------------------------- which files
 
 
-def classify(root, listed, args):
-    """Splits tracked files into those to audit, with line counts, and those left out, with the reason."""
-    locked = locked_folders(root, listed)
-    included, excluded = [], []
-    for path in listed:
-        full = root / path
+def _safe_file(root, resolved_root, rel):
+    try:
+        full = root / rel
         if not full.is_file():
+            return None
+        if not full.resolve().is_relative_to(resolved_root):
+            return None
+        return full
+    except OSError:
+        return None
+
+
+def classify(root, listed, args):
+    """Splits tracked files into those to audit, those left out, and skipped test paths (for $0 inventory checks)."""
+    resolved_root = root.resolve()
+    locked = locked_folders(root, resolved_root, listed)
+    runtime_only = getattr(args, "runtime_only", False)
+    included, excluded, skipped_tests = [], [], []
+    for path in listed:
+        full = _safe_file(root, resolved_root, path)
+        if not full:
             continue
         put_back = any(glob_matches(p, path) for p in args.include)
         pattern = next((p for p in args.exclude if fnmatch.fnmatch(path, p)), None)
-        reason = None if put_back else default_reason(path, locked)
+        reason = None if put_back else default_reason(path, locked, runtime_only=runtime_only)
         if pattern:
             excluded.append((path, f"excluded with --exclude {pattern}"))
         elif reason:
             excluded.append((path, reason))
+            if runtime_only and reason == "test file (--runtime-only)":
+                skipped_tests.append(path)
         elif not is_text(full):
             excluded.append((path, "binary"))
         elif not put_back and says_generated(full):
             excluded.append((path, "generated: its first lines say so"))
         else:
             included.append((path, line_count(full)))
-    snapshots = snapshot_files(root, included)
+    snapshots = snapshot_files(root, included, extra_test_paths=skipped_tests)
     snapshots = {p: r for p, r in snapshots.items() if not any(glob_matches(g, p) for g in args.include)}
     excluded += sorted(snapshots.items())
     included = [(p, n) for p, n in included if p not in snapshots]
-    return included, excluded
+    return included, excluded, skipped_tests
 
 
-def locked_folders(root, listed):
-    """Folders that a skills lockfile says were installed from elsewhere, with the reason for each."""
+def locked_folders(root, resolved_root, listed):
     folders = {}
     for lock in (p for p in listed if posixpath.basename(p) == SKILL_LOCK):
-        try:
-            skills = json.loads(read_text(root / lock)).get("skills", {})
-        except (ValueError, AttributeError):
+        full = _safe_file(root, resolved_root, lock)
+        if not full:
             continue
-        names = skills.keys() if isinstance(skills, dict) else [s.get("name") for s in skills if isinstance(s, dict)]
+        try:
+            data = json.loads(read_text(full))
+        except ValueError:
+            continue
+        if not isinstance(data, dict):
+            continue
+        skills = data.get("skills")
+        if isinstance(skills, dict):
+            names = [k for k in skills.keys() if isinstance(k, str)]
+        elif isinstance(skills, list):
+            names = [s.get("name") for s in skills if isinstance(s, dict) and isinstance(s.get("name"), str)]
+        else:
+            continue
         base = posixpath.dirname(lock)
-        for name in filter(None, names):
+        for name in names:
+            if not SAFE_SKILL_NAME.match(name) or name in (".", ".."):
+                continue
             for folder in SKILL_FOLDERS:
-                folders[posixpath.join(base, folder, name)] = f"installed skill: {name}, listed in {lock}"
+                folders[posixpath.normpath(posixpath.join(base, folder, name))] = f"installed skill: {name}, listed in {lock}"
     return folders
 
 
-def default_reason(path, locked):
-    """Why scope leaves a file out by default, judged from its path alone, or None."""
+def default_reason(path, locked, runtime_only=False):
     for folder, reason in locked.items():
         if path == folder or path.startswith(folder + "/"):
             return reason
@@ -181,11 +263,27 @@ def default_reason(path, locked):
         if match:
             folder = match.groupdict().get("folder")
             return f"{reason}: under {folder}/" if folder else reason
+    if runtime_only:
+        if TEST_FILE.search(path):
+            return "test file (--runtime-only)"
+        if re.search(r"(^|/)(?:\.agents|\.claude)/", path):
+            return "agent metadata or local skill (--runtime-only)"
+        if re.search(r"(^|/)apps/docs/|(^|/)docs/", path):
+            return "docs site or prose docs (--runtime-only)"
+        if LOCALE_KEEP.search(path):
+            return None
+        # Keep root and package READMEs (outside tests/docs/agent dirs) so public API promises can be checked.
+        if posixpath.basename(path).upper() == "README.MD":
+            return None
+        for pattern, reason in RUNTIME_ONLY_SKIPPED:
+            if pattern.search(path):
+                return reason
+        if path.lower().endswith((".md", ".mdx", ".rst", ".txt")) and posixpath.basename(path).upper() not in ("README.MD", "AGENTS.MD", "CLAUDE.MD"):
+            return "docs (--runtime-only)"
     return None
 
 
 def is_text(path):
-    """A file with no NUL byte in its first 8 KB."""
     try:
         with open(path, "rb") as handle:
             return b"\0" not in handle.read(8192)
@@ -194,33 +292,48 @@ def is_text(path):
 
 
 def says_generated(path):
-    with open(path, encoding="utf-8", errors="replace") as handle:
-        head = "".join(next(handle, "") for _ in range(GENERATED_HEAD_LINES))
-    return bool(GENERATED.search(head))
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            head = "".join(next(handle, "") for _ in range(GENERATED_HEAD_LINES))
+        return bool(GENERATED.search(head))
+    except OSError:
+        return False
 
 
 def line_count(path):
-    with open(path, encoding="utf-8", errors="replace") as handle:
-        return sum(1 for _ in handle)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return sum(1 for _ in handle)
+    except OSError:
+        return 0
 
 
-def snapshot_files(root, included):
-    """Files tests compare output with, in folders that hold nothing else; each with the reason."""
+def snapshot_files(root, included, extra_test_paths=()):
     paths = [p for p, _ in included]
+    scan_sources = sorted(set(paths) | set(extra_test_paths))
     patterns = []
-    for test in (p for p in paths if p.endswith(JS_EXTENSIONS)):
-        text = read_text(root / test)
-        if "Snapshot(" not in text:
+    for test in (p for p in scan_sources if p.endswith(JS_EXTENSIONS)):
+        raw = read_text(root / test)
+        if "Snapshot(" not in raw:
             continue
+        text = strip_js_comments_preserve_lines(raw)
         for _, argument in SNAPSHOT_CALL.findall(text):
-            # A file name built in a template literal, such as `${name}.html`, matches any name.
-            target = re.sub(r"\$\{[^}]*\}", "*", argument.strip())
-            patterns.append((posixpath.normpath(posixpath.join(posixpath.dirname(test), target)), test))
+            arg = argument.strip()
+            if not arg or arg.startswith("/"):
+                continue
+            target = re.sub(r"\$\{[^}]*\}", "*", arg)
+            pattern = posixpath.normpath(posixpath.join(posixpath.dirname(test), target))
+            # Reject overly broad wildcard patterns (e.g., "*" or "../**") that could silently exclude the repo.
+            if pattern in ("*", "**", ".") or pattern.startswith("..") or "*" in posixpath.dirname(pattern):
+                continue
+            patterns.append((pattern, test))
     snapshots = {}
-    for path in paths:
-        reader = next((test for pattern, test in patterns if fnmatch.fnmatch(path, pattern)), None)
-        if reader:
-            snapshots[path] = f"test snapshot: read by {reader}"
+    for pattern, test in patterns:
+        matched = [p for p in paths if fnmatch.fnmatch(p, pattern)]
+        if len(paths) >= 10 and len(matched) > len(paths) // 2:
+            continue
+        for p in matched:
+            snapshots.setdefault(p, f"test snapshot: read by {test}")
     by_folder = defaultdict(list)
     for path in paths:
         by_folder[posixpath.dirname(path)].append(path)
@@ -231,36 +344,26 @@ def snapshot_files(root, included):
 
 
 def churn(months, cwd):
-    """How many commits in the last `months` changed each file."""
     output = git("log", f"--since={months}.months", "--format=", "--name-only", cwd=cwd) or ""
     return Counter(row for row in output.splitlines() if row)
 
 
-TEST_FILE = re.compile(
-    r"(^|/)(?:tests?|__tests__|browser-tests|e2e|fixtures?)/"
-    r"|(?:^|/)(?:[^/]+\.(?:test|spec)\.[^/]+|test_[^/]+\.py|[^/]+_test\.go)$",
-    re.IGNORECASE,
-)
-
-# Docs, tests, styles, and config/CI manifests change often, so they shouldn't crowd out runtime code for hotspot passes.
-NON_HOTSPOT = re.compile(
-    r"(^|/)(?:docs?|tests?|__tests__|browser-tests|e2e|fixtures?|\.github)/"
-    r"|\.(?:md|mdx|txt|rst|css|scss|less|json|ya?ml|toml|ini|cfg)$"
-    r"|(?:^|/)(?:[^/]+\.(?:test|spec)\.[^/]+|test_[^/]+\.py|[^/]+_test\.go)$",
-    re.IGNORECASE,
-)
-
-
 def hotspots(included, changes):
-    """The tenth of runtime source files that changed most often, weighted by size (falling back to all files)."""
+    """Top tenth of runtime source files by churn * log2(size) * risk_weight (falling back to all files)."""
     pool = [f for f in included if not NON_HOTSPOT.search(f[0])] or included
-    ranked = sorted(pool, key=lambda f: changes[f[0]] * math.log2(f[1] + 2), reverse=True)
+
+    def score(item):
+        path, lines = item
+        weight = 1.5 if RISK_PATH.search(path) else 1.0
+        return changes[path] * math.log2(lines + 2) * weight
+
+    ranked = sorted(pool, key=score, reverse=True)
     hot_count = max(1, round(len(pool) * HOTSPOT_SHARE)) if pool else 0
     return {p for p, _ in ranked[:hot_count] if changes[p] > 0}
 
 
 def slice_files(files, max_lines):
-    """Groups files into slices of about max_lines, keeping folders together where they fit."""
+    """Groups files into slices of about max_lines, keeping packages/folders together and absorbing tiny shims."""
     tree = defaultdict(list)
     for path, lines in files:
         tree[str(Path(path).parent)].append((path, lines))
@@ -277,10 +380,7 @@ def slice_files(files, max_lines):
             return [members]
         prefix = "" if folder == "." else folder + "/"
         children = sorted({p[len(prefix):].split("/")[0] for p, _ in members if "/" in p[len(prefix):]})
-        # A unit is a child folder's slices; it can share a slice with its neighbours only if it fits whole,
-        # so one reviewer never gets half of one package glued to another.
         units = [split(prefix + child) for child in children]
-        # The folder's own files become units too, in chunks that fit.
         direct_chunks = []
         chunk, size = [], 0
         for path, lines in sorted(tree.get(folder, [])):
@@ -291,17 +391,15 @@ def slice_files(files, max_lines):
             size += lines
         if chunk:
             direct_chunks.append(chunk)
-        # Units already split into several slices keep them; units of one slice are packed together where they fit.
         packed = [piece for unit in units if len(unit) != 1 for piece in unit]
         single_pieces = [unit[0] for unit in units if len(unit) == 1] + direct_chunks
-        # When a non-root folder already has multi-slice children, absorb its own small direct-file chunks
-        # (such as package.json + tsconfig.json) into the smallest slice inside the same folder if they fit.
+        # Absorb small single-slice pieces inside the same package/folder (direct files OR tiny child folders
+        # like package subpath shims) without crossing monorepo container boundaries (packages/, apps/, etc.).
         remaining_singles = []
-        if folder != "." and packed:
+        if folder != "." and folder not in MONOREPO_CONTAINERS and packed:
             for piece in single_pieces:
                 piece_size = sum(n for _, n in piece)
-                is_direct = piece in direct_chunks
-                if is_direct and piece_size <= max_lines // 2:
+                if piece_size <= max_lines // 2:
                     smallest = min(range(len(packed)), key=lambda i: sum(n for _, n in packed[i]))
                     if sum(n for _, n in packed[smallest]) + piece_size <= max_lines:
                         packed[smallest] = sorted(packed[smallest] + piece)
@@ -324,9 +422,50 @@ def slice_files(files, max_lines):
     return split(".")
 
 
+def _package_prefix(members):
+    """Top-level package/app boundary (e.g. 'packages/core', 'apps/web', or top folder) if all files share it."""
+    prefixes = set()
+    for path, _ in members:
+        parts = path.split("/")
+        if len(parts) >= 3 and parts[0] in ("packages", "apps", "services", "libs", "crates"):
+            prefixes.add(f"{parts[0]}/{parts[1]}")
+        elif len(parts) >= 2:
+            prefixes.add(parts[0])
+        else:
+            prefixes.add(".")
+    return next(iter(prefixes)) if len(prefixes) == 1 else None
+
+
+def merge_tiny_same_package(slices, max_lines):
+    """Merge tiny slices (< max_lines // 4) into another slice of the EXACT same package when they fit."""
+    if len(slices) <= 1:
+        return slices
+    result = [list(s) for s in slices]
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(result) - 1, -1, -1):
+            size_i = sum(n for _, n in result[i])
+            if size_i >= max_lines // 4:
+                continue
+            pkg = _package_prefix(result[i])
+            if not pkg:
+                continue
+            candidates = [
+                j for j in range(len(result))
+                if j != i and _package_prefix(result[j]) == pkg and sum(n for _, n in result[j]) + size_i <= max_lines
+            ]
+            if candidates:
+                target = min(candidates, key=lambda j: sum(n for _, n in result[j]))
+                result[target] = sorted(result[target] + result[i])
+                result.pop(i)
+                changed = True
+                break
+    return result
+
+
 def pack_small_slices(slices, max_lines):
-    """Packs small hotspot slices (under half of max_lines) together up to max_lines so tiny hot files don't
-    each get their own multi-reader pass."""
+    """Packs small hotspot slices (under half of max_lines) together up to max_lines."""
     if len(slices) <= 1:
         return slices
     kept, small = [], []
@@ -354,19 +493,16 @@ def pack_small_slices(slices, max_lines):
 
 
 def changed_since(old, root, included):
-    """Keeps only the files changed since an earlier audit's commit. Their importers aren't pulled back in:
-    the earlier findings are rechecked where they were, and flows follow the changes where they lead."""
     old_commit, _ = read_scope(old)
     if not old_commit or git("cat-file", "-e", f"{old_commit}^{{commit}}", cwd=root) is None:
         raise SystemExit(f"{old / 'scope.tsv'} pins commit {old_commit}, which this repo doesn't have; fetch it, or audit in full without --since")
-    changed = set((git("diff", "--name-only", old_commit, "HEAD", cwd=root) or "").splitlines())
+    changed = set((git("-c", "core.quotepath=false", "diff", "--name-only", old_commit, "HEAD", cwd=root) or "").splitlines())
     kept = [(p, n) for p, n in included if p in changed]
     left = [(p, f"unchanged: since {old_commit[:12]}") for p, _ in included if p not in changed]
-    return old_commit, kept, left
+    return old_commit, kept, left, changed
 
 
 def write_prior(old, out):
-    """prior.tsv: the earlier audit's findings that weren't refuted, for the PRIOR lines."""
     ledger, _, _ = build(old)
     finds = ledger["finds"]
     with open(out / "prior.tsv", "w", encoding="utf-8") as handle:
@@ -376,7 +512,8 @@ def write_prior(old, out):
             if fid in ledger["dups"] or refuted(ledger, fid):
                 continue
             find = finds[fid]
-            handle.write(f"{fid}\t{find['path']}\t{find['line']}\t{final_severity(ledger, fid)}\t{find['claim']}\n")
+            clean_claim = " ".join(find["claim"].split())
+            handle.write(f"{fid}\t{find['path']}\t{find['line']}\t{final_severity(ledger, fid)}\t{clean_claim}\n")
             count += 1
     return count
 
@@ -384,10 +521,9 @@ def write_prior(old, out):
 # ---------------------------------------------------------------- output
 
 
-def write_scope(out, commit, header, dirty, slices, changes, hot, excluded):
-    """scope.tsv: the pinned commit, then each file in scope with its slice, then each file left out with the reason."""
+def write_scope(out, root, commit, header, dirty, slices, changes, hot, excluded):
     with open(out / "scope.tsv", "w", encoding="utf-8") as handle:
-        handle.write(f"# commit {commit}\n# date {date.today().isoformat()}\n")
+        handle.write(f"# repo {root}\n# commit {commit}\n# date {date.today().isoformat()}\n")
         handle.writelines(f"{row}\n" for row in header)
         if dirty:
             handle.write("# warning: the working tree had uncommitted changes when scoped\n")
@@ -407,25 +543,40 @@ def print_slices(slices, hot=()):
         print(f"  S{number}{tag}: {len(members)} files, {sum(n for _, n in members)} lines: {shown}")
 
 
-def print_budget(slices, hot=()):
-    """Prints a rough projected subagent count per mode so large repos confirm cost knowingly in step 1."""
+def print_budget(slices, hot=(), runtime_only=False):
+    """Prints accurate projected subagent counts per mode and flags a cost circuit breaker on large repos."""
     total_slices = len(slices)
     if not total_slices:
         return
     hot_slices = sum(1 for members in slices if any(p in hot for p, _ in members))
     test_slices = sum(1 for members in slices if members and all(TEST_FILE.search(p) for p, _ in members))
-    flows = 0 if total_slices <= 1 else min(8, max(3, math.ceil(total_slices / 5)))
-    est_verify = max(1, math.ceil(total_slices / 3)) + max(1, math.ceil(total_slices / 8))
-    est_sweep = max(1, math.ceil(total_slices / 10)) + 1
+    flows_gate = 0 if total_slices <= 1 else min(3, total_slices)
+    flows_std = 0 if total_slices <= 1 else (min(3, total_slices) if total_slices <= 4 else min(6, max(3, math.ceil(total_slices / 6))))
+    # Medium+ only verification (~12 findings/group), no nit/low verification bloat; sweeps only in standard/deep.
+    est_verify = max(1, math.ceil(total_slices / 4))
+    est_sweep_std = max(1, math.ceil(total_slices / 15))
     test_note = f", {test_slices} test-only" if test_slices else ""
-    print(f"estimated subagents ({total_slices} slices: {hot_slices} hotspot{test_note}; run in waves of 8-12):")
-    print(f"  quick:    ~{total_slices + est_verify} ({total_slices} slice + ~{est_verify} verify)")
-    print(f"  standard: ~{total_slices + flows + est_verify + est_sweep} ({total_slices} slice + {flows} flow + ~{est_verify} verify + ~{est_sweep} sweep/verify)")
-    print(f"  deep:     ~{total_slices + hot_slices + flows + 1 + est_verify + est_sweep} ({total_slices + hot_slices} slice/hotspot-2x + {flows} flow + 1 sys + ~{est_verify} verify + ~{est_sweep} sweep/verify)")
+    gate_total = total_slices + flows_gate + est_verify
+    quick_total = total_slices + est_verify
+    std_total = total_slices + flows_std + est_verify + est_sweep_std
+    deep_total = total_slices + hot_slices + flows_std + 1 + est_verify + est_sweep_std
+    print(f"estimated subagents for this scope ({total_slices} slices: {hot_slices} hotspot{test_note}; run in waves of 8-12):")
+    if runtime_only:
+        print(f"  gate:     ~{gate_total} ({total_slices} slice + {flows_gate} flow + ~{est_verify} verify; 2 waves, no sweep)")
+        print(f"  quick:    ~{quick_total} ({total_slices} slice + ~{est_verify} verify)")
+        if gate_total > COST_CIRCUIT_BREAKER:
+            print(f"COST WARNING: >{COST_CIRCUIT_BREAKER} subagents estimated (~{gate_total} in gate); narrow target paths (e.g. packages/) or use tiered models to avoid burning quota")
+    else:
+        print(f"  quick:    ~{quick_total} ({total_slices} slice + ~{est_verify} verify)")
+        print(f"  standard: ~{std_total} ({total_slices} slice + {flows_std} flow + ~{est_verify} verify + ~{est_sweep_std} bar/high-sweep)")
+        print(f"  deep:     ~{deep_total} ({total_slices + hot_slices} slice/hotspot-2x + {flows_std} flow + 1 sys + ~{est_verify} verify + ~{est_sweep_std} bar/high-sweep)")
+        if std_total > COST_CIRCUIT_BREAKER or deep_total > COST_CIRCUIT_BREAKER:
+            high_est = std_total if std_total > COST_CIRCUIT_BREAKER else deep_total
+            mode_name = "standard" if std_total > COST_CIRCUIT_BREAKER else "deep"
+            print(f"COST WARNING: >{COST_CIRCUIT_BREAKER} subagents estimated (~{high_est} in {mode_name}); re-run with --runtime-only (Gate mode) and/or narrow target paths + tiered models to avoid burning quota")
 
 
 def print_excluded(excluded):
-    """What was left out, grouped by the kind of reason, with up to four of the folders each came from."""
     groups = defaultdict(list)
     for path, reason in excluded:
         groups[reason.partition(": ")[0]].append("/".join(posixpath.dirname(path).split("/")[:2]) or ".")

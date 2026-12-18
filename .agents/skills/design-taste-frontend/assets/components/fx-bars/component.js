@@ -5,7 +5,7 @@
 import { still, palette, accentPalette, windows, bag } from '../shared.js';
 
 // revenue by month in thousands of dollars (sample data: replace with the product's own)
-const DATA = [42.1, 47.8, 51.2, 49.4, 57.9, 63.3, 61, 69.8, 75.6, 74.2, 83.1, 91.2];
+const DATA = [42.1, 47.8, 51.2, 49.4, 57.9, 63.3, 61.0, 69.8, 75.6, 74.2, 83.1, 91.2];
 const MONTHS = ['N', 'D', 'J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O'];
 const FULL = ['Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'];
 const MAX = 100;
@@ -21,20 +21,15 @@ export default function init(root) {
   root.querySelector('.cx-bars__axis').innerHTML = MONTHS.map(m => `<span>${m}</span>`).join('');
   root.querySelector('[data-table] tbody').innerHTML = DATA.map((v, i) => `<tr><th>${FULL[i]}</th><td>${v.toFixed(1)}</td></tr>`).join('');
   const effect = root.dataset.cxEffect || 'grain-gradient';
-
-  if (effect === 'flat') {return b;} // the plain accent bars
-
+  if (effect === 'flat') return b; // the plain accent bars
   const bars = [...root.querySelectorAll('.cx-bars__bar')];
   b.add(windows(host, bars));
-
   const s = b.add(still(host, effect, {
     palette: accentPalette(page, { min: 1, lift: 0.05 }),
     seed: root.dataset.cxSeed,
     params: { speed: 0, grainMotion: 0, grain: 0.3, contrast: 0.16, tint: 0.35, softness: 0.85, warp: 0.25, calm: 0 },
   }));
-
   s.ready.then(() => root.classList.add('is-live'));
   b.add(() => root.classList.remove('is-live'));
-
   return b;
 }

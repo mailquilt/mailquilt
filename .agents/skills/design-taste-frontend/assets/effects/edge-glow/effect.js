@@ -135,13 +135,8 @@ void main() {
 // a neighbour hue of c, turned away from violet
 function neighbour(c, deg = 40) {
   const h = color.lch(c)[2];
-
-  const dist = x => { const d = Math.abs(((x % 360) + 360) % 360 - 305) % 360;
-
- return d > 180 ? 360 - d : d; };
-
+  const dist = x => { const d = Math.abs(((x % 360) + 360) % 360 - 305) % 360; return d > 180 ? 360 - d : d; };
   const turn = dist(h + deg) >= dist(h - deg) ? deg : -deg;
-
   return color.adjust(c, { h: turn });
 }
 
@@ -149,20 +144,15 @@ function neighbour(c, deg = 40) {
 function crossesViolet(ground, c) {
   for (let t = 0.1; t < 1; t += 0.1) {
     const [, C, h] = color.lch(color.mix(ground, c, t));
-
-    if (C > 0.012 && h >= 275 && h <= 335) {return true;}
+    if (C > 0.012 && h >= 275 && h <= 335) return true;
   }
-
   return false;
 }
-
 // turn c's hue away from violet, a step at a time, until its mix with the ground stays clear of it
 function clearOfViolet(ground, c) {
   const h = color.lch(c)[2];
   const dir = h >= 305 || h < 125 ? 1 : -1;
-
-  for (let i = 0; i < 6 && crossesViolet(ground, c); i++) {c = color.adjust(c, { h: 15 * dir });}
-
+  for (let i = 0; i < 6 && crossesViolet(ground, c); i++) c = color.adjust(c, { h: 15 * dir });
   return c;
 }
 
@@ -173,12 +163,10 @@ export function tones(P, prm) {
   // a grey accent: the light takes the ink instead, so it still reads as light, not as a smudge;
   // an accent whose mix with the ground would pass through lavender is turned a little away from it
   const src = clearOfViolet(fill, color.chroma(accent) < 0.03 ? color.withLightness(ink, 0.75) : accent);
-
   if (Lb < 0.6) {
     // dark: the tail is the accent, the head a lighter neighbour, white-hot at the tip
     const a = color.withLightness(color.saturate(src, 1.1), Math.max(0.68, color.lab(src)[0]));
     const b2 = clearOfViolet(fill, color.lighten(neighbour(a), 0.1));
-
     return {
       bg, fill, a, b: b2,
       line: color.mix(fill, ink, 0.3),
@@ -187,7 +175,6 @@ export function tones(P, prm) {
       glowK: 1,
     };
   }
-
   // light: a saturated, mid-light accent line, and a glow that tints the ground toward a light
   // tint of the accent (never a darkened shadow colour)
   const [, Cs, hs] = color.lch(src);
@@ -195,7 +182,6 @@ export function tones(P, prm) {
   const a = color.fromLch([0.6, Cl, hs]);
   const b2 = clearOfViolet(fill, color.withLightness(neighbour(a), 0.7));
   const tint = color.fromLch([Math.min(0.96, Math.max(Lb - 0.02, 0.8)), Math.min(0.13, Cl * 0.7), hs]);
-
   return {
     bg, fill, a: b2, b: a,
     line: color.mix(fill, ink, 0.22),
@@ -207,7 +193,6 @@ export function tones(P, prm) {
 
 function uniforms({ palette, params }) {
   const k = tones(palette, params);
-
   return {
     u_bg: color.labVec(k.bg), u_cardFill: color.labVec(k.fill), u_line: color.labVec(k.line),
     u_cA: color.labVec(k.a), u_cB: color.labVec(k.b), u_hot: color.labVec(k.hot), u_glowC: color.labVec(k.glow), u_glowK: k.glowK,
@@ -232,10 +217,8 @@ export default {
         const k = tones(P, prm);
         const i = prm.inset;
         const glow = `radial-gradient(45% 55% at 26% ${i}px, ${color.mix(k.fill, k.glow, 0.7)}, transparent 70%)`;
-
         // inset 0: the element (and its own rounded corners) is the card; otherwise a flat inner card
-        if (!i) {return `${glow}, ${k.fill}`;}
-
+        if (!i) return `${glow}, ${k.fill}`;
         return `${glow}, linear-gradient(${k.fill}, ${k.fill}) center / calc(100% - ${2 * i}px) calc(100% - ${2 * i}px) no-repeat, `
           + `linear-gradient(${k.line}, ${k.line}) center / calc(100% - ${2 * i - 2}px) calc(100% - ${2 * i - 2}px) no-repeat, ${k.bg}`;
       },

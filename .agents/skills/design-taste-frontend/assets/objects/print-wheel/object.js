@@ -136,7 +136,6 @@ export default definePrint({
   // degrees a second, under the 7.5 degrees a frame at which 24 spokes would strobe at 60 Hz)
   update(state, dt) {
     const e = state.step * state.step * (3 - 2 * state.step);
-
     return { spin: state.spin - dt * (18 + 200 * e) * Math.min(state.params.speed, 1.5) * DEG };
   },
 });

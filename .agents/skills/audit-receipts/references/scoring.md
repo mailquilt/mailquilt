@@ -1,36 +1,45 @@
-# Scoring
+# Release gate and area health
 
-A score is only useful if someone else, reading the same findings, would give about the same number. So scores come from verified findings and fixed anchors, never from an impression of the code.
+Numeric `/10` scores built by subtracting points per finding break on real codebases: every fresh pass on a large repo finds more edge cases, so scores stay pinned at `7.5–8.5/10` forever even after major hardening, and maintainers get trapped on an endless audit treadmill.
 
-## What to score
+This skill separates two distinct questions into **two independent answers**:
+1. **Can we ship?** — a **binary Release Gate** computed directly from verified `bar` findings.
+2. **How healthy is the architecture?** — a fixed **Area Health** tier evaluated per package/subsystem, decoupled from raw bug count.
 
-Score each part a reader would judge on its own: each package, app or service, plus the repo's infrastructure (build, CI, deployment) and its docs. Then give one overall score, as a weighted judgment of the parts. Say which parts weigh most and why.
+## 1. Release Gate (computed automatically)
 
-## Anchors
+`audit.py report` computes the overall Release Gate from verified findings:
 
-Start at 10 and take points off for verified findings. Use these anchors to check the result.
+- **`READY`**: `0` verified `bar` findings (and required project checks green). **Stop auditing the whole repo here.**
+- **`NOT READY`**: `1+` verified `bar` findings (each with mandatory `PROOF` and `BARPOINT`).
 
-| Score | Means |
+Every `AREA` line carries its own local gate:
+- `ready`: `0` verified `bar` findings in this area.
+- `blocked`: `1+` verified `bar` findings in this area. **Must cite the verified `bar` finding ID(s)** — `audit.py check` rejects `blocked` without a verified `bar` ID, and rejects all-`ready` when verified `bar` findings exist.
+
+## 2. Structural Health (fixed rubric — NOT `10 - bug_count`)
+
+Rate each package, app, service, or infra area on how cleanly it is engineered and maintained, independent of isolated bugs:
+
+| Health | Criteria |
 | --- | --- |
-| 10 | Nothing found above `nit`, and the code is easy to change |
-| 8 | No `bar` or `high` findings. A few `medium` findings, and the structure would hold for the next year's work |
-| 6 | One `high`, or many `medium` findings, or a recurring problem such as copied logic or missing tests across the area |
-| 4 | Several `high` findings or one `bar` finding, or a design that makes common changes risky |
-| 2 | Several `bar` findings, or the area does something other than what it promises |
-| 0 | Doesn't work for its main purpose |
+| `strong` | Clear public API/contracts, sound security/trust boundaries, trustworthy tests, low coupling, docs match code. Isolated edge-case bugs do **not** disqualify an area from `strong`. |
+| `solid` | Good overall structure that supports the next year of work; minor localized debt or a few `medium`/`high` issues that have clean, local root-cause fixes. |
+| `debt` | Recurring structural friction across files — duplicated core logic (e.g. ad-hoc parsers/scanners repeated across modules), brittle guards, weak/hollow test coverage, or wide API drift that makes routine changes error-prone. |
+| `risky` | Fundamental architectural or boundary failure — missing trust boundaries, pervasive coupling/cycles, or design that makes safe changes unusually hard. |
 
-Rough costs, adjusted for reach:
+## Format and rules
 
-- `bar`: 2 to 4 points each
-- `high`: 1 to 2
-- `medium`: 0.5 to 1, with repeated findings of one kind counted as one theme
-- `low`: 0 to 0.5 together
-- `nit`: nothing
+Write one `AREA` line per package or area in `<audit-dir>/lead.txt`:
 
-## Rules
+```text
+AREA @acme/core blocked solid: S1-02 (B-1 sanitizer bypass); schemas, types, and command model are clean
+AREA @acme/cli ready strong: 0 bar findings; clean command boundaries, exit codes, and test coverage
+AREA @acme/renderer blocked debt: S4-01 (B-1 XSS); ad-hoc HTML regex scanning duplicated across 5 files
+```
 
-- Every point lost names the finding IDs behind it. The check rejects a score under 10 with none, or one that names a refuted finding.
-- Unverified findings cost nothing. Say in the reason if they would change the score.
-- Score what's there. A feature that isn't built yet isn't a defect unless the docs or UI say it works. A gap that matters only for planned work costs at most what a `low` finding does, as [severity.md](severity.md) says.
-- Give scores in whole or half points.
-- Say that scores compare areas within this repo. Without a benchmark of other codebases, they aren't a ranking against other projects.
+Rules enforced by `audit.py check`:
+- `AREA` lines belong only in `lead.txt`, with no duplicate area names.
+- Refuted and `Unverified` findings **never** justify `blocked` or degrade health (`audit.py check` rejects them).
+- A planned, unbuilt feature is never a blocker or health downgrade unless docs/UI already promise it works.
+- Areas compare parts of *this* codebase; fixing verified `bar` blockers moves an area cleanly from `blocked` → `ready`.

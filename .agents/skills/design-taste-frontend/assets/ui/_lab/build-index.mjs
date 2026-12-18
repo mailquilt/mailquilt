@@ -4,34 +4,30 @@
   listed goes before the second choices). Run after changing a meta.json:
     node assets/ui/_lab/build-index.mjs
 */
+import '../../../scripts/lib/help.mjs';   // first: --help prints the comment at the top and exits before anything runs
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeFile } from '../../../scripts/lib/files.mjs';
 
-const UI = path.resolve(import.meta.dirname, '..');
+const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ORDER = ['window', 'chat', 'cursor', 'notify', 'toggles', 'stat', 'search', 'integrations', 'slider', 'voice', 'files', 'calendar', 'code', 'diff-review', 'terminal-run', 'doc', 'checklist', 'pipeline-board'];
 const LAST = ['apps'];   // second choices: their meta.json says what to use instead
 
 const names = fs.readdirSync(UI, { withFileTypes: true })
   .filter(d => d.isDirectory() && !d.name.startsWith('_') && fs.existsSync(path.join(UI, d.name, 'meta.json')))
   .map(d => d.name);
-
 const rank = n => (ORDER.includes(n) ? ORDER.indexOf(n) : LAST.includes(n) ? 1000 + LAST.indexOf(n) : 500);
-
 names.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 
 const fragments = names.map(n => {
-  const m = JSON.parse(fs.readFileSync(path.join(UI, n, 'meta.json'), 'utf-8'));
-
-  for (const f of ['fragment.html', 'fragment.css']) {if (!fs.existsSync(path.join(UI, n, f))) {throw new Error(`${n}: ${f} is missing`);}}
-
-  if (m.js && !fs.existsSync(path.join(UI, n, 'fragment.js'))) {throw new Error(`${n}: meta says js but fragment.js is missing`);}
-
+  const m = JSON.parse(fs.readFileSync(path.join(UI, n, 'meta.json'), 'utf8'));
+  for (const f of ['fragment.html', 'fragment.css']) if (!fs.existsSync(path.join(UI, n, f))) throw new Error(`${n}: ${f} is missing`);
+  if (m.js && !fs.existsSync(path.join(UI, n, 'fragment.js'))) throw new Error(`${n}: meta says js but fragment.js is missing`);
   return { name: n, ...m };
 });
 
-const prev = (() => { try { return JSON.parse(fs.readFileSync(path.join(UI, 'index.json'), 'utf-8')); } catch { return {}; } })();
-
+const prev = (() => { try { return JSON.parse(fs.readFileSync(path.join(UI, 'index.json'), 'utf8')); } catch { return {}; } })();
 const index = {
   version: 3,
   generated: new Date().toISOString(),
@@ -42,7 +38,5 @@ const index = {
   grounds: prev.grounds || 'ui.grounds(document, fx) mounts the [data-fx] grounds: a still one is drawn once at up to 2 device pixels and kept as a picture (its WebGL context freed), a ground a fragment drives (data-fx-live, or a slider with opts.drive) stays live near the screen only, at 1 device pixel, and is baked under reduced motion; the page needs one or two WebGL contexts. Behind a fragment, a soft lit field (painterly-landscape, grain-gradient, gradient-mesh, silk-folds), never a line, grid or dot pattern.',
   fragments,
 };
-
-fs.writeFileSync(path.join(UI, 'index.json'), `${JSON.stringify(index, null, 1)  }\n`);
-
+writeFile(path.join(UI, 'index.json'), JSON.stringify(index, null, 1) + '\n');
 console.log(`index.json: ${fragments.length} fragments (${fragments.map(f => f.name).join(', ')})`);

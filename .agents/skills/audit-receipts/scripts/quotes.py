@@ -1,6 +1,7 @@
 """Checks a CITE or REFUTE quote against the code: the repo at the scoped commit, or an installed library."""
 
 import json
+import os
 from pathlib import Path
 
 from shared import git
@@ -13,9 +14,17 @@ MAX_QUOTE_LINES = 30
 class Source:
     """Reads files as they were at the scoped commit, so later edits don't break citations."""
 
-    def __init__(self, commit):
+    def __init__(self, commit, repo_root=None):
         self.commit = commit
-        self.root = Path(git("rev-parse", "--show-toplevel").strip())
+        if repo_root and Path(repo_root).is_dir():
+            self.root = Path(repo_root)
+        else:
+            top = git("rev-parse", "--show-toplevel")
+            if top is None:
+                raise SystemExit(
+                    "Cannot locate git repo root: run from inside the repo, or re-scope with audit.py scope (which pins # repo in scope.tsv)"
+                )
+            self.root = Path(top.strip())
         self.cache = {}
         # Library files quoted but not installed here, so their quotes couldn't be checked.
         self.unchecked = set()
@@ -31,10 +40,17 @@ class Source:
         return found.read_text(encoding="utf-8", errors="replace").splitlines() if found else None
 
     def repo_lines(self, path):
-        """The file at the scoped commit, or as it is now if git doesn't have it there."""
+        """The file at the scoped commit, or as it is now (confined to the repo) if git doesn't have it there."""
         text = git("show", f"{self.commit}:{path}", cwd=self.root) if self.commit else None
-        if text is None and (self.root / path).is_file():
-            text = (self.root / path).read_text(encoding="utf-8", errors="replace")
+        if text is None:
+            p = Path(path)
+            if not p.is_absolute() and ".." not in p.parts:
+                try:
+                    full = self.root / p
+                    if full.is_file() and full.resolve().is_relative_to(self.root.resolve()):
+                        text = full.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    pass
         return text.splitlines() if text is not None else None
 
 
@@ -44,27 +60,49 @@ def located(m):
 
 
 def is_library(path):
-    """Whether a place is in installed library code: only those have a space, between the package and the path."""
-    return " " in path
+    """Whether a place is in installed library code (`<pkg>@<ver> <inner>`), distinguishing it from spaced repo paths."""
+    if " " not in path:
+        return False
+    head = path.split(" ", 1)[0]
+    return "@" in head and not head.endswith("@")
 
 
 def installed_file(root, place):
-    """The installed copy of a library file, from node_modules (npm, pnpm) or a Python virtualenv, or None."""
+    """The installed copy of a library file, from node_modules (npm, pnpm, workspace) or a Python venv, or None."""
+    if " " not in place:
+        return None
     package, inner = place.split(" ", 1)
+    if "@" not in package:
+        return None
     name, version = package.rsplit("@", 1)
+    if not name or not inner or ".." in Path(name).parts or Path(name).is_absolute():
+        return None
+    if ".." in Path(inner).parts or Path(inner).is_absolute():
+        return None
     candidates = [root / "node_modules" / name]
     candidates += sorted((root / "node_modules" / ".pnpm").glob(f"{name.replace('/', '+')}@{version}*/node_modules/{name}"))
+    candidates += sorted(root.glob(f"packages/*/node_modules/{name}"))
+    candidates += sorted(root.glob(f"apps/*/node_modules/{name}"))
     candidates += sorted(root.glob(f".venv/lib/python*/site-packages/{name}"))
+    candidates += sorted(root.glob(f"venv/lib/python*/site-packages/{name}"))
+    venv = os.environ.get("VIRTUAL_ENV")
+    if venv:
+        candidates += sorted(Path(venv).glob(f"lib/python*/site-packages/{name}"))
     for folder in candidates:
         manifest = folder / "package.json"
         if manifest.is_file():
             try:
-                if json.loads(manifest.read_text(encoding="utf-8")).get("version") != version:
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+                if not isinstance(data, dict) or data.get("version") != version:
                     continue
-            except ValueError:
+            except (OSError, ValueError):
                 continue
-        if (folder / inner).is_file():
-            return folder / inner
+        target = folder / inner
+        try:
+            if target.is_file() and target.resolve().is_relative_to(folder.resolve()):
+                return target
+        except OSError:
+            continue
     return None
 
 
@@ -92,11 +130,7 @@ def check_quote(source, path, line, quote):
 
 
 def find_quote(lines, quote):
-    """(first, last) line numbers of each place the quote appears, ignoring whitespace.
-
-    A quote found on one line is matched there. Otherwise it's looked for across up to MAX_QUOTE_LINES lines,
-    keeping only spans that need their first line.
-    """
+    """(first, last) line numbers of each place the quote appears, ignoring whitespace."""
     target = normalize(quote)
     single = [(i + 1, i + 1) for i, text in enumerate(lines) if target in normalize(text)]
     if single:

@@ -188,7 +188,7 @@ export default definePrint({
   turn: { mode: 'sway', amp: 34, period: 22 },
   step: 'toggle',
   stepTime: 0.7,
-  budget: 420_000,
+  budget: 420000,
   press: 'Press to switch it on.',
   params: { effect: { default: 'render' }, angle: { default: 8 }, size: { default: 0.8 } },
   // card: whole but for the base's foot, cut by the panel's bottom edge (a lamp without its base reads
@@ -198,6 +198,6 @@ export default definePrint({
   place: {
     card: { transparent: 1, size: 0.98, x: -0.1, y: -0.06, narrow: { size: 0.94, x: -0.04, y: -0.04 } },
     tile: { transparent: 1, size: 0.78, y: -0.01 },
-    hero: { transparent: 1, size: 1, x: 0.22, y: -0.06, narrow: { size: 0.72, x: 0.1, y: -0.2 } },
+    hero: { transparent: 1, size: 1.0, x: 0.22, y: -0.06, narrow: { size: 0.72, x: 0.1, y: -0.2 } },
   },
 });

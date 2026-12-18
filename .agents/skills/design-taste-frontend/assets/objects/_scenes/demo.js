@@ -10,7 +10,7 @@ export const PALETTES = [
   { id: 'cobalt', name: 'Cobalt', bg: '#0034eb', surface: '#002fd6', ink: '#ffffff', muted: '#dfe4f2', accent: '#e9e34a', accentInk: '#111111' },
 ];
 
-const esc = s => String(s ?? '').replaceAll(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 export default async function demo(obj, cfg) {
   const q = new URLSearchParams(location.search);
@@ -45,12 +45,10 @@ export default async function demo(obj, cfg) {
     ${credits.length ? `<footer class="credits" id="credits">${creditsLine(credits)}</footer>` : '<footer class="credits" aria-hidden="true"></footer>'}
   </main>`;
 
-  const slots = [{ el: document.querySelector('[data-obj="hero"]'), ...cfg.hero },
+  const slots = [{ el: document.querySelector('[data-obj="hero"]'), ...(cfg.hero || {}) },
     ...(cfg.cards || []).map((c, i) => ({ el: document.querySelector(`[data-obj="card${i}"]`), ...c }))];
-
   const paletteFor = (s, p) => (s.surface ? { ...p, bg: p.surface, surface: p.bg } : p);
   let ctrls = [];
-
   const apply = p => {
     pal = p;
     const r = document.documentElement.style;
@@ -59,22 +57,18 @@ export default async function demo(obj, cfg) {
     document.querySelectorAll('[data-p]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.p === p.id)));
     const u = new URL(location.href); u.searchParams.set('p', p.id); history.replaceState(null, '', u);
   };
-
   const mountAll = () => {
     ctrls.forEach(c => c.destroy());
     ctrls = slots.map(s => obj.mount(s.el, { palette: paletteFor(s, pal), src: s.src, params: s.params || {} }));
     window.__objects = ctrls;
-
     return Promise.all(ctrls.map(c => c.ready || Promise.resolve()));
   };
-
   apply(pal);
   document.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => {
     const p = PALETTES.find(x => x.id === b.dataset.p);
     apply(p);
     ctrls.forEach((c, i) => (c.setPalette ? c.setPalette(paletteFor(slots[i], p)) : null));
-
-    if (ctrls.some(c => !c.setPalette)) {mountAll();}
+    if (ctrls.some(c => !c.setPalette)) mountAll();
   }));
   const pauseBtn = document.querySelector('[data-act="pause"]');
   pauseBtn.addEventListener('click', () => {
@@ -83,9 +77,7 @@ export default async function demo(obj, cfg) {
     pauseBtn.textContent = on ? 'Play' : 'Pause';
     ctrls.forEach(c => (on ? c.pause() : c.resume()));
   });
-  await mountAll().catch(error => console.warn(error));
-
-  if (document.fonts) {await document.fonts.ready;}
-
+  await mountAll().catch(err => console.warn(err));
+  if (document.fonts) await document.fonts.ready;
   document.documentElement.dataset.ready = '1';
 }

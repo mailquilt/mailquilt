@@ -6,25 +6,19 @@
 import { loop, POINTER_SVG } from '../ui.js';
 
 export default function init(root, opts = {}) {
-  const btn = root.querySelector('[data-cur-btn]'); const label = root.querySelector('[data-cur-label]');
-
-  if (!btn) {return null;}
-
-  const state = root.querySelector('[data-cur-state]'); const sub = root.querySelector('[data-cur-sub]');
-
+  const btn = root.querySelector('[data-cur-btn]'), label = root.querySelector('[data-cur-label]');
+  if (!btn) return null;
+  const state = root.querySelector('[data-cur-state]'), sub = root.querySelector('[data-cur-sub]');
   const two = (el, a, b) => {
     const idle = el ? el.textContent : '';
-
-    return { idle, busy: a == null ? idle : a, done: b == null ? idle : b };
+    return { idle, busy: a != null ? a : idle, done: b != null ? b : idle };
   };
-
   const words = {
     label: two(label, opts.busy ?? btn.dataset.busy, opts.done ?? btn.dataset.done),
     state: two(state, null, opts.state ?? state?.dataset.done),
     sub: two(sub, null, opts.sub ?? sub?.dataset.done),
   };
-
-  const text = (el, s) => { if (el && el.textContent !== s) {el.textContent = s;} };
+  const text = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
   const pointer = document.createElement('span');
   pointer.className = 'ui-pointer';
   pointer.innerHTML = POINTER_SVG;
@@ -32,34 +26,26 @@ export default function init(root, opts = {}) {
   const ring = document.createElement('span');
   ring.className = 'ui-ring';
   root.append(ring, pointer);
-
   const at = (x, y, instant) => {
-    if (instant) {pointer.style.transition = 'none';}
-
+    if (instant) pointer.style.transition = 'none';
     pointer.style.transform = `translate(${x}px, ${y}px)`;
-
     if (instant) { pointer.getBoundingClientRect(); pointer.style.transition = ''; }
   };
-
   const target = () => {
-    const r = root.getBoundingClientRect(); const b = btn.getBoundingClientRect();
-
+    const r = root.getBoundingClientRect(), b = btn.getBoundingClientRect();
     return [b.left - r.left + b.width * 0.5, b.top - r.top + b.height * 0.55];
   };
-
   function reset() {
     root.classList.remove('is-live');
     btn.classList.remove('is-busy', 'is-done');
     text(label, words.label.idle); text(state, words.state.idle); text(sub, words.sub.idle);
   }
-
   function done() {
     btn.classList.remove('is-busy');
     btn.classList.add('is-done');
     text(label, words.label.done); text(state, words.state.done); text(sub, words.sub.done);
     root.classList.add('is-live');
   }
-
   return loop(root, async api => {
     reset();
     const [tx, ty] = target();

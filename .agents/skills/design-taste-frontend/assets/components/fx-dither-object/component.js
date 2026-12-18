@@ -43,7 +43,7 @@ vec2 proj(vec3 p) { vec3 q = p - g_ro; return vec2(dot(q, g_uu), dot(q, g_vv)) *
 // rotor), 0..1
 const OBJECTS = {
   headphones: {
-    cam: { target: [0, 0.74, 0], dist: 4.7, pitch: 0.2, yaw: 0.62, focal: 2 },
+    cam: { target: [0, 0.74, 0], dist: 4.7, pitch: 0.2, yaw: 0.62, focal: 2.0 },
     bound: [0, 0.78, 0, 1.12],
     follow: 1,
     label: 'Over-ear headphones, drawn in dots',
@@ -107,7 +107,7 @@ float extra(vec2 uv) {
   },
 
   chair: {
-    cam: { target: [0, 0.66, -0.02], dist: 3.75, pitch: 0.24, yaw: 0.78, focal: 2 },
+    cam: { target: [0, 0.66, -0.02], dist: 3.75, pitch: 0.24, yaw: 0.78, focal: 2.0 },
     bound: [0, 0.64, -0.04, 0.98],
     follow: 0.35,
     label: 'An office chair on five castors, drawn in dots',
@@ -150,8 +150,8 @@ float extra(vec2 uv) { return 0.0; }
   },
 
   camera: {
-    cam: { target: [0.02, 0.36, 0.12], dist: 3.1, pitch: 0.27, yaw: 0.6, focal: 2 },
-    bound: [0, 0.38, 0.2, 0.86],
+    cam: { target: [0.02, 0.36, 0.12], dist: 3.1, pitch: 0.27, yaw: 0.6, focal: 2.0 },
+    bound: [0.0, 0.38, 0.2, 0.86],
     follow: 1,
     label: 'A camera with a zoom lens, drawn in dots',
     glsl: /* glsl */ `
@@ -187,7 +187,7 @@ float extra(vec2 uv) { return 0.0; }
   },
 
   drone: {
-    cam: { target: [0, 0.36, 0], dist: 3.45, pitch: 0.5, yaw: 0.55, focal: 2 },
+    cam: { target: [0, 0.36, 0], dist: 3.45, pitch: 0.5, yaw: 0.55, focal: 2.0 },
     bound: [0, 0.4, 0, 1.18],
     follow: 0.6,
     label: 'A camera drone with four rotors, drawn in dots',
@@ -387,11 +387,8 @@ function tones(page, ground) {
   const dark = color.isDark(ground);
   const ink = dark ? color.mix(page.ink, ground, 0.06) : page.ink;
   let acc = page.accent;
-
-  if (color.contrast(acc, ground) < 1.8) {acc = color.mix(acc, ink, 0.4);}
-
+  if (color.contrast(acc, ground) < 1.8) acc = color.mix(acc, ink, 0.4);
   const deep = dark ? color.mix(acc, ground, 0.5) : color.mix(acc, ink, 0.35);
-
   return { t0: ground, t1: color.mix(ground, ink, dark ? 0.36 : 0.3), t2: ink, t3: acc, t4: deep, dark };
 }
 
@@ -404,10 +401,8 @@ const DRAW = {
   camera: (a, g) => `<path d="M46 26l5-9h18l5 9" fill="${g}"/><rect x="14" y="26" width="92" height="50" rx="6" fill="${g}"/><path d="M14.5 42h91v28a6 6 0 0 1-6 6h-79a6 6 0 0 1-6-6z" fill="${a}"/><rect x="17" y="34" width="16" height="42" rx="6" fill="${g}"/><path d="M84 26v-5h12v5M22 26v-4h7v4"/><circle cx="63" cy="52" r="21" fill="${g}"/><circle cx="63" cy="52" r="16"/><circle cx="63" cy="52" r="10" fill="${g}"/><path d="M58 47q3-3 7-2" opacity=".7"/>`,
   drone: (a, g) => `<path d="M60 46 27 27M60 46 93 27M60 46 27 65M60 46 93 65"/><ellipse cx="27" cy="27" rx="19" ry="6"/><ellipse cx="93" cy="27" rx="19" ry="6"/><ellipse cx="27" cy="65" rx="19" ry="6"/><ellipse cx="93" cy="65" rx="19" ry="6"/><circle cx="27" cy="27" r="2.6" fill="${g}"/><circle cx="93" cy="27" r="2.6" fill="${g}"/><circle cx="27" cy="65" r="2.6" fill="${g}"/><circle cx="93" cy="65" r="2.6" fill="${g}"/><rect x="49" y="33" width="22" height="27" rx="8" fill="${a}"/><circle cx="60" cy="64" r="3.6" fill="${g}"/><path d="M52 60l-4 10M68 60l4 10"/>`,
 };
-
 const drawing = (kind, ink, accent, ground) => {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 90" fill="none" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><style>*{vector-effect:non-scaling-stroke}</style>${(DRAW[kind] || DRAW.headphones)(accent, ground)}</svg>`;
-
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") center / min(78%, 520px) auto no-repeat, ${ground}`;
 };
 
@@ -417,13 +412,11 @@ function objectEffect(kind, page, studio = false) {
   const ground = tone(page, 0.035);
   const T = tones(page, ground);
   const frag = COMMON + o.glsl + MAIN;
-
   return {
     id: `cx-object-${kind}${studio ? '-studio' : ''}`,
     params: SCHEMA,
     mount(el, { params, seed }) {
-      const {pixel} = params;
-
+      const pixel = params.pixel;
       return fx.shader(el, {
         frag,
         schema: SCHEMA,
@@ -433,7 +426,7 @@ function objectEffect(kind, page, studio = false) {
         // print: one canvas pixel per dither cell on every screen (dpr = 1 / cell), scaled up pixelated.
         // studio: a smooth render at one sample per CSS pixel (0.75 past 0.64 megapixels), scaled up smooth
         crisp: !studio,
-        maxDpr: studio ? (el.clientWidth * el.clientHeight > 640_000 ? 0.75 : 1) : 1 / pixel,
+        maxDpr: studio ? (el.clientWidth * el.clientHeight > 640000 ? 0.75 : 1) : 1 / pixel,
         fps: 20,
         still: 0,                 // reduced motion: the rest view, as designed
         pointer: true,
@@ -468,24 +461,19 @@ export default function init(root) {
     const effect = objectEffect(kind, page, studio);
     const seed = fig.dataset.cxSeed;
     // the line drawing stands on the stage until the dither canvas covers it: a stage the effect never draws is not an empty card
-    { const ground = tone(page, 0.035); const T = tones(page, ground); stage.style.background = drawing(kind, color.mix(T.t2, ground, 0.15), T.t3, ground); b.add(() => { stage.style.background = ''; }); }
-
+    { const ground = tone(page, 0.035), T = tones(page, ground); stage.style.background = drawing(kind, color.mix(T.t2, ground, 0.15), T.t3, ground); b.add(() => { stage.style.background = ''; }); }
     // reduced motion: one picture, its context freed (no sway, no answer to the pointer, no button)
     if (reduced()) {
       b.add(still(stage, effect, { seed, params: { pixel } }));
-
       return;
     }
-
     const p = b.add(pauser(fig, { label: 'the drawing', corner: 'tr', at: stage }));
     fx.mount(stage, effect, { seed, params: { pixel } }).then(ctrl => {
       b.add(p.add(ctrl));
-
       // the line drawing without WebGL is still: no pause button
-      if (ctrl.info?.fallback) {p.destroy();}
-    }, error => console.warn('fx-dither-object:', error));
+      if (ctrl.info?.fallback) p.destroy();
+    }, err => console.warn('fx-dither-object:', err));
   });
-
   return b;
 }
 

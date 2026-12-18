@@ -27,6 +27,5 @@ export default function init(root) {
       count.textContent = fmt.format(n);
     },
   }));
-
   return b;
 }

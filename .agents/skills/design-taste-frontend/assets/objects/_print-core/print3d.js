@@ -63,11 +63,9 @@ const DEG = Math.PI / 180;
 
 // the order is the print pass's u_mode
 export const EFFECTS = ['dither', 'halftone', 'engrave', 'ascii', 'render'];
-
 // the cell of each effect at cell 0, CSS px: dither cell, screen pitch, line pitch, type height
 // (render: the grain's scale)
 const CELL = { dither: 2, halftone: 6, engrave: 6.5, ascii: 9, render: 1 };
-
 // device pixels per CSS pixel of the printed canvas, before the canvas cap (config.maxCanvasPx):
 // dots, lines and glyphs are drawn smooth, 2 is enough (dither keeps one canvas pixel per cell)
 const DPR_CAP = { dither: 3, ascii: 2, halftone: 2, engrave: 2, render: 2 };
@@ -86,17 +84,13 @@ const GLSL_RESERVED = new Set(('attribute varying coherent volatile restrict rea
   'sampler1DArray sampler1DArrayShadow isampler1D isampler1DArray usampler1D usampler1DArray sampler2DRect ' +
   'sampler2DRectShadow isampler2DRect usampler2DRect samplerBuffer isamplerBuffer usamplerBuffer sampler2DMS ' +
   'isampler2DMS usampler2DMS sampler2DMSArray isampler2DMSArray usampler2DMSArray samplerCubeArray').split(' '));
-
 // qualifiers: keywords, never names (a struct field named flat left a hero empty on a real GPU)
 const GLSL_QUALIFIERS = new Set(['flat', 'smooth', 'centroid', 'invariant', 'layout', 'uniform', 'const', 'in', 'out', 'inout', 'lowp', 'mediump', 'highp', 'precision']);
-
 const GLSL_TYPES = new Set(('void bool int uint float vec2 vec3 vec4 bvec2 bvec3 bvec4 ivec2 ivec3 ivec4 uvec2 uvec3 uvec4 mat2 mat3 mat4 ' +
   'mat2x2 mat2x3 mat2x4 mat3x2 mat3x3 mat3x4 mat4x2 mat4x3 mat4x4 sampler2D sampler3D samplerCube sampler2DShadow ' +
   'samplerCubeShadow sampler2DArray sampler2DArrayShadow isampler2D isampler3D isamplerCube isampler2DArray usampler2D ' +
   'usampler3D usamplerCube usampler2DArray').split(' '));
-
 const GLSL_KEYWORDS = new Set([...GLSL_TYPES, ...GLSL_QUALIFIERS, ...'break continue do for while switch case default if else true false discard return struct'.split(' ')]);
-
 // built-in functions: GLSL ES 3.00 forbids redefining them, and a variable of that name hides them
 const GLSL_BUILTINS = new Set(('radians degrees sin cos tan asin acos atan sinh cosh tanh asinh acosh atanh pow exp log exp2 log2 ' +
   'sqrt inversesqrt abs sign floor trunc round roundEven ceil fract mod modf min max clamp mix step smoothstep isnan isinf ' +
@@ -106,9 +100,7 @@ const GLSL_BUILTINS = new Set(('radians degrees sin cos tan asin acos atan sinh 
   'notEqual any all not textureSize texture textureProj textureLod textureOffset texelFetch texelFetchOffset ' +
   'textureProjOffset textureLodOffset textureProjLod textureProjLodOffset textureGrad textureGradOffset textureProjGrad ' +
   'textureProjGradOffset dFdx dFdy fwidth').split(' '));
-
 const GL_NAMES = /^gl_(FragCoord|FragDepth|FrontFacing|PointCoord|Position|PointSize|VertexID|InstanceID|DepthRange|Max\w+|Min\w+)$/;
-
 // a WebGL1 shader (GLSL ES 1.00, no #version 300 es) may use these; the predefined macros everywhere
 const GLSL_ES1 = new Set(['attribute', 'varying', 'gl_FragColor', 'gl_FragData']);
 const GLSL_MACROS = new Set(['__VERSION__', '__LINE__', '__FILE__', 'GL_ES']);
@@ -123,76 +115,59 @@ const GLSL_MACROS = new Set(['__VERSION__', '__LINE__', '__FILE__', 'GL_ES']);
 export function glslProblems(src) {
   const out = [];
   // comments out (line numbers kept), then the code as lines
-  const code = String(src).replaceAll(/\/\*[\s\S]*?\*\//g, m => m.replaceAll(/[^\n]/g, ' ')).replaceAll(/\/\/[^\n]*/g, '');
+  const code = String(src).replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' ')).replace(/\/\/[^\n]*/g, '');
   const lines = code.split('\n');
   const types = new Set(GLSL_TYPES);
-
-  for (const m of code.matchAll(/\bstruct\s+([A-Za-z_]\w*)/g)) {types.add(m[1]);}
-
+  for (const m of code.matchAll(/\bstruct\s+([A-Za-z_]\w*)/g)) types.add(m[1]);
   const lineOf = i => code.slice(0, i).split('\n').length;
   const es1 = !/#\s*version\s+300\s+es/.test(code) && /\b(gl_FragColor|attribute|varying)\b/.test(code);
   lines.forEach((ln, i) => {
-    if (/^\s*#\s*(version|line|extension|pragma)\b/.test(ln)) {return;}
-
+    if (/^\s*#\s*(version|line|extension|pragma)\b/.test(ln)) return;
     // every word (not the exponent of a number such as 1e9)
     for (const m of ln.matchAll(/(?<!\w)[A-Za-z_]\w*/g)) {
-      const w = m[0]; const at = `line ${i + 1}: `;
-
-      if (GLSL_MACROS.has(w) || (es1 && GLSL_ES1.has(w))) {continue;}
-
-      if (GLSL_RESERVED.has(w)) {out.push(`${at  }"${w}" is reserved in GLSL ES 3.00`);}
-      else if (w.includes('__')) {out.push(`${at  }"${w}": a double underscore is reserved`);}
-      else if (w.startsWith('gl_') && !GL_NAMES.test(w)) {out.push(`${at  }"${w}": the gl_ prefix is reserved`);}
-      else if (ln[m.index - 1] === '.' && GLSL_KEYWORDS.has(w)) {out.push(`${at  }".${w}": a keyword is never a field`);}
+      const w = m[0], at = `line ${i + 1}: `;
+      if (GLSL_MACROS.has(w) || (es1 && GLSL_ES1.has(w))) continue;
+      if (GLSL_RESERVED.has(w)) out.push(at + `"${w}" is reserved in GLSL ES 3.00`);
+      else if (w.includes('__')) out.push(at + `"${w}": a double underscore is reserved`);
+      else if (w.startsWith('gl_') && !GL_NAMES.test(w)) out.push(at + `"${w}": the gl_ prefix is reserved`);
+      else if (ln[m.index - 1] === '.' && GLSL_KEYWORDS.has(w)) out.push(at + `".${w}": a keyword is never a field`);
     }
   });
   // declared names: "type name" (variables, struct fields, parameters, functions), and the further
   // names of a list ("float a = 1.0, b;")
   const decl = new RegExp(`(?<![\\w.])(${[...types].join('|')})\\s+([A-Za-z_]\\w*)`, 'g');
-
   for (const m of code.matchAll(decl)) {
     const names = [m[2]];
     const rest = code.slice(m.index + m[0].length);
-
     if (!/^\s*\(/.test(rest)) {
       // a variable list: further names after commas at depth 0, up to the end of the statement
-      let depth = 0; let j = 0;
-
+      let depth = 0, j = 0;
       for (; j < rest.length; j++) {
         const c = rest[j];
-
-        if (c === '(' || c === '[') {depth++;}
-        else if (c === ')' || c === ']') { if (--depth < 0) {break;} }
-        else if ((c === ';' || c === '{' || c === '}') && depth <= 0) {break;}
+        if (c === '(' || c === '[') depth++;
+        else if (c === ')' || c === ']') { if (--depth < 0) break; }
+        else if ((c === ';' || c === '{' || c === '}') && depth <= 0) break;
         else if (c === ',' && depth === 0) {
           // the next word, and what follows it: another word means a parameter list ("float a,
           // inout Surf s"), where each name has its own type and qualifiers; anything else (= ; , [ ) })
           // means it is the next name of the list, so a keyword there ("float a, flat;") is a fault
           const n = rest.slice(j + 1).match(/^\s*([A-Za-z_]\w*)\s*(\S?)/);
-
-          if (!n) {continue;}
-
-          const word = n[1]; const kw = GLSL_KEYWORDS.has(word) || GLSL_RESERVED.has(word) || types.has(word);
-
-          if (kw && /[A-Za-z_]/.test(n[2])) {break;}
-
+          if (!n) continue;
+          const word = n[1], kw = GLSL_KEYWORDS.has(word) || GLSL_RESERVED.has(word) || types.has(word);
+          if (kw && /[A-Za-z_]/.test(n[2])) break;
           names.push(word);
         }
       }
     }
-
     for (const n of names) {
       const at = `line ${lineOf(m.index)}: `;
-
-      if (GLSL_KEYWORDS.has(n) || GLSL_RESERVED.has(n)) {out.push(`${at  }"${n}" is a keyword or reserved word, not a name`);}
-      else if (GLSL_BUILTINS.has(n)) {out.push(`${at  }"${n}" is a built-in function: name it otherwise`);}
-      else if (types.has(n)) {out.push(`${at  }"${n}" is a type, not a name`);}
+      if (GLSL_KEYWORDS.has(n) || GLSL_RESERVED.has(n)) out.push(at + `"${n}" is a keyword or reserved word, not a name`);
+      else if (GLSL_BUILTINS.has(n)) out.push(at + `"${n}" is a built-in function: name it otherwise`);
+      else if (types.has(n)) out.push(at + `"${n}" is a type, not a name`);
     }
   }
-
   return [...new Set(out)];
 }
-
 // the fallback and poster PNGs: the object printed by make-fallbacks.html in a FB.w x FB.h CSS px
 // frame at DPR 1, at size FB.size, centred, at its rest angle; red = ink (and floor), green = accent,
 // blue = the silhouette
@@ -201,60 +176,40 @@ export const FB = { w: 640, h: 640, size: 0.6 };
 /* ------------------------------------------------------------------ colour (OKLab) */
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const toLin = v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-const toGam = v => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
-
+const toLin = v => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+const toGam = v => (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
 function hexRgb(hex) {
   let h = String(hex).trim().replace(/^#/, '');
-
-  if (h.length === 3) {h = h.split('').map(c => c + c).join('');}
-
-  const n = Number.parseInt(h.slice(0, 6), 16);
-
+  if (h.length === 3) h = h.split('').map(c => c + c).join('');
+  const n = parseInt(h.slice(0, 6), 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
-
 // the render's own curves (formShader: toLin, toSrgb, filmic), for the render's poster
-const lin22 = v => Math.max(v, 0) ** 2.2;
-const gam22 = v => clamp(v, 0, 1) ** (1 / 2.2);
+const lin22 = v => Math.pow(Math.max(v, 0), 2.2);
+const gam22 = v => Math.pow(clamp(v, 0, 1), 1 / 2.2);
 const filmicJs = x => clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0, 1);
-
 function filmicInv(y) {
   y = clamp(y, 0, 0.995);
-  const a = 2.43 * y - 2.51; const b = 0.59 * y - 0.03; const c = 0.14 * y;
-
+  const a = 2.43 * y - 2.51, b = 0.59 * y - 0.03, c = 0.14 * y;
   return (-b - Math.sqrt(Math.max(0, b * b - 4 * a * c))) / (2 * a);
 }
-
 // the colour a render poster's accent part is rendered in (make-fallbacks.html), lit again in the page's accent
 export const RENDER_REF = '#808080';
-const rgbHex = c => `#${  c.map(v => Math.round(clamp(v, 0, 1) * 255).toString(16).padStart(2, '0')).join('')}`;
-
+const rgbHex = c => '#' + c.map(v => Math.round(clamp(v, 0, 1) * 255).toString(16).padStart(2, '0')).join('');
 function oklab(rgb) {
   const [r, g, b] = rgb.map(toLin);
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-
   return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
 }
-
 function fromOklab([L, A, B]) {
-  const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3; const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3; const s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
-
+  const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3, m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3, s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
   return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s].map(v => clamp(toGam(clamp(v, 0, 1)), 0, 1));
 }
-
-export const mixColor = (a, b, t) => { const A = oklab(hexRgb(a)); const B = oklab(hexRgb(b));
-
- return rgbHex(fromOklab(A.map((v, i) => v + (B[i] - v) * t))); };
-
+export const mixColor = (a, b, t) => { const A = oklab(hexRgb(a)), B = oklab(hexRgb(b)); return rgbHex(fromOklab(A.map((v, i) => v + (B[i] - v) * t))); };
 const lightness = c => oklab(hexRgb(c))[0];
-
-const smooth01 = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1);
-
- return t * t * (3 - 2 * t); };
-
+const smooth01 = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 /**
   The colour a render paints its accent part in: the page's accent as an enamel or a glaze carries it.
   A UI accent is tuned for buttons and links (on a dark page often light or neon), and a whole lamp
@@ -265,29 +220,23 @@ const smooth01 = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1);
 */
 export function paintColor(hex) {
   const [L, A, B] = oklab(hexRgb(hex));
-  const C = Math.hypot(A, B); const h = Math.atan2(B, A);
+  const C = Math.hypot(A, B), h = Math.atan2(B, A);
   const yellow = smooth01(0.55, 0.95, Math.cos(h - 100 * DEG));
   const lmax = 0.64 + (0.84 - 0.64) * yellow;
   const neutral = 1 - smooth01(0.02, 0.06, C);
   const L2 = clamp(L, 0.22, lmax + (0.94 - lmax) * neutral);
   const C2 = Math.min(C, 0.19) * (L2 < L ? 0.96 : 1);
-
   return rgbHex(fromOklab([L2, C2 * Math.cos(h), C2 * Math.sin(h)]));
 }
 
 const DEFAULT_PALETTE = { bg: '#ffffff', surface: '#f4f4f4', ink: '#111111', muted: '#6b6b6b', accent: '#1a4be0', accentInk: '#ffffff' };
 
 let probe = null;
-
 function cssHex(v) {
   v = (v || '').trim();
-
-  if (!v) {return null;}
-
-  if (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(v)) {return v.length === 4 ? `#${  v.slice(1).split('').map(c => c + c).join('')}` : v.toLowerCase();}
-
-  if (!HAS_DOM) {return null;}
-
+  if (!v) return null;
+  if (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(v)) return v.length === 4 ? '#' + v.slice(1).split('').map(c => c + c).join('') : v.toLowerCase();
+  if (!HAS_DOM) return null;
   probe = probe || document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   probe.canvas.width = probe.canvas.height = 1;
   probe.clearRect(0, 0, 1, 1);
@@ -295,30 +244,20 @@ function cssHex(v) {
   probe.fillStyle = v;
   probe.fillRect(0, 0, 1, 1);
   const d = probe.getImageData(0, 0, 1, 1).data;
-
   return d[3] ? rgbHex([d[0] / 255, d[1] / 255, d[2] / 255]) : null;
 }
 
 /** the palette from the element's CSS (--fx-bg or --bg, --surface, --ink, --muted, --accent, --accent-ink), or defaults */
 export function readPalette(el) {
-  if (!HAS_DOM) {return { ...DEFAULT_PALETTE };}
-
+  if (!HAS_DOM) return { ...DEFAULT_PALETTE };
   const cs = getComputedStyle(el || document.documentElement);
-
-  const g = (...n) => { for (const k of n) { const v = cssHex(cs.getPropertyValue(k));
-
- if (v) {return v;} }
-
- return; };
-
+  const g = (...n) => { for (const k of n) { const v = cssHex(cs.getPropertyValue(k)); if (v) return v; } return undefined; };
   return normalizePalette({ bg: g('--fx-bg', '--bg'), surface: g('--fx-surface', '--surface'), ink: g('--fx-ink', '--ink'), muted: g('--fx-muted', '--muted'), accent: g('--accent', '--fx-accent'), accentInk: g('--accent-ink', '--fx-accent-ink') });
 }
-
 export function normalizePalette(p = {}) {
   const hex = c => (c == null ? null : cssHex(String(c)) || null);
   const bg = hex(p.bg) || DEFAULT_PALETTE.bg;
   const ink = hex(p.ink) || (lightness(bg) < 0.6 ? '#f2f2f2' : '#111111');
-
   return {
     bg, ink,
     surface: hex(p.surface) || mixColor(bg, ink, 0.05),
@@ -327,7 +266,6 @@ export function normalizePalette(p = {}) {
     accentInk: hex(p.accentInk || p['accent-ink']) || bg,
   };
 }
-
 export const isDarkPaper = p => lightness(p.bg) < 0.6;
 
 /**
@@ -338,16 +276,12 @@ export const isDarkPaper = p => lightness(p.bg) < 0.6;
 export function groundPalette(el, ground) {
   const page = readPalette(el);
   let g = null;
-
-  try { g = JSON.parse(ground?.dataset.fxPalette || 'null'); } catch { g = null; }
-
-  if (!g || !cssHex(g.bg)) {return null;}
-
+  try { g = JSON.parse(ground?.dataset.fxPalette || 'null'); } catch (_) { g = null; }
+  if (!g || !cssHex(g.bg)) return null;
   const bg = cssHex(g.bg);
   const light = lightness(bg) >= 0.6;
   const pageLight = lightness(page.ink) < 0.5;   // the page's ink is dark: a light page
   const ink = cssHex(g.ink || '') || (light ? (pageLight ? page.ink : '#17181b') : (pageLight ? '#f1f1ef' : page.ink));
-
   return normalizePalette({ bg, surface: cssHex(g.surface || '') || mixColor(bg, light ? '#ffffff' : '#000000', 0.5), ink, muted: g.muted, accent: page.accent, accentInk: page.accentInk });
 }
 
@@ -376,19 +310,13 @@ export const COMMON_PARAMS = {
 
 function resolve(schema, given = {}) {
   const out = {};
-
   for (const [k, d] of Object.entries(schema)) {
     let v = given[k];
-
     if (d.options) { out[k] = typeof v === 'number' ? d.options[v] || d.default : d.options.includes(v) ? v : d.default; continue; }
-
     v = v == null || v === '' ? d.default : Number(v);
-
-    if (!Number.isFinite(v)) {v = d.default;}
-
+    if (!Number.isFinite(v)) v = d.default;
     out[k] = clamp(v, d.min ?? -Infinity, d.max ?? Infinity);
   }
-
   return out;
 }
 
@@ -845,8 +773,7 @@ void main() {
 // Two steps, so a browser with KHR_parallel_shader_compile builds the program off the main thread:
 // startProgram queues the work, finishProgram (once it is done) reads the status and the uniforms.
 function startProgram(gl, frag, label, vert = FULL_VERT) {
-  const p = gl.createProgram(); const sh = [];
-
+  const p = gl.createProgram(), sh = [];
   for (const [type, src] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]]) {
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
@@ -854,27 +781,19 @@ function startProgram(gl, frag, label, vert = FULL_VERT) {
     gl.attachShader(p, s);
     sh.push(s);
   }
-
   gl.bindAttribLocation(p, 0, 'a_pos');
   gl.linkProgram(p);
-
   return { p, sh, label };
 }
-
 function finishProgram(gl, sp) {
   const { p, sh, label } = sp;
-
   if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) {
     const log = sh.map(s => gl.getShaderInfoLog(s)).join('\n') + gl.getProgramInfoLog(p);
     throw new Error(`print3d: the ${label} shader did not build\n${log}`);
   }
-
-  for (const s of sh) {gl.deleteShader(s);}
-
-  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); const loc = {};
-
+  for (const s of sh) gl.deleteShader(s);
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS), loc = {};
   for (let i = 0; i < n; i++) { const u = gl.getActiveUniform(p, i); loc[u.name.replace(/\[0\]$/, '')] = gl.getUniformLocation(p, u.name); }
-
   return { p, loc };
 }
 
@@ -882,19 +801,14 @@ function finishProgram(gl, sp) {
 // font (--font-mono, e.g. Geist Mono from Google Fonts), redrawn once that font has loaded
 const RAMP = ' .:-=+*#%@';
 const atlas = { canvas: null, font: '', version: 0, waiting: false, listeners: new Set() };
-
 function monoFamily() {
   const v = HAS_DOM ? getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() : '';
-
   return v || 'ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace';
 }
-
 function glyphAtlas() {
   const family = monoFamily();
-
-  if (atlas.canvas && atlas.font === family) {return atlas.canvas;}
-
-  const h = 64; const w = 40; const c = atlas.canvas || document.createElement('canvas');
+  if (atlas.canvas && atlas.font === family) return atlas.canvas;
+  const w = 40, h = 64, c = atlas.canvas || document.createElement('canvas');
   c.width = w * RAMP.length; c.height = h;
   const x = c.getContext('2d');
   x.clearRect(0, 0, c.width, c.height);
@@ -903,16 +817,12 @@ function glyphAtlas() {
   x.textBaseline = 'middle';
   const font = `600 ${Math.round(h * 0.8)}px ${family}`;
   x.font = font;
-
-  for (let i = 0; i < RAMP.length; i++) {x.fillText(RAMP[i], (i + 0.5) * w, h * 0.55);}
-
+  for (let i = 0; i < RAMP.length; i++) x.fillText(RAMP[i], (i + 0.5) * w, h * 0.55);
   atlas.canvas = c; atlas.font = family; atlas.version++;
-
   if (document.fonts && !atlas.waiting && !document.fonts.check(font)) {
     atlas.waiting = true;
     document.fonts.load(font).then(() => { atlas.waiting = false; atlas.font = ''; glyphAtlas(); atlas.listeners.forEach(f => f()); }).catch(() => { atlas.waiting = false; });
   }
-
   return c;
 }
 
@@ -921,10 +831,8 @@ function glyphAtlas() {
 const PAUSE_SVG = '<svg viewBox="0 0 14 14" aria-hidden="true"><rect x="3" y="2" width="3" height="10" rx="1"/><rect x="8" y="2" width="3" height="10" rx="1"/></svg>';
 const PLAY_SVG = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M4 2.2v9.6c0 .5.5.8.9.5l7.2-4.8c.4-.3.4-.8 0-1L4.9 1.7c-.4-.3-.9 0-.9.5Z"/></svg>';
 let styled = false;
-
 function injectStyles() {
-  if (styled || !HAS_DOM) {return;}
-
+  if (styled || !HAS_DOM) return;
   styled = true;
   const s = document.createElement('style');
   s.dataset.print3d = '';
@@ -941,36 +849,20 @@ function injectStyles() {
 :where(.print3d-pause) svg { width: 14px; height: 14px; fill: currentColor; }
 @media (prefers-reduced-motion: reduce) { .print3d > canvas { transition: none !important; } .print3d-pause { display: none !important; } }
 `;
-  document.head.append(s);
+  document.head.appendChild(s);
 }
 
 /* ------------------------------------------------------------------ maths */
 
-const norm = v => { const l = Math.hypot(...v) || 1;
-
- return v.map(x => x / l); };
-
+const norm = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-
 // row-major 3x3 products and the column-major array GLSL wants
-const mul3 = (A, B) => { const r = [];
-
- for (let i = 0; i < 3; i++) {for (let j = 0; j < 3; j++) {r.push(A[i * 3] * B[j] + A[i * 3 + 1] * B[3 + j] + A[i * 3 + 2] * B[6 + j]);}}
-
- return r; };
-
+const mul3 = (A, B) => { const r = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) r.push(A[i * 3] * B[j] + A[i * 3 + 1] * B[3 + j] + A[i * 3 + 2] * B[6 + j]); return r; };
 const colMajor = M => [M[0], M[3], M[6], M[1], M[4], M[7], M[2], M[5], M[8]];
 const transpose = M => [M[0], M[3], M[6], M[1], M[4], M[7], M[2], M[5], M[8]];
-
-const rotY = a => { const c = Math.cos(a); const s = Math.sin(a);
-
- return [c, 0, s, 0, 1, 0, -s, 0, c]; };
-
-const rotX = a => { const c = Math.cos(a); const s = Math.sin(a);
-
- return [1, 0, 0, 0, c, -s, 0, s, c]; };
-
-const ease = s => (s < 0.5 ? 4 * s * s * s : 1 - (-2 * s + 2) ** 3 / 2);
+const rotY = a => { const c = Math.cos(a), s = Math.sin(a); return [c, 0, s, 0, 1, 0, -s, 0, c]; };
+const rotX = a => { const c = Math.cos(a), s = Math.sin(a); return [1, 0, 0, 0, c, -s, 0, s, c]; };
+const ease = s => (s < 0.5 ? 4 * s * s * s : 1 - Math.pow(-2 * s + 2, 3) / 2);
 
 /* ------------------------------------------------------------------ the context pool */
 
@@ -995,76 +887,46 @@ const ease = s => (s < 0.5 ? 4 * s * s * s : 1 - (-2 * s + 2) ** 3 / 2);
   for screenshot tests in a CPU-rendered browser, where every frame is slow).
 */
 export const config = { maxLive: 2, maxCanvasPx: 1.5e6, fineTexels: 1.2e6, idleMs: 1500, adapt: true };
-
 // The page's one count of live WebGL contexts, window.__tpGl, at most window.__tpGlMax (default 4: the house rule, a laptop's
 // integrated GPU). scenes/lib.js glBudget, fx.js (every effect, and fx.glBudget for the ones that make their own),
 // print3d.js's pool and liquid-hover all count in it, so a scene, an object, a ground and a moment never add up to
 // more than the cap. A gallery or lab that shows many at once sets window.__tpGlMax before the scripts load.
 const tpHeld = () => (typeof window !== 'undefined' && window.__tpGl) || 0;
 const tpMax = () => (typeof window !== 'undefined' && window.__tpGlMax) || 4;
-const tpAdd = n => { if (typeof window !== 'undefined') {window.__tpGl = Math.max(0, tpHeld() + n);} };
-
+const tpAdd = n => { if (typeof window !== 'undefined') window.__tpGl = Math.max(0, tpHeld() + n); };
 class LiveSet extends Set {
-  add(x) { if (!this.has(x)) {tpAdd(1);}
-
- return super.add(x); }
-  delete(x) { const r = super.delete(x);
-
- if (r) {tpAdd(-1);}
-
- return r; }
+  add(x) { if (!this.has(x)) tpAdd(1); return super.add(x); }
+  delete(x) { const r = super.delete(x); if (r) tpAdd(-1); return r; }
   clear() { tpAdd(-this.size); super.clear(); }
 }
-
 const pool = { live: new LiveSet(), waiting: [] };
-
 // the contexts objects may hold now: config.maxLive, less what the page's other users (a scene's own canvas, a ground) hold
 const poolCap = () => Math.min(config.maxLive, tpMax() - Math.max(0, tpHeld() - pool.live.size));
-
-const unwait = o => { const i = pool.waiting.indexOf(o);
-
- if (i !== -1) {pool.waiting.splice(i, 1);} };
-
+const unwait = o => { const i = pool.waiting.indexOf(o); if (i >= 0) pool.waiting.splice(i, 1); };
 function acquire(o) {
-  if (pool.live.has(o)) {return true;}
-
+  if (pool.live.has(o)) return true;
   if (pool.live.size >= poolCap()) {
     const held = [...pool.live];
-
     const victim = held.find(h => !h.busy()) || (o.touched() ? held.find(h => !h.touched()) : null) ||
       (o.fresh() ? held.find(h => !h.touched() && !h.fresh()) : null);
-
-    if (!victim) { if (!pool.waiting.includes(o)) {pool.waiting.push(o);}
-
- return false; }
-
+    if (!victim) { if (!pool.waiting.includes(o)) pool.waiting.push(o); return false; }
     pool.live.delete(victim);
     victim.stop(true);
-
-    if (victim.wants() && !pool.waiting.includes(victim)) {pool.waiting.push(victim);}
+    if (victim.wants() && !pool.waiting.includes(victim)) pool.waiting.push(victim);
   }
-
   unwait(o);
   pool.live.add(o);
-
   return true;
 }
-
 function release(o) {
-  if (!pool.live.delete(o)) { unwait(o);
-
- return; }
-
+  if (!pool.live.delete(o)) { unwait(o); return; }
   while (pool.live.size < poolCap() && pool.waiting.length) {
     const n = pool.waiting.shift();
-
     if (n.wants()) { pool.live.add(n); n.start(); }
   }
 }
-
 /** live WebGL contexts the objects of this page hold now */
 export const liveContexts = () => pool.live.size;
-
 /** for tests: how many hold a context and how many wait for one */
 export const poolInfo = () => ({ live: pool.live.size, waiting: pool.waiting.length });
 
@@ -1080,11 +942,8 @@ export const poolInfo = () => ({ live: pool.live.size, waiting: pool.waiting.len
 */
 export function definePrint(def) {
   const params = { ...COMMON_PARAMS };
-
-  for (const [k, v] of Object.entries(def.params || {})) {params[k] = { ...params[k], ...v };}
-
+  for (const [k, v] of Object.entries(def.params || {})) params[k] = { ...(params[k] || {}), ...v };
   const place = def.place || {};
-
   return {
     id: def.id,
     name: def.name,
@@ -1102,17 +961,15 @@ export function definePrint(def) {
       const preset = typeof opts.place === 'string' ? place[opts.place] || {} : opts.place || {};
       // a preset's narrow: its values for a frame about as tall as it is wide (a phone), unless
       // the page set those params itself
-      const { narrow: n, ...wide } = preset; const given = opts.params || {};
+      const { narrow: n, ...wide } = preset, given = opts.params || {};
       const narrow = n ? Object.fromEntries(Object.entries(n).filter(([k]) => given[k] == null)) : null;
-
       return mountPrint(el, def, params, { ...opts, params: { ...wide, ...given }, narrow, wide });
     },
   };
 }
 
 function mountPrint(el, def, schema, opts) {
-  if (!HAS_DOM) {throw new Error('print3d needs a browser');}
-
+  if (!HAS_DOM) throw new Error('print3d needs a browser');
   injectStyles();
   const ground = el.parentElement?.closest('[data-fx]') || null;
   const pagePalette = () => normalizePalette(opts.palette || groundPalette(el, ground) || readPalette(el));
@@ -1120,32 +977,25 @@ function mountPrint(el, def, schema, opts) {
   let params = resolve(schema, opts.params);
   // a frame about as tall as wide takes the preset's narrow values (on a resize too)
   let isNarrow = false;
-
   function applyNarrow() {
-    if (!opts.narrow) {return false;}
-
+    if (!opts.narrow) return false;
     const n = el.clientWidth / Math.max(1, el.clientHeight) < 1.15;
-
-    if (n === isNarrow) {return false;}
-
+    if (n === isNarrow) return false;
     isNarrow = n;
     const back = Object.fromEntries(Object.keys(opts.narrow).map(k => [k, opts.wide?.[k] ?? schema[k]?.default]));
     params = resolve(schema, { ...params, ...(n ? opts.narrow : back) });
-
     return true;
   }
-
   applyNarrow();
   el.classList.add('print3d');
-
-  if (getComputedStyle(el).position === 'static') {el.style.position = 'relative';}
+  if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
 
   // the picture shown while no context is live: the poster (the object printed ahead of time, from
   // the plates in fallback.png) until the first frame, then the last frame drawn
   const still = document.createElement('canvas');
   still.className = 'print3d__still';
   still.setAttribute('aria-hidden', 'true');
-  el.append(still);
+  el.appendChild(still);
   let stillKind = '';   // '', 'poster' or 'frame'
 
   // the layer that takes the pointer, the keys and the focus ring, above the canvas; a button when
@@ -1154,17 +1004,14 @@ function mountPrint(el, def, schema, opts) {
   el.removeAttribute('aria-label');
   const hit = document.createElement('div');
   hit.className = 'print3d__hit';
-  el.append(hit);
+  el.appendChild(hit);
   const toggle = def.step !== 'impulse';
-
   function setRole() {
     if (params.interactive) {
       hit.setAttribute('role', 'button');
       hit.tabIndex = 0;
       hit.setAttribute('aria-label', def.press ? `${label}. ${def.press}` : label);
-
-      if (toggle) {hit.setAttribute('aria-pressed', String(state.stepT > 0.5));} else {hit.removeAttribute('aria-pressed');}
-
+      if (toggle) hit.setAttribute('aria-pressed', String(state.stepT > 0.5)); else hit.removeAttribute('aria-pressed');
       hit.style.pointerEvents = '';
     } else {
       hit.setAttribute('role', 'img');
@@ -1179,14 +1026,13 @@ function mountPrint(el, def, schema, opts) {
     t: 0, time: 0, yaw: params.angle * DEG, spin: 0, step: params.step ? 1 : 0, stepT: params.step ? 1 : 0, kick: 99, kicks: 0,
     hover: 0, hoverT: 0, mx: 0, my: 0, mxT: 0, myT: 0, params, dim: 0, k: [0, 0, 0, 0], turnK: 0,
   };
-
-  let canvas = null; let fbo = null; let form = null; let gl = null; let print = null; let tex = null; let texReady = false;
-  let auxTex = null; let glyphTex = null; let glyphVer = 0; let vbo = null;
+  let canvas = null, gl = null, form = null, print = null, fbo = null, tex = null, texReady = false;
+  let glyphTex = null, glyphVer = 0, auxTex = null, vbo = null;
   let fine = false;   // a render's still frame: the march at up to one texel per canvas pixel
-  let H = 0; let W = 0; let cssH = 0; let cssW = 0; let dpr = 1; let half = true; let pixelated = false; let scaleX = 1; let scaleY = 1; let texH = 1; let texW = 1;
-  let budgetK = coarseQuery?.matches ? 0.7 : 1; let steps = def.steps || 96; let slow = false;
-  let destroyed = false; let failed = ''; let inView = false; let last = 0; let near = false; let raf = 0; let shown = false; let userPaused = false;
-  let dirty = true; let focused = false; let hold = false; let idleT = 0; let losses = 0; let starting = false; let warmT = 0; let warmUntil = 0;
+  let half = true, W = 0, H = 0, dpr = 1, texW = 1, texH = 1, scaleX = 1, scaleY = 1, cssW = 0, cssH = 0, pixelated = false;
+  let budgetK = coarseQuery?.matches ? 0.7 : 1, steps = def.steps || 96, slow = false;
+  let destroyed = false, userPaused = false, inView = false, near = false, raf = 0, last = 0, shown = false, failed = '';
+  let starting = false, dirty = true, hold = false, idleT = 0, losses = 0, focused = false, warmUntil = 0, warmT = 0;
   const perf = { n: 0, sum: 0, warm: 0, fps: 0 };
 
   const reduced = () => !!(reducedQuery && reducedQuery.matches);
@@ -1194,15 +1040,12 @@ function mountPrint(el, def, schema, opts) {
   const kicking = () => def.step === 'impulse' && state.kicks > 0 && state.kick < (def.kickTime || 4);
   // the visitor is on it: the pointer, the keyboard focus, a step under way
   const touched = () => state.hoverT > 0 || focused || Math.abs(state.step - state.stepT) > 1e-4 || kicking();
-
   // something is moving: the turn (or its ease out), the pointer's light, a step, a click's impulse
   const busy = () => turnOn() || state.turnK > 0.001 || state.hoverT > 0 || state.hover > 0.002 || Math.abs(state.step - state.stepT) > 1e-4 ||
     kicking() || !!(def.busy && def.busy(state));
-
   // it wants a live context: held for a test, or near the screen with a frame to draw or something moving
   const wants = () => !destroyed && !failed && !document.hidden &&
     (hold || (near && (dirty || performance.now() < warmUntil || focused || (!reduced() && busy()))));
-
   const running = () => !destroyed && inView && !document.hidden && !reduced() && !!gl && !!print && !starting && busy();
   // fresh: no frame of its own drawn yet (only the poster shows)
   let drawnOnce = false;
@@ -1211,42 +1054,30 @@ function mountPrint(el, def, schema, opts) {
   setRole();
 
   /* ---------- the poster and the kept frame */
-  let posterImg = null; let posterSrc = null;
+  let posterImg = null, posterSrc = null;
   const isRender = () => params.effect === 'render';
-
   // the plates for this paper and kind of picture; an object whose picture depends on the palette (the
   // globe puts its accent on the sea or the land) picks its own with def.poster(palette, dark, render)
   function posterFile(dark) {
     const own = def.poster && def.poster(palette, dark, isRender());
-
     const f = own || (isRender() ? (dark ? './fallback-render-dark.png' : './fallback-render.png')
       : dark ? def.fallbackDark || './fallback-dark.png' : def.fallback || './fallback.png');
-
     return new URL(f, def.base).href;
   }
-
   // force: the palette changed, so a kept frame is stale and the poster (in the new colours) replaces it
   function loadPoster(force = false) {
     const src = posterFile(isDarkPaper(palette));
-
-    if (posterImg && posterSrc === src) { drawPoster(force);
-
- return; }
-
+    if (posterImg && posterSrc === src) { drawPoster(force); return; }
     posterSrc = src;
     const img = new Image();
     img.decoding = 'async';
     img.onload = () => { if (!destroyed && posterSrc === src) { posterImg = img; drawPoster(force); } };
-
     // a missing poster is a fault of the object's folder: say so (the checker reads the console)
     img.onerror = () => { if (!destroyed && posterSrc === src) { console.error(`print3d: ${def.id}: no poster at ${src}`); el.dataset.printPoster = 'missing'; } };
-
     img.src = src;
   }
-
   // the shadow under a rendered object: the paper a good deal deeper, toward the ink
   const shadowHex = () => isDarkPaper(palette) ? mixColor(palette.bg, '#000000', 0.7) : mixColor(palette.bg, palette.ink, 0.5);
-
   /*
     The poster in the palette.
     A print (fallback.png): red ink and floor, green accent, blue the silhouette, layered over the paper.
@@ -1258,14 +1089,11 @@ function mountPrint(el, def, schema, opts) {
     true to its materials, and a frame that never draws (a shader a GPU rejects) still shows it.
   */
   function drawPoster(force = false) {
-    if (!posterImg || destroyed || (shown && !failed)) {return;}
-
-    if (stillKind === 'frame' && !force && !failed) {return;}   // a frame drawn since is the better picture
-
+    if (!posterImg || destroyed || (shown && !failed)) return;
+    if (stillKind === 'frame' && !force && !failed) return;   // a frame drawn since is the better picture
     const render = posterSrc && /fallback-render/.test(posterSrc);
-    const W2 = posterImg.naturalWidth; const h = posterImg.naturalHeight; const w = render ? W2 >> 1 : W2;
+    const W2 = posterImg.naturalWidth, h = posterImg.naturalHeight, w = render ? W2 >> 1 : W2;
     let src;
-
     if (render) {
       const c = document.createElement('canvas');
       c.width = W2; c.height = h;
@@ -1273,86 +1101,67 @@ function mountPrint(el, def, schema, opts) {
       cx.drawImage(posterImg, 0, 0);
       src = cx.getImageData(0, 0, W2, h).data;
     }
-
     still.width = w; still.height = h;
     const x = still.getContext('2d', { willReadFrequently: true });
     x.clearRect(0, 0, w, h);
-
-    if (!render) {x.drawImage(posterImg, 0, 0);}
-
-    const d = render ? x.createImageData(w, h) : x.getImageData(0, 0, w, h); const px = d.data;
-    const P = hexRgb(palette.bg).map(v => v * 255); const S = hexRgb(palette.surface).map(v => v * 255);
-    const I = hexRgb(palette.ink).map(v => v * 255); const A = hexRgb(params.accent ? palette.accent : palette.ink).map(v => v * 255);
-    const clear = !!params.transparent; const {body} = params;
+    if (!render) x.drawImage(posterImg, 0, 0);
+    const d = render ? x.createImageData(w, h) : x.getImageData(0, 0, w, h), px = d.data;
+    const P = hexRgb(palette.bg).map(v => v * 255), S = hexRgb(palette.surface).map(v => v * 255);
+    const I = hexRgb(palette.ink).map(v => v * 255), A = hexRgb(params.accent ? palette.accent : palette.ink).map(v => v * 255);
+    const clear = !!params.transparent, body = params.body;
     const SH = hexRgb(shadowHex()).map(v => v * 255);
     // the render: the reference the accent part was rendered in, and the accent to light instead
     const file = (posterSrc || '').split('/').pop();
     const ref = hexRgb(paintColor((def.plates || []).find(p => p.file === file)?.accent || RENDER_REF)).map(lin22);
     const refY = Math.max(1e-4, 0.2126 * ref[0] + 0.7152 * ref[1] + 0.0722 * ref[2]);
     const T = hexRgb(params.accent ? paintColor(palette.accent) : palette.ink).map(lin22);
-
     for (let i = 0, n = w * h; i < n; i++) {
       const o = i * 4;
-      let r = P[0]; let g = P[1]; let b = P[2]; let a = clear ? 0 : 1;
-
-      const over = (C, k) => { if (k <= 0) {return;}
-
- const na = k + a * (1 - k); r = (C[0] * k + r * a * (1 - k)) / na; g = (C[1] * k + g * a * (1 - k)) / na; b = (C[2] * k + b * a * (1 - k)) / na; a = na; };
-
+      let r = P[0], g = P[1], b = P[2], a = clear ? 0 : 1;
+      const over = (C, k) => { if (k <= 0) return; const na = k + a * (1 - k); r = (C[0] * k + r * a * (1 - k)) / na; g = (C[1] * k + g * a * (1 - k)) / na; b = (C[2] * k + b * a * (1 - k)) / na; a = na; };
       if (render) {
-        const y = (i / w) | 0; const l = (y * W2 + (i - y * w)) * 4; const c = l + w * 4;
-        const acc = src[l + 1] / 255; const cov = src[l + 2] / 255;
-
+        const y = (i / w) | 0, l = (y * W2 + (i - y * w)) * 4, c = l + w * 4;
+        const acc = src[l + 1] / 255, cov = src[l + 2] / 255;
         if (cov > 0.02) {
           let col = [src[c], src[c + 1], src[c + 2]];
-
           if (acc > 0.01) {
             // the light on the reference, back through the tone curve, on the page's accent
             const rad = col.map(v => filmicInv(lin22(v / 255)));
             const E = (0.2126 * rad[0] + 0.7152 * rad[1] + 0.0722 * rad[2]) / refY;
             col = col.map((v, k) => v + (255 * gam22(filmicJs(T[k] * E)) - v) * acc);
           }
-
           over(col, cov);
-        } else {over(SH, src[l] / 255);}
+        } else over(SH, src[l] / 255);
       } else {
-        const kI = px[o] / 255; const kA = px[o + 1] / 255; const kB = (px[o + 2] / 255) * body;
+        const kI = px[o] / 255, kA = px[o + 1] / 255, kB = (px[o + 2] / 255) * body;
         // layers over each other, un-premultiplied: paper (or clear), the silhouette's stock, ink, accent
         over(S, kB); over(I, kI); over(A, kA);
       }
-
       px[o] = r; px[o + 1] = g; px[o + 2] = b; px[o + 3] = a * 255;
     }
-
     x.putImageData(d, 0, 0);
     stillKind = 'poster';
     placeStill();
     still.style.transition = 'none';
     still.style.opacity = '1';
   }
-
   // the poster at the size and place the live print will take (the plates were printed at FB.size
   // in an FB.w x FB.h frame; the picture scales with pixels per unit); a kept frame where the canvas was
   function placeStill() {
     if (stillKind === 'frame') {
-      Object.assign(still.style, { position: 'absolute', display: 'block', pointerEvents: 'none', left: '0px', top: '0px', width: `${cssW  }px`, height: `${cssH  }px`, imageRendering: pixelated ? 'pixelated' : '' });
-
+      Object.assign(still.style, { position: 'absolute', display: 'block', pointerEvents: 'none', left: '0px', top: '0px', width: cssW + 'px', height: cssH + 'px', imageRendering: pixelated ? 'pixelated' : '' });
       return;
     }
-
-    if (stillKind !== 'poster') {return;}
-
-    const w = el.clientWidth; const h = el.clientHeight; const R = def.radius || 0.6; const ex = def.extent || [R, R];
+    if (stillKind !== 'poster') return;
+    const w = el.clientWidth, h = el.clientHeight, R = def.radius || 0.6, ex = def.extent || [R, R];
     const k = (params.size * Math.min(w / (2 * ex[0]), h / (2 * ex[1]))) / (FB.size * Math.min(FB.w / (2 * ex[0]), FB.h / (2 * ex[1])));
-    const pw = FB.w * k; const ph = FB.h * k; const cx = w / 2 + params.x * w; const cy = h / 2 - params.y * h;
+    const pw = FB.w * k, ph = FB.h * k, cx = w / 2 + params.x * w, cy = h / 2 - params.y * h;
     // a dither plate holds one pixel per cell: scaled up crisp
-    Object.assign(still.style, { position: 'absolute', display: 'block', pointerEvents: 'none', width: `${pw  }px`, height: `${ph  }px`, left: `${cx - pw / 2  }px`, top: `${cy - ph / 2  }px`, imageRendering: still.width < FB.w * 0.75 ? 'pixelated' : '' });
+    Object.assign(still.style, { position: 'absolute', display: 'block', pointerEvents: 'none', width: pw + 'px', height: ph + 'px', left: cx - pw / 2 + 'px', top: cy - ph / 2 + 'px', imageRendering: still.width < FB.w * 0.75 ? 'pixelated' : '' });
   }
-
   // the frame on the live canvas, kept as a 2D picture before the context is freed
   function keepFrame() {
-    if (!gl || !print || !shown || gl.isContextLost()) {return;}
-
+    if (!gl || !print || !shown || gl.isContextLost()) return;
     render();                       // drawn in this task, so the drawing buffer is whole when copied
     still.width = canvas.width; still.height = canvas.height;
     const x = still.getContext('2d');
@@ -1361,7 +1170,6 @@ function mountPrint(el, def, schema, opts) {
     stillKind = 'frame';
     placeStill();
   }
-
   function showFallback(reason) {
     failed = reason;
     stop(false);
@@ -1370,20 +1178,15 @@ function mountPrint(el, def, schema, opts) {
     still.style.opacity = '1';
     loadPoster(true);
   }
-
   function reveal() {
-    if (shown || !canvas) {return;}
-
+    if (shown || !canvas) return;
     shown = true;
-
     if (!drawnOnce) { drawnOnce = true; syncPause(); }
-
     const c = canvas;
-
     if (stillKind === 'frame' || reduced()) {
       // the same picture: swap at once
       c.style.transition = 'none'; c.style.opacity = '1';
-      requestAnimationFrame(() => { if (shown && canvas === c) {still.style.opacity = '0';} });
+      requestAnimationFrame(() => { if (shown && canvas === c) still.style.opacity = '0'; });
     } else {
       c.style.transition = 'opacity 320ms ease'; c.style.opacity = '1';
       still.style.transition = 'opacity 320ms ease'; still.style.opacity = '0';
@@ -1396,45 +1199,26 @@ function mountPrint(el, def, schema, opts) {
   // named flat) or 'empty' (a frame that draws nothing), and each must end on the poster
   function sources() {
     const brk = window.__printBreak || '';
-    let frag = formShader(def); let vert = FULL_VERT;
-
-    if (brk === 'reserved') {frag = frag.replace('out vec4 o;', 'out vec4 o;\nstruct Broken { float flat; };');}
-
-    if (brk === 'compile') {frag = frag.replace('out vec4 o;', 'out vec4 o;\nfloat brokenOnPurpose = ;');}   // a syntax error the word check lets through
-
-    if (brk === 'link') {vert = vert.replace('in vec2 a_pos;', 'in vec2 a_pos;\nuniform float u_full;').replace('vec4(a_pos, 0.0, 1.0)', 'vec4(a_pos, u_full * 0.0, 1.0)');}
-
+    let frag = formShader(def), vert = FULL_VERT;
+    if (brk === 'reserved') frag = frag.replace('out vec4 o;', 'out vec4 o;\nstruct Broken { float flat; };');
+    if (brk === 'compile') frag = frag.replace('out vec4 o;', 'out vec4 o;\nfloat brokenOnPurpose = ;');   // a syntax error the word check lets through
+    if (brk === 'link') vert = vert.replace('in vec2 a_pos;', 'in vec2 a_pos;\nuniform float u_full;').replace('vec4(a_pos, 0.0, 1.0)', 'vec4(a_pos, u_full * 0.0, 1.0)');
     return { frag, vert };
   }
-
   let words = null;
-
   function start() {
-    if (gl || starting || failed || destroyed) {return;}
-
-    if (window.__printForceFallback) { release(slot);
-
- return showFallback('forced'); }   // tests: the no-WebGL2 path
-
+    if (gl || starting || failed || destroyed) return;
+    if (window.__printForceFallback) { release(slot); return showFallback('forced'); }   // tests: the no-WebGL2 path
     const src = sources();
     // words a laptop's GPU rejects, though CPU-rendered Chrome may compile them: never try, show the poster
     words = words || glslProblems(src.frag).concat(glslProblems(src.vert));
-
-    if (words.length) { console.error(`print3d: ${def.id}: the shader uses words a GPU rejects\n${words.join('\n')}`); release(slot);
-
- return showFallback('shader-words'); }
-
+    if (words.length) { console.error(`print3d: ${def.id}: the shader uses words a GPU rejects\n${words.join('\n')}`); release(slot); return showFallback('shader-words'); }
     const c = document.createElement('canvas');
     c.setAttribute('aria-hidden', 'true');
     c.style.opacity = '0';
     let g = null;
-
-    try { g = c.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false }); } catch { g = null; }
-
-    if (!g) { release(slot);
-
- return showFallback('no-webgl2'); }
-
+    try { g = c.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false }); } catch (_) { g = null; }
+    if (!g) { release(slot); return showFallback('no-webgl2'); }
     el.insertBefore(c, hit);
     canvas = c; gl = g; starting = true; texReady = false; shown = false;
     half = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
@@ -1442,36 +1226,28 @@ function mountPrint(el, def, schema, opts) {
     const t0 = performance.now();
     const par = gl.getExtension('KHR_parallel_shader_compile');
     const pending = [startProgram(gl, src.frag, 'form', src.vert), startProgram(gl, PRINT_FRAG, 'print')];
-
     const finish = () => {
-      if (gl !== g || destroyed) {return;}
-
+      if (gl !== g || destroyed) return;
       try {
         form = finishProgram(gl, pending[0]);
         print = finishProgram(gl, pending[1]);
-      } catch (error) {
-        console.error(error.message);
+      } catch (err) {
+        console.error(err.message);
         release(slot);
-
         return showFallback('shader-error');
       }
-
       starting = false;
       state.compileMs = Math.round(performance.now() - t0);
       fit();
       dirty = true;
       sync();
     };
-
     const poll = () => {
-      if (gl !== g || destroyed) {return;}
-
-      if (gl.isContextLost()) {return;}
-
-      if (pending.every(sp => gl.getProgramParameter(sp.p, par.COMPLETION_STATUS_KHR))) {finish();}
-      else {setTimeout(poll, 16);}
+      if (gl !== g || destroyed) return;
+      if (gl.isContextLost()) return;
+      if (pending.every(sp => gl.getProgramParameter(sp.p, par.COMPLETION_STATUS_KHR))) finish();
+      else setTimeout(poll, 16);
     };
-
     vbo = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -1479,7 +1255,6 @@ function mountPrint(el, def, schema, opts) {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     tex = gl.createTexture();
     fbo = gl.createFramebuffer();
-
     if (def.texture) {
       auxTex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, auxTex);
@@ -1491,53 +1266,37 @@ function mountPrint(el, def, schema, opts) {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, def.textureWrap === 'clamp' ? gl.CLAMP_TO_EDGE : gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     }
-
     c.addEventListener('webglcontextlost', onLost);
-
-    if (par) {poll();} else {finish();}
+    if (par) poll(); else finish();
   }
-
   // frees the context; with keep, the frame on it stays as a 2D picture
   function stop(keep) {
     clearTimeout(idleT); idleT = 0;
-
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
-
-    if (!canvas) {return;}
-
-    if (keep) {keepFrame();}
-
+    if (!canvas) return;
+    if (keep) keepFrame();
     if (stillKind) { still.style.transition = 'none'; still.style.opacity = '1'; }
-
-    const c = canvas; const g = gl;
+    const c = canvas, g = gl;
     canvas = null; gl = form = print = fbo = tex = glyphTex = auxTex = vbo = null;
     texReady = false; starting = false; shown = false; glyphVer = 0;
     c.removeEventListener('webglcontextlost', onLost);
-
-    try { g?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* gone already */ }
-
+    try { g?.getExtension('WEBGL_lose_context')?.loseContext(); } catch (_) { /* gone already */ }
     c.remove();
   }
-
   // the browser took the context back (too many on the page, a GPU reset): try again later, twice
   function onLost(e) {
     e.preventDefault();
     stop(false);
     release(slot);
-
-    if (++losses > 2) {return showFallback('context-lost');}
-
+    if (++losses > 2) return showFallback('context-lost');
     dirty = true;
     setTimeout(sync, 600 * losses);
   }
 
   function ensureGlyphs() {
-    if (!gl) {return;}
-
+    if (!gl) return;
     const c = glyphAtlas();
-
-    if (glyphTex && glyphVer === atlas.version) {return;}
-
+    if (glyphTex && glyphVer === atlas.version) return;
     glyphTex = glyphTex || gl.createTexture();
     glyphVer = atlas.version;
     gl.bindTexture(gl.TEXTURE_2D, glyphTex);
@@ -1547,9 +1306,7 @@ function mountPrint(el, def, schema, opts) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
-
   const onAtlas = () => { if (params.effect === 'ascii') { dirty = true; sync(); } };
-
   atlas.listeners.add(onAtlas);
 
   // the screen and the line pitch grow finer in a small frame (a card's panel), so the object reads as
@@ -1558,13 +1315,11 @@ function mountPrint(el, def, schema, opts) {
   // 2 CSS px, type must stay legible)
   let cellK = 1;
   const cellCss = () => params.cell || CELL[params.effect] * (params.effect === 'halftone' || params.effect === 'engrave' ? cellK : 1);
-
   // texels the raymarch may use for dots and lines: one per CSS pixel of the frame (0.75 x 0.75 once
   // the frame is large), never more than the object's own budget, less on a phone or after slow frames
   const budget = () => {
     const a = el.clientWidth * el.clientHeight;
-
-    return Math.max(40_000, Math.min(def.budget || 480_000, a * (a > 480_000 ? 0.5625 : 1)) * budgetK);
+    return Math.max(40000, Math.min(def.budget || 480000, a * (a > 480000 ? 0.5625 : 1)) * budgetK);
   };
 
   /*
@@ -1576,12 +1331,10 @@ function mountPrint(el, def, schema, opts) {
   */
   function fit() {
     if (applyNarrow()) { state.params = params; dirty = true; }
-
-    const w = Math.max(1, el.clientWidth); const h = Math.max(1, el.clientHeight); const e = params.effect;
+    const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight), e = params.effect;
     const dev = window.devicePixelRatio || 1;
     cellK = clamp(Math.min(w, h) / 720, 0.55, 0.85);
     pixelated = e === 'dither';
-
     if (pixelated) {
       const c = Math.max(1, Math.round(cellCss() * dev));
       W = texW = Math.max(1, Math.ceil((w * dev) / c)); H = texH = Math.max(1, Math.ceil((h * dev) / c));
@@ -1591,7 +1344,6 @@ function mountPrint(el, def, schema, opts) {
       dpr = Math.max(0.5, Math.min(dev, DPR_CAP[e] || 2, Math.sqrt(config.maxCanvasPx / (w * h))));
       W = Math.max(1, Math.round(w * dpr)); H = Math.max(1, Math.round(h * dpr));
       cssW = w; cssH = h;
-
       if (e === 'ascii') {
         const ch = Math.max(4, Math.round(cellCss() * dpr));
         scaleY = ch; scaleX = Math.max(3, Math.round(ch * 0.6));
@@ -1599,52 +1351,37 @@ function mountPrint(el, def, schema, opts) {
         const s = Math.min(1, Math.sqrt((fine ? Math.max(budget(), Math.min(config.fineTexels, W * H)) : budget()) / (W * H)));
         scaleX = scaleY = 1 / s;
       }
-
       texW = Math.max(1, Math.ceil(W / scaleX)); texH = Math.max(1, Math.ceil(H / scaleY));
-
       if (e !== 'ascii') { scaleX = W / texW; scaleY = H / texH; }
     }
-
     placeStill();
-
-    if (!canvas) {return;}
-
+    if (!canvas) return;
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
-
-    Object.assign(canvas.style, { width: `${cssW  }px`, height: `${cssH  }px`, imageRendering: pixelated ? 'pixelated' : '' });
-
-    if (!gl || starting) {return;}
-
+    Object.assign(canvas.style, { width: cssW + 'px', height: cssH + 'px', imageRendering: pixelated ? 'pixelated' : '' });
+    if (!gl || starting) return;
     if (!texReady || tex.w !== texW || tex.h !== texH) {
       gl.bindTexture(gl.TEXTURE_2D, tex);
-
-      if (half) {gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, texW, texH, 0, gl.RGBA, gl.HALF_FLOAT, null);}
-      else {gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, texW, texH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);}
-
+      if (half) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, texW, texH, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, texW, texH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && half) {
-        half = false; texReady = false; gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-
- return fit();
+        half = false; texReady = false; gl.bindFramebuffer(gl.FRAMEBUFFER, null); return fit();
       }
-
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       tex.w = texW; tex.h = texH; texReady = true;
     }
-
-    if (e === 'ascii') {ensureGlyphs();}
+    if (e === 'ascii') ensureGlyphs();
   }
 
   // camera, object turn, light: everything the form pass needs this frame
   function frameUniforms() {
     const cam = def.camera || {};
-    const elev = (cam.elev ?? 16) * DEG; const D = cam.dist ?? 6;
+    const elev = (cam.elev ?? 16) * DEG, D = cam.dist ?? 6;
     const piv = def.pivot || [0, 0.5, 0];
     const T = [piv[0], cam.target ?? piv[1], piv[2]];
     const ro = [T[0], T[1] + D * Math.sin(elev), T[2] + D * Math.cos(elev)];
@@ -1658,24 +1395,21 @@ function mountPrint(el, def, schema, opts) {
     const pxPerUnit = params.size * Math.min(W / (2 * ex[0]), H / (2 * ex[1]));
     const focal = (pxPerUnit * D) / md;
     // the object turns, then leans toward the pointer a few degrees
-    const tiltY = state.hover * state.mx * 9 * DEG; const tiltX = -state.hover * state.my * 6 * DEG;
+    const tiltY = state.hover * state.mx * 9 * DEG, tiltX = -state.hover * state.my * 6 * DEG;
     const Rm = mul3(rotX(tiltX), rotY(state.yaw + tiltY));
     const M = transpose(Rm);
     // key light (camera space, x right, y up, z toward the viewer): upper left at rest, swung about the
     // vertical by params.light, toward the pointer on hover
-    const b0 = def.light || [-0.42, 1.3, 0.72]; const la = params.light * DEG;
+    const b0 = def.light || [-0.42, 1.3, 0.72], la = params.light * DEG;
     let lc = norm([b0[0] * Math.cos(la) + b0[2] * Math.sin(la), b0[1], -b0[0] * Math.sin(la) + b0[2] * Math.cos(la)]);
-
     if (state.hover > 0.001) {
       const hl = norm([state.mx * 0.95, clamp(0.85 + state.my * 0.7, 0.35, 1.6), 0.78]);
       lc = norm(lc.map((v, i) => v + (hl[i] - v) * state.hover * (def.hoverLight ?? 1)));
     }
-
     const toWorld = c => norm([0, 1, 2].map(i => right[i] * c[0] + up[i] * c[1] - fwd[i] * c[2]));
-    const L = toWorld(lc); const F = toWorld([0.62, 0.22, 0.75]);
+    const L = toWorld(lc), F = toWorld([0.62, 0.22, 0.75]);
     const LD = (def.lightDist || 4) * R / 0.5;
     const pitch = cellCss() * dpr;
-
     return {
       u_ro: ro, u_cam: colMajor([right[0], up[0], fwd[0], right[1], up[1], fwd[1], right[2], up[2], fwd[2]]),
       u_rot: colMajor(M), u_pivot: piv, u_light: [piv[0] + L[0] * LD, piv[1] + L[1] * LD, piv[2] + L[2] * LD], u_fill: F, u_focal: focal,
@@ -1688,35 +1422,27 @@ function mountPrint(el, def, schema, opts) {
 
   function setU(prog, name, v) {
     const l = prog.loc[name];
-
-    if (l == null) {return;}
-
-    if (typeof v === 'number') {gl.uniform1f(l, v);}
-    else if (v.length === 2) {gl.uniform2fv(l, v);}
-    else if (v.length === 3) {gl.uniform3fv(l, v);}
-    else if (v.length === 4) {gl.uniform4fv(l, v);}
-    else if (v.length === 9) {gl.uniformMatrix3fv(l, false, v);}
+    if (l == null) return;
+    if (typeof v === 'number') gl.uniform1f(l, v);
+    else if (v.length === 2) gl.uniform2fv(l, v);
+    else if (v.length === 3) gl.uniform3fv(l, v);
+    else if (v.length === 4) gl.uniform4fv(l, v);
+    else if (v.length === 9) gl.uniformMatrix3fv(l, false, v);
   }
 
   function render(plate = false) {
-    if (!gl || !print || starting || gl.isContextLost()) {return;}   // not built yet, or gone
-
+    if (!gl || !print || starting || gl.isContextLost()) return;   // not built yet, or gone
     // a render at rest is drawn once, sharp: the march at up to one texel per canvas pixel
     const f = params.effect === 'render' && !plate && !running();
-
     if (f !== fine) { fine = f; texReady = false; }
-
-    if (!texReady) {fit();}
-
+    if (!texReady) fit();
     const dark = isDarkPaper(palette);
     const fu = frameUniforms();
     // pass A
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.viewport(0, 0, texW, texH);
     gl.useProgram(form.p);
-
-    for (const [k, v] of Object.entries(fu)) {setU(form, k, v);}
-
+    for (const [k, v] of Object.entries(fu)) setU(form, k, v);
     setU(form, 'u_res', [texW, texH]);
     setU(form, 'u_scale', [scaleX, scaleY]);
     setU(form, 'u_full', [W, H]);
@@ -1737,24 +1463,17 @@ function mountPrint(el, def, schema, opts) {
     setU(form, 'u_contrast', params.contrast);
     setU(form, 'u_k', state.k);
     setU(form, 'u_render', rend ? (plate ? 2 : 1) : 0);
-
     if (rend) {
       setU(form, 'u_expo', def.exposure || 1);
       setU(form, 'u_paperC', hexRgb(palette.bg).map(toLin));
       setU(form, 'u_shadowC', hexRgb(shadowHex()));
       setU(form, 'u_poolC', hexRgb(mixColor(palette.bg, palette.ink, 0.3)));
     }
-
-    if (form.loc.u_steps) {gl.uniform1i(form.loc.u_steps, steps);}
-
-    if (form.loc.u_shSteps) {gl.uniform1i(form.loc.u_shSteps, def.shadowSteps || 32);}
-
+    if (form.loc.u_steps) gl.uniform1i(form.loc.u_steps, steps);
+    if (form.loc.u_shSteps) gl.uniform1i(form.loc.u_shSteps, def.shadowSteps || 32);
     if (auxTex && form.loc.u_aux) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, auxTex); gl.uniform1i(form.loc.u_aux, 1); }
-
     const blank = window.__printBreak === 'empty';   // tests: a GPU that draws nothing
-
-    if (blank) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); } else {gl.drawArrays(gl.TRIANGLES, 0, 3);}
-
+    if (blank) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); } else gl.drawArrays(gl.TRIANGLES, 0, 3);
     // pass B
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, W, H);
@@ -1762,11 +1481,8 @@ function mountPrint(el, def, schema, opts) {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.uniform1i(print.loc.u_tex, 0);
-
-    if (params.effect === 'ascii') {ensureGlyphs();}
-
+    if (params.effect === 'ascii') ensureGlyphs();
     if (glyphTex && print.loc.u_glyph) { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, glyphTex); gl.uniform1i(print.loc.u_glyph, 2); }
-
     const e = params.effect;
     const pitch = cellCss() * dpr;
     setU(print, 'u_texSize', [texW, texH]);
@@ -1781,51 +1497,39 @@ function mountPrint(el, def, schema, opts) {
     setU(print, 'u_glyphN', RAMP.length);
     setU(print, 'u_alpha', params.transparent ? 1 : 0);
     setU(print, 'u_body', e === 'ascii' ? 0 : params.body);
-    const {ink} = palette; const acc = params.accent ? palette.accent : ink;
+    const ink = palette.ink, acc = params.accent ? palette.accent : ink;
     setU(print, 'u_paper', hexRgb(palette.bg));
     setU(print, 'u_paperIn', hexRgb(palette.surface));
     setU(print, 'u_ink', hexRgb(ink));
     setU(print, 'u_acc', hexRgb(acc));
     setU(print, 'u_floor', hexRgb(mixColor(ink, palette.bg, dark ? 0.3 : 0.18)));
-
-    if (blank) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); } else {gl.drawArrays(gl.TRIANGLES, 0, 3);}
-
-    if (plate) {return;}
-
+    if (blank) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); } else gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (plate) return;
     // the first frame: a shader can build and still draw nothing on some GPU; then the poster stays
     if (!checked) {
       checked = true;
-
-      if (frameEmpty()) { console.error(`print3d: ${def.id}: the first frame came out empty`); release(slot); showFallback('empty-frame');
-
- return; }
+      if (frameEmpty()) { console.error(`print3d: ${def.id}: the first frame came out empty`); release(slot); showFallback('empty-frame'); return; }
     }
-
     dirty = false; reveal();
   }
-
   // true when the canvas just drawn shows nothing: no opaque pixel off the paper (or, printed clear
   // over a ground, no pixel with ink); a canvas left clear is empty either way. Read straight from
   // the drawing buffer, 32 whole rows across the frame, so thin strokes (type, wire) are never
   // missed as they are in a scaled-down copy
   let checked = false;
-
   function frameEmpty() {
     try {
-      const P = hexRgb(palette.bg).map(v => v * 255); const row = new Uint8Array(W * 4);
+      const P = hexRgb(palette.bg).map(v => v * 255), row = new Uint8Array(W * 4);
       let hits = 0;
-
       for (let k = 0; k < 32 && hits < 4; k++) {
         gl.readPixels(0, Math.min(H - 1, Math.floor(((k + 0.5) / 32) * H)), W, 1, gl.RGBA, gl.UNSIGNED_BYTE, row);
-
         for (let i = 0; i < row.length; i += 4) {
           // premultiplied: an opaque frame is compared with the paper, a clear one by its alpha
-          if (row[i + 3] > 20 && (params.transparent || Math.abs(row[i] - P[0]) + Math.abs(row[i + 1] - P[1]) + Math.abs(row[i + 2] - P[2]) > 24)) {hits++;}
+          if (row[i + 3] > 20 && (params.transparent || Math.abs(row[i] - P[0]) + Math.abs(row[i + 1] - P[1]) + Math.abs(row[i + 2] - P[2]) > 24)) hits++;
         }
       }
-
       return hits < 4;
-    } catch { return false; }   // a buffer that cannot be read is not proof of an empty one
+    } catch (_) { return false; }   // a buffer that cannot be read is not proof of an empty one
   }
 
   // per-frame state: turn, eased pointer, step tween, object update
@@ -1833,128 +1537,80 @@ function mountPrint(el, def, schema, opts) {
     const turn = def.turn || { mode: 'spin', speed: 8 };
     const target = turnOn() ? 1 : 0;
     state.turnK += (target - state.turnK) * (1 - Math.exp(-dt * 3));
-
-    if (Math.abs(target - state.turnK) < 2e-3) {state.turnK = target;}
-
+    if (Math.abs(target - state.turnK) < 2e-3) state.turnK = target;
     state.t += dt * state.turnK;   // the turn's own clock: it stops when the turn is paused
     state.time += dt;
-
     if (turn.mode === 'custom') { /* the object's update() turns it */ }
-    else if (turn.mode === 'sway') {state.yaw = params.angle * DEG + (turn.amp || 30) * DEG * Math.sin((state.t * params.speed * 2 * Math.PI) / (turn.period || 16));}
-    else {state.yaw += dt * state.turnK * (turn.speed || 8) * params.speed * DEG;}
-
+    else if (turn.mode === 'sway') state.yaw = params.angle * DEG + (turn.amp || 30) * DEG * Math.sin((state.t * params.speed * 2 * Math.PI) / (turn.period || 16));
+    else state.yaw += dt * state.turnK * (turn.speed || 8) * params.speed * DEG;
     const k = 1 - Math.exp(-dt * 6);
     state.mx += (state.mxT - state.mx) * k;
     state.my += (state.myT - state.my) * k;
     state.hover += (state.hoverT - state.hover) * (1 - Math.exp(-dt * 4));
-
-    if (state.hoverT === 0 && state.hover < 0.002) {state.hover = 0;}
-
+    if (state.hoverT === 0 && state.hover < 0.002) state.hover = 0;
     const st = def.stepTime || 0.9;
-
-    if (state.step < state.stepT) {state.step = Math.min(state.stepT, state.step + dt / st);}
-    else if (state.step > state.stepT) {state.step = Math.max(state.stepT, state.step - dt / st);}
-
+    if (state.step < state.stepT) state.step = Math.min(state.stepT, state.step + dt / st);
+    else if (state.step > state.stepT) state.step = Math.max(state.stepT, state.step - dt / st);
     state.kick += dt;
-
-    if (def.update) {Object.assign(state, def.update(state, dt) || {});}
+    if (def.update) Object.assign(state, def.update(state, dt) || {});
   }
 
   function loop(ts) {
     raf = 0;
-
-    if (!running()) { if (gl && print && !starting) {render();}
-
- sync();
-
- return; }
-
+    if (!running()) { if (gl && print && !starting) render(); sync(); return; }
     const dt = last ? Math.min((ts - last) / 1000, 0.1) : 0;
     last = ts;
     advance(dt);
     render();
-
-    if (dt > 0) {adapt(dt);}
-
+    if (dt > 0) adapt(dt);
     raf = requestAnimationFrame(loop);
   }
-
   // slow frames: fewer form texels for dots and lines, fewer march steps for dither and type; under
   // 30 fps the turn stops (the pointer and the step still answer)
   function adapt(dt) {
-    if (!config.adapt) {return;}
-
-    if (perf.warm < 40) { perf.warm++;
-
- return; }
-
+    if (!config.adapt) return;
+    if (perf.warm < 40) { perf.warm++; return; }
     perf.n++; perf.sum += dt;
-
-    if (perf.n < 60) {return;}
-
+    if (perf.n < 60) return;
     const avg = perf.sum / perf.n;
     perf.fps = Math.round(1 / avg);
     perf.n = perf.sum = 0;
-
-    if (avg <= 1 / 50) {return;}
-
+    if (avg <= 1 / 50) return;
     const e = params.effect;
-
-    if (e !== 'dither' && e !== 'ascii' && budget() > 90_000) { budgetK *= 0.75; fit(); }
-    else if (steps > 56) {steps = Math.round(steps * 0.8);}
-
-    if (avg > 1 / 30 && (e === 'dither' || e === 'ascii' || budget() <= 90_000) && steps <= 56 && !slow) { slow = true; syncPause(); }
+    if (e !== 'dither' && e !== 'ascii' && budget() > 90000) { budgetK *= 0.75; fit(); }
+    else if (steps > 56) steps = Math.round(steps * 0.8);
+    if (avg > 1 / 30 && (e === 'dither' || e === 'ascii' || budget() <= 90000) && steps <= 56 && !slow) { slow = true; syncPause(); }
   }
-
   // a still frame: the rest pose, the step as it stands (a click's impulse shown part way through)
   function restFrame() {
-    if (!gl || !print || starting) {return;}
-
+    if (!gl || !print || starting) return;
     state.yaw = params.angle * DEG;
     state.t = 0;
     state.step = state.stepT;
     state.hover = 0;
     state.turnK = 0;
-
-    if (def.update) {Object.assign(state, def.update(state, 0) || {});}
-
+    if (def.update) Object.assign(state, def.update(state, 0) || {});
     render();
   }
-
   // the one place that decides: take a context, draw, run the frame loop, or keep the frame and free it
   function sync() {
-    if (destroyed || failed) {return;}
-
-    if (!gl) { if (wants() && acquire(slot)) {start();}
-
- return; }
-
-    if (starting || !print) {return;}
-
+    if (destroyed || failed) return;
+    if (!gl) { if (wants() && acquire(slot)) start(); return; }
+    if (starting || !print) return;
     if (running()) {
       if (idleT) { clearTimeout(idleT); idleT = 0; }
-
       if (!raf) { last = 0; raf = requestAnimationFrame(loop); }
-
       return;
     }
-
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
-
-    if (dirty && !document.hidden) { if (reduced()) {restFrame();} else {render();} }
-
-    if (hold) {return;}
-
+    if (dirty && !document.hidden) { if (reduced()) restFrame(); else render(); }
+    if (hold) return;
     // off screen, or under reduced motion (nothing moves, so the still frame is the picture): keep the
     // frame and free the context at once
-    if (!near || document.hidden || (reduced() && !wants())) { stop(true); release(slot);
-
- return; }
-
+    if (!near || document.hidden || (reduced() && !wants())) { stop(true); release(slot); return; }
     if (!wants() && !idleT) {
       idleT = setTimeout(() => {
         idleT = 0;
-
         if (gl && !starting && !running() && !wants()) { stop(true); release(slot); }
       }, config.idleMs);
     }
@@ -1964,25 +1620,18 @@ function mountPrint(el, def, schema, opts) {
   const box = el.closest('[data-ui-pause-host], .panel__screen, .panel, .frame');
   const pauseHost = box && box !== el ? box : el;
   let pauseBtn = null;
-
   function syncPause() {
     // no button on a poster: only once the object has drawn a frame of its own and so can turn
     const want = params.turn > 0 && !reduced() && !slow && !failed && drawnOnce;
-
-    if (!want) { if (pauseBtn) { pauseBtn.remove(); pauseBtn = null; }
-
- return; }
-
+    if (!want) { if (pauseBtn) { pauseBtn.remove(); pauseBtn = null; } return; }
     if (!pauseBtn) {
-      if (pauseHost !== el && pauseHost.querySelector(':scope > .loop-pause')) {return;}   // the page put its own there
-
+      if (pauseHost !== el && pauseHost.querySelector(':scope > .loop-pause')) return;   // the page put its own there
       pauseBtn = document.createElement('button');
       pauseBtn.type = 'button';
       pauseBtn.className = 'loop-pause print3d-pause';
       pauseBtn.addEventListener('click', e => { e.stopPropagation(); userPaused ? ctrl.resume() : ctrl.pause(); });
-      pauseHost.append(pauseBtn);
+      pauseHost.appendChild(pauseBtn);
     }
-
     pauseBtn.setAttribute('aria-label', userPaused ? `Play ${def.name.toLowerCase()} animation` : `Pause ${def.name.toLowerCase()} animation`);
     pauseBtn.setAttribute('aria-pressed', String(userPaused));
     pauseBtn.innerHTML = userPaused ? PLAY_SVG : PAUSE_SVG;
@@ -1990,47 +1639,34 @@ function mountPrint(el, def, schema, opts) {
 
   /* ---------- pointer, click, keyboard */
   const onMove = e => {
-    if (!params.interactive || reduced()) {return;}
-
+    if (!params.interactive || reduced()) return;
     const r = el.getBoundingClientRect();
     state.mxT = clamp(((e.clientX - r.left) / r.width) * 2 - 1, -1, 1);
     state.myT = clamp(1 - ((e.clientY - r.top) / r.height) * 2, -1, 1);
-
-    if (e.pointerType !== 'touch') {state.hoverT = 1;}
-
+    if (e.pointerType !== 'touch') state.hoverT = 1;
     sync();
   };
-
   const onLeave = () => { state.hoverT = 0; sync(); };
-
   // the pointer came onto the card: take a context now, so it is ready when the pointer reaches the object
   const card = el.closest('.card, article, [data-print-card]') || el;
-
   const onWarm = () => {
-    if (!params.interactive || reduced()) {return;}
-
+    if (!params.interactive || reduced()) return;
     warmUntil = performance.now() + 4000;
     clearTimeout(warmT); warmT = setTimeout(sync, 4100);
     sync();
   };
-
   const act = on => {
-    if (!params.interactive) {return;}
-
+    if (!params.interactive) return;
     if (def.step === 'impulse') { if (on !== false) { state.kick = reduced() ? (def.kickStill ?? 0.8) : 0; state.kicks++; } }
-    else {state.stepT = on == null ? (state.stepT > 0.5 ? 0 : 1) : on ? 1 : 0;}
-
-    if (toggle) {hit.setAttribute('aria-pressed', String(state.stepT > 0.5));}
-
+    else state.stepT = on == null ? (state.stepT > 0.5 ? 0 : 1) : on ? 1 : 0;
+    if (toggle) hit.setAttribute('aria-pressed', String(state.stepT > 0.5));
     dirty = true;
     sync();
   };
-
   const onClick = () => act(null);
   const onKey = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(null); } };
   const onFocus = () => { focused = true; sync(); };
   const onBlur = () => { focused = false; sync(); };
-
   hit.addEventListener('pointermove', onMove, { passive: true });
   hit.addEventListener('pointerleave', onLeave, { passive: true });
   hit.addEventListener('click', onClick);
@@ -2048,51 +1684,43 @@ function mountPrint(el, def, schema, opts) {
   */
   const groundDrawn = () => !ground || !!(ground.style.background || ground.style.backgroundImage || ground.dataset.fxFallback != null ||
     ground.querySelector(':scope > canvas.fx-canvas.is-baked, :scope > canvas.fx-canvas[style*="opacity: 1"]'));
-
   let paperKey = null;
-
   function applyPalette() {
     el.style.setProperty('--print3d-ring', palette.ink);
     el.style.setProperty('--print3d-ring-in', params.transparent ? palette.surface : palette.bg);
     const own = !params.transparent || (!!ground && !groundDrawn());
     const key = own ? palette.bg : '';
-
-    if (key === paperKey) {return;}   // unchanged: no style write (the ground's observer would see it)
-
+    if (key === paperKey) return;   // unchanged: no style write (the ground's observer would see it)
     paperKey = key;
     el.dataset.printPaper = own ? 'own' : 'ground';
     el.style.backgroundColor = key;
   }
-
   applyPalette();
   loadPoster();
   fit();
   syncPause();
 
   // in view: frames run; near (40% of a screen away): a context may be taken or kept
-  const io = new IntersectionObserver(es => { inView = es.at(-1).isIntersecting; sync(); }, { rootMargin: '0px' });
-  const nearIO = new IntersectionObserver(es => { near = es.at(-1).isIntersecting; sync(); }, { rootMargin: '40% 0px' });
+  const io = new IntersectionObserver(es => { inView = es[es.length - 1].isIntersecting; sync(); }, { rootMargin: '0px' });
+  const nearIO = new IntersectionObserver(es => { near = es[es.length - 1].isIntersecting; sync(); }, { rootMargin: '40% 0px' });
   io.observe(el); nearIO.observe(el);
   const ro = new ResizeObserver(() => { fit(); dirty = true; sync(); });
   ro.observe(el);
   const onVis = () => sync();
   const onReduced = () => { syncPause(); dirty = true; sync(); };
-
   document.addEventListener('visibilitychange', onVis);
   reducedQuery?.addEventListener?.('change', onReduced);
   // the ground's palette arrives when system.js lights it (or changes with a theme switch)
-  let mo = null; let paperMo = null;
-
+  let mo = null, paperMo = null;
   if (ground && !opts.palette) {
     mo = new MutationObserver(() => ctrl.setPalette(null));
     mo.observe(ground, { attributes: true, attributeFilter: ['data-fx-palette'] });
   }
-
   // the ground draws (its canvas comes in or fades up, its stand-in is set) or is cleared for a new
   // bake: the own paper goes or comes back
   if (ground) {
     el.style.transition = 'background-color 320ms ease';
-    paperMo = new MutationObserver(ms => { if (ms.some(m => m.target !== el && !el.contains(m.target))) {applyPalette();} });
+    paperMo = new MutationObserver(ms => { if (ms.some(m => m.target !== el && !el.contains(m.target))) applyPalette(); });
     paperMo.observe(ground, { attributes: true, attributeFilter: ['style', 'class', 'data-fx-fallback'], childList: true, subtree: true });
   }
 
@@ -2106,33 +1734,24 @@ function mountPrint(el, def, schema, opts) {
     set(next) {
       params = resolve(schema, { ...params, ...next }); state.params = params;
       setRole(); applyPalette(); syncPause(); fit();
-
-      if (stillKind === 'poster') {drawPoster();}
-
+      if (stillKind === 'poster') drawPoster();
       dirty = true; sync();
-
       return params;
     },
     /** a palette { bg, surface, ink, muted, accent, accentInk }, or null to read it again from the page or the ground */
     setPalette(p) {
-      if (p) {opts = { ...opts, palette: p };}
-
+      if (p) opts = { ...opts, palette: p };
       const next = normalizePalette(p || pagePalette());
-
-      if (JSON.stringify(next) === JSON.stringify(palette)) {return;}   // the same colours: keep the frame
-
+      if (JSON.stringify(next) === JSON.stringify(palette)) return;   // the same colours: keep the frame
       palette = next;
       applyPalette();
-
-      if (!shown) {loadPoster(true);}
-
+      if (!shown) loadPoster(true);
       dirty = true; sync();
     },
     step(on) { act(on); },
     /** keeps a live context until release() (tests, make-fallbacks.html); resolves once it can draw */
     ready() {
       hold = true; sync();
-
       return new Promise(res => { const t = () => ((gl && print && !starting) || failed || destroyed ? res(ctrl) : setTimeout(t, 30)); t(); });
     },
     release() { hold = false; sync(); },
@@ -2140,32 +1759,17 @@ function mountPrint(el, def, schema, opts) {
     pose({ t = state.t, mx = 0, my = 0, hover = 0, step, kick } = {}) {
       userPaused = true; syncPause();
       state.t = 0; state.time = 0; state.yaw = params.angle * DEG; state.spin = 0; state.own = null; state.kick = 99; state.turnK = params.turn > 0 ? 1 : 0;
-
       if (step != null) { state.stepT = step; state.step = step; }
-
       state.mx = state.mxT = mx; state.my = state.myT = my; state.hover = state.hoverT = hover;
       const n = Math.max(1, Math.round(t * 30));
-
       for (let i = 0; i < n; i++) { state.turnK = params.turn > 0 ? 1 : 0; advance(t / n); }
-
-      if (kick != null) { state.kick = kick; state.kicks = 1;
-
- if (def.update) {Object.assign(state, def.update(state, 0) || {});} }
-
+      if (kick != null) { state.kick = kick; state.kicks = 1; if (def.update) Object.assign(state, def.update(state, 0) || {}); }
       state.mx = mx; state.my = my; state.hover = hover;
-
       if (raf) { cancelAnimationFrame(raf); raf = 0; }
-
       render();
     },
     /** the canvas as a PNG data URL, drawn now (after ready()); plate: the poster's plates (make-fallbacks.html) */
-    snapshot(plate = false) { if (!gl) {return '';}
-
- render(plate); const u = canvas.toDataURL('image/png');
-
- if (plate) {render();}
-
- return u; },
+    snapshot(plate = false) { if (!gl) return ''; render(plate); const u = canvas.toDataURL('image/png'); if (plate) render(); return u; },
     get info() {
       return { webgl: gl ? 2 : 0, live: !!gl, pool: pool.live.size, fallback: el.dataset.printFallback || null, size: [W, H], css: [cssW, cssH], dpr, form: [texW, texH], steps, half,
         fps: perf.fps, compileMs: state.compileMs, running: running(), turning: turnOn(), shown, still: stillKind, palette,
@@ -2187,6 +1791,5 @@ function mountPrint(el, def, schema, opts) {
       el.setAttribute('aria-label', label);
     },
   };
-
   return ctrl;
 }

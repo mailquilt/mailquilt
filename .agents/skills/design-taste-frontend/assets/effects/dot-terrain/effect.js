@@ -121,9 +121,7 @@ function tones(P) {
   // the accent marks the crests; one that clashes with a colour ground or barely shows on it is
   // replaced by a strong step of the ink
   let acc = accent;
-
-  if ((kind === 'colour' && color.hueDistance(bg, accent) > 55 && color.contrast(bg, accent) < 2) || color.contrast(bg, accent) < 1.35) {acc = color.mix(bg, ink, 0.85);}
-
+  if ((kind === 'colour' && color.hueDistance(bg, accent) > 55 && color.contrast(bg, accent) < 2) || color.contrast(bg, accent) < 1.35) acc = color.mix(bg, ink, 0.85);
   return {
     dark,
     ground: bg,
@@ -137,7 +135,6 @@ function tones(P) {
 function uniforms({ palette, seed }) {
   const k = tones(palette);
   const a = (seed * 2.399) % (Math.PI * 2);
-
   return {
     u_kGround: color.labVec(k.ground),
     u_kInk: color.labVec(k.ink),
@@ -153,29 +150,26 @@ function uniforms({ palette, seed }) {
 // soft lift of light; one background layer per row
 function fallback({ palette: P, params: prm, height }) {
   const k = tones(P);
-  const Hpx = height || 500; const hz = prm.horizon * 100;
+  const Hpx = height || 500, hz = prm.horizon * 100;
   const Hb = Hpx * (1 - prm.horizon);              // px from the horizon to the bottom edge
   const layers = [];
   // rows in perspective: each one deeper by about one point spacing on screen, smaller and fainter
-  let d = 1; let n = 0; let y = 100;
-
+  let d = 1, n = 0, y = 100;
   for (; n < 30; n++) {
     y = hz + (100 - hz) * (0.985 / d);
     const s = Math.max(2.5, prm.spacing / d);
     const r = Math.max(0.5, (prm.dot / 2) / d);
-    const fog = Math.max(0, (y - hz) / (100 - hz)) ** (0.3 + 1.05 * prm.fog);
+    const fog = Math.pow(Math.max(0, (y - hz) / (100 - hz)), 0.3 + 1.05 * prm.fog);
     const c = color.mix(k.ground, n < 6 && prm.crest > 0 ? color.mix(k.ink, k.acc, 0.3) : k.ink, Math.min(1, prm.opacity * fog));
     const off = (n * 7.3) % s;
     layers.push(`radial-gradient(circle, ${c} ${r.toFixed(2)}px, ${c}00 ${(r + 0.7).toFixed(2)}px) ${off.toFixed(1)}px ${y.toFixed(2)}% / ${s.toFixed(2)}px ${s.toFixed(2)}px repeat-x`);
     d += Math.max(0.05, (0.8 * prm.spacing * d) / Hb);
-
-    if (s <= 2.6) {break;}
+    if (s <= 2.6) break;
   }
-
   // beyond the last row: the points' average tone fading into the haze
   const far = color.mix(k.ground, k.ink, Math.min(0.3, prm.opacity * 0.22));
-  layers.push(`linear-gradient(to bottom, ${k.ground} 0, ${k.haze} ${hz.toFixed(1)}%, ${far} ${Math.min(99, y).toFixed(1)}%, ${k.ground}00 ${Math.min(100, y + 2).toFixed(1)}%)`, k.ground);
-
+  layers.push(`linear-gradient(to bottom, ${k.ground} 0, ${k.haze} ${hz.toFixed(1)}%, ${far} ${Math.min(99, y).toFixed(1)}%, ${k.ground}00 ${Math.min(100, y + 2).toFixed(1)}%)`);
+  layers.push(k.ground);
   return layers.join(', ');
 }
 

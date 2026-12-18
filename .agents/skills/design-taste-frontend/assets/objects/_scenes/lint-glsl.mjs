@@ -13,20 +13,18 @@
   kit.js runs the same glslLint before every compile and shows the scene's still instead of
   compiling a shader that fails it.
 */
+import '../../../scripts/lib/help.mjs';   // first: --help prints the comment at the top and exits before anything runs
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { glslLint, GLSL_PRINT, GLSL_LIB } from './kit.js';
 
-const here = import.meta.dirname;
+const here = path.dirname(fileURLToPath(import.meta.url));
 const OBJECTS = ['product-turntable', 'exploded-layers', 'split-reveal', 'dot-object', 'dither-sequence'];
-let bad = 0; let checked = 0;
-
+let bad = 0, checked = 0;
 const report = (name, problems) => {
   checked++;
-
-  if (!problems.length) {return;}
-
+  if (!problems.length) return;
   bad += problems.length;
   console.log(`${name}\n  ${problems.join('\n  ')}`);
 };
@@ -46,52 +44,40 @@ const MUST_CATCH = {
   'switch as a name': 'void main() { float switch = 1.0; }',
   'image2D as a name': 'void main() { float image2D = 1.0; }',
 };
-
 const MUST_PASS = {
   'exponents and hex': 'void main() { float a = 1e5 + 2.0e-3; uint b = 0x7feb352du; uint c = 1u; }',
   'parameters and a list': 'vec2 rot(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }',
   'a loop': 'void main() { for (float i = 0.0; i < 4.0; i++) { } }',
   'names that only start like a reserved word': 'void main() { vec2 imageUV = vec2(0.0); float sampled = 1.0, flatness = 0.5, inputs = 2.0; }',
 };
-
-for (const [k, src] of Object.entries(MUST_CATCH)) {if (!glslLint(src).length) { bad++; console.log(`the check missed: ${k}`); }}
-
-for (const [k, src] of Object.entries(MUST_PASS)) { const p = glslLint(src);
-
- if (p.length) { bad++; console.log(`the check wrongly flags: ${k}\n  ${p.join('\n  ')}`); } }
+for (const [k, src] of Object.entries(MUST_CATCH)) if (!glslLint(src).length) { bad++; console.log(`the check missed: ${k}`); }
+for (const [k, src] of Object.entries(MUST_PASS)) { const p = glslLint(src); if (p.length) { bad++; console.log(`the check wrongly flags: ${k}\n  ${p.join('\n  ')}`); } }
 
 // 2. the shaders
 const literals = txt => [...txt.matchAll(/\/\*\s*glsl\s*\*\/\s*`([\s\S]*?)`/g)].map(m => ({ body: m[1], line: txt.slice(0, m.index).split('\n').length }));
 const files = process.argv.slice(2);
-
-if (files.length) {
-  for (const f of files) {
-    const txt = fs.readFileSync(f, 'utf-8');
-
-    for (const { body, line } of literals(txt)) {
-      report(`${f}:${line}`, glslLint(body.replaceAll(/\$\{[^}]*\}/g, ' ')).map(p => p.replace(/^line (\d+)/, (_, l) => `line ${line + +l - 1}`)));
-    }
-  }
-} else {
+if (!files.length) {
   report('fx GLSL_LIB (prepended to every scene shader)', glslLint(GLSL_LIB));
   report('kit GLSL_PRINT', glslLint(GLSL_PRINT));
-
   for (const id of OBJECTS) {
     const f = path.join(here, '..', id, 'object.js');
-    const txt = fs.readFileSync(f, 'utf-8');
-
+    const txt = fs.readFileSync(f, 'utf8');
     for (const { body, line } of literals(txt)) {
       // the shader as compiled: the print helpers in, and each turntable form in turn
       const forms = body.includes('${form}') ? [0, 1, 2, 3] : [null];
-
       for (const form of forms) {
-        const src = body.replaceAll('${GLSL_PRINT}', GLSL_PRINT).replaceAll('${form}', String(form)).replaceAll(/\$\{[^}]*\}/g, ' ');
-        report(`${id}/object.js:${line}${form == null ? '' : ` (form ${form})`}`, glslLint(src));
+        const src = body.replace(/\$\{GLSL_PRINT\}/g, GLSL_PRINT).replace(/\$\{form\}/g, String(form)).replace(/\$\{[^}]*\}/g, ' ');
+        report(`${id}/object.js:${line}${form != null ? ` (form ${form})` : ''}`, glslLint(src));
       }
     }
   }
+} else {
+  for (const f of files) {
+    const txt = fs.readFileSync(f, 'utf8');
+    for (const { body, line } of literals(txt)) {
+      report(`${f}:${line}`, glslLint(body.replace(/\$\{[^}]*\}/g, ' ')).map(p => p.replace(/^line (\d+)/, (_, l) => `line ${line + +l - 1}`)));
+    }
+  }
 }
-
 console.log(`${checked} shader source(s) checked, ${bad} problem(s)`);
-
 process.exit(bad ? 1 : 0);
