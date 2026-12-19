@@ -46,6 +46,7 @@ import {
   ProviderConnectionNotFound,
   RateLimited,
   RecentSignInRequired,
+  RecipientSuppressed,
   ScheduleInPast,
   SegmentInUse,
   SegmentNotFound,
@@ -72,6 +73,7 @@ import {
   TemplateNotFound,
   TrackingDomainRequired,
   TrackingDomainUnavailable,
+  TransactionalMessageNotFound,
 } from "@repo/domain";
 import { HttpApiSchema } from "effect/http-api";
 
@@ -391,3 +393,12 @@ export const InvalidIntegrationApiKeyError = InvalidIntegrationApiKey.pipe(
 /** The third-party address verification vendor could not be reached or failed unexpectedly. */
 export const AddressVerificationUnavailableError =
   AddressVerificationUnavailable.pipe(HttpApiSchema.status(502));
+
+/** The recipient address is Suppressed because of a prior bounce or complaint. */
+export const RecipientSuppressedError = RecipientSuppressed.pipe(
+  HttpApiSchema.status(422)
+);
+
+/** No Transactional Message with this ID exists in the Organization. */
+export const TransactionalMessageNotFoundError =
+  TransactionalMessageNotFound.pipe(HttpApiSchema.status(404));

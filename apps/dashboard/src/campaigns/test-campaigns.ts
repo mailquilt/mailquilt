@@ -22,6 +22,7 @@ export const POSTMARK = {
   signsIn: true,
   emailsPerMinute: null,
   defaultForCampaigns: false,
+  defaultForTransactional: false,
   smtp: { host: "smtp.postmarkapp.com", port: 587, security: "starttls" },
 };
 

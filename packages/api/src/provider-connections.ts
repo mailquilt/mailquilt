@@ -9,6 +9,7 @@ import {
   inspectProviderConnection,
   listProviderConnections,
   makeCampaignDefault,
+  makeTransactionalDefault,
   sendTestEmail,
   sesNotificationsUrl,
   updateProviderConnection,
@@ -143,6 +144,12 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
       )
       .handle("makeCampaignDefault", ({ params }) =>
         makeCampaignDefault(params.providerConnectionId).pipe(
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("makeTransactionalDefault", ({ params }) =>
+        makeTransactionalDefault(params.providerConnectionId).pipe(
           asMemberOf(params.organizationId, "admin"),
           signedIn
         )

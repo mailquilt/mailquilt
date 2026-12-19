@@ -260,6 +260,7 @@ describe("no-op state changes skip duplicate security events and alert emails", 
           Schema.decodeUnknownSync(ProviderConnectionSchema)({
             createdAt: NOW,
             defaultForCampaigns: isDefault,
+            defaultForTransactional: isDefault,
             emailsPerMinute: null,
             from: {
               email: "news@example.com",
@@ -287,7 +288,16 @@ describe("no-op state changes skip duplicate security events and alert emails", 
           Layer.succeed(ProviderConnections, {
             all: Effect.succeed([]),
             create: () => Effect.die("unused"),
+            defaultForTransactional: Effect.succeed(Option.none()),
+            get: () => Effect.die("unused"),
             makeCampaignDefault: () =>
+              Effect.sync(() => {
+                const changed = !isDefault;
+                isDefault = true;
+
+                return { changed, connection: makeConnection() };
+              }),
+            makeTransactionalDefault: () =>
               Effect.sync(() => {
                 const changed = !isDefault;
                 isDefault = true;

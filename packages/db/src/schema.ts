@@ -813,6 +813,9 @@ export const providerConnections = pgTable(
     defaultForCampaigns: boolean("default_for_campaigns")
       .notNull()
       .default(false),
+    defaultForTransactional: boolean("default_for_transactional")
+      .notNull()
+      .default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -840,6 +843,9 @@ export const providerConnections = pgTable(
     uniqueIndex("provider_connections_default_for_campaigns_key")
       .on(table.organizationId)
       .where(sql`${table.defaultForCampaigns}`),
+    uniqueIndex("provider_connections_default_for_transactional_key")
+      .on(table.organizationId)
+      .where(sql`${table.defaultForTransactional}`),
     check(
       "provider_connections_emails_per_minute_check",
       sql`${table.emailsPerMinute} between 10 and 60000`
@@ -1571,7 +1577,7 @@ export const apiKeys = pgTable(
     ),
     check(
       "api_keys_scopes_valid_check",
-      sql`${table.scopes} <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write']::text[]`
+      sql`${table.scopes} <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write', 'transactional:send', 'transactional:read']::text[]`
     ),
   ]
 );
@@ -1705,6 +1711,10 @@ export const templates = pgTable(
     updatedAt: updatedAt(),
   },
   (table) => [
+    unique("templates_organization_id_id_key").on(
+      table.organizationId,
+      table.id
+    ),
     index("templates_organization_id_id_idx").on(
       table.organizationId,
       table.id
@@ -1761,6 +1771,115 @@ export const integrations = pgTable(
     check(
       "integrations_credentials_key_version_check",
       sql`${table.credentialsKeyVersion} > 0`
+    ),
+  ]
+);
+
+/**
+ * Single-recipient Transactional Messages (`trx_…`, ADR 0025) validated
+ * synchronously on acceptance (`202 Accepted`) and delivered asynchronously
+ * on the high-priority `send-transactional` queue. Stores rendered `html` and
+ * `text` so Template edits or deletions never affect in-flight sends, optional
+ * 24-hour `idempotency_key` deduplication per Organization, and SES bounce /
+ * complaint timestamps so SNS feedback applies Suppression rules idempotently
+ * without affecting Campaign totals.
+ */
+export const transactionalMessages = pgTable(
+  "transactional_messages",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    toEmail: text("to_email").notNull(),
+    fromName: text("from_name"),
+    fromEmail: text("from_email").notNull(),
+    replyTo: text("reply_to"),
+    subject: text("subject").notNull(),
+    html: text("html").notNull(),
+    text: text("text").notNull(),
+    templateId: text("template_id"),
+    providerConnectionId: text("provider_connection_id"),
+    status: text("status").notNull().default("queued"),
+    providerMessageId: text("provider_message_id"),
+    failureReason: text("failure_reason"),
+    failureDetail: text("failure_detail"),
+    idempotencyKey: text("idempotency_key"),
+    idempotencyExpiresAt: timestamp("idempotency_expires_at", {
+      withTimezone: true,
+    }),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    failedAt: timestamp("failed_at", { withTimezone: true }),
+    hardBouncedAt: timestamp("hard_bounced_at", { withTimezone: true }),
+    softBouncedAt: timestamp("soft_bounced_at", { withTimezone: true }),
+    complainedAt: timestamp("complained_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("transactional_messages_organization_id_id_idx").on(
+      table.organizationId,
+      table.id
+    ),
+    index("transactional_messages_template_idx").on(
+      table.organizationId,
+      table.templateId
+    ),
+    index("transactional_messages_provider_connection_idx").on(
+      table.organizationId,
+      table.providerConnectionId
+    ),
+    index("transactional_messages_provider_message_id_idx")
+      .on(table.organizationId, table.providerMessageId)
+      .where(sql`${table.providerMessageId} is not null`),
+    index("transactional_messages_soft_bounces_idx")
+      .on(
+        table.organizationId,
+        sql`lower(${table.toEmail})`,
+        table.softBouncedAt
+      )
+      .where(sql`${table.softBouncedAt} is not null`),
+    uniqueIndex("transactional_messages_idempotency_key")
+      .on(table.organizationId, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} is not null`),
+    index("transactional_messages_idempotency_expires_at_idx")
+      .on(table.idempotencyExpiresAt)
+      .where(sql`${table.idempotencyExpiresAt} is not null`),
+    // WARNING: the migration narrows this to `on delete set null (template_id)`, which Drizzle can't declare; a regenerated migration would null `organization_id` too.
+    foreignKey({
+      columns: [table.organizationId, table.templateId],
+      foreignColumns: [templates.organizationId, templates.id],
+      name: "transactional_messages_template_fkey",
+    }).onDelete("set null"),
+    // WARNING: the migration narrows this to `on delete set null (provider_connection_id)`, which Drizzle can't declare; a regenerated migration would null `organization_id` too.
+    foreignKey({
+      columns: [table.organizationId, table.providerConnectionId],
+      foreignColumns: [
+        providerConnections.organizationId,
+        providerConnections.id,
+      ],
+      name: "transactional_messages_provider_connection_fkey",
+    }).onDelete("set null"),
+    check(
+      "transactional_messages_status_check",
+      sql`${table.status} in ('queued', 'sending', 'sent', 'failed')`
+    ),
+    check(
+      "transactional_messages_failure_pair_check",
+      sql`(${table.failureReason} is null) = (${table.failureDetail} is null)`
+    ),
+    check(
+      "transactional_messages_failed_state_check",
+      sql`(${table.status} = 'failed') = (${table.failedAt} is not null) and (${table.status} = 'failed') = (${table.failureReason} is not null)`
+    ),
+    check(
+      "transactional_messages_sent_state_check",
+      sql`(${table.status} = 'sent') = (${table.sentAt} is not null)`
+    ),
+    check(
+      "transactional_messages_idempotency_pair_check",
+      sql`(${table.idempotencyKey} is null) = (${table.idempotencyExpiresAt} is null)`
     ),
   ]
 );

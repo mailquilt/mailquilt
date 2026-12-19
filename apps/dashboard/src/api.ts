@@ -84,6 +84,7 @@ const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "ProviderConnectionNotFound",
   "RateLimited",
   "RecentSignInRequired",
+  "RecipientSuppressed",
   "ScheduleInPast",
   "SegmentInUse",
   "SegmentNotFound",
@@ -109,6 +110,7 @@ const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "TooManyRequests",
   "TrackingDomainRequired",
   "TrackingDomainUnavailable",
+  "TransactionalMessageNotFound",
   "Unauthorized",
   "UnprocessableEntity",
 ]);

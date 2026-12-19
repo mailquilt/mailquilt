@@ -253,6 +253,23 @@ const seedTenantTables = (
       insert into templates (id, organization_id, name, format, html, text)
       values (${`tpl_${prefix}_1`}, ${organizationId}, 'Welcome', 'html', '<p>Hi</p>', 'Hi')
     `;
+    yield* sql`
+      insert into transactional_messages (id, organization_id, to_email, from_email, subject, html, text, template_id, provider_connection_id, status, provider_message_id, sent_at)
+      select
+        ${`trx_${prefix}_`} || lpad(g::text, 5, '0'),
+        ${organizationId},
+        ${`trx_${prefix}_`} || g || '@example.com',
+        'news@example.com',
+        'Receipt',
+        '<p>Receipt</p>',
+        'Receipt',
+        ${`tpl_${prefix}_1`},
+        ${connectionId},
+        'sent',
+        ${`trx_msg_${prefix}_`} || g,
+        now()
+      from generate_series(1, ${highVolumeCount}) as g
+    `;
   });
 
 const installBatchRecorder = (tables: readonly string[]) =>
@@ -357,6 +374,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             "suppressions",
             "security_events",
             "contact_import_rows",
+            "transactional_messages",
           ] as const;
 
           yield* Effect.gen(function* seedBothOrgs() {
@@ -427,6 +445,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 readonly api_keys: number;
                 readonly images: number;
                 readonly templates: number;
+                readonly transactional_messages: number;
               }>`
               select
                 (select count(*)::int from organizations where id = ${ORG_ID}) as organizations,
@@ -456,7 +475,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 (select count(*)::int from contact_fields where organization_id = ${ORG_ID}) as contact_fields,
                 (select count(*)::int from api_keys where organization_id = ${ORG_ID}) as api_keys,
                 (select count(*)::int from images where organization_id = ${ORG_ID}) as images,
-                (select count(*)::int from templates where organization_id = ${ORG_ID}) as templates
+                (select count(*)::int from templates where organization_id = ${ORG_ID}) as templates,
+                (select count(*)::int from transactional_messages where organization_id = ${ORG_ID}) as transactional_messages
             `;
 
               const [orgBCounts] = yield* sql<{
@@ -466,6 +486,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 readonly delivery_events: number;
                 readonly images: number;
                 readonly contact_import_rows: number;
+                readonly transactional_messages: number;
               }>`
               select
                 (select count(*)::int from organizations where id = ${OTHER_ORG_ID}) as organizations,
@@ -473,7 +494,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 (select count(*)::int from campaign_recipients where organization_id = ${OTHER_ORG_ID}) as campaign_recipients,
                 (select count(*)::int from delivery_events where organization_id = ${OTHER_ORG_ID}) as delivery_events,
                 (select count(*)::int from images where organization_id = ${OTHER_ORG_ID}) as images,
-                (select count(*)::int from contact_import_rows where organization_id = ${OTHER_ORG_ID}) as contact_import_rows
+                (select count(*)::int from contact_import_rows where organization_id = ${OTHER_ORG_ID}) as contact_import_rows,
+                (select count(*)::int from transactional_messages where organization_id = ${OTHER_ORG_ID}) as transactional_messages
             `;
 
               return { batches, orgACounts, orgBCounts };
@@ -529,6 +551,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             subscriptions: 0,
             suppressions: 0,
             templates: 0,
+            transactional_messages: 0,
           });
 
           assert.deepStrictEqual(verification.orgBCounts, {
@@ -538,6 +561,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             delivery_events: 3,
             images: 2,
             organizations: 1,
+            transactional_messages: 3,
           });
         }),
       // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates a fresh migrated Postgres database, seeds 5,200 rows per high-volume table, and verifies bounded multi-batch Organization deletion.

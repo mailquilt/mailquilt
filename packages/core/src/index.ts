@@ -351,6 +351,7 @@ export {
   deleteProviderConnection,
   inspectProviderConnection,
   makeCampaignDefault,
+  makeTransactionalDefault,
   listProviderConnections,
   ProviderConnections,
   sendTestEmail,
@@ -444,6 +445,21 @@ export {
 } from "./ses-notifications.ts";
 
 export type { SnsMessage } from "./ses-notifications.ts";
+
+export { SendTransactionalMessage } from "./send-transactional-message.ts";
+
+export { sendTransactionalMessageRequest } from "./send-transactional-request.ts";
+
+export {
+  getTransactionalMessage,
+  pruneExpiredTransactionalIdempotencyKeys,
+  TransactionalMessages,
+} from "./transactional-messages.ts";
+
+export type {
+  QueuedTransactionalMessage,
+  TransactionalClaimResult,
+} from "./transactional-messages.ts";
 
 export { DeliveryFeedback } from "./delivery-feedback.ts";
 

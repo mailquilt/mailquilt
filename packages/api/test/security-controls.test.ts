@@ -111,6 +111,21 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(defaultErr._tag, "RecentSignInRequired");
 
+          const transactionalDefaultErr =
+            yield* twoFactor.client.providerConnections
+              .makeTransactionalDefault({
+                params: {
+                  organizationId: organization.id,
+                  providerConnectionId: connection.id,
+                },
+              })
+              .pipe(Effect.flip);
+
+          assert.strictEqual(
+            transactionalDefaultErr._tag,
+            "RecentSignInRequired"
+          );
+
           const deleteConnErr = yield* twoFactor.client.providerConnections
             .delete({
               params: {

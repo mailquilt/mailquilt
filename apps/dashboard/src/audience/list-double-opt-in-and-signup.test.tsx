@@ -224,6 +224,7 @@ describe("List double opt-in and signup form pages", () => {
             {
               createdAt: "2026-11-22T09:00:00.000Z",
               defaultForCampaigns: false,
+              defaultForTransactional: false,
               emailsPerMinute: null,
               from: { email: "news@acme.example", name: "Acme News" },
               id: "pcn_01h455vb4pex5vsknk084sn02q",
@@ -389,6 +390,7 @@ describe("List double opt-in and signup form pages", () => {
             {
               createdAt: "2026-11-22T09:00:00.000Z",
               defaultForCampaigns: false,
+              defaultForTransactional: false,
               emailsPerMinute: null,
               from: { email: "news@acme.example", name: "Acme News" },
               id: "pcn_01h455vb4pex5vsknk084sn02q",

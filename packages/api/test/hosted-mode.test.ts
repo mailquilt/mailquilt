@@ -689,6 +689,23 @@ layer(
           .pipe(Effect.flip);
 
         assert.strictEqual(campaignTestError._tag, "OrganizationSuspended");
+
+        const transactionalSendError = yield* client.transactional
+          .send({
+            headers: {},
+            params: { organizationId: org.id },
+            payload: {
+              html: "<p>Blocked while suspended</p>",
+              subject: "Blocked while suspended",
+              to: "blocked@example.com",
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(
+          transactionalSendError._tag,
+          "OrganizationSuspended"
+        );
         assert.strictEqual((yield* outbox.sent).length, sentCountBefore);
 
         const inviteCreateError = yield* client.invitations

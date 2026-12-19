@@ -31,6 +31,8 @@ export const API_KEY_SCOPES = [
   "campaigns:write",
   "suppressions:read",
   "suppressions:write",
+  "transactional:send",
+  "transactional:read",
 ] as const;
 
 /** One permission scope on an Organization's API key. */

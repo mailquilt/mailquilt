@@ -375,6 +375,7 @@ export {
   newSendingDomainId,
   newTagId,
   newTemplateId,
+  newTransactionalMessageId,
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
   ProviderSetupSessionIdSchema,
@@ -384,6 +385,7 @@ export {
   SuppressionIdSchema,
   TagIdSchema,
   TemplateIdSchema,
+  TransactionalMessageIdSchema,
   UserIdSchema,
 } from "./ids.ts";
 
@@ -407,6 +409,7 @@ export type {
   SuppressionId,
   TagId,
   TemplateId,
+  TransactionalMessageId,
   UserId,
 } from "./ids.ts";
 
@@ -590,6 +593,32 @@ export { SecurityEventPage } from "./security-event-page.ts";
 export { SendFailed } from "./send-failed.ts";
 
 export type { SendFailureReason } from "./send-failed.ts";
+
+export {
+  RecipientSuppressed,
+  TransactionalSuppressionReasonSchema,
+} from "./recipient-suppressed.ts";
+
+export type { TransactionalSuppressionReason } from "./recipient-suppressed.ts";
+
+export { TransactionalMessageNotFound } from "./transactional-message-not-found.ts";
+
+export {
+  IdempotencyKey,
+  SendTransactionalMessageInput,
+  TRANSACTIONAL_DNS_CACHE_TTL_MINUTES,
+  TRANSACTIONAL_IDEMPOTENCY_TTL_HOURS,
+  TransactionalMessage,
+  TransactionalMessageStatusSchema,
+} from "./transactional-message.ts";
+
+export { TransactionalMessageAccepted } from "./transactional-message-accepted.ts";
+
+export type {
+  SendTransactionalMessagePayload,
+  TransactionalMessageStatus,
+  TransactionalVariablesValue,
+} from "./transactional-message.ts";
 
 export { InvalidSegmentDefinition } from "./invalid-segment-definition.ts";
 

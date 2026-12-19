@@ -342,8 +342,9 @@ export const CloudflareCredentials = Schema.Struct({
 
 /**
  * What every Provider Connection has, whichever Provider it sends through.
- * `defaultForCampaigns` marks the one a new Campaign starts with, at most
- * one per Organization.
+ * `defaultForCampaigns` marks the one a new Campaign starts with, and
+ * `defaultForTransactional` marks the one Transactional Messages use when no
+ * override is given, each at most one per Organization.
  */
 export const providerConnectionFields = {
   id: ProviderConnectionIdSchema,
@@ -351,5 +352,6 @@ export const providerConnectionFields = {
   from: Sender,
   emailsPerMinute: Schema.NullOr(EmailsPerMinute),
   defaultForCampaigns: Schema.Boolean,
+  defaultForTransactional: Schema.Boolean,
   createdAt: Schema.DateTimeUtc,
 };

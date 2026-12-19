@@ -1,6 +1,6 @@
 import { assert, layer } from "@effect/vitest";
 import { MailquiltApi } from "@repo/contract";
-import { API_KEY_SCOPES } from "@repo/domain";
+import { API_KEY_SCOPES, TransactionalMessageIdSchema } from "@repo/domain";
 import type {
   ApiKeyId,
   ApiKeyScope,
@@ -20,6 +20,7 @@ import type {
   SuppressionId,
   TagId,
   TemplateId,
+  TransactionalMessageId,
 } from "@repo/domain";
 import { Effect, Redacted, Stream } from "effect";
 import { HttpApi } from "effect/http-api";
@@ -57,6 +58,7 @@ interface MatrixTarget {
   readonly suppressionId: SuppressionId;
   readonly tagId: TagId;
   readonly templateId: TemplateId;
+  readonly transactionalMessageId: TransactionalMessageId;
 }
 
 type MatrixCall = (
@@ -1079,6 +1081,36 @@ const ENDPOINT_AUTH_MATRIX = {
           params: { organizationId, providerConnectionId },
         }),
     },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/transactional-default":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.makeTransactionalDefault({
+          params: { organizationId, providerConnectionId },
+        }),
+    },
+  "POST /api/organizations/:organizationId/transactional/send": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.transactional.send({
+        headers: {},
+        params: { organizationId },
+        payload: {
+          html: "<p>Matrix transactional</p>",
+          subject: "Matrix Transactional",
+          to: "recipient@example.com",
+        },
+      }),
+    scopes: ["transactional:send"],
+  },
+  "GET /api/organizations/:organizationId/transactional/:messageId": {
+    access: "api-key",
+    call: (client, { organizationId, transactionalMessageId }) =>
+      client.transactional.get({
+        params: { messageId: transactionalMessageId, organizationId },
+      }),
+    scopes: ["transactional:read"],
+  },
   "PUT /api/organizations/:organizationId/segments/:segmentId": {
     access: "api-key",
     call: (client, { organizationId, segmentId }) =>
@@ -1397,6 +1429,9 @@ layer(TestApp, { timeout: "2 minutes" })(
             suppressionId: suppression?.id ?? assert.fail(),
             tagId: tag.id,
             templateId: template.id,
+            transactionalMessageId: TransactionalMessageIdSchema.make(
+              "trx_01h455vb4pex5vsknk084sn02q"
+            ),
           };
 
           const entries =

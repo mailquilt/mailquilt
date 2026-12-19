@@ -32,7 +32,7 @@ Every Mailquilt deployment serves its machine-readable OpenAPI 3.1 schema at:
 GET /api/openapi.json
 ```
 
-Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types, or browse all 129 operations directly in the [API Endpoints Reference](/reference).
+Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types, or browse all 132 operations directly in the [API Endpoints Reference](/reference).
 
 ## Authentication
 
@@ -70,6 +70,8 @@ API keys are strictly for **server-to-server** use. Mailquilt does not send `Acc
 | `campaigns:write` | Create, update, duplicate, send, schedule, cancel Campaign schedules, pause, resume, and cancel Campaigns; create, update, and delete Templates and create a Campaign from a Template; upload and delete Images |
 | `suppressions:read` | List Suppressions |
 | `suppressions:write` | Add manual Suppressions and remove manual Suppressions |
+| `transactional:send` | Send single-recipient Transactional Messages (`POST /api/organizations/:organizationId/transactional/send`) |
+| `transactional:read` | Read delivery status and timestamps for a Transactional Message (`GET /api/organizations/:organizationId/transactional/:messageId`) |
 
 ### Session-only endpoints
 
@@ -77,7 +79,7 @@ The following endpoints require a signed-in browser session and reject API keys 
 
 - **Contacts and Campaigns**: Exporting Contacts (`contacts.export`) and sending Campaign test emails (`campaigns.testSend`).
 - **Organizations**: Listing, creating, and reading Organizations, updating postal address or tracking domain, reading or updating built-in address check settings, and deleting an Organization.
-- **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, inspecting connection credentials (`POST /api/organizations/:organizationId/provider-connections/inspect`), setting the Campaign default, fetching the SES notifications URL, creating SES domain identities, creating and reading SES setup sessions, and sending provider test emails.
+- **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, inspecting connection credentials (`POST /api/organizations/:organizationId/provider-connections/inspect`), setting the Campaign or Transactional default, fetching the SES notifications URL, creating SES domain identities, creating and reading SES setup sessions, and sending provider test emails.
 - **Integrations**: Reading, connecting, updating, rotating API keys for, and disconnecting optional customer-owned third-party integrations (such as ZeroBounce address verification).
 - **Sending Domains**: Listing, reading, adding, updating DKIM selectors or return path, checking, previewing or applying Cloudflare DNS records, and removing Sending Domains.
 - **Members and Invitations**: Listing Members, changing roles, removing Members, and listing, creating, resending, revoking, or accepting invitations.
@@ -103,7 +105,7 @@ Every Organization-scoped endpoint names the Organization in its path (`/api/org
 | `imp_` | Contact CSV import   | `sup_` | Suppression            |
 | `lst_` | List                 | `sec_` | Security Event         |
 | `seg_` | Segment              | `tag_` | Tag                    |
-| `int_` | Integration          |        |                        |
+| `int_` | Integration          | `trx_` | Transactional Message  |
 
 ### Cursor pagination
 

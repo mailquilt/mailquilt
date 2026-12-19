@@ -205,12 +205,14 @@ interface ConnectionRow {
   readonly signsIn: boolean;
   readonly emailsPerMinute: number | null;
   readonly defaultForCampaigns: boolean;
+  readonly defaultForTransactional: boolean;
   readonly createdAt: Date;
 }
 
 const connectionColumns = {
   createdAt: providerConnections.createdAt,
   defaultForCampaigns: providerConnections.defaultForCampaigns,
+  defaultForTransactional: providerConnections.defaultForTransactional,
   emailsPerMinute: providerConnections.emailsPerMinute,
   fromEmail: providerConnections.fromEmail,
   fromName: providerConnections.fromName,
@@ -226,6 +228,7 @@ const toConnection = (row: ConnectionRow) =>
     const basics = {
       createdAt: DateTime.fromDateUnsafe(row.createdAt),
       defaultForCampaigns: row.defaultForCampaigns,
+      defaultForTransactional: row.defaultForTransactional,
       emailsPerMinute: row.emailsPerMinute,
       from: {
         email: row.fromEmail,
@@ -311,6 +314,41 @@ export const ProviderConnectionsLive = Layer.effect(
         return yield* pipe(rows, Effect.forEach(toConnection));
       }).pipe(Effect.orDie),
 
+      defaultForTransactional: Effect.gen(function* getTransactionalDefault() {
+        const organization = yield* currentOrganizationId;
+
+        const [row] = yield* db
+          .select(connectionColumns)
+          .from(providerConnections)
+          .where(
+            and(
+              eq(providerConnections.organizationId, organization),
+              eq(providerConnections.defaultForTransactional, true)
+            )
+          );
+
+        return row === undefined
+          ? Option.none()
+          : Option.some(yield* toConnection(row));
+      }).pipe(Effect.orDie),
+
+      get: (id) =>
+        Effect.gen(function* getConnection() {
+          const organization = yield* currentOrganizationId;
+
+          const [row] = yield* db
+            .select(connectionColumns)
+            .from(providerConnections)
+            .where(inOrganization(organization, id))
+            .pipe(Effect.orDie);
+
+          if (row === undefined) {
+            return yield* new ProviderConnectionNotFound();
+          }
+
+          return yield* toConnection(row);
+        }),
+
       create: (connection) =>
         Effect.gen(function* createOrganizationConnection() {
           const organization = yield* currentOrganizationId;
@@ -357,6 +395,11 @@ export const ProviderConnectionsLive = Layer.effect(
                 select 1 from ${providerConnections}
                 where ${providerConnections.organizationId} = ${organization}
                   and ${providerConnections.defaultForCampaigns}
+              )`,
+                    defaultForTransactional: sql`not exists (
+                select 1 from ${providerConnections}
+                where ${providerConnections.organizationId} = ${organization}
+                  and ${providerConnections.defaultForTransactional}
               )`,
                     provider: connection.provider,
                     settings: yield* settingsOf(connection),
@@ -423,6 +466,69 @@ export const ProviderConnectionsLive = Layer.effect(
                 const [made] = yield* db
                   .update(providerConnections)
                   .set({ defaultForCampaigns: true })
+                  .where(inOrganization(organization, id))
+                  .returning(connectionColumns)
+                  .pipe(Effect.orDie);
+
+                if (made === undefined) {
+                  return yield* new ProviderConnectionNotFound();
+                }
+
+                const connection = yield* toConnection(made);
+
+                return { changed: true, connection };
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      // WARNING: the partial unique index allows one transactional default per Organization at every moment, so the old default is cleared before the new one is set, with the Organization's defaults locked.
+      makeTransactionalDefault: (id) =>
+        Effect.gen(function* makeOrganizationTransactionalDefault() {
+          const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* makeTransactionalDefault() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [existing] = yield* db
+                  .select(connectionColumns)
+                  .from(providerConnections)
+                  .where(inOrganization(organization, id))
+                  .pipe(Effect.orDie);
+
+                if (existing === undefined) {
+                  return yield* new ProviderConnectionNotFound();
+                }
+
+                if (existing.defaultForTransactional) {
+                  const connection = yield* toConnection(existing);
+
+                  return { changed: false, connection };
+                }
+
+                yield* db
+                  .update(providerConnections)
+                  .set({ defaultForTransactional: false })
+                  .where(
+                    and(
+                      eq(providerConnections.organizationId, organization),
+                      eq(providerConnections.defaultForTransactional, true)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                const [made] = yield* db
+                  .update(providerConnections)
+                  .set({ defaultForTransactional: true })
                   .where(inOrganization(organization, id))
                   .returning(connectionColumns)
                   .pipe(Effect.orDie);

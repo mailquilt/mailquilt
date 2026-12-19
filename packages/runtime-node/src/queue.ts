@@ -22,6 +22,7 @@ import type {
   SmtpProvider,
   SendingDomains,
   SystemMailer,
+  TransactionalMessages,
 } from "@repo/core";
 import {
   BatchDeferred,
@@ -32,6 +33,7 @@ import {
   pruneAbandonedContactImports,
   pruneExpiredSecurityEvents,
   pruneExpiredSetupSessions,
+  pruneExpiredTransactionalIdempotencyKeys,
   Queue,
   QUEUE_RETRIES,
   QUEUE_RETRY_DELAY_SECONDS,
@@ -67,6 +69,8 @@ import type { BamEvent, BamStatusSummary } from "pg-boss";
 
 const MESSAGES_QUEUE = "mailquilt";
 
+export const TRANSACTIONAL_QUEUE = "send-transactional";
+
 const MAINTENANCE_QUEUE = "maintenance";
 
 const MARGIN_SECONDS = 300;
@@ -80,6 +84,9 @@ const BATCH_EXPIRES_IN_SECONDS =
   SEND_BATCH_SIZE * (LONGEST_SLOT_WAIT_SECONDS + SEND_TIMEOUT_SECONDS) +
   MARGIN_SECONDS;
 
+const TRANSACTIONAL_EXPIRES_IN_SECONDS =
+  LONGEST_SLOT_WAIT_SECONDS + SEND_TIMEOUT_SECONDS + MARGIN_SECONDS;
+
 // WARNING: without a heartbeat, a batch whose worker was killed mid-send waits out its expiry, over an hour and a half, before another worker retries it (ADR 0014).
 const HEARTBEAT_SECONDS = 30;
 
@@ -87,6 +94,15 @@ const EVERY_DAY_AT_3_UTC = "0 3 * * *";
 
 const MESSAGES_QUEUE_OPTIONS = {
   expireInSeconds: BATCH_EXPIRES_IN_SECONDS,
+  heartbeatSeconds: HEARTBEAT_SECONDS,
+  retryBackoff: true,
+  retryDelay: QUEUE_RETRY_DELAY_SECONDS,
+  retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
+  retryLimit: QUEUE_RETRIES,
+};
+
+export const TRANSACTIONAL_QUEUE_OPTIONS = {
+  expireInSeconds: TRANSACTIONAL_EXPIRES_IN_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
   retryBackoff: true,
   retryDelay: QUEUE_RETRY_DELAY_SECONDS,
@@ -452,6 +468,12 @@ export const acquireBoss = <T extends BossLifecycle>(create: () => T) =>
       boss.updateQueue(MESSAGES_QUEUE, MESSAGES_QUEUE_OPTIONS)
     );
     yield* Effect.promise(() =>
+      boss.createQueue(TRANSACTIONAL_QUEUE, TRANSACTIONAL_QUEUE_OPTIONS)
+    );
+    yield* Effect.promise(() =>
+      boss.updateQueue(TRANSACTIONAL_QUEUE, TRANSACTIONAL_QUEUE_OPTIONS)
+    );
+    yield* Effect.promise(() =>
       boss.createQueue(MAINTENANCE_QUEUE, MAINTENANCE_QUEUE_OPTIONS)
     );
     yield* Effect.promise(() =>
@@ -509,9 +531,14 @@ const PgBossQueueLive = Layer.effectContext(
         const encoded = yield* pipe(
           jobs,
           Effect.forEach(({ message, startAfter }) =>
-            Effect.map(encodeMessage(message), (data) =>
-              startAfter === undefined ? { data } : { data, startAfter }
-            )
+            Effect.map(encodeMessage(message), (data) => ({
+              payload:
+                startAfter === undefined ? { data } : { data, startAfter },
+              queue:
+                message._tag === "SendTransactionalMessage"
+                  ? TRANSACTIONAL_QUEUE
+                  : MESSAGES_QUEUE,
+            }))
           )
         );
 
@@ -525,9 +552,25 @@ const PgBossQueueLive = Layer.effectContext(
             ),
         };
 
-        yield* Effect.promise(() =>
-          boss.insert(MESSAGES_QUEUE, encoded, { db })
-        );
+        const transactionalPayloads = encoded
+          .filter((entry) => entry.queue === TRANSACTIONAL_QUEUE)
+          .map((entry) => entry.payload);
+
+        const defaultPayloads = encoded
+          .filter((entry) => entry.queue === MESSAGES_QUEUE)
+          .map((entry) => entry.payload);
+
+        if (transactionalPayloads.length > 0) {
+          yield* Effect.promise(() =>
+            boss.insert(TRANSACTIONAL_QUEUE, transactionalPayloads, { db })
+          );
+        }
+
+        if (defaultPayloads.length > 0) {
+          yield* Effect.promise(() =>
+            boss.insert(MESSAGES_QUEUE, defaultPayloads, { db })
+          );
+        }
       }).pipe(Effect.orDie);
 
     return Context.make(Queue, {
@@ -571,7 +614,8 @@ type WorkerPorts =
   | SesProvider
   | SignedTokens
   | SmtpProvider
-  | SystemMailer;
+  | SystemMailer
+  | TransactionalMessages;
 
 export interface NodeQueueJob {
   readonly data: unknown;
@@ -579,7 +623,7 @@ export interface NodeQueueJob {
   readonly retryCount: number;
 }
 
-const consumeQueueJob = (job: NodeQueueJob) => {
+const consumeQueueJob = (job: NodeQueueJob, queueName: string) => {
   const attempt = job.retryCount + 1;
 
   return decodeMessage(job.data).pipe(
@@ -589,7 +633,7 @@ const consumeQueueJob = (job: NodeQueueJob) => {
           Effect.annotateLogs({
             attempt,
             jobId: job.id,
-            queue: MESSAGES_QUEUE,
+            queue: queueName,
             reason: scrubLogText(error.message),
           })
         ),
@@ -601,7 +645,7 @@ const consumeQueueJob = (job: NodeQueueJob) => {
               jobId: job.id,
               messageType: decoded._tag,
               organizationId: decoded.organizationId,
-              queue: MESSAGES_QUEUE,
+              queue: queueName,
               reason: failureReason(cause),
             };
 
@@ -630,7 +674,7 @@ const consumeQueueJob = (job: NodeQueueJob) => {
                 jobId: job.id,
                 messageType: decoded._tag,
                 organizationId: decoded.organizationId,
-                queue: MESSAGES_QUEUE,
+                queue: queueName,
               })
             )
           )
@@ -645,8 +689,13 @@ const consumeQueueJob = (job: NodeQueueJob) => {
  * whose work fails is logged with structured context and fails so pg-boss
  * retries it.
  */
-export const consumeQueueJobs = (jobs: readonly NodeQueueJob[]) =>
-  Effect.forEach(jobs, consumeQueueJob, { discard: true });
+export const consumeQueueJobs = (
+  jobs: readonly NodeQueueJob[],
+  queueName: string = MESSAGES_QUEUE
+) =>
+  Effect.forEach(jobs, (job) => consumeQueueJob(job, queueName), {
+    discard: true,
+  });
 
 const runMaintenanceTask = <A, E, R>(
   task: string,
@@ -718,6 +767,12 @@ export const runMaintenanceJob = (jobId: string) =>
       pruneExpiredSetupSessions
     );
 
+    const transactionalKeysFailure = yield* runMaintenanceTask(
+      "pruneExpiredTransactionalIdempotencyKeys",
+      jobId,
+      pruneExpiredTransactionalIdempotencyKeys
+    );
+
     // WARNING: telemetry heartbeat is strictly fail-open so an unreachable PostHog endpoint never fails or retries daily maintenance.
     yield* sendTelemetryHeartbeat;
 
@@ -735,6 +790,10 @@ export const runMaintenanceJob = (jobId: string) =>
 
     if (Option.isSome(setupSessionsFailure)) {
       return yield* Effect.failCause(setupSessionsFailure.value);
+    }
+
+    if (Option.isSome(transactionalKeysFailure)) {
+      return yield* Effect.failCause(transactionalKeysFailure.value);
     }
   });
 
@@ -773,10 +832,30 @@ export const QueueWorkersLive = Layer.effectDiscard(
 
     yield* Effect.acquireRelease(
       Effect.promise(() =>
+        boss.work(TRANSACTIONAL_QUEUE, async (jobs) => {
+          await Promise.all(
+            jobs.map((job) =>
+              run(consumeQueueJobs([job], TRANSACTIONAL_QUEUE), {
+                signal: job.signal,
+              })
+            )
+          );
+        })
+      ),
+      (id) =>
+        Effect.promise(() =>
+          boss.offWork(TRANSACTIONAL_QUEUE, { id, wait: false })
+        ).pipe(Effect.ignore)
+    );
+
+    yield* Effect.acquireRelease(
+      Effect.promise(() =>
         boss.work(MESSAGES_QUEUE, async (jobs) => {
           await Promise.all(
             jobs.map((job) =>
-              run(consumeQueueJobs([job]), { signal: job.signal })
+              run(consumeQueueJobs([job], MESSAGES_QUEUE), {
+                signal: job.signal,
+              })
             )
           );
         })

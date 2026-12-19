@@ -28,6 +28,7 @@ const organization = Schema.decodeUnknownSync(Organization)(ACME);
 const SES_CONNECTION = {
   createdAt: "2026-11-22T09:00:00.000Z",
   defaultForCampaigns: true,
+  defaultForTransactional: true,
   emailsPerMinute: null,
   from: { email: "news@acme.example", name: "Acme News" },
   id: "pcn_01h455vb4pex5vsknk084sn02r",
@@ -45,6 +46,7 @@ const CLOUDFLARE_CONNECTION = {
   cloudflare: { accountId: "0123456789abcdef0123456789abcdef" },
   createdAt: "2026-11-22T09:00:00.000Z",
   defaultForCampaigns: false,
+  defaultForTransactional: false,
   emailsPerMinute: null,
   from: { email: "news@acme.example", name: "Acme News" },
   id: "pcn_01h455vb4pex5vsknk084sn02s",

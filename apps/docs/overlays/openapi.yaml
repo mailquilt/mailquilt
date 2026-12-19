@@ -56,6 +56,9 @@ actions:
   - target: $.tags[?@.name=='campaigns']
     update:
       x-displayName: Campaigns
+  - target: $.tags[?@.name=='transactional']
+    update:
+      x-displayName: Transactional Messages
   - target: $.tags[?@.name=='templates']
     update:
       x-displayName: Templates

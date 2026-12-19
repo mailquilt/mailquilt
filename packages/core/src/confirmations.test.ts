@@ -82,6 +82,7 @@ const smtpConnection = (
     connection: new SmtpConnection({
       createdAt: CREATED_AT,
       defaultForCampaigns: true,
+      defaultForTransactional: true,
       emailsPerMinute,
       from: { email: fromEmail, name: "Acme" },
       id,
@@ -102,6 +103,7 @@ const sesConnection = (id: ProviderConnectionId) =>
     connection: new SesConnection({
       createdAt: CREATED_AT,
       defaultForCampaigns: true,
+      defaultForTransactional: true,
       emailsPerMinute: null,
       from: { email: "ses@acme.example", name: "Acme" },
       id,
@@ -178,7 +180,10 @@ describe(sendConfirmationEmail, () => {
         const connectionsLayer = Layer.succeed(ProviderConnections, {
           all: unusedEffect,
           create: unused,
+          defaultForTransactional: unusedEffect,
+          get: unused,
           makeCampaignDefault: unused,
+          makeTransactionalDefault: unused,
           remove: unused,
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(DateTime.add(now, { seconds: 5 }))),
@@ -261,7 +266,10 @@ describe(sendConfirmationEmail, () => {
         const connectionsLayer = Layer.succeed(ProviderConnections, {
           all: unusedEffect,
           create: unused,
+          defaultForTransactional: unusedEffect,
+          get: unused,
           makeCampaignDefault: unused,
+          makeTransactionalDefault: unused,
           remove: unused,
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(DateTime.add(now, { seconds: 5 }))),
@@ -332,7 +340,10 @@ describe(sendConfirmationEmail, () => {
         const connectionsLayer = Layer.succeed(ProviderConnections, {
           all: unusedEffect,
           create: unused,
+          defaultForTransactional: unusedEffect,
+          get: unused,
           makeCampaignDefault: unused,
+          makeTransactionalDefault: unused,
           remove: unused,
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(now)),
@@ -393,7 +404,10 @@ describe(sendConfirmationEmail, () => {
         const connectionsLayer = Layer.succeed(ProviderConnections, {
           all: unusedEffect,
           create: unused,
+          defaultForTransactional: unusedEffect,
+          get: unused,
           makeCampaignDefault: unused,
+          makeTransactionalDefault: unused,
           remove: unused,
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(now)),
@@ -450,6 +464,7 @@ const PENDING: PendingConfirmation = {
 const SMTP_CONNECTION = Schema.decodeUnknownSync(SmtpConnection)({
   createdAt: DateTime.makeUnsafe("2026-12-05T10:00:00Z"),
   defaultForCampaigns: true,
+  defaultForTransactional: true,
   emailsPerMinute: null,
   from: { email: "news@acme.example", name: "Acme" },
   id: CONN_A,

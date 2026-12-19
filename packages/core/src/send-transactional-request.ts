@@ -1,0 +1,174 @@
+import type {
+  ContactFieldValue,
+  SendTransactionalMessagePayload,
+  TemplateId,
+  TransactionalVariablesValue,
+} from "@repo/domain";
+import {
+  InvalidTemplateContent,
+  normalizeSenderName,
+  ProviderConnectionNotFound,
+  RecipientSuppressed,
+  renderMergeTagsHtml,
+  renderMergeTagsSubject,
+  TRANSACTIONAL_IDEMPOTENCY_TTL_HOURS,
+} from "@repo/domain";
+import { DateTime, Effect, Option } from "effect";
+
+import { currentOrganizationId } from "./current-organization.ts";
+import { requireOrganizationNotSuspended } from "./organizations.ts";
+import { plainTextOf } from "./plain-text.ts";
+import { ProviderConnections } from "./provider-connections.ts";
+import { Queue } from "./queue.ts";
+import { SendTransactionalMessage } from "./send-transactional-message.ts";
+import { requireReadySendingDomainCached } from "./sending-domains.ts";
+import { Templates } from "./templates.ts";
+import { TransactionalMessages } from "./transactional-messages.ts";
+
+const normalizeVariables = (
+  variables: TransactionalVariablesValue | undefined
+) => {
+  const fields: Record<string, ContactFieldValue | null | undefined> = {};
+
+  if (variables === undefined) {
+    return fields;
+  }
+
+  for (const [key, value] of Object.entries(variables)) {
+    fields[key.toLowerCase()] = value;
+  }
+
+  return fields;
+};
+
+/**
+ * Validates a Transactional Message synchronously (suspension, 24h idempotency,
+ * Provider Connection, Template/inline content + merge-tag rendering,
+ * bounce/complaint Suppressions, and 15-minute cached Sending Domain DNS),
+ * persists `transactional_messages`, and enqueues `SendTransactionalMessage`
+ * onto `send-transactional` in one transaction (ADR 0025).
+ */
+export const sendTransactionalMessageRequest = (
+  input: SendTransactionalMessagePayload,
+  idempotencyKey?: string
+) =>
+  Effect.gen(function* acceptTransactionalMessage() {
+    yield* requireOrganizationNotSuspended;
+
+    const messages = yield* TransactionalMessages;
+    const now = yield* DateTime.now;
+
+    if (idempotencyKey !== undefined) {
+      const existing = yield* messages.findByIdempotencyKey(
+        idempotencyKey,
+        now
+      );
+
+      if (Option.isSome(existing)) {
+        return existing.value;
+      }
+    }
+
+    const connections = yield* ProviderConnections;
+
+    const connection =
+      input.providerConnectionId === undefined
+        ? yield* connections.defaultForTransactional.pipe(
+            Effect.flatMap(
+              Option.match({
+                onNone: () => Effect.fail(new ProviderConnectionNotFound()),
+                onSome: Effect.succeed,
+              })
+            )
+          )
+        : yield* connections.get(input.providerConnectionId);
+
+    const fromEmail = input.fromEmail ?? connection.from.email;
+
+    const fromName =
+      input.fromName === undefined
+        ? connection.from.name
+        : normalizeSenderName(input.fromName);
+
+    const replyTo = input.replyTo ?? null;
+
+    let rawSubject: string;
+    let rawHtml: string;
+    let templateId: TemplateId | null = null;
+
+    if (input.templateId === undefined) {
+      rawSubject = input.subject;
+      rawHtml = input.html;
+    } else {
+      const templates = yield* Templates;
+      const template = yield* templates.get(input.templateId);
+      const chosenSubject = input.subject ?? template.subject;
+
+      if (chosenSubject === null) {
+        return yield* new InvalidTemplateContent({
+          detail:
+            "Enter a subject for the transactional message, or set a default subject on the template.",
+        });
+      }
+
+      rawSubject = chosenSubject;
+      rawHtml = template.html;
+      templateId = template.id;
+    }
+
+    const mergeContext = {
+      email: input.to,
+      fields: normalizeVariables(input.variables),
+    };
+
+    const subject = renderMergeTagsSubject(rawSubject, mergeContext).trim();
+
+    if (subject.length === 0) {
+      return yield* new InvalidTemplateContent({
+        detail: "The rendered subject cannot be empty.",
+      });
+    }
+
+    const html = renderMergeTagsHtml(rawHtml, mergeContext);
+    const text = plainTextOf(html);
+
+    const suppression = yield* messages.findBlockingSuppression(input.to);
+
+    if (Option.isSome(suppression)) {
+      return yield* new RecipientSuppressed({ reason: suppression.value });
+    }
+
+    yield* requireReadySendingDomainCached(fromEmail);
+
+    const organizationId = yield* currentOrganizationId;
+    const queue = yield* Queue;
+    const acceptedAt = yield* DateTime.now;
+
+    const idempotencyExpiresAt =
+      idempotencyKey === undefined
+        ? null
+        : DateTime.add(acceptedAt, {
+            hours: TRANSACTIONAL_IDEMPOTENCY_TTL_HOURS,
+          });
+
+    return yield* messages.createAndEnqueue(
+      {
+        fromEmail,
+        fromName,
+        html,
+        idempotencyExpiresAt,
+        idempotencyKey: idempotencyKey ?? null,
+        now: acceptedAt,
+        providerConnectionId: connection.id,
+        replyTo,
+        subject,
+        templateId,
+        text,
+        toEmail: input.to,
+      },
+      (messageId) =>
+        queue.enqueue([
+          new SendTransactionalMessage({ messageId, organizationId }),
+        ])
+    );
+  });

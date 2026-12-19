@@ -322,6 +322,21 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
             assert.isTrue(defaultChanged.changed);
             assert.isTrue(defaultChanged.connection.defaultForCampaigns);
+            assert.isTrue(smtpA.defaultForTransactional);
+            assert.isFalse(smtpB.defaultForTransactional);
+
+            const transactionalNoOp =
+              yield* connections.makeTransactionalDefault(smtpA.id);
+
+            assert.isFalse(transactionalNoOp.changed);
+
+            const transactionalChanged =
+              yield* connections.makeTransactionalDefault(smtpB.id);
+
+            assert.isTrue(transactionalChanged.changed);
+            assert.isTrue(
+              transactionalChanged.connection.defaultForTransactional
+            );
           }).pipe(
             asMemberOf(ORG_ID, "owner"),
             asSignedIn(),

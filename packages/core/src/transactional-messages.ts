@@ -1,0 +1,391 @@
+import type {
+  OrganizationSuspended,
+  ProviderConnectionId,
+  ProviderConnectionNotFound,
+  RecipientSuppressed,
+  TemplateId,
+  TemplateNotFound,
+  TransactionalMessage,
+  TransactionalMessageAccepted,
+  TransactionalMessageId,
+  TransactionalMessageNotFound,
+  TransactionalMessageStatus,
+  TransactionalSuppressionReason,
+} from "@repo/domain";
+import { SendFailed } from "@repo/domain";
+import { Context, DateTime, Duration, Effect, Option } from "effect";
+import type { Types } from "effect";
+
+import { BatchDeferred } from "./batch-deferred.ts";
+import { BatchStillSending } from "./batch-still-sending.ts";
+import type { CurrentOrganization } from "./current-organization.ts";
+import { ProviderConnections } from "./provider-connections.ts";
+import type { OutgoingEmail } from "./provider-port.ts";
+import { sendingRateOf, sendThrough } from "./provider.ts";
+import { asQueuedFor, QUEUE_RETRIES } from "./queue.ts";
+import type { SendTransactionalMessage } from "./send-transactional-message.ts";
+
+const MINUTE_MILLIS = 60_000;
+
+const CLAIM_EXPIRY = Duration.minutes(2);
+
+interface NewTransactionalMessageRecord {
+  readonly fromEmail: string;
+  readonly fromName: string | null;
+  readonly html: string;
+  readonly idempotencyExpiresAt: DateTime.Utc | null;
+  readonly idempotencyKey: string | null;
+  readonly now: DateTime.Utc;
+  readonly providerConnectionId: ProviderConnectionId;
+  readonly replyTo: string | null;
+  readonly subject: string;
+  readonly templateId: TemplateId | null;
+  readonly text: string;
+  readonly toEmail: string;
+}
+
+/** Stored Transactional Message fields needed by the delivery worker. */
+export interface QueuedTransactionalMessage {
+  readonly claimedAt: DateTime.Utc | null;
+  readonly fromEmail: string;
+  readonly fromName: string | null;
+  readonly html: string;
+  readonly id: TransactionalMessageId;
+  readonly providerConnectionId: ProviderConnectionId | null;
+  readonly replyTo: string | null;
+  readonly status: TransactionalMessageStatus;
+  readonly subject: string;
+  readonly text: string;
+  readonly toEmail: string;
+}
+
+/** Outcome of atomically claiming a queued Transactional Message for delivery. */
+export type TransactionalClaimResult =
+  | "claimed"
+  | "queued"
+  | "settled"
+  | "suspended"
+  | "suppressed"
+  | "stale_failed"
+  | "still_sending";
+
+/**
+ * Port: Transactional Messages persisted in Postgres, scoped to the request
+ * or queue message's `CurrentOrganization` (ADR 0007, ADR 0014, ADR 0025).
+ */
+export class TransactionalMessages extends Context.Service<
+  TransactionalMessages,
+  {
+    /**
+     * Looks up an unexpired Transactional Message matching `idempotencyKey`
+     * in the current Organization (`idempotency_expires_at > now`).
+     */
+    readonly findByIdempotencyKey: (
+      idempotencyKey: string,
+      now: DateTime.Utc
+    ) => Effect.Effect<
+      Option.Option<TransactionalMessageAccepted>,
+      never,
+      CurrentOrganization
+    >;
+    /**
+     * Checks whether `email` (case-insensitive) has a bounce or complaint
+     * Suppression (`hard-bounce`, `soft-bounce`, or `complaint`) in the
+     * current Organization. Explicitly ignores `manual` and `unsubscribed`
+     * Suppressions, Opt-outs, and List Subscriptions (ADR 0025).
+     */
+    readonly findBlockingSuppression: (
+      email: string
+    ) => Effect.Effect<
+      Option.Option<TransactionalSuppressionReason>,
+      never,
+      CurrentOrganization
+    >;
+    /**
+     * In one transaction: verifies the Organization is not suspended, re-checks
+     * bounce/complaint Suppressions, clears any expired row holding the same
+     * `idempotencyKey`, validates `providerConnectionId` and optional
+     * `templateId`, inserts the `trx_…` row (or returns an existing unexpired
+     * idempotent row on race), and calls `enqueue(id)` only when a new row was
+     * inserted.
+     */
+    readonly createAndEnqueue: (
+      record: NewTransactionalMessageRecord,
+      enqueue: (id: TransactionalMessageId) => Effect.Effect<void>
+    ) => Effect.Effect<
+      TransactionalMessageAccepted,
+      | OrganizationSuspended
+      | ProviderConnectionNotFound
+      | TemplateNotFound
+      | RecipientSuppressed,
+      CurrentOrganization
+    >;
+    /** Reads one Transactional Message's delivery status and timestamps in the current Organization. */
+    readonly get: (
+      id: TransactionalMessageId
+    ) => Effect.Effect<
+      TransactionalMessage,
+      TransactionalMessageNotFound,
+      CurrentOrganization
+    >;
+    /** Loads one Transactional Message's rendered payload for background delivery. */
+    readonly loadForDelivery: (
+      id: TransactionalMessageId
+    ) => Effect.Effect<
+      Option.Option<QueuedTransactionalMessage>,
+      never,
+      CurrentOrganization
+    >;
+    /**
+     * Atomically moves a `queued` message to `sending` (when the Organization
+     * is not suspended and the recipient is not bounce/complaint Suppressed),
+     * fails a `queued` message if suspended/suppressed, or settles a stale
+     * `sending` claim older than `staleBefore`.
+     */
+    readonly claim: (
+      id: TransactionalMessageId,
+      now: DateTime.Utc,
+      staleBefore: DateTime.Utc,
+      options?: { readonly onlyIfSending?: boolean }
+    ) => Effect.Effect<TransactionalClaimResult, never, CurrentOrganization>;
+    /** Marks a claimed message `sent` with the Provider's message ID. */
+    readonly recordSent: (
+      id: TransactionalMessageId,
+      providerMessageId: string,
+      at: DateTime.Utc
+    ) => Effect.Effect<void, never, CurrentOrganization>;
+    /** Marks a queued or claimed message `failed` with its failure reason and detail. */
+    readonly recordFailed: (
+      id: TransactionalMessageId,
+      failure: SendFailed,
+      at: DateTime.Utc
+    ) => Effect.Effect<void, never, CurrentOrganization>;
+    /** Returns a claimed message to `queued` so pg-boss can retry after a transient deferral. */
+    readonly putBack: (
+      id: TransactionalMessageId
+    ) => Effect.Effect<void, never, CurrentOrganization>;
+    /** Clears expired `idempotency_key` / `idempotency_expires_at` pairs across Organizations. */
+    readonly pruneExpiredIdempotencyKeys: (
+      now: DateTime.Utc
+    ) => Effect.Effect<number>;
+  }
+>()("@repo/core/TransactionalMessages") {}
+
+const CONNECTION_REMOVED_FAILURE = new SendFailed({
+  detail: "The provider connection was removed.",
+  reason: "failed",
+});
+
+const CREDENTIALS_UNREADABLE_FAILURE = new SendFailed({
+  detail: "The provider connection's credentials couldn't be read.",
+  reason: "failed",
+});
+
+/** Returns one Transactional Message's delivery status, timestamps, and failure/feedback details. */
+export const getTransactionalMessage = (id: TransactionalMessageId) =>
+  Effect.gen(function* readTransactionalMessage() {
+    const messages = yield* TransactionalMessages;
+
+    return yield* messages.get(id);
+  });
+
+const claimAndFail = (messageId: TransactionalMessageId, failure: SendFailed) =>
+  Effect.gen(function* claimThenFail() {
+    const messages = yield* TransactionalMessages;
+    const now = yield* DateTime.now;
+    const staleBefore = DateTime.subtractDuration(now, CLAIM_EXPIRY);
+    const claimed = yield* messages.claim(messageId, now, staleBefore);
+
+    if (claimed === "still_sending") {
+      return yield* new BatchStillSending();
+    }
+
+    if (claimed === "claimed") {
+      yield* messages.recordFailed(messageId, failure, yield* DateTime.now);
+    }
+  });
+
+/**
+ * Delivers one queued Transactional Message (`trx_…`) through `sendThrough`
+ * (ADR 0015), honoring `send_slots` throttling (ADR 0018) and at-most-once
+ * claiming (ADR 0014). Retries transient `SendDeferred` responses up to
+ * `QUEUE_RETRIES` before recording the message `failed`.
+ */
+export const deliverTransactionalMessage = (
+  message: SendTransactionalMessage,
+  attempt: number
+) =>
+  Effect.gen(function* deliverTransactional() {
+    const messages = yield* TransactionalMessages;
+    const loaded = yield* messages.loadForDelivery(message.messageId);
+
+    if (Option.isNone(loaded)) {
+      return;
+    }
+
+    const row = loaded.value;
+
+    if (row.status === "sent" || row.status === "failed") {
+      return;
+    }
+
+    if (row.status === "sending") {
+      const now = yield* DateTime.now;
+      const staleBefore = DateTime.subtractDuration(now, CLAIM_EXPIRY);
+
+      const state = yield* messages.claim(row.id, now, staleBefore, {
+        onlyIfSending: true,
+      });
+
+      if (state === "still_sending") {
+        return yield* new BatchStillSending();
+      }
+
+      if (state !== "queued") {
+        return;
+      }
+    }
+
+    if (row.providerConnectionId === null) {
+      return yield* claimAndFail(row.id, CONNECTION_REMOVED_FAILURE);
+    }
+
+    const connections = yield* ProviderConnections;
+
+    const loadConnection = (id: ProviderConnectionId) =>
+      connections.withCredentials(id).pipe(
+        Effect.map((opened) => ({ _tag: "ready" as const, opened })),
+        Effect.catchTags({
+          CredentialsUnreadable: () =>
+            Effect.succeed({
+              _tag: "unavailable" as const,
+              failure: CREDENTIALS_UNREADABLE_FAILURE,
+            }),
+          ProviderConnectionNotFound: () =>
+            Effect.succeed({
+              _tag: "unavailable" as const,
+              failure: CONNECTION_REMOVED_FAILURE,
+            }),
+        })
+      );
+
+    const initial = yield* loadConnection(row.providerConnectionId);
+
+    if (initial._tag === "unavailable") {
+      return yield* claimAndFail(row.id, initial.failure);
+    }
+
+    const queriedRemoteRate =
+      initial.opened.provider === "ses" &&
+      initial.opened.connection.emailsPerMinute === null;
+
+    const rate = yield* sendingRateOf(initial.opened);
+    let waited = false;
+
+    if (Option.isSome(rate)) {
+      const interval = Duration.millis(MINUTE_MILLIS / rate.value);
+      const now = yield* DateTime.now;
+
+      const slot = yield* connections.takeSendSlot(
+        initial.opened.connection.id,
+        interval,
+        now
+      );
+
+      if (Option.isNone(slot)) {
+        return yield* claimAndFail(row.id, CONNECTION_REMOVED_FAILURE);
+      }
+
+      const reserved = yield* DateTime.now;
+
+      if (DateTime.isGreaterThan(slot.value, reserved)) {
+        yield* Effect.sleep(DateTime.distance(reserved, slot.value));
+        waited = true;
+      }
+    }
+
+    const claimTime = yield* DateTime.now;
+    const staleBefore = DateTime.subtractDuration(claimTime, CLAIM_EXPIRY);
+    const claimed = yield* messages.claim(row.id, claimTime, staleBefore);
+
+    if (claimed === "still_sending") {
+      return yield* new BatchStillSending();
+    }
+
+    if (claimed !== "claimed") {
+      return;
+    }
+
+    let active = initial.opened;
+
+    if (waited || queriedRemoteRate) {
+      const reloaded = yield* loadConnection(row.providerConnectionId);
+
+      if (reloaded._tag === "unavailable") {
+        yield* messages.recordFailed(
+          row.id,
+          reloaded.failure,
+          yield* DateTime.now
+        );
+
+        return;
+      }
+
+      active = reloaded.opened;
+    }
+
+    const email: Types.Mutable<OutgoingEmail> = {
+      from: {
+        email: row.fromEmail,
+        name: row.fromName,
+      },
+      html: row.html,
+      subject: row.subject,
+      text: row.text,
+      to: row.toEmail,
+    };
+
+    if (row.replyTo !== null) {
+      email.replyTo = row.replyTo;
+    }
+
+    yield* sendThrough(active, email).pipe(
+      Effect.matchEffect({
+        onFailure: (error) => {
+          if (error._tag === "SendDeferred") {
+            if (attempt <= QUEUE_RETRIES) {
+              return messages
+                .putBack(row.id)
+                .pipe(Effect.andThen(Effect.fail(new BatchDeferred())));
+            }
+
+            return DateTime.now.pipe(
+              Effect.flatMap((at) =>
+                messages.recordFailed(row.id, error.failed, at)
+              )
+            );
+          }
+
+          return DateTime.now.pipe(
+            Effect.flatMap((at) => messages.recordFailed(row.id, error, at))
+          );
+        },
+        onSuccess: (sent) =>
+          DateTime.now.pipe(
+            Effect.flatMap((at) =>
+              messages.recordSent(row.id, sent.messageId, at)
+            )
+          ),
+      })
+    );
+  }).pipe(asQueuedFor(message));
+
+/** Clears expired Transactional Message idempotency keys past their 24h TTL. */
+export const pruneExpiredTransactionalIdempotencyKeys = Effect.gen(
+  function* pruneTransactionalIdempotencyKeys() {
+    const messages = yield* TransactionalMessages;
+    const now = yield* DateTime.now;
+
+    return yield* messages.pruneExpiredIdempotencyKeys(now);
+  }
+);

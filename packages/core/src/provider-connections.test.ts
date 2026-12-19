@@ -112,6 +112,7 @@ const makeCorePorts = (
           return new SesConnection({
             createdAt: now,
             defaultForCampaigns: true,
+            defaultForTransactional: true,
             emailsPerMinute: Option.getOrNull(connection.emailsPerMinute),
             from: connection.from,
             id: connection.reservedId ?? CONNECTION_ID,
@@ -120,7 +121,10 @@ const makeCorePorts = (
             ses: connection.ses,
           });
         }),
+      defaultForTransactional: Effect.succeed(Option.none()),
+      get: () => Effect.die("unused"),
       makeCampaignDefault: () => Effect.die("unused"),
+      makeTransactionalDefault: () => Effect.die("unused"),
       remove: () => Effect.die("unused"),
       takeSendSlot: () => Effect.die("unused"),
       update: () => Effect.die("unused"),

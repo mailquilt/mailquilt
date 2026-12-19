@@ -8,14 +8,17 @@ import {
   newOrganizationId,
   newSegmentId,
   newTagId,
+  newTransactionalMessageId,
   OrganizationIdSchema,
   SegmentIdSchema,
   TagIdSchema,
+  TransactionalMessageIdSchema,
 } from "./ids.ts";
 
 const isOrganizationId = Schema.is(OrganizationIdSchema);
 const isSegmentId = Schema.is(SegmentIdSchema);
 const isTagId = Schema.is(TagIdSchema);
+const isTransactionalMessageId = Schema.is(TransactionalMessageIdSchema);
 
 describe("prefixed IDs", () => {
   it("encodes a UUID as the TypeID specification's valid-uuidv7 case", () => {
@@ -71,5 +74,19 @@ describe("prefixed IDs", () => {
       assert.isTrue(id.startsWith("seg_"));
       assert.isFalse(isSegmentId("lst_01h455vb4pex5vsknk084sn02q"));
     }).pipe(Effect.provide(SecureRandom.layerWebCrypto))
+  );
+
+  it.effect(
+    "generates and validates Transactional Message IDs with the trx_ prefix",
+    () =>
+      Effect.gen(function* transactionalIds() {
+        const id = yield* newTransactionalMessageId;
+
+        assert.isTrue(isTransactionalMessageId(id));
+        assert.isTrue(id.startsWith("trx_"));
+        assert.isFalse(
+          isTransactionalMessageId("cmp_01h455vb4pex5vsknk084sn02q")
+        );
+      }).pipe(Effect.provide(SecureRandom.layerWebCrypto))
   );
 });
