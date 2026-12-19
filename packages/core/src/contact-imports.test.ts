@@ -1,8 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ContactImportIdSchema, OrganizationIdSchema } from "@repo/domain";
-import { DateTime, Effect, Exit, Layer, Ref } from "effect";
+import { DateTime, Effect, Exit, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
 
+import { AddressVerifier } from "./address-verifier.ts";
 import {
   CONTACT_IMPORT_FAILED_MESSAGE,
   ContactImports,
@@ -11,6 +12,7 @@ import {
   processContactImport,
   pruneAbandonedContactImports,
 } from "./contact-imports.ts";
+import { Integrations } from "./integrations.ts";
 import { ProcessContactImport } from "./process-contact-import.ts";
 import { Queue, QUEUE_RETRIES } from "./queue.ts";
 import type { QueueMessage } from "./queue.ts";
@@ -42,8 +44,16 @@ describe("Contact CSV import lifecycle", () => {
           processNextBatch: () => Effect.die(new Error("database unavailable")),
         });
 
+        const noIntegrations = Layer.mock(Integrations, {
+          withAddressVerificationCredentials: Effect.succeed(Option.none()),
+        });
+
+        const noVerifier = Layer.mock(AddressVerifier, {});
+
         const ports = Layer.mergeAll(
           failingImports,
+          noIntegrations,
+          noVerifier,
           ScriptedDnsLive,
           Layer.mock(Queue, { enqueue: () => Effect.void })
         );
@@ -105,8 +115,22 @@ describe("Contact CSV import lifecycle", () => {
             Ref.update(enqueued, (existing) => [...existing, ...messages]),
         });
 
+        const noIntegrations = Layer.mock(Integrations, {
+          withAddressVerificationCredentials: Effect.succeed(Option.none()),
+        });
+
+        const noVerifier = Layer.mock(AddressVerifier, {});
+
         yield* processContactImport(IMPORT_MESSAGE, 1).pipe(
-          Effect.provide(Layer.mergeAll(imports, queue, ScriptedDnsLive))
+          Effect.provide(
+            Layer.mergeAll(
+              imports,
+              noIntegrations,
+              noVerifier,
+              queue,
+              ScriptedDnsLive
+            )
+          )
         );
 
         assert.strictEqual(batchIndex, MAX_IMPORT_BATCHES_PER_DELIVERY);

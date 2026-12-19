@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { Schema } from "effect";
 import { delay, http, HttpResponse } from "msw";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
@@ -169,7 +169,26 @@ const COMPLETED_MAILCHIMP_JOB = {
   updatedCount: 1,
 };
 
+const DISABLED_ESTIMATE = {
+  alreadyMailedCount: 0,
+  billableCount: 0,
+  cachedCount: 0,
+  enabled: false,
+  onlyUnmailed: false,
+  totalUniqueCount: 3,
+  vendor: null,
+};
+
 describe("Contact import page", () => {
+  beforeEach(() => {
+    server.use(
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/verification-estimate",
+        () => HttpResponse.json(DISABLED_ESTIMATE)
+      )
+    );
+  });
+
   it("guides through Mailchimp ZIP selection, detected files, opt-out toggle, pre-mapped tags, and completed flush summary", async () => {
     let uploadedPlatform: string | null = null;
     let startPayload: unknown;
@@ -1028,5 +1047,102 @@ describe("Contact import page", () => {
     expect(
       screen.getByRole("button", { name: "Map plan" }).textContent
     ).toContain("Custom field 094 (text)");
+  });
+
+  it("shows ZeroBounce verification estimate in Step 2 and sends skipAddressVerification when toggled", async () => {
+    let startPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.post("*/api/organizations/:organizationId/contact-imports", () =>
+        HttpResponse.json(UPLOADED_CSV_JOB, { status: 201 })
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/verification-estimate",
+        () =>
+          HttpResponse.json({
+            alreadyMailedCount: 412,
+            billableCount: 3140,
+            cachedCount: 980,
+            enabled: true,
+            onlyUnmailed: true,
+            totalUniqueCount: 4532,
+            vendor: "zerobounce",
+          })
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contact-imports/:importId/start",
+        async ({ request }) => {
+          startPayload = await request.json();
+
+          return HttpResponse.json(COMPLETED_CSV_JOB);
+        }
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () => HttpResponse.json(COMPLETED_CSV_JOB)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            rows: [],
+            start: 0,
+            total: 0,
+          })
+      )
+    );
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    const csvFile = new File(
+      ["email_address,plan\npriya@example.com,pro\n"],
+      "subscribers.csv",
+      { type: "text/csv" }
+    );
+
+    fireEvent.change(await screen.findByLabelText("Import file"), {
+      target: { files: [csvFile] },
+    });
+
+    await screen.findByText("ZeroBounce verification estimate");
+
+    expect(
+      screen.getByText(
+        "3,140 of 4,532 unique addresses will be sent to ZeroBounce"
+      )
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "980 skipped (verified within 90 days), 412 skipped (already received a campaign)."
+      )
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByText("Skip ZeroBounce for this import"));
+
+    expect(
+      screen.getByText(
+        "0 addresses will be sent to ZeroBounce (skipped for this import)"
+      )
+    ).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start import (3 rows)" })
+    );
+
+    await waitFor(() => {
+      expect(startPayload).toMatchObject({
+        mapping: { emailColumn: 0, fields: { plan: 1 } },
+        skipAddressVerification: true,
+      });
+    });
   });
 });

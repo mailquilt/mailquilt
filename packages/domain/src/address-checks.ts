@@ -29,11 +29,36 @@ export const DEFAULT_ADDRESS_CHECK_SETTINGS = {
   role: "flag",
 } as const satisfies AddressCheckSettings;
 
-const ADDRESS_FLAGS = ["disposable", "no_mx", "role"] as const;
+const ADDRESS_FLAGS = [
+  "disposable",
+  "no_mx",
+  "role",
+  "vendor-invalid",
+  "vendor-catch-all",
+  "vendor-unknown",
+] as const;
 
 export const AddressFlagSchema = Schema.Literals(ADDRESS_FLAGS);
 
 export type AddressFlag = typeof AddressFlagSchema.Type;
+
+/** Normalized flags written by third-party address verification integrations. */
+export const VENDOR_ADDRESS_FLAGS = [
+  "vendor-invalid",
+  "vendor-catch-all",
+  "vendor-unknown",
+] as const satisfies readonly AddressFlag[];
+
+/** Normalized verdict stored in `contacts.address_verification_status`. */
+export const AddressVerificationStatusSchema = Schema.Literals([
+  "valid",
+  "invalid",
+  "catch-all",
+  "unknown",
+]);
+
+export type AddressVerificationStatus =
+  typeof AddressVerificationStatusSchema.Type;
 
 const TRAILING_DOT = /\.$/u;
 
@@ -472,12 +497,20 @@ const API_BLOCKED_DETAIL: Record<AddressFlag, string> = {
   no_mx:
     "This email domain can’t receive mail (no MX or address records found).",
   role: "Role-based email addresses aren’t allowed by this organization’s address check rules.",
+  "vendor-catch-all":
+    "This email domain was reported as catch-all by address verification.",
+  "vendor-invalid":
+    "This email address was reported as invalid by address verification.",
+  "vendor-unknown": "This email address couldn’t be verified.",
 };
 
 const IMPORT_SKIPPED_REASON: Record<AddressFlag, string> = {
   disposable: "Blocked throwaway email domain.",
   no_mx: "Domain has no MX or address records.",
   role: "Blocked role-based email address.",
+  "vendor-catch-all": "Blocked catch-all domain (address verification).",
+  "vendor-invalid": "Blocked invalid address (address verification).",
+  "vendor-unknown": "Blocked unverifiable address (address verification).",
 };
 
 const SIGNUP_BLOCKED_MESSAGE: Record<AddressFlag, string> = {
@@ -485,6 +518,11 @@ const SIGNUP_BLOCKED_MESSAGE: Record<AddressFlag, string> = {
   no_mx:
     "That email domain doesn’t appear to accept mail. Check for typos and try again.",
   role: "Please use a personal email address instead of a role address.",
+  "vendor-catch-all": "Please enter a valid personal email address.",
+  "vendor-invalid":
+    "That email address doesn’t appear to be valid. Check for typos and try again.",
+  "vendor-unknown":
+    "That email address couldn’t be verified. Check for typos and try again.",
 };
 
 /** User-facing detail for a `422 AddressBlocked` API error. */

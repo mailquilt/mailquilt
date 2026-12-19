@@ -21,6 +21,7 @@ import {
   updateCheckerDisabled,
 } from "@repo/core";
 import type {
+  AddressVerifier,
   BatchDeferred,
   BatchStillSending,
   Captcha,
@@ -41,6 +42,7 @@ import type {
   Telemetry,
 } from "@repo/core";
 import type {
+  AddressVerifierOutbox,
   DnsZone,
   CloudflareDnsOutbox,
   CloudflareEmailOutbox,
@@ -55,6 +57,7 @@ import {
   InProcessQueueLive,
   makeScriptedDns,
   QueueInbox,
+  RecordingAddressVerifierLive,
   RecordingCloudflareDnsLive,
   RecordingCloudflareEmailProviderLive,
   RecordingSesProviderLive,
@@ -113,6 +116,8 @@ type DatabasePorts =
   | Layer.Success<ReturnType<typeof signedTokensLayer>>;
 
 type Fakes =
+  | AddressVerifier
+  | AddressVerifierOutbox
   | Captcha
   | DeploymentMode
   | SystemMailer
@@ -385,6 +390,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
       const fakes = yield* Layer.build(
         Layer.mergeAll(
           SystemMailerOutboxLive,
+          RecordingAddressVerifierLive,
           RecordingSmtpProviderLive,
           RecordingSesProviderLive,
           RecordingCloudflareDnsLive,

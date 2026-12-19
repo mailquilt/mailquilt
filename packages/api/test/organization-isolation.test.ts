@@ -228,6 +228,35 @@ const TENANT_ENDPOINTS = {
       params: { organizationId },
       payload: { trackingDomain: "track.intruder.example" },
     }),
+  "GET /api/organizations/:organizationId/integrations/address-verification": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.integrations.getAddressVerification({
+      params: { organizationId },
+    }),
+  "PUT /api/organizations/:organizationId/integrations/address-verification": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.integrations.connectAddressVerification({
+      params: { organizationId },
+      payload: {
+        apiKey: Redacted.make("zb_intruder_key"),
+        vendor: "zerobounce",
+      },
+    }),
+  "PATCH /api/organizations/:organizationId/integrations/address-verification":
+    (client: Client, { organizationId }: Target) =>
+      client.integrations.updateAddressVerification({
+        params: { organizationId },
+        payload: { enabled: false },
+      }),
+  "DELETE /api/organizations/:organizationId/integrations/address-verification":
+    (client: Client, { organizationId }: Target) =>
+      client.integrations.disconnectAddressVerification({
+        params: { organizationId },
+      }),
   "GET /api/organizations/:organizationId/settings/address-checks": (
     client: Client,
     { organizationId }: Target
@@ -363,6 +392,12 @@ const TENANT_ENDPOINTS = {
       client.contactImports.skippedRows({
         params: { importId: contactImportId, organizationId },
         query: {},
+      }),
+  "GET /api/organizations/:organizationId/contact-imports/:importId/verification-estimate":
+    (client: Client, { contactImportId, organizationId }: Target) =>
+      client.contactImports.verificationEstimate({
+        params: { importId: contactImportId, organizationId },
+        query: { emailColumn: 0 },
       }),
   "GET /api/organizations/:organizationId/contacts": (
     client: Client,
@@ -2412,6 +2447,13 @@ layer(TestApp, { timeout: "2 minutes" })(
             })
             .pipe(Effect.flip);
 
+          const estimateForeignImport = yield* outsider.contactImports
+            .verificationEstimate({
+              params: { ...params, importId: target.contactImportId },
+              query: { emailColumn: 0 },
+            })
+            .pipe(Effect.flip);
+
           const startWithForeignList = yield* outsider.contactImports
             .start({
               params: { ...params, importId: own.contactImportId },
@@ -2436,6 +2478,10 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(startForeignImport._tag, "ContactImportNotFound");
           assert.strictEqual(
             skippedForeignImport._tag,
+            "ContactImportNotFound"
+          );
+          assert.strictEqual(
+            estimateForeignImport._tag,
             "ContactImportNotFound"
           );
           assert.strictEqual(startWithForeignList._tag, "ListNotFound");

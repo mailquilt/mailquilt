@@ -179,6 +179,41 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "admin",
   },
+  "GET /api/organizations/:organizationId/integrations/address-verification": {
+    call: (client, { organizationId }) =>
+      client.integrations.getAddressVerification({
+        params: { organizationId },
+      }),
+    role: "member",
+  },
+  "PUT /api/organizations/:organizationId/integrations/address-verification": {
+    call: (client, { organizationId }) =>
+      client.integrations.connectAddressVerification({
+        params: { organizationId },
+        payload: {
+          apiKey: Redacted.make("zb_role_matrix_key"),
+          vendor: "zerobounce",
+        },
+      }),
+    role: "admin",
+  },
+  "PATCH /api/organizations/:organizationId/integrations/address-verification":
+    {
+      call: (client, { organizationId }) =>
+        client.integrations.updateAddressVerification({
+          params: { organizationId },
+          payload: { enabled: false },
+        }),
+      role: "admin",
+    },
+  "DELETE /api/organizations/:organizationId/integrations/address-verification":
+    {
+      call: (client, { organizationId }) =>
+        client.integrations.disconnectAddressVerification({
+          params: { organizationId },
+        }),
+      role: "admin",
+    },
   "GET /api/organizations/:organizationId/settings/address-checks": {
     call: (client, { organizationId }) =>
       client.organizations.getAddressCheckSettings({
@@ -331,6 +366,15 @@ const TENANT_ENDPOINT_ROLES = {
         client.contactImports.skippedRows({
           params: { importId: contactImportId, organizationId },
           query: {},
+        }),
+      role: "member",
+    },
+  "GET /api/organizations/:organizationId/contact-imports/:importId/verification-estimate":
+    {
+      call: (client, { contactImportId, organizationId }) =>
+        client.contactImports.verificationEstimate({
+          params: { importId: contactImportId, organizationId },
+          query: { emailColumn: 0 },
         }),
       role: "member",
     },

@@ -120,7 +120,7 @@ export const ContactImportStatusSchema = Schema.Literals([
   "failed",
 ]);
 
-const ContactImportColumnIndex = Schema.Int.check(
+export const ContactImportColumnIndex = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(0),
   Schema.isLessThan(MAX_CSV_IMPORT_COLUMNS)
 );
@@ -159,6 +159,7 @@ export const ContactImportStartInput = Schema.Struct({
   ),
   mapping: ContactImportMappingInputSchema,
   optOutUnsubscribed: Schema.optionalKey(Schema.Boolean),
+  skipAddressVerification: Schema.optionalKey(Schema.Boolean),
 });
 
 /** One Contact import job, its source platform metadata, column mapping, progress, and counts. */

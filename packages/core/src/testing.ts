@@ -59,6 +59,11 @@ export {
 } from "./scripted-dns.ts";
 
 export {
+  AddressVerifierOutbox,
+  RecordingAddressVerifierLive,
+} from "./address-verifier-outbox.ts";
+
+export {
   recordingTelemetryLayer,
   TelemetryOutbox,
 } from "./telemetry-outbox.ts";

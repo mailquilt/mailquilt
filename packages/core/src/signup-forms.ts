@@ -35,6 +35,7 @@ import { SendConfirmationEmail } from "./send-confirmation-email.ts";
 import { SignupEmailTypo } from "./signup-email-typo.ts";
 import { SignupFormNotFound } from "./signup-form-not-found.ts";
 import { captureTelemetry, whenTelemetryEnabled } from "./telemetry-port.ts";
+import { VerifySignupAddress } from "./verify-signup-address.ts";
 
 const SIGNUP_FORM_RATE_LIMIT: RateLimitRule = {
   max: 10,
@@ -84,6 +85,12 @@ export interface PendingSignupSubscription {
   readonly organizationId: OrganizationId;
   readonly listId: ListId;
   readonly contactId: ContactId;
+}
+
+/** A Contact accepted by a public signup form that needs async third-party verification. */
+export interface SignupAddressVerificationJob {
+  readonly contactId: ContactId;
+  readonly organizationId: OrganizationId;
 }
 
 /** Result of submitting a public signup form. */
@@ -140,7 +147,10 @@ export class SignupForms extends Context.Service<
       email: string,
       addressFlags: readonly AddressFlag[],
       onPending: (pending: PendingSignupSubscription) => Effect.Effect<void>,
-      proof?: ConsentProof
+      proof?: ConsentProof,
+      onVerifyAddress?: (
+        job: SignupAddressVerificationJob
+      ) => Effect.Effect<void>
     ) => Effect.Effect<Option.Option<SignupSubmissionResult>>;
   }
 >()("@repo/core/SignupForms") {}
@@ -325,7 +335,14 @@ export const submitSignupForm = (input: SubmitSignupFormInput) =>
             organizationId: pending.organizationId,
           }),
         ]),
-      proof
+      proof,
+      (verification) =>
+        queue.enqueue([
+          new VerifySignupAddress({
+            contactId: verification.contactId,
+            organizationId: verification.organizationId,
+          }),
+        ])
     );
 
     if (Option.isNone(result)) {

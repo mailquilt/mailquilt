@@ -20,6 +20,7 @@ import { isUniqueConstraintViolation } from "./pg-errors.ts";
 import {
   contactConsentEvents,
   contacts,
+  integrations,
   lists,
   organizations,
   subscriptions,
@@ -159,11 +160,14 @@ export const SignupFormsLive = Layer.effect(
         email,
         addressFlags,
         onPending,
-        proof = EMPTY_CONSENT_PROOF
+        proof,
+        onVerifyAddress
       ) =>
         db
           .transaction(() =>
             Effect.gen(function* recordPublicSignup() {
+              const resolvedProof = proof ?? EMPTY_CONSENT_PROOF;
+
               const [list] = yield* db
                 .select({
                   doubleOptIn: lists.doubleOptIn,
@@ -274,11 +278,11 @@ export const SignupFormsLive = Layer.effect(
                   .values({
                     action: "subscribed",
                     contactId: inserted.contactId,
-                    ipAddress: proof.ipAddress,
+                    ipAddress: resolvedProof.ipAddress,
                     listId,
                     organizationId,
                     source: "signup-form",
-                    userAgent: proof.userAgent,
+                    userAgent: resolvedProof.userAgent,
                   })
                   .pipe(Effect.orDie);
 
@@ -288,6 +292,28 @@ export const SignupFormsLive = Layer.effect(
                     listId,
                     organizationId,
                   });
+                }
+
+                if (onVerifyAddress !== undefined) {
+                  const [activeVerifier] = yield* db
+                    .select({ id: integrations.id })
+                    .from(integrations)
+                    .where(
+                      and(
+                        eq(integrations.organizationId, organizationId),
+                        eq(integrations.kind, "address-verification"),
+                        eq(integrations.enabled, true),
+                        sql`(${integrations.settings}->>'runOnSignups')::boolean = true`
+                      )
+                    )
+                    .pipe(Effect.orDie);
+
+                  if (activeVerifier !== undefined) {
+                    yield* onVerifyAddress({
+                      contactId: ContactIdSchema.make(inserted.contactId),
+                      organizationId,
+                    });
+                  }
                 }
               }
 

@@ -57,6 +57,8 @@ const ADA = {
   email: "ada@example.com",
   engagement: NO_ENGAGEMENT,
   addressFlags: [],
+  addressVerificationStatus: null,
+  addressVerifiedAt: null,
   fields: { plan: "pro" },
   id: "cnt_01h455vb4pex5vsknk084sn02q",
   optedOutAt: null,

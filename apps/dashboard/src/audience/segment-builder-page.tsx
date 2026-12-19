@@ -94,6 +94,9 @@ const ADDRESS_FLAG_OPTIONS: readonly SearchablePickerOption[] = [
   { id: "disposable", label: "Disposable" },
   { id: "no_mx", label: "No MX record" },
   { id: "role", label: "Role address" },
+  { id: "vendor-invalid", label: "Invalid (ZeroBounce)" },
+  { id: "vendor-catch-all", label: "Catch-all (ZeroBounce)" },
+  { id: "vendor-unknown", label: "Unknown (ZeroBounce)" },
 ];
 
 const decodeSegmentName = Schema.decodeUnknownOption(SegmentName);

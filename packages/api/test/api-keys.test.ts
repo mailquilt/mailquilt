@@ -195,6 +195,8 @@ const API_ENDPOINT_AUTH = {
   },
   "GET /api/organizations/:organizationId/contact-imports/:importId/skipped-rows":
     { access: "api-key", scopes: ["contacts:read"] },
+  "GET /api/organizations/:organizationId/contact-imports/:importId/verification-estimate":
+    { access: "api-key", scopes: ["contacts:read"] },
   "GET /api/organizations/:organizationId/contacts": {
     access: "api-key",
     conditionalScopes: ["lists:read", "tags:read"],
@@ -485,6 +487,20 @@ const API_ENDPOINT_AUTH = {
     access: "api-key",
     scopes: ["campaigns:write"],
   },
+  "GET /api/organizations/:organizationId/integrations/address-verification": {
+    access: "session-only",
+  },
+  "PUT /api/organizations/:organizationId/integrations/address-verification": {
+    access: "session-only",
+  },
+  "PATCH /api/organizations/:organizationId/integrations/address-verification":
+    {
+      access: "session-only",
+    },
+  "DELETE /api/organizations/:organizationId/integrations/address-verification":
+    {
+      access: "session-only",
+    },
   "GET /api/organizations/:organizationId/settings/address-checks": {
     access: "session-only",
   },

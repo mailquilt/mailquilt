@@ -22,9 +22,12 @@ import type {
   SuppressionReason,
   Tag,
 } from "@repo/domain";
-import { splitEmailAddress } from "@repo/domain";
+import {
+  ADDRESS_VERIFICATION_CACHE_DAYS,
+  splitEmailAddress,
+} from "@repo/domain";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Predicate } from "effect";
+import { DateTime, Predicate } from "effect";
 import { useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
@@ -311,20 +314,55 @@ const addressFlagDetails = (flag: AddressFlag, email: string) => {
   if (flag === "disposable") {
     return {
       description: `${domain} is on Mailquilt’s disposable-domain list.`,
+      isVendor: false,
       title: "Throwaway domain",
+      tone: "warn" as const,
     };
   }
 
   if (flag === "role") {
     return {
       description: `${local}@ matches a shared role prefix, which tends to have higher complaint rates.`,
+      isVendor: false,
       title: "Role address",
+      tone: "warn" as const,
+    };
+  }
+
+  if (flag === "vendor-invalid") {
+    return {
+      description: "ZeroBounce reported that this mailbox cannot receive mail.",
+      isVendor: true,
+      title: "Invalid address (ZeroBounce)",
+      tone: "danger" as const,
+    };
+  }
+
+  if (flag === "vendor-catch-all") {
+    return {
+      description:
+        "The receiving domain accepts all addresses, so mailbox validity cannot be confirmed before sending.",
+      isVendor: true,
+      title: "Catch-all domain (ZeroBounce)",
+      tone: "warn" as const,
+    };
+  }
+
+  if (flag === "vendor-unknown") {
+    return {
+      description:
+        "ZeroBounce couldn’t confirm whether this mailbox accepts mail.",
+      isVendor: true,
+      title: "Unverifiable address (ZeroBounce)",
+      tone: "warn" as const,
     };
   }
 
   return {
     description: `${domain} doesn’t publish MX or address records to receive mail.`,
+    isVendor: false,
     title: "No MX record",
+    tone: "warn" as const,
   };
 };
 
@@ -337,6 +375,15 @@ const AddressFlagsCard = ({
 }) => {
   const canManage = hasOrgRole(organization.role, "admin");
 
+  const recheckDay =
+    contact.addressVerifiedAt === null
+      ? null
+      : formatDay(
+          DateTime.add(contact.addressVerifiedAt, {
+            days: ADDRESS_VERIFICATION_CACHE_DAYS,
+          })
+        );
+
   return (
     <LayerCard>
       <LayerCard.Secondary className="flex-wrap justify-between gap-2">
@@ -346,15 +393,23 @@ const AddressFlagsCard = ({
             {formatCount(contact.addressFlags.length)}
           </span>
         </span>
-        {canManage ? (
-          <Link
-            className="rounded-xs text-sm font-medium text-kumo-strong underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-            search={{ tab: "address-checks" }}
-            to="/settings"
-          >
-            Address check rules
-          </Link>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-3">
+          {recheckDay === null ? null : (
+            <span className="text-sm font-normal text-kumo-subtle">
+              Cached for {ADDRESS_VERIFICATION_CACHE_DAYS} days (rechecks after{" "}
+              {recheckDay})
+            </span>
+          )}
+          {canManage ? (
+            <Link
+              className="rounded-xs text-sm font-medium text-kumo-strong underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+              search={{ tab: "address-checks" }}
+              to="/settings"
+            >
+              Address check rules
+            </Link>
+          ) : null}
+        </div>
       </LayerCard.Secondary>
       <LayerCard.Primary className="gap-0 overflow-hidden p-0">
         <ul className="divide-y divide-kumo-hairline">
@@ -362,17 +417,27 @@ const AddressFlagsCard = ({
             const detail = addressFlagDetails(flag, contact.email);
 
             return (
-              <li className="px-4 py-3" key={flag}>
-                <div className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
-                  <span
-                    aria-hidden="true"
-                    className="inline-block size-2 shrink-0 rounded-xs bg-(--mq-warn)"
-                  />
-                  <span>{detail.title}</span>
+              <li
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
+                key={flag}
+              >
+                <div className="min-w-48 flex-1">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
+                    <span
+                      aria-hidden="true"
+                      className={`inline-block size-2 shrink-0 rounded-xs ${detail.tone === "danger" ? "bg-(--mq-danger-button)" : "bg-(--mq-warn)"}`}
+                    />
+                    <span>{detail.title}</span>
+                  </div>
+                  <p className="mt-0.5 text-sm text-kumo-subtle">
+                    {detail.description}
+                  </p>
                 </div>
-                <p className="mt-0.5 text-sm text-kumo-subtle">
-                  {detail.description}
-                </p>
+                {detail.isVendor && contact.addressVerifiedAt !== null ? (
+                  <span className="shrink-0 text-xs text-kumo-subtle">
+                    Verified {formatDay(contact.addressVerifiedAt)}
+                  </span>
+                ) : null}
               </li>
             );
           })}
@@ -1008,6 +1073,9 @@ const ContactDetailContent = ({
             <p className="text-sm text-pretty text-(--mq-body)">
               {headerStatusSentence(contact)} Added{" "}
               {formatDay(contact.createdAt)}.
+              {contact.addressVerifiedAt === null
+                ? ""
+                : ` Verified ${formatDay(contact.addressVerifiedAt)} via ZeroBounce.`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:*:min-w-fit max-sm:*:flex-1 max-sm:*:justify-center max-sm:*:whitespace-nowrap max-sm:[&>[aria-haspopup=menu]]:flex-none">

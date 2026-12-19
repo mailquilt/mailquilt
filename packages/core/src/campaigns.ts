@@ -66,6 +66,7 @@ import { notifyOwnersCampaignAutoPaused } from "./delivery-feedback.ts";
 import type { AutoPausedCampaign } from "./delivery-feedback.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
 import { EvaluateCampaignSample } from "./evaluate-campaign-sample.ts";
+import { verifySignupAddress } from "./integrations.ts";
 import {
   Organizations,
   requireOrganizationNotSuspended,
@@ -1689,6 +1690,10 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
 
     if (message._tag === "SendConfirmationEmail") {
       return yield* sendConfirmationEmail(message, attempt);
+    }
+
+    if (message._tag === "VerifySignupAddress") {
+      return yield* verifySignupAddress(message);
     }
 
     return yield* startScheduledCampaign(message);

@@ -1,5 +1,8 @@
 import type {
   AddressCheckSettings,
+  AddressFlag,
+  AddressVerificationSettings,
+  AddressVerificationStatus,
   ContactImport,
   ContactImportId,
   ContactImportMappingInput,
@@ -8,6 +11,7 @@ import type {
   ContactImportPage,
   ContactImportSkippedRowPage,
   ContactImportSourcePlatform,
+  ContactImportVerificationEstimate,
   InvalidContactImportMapping,
   InvalidCsvFile,
   ListId,
@@ -17,12 +21,21 @@ import { Cause, Context, DateTime, Effect, Option } from "effect";
 import type { Stream } from "effect";
 import { Dns } from "effect/net";
 
-import type { AddressCheckOutcome } from "./address-checks.ts";
 import { evaluateEmailAddressBatch } from "./address-checks.ts";
+import {
+  AddressVerifier,
+  applyVerificationVerdict,
+} from "./address-verifier.ts";
 import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
 import type { PendingSubscription } from "./contacts.ts";
 import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
+import {
+  Integrations,
+  isAlreadyMailedWithoutBounces,
+  isVerificationFresh,
+} from "./integrations.ts";
+import type { AddressVerificationWithCredentials } from "./integrations.ts";
 import { ProcessContactImport } from "./process-contact-import.ts";
 import { asQueuedFor, Queue, QUEUE_RETRIES } from "./queue.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
@@ -32,6 +45,23 @@ import {
   captureTelemetry,
   whenTelemetryEnabled,
 } from "./telemetry-port.ts";
+
+const IMPORT_VERIFIER_CONCURRENCY = 4;
+
+/** Verification metadata produced by a third-party verifier for one imported address. */
+export interface ImportEmailVerificationResult {
+  readonly status: AddressVerificationStatus;
+  readonly verifiedAt: DateTime.Utc;
+}
+
+/** Combined built-in + optional third-party verification outcome for one imported email. */
+export type ImportEmailEvaluationOutcome =
+  | {
+      readonly flags: readonly AddressFlag[];
+      readonly status: "allowed";
+      readonly verification?: ImportEmailVerificationResult | undefined;
+    }
+  | { readonly reason: AddressFlag; readonly status: "blocked" };
 
 /** Number of CSV data rows staged or imported per set-based database batch. */
 export const CONTACT_IMPORT_BATCH_SIZE = 500;
@@ -97,6 +127,21 @@ export class ContactImports extends Context.Service<
       filter: ContactImportFilter
     ) => Effect.Effect<ContactImportPage, never, CurrentOrganization>;
     /**
+     * Computes the exact pre-import count of unique valid email addresses in a
+     * staged `pending_mapping` import that would be sent to the Organization's
+     * configured address verification vendor (accounting for deduplication,
+     * 90-day cache reuse, and `onlyUnmailed`).
+     */
+    readonly estimateVerification: (
+      id: ContactImportId,
+      emailColumn: number,
+      now: DateTime.Utc
+    ) => Effect.Effect<
+      ContactImportVerificationEstimate,
+      ContactImportNotFound | InvalidContactImportMapping,
+      CurrentOrganization
+    >;
+    /**
      * Validates `listIds` and `mapping` against the Organization's Lists and
      * Contact custom fields, transitions the import from `pending_mapping` to
      * `queued`, and runs `onStarted` inside the same transaction so the
@@ -107,7 +152,8 @@ export class ContactImports extends Context.Service<
       listIds: readonly ListId[],
       mapping: ContactImportMappingInput,
       onStarted: () => Effect.Effect<void>,
-      optOutUnsubscribed?: boolean
+      optOutUnsubscribed?: boolean,
+      skipAddressVerification?: boolean
     ) => Effect.Effect<
       ContactImport,
       | ContactImportNotFound
@@ -139,8 +185,9 @@ export class ContactImports extends Context.Service<
       batchSize: number,
       evaluateEmails: (
         emails: readonly string[],
-        settings: AddressCheckSettings
-      ) => Effect.Effect<ReadonlyMap<string, AddressCheckOutcome>>,
+        settings: AddressCheckSettings,
+        skipAddressVerification: boolean
+      ) => Effect.Effect<ReadonlyMap<string, ImportEmailEvaluationOutcome>>,
       onPending: (
         pending: readonly PendingSubscription[]
       ) => Effect.Effect<void>,
@@ -201,6 +248,23 @@ export const listContactImports = (filter: ContactImportFilter) =>
   });
 
 /**
+ * Returns the exact pre-import count of unique valid email addresses in a
+ * staged CSV import that will be sent to the Organization's third-party
+ * address verification vendor, accounting for deduplication, 90-day cache
+ * reuse, and `onlyUnmailed`.
+ */
+export const estimateContactImportVerification = (
+  id: ContactImportId,
+  emailColumn: number
+) =>
+  Effect.gen(function* estimateImportVerification() {
+    const contactImports = yield* ContactImports;
+    const now = yield* DateTime.now;
+
+    return yield* contactImports.estimateVerification(id, emailColumn, now);
+  });
+
+/**
  * Validates the column-to-field mapping and target Lists, transitions the
  * import to `queued`, and enqueues its background job in the same transaction.
  */
@@ -208,7 +272,8 @@ export const startContactImport = (
   id: ContactImportId,
   listIds: readonly ListId[],
   mapping: ContactImportMappingInput,
-  optOutUnsubscribed = false
+  optOutUnsubscribed = false,
+  skipAddressVerification = false
 ) =>
   Effect.gen(function* startImport() {
     const contactImports = yield* ContactImports;
@@ -226,7 +291,8 @@ export const startContactImport = (
             organizationId,
           }),
         ]),
-      optOutUnsubscribed
+      optOutUnsubscribed,
+      skipAddressVerification
     );
   });
 
@@ -256,16 +322,195 @@ export const processContactImport = (
   Effect.gen(function* runContactImport() {
     const contactImports = yield* ContactImports;
     const dns = yield* Dns.Dns;
+    const integrations = yield* Integrations;
+    const verifier = yield* AddressVerifier;
     const queue = yield* Queue;
     const mxCache = new Map<string, boolean>();
 
+    const verifiedInImportCache = new Map<
+      string,
+      ImportEmailVerificationResult
+    >();
+
+    const applyCachedVerification = (
+      outcomes: Map<string, ImportEmailEvaluationOutcome>,
+      lower: string,
+      settings: AddressVerificationSettings,
+      verification: ImportEmailVerificationResult
+    ) => {
+      const current = outcomes.get(lower);
+
+      if (current === undefined || current.status !== "allowed") {
+        return;
+      }
+
+      const merged = applyVerificationVerdict({
+        existingFlags: current.flags,
+        mode: "import",
+        settings,
+        verdict: verification.status,
+      });
+
+      outcomes.set(
+        lower,
+        merged.status === "blocked" ? merged : { ...merged, verification }
+      );
+    };
+
+    const activeIntegration =
+      yield* integrations.withAddressVerificationCredentials.pipe(
+        Effect.catchTag("CredentialsUnreadable", () =>
+          Effect.logWarning(
+            "Skipped third-party address verification during import: integration credentials could not be unsealed"
+          ).pipe(
+            Effect.annotateLogs({ organizationId: message.organizationId }),
+            Effect.as(Option.none<AddressVerificationWithCredentials>())
+          )
+        )
+      );
+
     const evaluateEmails = (
       emails: readonly string[],
-      settings: AddressCheckSettings
+      settings: AddressCheckSettings,
+      skipAddressVerification: boolean
     ) =>
-      evaluateEmailAddressBatch(emails, settings, "import", mxCache).pipe(
-        Effect.provideService(Dns.Dns, dns)
-      );
+      Effect.gen(function* evaluateImportBatch() {
+        const builtIn = yield* evaluateEmailAddressBatch(
+          emails,
+          settings,
+          "import",
+          mxCache
+        ).pipe(Effect.provideService(Dns.Dns, dns));
+
+        const outcomes = new Map<string, ImportEmailEvaluationOutcome>(builtIn);
+
+        if (
+          skipAddressVerification ||
+          Option.isNone(activeIntegration) ||
+          !activeIntegration.value.enabled ||
+          !activeIntegration.value.settings.runOnImports
+        ) {
+          return outcomes;
+        }
+
+        const integration = activeIntegration.value;
+
+        const allowedEmails = emails.flatMap((email) => {
+          const lower = email.trim().toLowerCase();
+
+          return outcomes.get(lower)?.status === "allowed"
+            ? [{ email, lower }]
+            : [];
+        });
+
+        if (allowedEmails.length === 0) {
+          return outcomes;
+        }
+
+        const now = yield* DateTime.now;
+
+        const existingStates = yield* integrations
+          .loadVerificationStates(allowedEmails.map((entry) => entry.lower))
+          .pipe(asQueuedFor(message));
+
+        const toVerify: { readonly email: string; readonly lower: string }[] =
+          [];
+
+        for (const entry of allowedEmails) {
+          const inImportCached = verifiedInImportCache.get(entry.lower);
+
+          if (inImportCached !== undefined) {
+            applyCachedVerification(
+              outcomes,
+              entry.lower,
+              integration.settings,
+              inImportCached
+            );
+            continue;
+          }
+
+          const state = existingStates.get(entry.lower);
+
+          const hasFreshCache =
+            state !== undefined &&
+            state.addressVerificationStatus !== null &&
+            state.addressVerifiedAt !== null &&
+            isVerificationFresh(state.addressVerifiedAt, now);
+
+          if (
+            hasFreshCache &&
+            state.addressVerificationStatus !== null &&
+            state.addressVerifiedAt !== null
+          ) {
+            const cachedResult: ImportEmailVerificationResult = {
+              status: state.addressVerificationStatus,
+              verifiedAt: state.addressVerifiedAt,
+            };
+
+            verifiedInImportCache.set(entry.lower, cachedResult);
+            applyCachedVerification(
+              outcomes,
+              entry.lower,
+              integration.settings,
+              cachedResult
+            );
+            continue;
+          }
+
+          if (
+            integration.settings.onlyUnmailed &&
+            state !== undefined &&
+            isAlreadyMailedWithoutBounces(state)
+          ) {
+            continue;
+          }
+
+          toVerify.push(entry);
+        }
+
+        if (toVerify.length === 0) {
+          return outcomes;
+        }
+
+        yield* Effect.forEach(
+          toVerify,
+          (entry) =>
+            verifier
+              .verify(integration.vendor, integration.apiKey, entry.email)
+              .pipe(
+                Effect.matchEffect({
+                  onFailure: (error) =>
+                    Effect.logWarning(
+                      "Import address verification failed open after vendor error"
+                    ).pipe(
+                      Effect.annotateLogs({
+                        organizationId: message.organizationId,
+                        reason: error._tag,
+                        vendor: integration.vendor,
+                      })
+                    ),
+                  onSuccess: (verdict) =>
+                    Effect.sync(() => {
+                      const verification: ImportEmailVerificationResult = {
+                        status: verdict,
+                        verifiedAt: now,
+                      };
+
+                      verifiedInImportCache.set(entry.lower, verification);
+                      applyCachedVerification(
+                        outcomes,
+                        entry.lower,
+                        integration.settings,
+                        verification
+                      );
+                    }),
+                })
+              ),
+          { concurrency: IMPORT_VERIFIER_CONCURRENCY, discard: true }
+        );
+
+        return outcomes;
+      });
 
     const enqueuePending = (pending: readonly PendingSubscription[]) =>
       pending.length === 0

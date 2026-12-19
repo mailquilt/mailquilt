@@ -1,5 +1,6 @@
 import { MailquiltApi } from "@repo/contract";
 import {
+  estimateContactImportVerification,
   getContactImport,
   listContactImports,
   listContactImportSkippedRows,
@@ -45,12 +46,24 @@ export const ContactImportsHandlers = HttpApiBuilder.group(
           })
         )
       )
+      .handle("verificationEstimate", ({ params, query }) =>
+        estimateContactImportVerification(
+          params.importId,
+          query.emailColumn
+        ).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:read",
+          })
+        )
+      )
       .handle("start", ({ params, payload }) =>
         startContactImport(
           params.importId,
           payload.listIds ?? [],
           payload.mapping,
-          payload.optOutUnsubscribed ?? false
+          payload.optOutUnsubscribed ?? false,
+          payload.skipAddressVerification ?? false
         ).pipe(
           authorizeOrganization(params.organizationId, {
             extraScopes: requireListScopes("write", payload),

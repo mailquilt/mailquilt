@@ -1,7 +1,10 @@
 import { Schema } from "effect";
 
 import { BROWSER_EMAIL_INPUT_PATTERN, MAX_EMAIL_LENGTH } from "./account.ts";
-import { AddressFlagSchema } from "./address-checks.ts";
+import {
+  AddressFlagSchema,
+  AddressVerificationStatusSchema,
+} from "./address-checks.ts";
 import { ContactEngagement } from "./contact-engagement.ts";
 import { ContactFieldsSchema } from "./contact-field.ts";
 import { ContactSuppression } from "./contact-suppression.ts";
@@ -27,6 +30,8 @@ export const ContactEmail = Schema.Trim.check(
  */
 export class Contact extends Schema.Class<Contact>("Contact")({
   addressFlags: Schema.Array(AddressFlagSchema),
+  addressVerificationStatus: Schema.NullOr(AddressVerificationStatusSchema),
+  addressVerifiedAt: Schema.NullOr(Schema.DateTimeUtc),
   createdAt: Schema.DateTimeUtc,
   email: ContactEmail,
   engagement: ContactEngagement,

@@ -1,5 +1,6 @@
 import {
   ContactImport,
+  ContactImportColumnIndex,
   ContactImportFilename,
   ContactImportIdSchema,
   ContactImportPage,
@@ -7,6 +8,7 @@ import {
   ContactImportSkippedRowPage,
   ContactImportSourcePlatformSchema,
   ContactImportStartInput,
+  ContactImportVerificationEstimate,
   MAX_CSV_IMPORT_BYTES,
 } from "@repo/domain";
 import { ByteSize, Schema } from "effect";
@@ -32,6 +34,10 @@ const importParams = {
 
 const RowNumberFromString = Schema.FiniteFromString.pipe(
   Schema.decodeTo(ContactImportRowNumber)
+);
+
+const ColumnIndexFromString = Schema.FiniteFromString.pipe(
+  Schema.decodeTo(ContactImportColumnIndex)
 );
 
 const ContactImportQuery = cursorPageQuery(ContactImportIdSchema);
@@ -108,6 +114,27 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         ],
         params: importParams,
         success: ContactImport,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "verificationEstimate",
+      "/organizations/:organizationId/contact-imports/:importId/verification-estimate",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          ContactImportNotFoundError,
+          InvalidContactImportMappingError,
+        ],
+        params: importParams,
+        query: Schema.Struct({
+          emailColumn: ColumnIndexFromString,
+        }),
+        success: ContactImportVerificationEstimate,
       }
     )
   )

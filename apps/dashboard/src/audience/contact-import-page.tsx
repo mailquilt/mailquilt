@@ -1,6 +1,7 @@
 import {
   Banner,
   Button,
+  Checkbox,
   LayerCard,
   LinkButton,
   Loader,
@@ -45,6 +46,7 @@ import {
   useContactFields,
   useContactImport,
   useContactImportSkippedRows,
+  useContactImportVerificationEstimate,
   useLists,
   useStartContactImport,
   useUploadContactImport,
@@ -854,7 +856,90 @@ interface StartImportMutationDraft {
   listIds: readonly ListId[];
   mapping: MutableMappingDraft;
   optOutUnsubscribed?: boolean;
+  skipAddressVerification?: boolean;
 }
+
+const buildMappingDraft = (
+  headers: readonly string[],
+  columnTargets: Readonly<Record<number, string>>,
+  customFields: readonly ContactField[]
+) => {
+  let emailColumn: number | undefined;
+  let tagsColumn: number | undefined;
+  let attributesColumn: number | undefined;
+  const fields: Record<string, number> = {};
+
+  for (const [index] of headers.entries()) {
+    const target = columnTargets[index] ?? SKIP_COLUMN;
+
+    if (target === SKIP_COLUMN) {
+      continue;
+    }
+
+    if (target === EMAIL_TARGET) {
+      if (emailColumn !== undefined) {
+        return { error: "Map only one column to Email.", ok: false as const };
+      }
+
+      emailColumn = index;
+      continue;
+    }
+
+    if (target === TAGS_TARGET) {
+      if (tagsColumn !== undefined) {
+        return { error: "Map only one column to Tags.", ok: false as const };
+      }
+
+      tagsColumn = index;
+      continue;
+    }
+
+    if (target === ATTRIBUTES_TARGET) {
+      if (attributesColumn !== undefined) {
+        return {
+          error: "Map only one column to JSON attributes.",
+          ok: false as const,
+        };
+      }
+
+      attributesColumn = index;
+      continue;
+    }
+
+    if (Object.hasOwn(fields, target)) {
+      const name = customFields.find((f) => f.key === target)?.name ?? target;
+
+      return {
+        error: `Map only one column to ${name}.`,
+        ok: false as const,
+      };
+    }
+
+    fields[target] = index;
+  }
+
+  if (emailColumn === undefined) {
+    return {
+      error: "Choose which column holds the Email address.",
+      ok: false as const,
+    };
+  }
+
+  const mapping: MutableMappingDraft = {
+    emailColumn,
+    fields,
+  };
+
+  if (attributesColumn !== undefined) {
+    mapping.attributesColumn = attributesColumn;
+  }
+
+  if (tagsColumn !== undefined) {
+    mapping.tagsColumn = tagsColumn;
+  }
+
+  return { mapping, ok: true as const };
+};
 
 const StepMapping = ({
   customFields,
@@ -886,6 +971,7 @@ const StepMapping = ({
       job.sourcePlatform === "mailchimp" && job.previewSummary.unsubscribed > 0
   );
 
+  const [skipAddressVerification, setSkipAddressVerification] = useState(false);
   const [validationError, setValidationError] = useState<string | undefined>();
   const listHeadingId = useId();
 
@@ -898,6 +984,28 @@ const StepMapping = ({
     [columnTargets]
   );
 
+  const mappedEmailColumn = useMemo(() => {
+    let found: number | undefined;
+
+    for (const [index] of job.headers.entries()) {
+      if ((columnTargets[index] ?? SKIP_COLUMN) === EMAIL_TARGET) {
+        if (found !== undefined) {
+          return;
+        }
+
+        found = index;
+      }
+    }
+
+    return found;
+  }, [columnTargets, job.headers]);
+
+  const verificationEstimate = useContactImportVerificationEstimate(
+    organization.id,
+    job.id,
+    mappedEmailColumn
+  );
+
   const handleStart = (event: React.FormEvent) => {
     event.preventDefault();
 
@@ -905,64 +1013,14 @@ const StepMapping = ({
       return;
     }
 
-    let emailColumn: number | undefined;
-    let tagsColumn: number | undefined;
-    let attributesColumn: number | undefined;
-    const fields: Record<string, number> = {};
+    const mappingResult = buildMappingDraft(
+      job.headers,
+      columnTargets,
+      customFields
+    );
 
-    for (const [index] of job.headers.entries()) {
-      const target = columnTargets[index] ?? SKIP_COLUMN;
-
-      if (target === SKIP_COLUMN) {
-        continue;
-      }
-
-      if (target === EMAIL_TARGET) {
-        if (emailColumn !== undefined) {
-          setValidationError("Map only one column to Email.");
-
-          return;
-        }
-
-        emailColumn = index;
-        continue;
-      }
-
-      if (target === TAGS_TARGET) {
-        if (tagsColumn !== undefined) {
-          setValidationError("Map only one column to Tags.");
-
-          return;
-        }
-
-        tagsColumn = index;
-        continue;
-      }
-
-      if (target === ATTRIBUTES_TARGET) {
-        if (attributesColumn !== undefined) {
-          setValidationError("Map only one column to JSON attributes.");
-
-          return;
-        }
-
-        attributesColumn = index;
-        continue;
-      }
-
-      if (Object.hasOwn(fields, target)) {
-        const name = customFields.find((f) => f.key === target)?.name ?? target;
-
-        setValidationError(`Map only one column to ${name}.`);
-
-        return;
-      }
-
-      fields[target] = index;
-    }
-
-    if (emailColumn === undefined) {
-      setValidationError("Choose which column holds the Email address.");
+    if (!mappingResult.ok) {
+      setValidationError(mappingResult.error);
 
       return;
     }
@@ -977,27 +1035,18 @@ const StepMapping = ({
 
     setValidationError(undefined);
 
-    const mapping: MutableMappingDraft = {
-      emailColumn,
-      fields,
-    };
-
-    if (attributesColumn !== undefined) {
-      mapping.attributesColumn = attributesColumn;
-    }
-
-    if (tagsColumn !== undefined) {
-      mapping.tagsColumn = tagsColumn;
-    }
-
     const mutationInput: StartImportMutationDraft = {
       importId: job.id,
       listIds: selectedLists,
-      mapping,
+      mapping: mappingResult.mapping,
     };
 
     if (optOutUnsubscribed) {
       mutationInput.optOutUnsubscribed = true;
+    }
+
+    if (verificationEstimate.data?.enabled) {
+      mutationInput.skipAddressVerification = skipAddressVerification;
     }
 
     start.mutate(mutationInput, {
@@ -1263,6 +1312,45 @@ const StepMapping = ({
           </div>
         </LayerCard.Primary>
       </LayerCard>
+
+      {verificationEstimate.data?.enabled ? (
+        <LayerCard>
+          <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+            <span className="text-sm font-semibold text-kumo-strong">
+              ZeroBounce verification estimate
+            </span>
+            <span className="text-sm font-normal text-kumo-subtle">
+              BYO integration connected
+            </span>
+          </LayerCard.Secondary>
+          <LayerCard.Primary className="gap-0 overflow-hidden p-0">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3.5">
+              <div className="min-w-48 flex-1">
+                <p className="text-sm font-semibold text-kumo-strong tabular-nums">
+                  {skipAddressVerification
+                    ? "0 addresses will be sent to ZeroBounce (skipped for this import)"
+                    : `${formatCount(verificationEstimate.data.billableCount)} of ${formatCount(verificationEstimate.data.totalUniqueCount)} unique addresses will be sent to ZeroBounce`}
+                </p>
+                <p className="mt-0.5 text-sm text-kumo-subtle tabular-nums">
+                  {verificationEstimate.data.onlyUnmailed
+                    ? `${formatCount(verificationEstimate.data.cachedCount)} skipped (verified within 90 days), ${formatCount(verificationEstimate.data.alreadyMailedCount)} skipped (already received a campaign).`
+                    : `${formatCount(verificationEstimate.data.cachedCount)} skipped (verified within 90 days).`}
+                </p>
+              </div>
+              <div className="shrink-0">
+                <Checkbox
+                  checked={skipAddressVerification}
+                  label="Skip ZeroBounce for this import"
+                  onCheckedChange={(checked) => {
+                    setSkipAddressVerification(checked === true);
+                    clearStartError();
+                  }}
+                />
+              </div>
+            </div>
+          </LayerCard.Primary>
+        </LayerCard>
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-kumo-hairline bg-kumo-canvas px-4 py-3">
         <span className="text-sm text-kumo-subtle">

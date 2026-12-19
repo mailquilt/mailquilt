@@ -86,6 +86,8 @@ const WHOLESALE_TAG = {
 
 const ACTIVE_CONTACT = {
   addressFlags: [],
+  addressVerificationStatus: null,
+  addressVerifiedAt: null,
   createdAt: "2026-03-18T09:00:00.000Z",
   email: "maya.lin@fernhillcoffee.com",
   engagement: {
@@ -137,6 +139,8 @@ const ACTIVE_CONTACT = {
 
 const EMPTY_CONTACT = {
   addressFlags: [],
+  addressVerificationStatus: null,
+  addressVerifiedAt: null,
   createdAt: "2026-11-20T09:00:00.000Z",
   email: "new@fernhillcoffee.com",
   engagement: {
@@ -962,5 +966,28 @@ describe("Contact detail page", () => {
       )
     ).resolves.toBeTruthy();
     expect(input.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("renders ZeroBounce verification status, 90-day cache notice, and vendor address flags", async () => {
+    const vendorFlaggedContact = {
+      ...ACTIVE_CONTACT,
+      addressFlags: ["vendor-catch-all"],
+      addressVerificationStatus: "catch-all",
+      addressVerifiedAt: "2026-12-19T09:00:00.000Z",
+      email: "old-inbox@company.example",
+    };
+
+    setupHandlers({ contact: vendorFlaggedContact });
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+
+    expect(screen.getByText(/Verified .* via ZeroBounce\./u)).toBeTruthy();
+    expect(screen.getByText("Catch-all domain (ZeroBounce)")).toBeTruthy();
+    expect(
+      screen.getByText(/Cached for 90 days \(rechecks after/u)
+    ).toBeTruthy();
+    expect(screen.getByText("1 address flag")).toBeTruthy();
   });
 });

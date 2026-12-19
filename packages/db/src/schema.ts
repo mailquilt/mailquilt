@@ -330,7 +330,7 @@ export const contacts = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
-    /** Built-in address hygiene flags recorded for this Contact (`disposable`, `no_mx`, `role`). */
+    /** Address hygiene and third-party verification flags recorded for this Contact. */
     addressFlags: text("address_flags")
       .array()
       .notNull()
@@ -359,7 +359,11 @@ export const contacts = pgTable(
     index("contacts_address_flags_gin_idx").using("gin", table.addressFlags),
     check(
       "contacts_address_flags_valid_check",
-      sql`${table.addressFlags} <@ array['disposable', 'no_mx', 'role']::text[]`
+      sql`${table.addressFlags} <@ array['disposable', 'no_mx', 'role', 'vendor-invalid', 'vendor-catch-all', 'vendor-unknown']::text[]`
+    ),
+    check(
+      "contacts_address_verification_status_check",
+      sql`${table.addressVerificationStatus} is null or ${table.addressVerificationStatus} in ('valid', 'invalid', 'catch-all', 'unknown')`
     ),
     check(
       "contacts_address_verification_pair_check",
@@ -1372,6 +1376,9 @@ export const contactImports = pgTable(
       .notNull()
       .default(sql`'[]'::jsonb`),
     mapping: jsonb("mapping"),
+    skipAddressVerification: boolean("skip_address_verification")
+      .notNull()
+      .default(false),
     totalRows: integer("total_rows").notNull().default(0),
     processedRows: integer("processed_rows").notNull().default(0),
     createdCount: integer("created_count").notNull().default(0),
@@ -1711,6 +1718,49 @@ export const templates = pgTable(
       sql`(${table.format} = 'visual' and ${table.document} is not null and ${table.mjml} is null)
         or (${table.format} = 'mjml' and ${table.mjml} is not null and ${table.document} is null)
         or (${table.format} = 'html' and ${table.document} is null and ${table.mjml} is null)`
+    ),
+  ]
+);
+
+/**
+ * Customer-owned third-party Integrations (`int_…`), starting with BYO
+ * address verification (ZeroBounce). Credentials are sealed with AES-256-GCM
+ * under `credentials_key_version`, bound to `integrations:<org>:<id>` (ADR 0009),
+ * and are write-only in the API.
+ */
+export const integrations = pgTable(
+  "integrations",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    vendor: text("vendor").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    settings: jsonb("settings").notNull(),
+    credentialsSealed: text("credentials_sealed").notNull(),
+    credentialsKeyVersion: integer("credentials_key_version").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("integrations_organization_id_kind_key").on(
+      table.organizationId,
+      table.kind
+    ),
+    check(
+      "integrations_kind_check",
+      sql`${table.kind} in ('address-verification')`
+    ),
+    check("integrations_vendor_check", sql`${table.vendor} in ('zerobounce')`),
+    check(
+      "integrations_settings_check",
+      sql`jsonb_typeof(${table.settings}) = 'object' and jsonb_typeof(${table.settings}->'runOnImports') = 'boolean' and jsonb_typeof(${table.settings}->'runOnSignups') = 'boolean' and jsonb_typeof(${table.settings}->'onlyUnmailed') = 'boolean' and (${table.settings}->>'actionOnInvalid') in ('block', 'flag') and (${table.settings}->>'actionOnCatchAll') in ('flag', 'allow')`
+    ),
+    check(
+      "integrations_credentials_key_version_check",
+      sql`${table.credentialsKeyVersion} > 0`
     ),
   ]
 );

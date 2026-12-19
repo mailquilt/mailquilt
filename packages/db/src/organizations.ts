@@ -476,6 +476,23 @@ export const OrganizationsLive = Layer.effect(
             select count(*)::int as deleted from removed
           `)
         );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select id
+              from integrations
+              where organization_id = ${organizationId}
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from integrations
+              where id in (select id from doomed)
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
       });
 
     const deleteOrganizationImages = (organizationId: OrganizationId) =>

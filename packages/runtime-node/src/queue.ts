@@ -1,6 +1,7 @@
 import { setTimeout as sleepMs } from "node:timers/promises";
 
 import type {
+  AddressVerifier,
   Campaigns,
   CloudflareEmailProvider,
   Confirmations,
@@ -8,6 +9,7 @@ import type {
   DeliveryEventPartitions,
   DeploymentMode,
   EventRetention,
+  Integrations,
   Organizations,
   ProviderConnections,
   ProviderSetupSessions,
@@ -547,6 +549,7 @@ const PgBossQueueLive = Layer.effectContext(
 export const PgBossLive = PgBossQueueLive.pipe(Layer.provideMerge(BossLive));
 
 type WorkerPorts =
+  | AddressVerifier
   | Campaigns
   | CloudflareEmailProvider
   | Confirmations
@@ -555,6 +558,7 @@ type WorkerPorts =
   | DeploymentMode
   | Dns.Dns
   | EventRetention
+  | Integrations
   | Organizations
   | ProviderConnections
   | ProviderSetupSessions
