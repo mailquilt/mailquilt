@@ -12,6 +12,7 @@ import {
   ContactImportNotFound,
   ContactImportNotStartable,
   ContactNotFound,
+  ContactTagLimitReached,
   CredentialsRequired,
   DatabaseUnreachable,
   DnsLookupFailed,
@@ -57,6 +58,9 @@ import {
   SuppressionNotFound,
   SuppressionNotRemovable,
   SystemMailerFromEnvironment,
+  TagAlreadyExists,
+  TagLimitReached,
+  TagNotFound,
   TelemetryDisabledByEnvironment,
   TemplateNotFound,
   TrackingDomainRequired,
@@ -318,6 +322,24 @@ export const TrackingDomainRequiredError = TrackingDomainRequired.pipe(
 
 /** The requested tracking domain is reserved by this install or already assigned to another Organization. */
 export const TrackingDomainUnavailableError = TrackingDomainUnavailable.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** No Tag with this ID exists in the Organization. */
+export const TagNotFoundError = TagNotFound.pipe(HttpApiSchema.status(404));
+
+/** The Organization already has a Tag with this name (case-insensitive). */
+export const TagAlreadyExistsError = TagAlreadyExists.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** The Organization already has the maximum number of Tags (500). */
+export const TagLimitReachedError = TagLimitReached.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** A Contact already has or would exceed the maximum number of Tags (50). */
+export const ContactTagLimitReachedError = ContactTagLimitReached.pipe(
   HttpApiSchema.status(409)
 );
 

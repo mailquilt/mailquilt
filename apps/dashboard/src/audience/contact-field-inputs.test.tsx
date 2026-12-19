@@ -87,6 +87,7 @@ const ADA = Schema.decodeUnknownSync(Contact)({
   optedOutAt: null,
   subscriptions: [],
   suppression: null,
+  tags: [],
 });
 
 const setBadInput = (input: HTMLElement, badInput: boolean) => {

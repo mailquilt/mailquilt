@@ -83,6 +83,7 @@ type EndpointAuth =
   | { readonly access: "session-only" }
   | {
       readonly access: "api-key";
+      readonly anyOfScopes?: readonly ApiKeyScope[];
       readonly scopes: readonly ApiKeyScope[];
       readonly conditionalScopes?: readonly ApiKeyScope[];
     };
@@ -103,6 +104,11 @@ const API_ENDPOINT_AUTH = {
   "DELETE /api/organizations/:organizationId/contacts/:contactId": {
     access: "api-key",
     scopes: ["contacts:write"],
+  },
+  "DELETE /api/organizations/:organizationId/contacts/:contactId/tags/:tagId": {
+    access: "api-key",
+    anyOfScopes: ["contacts:write", "tags:write"],
+    scopes: [],
   },
   "DELETE /api/organizations/:organizationId/images/:imageId": {
     access: "api-key",
@@ -127,6 +133,10 @@ const API_ENDPOINT_AUTH = {
   "DELETE /api/organizations/:organizationId/suppressions/:suppressionId": {
     access: "api-key",
     scopes: ["suppressions:write"],
+  },
+  "DELETE /api/organizations/:organizationId/tags/:tagId": {
+    access: "api-key",
+    scopes: ["tags:write"],
   },
   "DELETE /api/organizations/:organizationId/templates/:templateId": {
     access: "api-key",
@@ -183,7 +193,7 @@ const API_ENDPOINT_AUTH = {
     { access: "api-key", scopes: ["contacts:read"] },
   "GET /api/organizations/:organizationId/contacts": {
     access: "api-key",
-    conditionalScopes: ["lists:read"],
+    conditionalScopes: ["lists:read", "tags:read"],
     scopes: ["contacts:read"],
   },
   "GET /api/organizations/:organizationId/contacts/:contactId": {
@@ -233,6 +243,14 @@ const API_ENDPOINT_AUTH = {
   "GET /api/organizations/:organizationId/suppressions": {
     access: "api-key",
     scopes: ["suppressions:read"],
+  },
+  "GET /api/organizations/:organizationId/tags": {
+    access: "api-key",
+    scopes: ["tags:read"],
+  },
+  "GET /api/organizations/:organizationId/tags/:tagId": {
+    access: "api-key",
+    scopes: ["tags:read"],
   },
   "GET /api/organizations/:organizationId/templates": {
     access: "api-key",
@@ -314,6 +332,21 @@ const API_ENDPOINT_AUTH = {
       access: "api-key",
       scopes: ["contacts:write"],
     },
+  "POST /api/organizations/:organizationId/contacts/:contactId/tags/:tagId": {
+    access: "api-key",
+    anyOfScopes: ["contacts:write", "tags:write"],
+    scopes: [],
+  },
+  "POST /api/organizations/:organizationId/contacts/tags/attach": {
+    access: "api-key",
+    anyOfScopes: ["contacts:write", "tags:write"],
+    scopes: [],
+  },
+  "POST /api/organizations/:organizationId/contacts/tags/detach": {
+    access: "api-key",
+    anyOfScopes: ["contacts:write", "tags:write"],
+    scopes: [],
+  },
   "POST /api/organizations/:organizationId/images": {
     access: "api-key",
     scopes: ["campaigns:write"],
@@ -355,6 +388,10 @@ const API_ENDPOINT_AUTH = {
   "POST /api/organizations/:organizationId/suppressions": {
     access: "api-key",
     scopes: ["suppressions:write"],
+  },
+  "POST /api/organizations/:organizationId/tags": {
+    access: "api-key",
+    scopes: ["tags:write"],
   },
   "POST /api/organizations/:organizationId/templates": {
     access: "api-key",
@@ -403,6 +440,10 @@ const API_ENDPOINT_AUTH = {
     { access: "session-only" },
   "PUT /api/organizations/:organizationId/sending-domains/:sendingDomainId": {
     access: "session-only",
+  },
+  "PUT /api/organizations/:organizationId/tags/:tagId": {
+    access: "api-key",
+    scopes: ["tags:write"],
   },
   "PUT /api/organizations/:organizationId/templates/:templateId": {
     access: "api-key",
@@ -503,6 +544,7 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           const expectedScopes = [
             ...auth.scopes,
+            ...("anyOfScopes" in auth ? auth.anyOfScopes : []),
             ...("conditionalScopes" in auth ? auth.conditionalScopes : []),
           ].toSorted();
 

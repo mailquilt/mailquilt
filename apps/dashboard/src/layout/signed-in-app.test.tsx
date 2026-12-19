@@ -77,7 +77,13 @@ const emptyOrgEndpoints = [
       total: 0,
     })
   ),
+  http.get("*/api/organizations/:organizationId/contact-fields", () =>
+    HttpResponse.json([])
+  ),
   http.get("*/api/organizations/:organizationId/lists", () =>
+    HttpResponse.json([])
+  ),
+  http.get("*/api/organizations/:organizationId/tags", () =>
     HttpResponse.json([])
   ),
   http.get("*/api/organizations/:organizationId/templates", () =>

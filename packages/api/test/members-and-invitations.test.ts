@@ -18,6 +18,7 @@ import type {
   Role,
   SendingDomainId,
   SuppressionId,
+  TagId,
   TemplateId,
 } from "@repo/domain";
 import {
@@ -112,6 +113,7 @@ interface RoleTarget {
   readonly sendingDomainId: SendingDomainId;
   readonly setupSessionId: ProviderSetupSessionId;
   readonly suppressionId: SuppressionId;
+  readonly tagId: TagId;
   readonly templateId: TemplateId;
 }
 
@@ -352,6 +354,67 @@ const TENANT_ENDPOINT_ROLES = {
   "DELETE /api/organizations/:organizationId/contacts/:contactId": {
     call: (client, { contactId, organizationId }) =>
       client.contacts.remove({ params: { contactId, organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/contacts/:contactId/tags/:tagId": {
+    call: (client, { contactId, organizationId, tagId }) =>
+      client.contacts.addTag({
+        params: { contactId, organizationId, tagId },
+      }),
+    role: "member",
+  },
+  "DELETE /api/organizations/:organizationId/contacts/:contactId/tags/:tagId": {
+    call: (client, { contactId, organizationId, tagId }) =>
+      client.contacts.removeTag({
+        params: { contactId, organizationId, tagId },
+      }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/contacts/tags/attach": {
+    call: (client, { contactId, organizationId, tagId }) =>
+      client.contacts.attachTags({
+        params: { organizationId },
+        payload: { contactIds: [contactId], tagIds: [tagId] },
+      }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/contacts/tags/detach": {
+    call: (client, { contactId, organizationId, tagId }) =>
+      client.contacts.detachTags({
+        params: { organizationId },
+        payload: { contactIds: [contactId], tagIds: [tagId] },
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/tags": {
+    call: (client, { organizationId }) =>
+      client.tags.list({ params: { organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/tags": {
+    call: (client, { organizationId }) =>
+      client.tags.create({
+        params: { organizationId },
+        payload: { name: `Role Tag ${uniqueEmail()}` },
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/tags/:tagId": {
+    call: (client, { organizationId, tagId }) =>
+      client.tags.get({ params: { organizationId, tagId } }),
+    role: "member",
+  },
+  "PUT /api/organizations/:organizationId/tags/:tagId": {
+    call: (client, { organizationId, tagId }) =>
+      client.tags.update({
+        params: { organizationId, tagId },
+        payload: { name: "Renamed Role Tag" },
+      }),
+    role: "member",
+  },
+  "DELETE /api/organizations/:organizationId/tags/:tagId": {
+    call: (client, { organizationId, tagId }) =>
+      client.tags.remove({ params: { organizationId, tagId } }),
     role: "member",
   },
   "GET /api/organizations/:organizationId/lists": {
@@ -1508,6 +1571,11 @@ layer(TestApp, { timeout: "2 minutes" })(
             payload: { name: "News" },
           });
 
+          const tag = yield* owner.tags.create({
+            params,
+            payload: { name: "Role Tag" },
+          });
+
           const contactField = yield* owner.contactFields.create({
             params,
             payload: { key: "company", name: "Company", type: "text" },
@@ -1615,6 +1683,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             sendingDomainId: sendingDomain.id,
             setupSessionId: setupSession.id,
             suppressionId: suppression?.id ?? assert.fail(),
+            tagId: tag.id,
             templateId: template.id,
           };
 

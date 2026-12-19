@@ -68,6 +68,20 @@ const CITY_FIELD = {
   type: "text",
 };
 
+const VIP_TAG = {
+  contactCount: 1,
+  createdAt: "2026-03-01T09:00:00.000Z",
+  id: "tag_01h455vb4pex5vsknk084sn02q",
+  name: "VIP customer",
+};
+
+const WHOLESALE_TAG = {
+  contactCount: 0,
+  createdAt: "2026-03-02T09:00:00.000Z",
+  id: "tag_01h455vb4pex5vsknk084sn02r",
+  name: "Wholesale",
+};
+
 const ACTIVE_CONTACT = {
   createdAt: "2026-03-18T09:00:00.000Z",
   email: "maya.lin@fernhillcoffee.com",
@@ -115,6 +129,7 @@ const ACTIVE_CONTACT = {
     },
   ],
   suppression: null,
+  tags: [{ id: VIP_TAG.id, name: VIP_TAG.name }],
 };
 
 const EMPTY_CONTACT = {
@@ -136,6 +151,7 @@ const EMPTY_CONTACT = {
   optedOutAt: null,
   subscriptions: [],
   suppression: null,
+  tags: [],
 };
 
 const BLOCKED_CONTACT = {
@@ -156,10 +172,12 @@ const setupHandlers = ({
   contact = ACTIVE_CONTACT,
   fields = [FIRST_NAME_FIELD, CITY_FIELD],
   lists = [WEEKLY_LIST, WHOLESALE_LIST, FLASH_LIST],
+  tags = [VIP_TAG, WHOLESALE_TAG],
 }: {
   readonly contact?: object;
   readonly fields?: readonly object[];
   readonly lists?: readonly object[];
+  readonly tags?: readonly object[];
 } = {}) => {
   server.use(
     http.get("*/api/organizations", () => HttpResponse.json([ACME])),
@@ -168,6 +186,9 @@ const setupHandlers = ({
     ),
     http.get("*/api/organizations/:organizationId/contact-fields", () =>
       HttpResponse.json(fields)
+    ),
+    http.get("*/api/organizations/:organizationId/tags", () =>
+      HttpResponse.json(tags)
     ),
     http.get("*/api/organizations/:organizationId/contacts/:contactId", () =>
       HttpResponse.json(contact)
@@ -554,5 +575,51 @@ describe("Contact detail page", () => {
         .getByRole("link", { name: "Back to contacts" })
         .getAttribute("href")
     ).toBe("/contacts");
+  });
+
+  it("mounts ContactTagsCard in the Overview tab and attaches a tag from the floating popover", async () => {
+    let attachedTagId: string | undefined;
+
+    setupHandlers();
+
+    server.use(
+      http.post(
+        "*/api/organizations/:organizationId/contacts/:contactId/tags/:tagId",
+        ({ params }) => {
+          attachedTagId = String(params.tagId);
+
+          return HttpResponse.json({
+            ...ACTIVE_CONTACT,
+            tags: [
+              { id: VIP_TAG.id, name: VIP_TAG.name },
+              { id: WHOLESALE_TAG.id, name: WHOLESALE_TAG.name },
+            ],
+          });
+        }
+      )
+    );
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+
+    const tagsSection = screen.getByRole("region", { name: "Contact tags" });
+
+    expect(tagsSection.textContent).toContain("VIP customer");
+    expect(tagsSection.textContent).toContain("1 of 50");
+
+    fireEvent.click(
+      within(tagsSection).getByRole("button", { name: "Add tag" })
+    );
+
+    const wholesaleOption = await screen.findByRole("option", {
+      name: /Wholesale/u,
+    });
+
+    fireEvent.click(wholesaleOption);
+
+    await waitFor(() => {
+      expect(attachedTagId).toBe(WHOLESALE_TAG.id);
+    });
   });
 });

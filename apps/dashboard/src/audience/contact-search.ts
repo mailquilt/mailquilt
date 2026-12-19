@@ -6,6 +6,7 @@ import {
   ContactSearch as ContactEmailSearch,
   ListIdSchema,
   SubscriptionStatusSchema,
+  TagIdSchema,
 } from "@repo/domain";
 import { Schema, SchemaTransformation } from "effect";
 import type { Types } from "effect";
@@ -40,6 +41,7 @@ const ContactSearchInUrl = Schema.Struct({
     droppedIfInvalid(coercedString(ContactEmailSearch))
   ),
   status: Schema.optionalKey(droppedIfInvalid(SubscriptionStatusSchema)),
+  tagId: Schema.optionalKey(droppedIfInvalid(TagIdSchema)),
 });
 
 /**
@@ -67,6 +69,7 @@ export const consistentSearch = ({
   listId,
   search: emailQuery,
   status,
+  tagId,
 }: ContactSearch) => {
   const result: Types.Mutable<ContactSearch> = {};
 
@@ -76,6 +79,10 @@ export const consistentSearch = ({
     if (status !== undefined) {
       result.status = status;
     }
+  }
+
+  if (tagId !== undefined) {
+    result.tagId = tagId;
   }
 
   if (emailQuery !== undefined) {

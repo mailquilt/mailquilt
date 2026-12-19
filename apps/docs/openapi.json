@@ -602,6 +602,8 @@
                           "contacts:write",
                           "lists:read",
                           "lists:write",
+                          "tags:read",
+                          "tags:write",
                           "campaigns:read",
                           "campaigns:write",
                           "suppressions:read",
@@ -617,6 +619,8 @@
                         "contacts:write",
                         "lists:read",
                         "lists:write",
+                        "tags:read",
+                        "tags:write",
                         "campaigns:read",
                         "campaigns:write",
                         "suppressions:read",
@@ -2862,6 +2866,15 @@
             "required": false
           },
           {
+            "name": "tagId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false
+          },
+          {
             "name": "listId",
             "in": "query",
             "schema": {
@@ -2908,7 +2921,7 @@
             }
           },
           "404": {
-            "description": "OrganizationNotFound | ListNotFound | ContactFieldNotFound",
+            "description": "OrganizationNotFound | ListNotFound | TagNotFound | ContactFieldNotFound",
             "content": {
               "application/json": {
                 "schema": {
@@ -2918,6 +2931,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagNotFoundEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/ContactFieldNotFoundEncoded"
@@ -2949,7 +2965,7 @@
           }
         },
         "summary": "List Contacts",
-        "description": "Returns a cursor-paged list of Contacts (50 per page, newest first) with optional email search, List/Subscription status filters, and typed custom field filters.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope. Also requires the `lists:read` scope when `listId` is provided."
+        "description": "Returns a cursor-paged list of Contacts (50 per page, newest first) with optional email search, List/Subscription status filters, Tag filter (`tagId`), and typed custom field filters.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope. Also requires the `lists:read` scope when `listId` is provided. Also requires the `tags:read` scope when `tagId` is provided."
       },
       "post": {
         "tags": ["contacts"],
@@ -3156,6 +3172,15 @@
             "required": false
           },
           {
+            "name": "tagId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false
+          },
+          {
             "name": "list",
             "in": "query",
             "schema": {
@@ -3225,7 +3250,7 @@
             }
           },
           "404": {
-            "description": "OrganizationNotFound | ListNotFound | ContactFieldNotFound",
+            "description": "OrganizationNotFound | ListNotFound | TagNotFound | ContactFieldNotFound",
             "content": {
               "application/json": {
                 "schema": {
@@ -3235,6 +3260,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagNotFoundEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/ContactFieldNotFoundEncoded"
@@ -3266,7 +3294,7 @@
           }
         },
         "summary": "Export Contacts as CSV",
-        "description": "Streams a formula-escaped CSV export of Contacts matching the supplied filters. Requires a sign-in within the last 10 minutes.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Streams a formula-escaped CSV export of Contacts matching the supplied filters (including `tagId`). Requires a sign-in within the last 10 minutes.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/contacts/{contactId}": {
@@ -3358,7 +3386,7 @@
           }
         },
         "summary": "Get a Contact",
-        "description": "Returns a single Contact with its custom fields, Subscriptions (with List names and statuses), Opt-out state, Suppression state, and engagement summary.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
+        "description": "Returns a single Contact with its custom fields, Subscriptions (with List names and statuses), Tags, Opt-out state, Suppression state, and engagement summary.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
       },
       "put": {
         "tags": ["contacts"],
@@ -3587,7 +3615,7 @@
           }
         },
         "summary": "Delete a Contact",
-        "description": "Permanently deletes a Contact, cascading Subscriptions, custom field values, engagement summary, and confirmation deliveries. Anonymizes `campaign_recipients.email` to `NULL` while preserving Campaign totals and delivery events, and atomically records a non-removable `unsubscribed` Suppression if the Contact had an Opt-out or any unsubscribed Subscription.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope."
+        "description": "Permanently deletes a Contact, cascading Subscriptions, Tags, custom field values, engagement summary, and confirmation deliveries. Anonymizes `campaign_recipients.email` to `NULL` while preserving Campaign totals and delivery events, and atomically records a non-removable `unsubscribed` Suppression if the Contact had an Opt-out or any unsubscribed Subscription.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope."
       }
     },
     "/api/organizations/{organizationId}/contacts/{contactId}/subscriptions/{listId}/unsubscribe": {
@@ -3692,6 +3720,492 @@
         },
         "summary": "Unsubscribe a Contact from a List",
         "description": "Manually unsubscribes a Contact from one List, transitioning a `subscribed` or `pending` Subscription to `unsubscribed` without re-subscribing already unsubscribed Contacts or lifting an Opt-out.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/contacts/{contactId}/tags/{tagId}": {
+      "post": {
+        "tags": ["contacts"],
+        "operationId": "contacts.addTag",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "contactId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "tagId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contact",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContactNotFound | TagNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ContactTagLimitReached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactTagLimitReachedEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Attach a Tag to a Contact",
+        "description": "Attaches an existing Tag to a single Contact (up to 50 Tags per Contact; idempotent if already attached).\n\nRequires a signed-in session or an Organization API key with the `contacts:write` or `tags:write` scope."
+      },
+      "delete": {
+        "tags": ["contacts"],
+        "operationId": "contacts.removeTag",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "contactId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "tagId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contact",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContactNotFound | TagNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Detach a Tag from a Contact",
+        "description": "Detaches an existing Tag from a single Contact (idempotent if not attached).\n\nRequires a signed-in session or an Organization API key with the `contacts:write` or `tags:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/contacts/tags/attach": {
+      "post": {
+        "tags": ["contacts"],
+        "operationId": "contacts.attachTags",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ContactsTagged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactsTaggedEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContactNotFound | TagNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ContactTagLimitReached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactTagLimitReachedEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "contactIds": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "string",
+                        "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                      }
+                    ],
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "maxItems": 50
+                  },
+                  "tagIds": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "string",
+                        "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                      }
+                    ],
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "maxItems": 50
+                  }
+                },
+                "required": ["contactIds", "tagIds"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Bulk attach Tags to Contacts",
+        "description": "Attaches one or more existing Tags to up to 50 Contacts in one atomic set-based operation, enforcing the 50 Tags/Contact limit.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` or `tags:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/contacts/tags/detach": {
+      "post": {
+        "tags": ["contacts"],
+        "operationId": "contacts.detachTags",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ContactsUntagged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactsUntaggedEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContactNotFound | TagNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "contactIds": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "string",
+                        "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                      }
+                    ],
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "maxItems": 50
+                  },
+                  "tagIds": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "string",
+                        "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                      }
+                    ],
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "maxItems": 50
+                  }
+                },
+                "required": ["contactIds", "tagIds"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Bulk detach Tags from Contacts",
+        "description": "Detaches one or more existing Tags from up to 50 Contacts in one atomic set-based operation.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` or `tags:write` scope."
       }
     },
     "/api/organizations/{organizationId}/suppressions": {
@@ -4898,6 +5412,485 @@
         },
         "summary": "Update List signup form",
         "description": "Enables, disables, or updates the public signup form copy (heading, description, button label, success message) and slug for a List.\n\nRequires a signed-in session or an Organization API key with the `lists:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/tags": {
+      "get": {
+        "tags": ["tags"],
+        "operationId": "tags.list",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TagEncoded"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List Tags",
+        "description": "Returns all Tags in the Organization with their Contact counts, sorted alphabetically.\n\nRequires a signed-in session or an Organization API key with the `tags:read` scope."
+      },
+      "post": {
+        "tags": ["tags"],
+        "operationId": "tags.create",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Tag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TagAlreadyExists | TagLimitReached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TagAlreadyExistsEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagLimitReachedEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": ["name"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Create a Tag",
+        "description": "Creates a new Organization-scoped Tag (1–64 trimmed characters, case-insensitive unique, up to 500 per Organization).\n\nRequires a signed-in session or an Organization API key with the `tags:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/tags/{tagId}": {
+      "get": {
+        "tags": ["tags"],
+        "operationId": "tags.get",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "tagId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | TagNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get a Tag",
+        "description": "Returns a single Tag by ID with its Contact count.\n\nRequires a signed-in session or an Organization API key with the `tags:read` scope."
+      },
+      "put": {
+        "tags": ["tags"],
+        "operationId": "tags.update",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "tagId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | TagNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TagAlreadyExists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagAlreadyExistsEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": ["name"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Rename a Tag",
+        "description": "Renames a Tag (case-insensitive unique per Organization).\n\nRequires a signed-in session or an Organization API key with the `tags:write` scope."
+      },
+      "delete": {
+        "tags": ["tags"],
+        "operationId": "tags.remove",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "tagId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | TagNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Delete a Tag",
+        "description": "Deletes a Tag and detaches it from all Contacts without changing any List Subscriptions.\n\nRequires a signed-in session or an Organization API key with the `tags:write` scope."
       }
     },
     "/api/organizations/{organizationId}/provider-connections": {
@@ -12512,6 +13505,8 @@
               "contacts:write",
               "lists:read",
               "lists:write",
+              "tags:read",
+              "tags:write",
               "campaigns:read",
               "campaigns:write",
               "suppressions:read",
@@ -14452,6 +15447,61 @@
         ],
         "additionalProperties": false
       },
+      "TagNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TagNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "TagAlreadyExistsEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TagAlreadyExists"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "TagEncoded": {
+        "type": "object",
+        "properties": {
+          "contactCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": ["contactCount", "createdAt", "id", "name"],
+        "additionalProperties": false
+      },
+      "TagLimitReachedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TagLimitReached"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
       "SignupFormSlugTakenEncoded": {
         "type": "object",
         "properties": {
@@ -14834,6 +15884,51 @@
         "required": ["id", "email", "reason", "createdAt"],
         "additionalProperties": false
       },
+      "ContactsUntaggedEncoded": {
+        "type": "object",
+        "properties": {
+          "detached": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "notAttached": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["detached", "notAttached"],
+        "additionalProperties": false
+      },
+      "ContactTagLimitReachedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["ContactTagLimitReached"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "ContactsTaggedEncoded": {
+        "type": "object",
+        "properties": {
+          "alreadyAttached": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "attached": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["alreadyAttached", "attached"],
+        "additionalProperties": false
+      },
       "ContactEncoded": {
         "type": "object",
         "properties": {
@@ -14873,6 +15968,12 @@
               "$ref": "#/components/schemas/SubscriptionEncoded"
             }
           },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContactTagEncoded"
+            }
+          },
           "engagement": {
             "$ref": "#/components/schemas/ContactEngagementEncoded"
           },
@@ -14901,6 +16002,7 @@
           "optedOutAt",
           "suppression",
           "subscriptions",
+          "tags",
           "engagement",
           "fields"
         ],
@@ -14981,6 +16083,20 @@
           "lastOpenedAt",
           "lastClickedAt"
         ],
+        "additionalProperties": false
+      },
+      "ContactTagEncoded": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "name"],
         "additionalProperties": false
       },
       "SubscriptionEncoded": {
@@ -15991,6 +17107,8 @@
                   "contacts:write",
                   "lists:read",
                   "lists:write",
+                  "tags:read",
+                  "tags:write",
                   "campaigns:read",
                   "campaigns:write",
                   "suppressions:read",
@@ -16006,6 +17124,8 @@
                 "contacts:write",
                 "lists:read",
                 "lists:write",
+                "tags:read",
+                "tags:write",
                 "campaigns:read",
                 "campaigns:write",
                 "suppressions:read",
@@ -16083,6 +17203,10 @@
     {
       "name": "lists",
       "description": "Named consent groups with per-List double opt-in settings, editable confirmation emails, and public signup forms."
+    },
+    {
+      "name": "tags",
+      "description": "Flat Organization-scoped labels on Contacts (up to 500 per Organization, 50 per Contact) with no consent meaning."
     },
     {
       "name": "providerConnections",

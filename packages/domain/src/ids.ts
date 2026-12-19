@@ -256,3 +256,15 @@ export type TemplateId = typeof TemplateIdSchema.Type;
 export const newTemplateId = newId("tpl").pipe(
   Effect.map((id) => TemplateIdSchema.make(id))
 );
+
+/** A Tag's ID, `tag_…`. */
+export const TagIdSchema = Schema.String.check(hasPrefix("tag")).pipe(
+  Schema.brand("TagId")
+);
+
+export type TagId = typeof TagIdSchema.Type;
+
+/** A new Tag ID. IDs made later sort after earlier ones. */
+export const newTagId = newId("tag").pipe(
+  Effect.map((id) => TagIdSchema.make(id))
+);

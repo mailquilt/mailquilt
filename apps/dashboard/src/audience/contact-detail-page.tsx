@@ -18,6 +18,7 @@ import type {
   Organization,
   Subscription,
   SuppressionReason,
+  Tag,
 } from "@repo/domain";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Predicate } from "effect";
@@ -38,6 +39,7 @@ import {
   useContact,
   useContactFields,
   useLists,
+  useTags,
   useUpdateContact,
 } from "./audience-api.ts";
 import {
@@ -47,6 +49,7 @@ import {
   parseCustomFieldDrafts,
 } from "./contact-field-inputs.tsx";
 import type { CustomFieldInputsHandle } from "./contact-field-inputs.tsx";
+import { ContactTagsCard } from "./contact-tags-card.tsx";
 import { DeleteContactDialog } from "./delete-contact-dialog.tsx";
 import { EditContactEmailDialog } from "./edit-contact-email-dialog.tsx";
 import { formatCount, formatDay, wrappableAddress } from "./format.ts";
@@ -711,11 +714,13 @@ const ContactDetailContent = ({
   customFields,
   lists,
   organization,
+  tags,
 }: {
   contact: Contact;
   customFields: readonly ContactField[];
   lists: readonly List[];
   organization: Organization;
+  tags: readonly Tag[];
 }) => {
   const navigate = useNavigate();
   const tabsId = useId();
@@ -955,6 +960,11 @@ const ContactDetailContent = ({
                 onAddToList={() => openAddToList(emptyAddToListButton.current)}
                 onUnsubscribe={openUnsubscribe}
               />
+              <ContactTagsCard
+                contact={contact}
+                organization={organization}
+                tags={tags}
+              />
               <LifetimeEngagementCard contact={contact} />
             </div>
           ) : (
@@ -1038,8 +1048,9 @@ export const ContactDetailPage = ({
   const contactQuery = useContact(organization.id, contactId);
   const listsQuery = useLists(organization.id);
   const fieldsQuery = useContactFields(organization.id);
+  const tagsQuery = useTags(organization.id);
 
-  const queries = [contactQuery, listsQuery, fieldsQuery] as const;
+  const queries = [contactQuery, listsQuery, fieldsQuery, tagsQuery] as const;
 
   if (queries.some(loadingFirstTime)) {
     return (
@@ -1086,7 +1097,11 @@ export const ContactDetailPage = ({
     );
   }
 
-  if (listsQuery.data === undefined || fieldsQuery.data === undefined) {
+  if (
+    listsQuery.data === undefined ||
+    fieldsQuery.data === undefined ||
+    tagsQuery.data === undefined
+  ) {
     return (
       <PageFrame>
         <LoadFailed
@@ -1111,6 +1126,7 @@ export const ContactDetailPage = ({
       customFields={fieldsQuery.data}
       lists={listsQuery.data}
       organization={organization}
+      tags={tagsQuery.data}
     />
   );
 };

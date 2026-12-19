@@ -8,6 +8,8 @@ import type {
   ListId,
   Organization,
   SubscriptionStatus,
+  Tag,
+  TagId,
 } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 import {
@@ -32,12 +34,20 @@ import { useDialog } from "../layout/action-dialog.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
+import { SearchablePicker } from "../layout/searchable-picker.tsx";
+import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { TablePage } from "../layout/table-page.tsx";
 import { SelectionBar, TableRegion, Toolbar } from "../layout/table-region.tsx";
 import { AddContactDialog } from "./add-contact-dialog.tsx";
 import { AddToListDialog } from "./add-to-list-dialog.tsx";
-import { useContactFields, useContactPage, useLists } from "./audience-api.ts";
+import {
+  useContactFields,
+  useContactPage,
+  useLists,
+  useTags,
+} from "./audience-api.ts";
 import type { ContactPageResult, InvalidFieldFilter } from "./audience-api.ts";
+import { BulkTagsDialog } from "./bulk-tags-dialog.tsx";
 import { ContactRowMenu } from "./contact-row-menu.tsx";
 import type { ContactSearch } from "./contact-search.ts";
 import { DataTable } from "./data-table.tsx";
@@ -98,6 +108,7 @@ const totalOf = (list: List) =>
 
 const hasActiveFilter = (search: ContactSearch) =>
   search.listId !== undefined ||
+  search.tagId !== undefined ||
   search.status !== undefined ||
   search.search !== undefined ||
   search.fieldKey !== undefined;
@@ -379,6 +390,53 @@ const ListFilter = ({
   </LabeledSelect>
 );
 
+const TagFilter = ({
+  onChange,
+  tag,
+  tags,
+}: {
+  onChange: (tagId: TagId | undefined) => void;
+  tag: Tag | undefined;
+  tags: readonly Tag[];
+}) => {
+  const options = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      tags.map((candidate) => ({
+        detail: formatCount(candidate.contactCount),
+        id: candidate.id,
+        label: candidate.name,
+      })),
+    [tags]
+  );
+
+  return (
+    <SearchablePicker
+      activeHighlight={tag !== undefined}
+      align="start"
+      clearOption={{ label: "All tags" }}
+      emptyMessage={tags.length === 0 ? "No tags yet" : "No matching tags"}
+      itemPlural="tags"
+      itemSingular="tag"
+      label="Tag"
+      mode="single"
+      onClear={() => onChange(undefined)}
+      onSelect={(id) => {
+        const matched = tags.find((candidate) => candidate.id === id);
+
+        if (matched !== undefined) {
+          onChange(matched.id);
+        }
+      }}
+      options={options}
+      searchPlaceholder="Search tags"
+      triggerClassName="min-w-0 max-sm:w-full sm:w-auto sm:max-w-72"
+      triggerPrefix="Tag"
+      triggerValue={tag?.name ?? "All tags"}
+      value={tag?.id}
+    />
+  );
+};
+
 const StatusFilter = ({
   list,
   onChange,
@@ -480,7 +538,11 @@ const NoContacts = ({
     );
   }
 
-  if (search.search !== undefined || search.fieldKey !== undefined) {
+  if (
+    search.search !== undefined ||
+    search.fieldKey !== undefined ||
+    search.tagId !== undefined
+  ) {
     return (
       <EmptyState
         actions={
@@ -488,7 +550,11 @@ const NoContacts = ({
             Clear filters
           </Button>
         }
-        description="No contacts match your current search or custom field filter."
+        description={
+          search.tagId === undefined
+            ? "No contacts match your current search or custom field filter."
+            : "No contacts match your current filters."
+        }
         title="No matching contacts"
       />
     );
@@ -559,13 +625,19 @@ const ContactsTable = ({
   onEditContact,
   onFilterField,
   onSearch,
+  onTagContacts,
+  onUntagContacts,
   page,
   query,
   search,
   shownList,
   shownSearch,
   shownSearchKey,
+  tag,
+  tagButton,
+  tags,
   totalContacts,
+  untagButton,
 }: {
   addContactButton: React.RefObject<HTMLButtonElement | null>;
   addToListButton: React.RefObject<HTMLButtonElement | null>;
@@ -583,13 +655,19 @@ const ContactsTable = ({
   onEditContact: (contact: Contact, trigger: HTMLButtonElement | null) => void;
   onFilterField: () => void;
   onSearch: (search: ContactSearch) => void;
+  onTagContacts: (contactIds: readonly ContactId[]) => void;
+  onUntagContacts: (contactIds: readonly ContactId[]) => void;
   page: Exclude<ContactPageResult, null>;
   query: ReturnType<typeof useContactPage>;
   search: ContactSearch;
   shownList: List | undefined;
   shownSearch: ContactSearch;
   shownSearchKey: string;
+  tag: Tag | undefined;
+  tagButton: React.RefObject<HTMLButtonElement | null>;
+  tags: readonly Tag[];
   totalContacts: number | undefined;
+  untagButton: React.RefObject<HTMLButtonElement | null>;
 }) => {
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [selectionFor, setSelectionFor] = useState(shownSearchKey);
@@ -671,6 +749,15 @@ const ContactsTable = ({
               : { ...rest, listId: lists.find((l) => l.id === value)?.id }
           );
         }}
+      />
+      <TagFilter
+        onChange={(tagId) => {
+          const { tagId: _t, ...rest } = withoutCursors(search);
+
+          onSearch(tagId === undefined ? rest : { ...rest, tagId });
+        }}
+        tag={tag}
+        tags={tags}
       />
       {list === undefined ? null : (
         <StatusFilter
@@ -761,16 +848,37 @@ const ContactsTable = ({
       )}
       <SelectionBar
         actions={
-          <button
-            className="mq-selbar-button"
-            data-strong=""
-            disabled={lists.length === 0}
-            onClick={() => onAddToList(selected)}
-            ref={addToListButton}
-            type="button"
-          >
-            Add to list
-          </button>
+          <>
+            <button
+              className="mq-selbar-button"
+              data-strong=""
+              disabled={lists.length === 0}
+              onClick={() => onAddToList(selected)}
+              ref={addToListButton}
+              type="button"
+            >
+              Add to list
+            </button>
+            <button
+              className="mq-selbar-button"
+              data-strong=""
+              disabled={tags.length === 0}
+              onClick={() => onTagContacts(selected)}
+              ref={tagButton}
+              type="button"
+            >
+              Tag
+            </button>
+            <button
+              className="mq-selbar-button"
+              disabled={tags.length === 0}
+              onClick={() => onUntagContacts(selected)}
+              ref={untagButton}
+              type="button"
+            >
+              Untag
+            </button>
+          </>
         }
         count={selected.length}
         label="Selected contacts"
@@ -849,6 +957,7 @@ const headerAddsContact = (
   const emptyStateOffersAdd =
     page.total === 0 &&
     search.status === undefined &&
+    search.tagId === undefined &&
     search.search === undefined &&
     search.fieldKey === undefined;
 
@@ -866,7 +975,9 @@ const countOf = (
   }
 
   const filtered =
-    shownSearch.search !== undefined || shownSearch.fieldKey !== undefined;
+    shownSearch.search !== undefined ||
+    shownSearch.fieldKey !== undefined ||
+    shownSearch.tagId !== undefined;
 
   const count =
     shownList === undefined || filtered ? page.total : totalOf(shownList);
@@ -953,10 +1064,182 @@ const ContactsHeaderActions = ({
   );
 };
 
+const ContactsBody = ({
+  addContactButton,
+  addToListButton,
+  customFields,
+  failed,
+  filterFieldButton,
+  list,
+  lists,
+  onAddContact,
+  onAddRowToList,
+  onAddToList,
+  onDeleteContact,
+  onEditContact,
+  onFilterField,
+  onRetry,
+  onSearch,
+  onTagContacts,
+  onUntagContacts,
+  organization,
+  page,
+  retrying,
+  search,
+  shownList,
+  shownSearch,
+  tag,
+  tagButton,
+  tags,
+  totalContacts,
+  untagButton,
+}: {
+  addContactButton: React.RefObject<HTMLButtonElement | null>;
+  addToListButton: React.RefObject<HTMLButtonElement | null>;
+  customFields: readonly ContactField[] | undefined;
+  failed: boolean;
+  filterFieldButton: React.RefObject<HTMLButtonElement | null>;
+  list: List | undefined;
+  lists: readonly List[] | undefined;
+  onAddContact: () => void;
+  onAddRowToList: (contact: Contact, trigger: HTMLButtonElement | null) => void;
+  onAddToList: (contactIds: readonly ContactId[]) => void;
+  onDeleteContact: (
+    contact: Contact,
+    trigger: HTMLButtonElement | null
+  ) => void;
+  onEditContact: (contact: Contact, trigger: HTMLButtonElement | null) => void;
+  onFilterField: () => void;
+  onRetry: () => void;
+  onSearch: (search: ContactSearch) => void;
+  onTagContacts: (contactIds: readonly ContactId[]) => void;
+  onUntagContacts: (contactIds: readonly ContactId[]) => void;
+  organization: Organization;
+  page: ReturnType<typeof useContactPage>;
+  retrying: boolean;
+  search: ContactSearch;
+  shownList: List | undefined;
+  shownSearch: ContactSearch;
+  tag: Tag | undefined;
+  tagButton: React.RefObject<HTMLButtonElement | null>;
+  tags: readonly Tag[] | undefined;
+  totalContacts: number | undefined;
+  untagButton: React.RefObject<HTMLButtonElement | null>;
+}) => {
+  if (
+    failed ||
+    lists === undefined ||
+    tags === undefined ||
+    customFields === undefined ||
+    page.data === undefined
+  ) {
+    return (
+      <TableRegion bordered label="Contacts">
+        <LoadFailed
+          onRetry={onRetry}
+          retrying={retrying}
+          title="Your contacts didn’t load"
+        />
+      </TableRegion>
+    );
+  }
+
+  if (page.data === null) {
+    return (
+      <TableRegion bordered label="Contacts">
+        <EmptyState
+          actions={
+            <Button onClick={() => onSearch({})} variant="secondary">
+              Show all contacts
+            </Button>
+          }
+          description="It may belong to another organization, or the link is out of date."
+          title={`That list isn’t in ${organization.name}`}
+        />
+      </TableRegion>
+    );
+  }
+
+  if (page.data.missingTag === true) {
+    return (
+      <TableRegion bordered label="Contacts">
+        <EmptyState
+          actions={
+            <Button onClick={() => onSearch({})} variant="secondary">
+              Show all contacts
+            </Button>
+          }
+          description="It may have been deleted or belong to another organization."
+          title={`That tag isn’t in ${organization.name}`}
+        />
+      </TableRegion>
+    );
+  }
+
+  return (
+    <ContactsTable
+      addContactButton={addContactButton}
+      addToListButton={addToListButton}
+      customFields={customFields}
+      filterFieldButton={filterFieldButton}
+      list={list}
+      lists={lists}
+      onAddContact={onAddContact}
+      onAddRowToList={onAddRowToList}
+      onAddToList={onAddToList}
+      onDeleteContact={onDeleteContact}
+      onEditContact={onEditContact}
+      onFilterField={onFilterField}
+      onSearch={onSearch}
+      onTagContacts={onTagContacts}
+      onUntagContacts={onUntagContacts}
+      page={page.data}
+      query={page}
+      search={search}
+      shownList={shownList}
+      shownSearch={shownSearch}
+      shownSearchKey={JSON.stringify(shownSearch)}
+      tag={tag}
+      tagButton={tagButton}
+      tags={tags}
+      totalContacts={totalContacts}
+      untagButton={untagButton}
+    />
+  );
+};
+
+const isLoadedContactPage = (
+  page: ContactPageResult | undefined
+): page is Exclude<ContactPageResult, null> & {
+  readonly missingTag?: undefined;
+} => page !== undefined && page !== null && page.missingTag !== true;
+
+const resolveLiveContact = (
+  editingContact: Contact | undefined,
+  page: ContactPageResult | undefined
+) => {
+  if (editingContact === undefined) {
+    return;
+  }
+
+  return (
+    page?.contacts.find((candidate) => candidate.id === editingContact.id) ??
+    editingContact
+  );
+};
+
+const findById = <T extends { readonly id: string }>(
+  items: readonly T[] | undefined,
+  id: string | undefined
+) =>
+  id === undefined
+    ? undefined
+    : items?.find((candidate) => candidate.id === id);
+
 /**
  * Everyone in the Organization, as a table. Supports email search, List and
- * Subscription status filtering, custom field filtering, CSV export, and
- * linking to Custom fields and CSV import.
+ * Subscription status filtering, Tag filtering, custom field filtering, CSV
+ * export, and linking to Custom fields and CSV import.
  */
 export const ContactsPage = ({
   onSearch,
@@ -968,11 +1251,14 @@ export const ContactsPage = ({
   search: ContactSearch;
 }) => {
   const lists = useLists(organization.id);
+  const tagsQuery = useTags(organization.id);
   const customFieldsQuery = useContactFields(organization.id);
   const page = useContactPage(organization.id, search);
   const everyone = useContactPage(organization.id, {});
   const adding = useDialog();
   const addingToList = useDialog();
+  const tagging = useDialog();
+  const untagging = useDialog();
   const filteringField = useDialog();
   const exporting = useDialog();
   const editing = useDialog();
@@ -983,10 +1269,14 @@ export const ContactsPage = ({
   const [editingContact, setEditingContact] = useState<Contact | undefined>();
   const [deletingContact, setDeletingContact] = useState<Contact | undefined>();
   const [addToListIds, setAddToListIds] = useState<readonly ContactId[]>([]);
+  const [bulkTagIds, setBulkTagIds] = useState<readonly ContactId[]>([]);
+  const [bulkUntagIds, setBulkUntagIds] = useState<readonly ContactId[]>([]);
 
   const addContactButton = useRef<HTMLButtonElement>(null);
   const addToListButton = useRef<HTMLButtonElement>(null);
   const addToListFinalFocusRef = useRef<HTMLElement | null>(null);
+  const tagButton = useRef<HTMLButtonElement>(null);
+  const untagButton = useRef<HTMLButtonElement>(null);
   const filterFieldButton = useRef<HTMLButtonElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
   const editTriggerRef = useRef<HTMLElement | null>(null);
@@ -1011,6 +1301,16 @@ export const ContactsPage = ({
     },
     [setAddingToListOpen]
   );
+
+  const startTagging = (contactIds: readonly ContactId[]) => {
+    setBulkTagIds(contactIds);
+    tagging.setOpen(true);
+  };
+
+  const startUntagging = (contactIds: readonly ContactId[]) => {
+    setBulkUntagIds(contactIds);
+    untagging.setOpen(true);
+  };
 
   const startEditing = useCallback(
     (contact: Contact, trigger: HTMLButtonElement | null) => {
@@ -1041,107 +1341,41 @@ export const ContactsPage = ({
   ) {
     setShownSearch(search);
     addingToList.setOpen(false);
+    tagging.setOpen(false);
+    untagging.setOpen(false);
   }
 
   const customFields = customFieldsQuery.data;
-  const list = lists.data?.find((candidate) => candidate.id === search.listId);
-
-  const shownList = lists.data?.find(
-    (candidate) => candidate.id === shownSearch.listId
-  );
-
-  const queries = [lists, customFieldsQuery, page] as const;
+  const tags = tagsQuery.data;
+  const list = findById(lists.data, search.listId);
+  const tag = findById(tags, search.tagId);
+  const shownList = findById(lists.data, shownSearch.listId);
+  const shownTag = findById(tags, shownSearch.tagId);
+  const queries = [lists, tagsQuery, customFieldsQuery, page] as const;
 
   if (queries.some(loadingFirstTime)) {
     return <PageAreaLoading label="Loading contacts" />;
   }
 
   const retry = () => {
-    if (lists.isError) {
-      lists.refetch();
-    }
-
-    if (customFieldsQuery.isError) {
-      customFieldsQuery.refetch();
+    for (const query of [lists, tagsQuery, customFieldsQuery]) {
+      if (query.isError) {
+        query.refetch();
+      }
     }
 
     page.refetch();
   };
 
   const failed = queries.some(failedWithoutRealData);
-
-  const body = () => {
-    if (
-      failed ||
-      lists.data === undefined ||
-      customFields === undefined ||
-      page.data === undefined
-    ) {
-      return (
-        <TableRegion bordered label="Contacts">
-          <LoadFailed
-            onRetry={retry}
-            retrying={
-              lists.isFetching ||
-              customFieldsQuery.isFetching ||
-              page.isFetching
-            }
-            title="Your contacts didn’t load"
-          />
-        </TableRegion>
-      );
-    }
-
-    if (page.data === null) {
-      return (
-        <TableRegion bordered label="Contacts">
-          <EmptyState
-            actions={
-              <Button onClick={() => onSearch({})} variant="secondary">
-                Show all contacts
-              </Button>
-            }
-            description="It may belong to another organization, or the link is out of date."
-            title={`That list isn’t in ${organization.name}`}
-          />
-        </TableRegion>
-      );
-    }
-
-    return (
-      <ContactsTable
-        addContactButton={addContactButton}
-        addToListButton={addToListButton}
-        customFields={customFields}
-        filterFieldButton={filterFieldButton}
-        list={list}
-        lists={lists.data}
-        onAddContact={startAdding}
-        onAddRowToList={startAddingRowToList}
-        onAddToList={startAddingToList}
-        onDeleteContact={startDeleting}
-        onEditContact={startEditing}
-        onFilterField={() => filteringField.setOpen(true)}
-        onSearch={onSearch}
-        page={page.data}
-        query={page}
-        search={search}
-        shownList={shownList}
-        shownSearch={shownSearch}
-        shownSearchKey={JSON.stringify(shownSearch)}
-        totalContacts={everyone.data?.total}
-      />
-    );
-  };
-
   const loadedPage = page.data;
 
   const ready =
     !failed &&
     lists.data !== undefined &&
+    tags !== undefined &&
     customFields !== undefined &&
-    loadedPage !== undefined &&
-    loadedPage !== null;
+    isLoadedContactPage(loadedPage);
 
   const actions = ready ? (
     <ContactsHeaderActions
@@ -1161,8 +1395,10 @@ export const ContactsPage = ({
   ) : undefined;
 
   const loadedLists = lists.data ?? [];
+  const loadedTags = tags ?? [];
   const loadedCustomFields = customFields ?? [];
   const exportCount = loadedPage?.total ?? 0;
+  const liveEditingContact = resolveLiveContact(editingContact, loadedPage);
 
   return (
     <TablePage
@@ -1175,7 +1411,36 @@ export const ContactsPage = ({
           : undefined
       }
     >
-      {body()}
+      <ContactsBody
+        addContactButton={addContactButton}
+        addToListButton={addToListButton}
+        customFields={customFields}
+        failed={failed}
+        filterFieldButton={filterFieldButton}
+        list={list}
+        lists={lists.data}
+        onAddContact={startAdding}
+        onAddRowToList={startAddingRowToList}
+        onAddToList={startAddingToList}
+        onDeleteContact={startDeleting}
+        onEditContact={startEditing}
+        onFilterField={() => filteringField.setOpen(true)}
+        onRetry={retry}
+        onSearch={onSearch}
+        onTagContacts={startTagging}
+        onUntagContacts={startUntagging}
+        organization={organization}
+        page={page}
+        retrying={queries.some((query) => query.isFetching)}
+        search={search}
+        shownList={shownList}
+        shownSearch={shownSearch}
+        tag={tag}
+        tagButton={tagButton}
+        tags={tags}
+        totalContacts={everyone.data?.total}
+        untagButton={untagButton}
+      />
       <AddContactDialog
         customFields={loadedCustomFields}
         finalFocus={addContactButton}
@@ -1199,6 +1464,34 @@ export const ContactsPage = ({
         onOpenChange={addingToList.handleOpenChange}
         open={addingToList.open}
         organization={organization}
+      />
+      <BulkTagsDialog
+        contactIds={bulkTagIds}
+        finalFocus={tagButton}
+        key={tagging.key}
+        mode="attach"
+        onExited={() => {
+          tagging.handleExited();
+          setBulkTagIds([]);
+        }}
+        onOpenChange={tagging.handleOpenChange}
+        open={tagging.open}
+        organization={organization}
+        tags={loadedTags}
+      />
+      <BulkTagsDialog
+        contactIds={bulkUntagIds}
+        finalFocus={untagButton}
+        key={untagging.key}
+        mode="detach"
+        onExited={() => {
+          untagging.handleExited();
+          setBulkUntagIds([]);
+        }}
+        onOpenChange={untagging.handleOpenChange}
+        open={untagging.open}
+        organization={organization}
+        tags={loadedTags}
       />
       <FieldFilterDialog
         fields={loadedCustomFields}
@@ -1233,9 +1526,10 @@ export const ContactsPage = ({
         organization={organization}
         search={shownSearch}
         stale={page.isPlaceholderData}
+        tag={shownTag}
       />
       <EditContactDialog
-        contact={editingContact}
+        contact={liveEditingContact}
         customFields={loadedCustomFields}
         finalFocus={editTriggerRef}
         key={editing.key}
@@ -1246,6 +1540,7 @@ export const ContactsPage = ({
         onOpenChange={editing.handleOpenChange}
         open={editing.open}
         organization={organization}
+        tags={loadedTags}
       />
       <DeleteContactDialog
         contact={deletingContact}

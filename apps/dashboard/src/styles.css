@@ -601,6 +601,7 @@ aside.mq-frame {
 .mq-frame-button:focus-visible,
 .mq-frame-icon-button:focus-visible,
 .mq-frame [data-sidebar="menu-button"]:focus-visible,
+.mq-frame [data-sidebar="menu-sub-button"]:focus-visible,
 .mq-frame [data-sidebar="close"]:focus-visible,
 .mq-frame [data-sidebar="trigger"]:focus-visible {
   outline: 2px solid var(--mq-frame-focus) !important;
@@ -633,8 +634,11 @@ aside.mq-frame {
   }
 
   /* Under the pointer a page is a shade lighter than the current page, so the current one still stands out (Kumo uses one fill for both). */
-  .mq-frame [data-sidebar="menu-button"]:not([data-active], :disabled):hover {
+  .mq-frame [data-sidebar="menu-button"]:not([data-active], :disabled):hover,
+  .mq-frame
+    [data-sidebar="menu-sub-button"]:not([data-active], :disabled):hover {
     background: var(--mq-frame-hover);
+    color: var(--mq-frame-text);
   }
 }
 
@@ -643,8 +647,72 @@ aside.mq-frame {
   color: var(--mq-frame-text);
 }
 
-.mq-frame [data-sidebar="menu-button"][data-active] {
+.mq-frame [data-sidebar="menu-button"][data-active],
+.mq-frame [data-sidebar="menu-sub-button"][data-active] {
   color: var(--mq-frame-text);
+}
+
+.mq-frame [data-sidebar="menu-sub-button"] {
+  color: var(--mq-frame-subtle);
+}
+
+.mq-frame [data-sidebar="menu-sub"] {
+  border-color: var(--mq-frame-line);
+}
+
+/* Square-cornered 4px tag chip used on Contact detail and Edit Contact; never pill-shaped. */
+.mq-tag-chip {
+  display: inline-flex;
+  max-width: 100%;
+  min-height: 1.625rem;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 0.25rem;
+  border: 1px solid var(--mq-control-border);
+  background: var(--color-kumo-elevated);
+  padding: 0.125rem 0.25rem 0.125rem 0.5rem;
+  font-size: 0.8125rem;
+  line-height: 1.25;
+  color: var(--text-color-kumo-strong);
+}
+
+.mq-tag-chip-remove {
+  display: inline-flex;
+  width: 1.375rem;
+  height: 1.375rem;
+  flex-shrink: 0;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.1875rem;
+  color: var(--text-color-kumo-subtle);
+}
+
+.mq-tag-chip-remove:hover {
+  background: var(--color-kumo-fill);
+  color: var(--text-color-kumo-strong);
+}
+
+.mq-tag-chip-remove:focus-visible {
+  outline: 2px solid var(--color-kumo-focus);
+  outline-offset: -1px;
+}
+
+/* Virtualized scroll container and rows powered by @tanstack/react-virtual. */
+.mq-vlist {
+  max-height: var(--mq-vlist-max-h, none);
+}
+
+.mq-vlist-inner {
+  height: var(--mq-vlist-total-h, 0px);
+}
+
+.mq-vlist-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  transform: translateY(var(--mq-vlist-y, 0px));
 }
 
 .mq-frame .mq-nav-soon .mq-nav-icon {

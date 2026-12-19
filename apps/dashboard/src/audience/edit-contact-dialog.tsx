@@ -4,6 +4,7 @@ import type {
   ContactField,
   ContactFieldValue,
   Organization,
+  Tag,
 } from "@repo/domain";
 import { Predicate } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
@@ -19,7 +20,23 @@ import {
   parseCustomFieldDrafts,
 } from "./contact-field-inputs.tsx";
 import type { CustomFieldInputsHandle } from "./contact-field-inputs.tsx";
+import { ContactTagsCard } from "./contact-tags-card.tsx";
 import { wrappableAddress } from "./format.ts";
+
+const NO_TAGS: readonly Tag[] = [];
+
+const editContactDescription = (
+  contact: Contact | undefined,
+  hasCustomFields: boolean
+) => {
+  if (contact === undefined) {
+    return "";
+  }
+
+  return hasCustomFields
+    ? `Manage tags and custom field values for ${contact.email}.`
+    : `Manage tags for ${contact.email}.`;
+};
 
 const editContactFailureMessage = (error: Error) =>
   matchApiError(error, {
@@ -61,6 +78,7 @@ export const EditContactDialog = ({
   onOpenChange,
   open,
   organization,
+  tags = NO_TAGS,
 }: {
   contact: Contact | undefined;
   customFields: readonly ContactField[];
@@ -69,6 +87,7 @@ export const EditContactDialog = ({
   onOpenChange: (open: boolean) => void;
   open: boolean;
   organization: Organization;
+  tags?: readonly Tag[];
 }) => {
   const update = useUpdateContact(organization.id);
   const { isPending: updatePending, reset: resetUpdate } = update;
@@ -183,15 +202,14 @@ export const EditContactDialog = ({
     ? editContactFailureMessage(update.error)
     : undefined;
 
+  const hasCustomFields = customFields.length > 0;
+
   return (
     <ActionDialog
-      actionLabel="Save changes"
+      actionLabel={hasCustomFields ? "Save changes" : "Done"}
       busy={update.isPending}
-      description={
-        contact === undefined
-          ? ""
-          : `Update custom field values for ${contact.email}.`
-      }
+      description={editContactDescription(contact, hasCustomFields)}
+      dismissLabel={hasCustomFields ? "Cancel" : "Close"}
       finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}
@@ -199,44 +217,49 @@ export const EditContactDialog = ({
       open={open}
       title="Edit contact"
     >
-      <form
-        className="flex flex-col gap-5"
-        id={formId}
-        noValidate
-        onSubmit={handleSubmit}
-      >
-        {problem === undefined ? null : (
-          <Banner role="alert" title={problem} variant="error" />
-        )}
-        {customFields.length === 0 ? (
-          <p className="text-sm text-kumo-subtle">
-            No custom fields are defined for {organization.name} yet. Add them
-            under Custom fields to store attributes on contacts.
-          </p>
-        ) : (
-          <CustomFieldInputs
-            definitions={customFields}
-            drafts={drafts}
-            errors={errors}
-            onChange={(key, value) => {
-              if (update.isError) {
-                update.reset();
-              }
-
-              setEdits((current) => ({ ...current, [key]: value }));
-              setErrors((current) =>
-                Object.fromEntries(
-                  Object.entries(current).filter(
-                    ([entryKey]) => entryKey !== key
-                  )
-                )
-              );
-            }}
-            ref={customFieldInputs}
-            submissionAttempt={submissionAttempt}
+      <div className="flex flex-col gap-5">
+        {contact === undefined ? null : (
+          <ContactTagsCard
+            contact={contact}
+            organization={organization}
+            tags={tags}
+            variant="embedded"
           />
         )}
-      </form>
+        <form
+          className="flex flex-col gap-5"
+          id={formId}
+          noValidate
+          onSubmit={handleSubmit}
+        >
+          {problem === undefined ? null : (
+            <Banner role="alert" title={problem} variant="error" />
+          )}
+          {hasCustomFields ? (
+            <CustomFieldInputs
+              definitions={customFields}
+              drafts={drafts}
+              errors={errors}
+              onChange={(key, value) => {
+                if (update.isError) {
+                  update.reset();
+                }
+
+                setEdits((current) => ({ ...current, [key]: value }));
+                setErrors((current) =>
+                  Object.fromEntries(
+                    Object.entries(current).filter(
+                      ([entryKey]) => entryKey !== key
+                    )
+                  )
+                );
+              }}
+              ref={customFieldInputs}
+              submissionAttempt={submissionAttempt}
+            />
+          ) : null}
+        </form>
+      </div>
     </ActionDialog>
   );
 };

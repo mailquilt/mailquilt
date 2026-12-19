@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { consistentSearch, decodeContactSearch } from "./contact-search.ts";
 
 const LIST = "lst_01h455vb4pex5vsknk084sn02q";
+const TAG = "tag_01h455vb4pex5vsknk084sn02q";
 const CONTACT = "cnt_01h455vb4pex5vsknk084sn02q";
 const OTHER_CONTACT = "cnt_01h455vb4pex5vsknk084sn02p";
 
@@ -63,6 +64,28 @@ describe("the Contacts table's URL", () => {
       { fieldKey: "vip", fieldOp: "eq", fieldValue: true },
       { fieldKey: "vip", fieldOp: "eq", fieldValue: "true" },
     ],
+    [
+      "keeps a Tag filter combined with List, status, search, and custom field",
+      {
+        fieldKey: "plan",
+        fieldOp: "eq",
+        fieldValue: "pro",
+        listId: LIST,
+        search: "ada",
+        status: "subscribed",
+        tagId: TAG,
+      },
+      {
+        fieldKey: "plan",
+        fieldOp: "eq",
+        fieldValue: "pro",
+        listId: LIST,
+        search: "ada",
+        status: "subscribed",
+        tagId: TAG,
+      },
+    ],
+    ["drops an invalid tagId", { tagId: LIST }, {}],
   ])("%s", (_, search, expected) => {
     expect(read(search)).toStrictEqual(expected);
   });

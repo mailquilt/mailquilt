@@ -16,6 +16,7 @@ import { SecurityEventsApi } from "./security-events.ts";
 import { SendingDomainsApi } from "./sending-domains.ts";
 import { SuppressionsApi } from "./suppressions.ts";
 import { SystemApi } from "./system.ts";
+import { TagsApi } from "./tags.ts";
 import { TemplatesApi } from "./templates.ts";
 
 /**
@@ -33,6 +34,7 @@ export class MailquiltApi extends HttpApi.make("mailquilt")
   .add(ContactsApi)
   .add(SuppressionsApi)
   .add(ListsApi)
+  .add(TagsApi)
   .add(ProviderConnectionsApi)
   .add(SecurityEventsApi)
   .add(SendingDomainsApi)

@@ -1,0 +1,249 @@
+import { Organization } from "@repo/domain";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Schema } from "effect";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+
+import {
+  ACME,
+  renderWithOrganizations,
+} from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
+import { TagsPage } from "./tags-page.tsx";
+
+const organization = Schema.decodeUnknownSync(Organization)(ACME);
+
+const NameBody = Schema.Struct({ name: Schema.String });
+
+const makeTag = (
+  index: number,
+  overrides: Partial<{ contactCount: number; name: string }> = {}
+) => ({
+  contactCount: overrides.contactCount ?? index,
+  createdAt: "2026-11-12T09:00:00.000Z",
+  id: `tag_01h455vb4pex5vsknk084s${String(index).padStart(4, "0")}`,
+  name: overrides.name ?? `Tag ${String(index + 1).padStart(3, "0")}`,
+});
+
+const VIP = makeTag(0, { contactCount: 412, name: "VIP customer" });
+const WHOLESALE = makeTag(1, { contactCount: 19, name: "Wholesale" });
+
+describe("tags page", () => {
+  it("shows empty state and lets a member create a tag", async () => {
+    let tags: object[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json(tags)
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/tags",
+        async ({ request }) => {
+          const body = Schema.decodeUnknownSync(NameBody)(await request.json());
+          const created = makeTag(0, { contactCount: 0, name: body.name });
+          tags = [created];
+
+          return HttpResponse.json(created, { status: 201 });
+        }
+      )
+    );
+
+    renderWithOrganizations(<TagsPage organization={organization} />);
+
+    await expect(screen.findByText("No tags yet")).resolves.toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "New tag" }));
+
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.change(within(dialog).getByLabelText("Tag name"), {
+      target: { value: "VIP customer" },
+    });
+    fireEvent.submit(
+      within(dialog).getByLabelText("Tag name").closest("form") ?? document.body
+    );
+
+    await expect(
+      screen.findByRole("link", { name: "VIP customer" })
+    ).resolves.toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "VIP customer" }).getAttribute("href")
+    ).toContain(`tagId=${VIP.id}`);
+  });
+
+  it("shows inline validation error on case-insensitive duplicate tag name", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([VIP])
+      ),
+      http.post("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json({ _tag: "TagAlreadyExists" }, { status: 409 })
+      )
+    );
+
+    renderWithOrganizations(<TagsPage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "New tag" }));
+
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.change(within(dialog).getByLabelText("Tag name"), {
+      target: { value: "vip customer" },
+    });
+    fireEvent.submit(
+      within(dialog).getByLabelText("Tag name").closest("form") ?? document.body
+    );
+
+    await expect(
+      within(dialog).findByText(
+        `${organization.name} already has a tag with this name.`
+      )
+    ).resolves.toBeTruthy();
+  });
+
+  it("virtualizes 500 tags with no permanent cap banner and narrows via search", async () => {
+    const fiveHundred = Array.from({ length: 500 }, (_, index) =>
+      makeTag(index, {
+        contactCount: index % 25,
+        name: `Customer tag ${String(index + 1).padStart(3, "0")}`,
+      })
+    );
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json(fiveHundred)
+      )
+    );
+
+    renderWithOrganizations(<TagsPage organization={organization} />);
+
+    const table = await screen.findByRole("table", { name: "Tags" });
+
+    expect(screen.queryByText(/Tag limit reached/u)).toBeNull();
+
+    const mountedLinks = within(table).getAllByRole("link");
+
+    expect(mountedLinks.length).toBeGreaterThan(0);
+    expect(mountedLinks.length).toBeLessThan(40);
+
+    fireEvent.change(screen.getByLabelText("Search tags"), {
+      target: { value: "487" },
+    });
+
+    await waitFor(() => {
+      const filteredLinks = within(table).getAllByRole("link");
+
+      expect(filteredLinks.map((node) => node.textContent)).toStrictEqual([
+        "Customer tag 487",
+      ]);
+    });
+  });
+
+  it("surfaces the 500-tag limit as a problem toast only when submitting New tag", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([VIP])
+      ),
+      http.post("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json(
+          { _tag: "TagLimitReached", limit: 500 },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<TagsPage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "New tag" }));
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.change(within(dialog).getByLabelText("Tag name"), {
+      target: { value: "Roast club" },
+    });
+    fireEvent.submit(
+      within(dialog).getByLabelText("Tag name").closest("form") ?? document.body
+    );
+
+    await expect(
+      screen.findByText("Tag limit reached (500 of 500)")
+    ).resolves.toBeTruthy();
+    expect(
+      screen.getByText("Delete an unused tag before creating another.")
+    ).toBeTruthy();
+  });
+
+  it("renames and deletes a tag from its row menu", async () => {
+    let tags = [VIP, WHOLESALE];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json(tags)
+      ),
+      http.put(
+        "*/api/organizations/:organizationId/tags/:tagId",
+        async ({ params, request }) => {
+          const body = Schema.decodeUnknownSync(NameBody)(await request.json());
+
+          tags = tags.map((item) =>
+            item.id === params.tagId ? { ...item, name: body.name } : item
+          );
+
+          const updated = tags.find((item) => item.id === params.tagId);
+
+          return HttpResponse.json(updated);
+        }
+      ),
+      http.delete(
+        "*/api/organizations/:organizationId/tags/:tagId",
+        ({ params }) => {
+          tags = tags.filter((item) => item.id !== params.tagId);
+
+          return new HttpResponse(null, { status: 204 });
+        }
+      )
+    );
+
+    renderWithOrganizations(<TagsPage organization={organization} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More for VIP customer" })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+
+    const renameDialog = await screen.findByRole("dialog");
+
+    fireEvent.change(within(renameDialog).getByLabelText("Tag name"), {
+      target: { value: "Top buyer" },
+    });
+    fireEvent.submit(
+      within(renameDialog).getByLabelText("Tag name").closest("form") ??
+        document.body
+    );
+
+    await expect(
+      screen.findByRole("link", { name: "Top buyer" })
+    ).resolves.toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "More for Top buyer" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+
+    const deleteDialog = await screen.findByRole("alertdialog");
+
+    expect(deleteDialog.textContent).toContain(
+      "This removes the tag from 412 contacts. Those contacts and their list subscriptions stay untouched."
+    );
+
+    fireEvent.click(
+      within(deleteDialog).getByRole("button", { name: "Delete tag" })
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByRole("link", { name: "Top buyer" })).toBeNull();
+    });
+  });
+});

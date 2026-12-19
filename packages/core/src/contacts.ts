@@ -12,6 +12,8 @@ import type {
   ListId,
   ListNotFound,
   SubscriptionStatus,
+  TagId,
+  TagNotFound,
 } from "@repo/domain";
 import { formatContactCsvHeader, formatContactCsvRows } from "@repo/domain";
 import { Context, Effect, Option, Stream } from "effect";
@@ -45,6 +47,7 @@ export interface ContactFilter {
   readonly listId?: ListId;
   readonly search?: string;
   readonly status?: SubscriptionStatus;
+  readonly tagId?: TagId;
 }
 
 /** Which Contacts to include in a CSV export. */
@@ -56,6 +59,7 @@ export interface ContactExportFilter {
   readonly listId?: ListId;
   readonly search?: string;
   readonly status?: SubscriptionStatus;
+  readonly tagId?: TagId;
 }
 
 /** One cursor-bounded batch of Contacts for CSV export. */
@@ -151,7 +155,10 @@ export class Contacts extends Context.Service<
       filter: ContactFilter
     ) => Effect.Effect<
       ContactPage,
-      ListNotFound | ContactFieldNotFound | InvalidContactFieldValue,
+      | ListNotFound
+      | TagNotFound
+      | ContactFieldNotFound
+      | InvalidContactFieldValue,
       CurrentOrganization
     >;
     /**
@@ -165,7 +172,10 @@ export class Contacts extends Context.Service<
       limit: number
     ) => Effect.Effect<
       ContactExportBatch,
-      ListNotFound | ContactFieldNotFound | InvalidContactFieldValue,
+      | ListNotFound
+      | TagNotFound
+      | ContactFieldNotFound
+      | InvalidContactFieldValue,
       CurrentOrganization
     >;
   }
@@ -174,6 +184,7 @@ export class Contacts extends Context.Service<
 const isFilteredExport = (filter: ContactExportFilter) =>
   filter.listId !== undefined ||
   filter.list !== undefined ||
+  filter.tagId !== undefined ||
   filter.search !== undefined ||
   filter.fieldKey !== undefined;
 

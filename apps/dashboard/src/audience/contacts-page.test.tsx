@@ -104,6 +104,7 @@ const ADA = {
   optedOutAt: null,
   subscriptions: [subscribed(NEWS.id, "subscribed")],
   suppression: null,
+  tags: [],
 };
 
 const ALAN = {
@@ -115,6 +116,7 @@ const ALAN = {
   optedOutAt: null,
   subscriptions: [subscribed(NEWS.id, "unsubscribed")],
   suppression: null,
+  tags: [],
 };
 
 const page = (
@@ -144,6 +146,9 @@ const audience = ({
   http.get("*/api/organizations", () => HttpResponse.json([ACME])),
   http.get("*/api/organizations/:organizationId/lists", () =>
     HttpResponse.json(lists)
+  ),
+  http.get("*/api/organizations/:organizationId/tags", () =>
+    HttpResponse.json([])
   ),
   http.get("*/api/organizations/:organizationId/contact-fields", () =>
     HttpResponse.json([])
@@ -752,6 +757,9 @@ describe("contacts page", () => {
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
+      ),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json([])
       ),
@@ -1040,6 +1048,9 @@ describe("contacts page", () => {
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
+      ),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json([planField])
       ),
@@ -1082,6 +1093,9 @@ describe("contacts page", () => {
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS, UPDATES])
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
       ),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json([])
@@ -1151,6 +1165,9 @@ describe("contacts page", () => {
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
+      ),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json([])
       ),
@@ -1195,6 +1212,9 @@ describe("contacts page", () => {
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
+      ),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json([])
       ),
@@ -1235,6 +1255,9 @@ describe("contacts page", () => {
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
       ),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json([])
@@ -1280,6 +1303,9 @@ describe("contacts page", () => {
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
+      ),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json(
           { _tag: "InternalError", message: "boom" },
@@ -1310,6 +1336,9 @@ describe("contacts page", () => {
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
       ),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json([])
@@ -1396,6 +1425,9 @@ describe("contacts page", () => {
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
       ),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json([])

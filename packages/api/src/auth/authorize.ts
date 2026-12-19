@@ -1,5 +1,12 @@
 import { asApiKeyOf, asMemberOf } from "@repo/core";
-import type { ApiKeyScope, ListId, OrganizationId, Role } from "@repo/domain";
+import type { RequiredApiKeyScope } from "@repo/core";
+import type {
+  ApiKeyScope,
+  ListId,
+  OrganizationId,
+  Role,
+  TagId,
+} from "@repo/domain";
 import { SignInRequired } from "@repo/domain";
 import { Effect } from "effect";
 import { HttpServerRequest } from "effect/http";
@@ -33,6 +40,29 @@ export const requireListScopes = (
 };
 
 /**
+ * Extra API-key scopes required whenever a non-Tag endpoint filters by a Tag
+ * (`tags:read`).
+ */
+export const requireTagScopes = (
+  access: "read" | "write",
+  target: {
+    readonly tagId?: TagId | undefined;
+    readonly tagIds?: readonly TagId[] | undefined;
+  }
+) => {
+  const touchesTags =
+    target.tagId !== undefined || (target.tagIds?.length ?? 0) > 0;
+
+  if (!touchesTags) {
+    return [] satisfies readonly ApiKeyScope[];
+  }
+
+  return (
+    access === "read" ? ["tags:read"] : ["tags:write"]
+  ) satisfies readonly ApiKeyScope[];
+};
+
+/**
  * Authorizes an Organization-scoped public API endpoint via either a Bearer
  * API key (`Authorization: Bearer mq_…`) with every required `scope`, or a
  * signed-in session whose membership meets `role`. API-key requests carrying
@@ -44,8 +74,8 @@ export const authorizeOrganization =
     organizationId: OrganizationId,
     required: {
       readonly role: MinRole;
-      readonly scope: ApiKeyScope;
-      readonly extraScopes?: readonly ApiKeyScope[];
+      readonly scope: RequiredApiKeyScope;
+      readonly extraScopes?: readonly RequiredApiKeyScope[];
     }
   ) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -79,10 +109,10 @@ export const authorizeOrganization =
         return yield* new SignInRequired();
       }
 
-      const requiredScopes: readonly [ApiKeyScope, ...ApiKeyScope[]] = [
-        required.scope,
-        ...(required.extraScopes ?? []),
-      ];
+      const requiredScopes: readonly [
+        RequiredApiKeyScope,
+        ...RequiredApiKeyScope[],
+      ] = [required.scope, ...(required.extraScopes ?? [])];
 
       return yield* effect.pipe(
         asApiKeyOf(

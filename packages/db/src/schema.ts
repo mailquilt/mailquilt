@@ -1350,7 +1350,7 @@ export const apiKeys = pgTable(
     ),
     check(
       "api_keys_scopes_valid_check",
-      sql`${table.scopes} <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write']::text[]`
+      sql`${table.scopes} <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'tags:read', 'tags:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write']::text[]`
     ),
   ]
 );
@@ -1388,6 +1388,75 @@ export const images = pgTable(
       "images_byte_size_check",
       sql`${table.byteSize} > 0 and ${table.byteSize} <= 5242880`
     ),
+  ]
+);
+
+/**
+ * A flat Organization-scoped Tag (`tag_…`) on Contacts recording something
+ * known about them, with no consent meaning. Names are 1–64 trimmed characters
+ * and unique case-insensitively per Organization (`lower(name)`).
+ */
+export const tags = pgTable(
+  "tags",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    unique("tags_organization_id_id_key").on(table.organizationId, table.id),
+    uniqueIndex("tags_organization_id_name_key").on(
+      table.organizationId,
+      sql`lower(${table.name})`
+    ),
+    check(
+      "tags_name_length_check",
+      sql`char_length(${table.name}) between 1 and 64`
+    ),
+    check("tags_name_trimmed_check", sql`${table.name} = btrim(${table.name})`),
+  ]
+);
+
+/**
+ * Attachment of one Tag to one Contact within the same Organization. Composite
+ * foreign keys include `organization_id` so cross-tenant links are impossible,
+ * and both foreign keys cascade on delete with non-partial leading indexes.
+ */
+export const contactTags = pgTable(
+  "contact_tags",
+  {
+    organizationId: text("organization_id").notNull(),
+    contactId: text("contact_id").notNull(),
+    tagId: text("tag_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.contactId, table.tagId],
+      name: "contact_tags_pkey",
+    }),
+    index("contact_tags_organization_id_contact_id_idx").on(
+      table.organizationId,
+      table.contactId
+    ),
+    index("contact_tags_organization_id_tag_id_idx").on(
+      table.organizationId,
+      table.tagId
+    ),
+    foreignKey({
+      columns: [table.organizationId, table.contactId],
+      foreignColumns: [contacts.organizationId, contacts.id],
+      name: "contact_tags_contact_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.organizationId, table.tagId],
+      foreignColumns: [tags.organizationId, tags.id],
+      name: "contact_tags_tag_fkey",
+    }).onDelete("cascade"),
   ]
 );
 

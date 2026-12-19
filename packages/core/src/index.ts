@@ -11,6 +11,8 @@ export {
   revokeApiKey,
 } from "./api-keys.ts";
 
+export type { RequiredApiKeyScope } from "./api-keys.ts";
+
 export {
   Campaigns,
   cancelCampaign,
@@ -156,6 +158,19 @@ export {
   listLists,
   updateList,
 } from "./lists.ts";
+
+export {
+  attachTagsBulk,
+  attachTagToContact,
+  createTag,
+  detachTagsBulk,
+  detachTagFromContact,
+  getTag,
+  listTags,
+  removeTag,
+  Tags,
+  updateTag,
+} from "./tags.ts";
 
 export {
   CONFIRMATION_TOKEN_LIFETIME_DAYS,
