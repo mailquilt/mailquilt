@@ -226,6 +226,24 @@ const TENANT_ENDPOINTS = {
       params: { organizationId },
       payload: { postalAddress: "1 Intruder Way" },
     }),
+  "POST /api/organizations/:organizationId/tracking-domain/cloudflare-dns": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.organizations.publishTrackingDomainCloudflareDns({
+      params: { organizationId },
+      payload: {
+        apiToken: Redacted.make("cf_intruder_token"),
+        mode: "preview",
+      },
+    }),
+  "POST /api/organizations/:organizationId/tracking-domain/verify": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.organizations.verifyTrackingDomain({
+      params: { organizationId },
+    }),
   "PUT /api/organizations/:organizationId/tracking-domain": (
     client: Client,
     { organizationId }: Target

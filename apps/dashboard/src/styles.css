@@ -2443,6 +2443,7 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
 .mq-inline-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.9em;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- Contact detail summary & engagement ---------- */

@@ -1,19 +1,24 @@
 import {
   AddressCheckSettingsSchema,
+  CloudflareCredentials,
   DomainName,
   Organization,
   OrganizationName,
   PostalAddress,
+  TrackingDomainCloudflareDnsResult,
 } from "@repo/domain";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  DnsLookupFailedError,
   InsufficientRoleError,
   OrganizationNotFoundError,
   RateLimitedError,
   RecentSignInRequiredError,
+  SendFailedError,
   SignInRequiredError,
+  TrackingDomainRequiredError,
   TrackingDomainUnavailableError,
 } from "./errors.ts";
 import { organizationParams } from "./params.ts";
@@ -76,6 +81,46 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         params: organizationParams,
         payload: Schema.Struct({ trackingDomain: Schema.NullOr(DomainName) }),
         success: Organization,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "verifyTrackingDomain",
+      "/organizations/:organizationId/tracking-domain/verify",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          TrackingDomainRequiredError,
+          DnsLookupFailedError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: Organization,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "publishTrackingDomainCloudflareDns",
+      "/organizations/:organizationId/tracking-domain/cloudflare-dns",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          TrackingDomainRequiredError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: Schema.Struct({
+          apiToken: CloudflareCredentials.fields.apiToken,
+          mode: Schema.Literals(["preview", "apply"]),
+        }),
+        success: TrackingDomainCloudflareDnsResult,
       }
     )
   )

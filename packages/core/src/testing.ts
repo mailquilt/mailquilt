@@ -52,9 +52,11 @@ export { InMemoryStorage, InMemoryStorageLive } from "./in-memory-storage.ts";
 export {
   aaaaRecord,
   aRecord,
+  cnameRecord,
   DnsZone,
   makeScriptedDns,
   mxRecord,
+  nsRecord,
   txtRecord,
 } from "./scripted-dns.ts";
 

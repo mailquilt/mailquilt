@@ -1221,6 +1221,24 @@ const ENDPOINT_AUTH_MATRIX = {
         },
       }),
   },
+  "POST /api/organizations/:organizationId/tracking-domain/cloudflare-dns": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.organizations.publishTrackingDomainCloudflareDns({
+        params: { organizationId },
+        payload: {
+          apiToken: Redacted.make("cf_test_token"),
+          mode: "preview",
+        },
+      }),
+  },
+  "POST /api/organizations/:organizationId/tracking-domain/verify": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.organizations.verifyTrackingDomain({
+        params: { organizationId },
+      }),
+  },
   "PUT /api/organizations/:organizationId/tracking-domain": {
     access: "session-only",
     call: (client, { organizationId }) =>

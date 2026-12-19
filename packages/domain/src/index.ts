@@ -504,6 +504,7 @@ export {
   PostalAddress,
   RoleSchema,
   SuspensionReason,
+  TrackingDomainCheck,
 } from "./organization.ts";
 
 export { InsufficientRole } from "./insufficient-role.ts";
@@ -703,6 +704,8 @@ export {
   CloudflareDnsRecordInput,
   CloudflareDnsResult,
   PlannedDnsAction,
+  TrackingDomainCloudflareDnsApplied,
+  TrackingDomainCloudflareDnsResult,
 } from "./cloudflare-dns.ts";
 
 export type { CloudflareDnsRecordType } from "./cloudflare-dns.ts";

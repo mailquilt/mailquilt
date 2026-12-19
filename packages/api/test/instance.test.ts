@@ -103,6 +103,7 @@ layer(
             setUp: false,
             signUp: "invite-only",
             socialProviders: { github: false, google: false },
+            trackingCnameTarget: "mailquilt.test",
             turnstileSiteKey: null,
           }
         );

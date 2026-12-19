@@ -728,8 +728,8 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
       trackOpens: true,
     });
 
-    const link = screen.getByRole("link", { name: "Add a tracking domain" });
+    const link = screen.getByRole("link", { name: "Set up a tracking domain" });
 
-    expect(link.getAttribute("href")).toBe("/settings");
+    expect(link.getAttribute("href")).toBe("/settings/tracking-domain");
   });
 });

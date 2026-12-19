@@ -102,17 +102,34 @@ export const SENT = {
 export const ready = ({
   connections = [POSTMARK],
   domains = [ACME_DOMAIN],
+  hosted = false,
   lists = [ROAST],
+  organization = ACME,
   recipients = 3,
   segments = [],
+  trackingCnameTarget = "track.mailquilt.test",
 }: {
   connections?: readonly object[];
   domains?: readonly object[];
+  hosted?: boolean;
   lists?: readonly object[];
+  organization?: object;
   recipients?: number;
   segments?: readonly object[];
+  trackingCnameTarget?: string | null;
 } = {}) => [
-  http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+  http.get("*/api/instance", () =>
+    HttpResponse.json({
+      hosted,
+      magicLinkEnabled: false,
+      setUp: true,
+      signUp: "invite-only",
+      socialProviders: { github: false, google: false },
+      trackingCnameTarget,
+      turnstileSiteKey: null,
+    })
+  ),
+  http.get("*/api/organizations", () => HttpResponse.json([organization])),
   http.get(`${ORGANIZATION}/provider-connections`, () =>
     HttpResponse.json(connections)
   ),

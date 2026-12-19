@@ -31,4 +31,8 @@ export class InstanceStatus extends Schema.Class<InstanceStatus>(
     )
   ),
   magicLinkEnabled: Schema.Boolean,
+  /** Expected CNAME target hostname for custom Tracking Domains (`TRACKING_CNAME_TARGET` or `PUBLIC_PAGES_URL` host). */
+  trackingCnameTarget: Schema.NullOr(Schema.String).pipe(
+    Schema.withConstructorDefault(Effect.succeed(null))
+  ),
 }) {}

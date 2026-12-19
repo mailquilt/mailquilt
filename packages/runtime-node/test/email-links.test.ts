@@ -4,8 +4,10 @@ import {
   DeploymentModeFromEnv,
   PublicPagesUrl,
   PublicUrl,
+  TlsAllowConfig,
+  TrackingDomainConfig,
 } from "@repo/core";
-import { ConfigProvider, Effect, Exit, Layer, Option } from "effect";
+import { ConfigProvider, Effect, Exit, Layer, Option, Redacted } from "effect";
 
 import { EmailLinksFromEnv } from "../src/email-links.ts";
 
@@ -15,9 +17,17 @@ const loadEnv = (env: Record<string, string>) =>
   Effect.gen(function* readServices() {
     const publicUrl = yield* PublicUrl;
     const publicPagesUrl = yield* PublicPagesUrl;
+    const trackingDomainConfig = yield* TrackingDomainConfig;
+    const tlsAllowConfig = yield* TlsAllowConfig;
     const abuseContact = yield* AbuseContact;
 
-    return { abuseContact, publicPagesUrl, publicUrl };
+    return {
+      abuseContact,
+      publicPagesUrl,
+      publicUrl,
+      tlsAllowConfig,
+      trackingDomainConfig,
+    };
   }).pipe(
     Effect.provide(
       EmailLinksFromEnv.pipe(Layer.provide(DeploymentModeFromEnv))
@@ -150,5 +160,76 @@ describe("EmailLinksFromEnv validation", () => {
         );
       }
     })
+  );
+
+  it.effect(
+    "defaults TRACKING_CNAME_TARGET to PUBLIC_PAGES_URL hostname and validates overrides and TLS_ALLOW_SECRET",
+    () =>
+      Effect.gen(function* testTrackingAndTlsEnv() {
+        const defaultTarget = yield* loadEnv({
+          APP_URL: "https://app.mailquilt.test",
+          ENCRYPTION_KEYS: VALID_KEYS,
+          PUBLIC_PAGES_URL: "https://pages.mailquilt.test",
+          TLS_ALLOW_SECRET: "",
+          TRACKING_CNAME_TARGET: "",
+        });
+
+        assert.strictEqual(
+          defaultTarget.trackingDomainConfig.cnameTarget,
+          "pages.mailquilt.test"
+        );
+        assert.isTrue(Option.isNone(defaultTarget.tlsAllowConfig.secret));
+
+        const explicit = yield* loadEnv({
+          APP_URL: "https://app.mailquilt.test",
+          ENCRYPTION_KEYS: VALID_KEYS,
+          PUBLIC_PAGES_URL: "https://pages.mailquilt.test",
+          TLS_ALLOW_SECRET: "  caddy-shared-secret  ",
+          TRACKING_CNAME_TARGET: "  Track.Mailquilt.Test.  ",
+        });
+
+        assert.strictEqual(
+          explicit.trackingDomainConfig.cnameTarget,
+          "track.mailquilt.test"
+        );
+        assert.isTrue(Option.isSome(explicit.tlsAllowConfig.secret));
+
+        if (Option.isSome(explicit.tlsAllowConfig.secret)) {
+          assert.strictEqual(
+            Redacted.value(explicit.tlsAllowConfig.secret.value),
+            "caddy-shared-secret"
+          );
+        }
+
+        const invalidCnameTarget = yield* Effect.exit(
+          loadEnv({
+            APP_URL: "https://app.mailquilt.test",
+            ENCRYPTION_KEYS: VALID_KEYS,
+            TRACKING_CNAME_TARGET: "https://track.mailquilt.test",
+          })
+        );
+
+        assert.isTrue(Exit.isFailure(invalidCnameTarget));
+
+        const whitespaceCnameTarget = yield* Effect.exit(
+          loadEnv({
+            APP_URL: "https://app.mailquilt.test",
+            ENCRYPTION_KEYS: VALID_KEYS,
+            TRACKING_CNAME_TARGET: "   ",
+          })
+        );
+
+        assert.isTrue(Exit.isFailure(whitespaceCnameTarget));
+
+        const whitespaceTlsSecret = yield* Effect.exit(
+          loadEnv({
+            APP_URL: "https://app.mailquilt.test",
+            ENCRYPTION_KEYS: VALID_KEYS,
+            TLS_ALLOW_SECRET: "   ",
+          })
+        );
+
+        assert.isTrue(Exit.isFailure(whitespaceTlsSecret));
+      })
   );
 });

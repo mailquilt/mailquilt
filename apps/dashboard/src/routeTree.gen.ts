@@ -14,7 +14,6 @@ import { Route as AuthRouteImport } from './routes/_auth'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppInstanceRouteImport } from './routes/_app/instance'
-import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSuppressionsRouteImport } from './routes/_app/suppressions'
 import { Route as AppTagsRouteImport } from './routes/_app/tags'
 import { Route as AuthCheckYourInboxRouteImport } from './routes/_auth/check-your-inbox'
@@ -40,6 +39,8 @@ import { Route as AppProvidersNewRouteImport } from './routes/_app/providers/new
 import { Route as AppSegmentsIndexRouteImport } from './routes/_app/segments/index'
 import { Route as AppSegmentsSegmentIdRouteImport } from './routes/_app/segments/$segmentId'
 import { Route as AppSegmentsNewRouteImport } from './routes/_app/segments/new'
+import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/index'
+import { Route as AppSettingsTrackingDomainRouteImport } from './routes/_app/settings/tracking-domain'
 import { Route as AppTemplatesIndexRouteImport } from './routes/_app/templates/index'
 import { Route as AppTemplatesTemplateIdRouteImport } from './routes/_app/templates/$templateId'
 import { Route as AppTemplatesNewRouteImport } from './routes/_app/templates/new'
@@ -72,11 +73,6 @@ const AppAccountRoute = AppAccountRouteImport.update({
 const AppInstanceRoute = AppInstanceRouteImport.update({
   id: '/instance',
   path: '/instance',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppSettingsRoute = AppSettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSuppressionsRoute = AppSuppressionsRouteImport.update({
@@ -205,6 +201,17 @@ const AppSegmentsNewRoute = AppSegmentsNewRouteImport.update({
   path: '/segments/new',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSettingsIndexRoute = AppSettingsIndexRouteImport.update({
+  id: '/settings/',
+  path: '/settings/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSettingsTrackingDomainRoute =
+  AppSettingsTrackingDomainRouteImport.update({
+    id: '/settings/tracking-domain',
+    path: '/settings/tracking-domain',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppTemplatesIndexRoute = AppTemplatesIndexRouteImport.update({
   id: '/templates/',
   path: '/templates/',
@@ -266,7 +273,6 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/account': typeof AppAccountRoute
   '/instance': typeof AppInstanceRoute
-  '/settings': typeof AppSettingsRoute
   '/suppressions': typeof AppSuppressionsRoute
   '/tags': typeof AppTagsRoute
   '/check-your-inbox': typeof AuthCheckYourInboxRoute
@@ -286,6 +292,7 @@ export interface FileRoutesByFullPath {
   '/providers/new': typeof AppProvidersNewRoute
   '/segments/$segmentId': typeof AppSegmentsSegmentIdRoute
   '/segments/new': typeof AppSegmentsNewRoute
+  '/settings/tracking-domain': typeof AppSettingsTrackingDomainRoute
   '/templates/$templateId': typeof AppTemplatesTemplateIdRoute
   '/templates/new': typeof AppTemplatesNewRoute
   '/campaigns/': typeof AppCampaignsIndexRoute
@@ -294,6 +301,7 @@ export interface FileRoutesByFullPath {
   '/lists/': typeof AppListsIndexRoute
   '/providers/': typeof AppProvidersIndexRoute
   '/segments/': typeof AppSegmentsIndexRoute
+  '/settings/': typeof AppSettingsIndexRoute
   '/templates/': typeof AppTemplatesIndexRoute
   '/campaigns/$campaignId/edit': typeof AppCampaignsCampaignIdEditRoute
   '/lists/$listId/double-opt-in': typeof AppListsListIdDoubleOptInRoute
@@ -307,7 +315,6 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/account': typeof AppAccountRoute
   '/instance': typeof AppInstanceRoute
-  '/settings': typeof AppSettingsRoute
   '/suppressions': typeof AppSuppressionsRoute
   '/tags': typeof AppTagsRoute
   '/check-your-inbox': typeof AuthCheckYourInboxRoute
@@ -327,6 +334,7 @@ export interface FileRoutesByTo {
   '/providers/new': typeof AppProvidersNewRoute
   '/segments/$segmentId': typeof AppSegmentsSegmentIdRoute
   '/segments/new': typeof AppSegmentsNewRoute
+  '/settings/tracking-domain': typeof AppSettingsTrackingDomainRoute
   '/templates/$templateId': typeof AppTemplatesTemplateIdRoute
   '/templates/new': typeof AppTemplatesNewRoute
   '/campaigns': typeof AppCampaignsIndexRoute
@@ -335,6 +343,7 @@ export interface FileRoutesByTo {
   '/lists': typeof AppListsIndexRoute
   '/providers': typeof AppProvidersIndexRoute
   '/segments': typeof AppSegmentsIndexRoute
+  '/settings': typeof AppSettingsIndexRoute
   '/templates': typeof AppTemplatesIndexRoute
   '/campaigns/$campaignId/edit': typeof AppCampaignsCampaignIdEditRoute
   '/lists/$listId/double-opt-in': typeof AppListsListIdDoubleOptInRoute
@@ -350,7 +359,6 @@ export interface FileRoutesById {
   '/_auth': typeof AuthRouteWithChildren
   '/_app/account': typeof AppAccountRoute
   '/_app/instance': typeof AppInstanceRoute
-  '/_app/settings': typeof AppSettingsRoute
   '/_app/suppressions': typeof AppSuppressionsRoute
   '/_app/tags': typeof AppTagsRoute
   '/_auth/check-your-inbox': typeof AuthCheckYourInboxRoute
@@ -371,6 +379,7 @@ export interface FileRoutesById {
   '/_app/providers/new': typeof AppProvidersNewRoute
   '/_app/segments/$segmentId': typeof AppSegmentsSegmentIdRoute
   '/_app/segments/new': typeof AppSegmentsNewRoute
+  '/_app/settings/tracking-domain': typeof AppSettingsTrackingDomainRoute
   '/_app/templates/$templateId': typeof AppTemplatesTemplateIdRoute
   '/_app/templates/new': typeof AppTemplatesNewRoute
   '/_app/campaigns/': typeof AppCampaignsIndexRoute
@@ -379,6 +388,7 @@ export interface FileRoutesById {
   '/_app/lists/': typeof AppListsIndexRoute
   '/_app/providers/': typeof AppProvidersIndexRoute
   '/_app/segments/': typeof AppSegmentsIndexRoute
+  '/_app/settings/': typeof AppSettingsIndexRoute
   '/_app/templates/': typeof AppTemplatesIndexRoute
   '/_app/campaigns/$campaignId/edit': typeof AppCampaignsCampaignIdEditRoute
   '/_app/lists/$listId/double-opt-in': typeof AppListsListIdDoubleOptInRoute
@@ -394,7 +404,6 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/instance'
-    | '/settings'
     | '/suppressions'
     | '/tags'
     | '/check-your-inbox'
@@ -414,6 +423,7 @@ export interface FileRouteTypes {
     | '/providers/new'
     | '/segments/$segmentId'
     | '/segments/new'
+    | '/settings/tracking-domain'
     | '/templates/$templateId'
     | '/templates/new'
     | '/campaigns/'
@@ -422,6 +432,7 @@ export interface FileRouteTypes {
     | '/lists/'
     | '/providers/'
     | '/segments/'
+    | '/settings/'
     | '/templates/'
     | '/campaigns/$campaignId/edit'
     | '/lists/$listId/double-opt-in'
@@ -435,7 +446,6 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/instance'
-    | '/settings'
     | '/suppressions'
     | '/tags'
     | '/check-your-inbox'
@@ -455,6 +465,7 @@ export interface FileRouteTypes {
     | '/providers/new'
     | '/segments/$segmentId'
     | '/segments/new'
+    | '/settings/tracking-domain'
     | '/templates/$templateId'
     | '/templates/new'
     | '/campaigns'
@@ -463,6 +474,7 @@ export interface FileRouteTypes {
     | '/lists'
     | '/providers'
     | '/segments'
+    | '/settings'
     | '/templates'
     | '/campaigns/$campaignId/edit'
     | '/lists/$listId/double-opt-in'
@@ -477,7 +489,6 @@ export interface FileRouteTypes {
     | '/_auth'
     | '/_app/account'
     | '/_app/instance'
-    | '/_app/settings'
     | '/_app/suppressions'
     | '/_app/tags'
     | '/_auth/check-your-inbox'
@@ -498,6 +509,7 @@ export interface FileRouteTypes {
     | '/_app/providers/new'
     | '/_app/segments/$segmentId'
     | '/_app/segments/new'
+    | '/_app/settings/tracking-domain'
     | '/_app/templates/$templateId'
     | '/_app/templates/new'
     | '/_app/campaigns/'
@@ -506,6 +518,7 @@ export interface FileRouteTypes {
     | '/_app/lists/'
     | '/_app/providers/'
     | '/_app/segments/'
+    | '/_app/settings/'
     | '/_app/templates/'
     | '/_app/campaigns/$campaignId/edit'
     | '/_app/lists/$listId/double-opt-in'
@@ -557,13 +570,6 @@ declare module '@tanstack/react-router' {
       path: '/instance'
       fullPath: '/instance'
       preLoaderRoute: typeof AppInstanceRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/settings': {
-      id: '/_app/settings'
-      path: '/settings'
-      fullPath: '/settings'
-      preLoaderRoute: typeof AppSettingsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/suppressions': {
@@ -741,6 +747,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSegmentsNewRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/settings/': {
+      id: '/_app/settings/'
+      path: '/settings'
+      fullPath: '/settings/'
+      preLoaderRoute: typeof AppSettingsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/tracking-domain': {
+      id: '/_app/settings/tracking-domain'
+      path: '/settings/tracking-domain'
+      fullPath: '/settings/tracking-domain'
+      preLoaderRoute: typeof AppSettingsTrackingDomainRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/templates/': {
       id: '/_app/templates/'
       path: '/templates'
@@ -817,7 +837,6 @@ declare module '@tanstack/react-router' {
 interface AppRouteChildren {
   AppAccountRoute: typeof AppAccountRoute
   AppInstanceRoute: typeof AppInstanceRoute
-  AppSettingsRoute: typeof AppSettingsRoute
   AppSuppressionsRoute: typeof AppSuppressionsRoute
   AppTagsRoute: typeof AppTagsRoute
   AppIndexRoute: typeof AppIndexRoute
@@ -830,6 +849,7 @@ interface AppRouteChildren {
   AppProvidersNewRoute: typeof AppProvidersNewRoute
   AppSegmentsSegmentIdRoute: typeof AppSegmentsSegmentIdRoute
   AppSegmentsNewRoute: typeof AppSegmentsNewRoute
+  AppSettingsTrackingDomainRoute: typeof AppSettingsTrackingDomainRoute
   AppTemplatesTemplateIdRoute: typeof AppTemplatesTemplateIdRoute
   AppTemplatesNewRoute: typeof AppTemplatesNewRoute
   AppCampaignsIndexRoute: typeof AppCampaignsIndexRoute
@@ -838,6 +858,7 @@ interface AppRouteChildren {
   AppListsIndexRoute: typeof AppListsIndexRoute
   AppProvidersIndexRoute: typeof AppProvidersIndexRoute
   AppSegmentsIndexRoute: typeof AppSegmentsIndexRoute
+  AppSettingsIndexRoute: typeof AppSettingsIndexRoute
   AppTemplatesIndexRoute: typeof AppTemplatesIndexRoute
   AppCampaignsCampaignIdEditRoute: typeof AppCampaignsCampaignIdEditRoute
   AppListsListIdDoubleOptInRoute: typeof AppListsListIdDoubleOptInRoute
@@ -851,7 +872,6 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppAccountRoute: AppAccountRoute,
   AppInstanceRoute: AppInstanceRoute,
-  AppSettingsRoute: AppSettingsRoute,
   AppSuppressionsRoute: AppSuppressionsRoute,
   AppTagsRoute: AppTagsRoute,
   AppIndexRoute: AppIndexRoute,
@@ -864,6 +884,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppProvidersNewRoute: AppProvidersNewRoute,
   AppSegmentsSegmentIdRoute: AppSegmentsSegmentIdRoute,
   AppSegmentsNewRoute: AppSegmentsNewRoute,
+  AppSettingsTrackingDomainRoute: AppSettingsTrackingDomainRoute,
   AppTemplatesTemplateIdRoute: AppTemplatesTemplateIdRoute,
   AppTemplatesNewRoute: AppTemplatesNewRoute,
   AppCampaignsIndexRoute: AppCampaignsIndexRoute,
@@ -872,6 +893,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppListsIndexRoute: AppListsIndexRoute,
   AppProvidersIndexRoute: AppProvidersIndexRoute,
   AppSegmentsIndexRoute: AppSegmentsIndexRoute,
+  AppSettingsIndexRoute: AppSettingsIndexRoute,
   AppTemplatesIndexRoute: AppTemplatesIndexRoute,
   AppCampaignsCampaignIdEditRoute: AppCampaignsCampaignIdEditRoute,
   AppListsListIdDoubleOptInRoute: AppListsListIdDoubleOptInRoute,

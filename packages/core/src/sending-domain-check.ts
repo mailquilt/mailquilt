@@ -37,7 +37,7 @@ const NULL_MX = ".";
 
 const POLICIES = ["none", "quarantine", "reject"] as const;
 
-const DNS_FAILURES: Record<Dns.DnsErrorReason, string> = {
+export const DNS_FAILURES: Record<Dns.DnsErrorReason, string> = {
   BadName: "The name isn't one DNS can look up.",
   InvalidResponse: "The DNS server's answer couldn't be read.",
   NotFound: "The name has no records.",
@@ -371,7 +371,8 @@ const nsCandidateNames = (domain: string) => {
   );
 };
 
-const detectDnsHost = (domain: string) =>
+/** Detects a domain's authoritative DNS host and zone apex by walking parent `NS` records. */
+export const detectDnsHost = (domain: string) =>
   Effect.gen(function* detectHost() {
     const dns = yield* Dns.Dns;
 

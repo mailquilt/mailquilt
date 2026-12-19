@@ -118,7 +118,8 @@ export const ReturnPathCheck = Schema.Struct({
   hasMx: Schema.Boolean,
 });
 
-const DnsHostSchema = Schema.Literals([
+/** DNS host classified from authoritative `NS` records. */
+export const DnsHostSchema = Schema.Literals([
   "cloudflare",
   "route53",
   "godaddy",

@@ -1,0 +1,144 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "36196935-c5ec-42e2-a5e4-2bed1e131f64",
+  "prevIds": ["3e8ddae6-e49e-4dc9-9b9b-f97edf3e5602"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "tracking_domain_verified_at"
+      ],
+      "writes": [
+        "s|col|public.organizations.tracking_domain_verified_at",
+        "n|col|public.organizations.tracking_domain_verified_at",
+        "e|col|public.organizations.tracking_domain_verified_at"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "tracking_domain_last_check"
+      ],
+      "writes": [
+        "s|col|public.organizations.tracking_domain_last_check",
+        "n|col|public.organizations.tracking_domain_last_check",
+        "e|col|public.organizations.tracking_domain_last_check"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_tracking_domain_verified_check",
+        "n|ck|public.organizations.organizations_tracking_domain_verified_check",
+        "e|ck|public.organizations.organizations_tracking_domain_verified_check",
+        "n|con|public.organizations.organizations_tracking_domain_verified_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.tracking_domain_verified_at",
+        "n|col|public.organizations.tracking_domain"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_tracking_domain_last_check_check",
+        "n|ck|public.organizations.organizations_tracking_domain_last_check_check",
+        "e|ck|public.organizations.organizations_tracking_domain_last_check_check",
+        "n|con|public.organizations.organizations_tracking_domain_last_check_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.tracking_domain_last_check",
+        "n|col|public.organizations.tracking_domain"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "security_events"],
+      "writes": ["s|ck|public.security_events.security_events_kind_check"],
+      "reads": [
+        "n|tbl|public.security_events",
+        "n|sch|public",
+        "n|col|public.security_events.kind",
+        "e|col|public.security_events.kind"
+      ],
+      "sqlHash": "163e91089f891d96"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "tracking_domain_verified_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "tracking_domain_last_check",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_tracking_domain_verified_check",
+        "value": "\"tracking_domain_verified_at\" is null or \"tracking_domain\" is not null",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_tracking_domain_last_check_check",
+        "value": "\"tracking_domain_last_check\" is null or (\"tracking_domain\" is not null and jsonb_typeof(\"tracking_domain_last_check\") = 'object')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"security_events\",\"security_events_kind_check\"]",
+      "set": {
+        "value": "\"kind\" in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'sending_domain_dns_published', 'tracking_domain_dns_published', 'api_key_created', 'api_key_revoked', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_unsuspended')"
+      }
+    }
+  ]
+}

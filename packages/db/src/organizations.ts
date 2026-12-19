@@ -13,9 +13,19 @@ import {
   Organization,
   OrganizationNotFound,
   RoleSchema,
+  TrackingDomainCheck,
   TrackingDomainUnavailable,
 } from "@repo/domain";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -52,6 +62,13 @@ const deleteInBatches = (
 
 const decodeOrganization = Schema.decodeUnknownEffect(Organization);
 
+const TrackingDomainCheckJson = Schema.toCodecJson(TrackingDomainCheck);
+const encodeTrackingDomainCheck = Schema.encodeEffect(TrackingDomainCheckJson);
+
+const decodeTrackingDomainCheck = Schema.decodeUnknownEffect(
+  TrackingDomainCheckJson
+);
+
 const decodeAddressCheckSettings = Schema.decodeUnknownEffect(
   AddressCheckSettingsSchema
 );
@@ -63,6 +80,47 @@ const decodeRole = Schema.decodeUnknownEffect(RoleSchema);
 
 const toNullableUtc = (date: Date | null) =>
   date === null ? null : DateTime.fromDateUnsafe(date);
+
+const decodeOrganizationRow = (row: {
+  readonly id: string;
+  readonly name: string;
+  readonly postalAddress: string | null;
+  readonly role: string;
+  readonly suspendedAt: Date | null;
+  readonly suspendedReason: string | null;
+  readonly trackingDomain: string | null;
+  readonly trackingDomainLastCheck: unknown;
+  readonly trackingDomainVerifiedAt: Date | null;
+}) =>
+  Effect.gen(function* toOrganization() {
+    const trackingDomainLastCheck =
+      row.trackingDomainLastCheck === null
+        ? null
+        : yield* decodeTrackingDomainCheck(row.trackingDomainLastCheck);
+
+    return yield* decodeOrganization({
+      id: row.id,
+      name: row.name,
+      postalAddress: row.postalAddress,
+      role: row.role,
+      suspendedAt: toNullableUtc(row.suspendedAt),
+      suspendedReason: row.suspendedReason,
+      trackingDomain: row.trackingDomain,
+      trackingDomainLastCheck,
+      trackingDomainVerifiedAt: toNullableUtc(row.trackingDomainVerifiedAt),
+    });
+  });
+
+const ORGANIZATION_COLUMNS = {
+  id: organizations.id,
+  name: organizations.name,
+  postalAddress: organizations.postalAddress,
+  suspendedAt: organizations.suspendedAt,
+  suspendedReason: organizations.suspendedReason,
+  trackingDomain: organizations.trackingDomain,
+  trackingDomainLastCheck: organizations.trackingDomainLastCheck,
+  trackingDomainVerifiedAt: organizations.trackingDomainVerifiedAt,
+} as const;
 
 /**
  * Organizations and their members in Postgres. A failed query is a defect:
@@ -652,6 +710,8 @@ export const OrganizationsLive = Layer.effect(
                 suspendedAt: null,
                 suspendedReason: null,
                 trackingDomain: null,
+                trackingDomainLastCheck: null,
+                trackingDomainVerifiedAt: null,
               });
             })
           )
@@ -662,14 +722,7 @@ export const OrganizationsLive = Layer.effect(
         const role = yield* currentRole;
 
         const [row] = yield* db
-          .select({
-            id: organizations.id,
-            name: organizations.name,
-            postalAddress: organizations.postalAddress,
-            suspendedAt: organizations.suspendedAt,
-            suspendedReason: organizations.suspendedReason,
-            trackingDomain: organizations.trackingDomain,
-          })
+          .select(ORGANIZATION_COLUMNS)
           .from(organizations)
           .where(eq(organizations.id, organizationId))
           .pipe(Effect.orDie);
@@ -678,23 +731,16 @@ export const OrganizationsLive = Layer.effect(
           return yield* new OrganizationNotFound();
         }
 
-        return yield* decodeOrganization({
-          ...row,
-          role,
-          suspendedAt: toNullableUtc(row.suspendedAt),
-        }).pipe(Effect.orDie);
+        return yield* decodeOrganizationRow({ ...row, role }).pipe(
+          Effect.orDie
+        );
       }),
 
       listFor: (user) =>
         db
           .select({
-            id: organizations.id,
-            name: organizations.name,
-            postalAddress: organizations.postalAddress,
+            ...ORGANIZATION_COLUMNS,
             role: members.role,
-            suspendedAt: organizations.suspendedAt,
-            suspendedReason: organizations.suspendedReason,
-            trackingDomain: organizations.trackingDomain,
           })
           .from(members)
           .innerJoin(
@@ -704,14 +750,7 @@ export const OrganizationsLive = Layer.effect(
           .where(eq(members.userId, user))
           .orderBy(asc(members.createdAt), asc(members.id))
           .pipe(
-            Effect.flatMap(
-              Effect.forEach((row) =>
-                decodeOrganization({
-                  ...row,
-                  suspendedAt: toNullableUtc(row.suspendedAt),
-                })
-              )
-            ),
+            Effect.flatMap(Effect.forEach((row) => decodeOrganizationRow(row))),
             Effect.orDie
           ),
 
@@ -724,25 +763,16 @@ export const OrganizationsLive = Layer.effect(
             .update(organizations)
             .set({ postalAddress, updatedAt: sql`now()` })
             .where(eq(organizations.id, organizationId))
-            .returning({
-              id: organizations.id,
-              name: organizations.name,
-              postalAddress: organizations.postalAddress,
-              suspendedAt: organizations.suspendedAt,
-              suspendedReason: organizations.suspendedReason,
-              trackingDomain: organizations.trackingDomain,
-            })
+            .returning(ORGANIZATION_COLUMNS)
             .pipe(Effect.orDie);
 
           if (row === undefined) {
             return yield* new OrganizationNotFound();
           }
 
-          return yield* decodeOrganization({
-            ...row,
-            role,
-            suspendedAt: toNullableUtc(row.suspendedAt),
-          }).pipe(Effect.orDie);
+          return yield* decodeOrganizationRow({ ...row, role }).pipe(
+            Effect.orDie
+          );
         }),
 
       updateTrackingDomain: (trackingDomain) =>
@@ -762,18 +792,34 @@ export const OrganizationsLive = Layer.effect(
                   "no key update"
                 );
 
+                const [existing] = yield* db
+                  .select({ trackingDomain: organizations.trackingDomain })
+                  .from(organizations)
+                  .where(eq(organizations.id, organizationId))
+                  .pipe(Effect.orDie);
+
+                if (existing === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                const changed =
+                  trackingDomain === null ||
+                  existing.trackingDomain !== trackingDomain;
+
                 const [row] = yield* db
                   .update(organizations)
-                  .set({ trackingDomain, updatedAt: sql`now()` })
+                  .set(
+                    changed
+                      ? {
+                          trackingDomain,
+                          trackingDomainLastCheck: null,
+                          trackingDomainVerifiedAt: null,
+                          updatedAt: sql`now()`,
+                        }
+                      : { trackingDomain, updatedAt: sql`now()` }
+                  )
                   .where(eq(organizations.id, organizationId))
-                  .returning({
-                    id: organizations.id,
-                    name: organizations.name,
-                    postalAddress: organizations.postalAddress,
-                    suspendedAt: organizations.suspendedAt,
-                    suspendedReason: organizations.suspendedReason,
-                    trackingDomain: organizations.trackingDomain,
-                  })
+                  .returning(ORGANIZATION_COLUMNS)
                   .pipe(
                     Effect.catch((error) =>
                       isUniqueConstraintViolation(
@@ -789,15 +835,99 @@ export const OrganizationsLive = Layer.effect(
                   return yield* new OrganizationNotFound();
                 }
 
-                return yield* decodeOrganization({
-                  ...row,
-                  role,
-                  suspendedAt: toNullableUtc(row.suspendedAt),
-                }).pipe(Effect.orDie);
+                return yield* decodeOrganizationRow({ ...row, role }).pipe(
+                  Effect.orDie
+                );
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
+
+      saveTrackingDomainCheck: (expectedDomain, check) =>
+        Effect.gen(function* saveTrackingDomainCheck() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          const encodedCheck = yield* encodeTrackingDomainCheck(check).pipe(
+            Effect.orDie
+          );
+
+          const checkedAt = DateTime.formatIso(check.checkedAt);
+
+          const verifiedAt =
+            check.status === "verified"
+              ? DateTime.toDate(check.checkedAt)
+              : null;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* saveTrackingCheckInsideTransaction() {
+                const { role } = yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [updated] = yield* db
+                  .update(organizations)
+                  .set({
+                    trackingDomainLastCheck: encodedCheck,
+                    trackingDomainVerifiedAt: verifiedAt,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(
+                    and(
+                      eq(organizations.id, organizationId),
+                      eq(organizations.trackingDomain, expectedDomain),
+                      sql`(${organizations.trackingDomainLastCheck} is null or (${organizations.trackingDomainLastCheck}->>'checkedAt')::timestamptz <= ${checkedAt}::timestamptz)`
+                    )
+                  )
+                  .returning(ORGANIZATION_COLUMNS)
+                  .pipe(Effect.orDie);
+
+                if (updated !== undefined) {
+                  return yield* decodeOrganizationRow({
+                    ...updated,
+                    role,
+                  }).pipe(Effect.orDie);
+                }
+
+                const [current] = yield* db
+                  .select(ORGANIZATION_COLUMNS)
+                  .from(organizations)
+                  .where(eq(organizations.id, organizationId))
+                  .pipe(Effect.orDie);
+
+                if (current === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                return yield* decodeOrganizationRow({ ...current, role }).pipe(
+                  Effect.orDie
+                );
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      isVerifiedTrackingDomainAllowed: (hostname) =>
+        db
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(
+            and(
+              eq(organizations.trackingDomain, hostname),
+              isNotNull(organizations.trackingDomainVerifiedAt),
+              isNull(organizations.suspendedAt)
+            )
+          )
+          .limit(1)
+          .pipe(
+            Effect.map((rows) => rows.length > 0),
+            Effect.orDie
+          ),
 
       addressCheckSettings: Effect.gen(
         function* currentOrganizationAddressCheckSettings() {
@@ -871,13 +1001,19 @@ export const OrganizationsLive = Layer.effect(
         const organizationId = yield* currentOrganizationId;
 
         const [row] = yield* db
-          .select({ trackingDomain: organizations.trackingDomain })
+          .select({
+            trackingDomain: organizations.trackingDomain,
+            trackingDomainVerifiedAt: organizations.trackingDomainVerifiedAt,
+          })
           .from(organizations)
           .where(eq(organizations.id, organizationId));
 
         return row === undefined
           ? Option.none()
-          : Option.some(row.trackingDomain);
+          : Option.some({
+              domain: row.trackingDomain,
+              verifiedAt: toNullableUtc(row.trackingDomainVerifiedAt),
+            });
       }).pipe(Effect.orDie),
 
       isSuspended: Effect.gen(function* currentOrganizationIsSuspended() {

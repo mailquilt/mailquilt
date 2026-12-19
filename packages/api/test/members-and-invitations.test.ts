@@ -237,6 +237,24 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "admin",
   },
+  "POST /api/organizations/:organizationId/tracking-domain/cloudflare-dns": {
+    call: (client, { organizationId }) =>
+      client.organizations.publishTrackingDomainCloudflareDns({
+        params: { organizationId },
+        payload: {
+          apiToken: Redacted.make("cf_test_token"),
+          mode: "preview",
+        },
+      }),
+    role: "admin",
+  },
+  "POST /api/organizations/:organizationId/tracking-domain/verify": {
+    call: (client, { organizationId }) =>
+      client.organizations.verifyTrackingDomain({
+        params: { organizationId },
+      }),
+    role: "admin",
+  },
   "PUT /api/organizations/:organizationId/tracking-domain": {
     call: (client, { organizationId }) =>
       client.organizations.updateTrackingDomain({

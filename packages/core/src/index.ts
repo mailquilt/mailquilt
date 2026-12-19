@@ -254,6 +254,19 @@ export {
 } from "./organizations.ts";
 
 export {
+  isTlsDomainAllowed,
+  publishTrackingDomainToCloudflare,
+  verifyTrackingDomain,
+} from "./tracking-domain.ts";
+
+export { TlsAllowConfig } from "./tls-allow-config.ts";
+
+export {
+  normalizeDnsHostname,
+  TrackingDomainConfig,
+} from "./tracking-domain-config.ts";
+
+export {
   listSecurityEvents,
   notifyOwnersOfUserOrganizations,
   pruneExpiredSecurityEvents,

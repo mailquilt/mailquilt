@@ -1,6 +1,5 @@
-import { Banner, Button, Tabs } from "@cloudflare/kumo";
+import { Banner, Button, LinkButton, Tabs } from "@cloudflare/kumo";
 import {
-  DomainName,
   PostalAddress,
   postalAddressLine,
   RECENT_SIGN_IN_WINDOW_MINUTES,
@@ -13,8 +12,9 @@ import { useId, useRef, useState } from "react";
 import { matchApiError, recentSignInMessage } from "../api-errors.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
-import { WarningCircleIcon } from "../icons/icons.tsx";
+import { CheckIcon, WarningCircleIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
+import { Breakable } from "../layout/breakable.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import type { PageCursor } from "../layout/cursor-pager.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
@@ -30,10 +30,10 @@ import {
 import {
   useDeleteOrganization,
   useUpdatePostalAddress,
-  useUpdateTrackingDomain,
 } from "./organizations.tsx";
 import { hasOrgRole } from "./roles.ts";
 import type { SecurityEventsFilter } from "./security-events-api.ts";
+import { TrackedLinkPreview } from "./tracked-link-preview.tsx";
 
 export type OrganizationSettingsTab =
   | "address-checks"
@@ -59,7 +59,6 @@ const isOrganizationSettingsTab = (
   SETTINGS_TABS.some((tab) => tab.id === value);
 
 const AddressForm = Schema.Struct({ postalAddress: PostalAddress });
-const TrackingDomainForm = Schema.Struct({ trackingDomain: DomainName });
 
 const FooterAsTyped = ({
   name,
@@ -208,187 +207,144 @@ const PostalAddressSection = ({
   );
 };
 
-const TrackedLinkPreview = ({ trackingDomain }: { trackingDomain: string }) => {
-  const cleaned = trackingDomain.trim().toLowerCase();
-
-  return (
-    <figure className="m-0 flex flex-col gap-1.5">
-      <figcaption className="text-xs font-medium text-kumo-subtle">
-        How tracked links read
-      </figcaption>
-      {cleaned === "" ? (
-        <div className="flex justify-center rounded-lg bg-kumo-recessed px-3.5 py-2.5 text-sm text-kumo-subtle">
-          <span className="rounded-md border border-dashed border-(--mq-logo-slot) px-2.5 py-0.5">
-            Your tracking domain goes here
-          </span>
-        </div>
-      ) : (
-        <div className="rounded-lg bg-kumo-recessed px-3.5 py-2.5 font-mono text-xs break-all text-kumo-strong">
-          https://{cleaned}/t/c?token=…
-        </div>
-      )}
-    </figure>
-  );
-};
-
-const trackingDomainErrorMessage = (error: Error, action: "clear" | "save") =>
-  matchApiError(error, {
-    fallback:
-      action === "clear"
-        ? "Mailquilt couldn’t clear the tracking domain. Check your connection, then try again."
-        : "Mailquilt couldn’t save the tracking domain. Check your connection, then try again.",
-    overrides: {
-      InsufficientRole:
-        "Only an organization owner or admin can change the tracking domain.",
-      TrackingDomainUnavailable:
-        "That tracking domain isn’t available. Choose a different domain.",
-    },
-  });
-
 const TrackingDomainSection = ({
   organization,
+  trackingCnameTarget,
 }: {
-  organization: Organization;
+  readonly organization: Organization;
+  readonly trackingCnameTarget?: string | null;
 }) => {
   const canManage = hasOrgRole(organization.role, "admin");
-  const update = useUpdateTrackingDomain(organization.id);
-  const toasts = useConfirmationToast();
-  const formId = useId();
-  const [action, setAction] = useState<"clear" | "save">("save");
-  const trackingInputRef = useRef<HTMLInputElement>(null);
+  const { trackingDomain } = organization;
 
-  const form = useForm({
-    defaultValues: { trackingDomain: organization.trackingDomain ?? "" },
-    onSubmit: ({ value }) => {
-      if (update.isPending) {
-        return;
-      }
+  const verified =
+    trackingDomain !== null && organization.trackingDomainVerifiedAt !== null;
 
-      const { trackingDomain } = Schema.decodeSync(TrackingDomainForm)(value);
-      setAction("save");
+  const lastCheck = organization.trackingDomainLastCheck;
+  const isWrongTarget = lastCheck?.problem === "wrong-target";
+  const cnameTarget = lastCheck?.cnameTarget ?? trackingCnameTarget ?? null;
 
-      update.mutate(trackingDomain, {
-        onSuccess: () => toasts.add({ title: "Saved the tracking domain" }),
-      });
-    },
-    validators: { onSubmit: Schema.toStandardSchemaV1(TrackingDomainForm) },
-  });
+  let actionLabel = "Manage";
+  let actionVariant: "primary" | "secondary" = "secondary";
 
-  const typed = useStore(form.store, (state) => state.values.trackingDomain);
-  const saving = update.isPending && action === "save";
-  const clearing = update.isPending && action === "clear";
+  if (trackingDomain === null) {
+    actionLabel = "Set up tracking domain";
+    actionVariant = "primary";
+  } else if (!verified) {
+    actionLabel = "Verify DNS";
+    actionVariant = "primary";
+  }
 
-  const clearDomain = () => {
-    if (update.isPending) {
-      return;
-    }
+  let statusSummary: React.ReactNode;
 
-    setAction("clear");
-    update.mutate(null, {
-      onSuccess: () => {
-        form.setFieldValue("trackingDomain", "");
-        trackingInputRef.current?.focus();
-        toasts.add({ title: "Cleared the tracking domain" });
-      },
-    });
-  };
-
-  if (!canManage) {
-    return (
-      <SettingsSection
-        about="Tracked links and open pixels use this domain instead of the app’s own address. Required on hosted installs to enable tracking."
-        title="Tracking domain"
-      >
-        <div className="flex flex-col gap-4">
-          {organization.trackingDomain === null ? (
-            <p className="text-sm text-kumo-subtle">
-              No tracking domain configured.
-            </p>
-          ) : (
-            <p className="font-mono text-sm text-kumo-strong">
-              {organization.trackingDomain}
-            </p>
-          )}
-          <TrackedLinkPreview
-            trackingDomain={organization.trackingDomain ?? ""}
-          />
-          <p className="text-sm text-kumo-subtle">
-            Only an organization owner or admin can change the tracking domain.
-          </p>
+  if (trackingDomain === null) {
+    statusSummary = (
+      <>
+        <p className="text-sm font-medium text-kumo-strong">Not configured</p>
+        <p className="text-sm text-pretty text-kumo-subtle">
+          {canManage
+            ? "Add a subdomain such as track.yourdomain.com to use your own domain for tracked links."
+            : "Only an organization owner or admin can set up a tracking domain."}
+        </p>
+      </>
+    );
+  } else if (verified) {
+    statusSummary = (
+      <>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="min-w-0 font-mono text-sm font-medium text-kumo-strong">
+            <Breakable value={trackingDomain} />
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-kumo-strong">
+            <span
+              aria-hidden="true"
+              className="flex size-4 items-center justify-center rounded-quilt bg-(--mq-block-ink) text-kumo-inverse"
+            >
+              <CheckIcon className="size-2.5" weight="bold" />
+            </span>
+            <span>Verified</span>
+          </span>
         </div>
-      </SettingsSection>
+        <p className="text-sm text-pretty text-kumo-subtle">
+          HTTPS is ready for{" "}
+          <span className="mq-inline-mono">
+            <Breakable value={trackingDomain} />
+          </span>
+          .
+        </p>
+      </>
+    );
+  } else {
+    statusSummary = (
+      <>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="min-w-0 font-mono text-sm font-medium text-kumo-strong">
+            <Breakable value={trackingDomain} />
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-kumo-default">
+            <span
+              aria-hidden="true"
+              className={`size-2 shrink-0 rounded-full ${isWrongTarget ? "bg-kumo-danger" : "bg-(--mq-warn)"}`}
+            />
+            <span>{isWrongTarget ? "DNS mismatch" : "Awaiting CNAME"}</span>
+          </span>
+        </div>
+        <p className="text-sm text-pretty text-kumo-subtle">
+          {cnameTarget === null ? (
+            "Point a CNAME record to finish setup and enable HTTPS."
+          ) : (
+            <>
+              Point a CNAME record to{" "}
+              <span className="mq-inline-mono">
+                <Breakable value={cnameTarget} />
+              </span>{" "}
+              to finish setup and enable HTTPS.
+            </>
+          )}
+        </p>
+      </>
+    );
+  }
+
+  let actionControl: React.ReactNode = null;
+
+  if (canManage) {
+    actionControl = (
+      <LinkButton
+        className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
+        href="/settings/tracking-domain"
+        size="sm"
+        variant={actionVariant}
+      >
+        {actionLabel}
+      </LinkButton>
+    );
+  } else if (trackingDomain !== null) {
+    actionControl = (
+      <LinkButton
+        className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
+        href="/settings/tracking-domain"
+        size="sm"
+        variant="secondary"
+      >
+        View details
+      </LinkButton>
     );
   }
 
   return (
     <SettingsSection
       about="Tracked links and open pixels use this domain instead of the app’s own address. Required on hosted installs to enable tracking."
-      footer={
-        <>
-          {organization.trackingDomain === null ? null : (
-            <BusyButton
-              busy={clearing}
-              busyLabel="Clearing…"
-              onClick={clearDomain}
-              type="button"
-              variant="secondary"
-            >
-              Clear domain
-            </BusyButton>
-          )}
-          <BusyButton
-            busy={saving}
-            busyLabel="Saving…"
-            form={formId}
-            type="submit"
-            variant="primary"
-          >
-            Save changes
-          </BusyButton>
-        </>
-      }
       title="Tracking domain"
     >
-      <form
-        className="flex flex-col gap-4"
-        id={formId}
-        noValidate
-        onSubmit={(event) => submitForm(event, form)}
-      >
-        <form.Field
-          listeners={{
-            onChange: () => {
-              if (update.isError) {
-                update.reset();
-              }
-            },
-          }}
-          name="trackingDomain"
-        >
-          {(field) => (
-            <FormField
-              autoCapitalize="none"
-              autoComplete="off"
-              className="w-full max-sm:h-11 pointer-coarse:h-11"
-              description="Point a CNAME record from this host to your Mailquilt endpoint with HTTPS enabled."
-              field={field}
-              label="Tracking domain"
-              placeholder="track.yourdomain.com"
-              ref={trackingInputRef}
-              size="base"
-              spellCheck={false}
-            />
-          )}
-        </form.Field>
-        <TrackedLinkPreview trackingDomain={typed} />
-        {update.isError ? (
-          <Banner
-            role="alert"
-            title={trackingDomainErrorMessage(update.error, action)}
-            variant="error"
-          />
-        ) : null}
-      </form>
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-kumo-base px-4 py-3.5 ring ring-kumo-hairline">
+          <div className="flex min-w-0 flex-col gap-1">{statusSummary}</div>
+          {actionControl}
+        </div>
+
+        <TrackedLinkPreview trackingDomain={trackingDomain ?? ""} />
+      </div>
     </SettingsSection>
   );
 };
@@ -565,6 +521,7 @@ export const OrganizationSettingsPage = ({
   onTabChange,
   organization,
   securityFilter = EMPTY_SECURITY_FILTER,
+  trackingCnameTarget,
 }: {
   readonly organization: Organization;
   readonly activeTab?: OrganizationSettingsTab;
@@ -572,6 +529,7 @@ export const OrganizationSettingsPage = ({
   readonly securityFilter?: SecurityEventsFilter;
   readonly onSecurityPage?: (cursor: PageCursor<SecurityEventId>) => void;
   readonly onDeleted?: () => void;
+  readonly trackingCnameTarget?: string | null;
 }) => {
   const [localTab, setLocalTab] = useState<OrganizationSettingsTab>("general");
   const [localFilter, setLocalFilter] = useState<SecurityEventsFilter>({});
@@ -641,7 +599,10 @@ export const OrganizationSettingsPage = ({
           {currentTab === "general" ? (
             <div>
               <PostalAddressSection organization={organization} />
-              <TrackingDomainSection organization={organization} />
+              <TrackingDomainSection
+                organization={organization}
+                trackingCnameTarget={trackingCnameTarget}
+              />
               <DeleteOrganizationSection
                 onDeleted={onDeleted}
                 organization={organization}

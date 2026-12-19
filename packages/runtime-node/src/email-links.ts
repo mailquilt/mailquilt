@@ -1,14 +1,19 @@
 import {
   AbuseContact,
   DeploymentMode,
+  normalizeDnsHostname,
   PublicPagesUrl,
   PublicUrl,
   signedTokensLayer,
+  TlsAllowConfig,
+  TrackingDomainConfig,
 } from "@repo/core";
-import { EmailAddress } from "@repo/domain";
-import { Config, Effect, Layer, Option, Schema } from "effect";
+import { DomainName, EmailAddress } from "@repo/domain";
+import { Config, Effect, Layer, Option, Redacted, Schema } from "effect";
 
 const isValidEmailAddress = Schema.is(EmailAddress);
+
+const decodeDomainName = Schema.decodeUnknownOption(DomainName);
 
 const parseHttpUrl = (value: string, name: string) => {
   const trimmed = value.trim();
@@ -46,11 +51,65 @@ const parseOptionalAbuseEmail = (raw: Option.Option<string>) => {
   return Effect.succeed(trimmed);
 };
 
+const parseTrackingCnameTarget = (
+  raw: Option.Option<string>,
+  fallbackHostname: string
+) => {
+  if (Option.isNone(raw)) {
+    return Effect.succeed(normalizeDnsHostname(fallbackHostname));
+  }
+
+  const normalized = normalizeDnsHostname(raw.value);
+
+  if (normalized === "") {
+    return Effect.die(
+      new Error("TRACKING_CNAME_TARGET must be a valid hostname")
+    );
+  }
+
+  const decoded = decodeDomainName(normalized);
+
+  if (Option.isNone(decoded)) {
+    return Effect.die(
+      new Error("TRACKING_CNAME_TARGET must be a valid hostname")
+    );
+  }
+
+  return Effect.succeed(decoded.value);
+};
+
+const parseOptionalTlsAllowSecret = (
+  raw: Option.Option<Redacted.Redacted<string>>
+) => {
+  if (Option.isNone(raw)) {
+    return Effect.succeed(Option.none<Redacted.Redacted<string>>());
+  }
+
+  const value = Redacted.value(raw.value);
+
+  if (value === "") {
+    return Effect.succeed(Option.none<Redacted.Redacted<string>>());
+  }
+
+  const trimmed = value.trim();
+
+  if (trimmed === "") {
+    return Effect.die(
+      new Error("TLS_ALLOW_SECRET must not be blank whitespace")
+    );
+  }
+
+  return Effect.succeed(Option.some(Redacted.make(trimmed)));
+};
+
 /**
- * What links in emails and public pages need: `SignedTokens` keyed from
- * `ENCRYPTION_KEYS` (ADR 0016), `PublicUrl` from `APP_URL`, `PublicPagesUrl`
- * from optional `PUBLIC_PAGES_URL` (falling back to `APP_URL`, or required
- * with a distinct hostname when `MAILQUILT_HOSTED=true`), and optional
+ * What links in emails, public pages, and custom Tracking Domains need:
+ * `SignedTokens` keyed from `ENCRYPTION_KEYS` (ADR 0016), `PublicUrl` from
+ * `APP_URL`, `PublicPagesUrl` from optional `PUBLIC_PAGES_URL` (falling back
+ * to `APP_URL`, or required with a distinct hostname when
+ * `MAILQUILT_HOSTED=true`), `TrackingDomainConfig` from optional
+ * `TRACKING_CNAME_TARGET` (defaulting to `PUBLIC_PAGES_URL` hostname),
+ * `TlsAllowConfig` from optional `TLS_ALLOW_SECRET`, and optional
  * `AbuseContact` from `ABUSE_EMAIL`.
  */
 export const EmailLinksFromEnv = Layer.unwrap(
@@ -83,6 +142,22 @@ export const EmailLinksFromEnv = Layer.unwrap(
       );
     }
 
+    const rawTrackingCnameTarget = yield* Config.option(
+      Config.NonEmptyString("TRACKING_CNAME_TARGET")
+    );
+
+    const cnameTarget = yield* parseTrackingCnameTarget(
+      rawTrackingCnameTarget,
+      publicPagesUrl.hostname
+    );
+
+    const rawTlsAllowSecret = yield* Config.option(
+      Config.Redacted("TLS_ALLOW_SECRET")
+    );
+
+    const tlsAllowSecret =
+      yield* parseOptionalTlsAllowSecret(rawTlsAllowSecret);
+
     const rawAbuseEmail = yield* Config.option(
       Config.NonEmptyString("ABUSE_EMAIL")
     );
@@ -96,6 +171,8 @@ export const EmailLinksFromEnv = Layer.unwrap(
         origin: publicPagesUrl.origin,
         separateDomain,
       }),
+      Layer.succeed(TrackingDomainConfig, { cnameTarget }),
+      Layer.succeed(TlsAllowConfig, { secret: tlsAllowSecret }),
       Layer.succeed(AbuseContact, { email: abuseEmail })
     );
   })

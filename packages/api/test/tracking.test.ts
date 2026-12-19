@@ -4,6 +4,7 @@ import {
   signedTokensLayer,
   StartScheduledCampaign,
 } from "@repo/core";
+import { cnameRecord, DnsZone } from "@repo/core/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -536,6 +537,31 @@ layer(makeTestApp({ hosted: true }), { timeout: "2 minutes" })(
             payload: { trackingDomain: "track.hosted.example" },
           });
 
+          const stillUnverified = yield* client.campaigns
+            .update({
+              params: { ...params, campaignId: untracked.id },
+              payload: {
+                excludedListIds: [],
+                from: { email: "news@acme.example" },
+                html: '<p><a href="https://example.com">Hello</a></p>',
+                listIds: [owner.listId],
+                providerConnectionId: owner.connectionId,
+                subject: "Hosted unverified",
+                trackClicks: true,
+                trackOpens: true,
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(stillUnverified._tag, "TrackingDomainRequired");
+
+          const dnsZone = yield* DnsZone;
+
+          yield* dnsZone.set("track.hosted.example", [
+            cnameRecord("mailquilt.test"),
+          ]);
+          yield* client.organizations.verifyTrackingDomain({ params });
+
           const tracked = yield* client.campaigns.update({
             params: { ...params, campaignId: untracked.id },
             payload: {
@@ -599,10 +625,16 @@ layer(makeTestApp({ hosted: true }), { timeout: "2 minutes" })(
             },
           });
 
+          const dnsZone = yield* DnsZone;
+
+          yield* dnsZone.set("track.hosted.example", [
+            cnameRecord("mailquilt.test"),
+          ]);
           yield* client.organizations.updateTrackingDomain({
             params,
             payload: { trackingDomain: "track.hosted.example" },
           });
+          yield* client.organizations.verifyTrackingDomain({ params });
 
           const campaign = yield* client.campaigns.create({
             params,
@@ -660,6 +692,7 @@ layer(makeTestApp({ hosted: true }), { timeout: "2 minutes" })(
             params,
             payload: { trackingDomain: "track.hosted.example" },
           });
+          yield* client.organizations.verifyTrackingDomain({ params });
 
           yield* client.campaigns.send({ params: campaignParams });
           yield* client.campaigns.pause({ params: campaignParams });
@@ -685,6 +718,7 @@ layer(makeTestApp({ hosted: true }), { timeout: "2 minutes" })(
             params,
             payload: { trackingDomain: "track.hosted.example" },
           });
+          yield* client.organizations.verifyTrackingDomain({ params });
 
           const resumed = yield* client.campaigns.resume({
             params: campaignParams,

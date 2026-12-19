@@ -5,6 +5,7 @@ import type {
   SendingDomain,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Redacted } from "effect";
 import {
   createContext,
   useCallback,
@@ -289,6 +290,53 @@ export const useUpdateTrackingDomain = (organizationId: OrganizationId) => {
         })
       ),
     onSuccess: keep,
+  });
+};
+
+/**
+ * Runs live CNAME verification for the Organization's configured Tracking
+ * Domain and writes the updated Organization into the cached list.
+ */
+export const useVerifyTrackingDomain = (organizationId: OrganizationId) => {
+  const keep = useKeepOrganization();
+
+  return useMutation({
+    mutationFn: () =>
+      callApi((client) =>
+        client.organizations.verifyTrackingDomain({
+          params: { organizationId },
+        })
+      ),
+    onSuccess: keep,
+  });
+};
+
+/**
+ * Previews or publishes the Tracking Domain CNAME record to Cloudflare DNS
+ * using a one-time API token (never stored), and updates the cached
+ * Organization after apply.
+ */
+export const usePublishTrackingDomainCloudflareDns = (
+  organizationId: OrganizationId
+) => {
+  const keep = useKeepOrganization();
+
+  return useMutation({
+    mutationFn: (payload: {
+      readonly apiToken: Redacted.Redacted<string>;
+      readonly mode: "preview" | "apply";
+    }) =>
+      callApi((client) =>
+        client.organizations.publishTrackingDomainCloudflareDns({
+          params: { organizationId },
+          payload,
+        })
+      ),
+    onSuccess: async (result) => {
+      if (result.mode === "apply") {
+        await keep(result.organization);
+      }
+    },
   });
 };
 

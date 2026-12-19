@@ -161,6 +161,7 @@ const makeBatch = () =>
     subject: "Hello",
     trackClicks: false,
     trackingDomain: null,
+    trackingDomainVerifiedAt: null,
     trackOpens: false,
   }) satisfies CampaignBatch;
 
@@ -196,14 +197,18 @@ const organizationsLayer = Layer.succeed(Organizations, {
   create: unused,
   current: unusedEffect,
   isSuspended: Effect.succeed(false),
+  isVerifiedTrackingDomainAllowed: () => Effect.succeed(false),
   listAll: unusedEffect,
   listFor: unused,
   ownerAlertTargetsForUser: unused,
   ownerEmails: unusedEffect,
   remove: unusedEffect,
   roleOf: unused,
+  saveTrackingDomainCheck: unused,
   suspend: unused,
-  trackingDomain: Effect.succeed(Option.some(null)),
+  trackingDomain: Effect.succeed(
+    Option.some({ domain: null, verifiedAt: null })
+  ),
   unsuspend: unused,
   updateAddressCheckSettings: unused,
   updatePostalAddress: unused,

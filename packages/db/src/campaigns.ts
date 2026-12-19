@@ -1378,6 +1378,7 @@ export const CampaignsLive = Layer.effect(
               subject: campaigns.subject,
               trackClicks: campaigns.trackClicks,
               trackingDomain: organizations.trackingDomain,
+              trackingDomainVerifiedAt: organizations.trackingDomainVerifiedAt,
               trackOpens: campaigns.trackOpens,
             })
             .from(campaigns)
@@ -1466,6 +1467,10 @@ export const CampaignsLive = Layer.effect(
             subject: campaign.subject,
             trackClicks: campaign.trackClicks,
             trackingDomain: campaign.trackingDomain,
+            trackingDomainVerifiedAt:
+              campaign.trackingDomainVerifiedAt === null
+                ? null
+                : DateTime.fromDateUnsafe(campaign.trackingDomainVerifiedAt),
             trackOpens: campaign.trackOpens,
           });
         }).pipe(Effect.orDie),

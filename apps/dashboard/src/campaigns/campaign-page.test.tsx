@@ -1,6 +1,12 @@
 import { CampaignIdSchema, Organization, withFooterHtml } from "@repo/domain";
 import { focusManager } from "@tanstack/react-query";
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  within,
+} from "@testing-library/react";
 import { DateTime, Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useEffect, useState } from "react";
@@ -729,7 +735,13 @@ describe("one campaign's page", () => {
         answering(
           [ACME],
           [ACME],
-          [{ ...ACME, trackingDomain: "track.acme.example" }]
+          [
+            {
+              ...ACME,
+              trackingDomain: "track.acme.example",
+              trackingDomainVerifiedAt: "2026-12-19T12:00:00.000Z",
+            },
+          ]
         )
       ),
       ...ready(),
@@ -749,8 +761,10 @@ describe("one campaign's page", () => {
       screen.findByText("Add a tracking domain before sending")
     ).resolves.toBeDefined();
     expect(
-      screen.getByRole("link", { name: "Add tracking domain" })
-    ).toBeDefined();
+      screen
+        .getByRole("link", { name: "Set up tracking domain" })
+        .getAttribute("href")
+    ).toBe("/settings/tracking-domain");
     expect([
       screen.queryByRole("button", { name: "Send now" }),
       screen.queryByRole("button", { name: "Schedule" }),
@@ -860,6 +874,88 @@ describe("one campaign's page", () => {
     expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
     expect(screen.getByRole("button", { name: "Send test" })).toBeDefined();
+  });
+
+  it("asks to finish CNAME verification when a tracking domain is saved but unverified on missed and refused banners", async () => {
+    const unverifiedOrgPayload = {
+      ...ACME,
+      trackingDomain: "track.acme.example",
+      trackingDomainLastCheck: null,
+      trackingDomainVerifiedAt: null,
+    };
+
+    const unverifiedOrg =
+      Schema.decodeUnknownSync(Organization)(unverifiedOrgPayload);
+
+    const missedTracked = {
+      ...DRAFT,
+      schedule: {
+        at: "2026-11-25T09:00:00.000Z",
+        missed: "tracking-domain-required",
+        timeZone: "UTC",
+      },
+      trackOpens: true,
+    };
+
+    server.use(
+      ...ready({ organization: unverifiedOrgPayload }),
+      http.get(CAMPAIGN, () => HttpResponse.json(missedTracked))
+    );
+    renderPage(unverifiedOrg);
+
+    await screen.findByText(
+      /tracking domain \(track\.acme\.example\) wasn’t verified yet then/u
+    );
+
+    const missedState = {
+      actionHref: screen
+        .getByRole("link", { name: "Verify tracking domain" })
+        .getAttribute("href"),
+      verificationGuidance: Boolean(
+        screen.queryByText(
+          /Finish CNAME verification for track\.acme\.example in Organization settings/u
+        )
+      ),
+    };
+
+    cleanup();
+
+    const trackedDraft = { ...DRAFT, trackClicks: true };
+
+    server.use(
+      ...ready({ organization: unverifiedOrgPayload }),
+      http.get(CAMPAIGN, () => HttpResponse.json(trackedDraft)),
+      http.post(SEND, () =>
+        HttpResponse.json({ _tag: "TrackingDomainRequired" }, { status: 409 })
+      )
+    );
+    renderPage(unverifiedOrg);
+
+    await confirmSend();
+
+    await screen.findByText("Verify your tracking domain before sending");
+
+    const refusedState = {
+      actionHref: screen
+        .getByRole("link", { name: "Verify tracking domain" })
+        .getAttribute("href"),
+      verificationGuidance: Boolean(
+        screen.queryByText(
+          /Finish CNAME verification for track\.acme\.example in Organization settings/u
+        )
+      ),
+    };
+
+    expect({ missedState, refusedState }).toStrictEqual({
+      missedState: {
+        actionHref: "/settings/tracking-domain",
+        verificationGuidance: true,
+      },
+      refusedState: {
+        actionHref: "/settings/tracking-domain",
+        verificationGuidance: true,
+      },
+    });
   });
 
   it("unblocks a missed tracking-domain draft once open and click tracking are turned off", async () => {

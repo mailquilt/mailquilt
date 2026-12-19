@@ -12,6 +12,7 @@ import {
   newMemberId,
   Organization,
   PendingInvitation,
+  TrackingDomainCheck,
   UserIdSchema,
 } from "@repo/domain";
 import { and, desc, eq, gt, isNull, lte, ne, sql } from "drizzle-orm";
@@ -45,6 +46,10 @@ const decodePendingInvitations = Schema.decodeUnknownEffect(
 );
 
 const decodeOrganization = Schema.decodeUnknownEffect(Organization);
+
+const decodeTrackingDomainCheck = Schema.decodeUnknownEffect(
+  Schema.toCodecJson(TrackingDomainCheck)
+);
 
 interface InvitationRow {
   readonly id: string;
@@ -251,6 +256,10 @@ export const InvitationsLive = Layer.effect(
                   suspendedAt: organizations.suspendedAt,
                   suspendedReason: organizations.suspendedReason,
                   trackingDomain: organizations.trackingDomain,
+                  trackingDomainLastCheck:
+                    organizations.trackingDomainLastCheck,
+                  trackingDomainVerifiedAt:
+                    organizations.trackingDomainVerifiedAt,
                 })
                 .from(organizations)
                 .where(eq(organizations.id, row.organizationId))
@@ -262,6 +271,13 @@ export const InvitationsLive = Layer.effect(
                 );
               }
 
+              const trackingDomainLastCheck =
+                organization.trackingDomainLastCheck === null
+                  ? null
+                  : yield* decodeTrackingDomainCheck(
+                      organization.trackingDomainLastCheck
+                    ).pipe(Effect.orDie);
+
               return yield* decodeOrganization({
                 ...organization,
                 role: row.role,
@@ -269,6 +285,13 @@ export const InvitationsLive = Layer.effect(
                   organization.suspendedAt === null
                     ? null
                     : DateTime.fromDateUnsafe(organization.suspendedAt),
+                trackingDomainLastCheck,
+                trackingDomainVerifiedAt:
+                  organization.trackingDomainVerifiedAt === null
+                    ? null
+                    : DateTime.fromDateUnsafe(
+                        organization.trackingDomainVerifiedAt
+                      ),
               }).pipe(Effect.orDie);
             })
           )
@@ -434,6 +457,10 @@ export const InvitationsLive = Layer.effect(
                     suspendedAt: organizations.suspendedAt,
                     suspendedReason: organizations.suspendedReason,
                     trackingDomain: organizations.trackingDomain,
+                    trackingDomainLastCheck:
+                      organizations.trackingDomainLastCheck,
+                    trackingDomainVerifiedAt:
+                      organizations.trackingDomainVerifiedAt,
                   })
                   .from(organizations)
                   .where(eq(organizations.id, row.organizationId))
@@ -445,6 +472,13 @@ export const InvitationsLive = Layer.effect(
                   );
                 }
 
+                const trackingDomainLastCheck =
+                  organization.trackingDomainLastCheck === null
+                    ? null
+                    : yield* decodeTrackingDomainCheck(
+                        organization.trackingDomainLastCheck
+                      ).pipe(Effect.orDie);
+
                 const decoded = yield* decodeOrganization({
                   ...organization,
                   role: row.role,
@@ -452,6 +486,13 @@ export const InvitationsLive = Layer.effect(
                     organization.suspendedAt === null
                       ? null
                       : DateTime.fromDateUnsafe(organization.suspendedAt),
+                  trackingDomainLastCheck,
+                  trackingDomainVerifiedAt:
+                    organization.trackingDomainVerifiedAt === null
+                      ? null
+                      : DateTime.fromDateUnsafe(
+                          organization.trackingDomainVerifiedAt
+                        ),
                 }).pipe(Effect.orDie);
 
                 return {

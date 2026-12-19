@@ -6,9 +6,11 @@ import {
   getAddressCheckSettings,
   getOrganization,
   listOrganizations,
+  publishTrackingDomainToCloudflare,
   updateAddressCheckSettings,
   updatePostalAddress,
   updateTrackingDomain,
+  verifyTrackingDomain,
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
@@ -42,6 +44,18 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       )
       .handle("updateTrackingDomain", ({ params, payload }) =>
         updateTrackingDomain(payload.trackingDomain).pipe(
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("verifyTrackingDomain", ({ params }) =>
+        verifyTrackingDomain.pipe(
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("publishTrackingDomainCloudflareDns", ({ params, payload }) =>
+        publishTrackingDomainToCloudflare(payload).pipe(
           asMemberOf(params.organizationId, "admin"),
           signedIn
         )

@@ -887,6 +887,18 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
               yield* Deferred.await(dnsStarted);
               yield* organizations.updateTrackingDomain("track.ready.example");
+              yield* organizations.saveTrackingDomainCheck(
+                "track.ready.example",
+                {
+                  checkedAt: yield* DateTime.now,
+                  cnameTarget: "pages.mailquilt.test",
+                  dnsHost: "unknown",
+                  dnsZoneApex: null,
+                  foundTargets: ["pages.mailquilt.test"],
+                  problem: null,
+                  status: "verified",
+                }
+              );
               yield* updateCampaign(
                 draft.id,
                 baseDraft("news@ready.example", { trackOpens: true })
@@ -942,6 +954,18 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
               yield* Deferred.await(clickDnsStarted);
               yield* organizations.updateTrackingDomain("track.ready.example");
+              yield* organizations.saveTrackingDomainCheck(
+                "track.ready.example",
+                {
+                  checkedAt: yield* DateTime.now,
+                  cnameTarget: "pages.mailquilt.test",
+                  dnsHost: "unknown",
+                  dnsZoneApex: null,
+                  foundTargets: ["pages.mailquilt.test"],
+                  problem: null,
+                  status: "verified",
+                }
+              );
               yield* updateCampaign(
                 draft.id,
                 baseDraft("news@ready.example", { trackClicks: true })

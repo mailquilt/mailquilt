@@ -10,6 +10,7 @@ import {
   PasswordBreachChecker,
   setUpInstance,
   suspendOrganization,
+  TrackingDomainConfig,
   unsuspendOrganization,
   updateSignUp,
   updateSystemMailer,
@@ -44,6 +45,7 @@ export const InstanceHandlers = HttpApiBuilder.group(
           const authConfig = yield* AuthConfig;
           const captcha = yield* Captcha;
           const { hosted } = yield* DeploymentMode;
+          const trackingDomainConfig = yield* TrackingDomainConfig;
 
           const turnstileSiteKey =
             hosted && captcha.challenge.kind === "turnstile"
@@ -57,6 +59,7 @@ export const InstanceHandlers = HttpApiBuilder.group(
               github: Option.isSome(authConfig.socialProviders.github),
               google: Option.isSome(authConfig.socialProviders.google),
             },
+            trackingCnameTarget: trackingDomainConfig.cnameTarget,
             turnstileSiteKey,
           });
         })
