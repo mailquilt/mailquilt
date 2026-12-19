@@ -373,4 +373,39 @@ describe("lists page", () => {
     expect(alert.textContent).toContain("Too many requests");
     expect(alert.textContent).toContain("12 seconds");
   });
+
+  it("virtualizes 200 lists into a windowed DOM subset and narrows via search", async () => {
+    const twoHundred = Array.from({ length: 200 }, (_, index) => ({
+      ...NEWS,
+      id: `lst_01h455vb4pex5vsknk084s${String(index).padStart(4, "0")}`,
+      name: `Audience list ${String(index + 1).padStart(3, "0")}`,
+    }));
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json(twoHundred)
+      )
+    );
+
+    renderWithOrganizations(<ListsPage organization={organization} />);
+
+    const table = await screen.findByRole("table", { name: "Lists" });
+    const mountedLinks = within(table).getAllByRole("link");
+
+    expect(mountedLinks.length).toBeGreaterThan(0);
+    expect(mountedLinks.length).toBeLessThan(40);
+
+    fireEvent.change(screen.getByLabelText("Search lists"), {
+      target: { value: "187" },
+    });
+
+    await waitFor(() => {
+      const filteredLinks = within(table).getAllByRole("link");
+
+      expect(filteredLinks.map((node) => node.textContent)).toStrictEqual([
+        "Audience list 187",
+      ]);
+    });
+  });
 });

@@ -1,4 +1,4 @@
-import { Banner, Button, Loader, Select } from "@cloudflare/kumo";
+import { Banner, Button, Loader } from "@cloudflare/kumo";
 import { MAX_SUPPRESSIONS_ADDED_AT_ONCE } from "@repo/domain";
 import type { Organization } from "@repo/domain";
 import { useBlocker } from "@tanstack/react-router";
@@ -9,6 +9,7 @@ import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { FileArrowUpIcon, FileCsvIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { SlotArt } from "../layout/empty-state.tsx";
+import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { countOfAddresses, suppressedMessage } from "./addresses.ts";
 import { useRefreshSuppressions, useSuppressBatch } from "./audience-api.ts";
@@ -282,6 +283,8 @@ export const ImportSuppressionsDialog = ({
   const sendBatch = useSuppressBatch(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
+  const columnLabelId = useId();
+  const columnTriggerId = useId();
   const dropzoneHintId = useId();
   const picker = useRef<HTMLInputElement>(null);
 
@@ -571,6 +574,11 @@ export const ImportSuppressionsDialog = ({
 
         const columnName = columns[column] ?? "";
 
+        const columnOptions = columns.map((name, index) => ({
+          id: String(index),
+          label: name,
+        }));
+
         return (
           <>
             <FileRow
@@ -578,25 +586,36 @@ export const ImportSuppressionsDialog = ({
               detail={detail}
               name={step.file.name}
             />
-            <Select
-              className="w-full"
-              label="Addresses from column"
-              onValueChange={(value) =>
-                setStep({
-                  ...step,
-                  column: Number(value),
-                  found: addressesIn(step.csv, Number(value)),
-                })
-              }
-              renderValue={() => columnName}
-              value={String(column)}
-            >
-              {columns.map((name, index) => (
-                <Select.Option key={index} value={String(index)}>
-                  {name}
-                </Select.Option>
-              ))}
-            </Select>
+            <div className="flex flex-col gap-1">
+              <label
+                className="text-sm font-medium text-kumo-strong"
+                htmlFor={columnTriggerId}
+                id={columnLabelId}
+              >
+                Addresses from column
+              </label>
+              <SearchablePicker
+                aria-labelledby={columnLabelId}
+                emptyMessage="No matching columns"
+                id={columnTriggerId}
+                itemPlural="columns"
+                itemSingular="column"
+                label="Addresses from column"
+                mode="single"
+                onSelect={(value) =>
+                  setStep({
+                    ...step,
+                    column: Number(value),
+                    found: addressesIn(step.csv, Number(value)),
+                  })
+                }
+                options={columnOptions}
+                searchPlaceholder="Search columns"
+                triggerClassName="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                triggerValue={columnName}
+                value={String(column)}
+              />
+            </div>
             <div className="flex flex-col gap-4">
               <p className="font-display text-display-sm font-semibold text-kumo-strong tabular-nums">
                 {step.found.addresses.length === 0

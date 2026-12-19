@@ -454,7 +454,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
       await screen.findByRole("button", { name: "+ Filter by field" })
     );
 
-    const fieldTrigger = await screen.findByRole("combobox", {
+    const fieldTrigger = await screen.findByRole("button", {
       name: "Custom field",
     });
 
@@ -466,6 +466,63 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     expect(fieldTrigger.textContent).not.toContain("plan");
     expect(conditionTrigger.textContent).toContain("Equals");
     expect(conditionTrigger.textContent).not.toContain("eq");
+  });
+
+  it("virtualizes 100 custom fields inside FieldFilterDialog and lets users filter by name", async () => {
+    const hundredFields = Array.from({ length: 100 }, (_, index) => ({
+      ...PLAN_FIELD,
+      id: `fld_01h455vb4pex5vsknk084s${String(index).padStart(4, "0")}`,
+      key: `field_${String(index + 1).padStart(3, "0")}`,
+      name: `Custom field ${String(index + 1).padStart(3, "0")}`,
+    }));
+
+    server.use(...baseHandlers(hundredFields));
+
+    const onSearch = vi.fn<(next: ContactSearch) => void>();
+
+    renderWithOrganizations(
+      <ContactsPage
+        onSearch={onSearch}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "+ Filter by field" })
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Custom field" })
+    );
+
+    const listbox = await screen.findByRole("listbox", {
+      name: "Custom field",
+    });
+
+    const mountedOptions = within(listbox).getAllByRole("option");
+
+    expect(mountedOptions.length).toBeGreaterThan(0);
+    expect(mountedOptions.length).toBeLessThan(35);
+
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Search custom field" }),
+      { target: { value: "087" } }
+    );
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Custom field 087/u })
+    );
+
+    const valueInput = screen.getByLabelText("Value");
+
+    fireEvent.change(valueInput, { target: { value: "gold" } });
+    fireEvent.submit(valueInput.closest("form") ?? document.body);
+
+    expect(onSearch).toHaveBeenCalledWith({
+      fieldKey: "field_087",
+      fieldOp: undefined,
+      fieldValue: "gold",
+    });
   });
 
   it("resets EditContactDialog state when switching contacts before onExited runs", async () => {

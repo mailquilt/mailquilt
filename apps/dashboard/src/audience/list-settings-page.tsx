@@ -12,7 +12,7 @@ import type {
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Schema } from "effect";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
@@ -22,13 +22,12 @@ import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
+import { SearchablePicker } from "../layout/searchable-picker.tsx";
+import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { useList, useUpdateList } from "./audience-api.ts";
-import { LabeledSelect } from "./labeled-select.tsx";
-
-const DEFAULT_CONNECTION = "__default__";
 
 const DoubleOptInFormSchema = Schema.Struct({
   body: ConfirmationEmailBody,
@@ -73,6 +72,20 @@ const ProviderConnectionField = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const retriedRef = useRef(false);
+  const labelId = useId();
+  const triggerId = useId();
+  const loadedConnections = connectionsQuery.data;
+
+  const connectionOptions = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      (loadedConnections ?? []).map((connection) => ({
+        detail: connection.from.email,
+        id: connection.id,
+        label: connection.name,
+        searchText: `${connection.name} ${connection.from.email}`,
+      })),
+    [loadedConnections]
+  );
 
   useEffect(() => {
     if (!retriedRef.current || connectionsQuery.data === undefined) {
@@ -144,31 +157,39 @@ const ProviderConnectionField = ({
 
   const connections = connectionsQuery.data;
 
-  const connectionItems = [
-    { label: "Default for new campaigns", value: DEFAULT_CONNECTION },
-    ...connections.map((connection) => ({
-      label: connection.name,
-      value: connection.id,
-    })),
-  ];
+  const selectedConnection =
+    value === null
+      ? undefined
+      : connections.find((connection) => connection.id === value);
 
   return (
-    <div ref={containerRef}>
-      <LabeledSelect
-        className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-        items={connectionItems}
+    <div className="flex flex-col gap-1" ref={containerRef}>
+      <label
+        className="text-sm font-medium text-kumo-strong"
+        htmlFor={triggerId}
+        id={labelId}
+      >
+        Send confirmation through
+      </label>
+      <SearchablePicker
+        aria-labelledby={labelId}
+        clearOption={{ label: "Default for new campaigns" }}
+        emptyMessage="No matching connections"
+        id={triggerId}
+        itemPlural="connections"
+        itemSingular="connection"
         label="Send confirmation through"
-        onValueChange={(next) => {
-          if (next === DEFAULT_CONNECTION) {
-            onChange(null);
-
-            return;
-          }
-
+        mode="single"
+        onClear={() => onChange(null)}
+        onSelect={(next) => {
           const found = connections.find((item) => item.id === next);
           onChange(found?.id ?? null);
         }}
-        value={value ?? DEFAULT_CONNECTION}
+        options={connectionOptions}
+        searchPlaceholder="Search connections"
+        triggerClassName="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+        triggerValue={selectedConnection?.name ?? "Default for new campaigns"}
+        value={selectedConnection?.id}
       />
     </div>
   );

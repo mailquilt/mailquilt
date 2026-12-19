@@ -79,9 +79,29 @@ const reachLine = () => document.querySelector(".mq-reach")?.textContent ?? "";
 
 const group = (name: string) => within(screen.getByRole("group", { name }));
 
-// WARNING: a person clicks a List's name; happy-dom also follows the row's label after the checkbox's own click, so clicking the box there ticks it twice.
-const tick = (groupName: string, list: { readonly name: string }) =>
-  fireEvent.click(group(groupName).getByText(list.name));
+const tick = (groupName: string, list: { readonly name: string }) => {
+  const scope = group(groupName);
+
+  const direct = scope.queryByRole("option", {
+    name: new RegExp(`^${list.name}\\b`, "u"),
+  });
+
+  if (direct !== null) {
+    fireEvent.click(direct);
+
+    return;
+  }
+
+  const search = scope.getByRole("combobox");
+
+  fireEvent.change(search, { target: { value: list.name } });
+  fireEvent.click(
+    scope.getByRole("option", {
+      name: new RegExp(`^${list.name}\\b`, "u"),
+    })
+  );
+  fireEvent.change(search, { target: { value: "" } });
+};
 
 const writeTheEmail = () => {
   type("Subject", DRAFT.subject);
@@ -172,7 +192,7 @@ describe("writing and editing a campaign", () => {
     ]);
     expect(screen.getByText("Fix 5 fields to save draft.")).toBeDefined();
     expect(document.activeElement).toBe(
-      group("Send to").getAllByRole("checkbox")[0]
+      group("Send to").getByRole("combobox", { name: "Search send to lists" })
     );
   });
 
@@ -262,14 +282,14 @@ describe("writing and editing a campaign", () => {
     tick("Leave out", CUSTOMERS);
 
     expect(
-      group("Send to").getByRole("checkbox", {
-        name: "Customers Left out below",
+      group("Send to").getByRole("option", {
+        name: /Customers.*Left out below/u,
       })
     ).toBeDefined();
 
     tick("Send to", CUSTOMERS);
 
-    expect(group("Leave out").queryByRole("checkbox")).toBeNull();
+    expect(group("Leave out").queryByRole("option")).toBeNull();
     expect(
       group("Leave out").getByText("Every list is chosen above.")
     ).toBeDefined();
@@ -716,5 +736,44 @@ describe("writing and editing a campaign", () => {
     expect(
       queryClient.getQueriesData({ queryKey: previewPrefix })
     ).toStrictEqual([]);
+  });
+
+  it("virtualizes 200 lists in CampaignForm Send to and Leave out pickers", async () => {
+    const create = answerWith(DRAFT, 201);
+
+    const twoHundredLists = Array.from({ length: 200 }, (_, index) => ({
+      ...ROAST,
+      id: `lst_01h455vb4pex5vsknk084s${String(index).padStart(4, "0")}`,
+      name: `Segment list ${String(index + 1).padStart(3, "0")}`,
+    }));
+
+    server.use(
+      ...ready({ lists: twoHundredLists }),
+      http.post(CAMPAIGNS, create.handler)
+    );
+
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    await screen.findByLabelText("Subject");
+
+    const sendToGroup = group("Send to");
+    const mountedOptions = sendToGroup.getAllByRole("option");
+
+    expect(mountedOptions.length).toBeGreaterThan(0);
+    expect(mountedOptions.length).toBeLessThan(35);
+
+    const target = twoHundredLists.at(186);
+
+    if (target === undefined) {
+      throw new Error("Expected list 187");
+    }
+
+    tick("Send to", target);
+    writeTheEmail();
+    submit("Save draft");
+
+    await expect(create.received).resolves.toMatchObject({
+      listIds: [target.id],
+    });
   });
 });

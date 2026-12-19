@@ -342,53 +342,42 @@ const ListFilter = ({
   lists: readonly List[];
   onChange: (listId: string) => void;
   totalContacts: number | undefined;
-}) => (
-  <LabeledSelect
-    aria-label="List"
-    className="min-w-0 max-sm:w-full sm:w-auto sm:max-w-80"
-    onValueChange={(value) => onChange(String(value))}
-    renderValue={() => (
-      <span>
-        <span className="text-kumo-subtle">List </span>
-        {list?.name ?? "All contacts"}
-      </span>
-    )}
-    value={list?.id ?? ALL_CONTACTS}
-  >
-    <LabeledSelect.Option
-      className="mq-count-option *:first:flex-1"
-      value={ALL_CONTACTS}
-    >
-      <span className="flex w-full justify-between gap-6">
-        All contacts
-        {totalContacts === undefined ? null : (
-          <span className="text-kumo-subtle tabular-nums">
-            {formatCount(totalContacts)}
-          </span>
-        )}
-      </span>
-    </LabeledSelect.Option>
-    {lists.length === 0 ? null : (
-      <LabeledSelect.Group>
-        <LabeledSelect.GroupLabel>Lists</LabeledSelect.GroupLabel>
-        {lists.map((candidate) => (
-          <LabeledSelect.Option
-            className="mq-count-option *:first:min-w-0 *:first:flex-1"
-            key={candidate.id}
-            value={candidate.id}
-          >
-            <span className="flex w-full justify-between gap-6">
-              <span className="wrap-anywhere">{candidate.name}</span>
-              <span className="text-kumo-subtle tabular-nums">
-                {formatCount(totalOf(candidate))}
-              </span>
-            </span>
-          </LabeledSelect.Option>
-        ))}
-      </LabeledSelect.Group>
-    )}
-  </LabeledSelect>
-);
+}) => {
+  const options = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      lists.map((candidate) => ({
+        detail: formatCount(totalOf(candidate)),
+        id: candidate.id,
+        label: candidate.name,
+      })),
+    [lists]
+  );
+
+  return (
+    <SearchablePicker
+      activeHighlight={list !== undefined}
+      align="start"
+      clearOption={{
+        detail:
+          totalContacts === undefined ? undefined : formatCount(totalContacts),
+        label: "All contacts",
+      }}
+      emptyMessage={lists.length === 0 ? "No lists yet" : "No matching lists"}
+      itemPlural="lists"
+      itemSingular="list"
+      label="List"
+      mode="single"
+      onClear={() => onChange(ALL_CONTACTS)}
+      onSelect={(id) => onChange(id)}
+      options={options}
+      searchPlaceholder="Search lists"
+      triggerClassName="min-w-0 max-sm:w-full sm:w-auto sm:max-w-80"
+      triggerPrefix="List"
+      triggerValue={list?.name ?? "All contacts"}
+      value={list?.id}
+    />
+  );
+};
 
 const TagFilter = ({
   onChange,

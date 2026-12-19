@@ -1,11 +1,7 @@
-import { Button, DropdownMenu } from "@cloudflare/kumo";
+/* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: virtualized rows use CSS grid positioning inside VirtualList, so ARIA table, rowgroup, row, columnheader, and cell roles preserve table semantics. */
+import { Button, DropdownMenu, Input } from "@cloudflare/kumo";
 import type { List, Organization } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
-import {
-  createColumnHelper,
-  tableFeatures,
-  useTable,
-} from "@tanstack/react-table";
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { loadingFirstTime } from "../api.ts";
@@ -14,45 +10,33 @@ import {
   CopyIcon,
   DotsThreeIcon,
   EyeIcon,
+  MagnifyingGlassIcon,
   PencilSimpleIcon,
   PlusIcon,
   TrashIcon,
+  XIcon,
 } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TablePage } from "../layout/table-page.tsx";
-import { TableRegion } from "../layout/table-region.tsx";
+import { TableRegion, Toolbar } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { useMediaQuery, VirtualList } from "../layout/virtual-list.tsx";
 import { useLists } from "./audience-api.ts";
 import { copySignupLink } from "./copy-signup-link.ts";
-import { DataTable } from "./data-table.tsx";
-import type { StackedArea } from "./data-table.tsx";
 import { DeleteListDialog } from "./delete-list-dialog.tsx";
 import { formatCount, formatDay, sentenceEnd } from "./format.ts";
 import { NewListDialog } from "./new-list-dialog.tsx";
 import { RenameListDialog } from "./rename-list-dialog.tsx";
 import { STATUS_LABELS, StatusBlock } from "./subscription-status.tsx";
 
-interface ListRow {
-  readonly biggest: number;
-  readonly list: List;
-  readonly handleCopySignupLink: (url: string) => void;
-  readonly handleDelete: (
-    list: List,
-    trigger: HTMLButtonElement | null
-  ) => void;
-  readonly handleRename: (
-    list: List,
-    trigger: HTMLButtonElement | null
-  ) => void;
-}
-
-const features = tableFeatures({});
-
-const helper = createColumnHelper<typeof features, ListRow>();
-
-const NUMBER = "text-right tabular-nums";
+const DESKTOP = "(min-width: 640px)";
+const WIDE = "(min-width: 1280px)";
+const WIDE_ROW_HEIGHT = 48;
+const TABLET_ROW_HEIGHT = 68;
+const PHONE_ROW_HEIGHT = 96;
+const LISTS_MAX_HEIGHT = 560;
 
 const totalOf = (list: List) =>
   list.subscriptions.subscribed +
@@ -141,73 +125,46 @@ const ListRowActions = ({
   );
 };
 
-// WARNING: TanStack renders each cell as a component, so new columns remount every row's DropdownMenu; rows carry `biggest` and action callbacks, and COLUMNS stays module-level.
-const COLUMNS = helper.columns([
-  helper.accessor((row) => row.list.name, {
-    cell: ({ row }) => (
-      <>
+const ListVirtualRow = ({
+  biggest,
+  isLast,
+  list,
+  onCopySignupLink,
+  onDelete,
+  onRename,
+}: {
+  biggest: number;
+  isLast: boolean;
+  list: List;
+  onCopySignupLink: (url: string) => void;
+  onDelete: (list: List, trigger: HTMLButtonElement | null) => void;
+  onRename: (list: List, trigger: HTMLButtonElement | null) => void;
+}) => {
+  const { pending, subscribed, unsubscribed } = list.subscriptions;
+
+  return (
+    <div
+      className={[
+        "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 bg-kumo-base px-4 py-3 hover:bg-kumo-elevated sm:grid-cols-[minmax(0,1fr)_6.5rem_5.5rem_7rem_4.5rem] sm:gap-x-4 xl:h-12 xl:grid-cols-[minmax(0,1fr)_minmax(10rem,22%)_6.5rem_5.5rem_7rem_8rem_4.5rem] xl:py-0",
+        isLast ? "" : "border-b border-kumo-hairline",
+      ].join(" ")}
+      role="row"
+    >
+      <div className="min-w-0" role="cell">
         <Link
-          className="font-semibold text-kumo-strong after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-kumo-focus"
-          params={{ listId: row.original.list.id }}
+          className="block font-semibold wrap-anywhere text-kumo-strong after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-kumo-focus xl:truncate xl:whitespace-nowrap"
+          params={{ listId: list.id }}
           to="/lists/$listId"
         >
-          {row.original.list.name}
+          {list.name}
         </Link>
-        <span className="mt-2.5 block max-sm:hidden xl:hidden">
-          <MakeUp biggest={row.original.biggest} list={row.original.list} />
+        <span className="mt-2 block max-sm:hidden xl:hidden">
+          <MakeUp biggest={biggest} list={list} />
         </span>
-      </>
-    ),
-    header: "Name",
-    id: "name",
-  }),
-  helper.display({
-    cell: ({ row }) => (
-      <MakeUp biggest={row.original.biggest} list={row.original.list} />
-    ),
-    header: () => <span className="sr-only">Make-up</span>,
-    id: "makeUp",
-  }),
-  helper.accessor((row) => row.list.subscriptions.subscribed, {
-    cell: ({ getValue }) => (
-      <span className="font-medium text-kumo-strong">
-        {formatCount(getValue())}
-      </span>
-    ),
-    header: "Subscribed",
-    id: "subscribed",
-  }),
-  helper.accessor((row) => row.list.subscriptions.pending, {
-    cell: ({ getValue }) => (
-      <span className="text-kumo-subtle">{formatCount(getValue())}</span>
-    ),
-    header: "Pending",
-    id: "pending",
-  }),
-  helper.accessor((row) => row.list.subscriptions.unsubscribed, {
-    cell: ({ getValue }) => (
-      <span className="text-kumo-subtle">{formatCount(getValue())}</span>
-    ),
-    header: "Unsubscribed",
-    id: "unsubscribed",
-  }),
-  helper.accessor((row) => row.list.createdAt, {
-    cell: ({ getValue }) => (
-      <span className="text-sm text-kumo-subtle">{formatDay(getValue())}</span>
-    ),
-    header: "Created",
-    id: "created",
-  }),
-  helper.display({
-    cell: ({ row }) => {
-      const { pending, subscribed, unsubscribed } =
-        row.original.list.subscriptions;
-
-      return (
-        <>
-          {totalOf(row.original.list) === 0 ? null : (
+        <div className="mt-2 sm:hidden">
+          {totalOf(list) === 0 ? null : (
             <span className="mb-2 block">
-              <MakeUp biggest={row.original.biggest} list={row.original.list} />
+              <MakeUp biggest={biggest} list={list} />
             </span>
           )}
           <span className="text-sm text-kumo-subtle tabular-nums">
@@ -228,85 +185,122 @@ const COLUMNS = helper.columns([
               {"\u00A0"}unsubscribed
             </span>
           </span>
-        </>
-      );
-    },
-    header: () => <span className="sr-only">Summary</span>,
-    id: "summary",
-  }),
-  helper.display({
-    cell: ({ row }) => (
-      <ListRowActions
-        list={row.original.list}
-        onCopySignupLink={row.original.handleCopySignupLink}
-        onDelete={row.original.handleDelete}
-        onRename={row.original.handleRename}
-      />
-    ),
-    header: () => <span className="sr-only">Actions</span>,
-    id: "open",
-  }),
-]);
+        </div>
+      </div>
 
-const COLUMN_CLASSES = {
-  created: "whitespace-nowrap max-xl:hidden",
-  makeUp: "w-[32%] max-xl:hidden",
-  name: "mq-name-with-bar max-w-[24rem] wrap-anywhere max-xl:max-w-64 xl:truncate xl:whitespace-nowrap",
-  open: "w-16",
-  pending: NUMBER,
-  subscribed: NUMBER,
-  summary: "sm:hidden",
-  unsubscribed: NUMBER,
+      <div className="hidden xl:block" role="cell">
+        <MakeUp biggest={biggest} list={list} />
+      </div>
+
+      <div
+        className="hidden text-right font-medium text-kumo-strong tabular-nums sm:block"
+        role="cell"
+      >
+        {formatCount(subscribed)}
+      </div>
+
+      <div
+        className="hidden text-right text-kumo-subtle tabular-nums sm:block"
+        role="cell"
+      >
+        {formatCount(pending)}
+      </div>
+
+      <div
+        className="hidden text-right text-kumo-subtle tabular-nums sm:block"
+        role="cell"
+      >
+        {formatCount(unsubscribed)}
+      </div>
+
+      <div
+        className="hidden text-sm whitespace-nowrap text-kumo-subtle tabular-nums xl:block"
+        role="cell"
+      >
+        {formatDay(list.createdAt)}
+      </div>
+
+      <div className="flex justify-end max-sm:self-start" role="cell">
+        <ListRowActions
+          list={list}
+          onCopySignupLink={onCopySignupLink}
+          onDelete={onDelete}
+          onRename={onRename}
+        />
+      </div>
+    </div>
+  );
 };
 
-const AREAS = {
-  created: "hide",
-  makeUp: "hide",
-  name: "main",
-  open: "side",
-  pending: "hide",
-  subscribed: "hide",
-  summary: "sub",
-  unsubscribed: "hide",
-} satisfies Record<string, StackedArea>;
-
 const ListsTable = ({
+  biggest,
   lists,
   onCopySignupLink,
   onDelete,
   onRename,
 }: {
+  biggest: number;
   lists: readonly List[];
   onCopySignupLink: (url: string) => void;
   onDelete: (list: List, trigger: HTMLButtonElement | null) => void;
   onRename: (list: List, trigger: HTMLButtonElement | null) => void;
 }) => {
-  const rows = useMemo<readonly ListRow[]>(() => {
-    const biggest = Math.max(0, ...lists.map(totalOf));
+  const isDesktop = useMediaQuery(DESKTOP);
+  const isWide = useMediaQuery(WIDE);
 
-    return lists.map((list) => ({
-      biggest,
-      list,
-      handleCopySignupLink: onCopySignupLink,
-      handleDelete: onDelete,
-      handleRename: onRename,
-    }));
-  }, [lists, onCopySignupLink, onDelete, onRename]);
+  let estimateSize = PHONE_ROW_HEIGHT;
 
-  const table = useTable({
-    columns: COLUMNS,
-    data: rows,
-    features,
-    getRowId: (row) => row.list.id,
-  });
+  if (isWide) {
+    estimateSize = WIDE_ROW_HEIGHT;
+  } else if (isDesktop) {
+    estimateSize = TABLET_ROW_HEIGHT;
+  }
 
   return (
-    <div className="[&_tbody_tr]:relative">
-      <DataTable
-        areas={AREAS}
-        columnClassNames={COLUMN_CLASSES}
-        label="Lists"
-        table={table}
+    <div aria-label="Lists" aria-rowcount={lists.length + 1} role="table">
+      <div
+        className="hidden grid-cols-[minmax(0,1fr)_6.5rem_5.5rem_7rem_4.5rem] items-center gap-x-4 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid xl:grid-cols-[minmax(0,1fr)_minmax(10rem,22%)_6.5rem_5.5rem_7rem_8rem_4.5rem]"
+        role="rowgroup"
+      >
+        <div className="contents" role="row">
+          <div role="columnheader">Name</div>
+          <div className="hidden xl:block" role="columnheader">
+            <span className="sr-only">Make-up</span>
+          </div>
+          <div className="text-right" role="columnheader">
+            Subscribed
+          </div>
+          <div className="text-right" role="columnheader">
+            Pending
+          </div>
+          <div className="text-right" role="columnheader">
+            Unsubscribed
+          </div>
+          <div className="hidden xl:block" role="columnheader">
+            Created
+          </div>
+          <div role="columnheader">
+            <span className="sr-only">Actions</span>
+          </div>
+        </div>
+      </div>
+      <VirtualList
+        estimateSize={estimateSize}
+        getItemKey={(list) => list.id}
+        items={lists}
+        maxHeight={LISTS_MAX_HEIGHT}
+        measureRows={!isWide}
+        renderItem={(list, index) => (
+          <ListVirtualRow
+            biggest={biggest}
+            isLast={index === lists.length - 1}
+            list={list}
+            onCopySignupLink={onCopySignupLink}
+            onDelete={onDelete}
+            onRename={onRename}
+          />
+        )}
+        role="rowgroup"
       />
     </div>
   );
@@ -329,8 +323,29 @@ export const ListsPage = ({ organization }: { organization: Organization }) => {
   const { setOpen: setDeletingOpen } = deleting;
 
   const [activeList, setActiveList] = useState<List | undefined>();
+  const [search, setSearch] = useState("");
   const newListButton = useRef<HTMLButtonElement>(null);
   const rowTriggerRef = useRef<HTMLElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const normalizedSearch = search.trim().toLowerCase();
+
+  const biggest = useMemo(
+    () => Math.max(0, ...(lists.data ?? []).map(totalOf)),
+    [lists.data]
+  );
+
+  const filteredLists = useMemo(() => {
+    const all = lists.data ?? [];
+
+    if (normalizedSearch === "") {
+      return all;
+    }
+
+    return all.filter((item) =>
+      item.name.toLowerCase().includes(normalizedSearch)
+    );
+  }, [lists.data, normalizedSearch]);
 
   const startCreating = () => creating.setOpen(true);
 
@@ -410,24 +425,75 @@ export const ListsPage = ({ organization }: { organization: Organization }) => {
 
     return (
       <>
-        <ul
-          aria-hidden="true"
-          className="-mt-1 mb-4 flex flex-wrap gap-x-5 gap-y-1 text-sm text-kumo-subtle"
-        >
-          {LEGEND.map((status) => (
-            <li className="inline-flex items-center gap-2" key={status}>
-              <StatusBlock status={status} />
-              {STATUS_LABELS[status]}
-            </li>
-          ))}
-        </ul>
+        <Toolbar>
+          <search className="min-w-56 flex-1 max-sm:w-full sm:max-w-xs">
+            <div className="relative w-full">
+              <MagnifyingGlassIcon
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
+              />
+              <Input
+                aria-label="Search lists"
+                className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search lists"
+                ref={searchInputRef}
+                type="search"
+                value={search}
+              />
+              {search === "" ? null : (
+                <button
+                  aria-label="Clear list search"
+                  className="mq-press absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                  onClick={() => {
+                    setSearch("");
+                    searchInputRef.current?.focus();
+                  }}
+                  type="button"
+                >
+                  <XIcon aria-hidden="true" className="size-3.5" />
+                </button>
+              )}
+            </div>
+          </search>
+          <ul
+            aria-hidden="true"
+            className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-kumo-subtle sm:ml-auto"
+          >
+            {LEGEND.map((status) => (
+              <li className="inline-flex items-center gap-2" key={status}>
+                <StatusBlock status={status} />
+                {STATUS_LABELS[status]}
+              </li>
+            ))}
+          </ul>
+        </Toolbar>
         <TableRegion bordered label="Lists">
-          <ListsTable
-            lists={lists.data}
-            onCopySignupLink={handleCopySignupLink}
-            onDelete={startDeleting}
-            onRename={startRenaming}
-          />
+          {filteredLists.length === 0 ? (
+            <EmptyState
+              actions={
+                <Button
+                  onClick={() => {
+                    setSearch("");
+                    searchInputRef.current?.focus();
+                  }}
+                  variant="secondary"
+                >
+                  Clear search
+                </Button>
+              }
+              description="Try a different search term or clear the filter."
+              title="No matching lists"
+            />
+          ) : (
+            <ListsTable
+              biggest={biggest}
+              lists={filteredLists}
+              onCopySignupLink={handleCopySignupLink}
+              onDelete={startDeleting}
+              onRename={startRenaming}
+            />
+          )}
         </TableRegion>
       </>
     );

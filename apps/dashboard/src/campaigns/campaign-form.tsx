@@ -2,7 +2,6 @@ import {
   Banner,
   Button,
   LinkButton,
-  Select,
   Switch,
   Tabs,
   Textarea,
@@ -32,13 +31,15 @@ import type { AnyFieldApi } from "@tanstack/react-form";
 import { Link } from "@tanstack/react-router";
 import { Schema } from "effect";
 import type { Types } from "effect";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { formatCount } from "../audience/format.ts";
 import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { SearchablePicker } from "../layout/searchable-picker.tsx";
+import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
 import { CampaignPreviewFrame } from "./campaign-preview.tsx";
@@ -180,41 +181,79 @@ const draftFrom = (
   return draft satisfies typeof CampaignDraft.Type;
 };
 
-const ChoiceField = ({
-  children,
+const ConnectionField = ({
   description,
   field,
   label,
+  options,
   placeholder,
   valueLabel,
 }: {
-  children: React.ReactNode;
   description?: string;
   field: AnyFieldApi;
   label: string;
+  options: readonly SearchablePickerOption[];
   placeholder: string;
   valueLabel: string | undefined;
 }) => {
-  const { error } = useFieldError(field);
+  const { message, submissions } = useFieldError(field);
+  const labelId = useId();
+  const triggerId = useId();
+  const hintId = useId();
+  const invalid = message !== undefined;
+
+  let hint: React.ReactNode = null;
+
+  if (invalid) {
+    hint = (
+      <p
+        className="text-sm text-kumo-danger"
+        id={hintId}
+        key={submissions}
+        role="alert"
+      >
+        {message}
+      </p>
+    );
+  } else if (description !== undefined) {
+    hint = (
+      <p className="text-sm wrap-anywhere text-kumo-subtle" id={hintId}>
+        {description}
+      </p>
+    );
+  }
 
   return (
-    <Select
-      className={`${FIELD} min-w-0`}
-      description={
-        error === undefined && description !== undefined ? (
-          <span className="wrap-anywhere">{description}</span>
-        ) : undefined
-      }
-      error={error}
-      label={label}
-      name={field.name}
-      onValueChange={(value) => field.handleChange(String(value ?? ""))}
-      placeholder={placeholder}
-      renderValue={() => valueLabel ?? placeholder}
-      value={field.state.value === "" ? null : String(field.state.value)}
-    >
-      {children}
-    </Select>
+    <div className="flex flex-col gap-1">
+      <label
+        className="text-base font-medium text-kumo-default"
+        htmlFor={triggerId}
+        id={labelId}
+      >
+        {label}
+      </label>
+      <SearchablePicker
+        aria-describedby={
+          invalid || description !== undefined ? hintId : undefined
+        }
+        aria-labelledby={labelId}
+        emptyMessage="No matching connections"
+        id={triggerId}
+        invalid={invalid}
+        itemPlural="connections"
+        itemSingular="connection"
+        label={label}
+        mode="single"
+        onSelect={(value) => field.handleChange(value)}
+        options={options}
+        searchPlaceholder="Search connections"
+        triggerClassName={`${FIELD} min-w-0`}
+        triggerDataEmpty={valueLabel === undefined}
+        triggerValue={valueLabel ?? placeholder}
+        value={field.state.value === "" ? undefined : String(field.state.value)}
+      />
+      {hint}
+    </div>
   );
 };
 
@@ -431,6 +470,17 @@ export const CampaignForm = ({
     (candidate) => candidate.id === connectionId
   );
 
+  const connectionOptions = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      connections.map((candidate) => ({
+        detail: candidate.from.email,
+        id: candidate.id,
+        label: candidate.name,
+        searchText: `${candidate.name} ${candidate.from.email}`,
+      })),
+    [connections]
+  );
+
   // WARNING: if a List or Provider Connection is deleted while the form is open (for example after `refetchDeleted`), prune its stale ID so the user isn't stuck resubmitting a deleted reference.
   useEffect(() => {
     const validListIds = new Set<string>(lists.map((list) => list.id));
@@ -514,7 +564,7 @@ export const CampaignForm = ({
           validators={CHECKS.providerConnectionId}
         >
           {(field) => (
-            <ChoiceField
+            <ConnectionField
               description={
                 connection === undefined
                   ? undefined
@@ -522,19 +572,10 @@ export const CampaignForm = ({
               }
               field={field}
               label="Provider connection"
+              options={connectionOptions}
               placeholder="Choose a connection"
               valueLabel={connection?.name}
-            >
-              {connections.map((candidate) => (
-                <Select.Option
-                  className="wrap-anywhere"
-                  key={candidate.id}
-                  value={candidate.id}
-                >
-                  {candidate.name}
-                </Select.Option>
-              ))}
-            </ChoiceField>
+            />
           )}
         </form.Field>
         <form.Field name="fromName" validators={CHECKS.fromName}>

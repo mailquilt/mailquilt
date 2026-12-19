@@ -489,7 +489,7 @@ describe("contacts page", () => {
     const bar = screen.getByRole("region", { name: "Selected contacts" });
 
     expect(bar.textContent).toContain("1 selected");
-    expect(screen.getByRole("combobox", { name: "List" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "List" })).toBeTruthy();
 
     fireEvent.click(
       within(bar).getByRole("button", { name: "Clear selection" })
@@ -586,7 +586,7 @@ describe("contacts page", () => {
       />
     );
 
-    const filter = await screen.findByRole("combobox", { name: "List" });
+    const filter = await screen.findByRole("button", { name: "List" });
 
     goBack();
     await delay(50);
@@ -726,9 +726,11 @@ describe("contacts page", () => {
       })
     );
     fireEvent.click(screen.getByRole("button", { name: "Add to list" }));
-    fireEvent.click(await screen.findByRole("radio", { name: "Weekly news" }));
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Weekly news/u })
+    );
     fireEvent.submit(
-      screen.getByRole("radio", { name: "Weekly news" }).closest("form") ??
+      screen.getByRole("option", { name: /Weekly news/u }).closest("form") ??
         document.body
     );
 
@@ -1011,7 +1013,7 @@ describe("contacts page", () => {
     ).toBeTruthy();
 
     fireEvent.click(
-      within(dialog).getByRole("radio", { name: "Product updates" })
+      within(dialog).getByRole("option", { name: /Product updates/u })
     );
 
     expect(
@@ -1022,7 +1024,7 @@ describe("contacts page", () => {
 
     fireEvent.submit(
       within(dialog)
-        .getByRole("radio", { name: "Product updates" })
+        .getByRole("option", { name: /Product updates/u })
         .closest("form") ?? document.body
     );
 
@@ -1147,7 +1149,8 @@ describe("contacts page", () => {
     });
 
     fireEvent.submit(
-      within(dialog).getByRole("radiogroup").closest("form") ?? document.body
+      within(dialog).getByRole("listbox", { name: "Lists" }).closest("form") ??
+        document.body
     );
 
     await expect(
@@ -1532,5 +1535,84 @@ describe("contacts page", () => {
     const link = within(row).getByRole("link");
 
     expect(link.getAttribute("href")).toBe(`/contacts/${ADA.id}`);
+  });
+
+  it("virtualizes 200 lists in both the List filter and AddToListDialog", async () => {
+    const twoHundredLists = Array.from({ length: 200 }, (_, index) => ({
+      ...NEWS,
+      id: `lst_01h455vb4pex5vsknk084s${String(index).padStart(4, "0")}`,
+      name: `Audience list ${String(index + 1).padStart(3, "0")}`,
+    }));
+
+    let addedListId = "";
+
+    server.use(
+      ...audience({ lists: twoHundredLists }),
+      http.post(
+        "*/api/organizations/:organizationId/lists/:listId/subscriptions",
+        ({ params }) => {
+          addedListId = String(params.listId);
+
+          return HttpResponse.json({
+            added: 1,
+            alreadySubscribed: 0,
+            leftPending: 0,
+            leftUnsubscribed: 0,
+          });
+        }
+      )
+    );
+
+    const onSearch = renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "List" }));
+
+    const filterListbox = await screen.findByRole("listbox", { name: "List" });
+    const mountedFilterOptions = within(filterListbox).getAllByRole("option");
+
+    expect(mountedFilterOptions.length).toBeGreaterThan(0);
+    expect(mountedFilterOptions.length).toBeLessThan(35);
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Search list" }), {
+      target: { value: "187" },
+    });
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Audience list 187/u })
+    );
+
+    expect(onSearch).toHaveBeenCalledWith({
+      listId: twoHundredLists[186]?.id,
+    });
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select ada@example.com" })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add to list" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Add 1 contact to a list",
+    });
+
+    const dialogListbox = within(dialog).getByRole("listbox", {
+      name: "Lists",
+    });
+
+    const mountedDialogOptions = within(dialogListbox).getAllByRole("option");
+
+    expect(mountedDialogOptions.length).toBeGreaterThan(0);
+    expect(mountedDialogOptions.length).toBeLessThan(35);
+
+    fireEvent.change(
+      within(dialog).getByRole("combobox", { name: "Search lists" }),
+      { target: { value: "192" } }
+    );
+    fireEvent.click(
+      within(dialog).getByRole("option", { name: /Audience list 192/u })
+    );
+    fireEvent.submit(dialogListbox.closest("form") ?? document.body);
+
+    await waitFor(() => {
+      expect(addedListId).toBe(twoHundredLists[191]?.id);
+    });
   });
 });

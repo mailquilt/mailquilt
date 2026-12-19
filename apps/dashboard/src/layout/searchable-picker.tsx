@@ -68,6 +68,9 @@ export interface SearchablePickerListProps {
     query: string
   ) => SearchablePickerCreateAction | undefined;
   readonly emptyMessage?: string;
+  readonly inputName?: string;
+  readonly inputRef?: React.RefObject<HTMLInputElement | null>;
+  readonly invalid?: boolean;
   readonly itemPlural?: string;
   readonly itemSingular?: string;
   readonly label: string;
@@ -242,6 +245,9 @@ export const SearchablePickerList = ({
   clearOption,
   createAction,
   emptyMessage = "No matching items",
+  inputName,
+  inputRef,
+  invalid = false,
   itemPlural = "options",
   itemSingular = "option",
   label,
@@ -258,7 +264,7 @@ export const SearchablePickerList = ({
 }: SearchablePickerListProps) => {
   const baseId = useId();
   const listboxId = `${baseId}-listbox`;
-  const searchInputRef = useRef<HTMLInputElement>(null);
+  const internalInputRef = useRef<HTMLInputElement>(null);
   const virtualListRef = useRef<VirtualListHandle>(null);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -269,7 +275,7 @@ export const SearchablePickerList = ({
     }
 
     const frame = requestAnimationFrame(() => {
-      searchInputRef.current?.focus();
+      internalInputRef.current?.focus();
     });
 
     return () => cancelAnimationFrame(frame);
@@ -403,10 +409,10 @@ export const SearchablePickerList = ({
     }
 
     if (event.key === "Enter") {
+      event.preventDefault();
       const activeRow = rows[clampedActiveIndex];
 
       if (activeRow !== undefined) {
-        event.preventDefault();
         activateRow(activeRow);
       }
 
@@ -450,16 +456,18 @@ export const SearchablePickerList = ({
           aria-autocomplete="list"
           aria-controls={listboxId}
           aria-expanded
+          aria-invalid={invalid || undefined}
           aria-label={`Search ${label.toLowerCase()}`}
           autoComplete="off"
           className="h-8.5 w-full pr-7 pl-8 text-sm max-sm:h-10 max-sm:text-lg pointer-coarse:text-lg"
+          name={inputName}
           onChange={(event) => {
             setQuery(event.target.value);
             setActiveIndex(0);
           }}
           onKeyDown={handleKeyDown}
           placeholder={searchPlaceholder}
-          ref={searchInputRef}
+          ref={inputRef ?? internalInputRef}
           role="combobox"
           type="text"
           value={query}
@@ -471,7 +479,7 @@ export const SearchablePickerList = ({
             onClick={() => {
               setQuery("");
               setActiveIndex(0);
-              searchInputRef.current?.focus();
+              (inputRef ?? internalInputRef).current?.focus();
             }}
             type="button"
           >
@@ -530,22 +538,84 @@ export const SearchablePickerList = ({
 
 export interface SearchablePickerProps extends Omit<
   SearchablePickerListProps,
-  "autoFocusSearch" | "onEscape"
+  "autoFocusSearch" | "inputName" | "inputRef" | "invalid" | "onEscape"
 > {
   readonly activeHighlight?: boolean;
   readonly align?: "start" | "center" | "end";
+  readonly "aria-describedby"?: string;
+  readonly "aria-labelledby"?: string;
   readonly closeOnSelect?: boolean;
   readonly contentClassName?: string;
   readonly disabled?: boolean;
+  readonly id?: string;
+  readonly invalid?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly open?: boolean;
   readonly side?: "top" | "bottom" | "left" | "right";
   readonly trigger?: React.ReactElement;
   readonly triggerClassName?: string;
+  readonly triggerDataEmpty?: boolean;
   readonly triggerPrefix?: string;
   readonly triggerRef?: React.Ref<HTMLButtonElement>;
   readonly triggerValue?: string;
 }
+
+const renderDefaultTrigger = ({
+  activeHighlight,
+  ariaDescribedBy,
+  ariaLabelledBy,
+  disabled,
+  id,
+  invalid,
+  label,
+  triggerClassName,
+  triggerDataEmpty,
+  triggerPrefix,
+  triggerRef,
+  triggerValue,
+}: {
+  activeHighlight: boolean;
+  ariaDescribedBy: string | undefined;
+  ariaLabelledBy: string | undefined;
+  disabled: boolean;
+  id: string | undefined;
+  invalid: boolean;
+  label: string;
+  triggerClassName: string | undefined;
+  triggerDataEmpty: boolean;
+  triggerPrefix: string | undefined;
+  triggerRef: React.Ref<HTMLButtonElement> | undefined;
+  triggerValue: string | undefined;
+}) => (
+  <button
+    aria-describedby={ariaDescribedBy}
+    aria-label={ariaLabelledBy === undefined ? label : undefined}
+    aria-labelledby={ariaLabelledBy}
+    className={[
+      "mq-picker-button inline-flex h-9 cursor-pointer items-center justify-between gap-2 rounded-lg bg-kumo-control px-3 text-base text-kumo-strong ring ring-kumo-line hover:bg-kumo-tint disabled:cursor-not-allowed disabled:opacity-50",
+      activeHighlight ? "bg-kumo-elevated font-medium" : "",
+      invalid ? "!ring-kumo-danger" : "",
+      triggerClassName ?? "",
+    ].join(" ")}
+    data-empty={triggerDataEmpty ? "" : undefined}
+    data-invalid={invalid ? "" : undefined}
+    disabled={disabled}
+    id={id}
+    ref={triggerRef}
+    type="button"
+  >
+    <span className="min-w-0 truncate">
+      {triggerPrefix === undefined ? null : (
+        <span className="font-normal text-kumo-subtle">{triggerPrefix} </span>
+      )}
+      {triggerValue ?? label}
+    </span>
+    <CaretUpDownIcon
+      aria-hidden="true"
+      className="size-4 shrink-0 text-kumo-subtle"
+    />
+  </button>
+);
 
 /**
  * Floating searchable virtualized picker built on Kumo's `Popover` and
@@ -555,6 +625,8 @@ export interface SearchablePickerProps extends Omit<
 export const SearchablePicker = ({
   activeHighlight = false,
   align = "start",
+  "aria-describedby": ariaDescribedBy,
+  "aria-labelledby": ariaLabelledBy,
   className,
   clearOption,
   closeOnSelect,
@@ -562,6 +634,8 @@ export const SearchablePicker = ({
   createAction,
   disabled = false,
   emptyMessage,
+  id,
+  invalid = false,
   itemPlural,
   itemSingular,
   label,
@@ -577,6 +651,7 @@ export const SearchablePicker = ({
   side = "bottom",
   trigger,
   triggerClassName,
+  triggerDataEmpty = false,
   triggerPrefix,
   triggerRef,
   triggerValue,
@@ -595,37 +670,27 @@ export const SearchablePicker = ({
     onOpenChange?.(next);
   };
 
-  const defaultTrigger = (
-    <button
-      aria-label={label}
-      className={[
-        "mq-picker-button inline-flex h-9 cursor-pointer items-center justify-between gap-2 rounded-lg bg-kumo-control px-3 text-base text-kumo-strong ring ring-kumo-line transition-colors hover:bg-kumo-tint disabled:cursor-not-allowed disabled:opacity-50",
-        activeHighlight ? "bg-kumo-elevated font-medium" : "",
-        triggerClassName ?? "",
-      ].join(" ")}
-      disabled={disabled}
-      ref={triggerRef}
-      type="button"
-    >
-      <span className="min-w-0 truncate">
-        {triggerPrefix === undefined ? null : (
-          <span className="font-normal text-kumo-subtle">{triggerPrefix} </span>
-        )}
-        {triggerValue ?? label}
-      </span>
-      <CaretUpDownIcon
-        aria-hidden="true"
-        className="size-4 shrink-0 text-kumo-subtle"
-      />
-    </button>
-  );
+  const defaultTrigger = renderDefaultTrigger({
+    activeHighlight,
+    ariaDescribedBy,
+    ariaLabelledBy,
+    disabled,
+    id,
+    invalid,
+    label,
+    triggerClassName,
+    triggerDataEmpty,
+    triggerPrefix,
+    triggerRef,
+    triggerValue,
+  });
 
   return (
     <Popover onOpenChange={setOpen} open={open}>
       <Popover.Trigger render={trigger ?? defaultTrigger} />
       <Popover.Content
         align={align}
-        className={`w-72 p-2 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100 ${contentClassName ?? ""}`}
+        className={`w-72 max-w-[calc(100vw-2rem)] p-2 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100 ${contentClassName ?? ""}`}
         side={side}
         sideOffset={6}
       >
@@ -673,8 +738,8 @@ export const SearchablePicker = ({
                 }
           }
           onEscape={() => setOpen(false)}
-          onSelect={(id) => {
-            onSelect(id);
+          onSelect={(selectedId) => {
+            onSelect(selectedId);
 
             if (shouldCloseOnSelect) {
               setOpen(false);

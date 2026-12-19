@@ -5,7 +5,7 @@ import type { Organization, Tag } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Link } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
@@ -25,7 +25,7 @@ import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TablePage } from "../layout/table-page.tsx";
 import { TableRegion, Toolbar } from "../layout/table-region.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
-import { VirtualList } from "../layout/virtual-list.tsx";
+import { useMediaQuery, VirtualList } from "../layout/virtual-list.tsx";
 import {
   useCreateTag,
   useDeleteTag,
@@ -40,17 +40,6 @@ const PHONE_ROW_HEIGHT = 68;
 const TAGS_LIST_MAX_HEIGHT = 560;
 
 const TagNameForm = Schema.Struct({ name: TagName });
-
-const subscribeToDesktop = (onChange: () => void) => {
-  const query = window.matchMedia(DESKTOP);
-  query.addEventListener("change", onChange);
-
-  return () => query.removeEventListener("change", onChange);
-};
-
-const isDesktopNow = () => window.matchMedia(DESKTOP).matches;
-
-const isDesktopWhilePrerendering = () => true;
 
 const createTagFailureMessage = (error: Error) =>
   matchApiError(error, {
@@ -503,11 +492,7 @@ const TagsVirtualTable = ({
   onRename: (tag: Tag, trigger: HTMLButtonElement) => void;
   tags: readonly Tag[];
 }) => {
-  const isDesktop = useSyncExternalStore(
-    subscribeToDesktop,
-    isDesktopNow,
-    isDesktopWhilePrerendering
-  );
+  const isDesktop = useMediaQuery(DESKTOP);
 
   return (
     <div aria-label="Tags" aria-rowcount={tags.length + 1} role="table">

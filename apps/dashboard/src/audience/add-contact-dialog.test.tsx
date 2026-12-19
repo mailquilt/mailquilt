@@ -208,11 +208,11 @@ describe("AddContactDialog error handling", () => {
       await screen.findByRole("button", { name: "Open with news" })
     );
 
-    const newsCheckbox = await screen.findByRole("checkbox", {
-      name: "Weekly news",
+    const newsOption = await screen.findByRole("option", {
+      name: /Weekly news/u,
     });
 
-    expect(newsCheckbox.getAttribute("aria-checked")).toBe("true");
+    expect(newsOption.getAttribute("aria-selected")).toBe("true");
 
     const emailInput = screen.getByLabelText("Email address");
 
@@ -257,13 +257,23 @@ describe("AddContactDialog error handling", () => {
       />
     );
 
-    const extraCheckbox = await screen.findByRole("checkbox", {
-      name: "List 101",
+    const mountedOptions = await screen.findAllByRole("option");
+
+    expect(mountedOptions.length).toBeGreaterThan(0);
+    expect(mountedOptions.length).toBeLessThan(35);
+
+    const searchInput = screen.getByRole("combobox", { name: "Search lists" });
+
+    fireEvent.change(searchInput, { target: { value: "List 101" } });
+
+    const extraOption = await screen.findByRole("option", {
+      name: /List 101/u,
     });
 
-    fireEvent.click(extraCheckbox);
+    fireEvent.click(extraOption);
 
-    expect(extraCheckbox.getAttribute("aria-checked")).not.toBe("true");
+    expect(extraOption.getAttribute("aria-disabled")).toBe("true");
+    expect(extraOption.getAttribute("aria-selected")).not.toBe("true");
   });
 });
 
@@ -292,9 +302,11 @@ describe(AddToListDialog, () => {
       await screen.findByRole("button", { hidden: true, name: "Load lists" })
     );
 
-    const newsRadio = await screen.findByRole("radio", { name: "Weekly news" });
+    const newsOption = await screen.findByRole("option", {
+      name: /Weekly news/u,
+    });
 
-    fireEvent.submit(newsRadio.closest("form") ?? document.body);
+    fireEvent.submit(newsOption.closest("form") ?? document.body);
 
     const alert = await screen.findByRole("alert");
 

@@ -1,4 +1,4 @@
-import { Banner, Button, Checkbox, LinkButton, Loader } from "@cloudflare/kumo";
+import { Banner, Button, LinkButton, Loader } from "@cloudflare/kumo";
 import { MAX_CSV_IMPORT_BYTES, MAX_CSV_IMPORT_LISTS } from "@repo/domain";
 import type {
   ContactField,
@@ -10,7 +10,7 @@ import type {
 } from "@repo/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
@@ -20,6 +20,11 @@ import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
+import {
+  SearchablePicker,
+  SearchablePickerList,
+} from "../layout/searchable-picker.tsx";
+import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
   contactImportSkippedRowsKey,
@@ -32,7 +37,6 @@ import {
 } from "./audience-api.ts";
 import { ADDRESS_HEADER } from "./csv-addresses.ts";
 import { formatCount, formatRows, formatSize } from "./format.ts";
-import { LabeledSelect } from "./labeled-select.tsx";
 import { addContactListsDescription } from "./list-copy.ts";
 
 const SKIP_COLUMN = "__skip__";
@@ -455,12 +459,76 @@ const StepMapping = ({
     validationError ??
     (start.isError ? startImportErrorMessage(start.error) : undefined);
 
-  const targetItems = {
-    [EMAIL_TARGET]: "Email (required)",
-    [SKIP_COLUMN]: "Skip column",
-    ...Object.fromEntries(
-      customFields.map((field) => [field.key, `${field.name} (${field.type})`])
-    ),
+  const mappingOptions = useMemo<readonly SearchablePickerOption[]>(
+    () => [
+      {
+        detail: "Required",
+        id: EMAIL_TARGET,
+        label: "Email (required)",
+        searchText: "email required",
+      },
+      ...customFields.map((field) => ({
+        detail: field.type,
+        id: field.key,
+        label: `${field.name} (${field.type})`,
+        searchText: `${field.name} ${field.key} ${field.type}`,
+      })),
+      {
+        id: SKIP_COLUMN,
+        label: "Skip column",
+        searchText: "skip ignore none",
+      },
+    ],
+    [customFields]
+  );
+
+  const targetLabels = useMemo(
+    () =>
+      new Map<string, string>(
+        mappingOptions.map((option) => [option.id, option.label])
+      ),
+    [mappingOptions]
+  );
+
+  const selectedListSet = useMemo(
+    () => new Set<string>(selectedLists),
+    [selectedLists]
+  );
+
+  const listOptions = useMemo<readonly SearchablePickerOption[]>(() => {
+    const atListLimit = selectedListSet.size >= MAX_CSV_IMPORT_LISTS;
+
+    return lists.map((list) => {
+      const checked = selectedListSet.has(list.id);
+
+      return {
+        detail: `${formatCount(list.subscriptions.subscribed)} subscribed`,
+        disabled: !checked && atListLimit,
+        id: list.id,
+        label: list.name,
+      };
+    });
+  }, [lists, selectedListSet]);
+
+  const toggleList = (id: string) => {
+    const matched = lists.find((item) => item.id === id);
+
+    if (matched === undefined) {
+      return;
+    }
+
+    clearStartError();
+    setSelectedLists((current) => {
+      if (current.includes(matched.id)) {
+        return current.filter((item) => item !== matched.id);
+      }
+
+      if (current.length >= MAX_CSV_IMPORT_LISTS) {
+        return current;
+      }
+
+      return [...current, matched.id];
+    });
   };
 
   return (
@@ -496,51 +564,44 @@ const StepMapping = ({
           <span>Sample values</span>
           <span>Map to</span>
         </div>
-        {job.headers.map((header, index) => (
-          <div
-            className="grid grid-cols-1 gap-2 px-4 py-3 text-sm sm:grid-cols-[1.2fr_1.4fr_1.4fr] sm:items-center sm:gap-4"
-            key={`${index}-${header}`}
-          >
-            <span className="font-mono text-xs font-medium text-kumo-strong">
-              {header || `Column ${index + 1}`}
-            </span>
-            <span className="truncate text-sm text-kumo-subtle">
-              {sampleValuesFor(job.sampleRows, index)}
-            </span>
-            <LabeledSelect
-              aria-label={`Map ${header || `Column ${index + 1}`}`}
-              className="w-full"
-              items={targetItems}
-              onValueChange={(next) => {
-                setColumnTargets((current) => ({
-                  ...current,
-                  [index]: String(next),
-                }));
-                clearStartError();
-              }}
-              value={columnTargets[index] ?? SKIP_COLUMN}
+        {job.headers.map((header, index) => {
+          const currentTarget = columnTargets[index] ?? SKIP_COLUMN;
+          const columnLabel = header || `Column ${index + 1}`;
+
+          return (
+            <div
+              className="grid grid-cols-1 gap-2 px-4 py-3 text-sm sm:grid-cols-[1.2fr_1.4fr_1.4fr] sm:items-center sm:gap-4"
+              key={`${index}-${header}`}
             >
-              <LabeledSelect.Option value={EMAIL_TARGET}>
-                Email (required)
-              </LabeledSelect.Option>
-              {customFields.length === 0 ? null : (
-                <LabeledSelect.Group>
-                  <LabeledSelect.GroupLabel>
-                    Custom fields
-                  </LabeledSelect.GroupLabel>
-                  {customFields.map((field) => (
-                    <LabeledSelect.Option key={field.id} value={field.key}>
-                      {field.name} ({field.type})
-                    </LabeledSelect.Option>
-                  ))}
-                </LabeledSelect.Group>
-              )}
-              <LabeledSelect.Option value={SKIP_COLUMN}>
-                Skip column
-              </LabeledSelect.Option>
-            </LabeledSelect>
-          </div>
-        ))}
+              <span className="font-mono text-xs font-medium text-kumo-strong">
+                {columnLabel}
+              </span>
+              <span className="truncate text-sm text-kumo-subtle">
+                {sampleValuesFor(job.sampleRows, index)}
+              </span>
+              <SearchablePicker
+                align="end"
+                emptyMessage="No matching fields"
+                itemPlural="fields"
+                itemSingular="field"
+                label={`Map ${columnLabel}`}
+                mode="single"
+                onSelect={(next) => {
+                  setColumnTargets((current) => ({
+                    ...current,
+                    [index]: next,
+                  }));
+                  clearStartError();
+                }}
+                options={mappingOptions}
+                searchPlaceholder="Search fields"
+                triggerClassName="w-full"
+                triggerValue={targetLabels.get(currentTarget) ?? "Skip column"}
+                value={currentTarget}
+              />
+            </div>
+          );
+        })}
       </div>
 
       {lists.length === 0 ? null : (
@@ -561,47 +622,38 @@ const StepMapping = ({
               ? ` Choose up to ${formatCount(MAX_CSV_IMPORT_LISTS)} lists.`
               : ""}
           </p>
-          <ul className="flex flex-col divide-y divide-kumo-hairline rounded-xl border border-kumo-line bg-kumo-base">
-            {lists.map((list) => {
-              const checked = selectedLists.includes(list.id);
-
-              const atListLimit =
-                !checked && selectedLists.length >= MAX_CSV_IMPORT_LISTS;
-
-              return (
-                <li
-                  className="flex min-h-11 items-center justify-between gap-3 px-4 py-2"
-                  key={list.id}
+          <div className="flex flex-col gap-2 rounded-xl border border-kumo-line bg-kumo-base p-3">
+            <SearchablePickerList
+              emptyMessage="No matching lists"
+              itemPlural="lists"
+              itemSingular="list"
+              label="Lists"
+              maxHeight={240}
+              mode="multiple"
+              onSelect={toggleList}
+              options={listOptions}
+              searchPlaceholder="Search lists"
+              values={selectedLists}
+            />
+            {selectedLists.length === 0 ? null : (
+              <div className="flex items-center justify-between text-xs text-kumo-subtle">
+                <span className="tabular-nums">
+                  {formatCount(selectedLists.length)}{" "}
+                  {selectedLists.length === 1 ? "list" : "lists"} selected
+                </span>
+                <button
+                  className="cursor-pointer font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                  onClick={() => {
+                    clearStartError();
+                    setSelectedLists([]);
+                  }}
+                  type="button"
                 >
-                  <Checkbox
-                    checked={checked}
-                    disabled={atListLimit}
-                    label={list.name}
-                    onCheckedChange={(isChecked) => {
-                      clearStartError();
-                      setSelectedLists((current) => {
-                        if (isChecked) {
-                          if (
-                            current.includes(list.id) ||
-                            current.length >= MAX_CSV_IMPORT_LISTS
-                          ) {
-                            return current;
-                          }
-
-                          return [...current, list.id];
-                        }
-
-                        return current.filter((id) => id !== list.id);
-                      });
-                    }}
-                  />
-                  <span className="shrink-0 text-xs text-kumo-subtle tabular-nums">
-                    {formatCount(list.subscriptions.subscribed)} subscribed
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+                  Clear selection
+                </button>
+              </div>
+            )}
+          </div>
         </fieldset>
       )}
 
