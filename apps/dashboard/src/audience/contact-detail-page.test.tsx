@@ -35,6 +35,7 @@ const WEEKLY_LIST = {
   doubleOptIn: false,
   id: "lst_01h455vb4pex5vsknk084sn02q",
   name: "Weekly roast notes",
+  signupFormUrl: null,
   subscriptions: { pending: 0, subscribed: 12, unsubscribed: 1 },
 };
 

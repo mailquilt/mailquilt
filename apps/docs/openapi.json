@@ -4419,6 +4419,99 @@
         },
         "summary": "Update a List",
         "description": "Updates a List's name, double opt-in mode, and confirmation email settings.\n\nRequires a signed-in session or an Organization API key with the `lists:write` scope."
+      },
+      "delete": {
+        "tags": ["lists"],
+        "operationId": "lists.remove",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "listId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ListNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ListInUse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListInUseEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Delete a List",
+        "description": "Deletes a List, cascading its Subscriptions, signup form, and draft/sent/cancelled Campaign links while keeping Contacts intact. Refuses with `409 ListInUse` when referenced by any `scheduled`, `sending`, or `paused` Campaign.\n\nRequires a signed-in session or an Organization API key with the `lists:write` scope."
       }
     },
     "/api/organizations/{organizationId}/lists/{listId}/subscriptions": {
@@ -12644,7 +12737,6 @@
               "type": "string",
               "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
             },
-            "minItems": 1,
             "maxItems": 20,
             "uniqueItems": true
           },
@@ -13401,7 +13493,6 @@
               "type": "string",
               "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
             },
-            "minItems": 1,
             "maxItems": 20,
             "uniqueItems": true
           },
@@ -14507,6 +14598,41 @@
         ],
         "additionalProperties": false
       },
+      "ListInUseEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["ListInUse"]
+          },
+          "campaigns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListInUseCampaign"
+            }
+          }
+        },
+        "required": ["_tag", "campaigns"],
+        "additionalProperties": false
+      },
+      "ListInUseCampaign": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["scheduled", "sending", "paused"]
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "status", "subject"],
+        "additionalProperties": false
+      },
       "ListEncoded": {
         "type": "object",
         "properties": {
@@ -14522,6 +14648,16 @@
           },
           "confirmationEmail": {
             "$ref": "#/components/schemas/ConfirmationEmailEncoded"
+          },
+          "signupFormUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "createdAt": {
             "type": "string"
@@ -14554,6 +14690,7 @@
           "name",
           "doubleOptIn",
           "confirmationEmail",
+          "signupFormUrl",
           "createdAt",
           "subscriptions"
         ],

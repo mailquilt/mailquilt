@@ -44,6 +44,7 @@ import {
   contactFields,
   contactFieldValues,
   contacts,
+  lists as listsTable,
   organizations,
   providerConnections,
 } from "./schema.ts";
@@ -293,6 +294,31 @@ const requireNotSuspended = (
           : Effect.void
       )
     );
+
+const lockCampaignListsForSend = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  campaignId: CampaignId
+) =>
+  db
+    .select({ id: listsTable.id })
+    .from(listsTable)
+    .innerJoin(
+      campaignLists,
+      and(
+        eq(campaignLists.organizationId, listsTable.organizationId),
+        eq(campaignLists.listId, listsTable.id)
+      )
+    )
+    .where(
+      and(
+        eq(campaignLists.organizationId, organization),
+        eq(campaignLists.campaignId, campaignId)
+      )
+    )
+    .orderBy(asc(listsTable.id))
+    .for("key share")
+    .pipe(Effect.orDie, Effect.asVoid);
 
 const lockOrganizationForSend = (
   db: EffectPgDatabase,
@@ -1246,8 +1272,10 @@ export const CampaignsLive = Layer.effect(
               const organization = yield* currentOrganizationId;
               const sendNow = scheduledAt === undefined;
 
-              // WARNING: lock the Organization row FOR SHARE before updating the Campaign so concurrent `OrganizationsLive.suspend` cannot commit between reading `suspended_at` and marking the Campaign `sending`.
+              // WARNING: lock the Organization row FOR SHARE and the Campaign's Lists FOR KEY SHARE before updating the Campaign so concurrent `OrganizationsLive.suspend` and `ListsLive.remove` serialize cleanly without deadlocks.
               const org = yield* lockOrganizationForSend(db, organization);
+
+              yield* lockCampaignListsForSend(db, organization, id);
 
               const sending = {
                 sendingStartedAt: sql`now()`,
@@ -1358,6 +1386,8 @@ export const CampaignsLive = Layer.effect(
             Effect.gen(function* scheduleCampaign() {
               const organization = yield* currentOrganizationId;
               const org = yield* lockOrganizationForSend(db, organization);
+
+              yield* lockCampaignListsForSend(db, organization, id);
 
               const [scheduled] = yield* db
                 .update(campaigns)

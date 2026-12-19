@@ -2,6 +2,7 @@ import { MailquiltApi } from "@repo/contract";
 import {
   addToList,
   createList,
+  deleteList,
   getList,
   getSignupForm,
   listLists,
@@ -44,6 +45,14 @@ export const ListsHandlers = HttpApiBuilder.group(
       )
       .handle("update", ({ params, payload }) =>
         updateList(params.listId, payload).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "lists:write",
+          })
+        )
+      )
+      .handle("remove", ({ params }) =>
+        deleteList(params.listId).pipe(
           authorizeOrganization(params.organizationId, {
             role: "member",
             scope: "lists:write",

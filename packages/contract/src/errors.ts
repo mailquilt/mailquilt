@@ -28,6 +28,7 @@ import {
   InvitationEmailMismatch,
   InvitationNotFound,
   LastOwnerRequired,
+  ListInUse,
   ListNotFound,
   MemberAlreadyExists,
   MemberNotFound,
@@ -197,6 +198,9 @@ export const InvalidContactImportMappingError =
   InvalidContactImportMapping.pipe(HttpApiSchema.status(422));
 
 export const ListNotFoundError = ListNotFound.pipe(HttpApiSchema.status(404));
+
+/** The List is still referenced by active Campaigns (scheduled, sending, or paused) and cannot be deleted yet. */
+export const ListInUseError = ListInUse.pipe(HttpApiSchema.status(409));
 
 /** Publishing a signup page requires a URL slug. */
 export const SignupFormSlugRequiredError = SignupFormSlugRequired.pipe(

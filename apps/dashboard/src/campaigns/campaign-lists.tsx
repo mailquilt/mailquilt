@@ -32,6 +32,14 @@ export const ListLines = ({
   ids: readonly string[];
   lists: readonly List[];
 }) => {
+  if (ids.length === 0) {
+    return (
+      <span className="mq-list-lines">
+        <span className="wrap-anywhere text-kumo-subtle">{DELETED_LIST}</span>
+      </span>
+    );
+  }
+
   const names = namesOf(ids, lists);
 
   return (

@@ -42,6 +42,7 @@ import { Route as AppTemplatesNewRouteImport } from './routes/_app/templates/new
 import { Route as AppCampaignsCampaignIdIndexRouteImport } from './routes/_app/campaigns/$campaignId/index'
 import { Route as AppCampaignsCampaignIdEditRouteImport } from './routes/_app/campaigns/$campaignId/edit'
 import { Route as AppListsListIdIndexRouteImport } from './routes/_app/lists/$listId/index'
+import { Route as AppListsListIdDoubleOptInRouteImport } from './routes/_app/lists/$listId/double-opt-in'
 import { Route as AppListsListIdSignupFormRouteImport } from './routes/_app/lists/$listId/signup-form'
 import { Route as AppProvidersProviderConnectionIdBouncesRouteImport } from './routes/_app/providers/$providerConnectionId/bounces'
 import { Route as AppProvidersProviderConnectionIdEditRouteImport } from './routes/_app/providers/$providerConnectionId/edit'
@@ -212,6 +213,12 @@ const AppListsListIdIndexRoute = AppListsListIdIndexRouteImport.update({
   path: '/lists/$listId/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppListsListIdDoubleOptInRoute =
+  AppListsListIdDoubleOptInRouteImport.update({
+    id: '/lists/$listId/double-opt-in',
+    path: '/lists/$listId/double-opt-in',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppListsListIdSignupFormRoute =
   AppListsListIdSignupFormRouteImport.update({
     id: '/lists/$listId/signup-form',
@@ -261,6 +268,7 @@ export interface FileRoutesByFullPath {
   '/providers/': typeof AppProvidersIndexRoute
   '/templates/': typeof AppTemplatesIndexRoute
   '/campaigns/$campaignId/edit': typeof AppCampaignsCampaignIdEditRoute
+  '/lists/$listId/double-opt-in': typeof AppListsListIdDoubleOptInRoute
   '/lists/$listId/signup-form': typeof AppListsListIdSignupFormRoute
   '/providers/$providerConnectionId/bounces': typeof AppProvidersProviderConnectionIdBouncesRoute
   '/providers/$providerConnectionId/edit': typeof AppProvidersProviderConnectionIdEditRoute
@@ -297,6 +305,7 @@ export interface FileRoutesByTo {
   '/providers': typeof AppProvidersIndexRoute
   '/templates': typeof AppTemplatesIndexRoute
   '/campaigns/$campaignId/edit': typeof AppCampaignsCampaignIdEditRoute
+  '/lists/$listId/double-opt-in': typeof AppListsListIdDoubleOptInRoute
   '/lists/$listId/signup-form': typeof AppListsListIdSignupFormRoute
   '/providers/$providerConnectionId/bounces': typeof AppProvidersProviderConnectionIdBouncesRoute
   '/providers/$providerConnectionId/edit': typeof AppProvidersProviderConnectionIdEditRoute
@@ -336,6 +345,7 @@ export interface FileRoutesById {
   '/_app/providers/': typeof AppProvidersIndexRoute
   '/_app/templates/': typeof AppTemplatesIndexRoute
   '/_app/campaigns/$campaignId/edit': typeof AppCampaignsCampaignIdEditRoute
+  '/_app/lists/$listId/double-opt-in': typeof AppListsListIdDoubleOptInRoute
   '/_app/lists/$listId/signup-form': typeof AppListsListIdSignupFormRoute
   '/_app/providers/$providerConnectionId/bounces': typeof AppProvidersProviderConnectionIdBouncesRoute
   '/_app/providers/$providerConnectionId/edit': typeof AppProvidersProviderConnectionIdEditRoute
@@ -374,6 +384,7 @@ export interface FileRouteTypes {
     | '/providers/'
     | '/templates/'
     | '/campaigns/$campaignId/edit'
+    | '/lists/$listId/double-opt-in'
     | '/lists/$listId/signup-form'
     | '/providers/$providerConnectionId/bounces'
     | '/providers/$providerConnectionId/edit'
@@ -410,6 +421,7 @@ export interface FileRouteTypes {
     | '/providers'
     | '/templates'
     | '/campaigns/$campaignId/edit'
+    | '/lists/$listId/double-opt-in'
     | '/lists/$listId/signup-form'
     | '/providers/$providerConnectionId/bounces'
     | '/providers/$providerConnectionId/edit'
@@ -448,6 +460,7 @@ export interface FileRouteTypes {
     | '/_app/providers/'
     | '/_app/templates/'
     | '/_app/campaigns/$campaignId/edit'
+    | '/_app/lists/$listId/double-opt-in'
     | '/_app/lists/$listId/signup-form'
     | '/_app/providers/$providerConnectionId/bounces'
     | '/_app/providers/$providerConnectionId/edit'
@@ -694,6 +707,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppListsListIdIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/lists/$listId/double-opt-in': {
+      id: '/_app/lists/$listId/double-opt-in'
+      path: '/lists/$listId/double-opt-in'
+      fullPath: '/lists/$listId/double-opt-in'
+      preLoaderRoute: typeof AppListsListIdDoubleOptInRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/lists/$listId/signup-form': {
       id: '/_app/lists/$listId/signup-form'
       path: '/lists/$listId/signup-form'
@@ -740,6 +760,7 @@ interface AppRouteChildren {
   AppProvidersIndexRoute: typeof AppProvidersIndexRoute
   AppTemplatesIndexRoute: typeof AppTemplatesIndexRoute
   AppCampaignsCampaignIdEditRoute: typeof AppCampaignsCampaignIdEditRoute
+  AppListsListIdDoubleOptInRoute: typeof AppListsListIdDoubleOptInRoute
   AppListsListIdSignupFormRoute: typeof AppListsListIdSignupFormRoute
   AppProvidersProviderConnectionIdBouncesRoute: typeof AppProvidersProviderConnectionIdBouncesRoute
   AppProvidersProviderConnectionIdEditRoute: typeof AppProvidersProviderConnectionIdEditRoute
@@ -769,6 +790,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppProvidersIndexRoute: AppProvidersIndexRoute,
   AppTemplatesIndexRoute: AppTemplatesIndexRoute,
   AppCampaignsCampaignIdEditRoute: AppCampaignsCampaignIdEditRoute,
+  AppListsListIdDoubleOptInRoute: AppListsListIdDoubleOptInRoute,
   AppListsListIdSignupFormRoute: AppListsListIdSignupFormRoute,
   AppProvidersProviderConnectionIdBouncesRoute:
     AppProvidersProviderConnectionIdBouncesRoute,

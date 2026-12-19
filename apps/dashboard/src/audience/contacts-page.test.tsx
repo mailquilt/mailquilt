@@ -62,6 +62,7 @@ const NEWS = {
   doubleOptIn: false,
   id: "lst_01h455vb4pex5vsknk084sn02q",
   name: "Weekly news",
+  signupFormUrl: null,
   subscriptions: { pending: 1, subscribed: 1, unsubscribed: 1 },
 };
 
@@ -1025,7 +1026,7 @@ describe("contacts page", () => {
     ).toBeTruthy();
   });
 
-  it("keeps the Edit button connected when opening Edit contact and restores focus to it on close", async () => {
+  it("keeps the row menu trigger connected when opening Edit contact and restores focus to it on close", async () => {
     const planField = {
       createdAt: "2026-11-01T09:00:00.000Z",
       id: "fld_01h455vb4pex5vsknk084sn02q",
@@ -1049,16 +1050,19 @@ describe("contacts page", () => {
 
     renderPage();
 
-    const editButton = await screen.findByRole("button", {
-      name: "Edit ada@example.com",
+    const moreButton = await screen.findByRole("button", {
+      name: "More for ada@example.com",
     });
 
-    editButton.focus();
-    fireEvent.click(editButton);
+    moreButton.focus();
+    fireEvent.click(moreButton);
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Edit contact" })
+    );
 
     const dialog = await screen.findByRole("dialog");
 
-    expect(editButton.isConnected).toBeTruthy();
+    expect(moreButton.isConnected).toBeTruthy();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
@@ -1067,8 +1071,122 @@ describe("contacts page", () => {
     });
 
     await waitFor(() => {
-      expect(document.activeElement).toBe(editButton);
+      expect(document.activeElement).toBe(moreButton);
     });
+  });
+
+  it("offers Edit contact and Add to list in the Contacts row menu without unbuilt actions", async () => {
+    let addedPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS, UPDATES])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/contacts", () =>
+        HttpResponse.json(page([ADA]))
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/lists/:listId/subscriptions",
+        async ({ request }) => {
+          addedPayload = await request.json();
+
+          return HttpResponse.json({
+            added: 1,
+            alreadySubscribed: 0,
+            leftPending: 0,
+            leftUnsubscribed: 0,
+          });
+        }
+      )
+    );
+
+    renderPage();
+
+    const moreButton = await screen.findByRole("button", {
+      name: "More for ada@example.com",
+    });
+
+    fireEvent.click(moreButton);
+
+    const items = await screen.findAllByRole("menuitem");
+
+    expect(items.map((item) => item.textContent)).toStrictEqual([
+      "View contact",
+      "Edit contact",
+      "Add to list",
+      "Delete contact",
+    ]);
+    expect(
+      screen
+        .getByRole("menuitem", { name: "View contact" })
+        .getAttribute("href")
+    ).toBe(`/contacts/${ADA.id}`);
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add to list" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Add 1 contact to a list",
+    });
+
+    fireEvent.submit(
+      within(dialog).getByRole("radiogroup").closest("form") ?? document.body
+    );
+
+    await expect(
+      screen.findByText("Added 1 contact to Weekly news")
+    ).resolves.toBeTruthy();
+    expect(addedPayload).toStrictEqual({ contactIds: [ADA.id] });
+  });
+
+  it("deletes a contact from the row menu via DeleteContactDialog", async () => {
+    let deletedId = "";
+    let currentContacts: readonly object[] = [ADA];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/contacts", () =>
+        HttpResponse.json(page(currentContacts))
+      ),
+      http.delete(
+        "*/api/organizations/:organizationId/contacts/:contactId",
+        ({ params }) => {
+          deletedId = `${params.contactId}`;
+          currentContacts = [];
+
+          return new HttpResponse(null, { status: 204 });
+        }
+      )
+    );
+
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More for ada@example.com" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete contact" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete ada@example.com?",
+    });
+
+    fireEvent.submit(dialog.querySelector("form") ?? document.body);
+
+    await expect(
+      screen.findByText(/Deleted ada@.*example\.com/u)
+    ).resolves.toBeTruthy();
+    expect(deletedId).toBe(ADA.id);
   });
 
   it("keeps the toolbar and filter chip accessible when a URL custom field filter names a deleted field", async () => {

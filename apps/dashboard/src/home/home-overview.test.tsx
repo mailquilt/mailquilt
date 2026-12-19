@@ -57,6 +57,7 @@ const LISTS = [
     doubleOptIn: false,
     id: WEEKLY_LIST_ID,
     name: "Weekly Dispatch",
+    signupFormUrl: null,
     subscriptions: { pending: 2, subscribed: 420, unsubscribed: 5 },
   },
   {
@@ -70,6 +71,7 @@ const LISTS = [
     doubleOptIn: true,
     id: "lst_01h455vb4pex5vsknk084sn02r",
     name: "Product Updates",
+    signupFormUrl: null,
     subscriptions: { pending: 0, subscribed: 180, unsubscribed: 1 },
   },
 ];

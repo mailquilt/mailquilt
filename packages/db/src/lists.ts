@@ -6,16 +6,22 @@ import type {
 } from "@repo/domain";
 import {
   AddedToList,
+  ConfirmationEmail,
   ContactIdSchema,
   ContactNotFound,
+  Count,
   DEFAULT_CONFIRMATION_BODY,
   DEFAULT_CONFIRMATION_BUTTON_LABEL,
   DEFAULT_CONFIRMATION_SUBJECT,
-  List,
+  ListIdSchema,
+  ListInUse,
+  ListInUseCampaignSchema,
+  ListName,
   ListNotFound,
   newListId,
   newSubscriptionId,
   ProviderConnectionNotFound,
+  SignupFormSlug,
 } from "@repo/domain";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
@@ -24,17 +30,42 @@ import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
 import {
+  campaignLists,
+  campaigns,
   contacts,
   lists,
   providerConnections,
   subscriptions,
 } from "./schema.ts";
 
-const decodeList = Schema.decodeUnknownEffect(List);
+const ACTIVE_CAMPAIGN_STATUSES = ["scheduled", "sending", "paused"] as const;
 
-const decodeLists = Schema.decodeUnknownEffect(Schema.Array(List));
+const SavedListSchema = Schema.Struct({
+  confirmationEmail: ConfirmationEmail,
+  createdAt: Schema.DateTimeUtc,
+  doubleOptIn: Schema.Boolean,
+  id: ListIdSchema,
+  name: ListName,
+  signupFormEnabled: Schema.Boolean,
+  signupFormSlug: Schema.NullOr(SignupFormSlug),
+  subscriptions: Schema.Struct({
+    pending: Count,
+    subscribed: Count,
+    unsubscribed: Count,
+  }),
+});
+
+const decodeSavedList = Schema.decodeUnknownEffect(SavedListSchema);
+
+const decodeSavedLists = Schema.decodeUnknownEffect(
+  Schema.Array(SavedListSchema)
+);
 
 const decodeAddedToList = Schema.decodeUnknownEffect(AddedToList);
+
+const decodeBlockingCampaigns = Schema.decodeUnknownEffect(
+  Schema.Array(ListInUseCampaignSchema)
+);
 
 const countWithStatus = (status: string) =>
   sql<number>`(count(${subscriptions.id}) filter (where ${subscriptions.status} = ${status}))::int`;
@@ -49,6 +80,8 @@ const listColumns = {
   id: lists.id,
   name: lists.name,
   pending: countWithStatus("pending"),
+  signupFormEnabled: lists.signupFormEnabled,
+  signupFormSlug: lists.signupFormSlug,
   subscribed: countWithStatus("subscribed"),
   unsubscribed: countWithStatus("unsubscribed"),
 };
@@ -61,6 +94,8 @@ interface ListRow {
   readonly confirmationBody: string;
   readonly confirmationButtonLabel: string;
   readonly confirmationProviderConnectionId: string | null;
+  readonly signupFormEnabled: boolean;
+  readonly signupFormSlug: string | null;
   readonly createdAt: Date;
   readonly subscribed: number;
   readonly pending: number;
@@ -77,7 +112,7 @@ interface ListUpdateValues {
   updatedAt: ReturnType<typeof sql>;
 }
 
-const toList = (row: ListRow) => ({
+const toSavedList = (row: ListRow) => ({
   confirmationEmail: {
     body: row.confirmationBody,
     buttonLabel: row.confirmationButtonLabel,
@@ -88,6 +123,8 @@ const toList = (row: ListRow) => ({
   doubleOptIn: row.doubleOptIn,
   id: row.id,
   name: row.name,
+  signupFormEnabled: row.signupFormEnabled,
+  signupFormSlug: row.signupFormSlug,
   subscriptions: {
     pending: row.pending,
     subscribed: row.subscribed,
@@ -121,10 +158,61 @@ const requireProviderConnection = (
           )
         );
 
+const findBlockingCampaigns = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  listId: ListId
+) =>
+  db
+    .select({
+      id: campaigns.id,
+      status: campaigns.status,
+      subject: campaigns.subject,
+    })
+    .from(campaignLists)
+    .innerJoin(
+      campaigns,
+      and(
+        eq(campaigns.organizationId, campaignLists.organizationId),
+        eq(campaigns.id, campaignLists.campaignId)
+      )
+    )
+    .where(
+      and(
+        eq(campaignLists.organizationId, organization),
+        eq(campaignLists.listId, listId),
+        inArray(campaigns.status, [...ACTIVE_CAMPAIGN_STATUSES])
+      )
+    )
+    .orderBy(asc(campaigns.createdAt), asc(campaigns.id))
+    .for("share")
+    .pipe(
+      Effect.orDie,
+      Effect.flatMap((rows) => decodeBlockingCampaigns(rows).pipe(Effect.orDie))
+    );
+
+const assertListNotInUse = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  listId: ListId
+) =>
+  Effect.gen(function* checkListBlockers() {
+    const blockingCampaigns = yield* findBlockingCampaigns(
+      db,
+      organization,
+      listId
+    );
+
+    if (blockingCampaigns.length > 0) {
+      return yield* new ListInUse({ campaigns: blockingCampaigns });
+    }
+  });
+
 /**
- * An Organization's Lists in Postgres, each with its double opt-in settings
- * and how many of its Subscriptions have each status. Every query is scoped
- * to the request's `CurrentOrganization`. A failed query is a defect.
+ * An Organization's Lists in Postgres, each with its double opt-in settings,
+ * signup form publication state, and how many of its Subscriptions have each
+ * status. Every query is scoped to the request's `CurrentOrganization`. A
+ * failed query is a defect.
  */
 export const ListsLive = Layer.effect(
   Lists,
@@ -267,7 +355,7 @@ export const ListsLive = Layer.effect(
         const organization = yield* currentOrganizationId;
         const rows = yield* listsWithCounts(organization);
 
-        return yield* decodeLists(rows.map(toList));
+        return yield* decodeSavedLists(rows.map(toSavedList));
       }).pipe(Effect.orDie),
 
       create: (input) =>
@@ -313,8 +401,8 @@ export const ListsLive = Layer.effect(
                 .returning({ createdAt: lists.createdAt })
                 .pipe(Effect.orDie);
 
-              return yield* decodeList(
-                toList({
+              return yield* decodeSavedList(
+                toSavedList({
                   confirmationBody,
                   confirmationButtonLabel,
                   confirmationProviderConnectionId,
@@ -324,6 +412,8 @@ export const ListsLive = Layer.effect(
                   id,
                   name: input.name,
                   pending: 0,
+                  signupFormEnabled: false,
+                  signupFormSlug: null,
                   subscribed: 0,
                   unsubscribed: 0,
                 })
@@ -341,8 +431,40 @@ export const ListsLive = Layer.effect(
             return yield* new ListNotFound();
           }
 
-          return yield* decodeList(toList(row)).pipe(Effect.orDie);
+          return yield* decodeSavedList(toSavedList(row)).pipe(Effect.orDie);
         }),
+
+      remove: (id) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* removeList() {
+              const organization = yield* currentOrganizationId;
+
+              // WARNING: lock the List FOR UPDATE before checking blockers so concurrent Campaign create/update/send/schedule (which lock Lists FOR KEY SHARE first) serialize cleanly without deadlocks.
+              const [existing] = yield* db
+                .select({ id: lists.id })
+                .from(lists)
+                .where(
+                  and(eq(lists.organizationId, organization), eq(lists.id, id))
+                )
+                .for("update")
+                .pipe(Effect.orDie);
+
+              if (existing === undefined) {
+                return yield* new ListNotFound();
+              }
+
+              yield* assertListNotInUse(db, organization, id);
+
+              yield* db
+                .delete(lists)
+                .where(
+                  and(eq(lists.organizationId, organization), eq(lists.id, id))
+                )
+                .pipe(Effect.orDie);
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       update: (id, changes) =>
         db
@@ -399,7 +521,9 @@ export const ListsLive = Layer.effect(
                 return yield* new ListNotFound();
               }
 
-              return yield* decodeList(toList(row)).pipe(Effect.orDie);
+              return yield* decodeSavedList(toSavedList(row)).pipe(
+                Effect.orDie
+              );
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),

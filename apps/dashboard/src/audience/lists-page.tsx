@@ -6,31 +6,46 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { loadingFirstTime } from "../api.ts";
 import {
-  ArrowSquareOutIcon,
   CaretRightIcon,
+  CopyIcon,
   DotsThreeIcon,
-  EnvelopeSimpleIcon,
+  EyeIcon,
+  PencilSimpleIcon,
   PlusIcon,
+  TrashIcon,
 } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TablePage } from "../layout/table-page.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
 import { useLists } from "./audience-api.ts";
+import { copySignupLink } from "./copy-signup-link.ts";
 import { DataTable } from "./data-table.tsx";
 import type { StackedArea } from "./data-table.tsx";
+import { DeleteListDialog } from "./delete-list-dialog.tsx";
 import { formatCount, formatDay, sentenceEnd } from "./format.ts";
 import { NewListDialog } from "./new-list-dialog.tsx";
+import { RenameListDialog } from "./rename-list-dialog.tsx";
 import { STATUS_LABELS, StatusBlock } from "./subscription-status.tsx";
 
 interface ListRow {
   readonly biggest: number;
   readonly list: List;
+  readonly handleCopySignupLink: (url: string) => void;
+  readonly handleDelete: (
+    list: List,
+    trigger: HTMLButtonElement | null
+  ) => void;
+  readonly handleRename: (
+    list: List,
+    trigger: HTMLButtonElement | null
+  ) => void;
 }
 
 const features = tableFeatures({});
@@ -66,15 +81,75 @@ const MakeUp = ({ biggest, list }: { biggest: number; list: List }) => (
   </span>
 );
 
-// WARNING: TanStack renders each cell as a component, so new columns remount every row's DropdownMenu; rows carry `biggest` and COLUMNS stays module-level.
+const ListRowActions = ({
+  list,
+  onCopySignupLink,
+  onDelete,
+  onRename,
+}: {
+  list: List;
+  onCopySignupLink: (url: string) => void;
+  onDelete: (list: List, trigger: HTMLButtonElement | null) => void;
+  onRename: (list: List, trigger: HTMLButtonElement | null) => void;
+}) => {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  return (
+    <span className="pointer-events-none relative z-10 flex items-center justify-end gap-1">
+      <DropdownMenu>
+        <DropdownMenu.Trigger
+          className="mq-press pointer-events-auto flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+          ref={triggerRef}
+          render={<button aria-label={`More for ${list.name}`} type="button" />}
+        >
+          <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
+          <DropdownMenu.Item href={`/lists/${list.id}`} icon={EyeIcon}>
+            View list
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
+            icon={PencilSimpleIcon}
+            onClick={() => onRename(list, triggerRef.current)}
+          >
+            Rename
+          </DropdownMenu.Item>
+          {list.signupFormUrl === null ? null : (
+            <DropdownMenu.Item
+              icon={CopyIcon}
+              onClick={() => {
+                if (list.signupFormUrl !== null) {
+                  onCopySignupLink(list.signupFormUrl);
+                }
+              }}
+            >
+              Copy signup link
+            </DropdownMenu.Item>
+          )}
+          <DropdownMenu.Separator />
+          <DropdownMenu.Item
+            icon={TrashIcon}
+            onClick={() => onDelete(list, triggerRef.current)}
+            variant="danger"
+          >
+            Delete
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu>
+      <CaretRightIcon aria-hidden="true" className="size-4 text-kumo-subtle" />
+    </span>
+  );
+};
+
+// WARNING: TanStack renders each cell as a component, so new columns remount every row's DropdownMenu; rows carry `biggest` and action callbacks, and COLUMNS stays module-level.
 const COLUMNS = helper.columns([
   helper.accessor((row) => row.list.name, {
     cell: ({ row }) => (
       <>
         <Link
           className="font-semibold text-kumo-strong after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-kumo-focus"
-          search={{ listId: row.original.list.id }}
-          to="/contacts"
+          params={{ listId: row.original.list.id }}
+          to="/lists/$listId"
         >
           {row.original.list.name}
         </Link>
@@ -161,43 +236,12 @@ const COLUMNS = helper.columns([
   }),
   helper.display({
     cell: ({ row }) => (
-      <span className="pointer-events-none relative z-10 flex items-center justify-end gap-1">
-        <DropdownMenu>
-          <DropdownMenu.Trigger
-            className="mq-press pointer-events-auto flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
-            render={
-              <button
-                aria-label={`More for ${row.original.list.name}`}
-                type="button"
-              />
-            }
-          >
-            <DotsThreeIcon
-              aria-hidden="true"
-              className="size-5"
-              weight="bold"
-            />
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
-            <DropdownMenu.Item
-              href={`/lists/${row.original.list.id}`}
-              icon={EnvelopeSimpleIcon}
-            >
-              Double opt-in
-            </DropdownMenu.Item>
-            <DropdownMenu.Item
-              href={`/lists/${row.original.list.id}/signup-form`}
-              icon={ArrowSquareOutIcon}
-            >
-              Signup form
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu>
-        <CaretRightIcon
-          aria-hidden="true"
-          className="size-4 text-kumo-subtle"
-        />
-      </span>
+      <ListRowActions
+        list={row.original.list}
+        onCopySignupLink={row.original.handleCopySignupLink}
+        onDelete={row.original.handleDelete}
+        onRename={row.original.handleRename}
+      />
     ),
     header: () => <span className="sr-only">Actions</span>,
     id: "open",
@@ -226,12 +270,28 @@ const AREAS = {
   unsubscribed: "hide",
 } satisfies Record<string, StackedArea>;
 
-const ListsTable = ({ lists }: { lists: readonly List[] }) => {
+const ListsTable = ({
+  lists,
+  onCopySignupLink,
+  onDelete,
+  onRename,
+}: {
+  lists: readonly List[];
+  onCopySignupLink: (url: string) => void;
+  onDelete: (list: List, trigger: HTMLButtonElement | null) => void;
+  onRename: (list: List, trigger: HTMLButtonElement | null) => void;
+}) => {
   const rows = useMemo<readonly ListRow[]>(() => {
     const biggest = Math.max(0, ...lists.map(totalOf));
 
-    return lists.map((list) => ({ biggest, list }));
-  }, [lists]);
+    return lists.map((list) => ({
+      biggest,
+      list,
+      handleCopySignupLink: onCopySignupLink,
+      handleDelete: onDelete,
+      handleRename: onRename,
+    }));
+  }, [lists, onCopySignupLink, onDelete, onRename]);
 
   const table = useTable({
     columns: COLUMNS,
@@ -256,15 +316,48 @@ const LEGEND = ["subscribed", "pending", "unsubscribed"] as const;
 
 /**
  * The Organization's Lists, with how many Contacts are subscribed, pending
- * and unsubscribed on each. A row opens Contacts filtered to that List.
+ * and unsubscribed on each. Each row opens that List's detail page and offers
+ * quick actions (`View list`, `Rename`, conditional `Copy signup link`, and `Delete`).
  */
 export const ListsPage = ({ organization }: { organization: Organization }) => {
   const lists = useLists(organization.id);
+  const toasts = useConfirmationToast();
   const creating = useDialog();
+  const renaming = useDialog();
+  const deleting = useDialog();
+  const { setOpen: setRenamingOpen } = renaming;
+  const { setOpen: setDeletingOpen } = deleting;
+
+  const [activeList, setActiveList] = useState<List | undefined>();
+  const newListButton = useRef<HTMLButtonElement>(null);
+  const rowTriggerRef = useRef<HTMLElement | null>(null);
 
   const startCreating = () => creating.setOpen(true);
 
-  const newListButton = useRef<HTMLButtonElement>(null);
+  const startRenaming = useCallback(
+    (list: List, trigger: HTMLButtonElement | null) => {
+      rowTriggerRef.current = trigger;
+      setActiveList(list);
+      setRenamingOpen(true);
+    },
+    [setRenamingOpen]
+  );
+
+  const startDeleting = useCallback(
+    (list: List, trigger: HTMLButtonElement | null) => {
+      rowTriggerRef.current = trigger;
+      setActiveList(list);
+      setDeletingOpen(true);
+    },
+    [setDeletingOpen]
+  );
+
+  const handleCopySignupLink = useCallback(
+    (url: string) => {
+      void copySignupLink(url, toasts);
+    },
+    [toasts]
+  );
 
   if (loadingFirstTime(lists)) {
     return <PageAreaLoading label="Loading lists" />;
@@ -329,7 +422,12 @@ export const ListsPage = ({ organization }: { organization: Organization }) => {
           ))}
         </ul>
         <TableRegion bordered label="Lists">
-          <ListsTable lists={lists.data} />
+          <ListsTable
+            lists={lists.data}
+            onCopySignupLink={handleCopySignupLink}
+            onDelete={startDeleting}
+            onRename={startRenaming}
+          />
         </TableRegion>
       </>
     );
@@ -357,6 +455,35 @@ export const ListsPage = ({ organization }: { organization: Organization }) => {
         onExited={creating.handleExited}
         onOpenChange={creating.handleOpenChange}
         open={creating.open}
+        organization={organization}
+      />
+      <RenameListDialog
+        finalFocus={rowTriggerRef}
+        key={renaming.key}
+        list={activeList}
+        onExited={() => {
+          renaming.handleExited();
+          setActiveList(undefined);
+        }}
+        onOpenChange={renaming.handleOpenChange}
+        open={renaming.open}
+        organization={organization}
+      />
+      <DeleteListDialog
+        finalFocus={rowTriggerRef}
+        key={deleting.key}
+        list={activeList}
+        onDeleted={() => {
+          document
+            .querySelector<HTMLElement>("#main")
+            ?.focus({ preventScroll: true });
+        }}
+        onExited={() => {
+          deleting.handleExited();
+          setActiveList(undefined);
+        }}
+        onOpenChange={deleting.handleOpenChange}
+        open={deleting.open}
         organization={organization}
       />
     </TablePage>

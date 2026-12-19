@@ -59,6 +59,7 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   ["lists.get", ["lists:read"]],
   ["lists.getSignupForm", ["lists:read"]],
   ["lists.list", ["lists:read"]],
+  ["lists.remove", ["lists:write"]],
   ["lists.update", ["lists:write"]],
   ["lists.updateSignupForm", ["lists:write"]],
   ["suppressions.add", ["suppressions:write"]],

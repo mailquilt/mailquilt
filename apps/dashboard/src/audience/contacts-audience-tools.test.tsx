@@ -26,6 +26,7 @@ const NEWS = {
   doubleOptIn: false,
   id: "lst_01h455vb4pex5vsknk084sn02q",
   name: "Weekly news",
+  signupFormUrl: null,
   subscriptions: { pending: 0, subscribed: 2, unsubscribed: 0 },
 };
 
@@ -206,11 +207,14 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
       />
     );
 
-    const editBtn = await screen.findByRole("button", {
-      name: "Edit ada@example.com",
+    const moreBtn = await screen.findByRole("button", {
+      name: "More for ada@example.com",
     });
 
-    fireEvent.click(editBtn);
+    fireEvent.click(moreBtn);
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Edit contact" })
+    );
 
     const planInput = await screen.findByLabelText("Plan");
 
@@ -487,7 +491,10 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     );
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Edit ada@example.com" })
+      await screen.findByRole("button", { name: "More for ada@example.com" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Edit contact" })
     );
 
     const adaPlan = await screen.findByLabelText("Plan");
@@ -496,7 +503,10 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Edit grace@example.com" })
+      screen.getByRole("button", { name: "More for grace@example.com" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Edit contact" })
     );
 
     const gracePlan = await screen.findByLabelText("Plan");
@@ -506,7 +516,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     );
   });
 
-  it("places date and Edit button in distinct stacked areas on phones", async () => {
+  it("places date and row menu button in distinct stacked areas on phones", async () => {
     server.use(...baseHandlers());
 
     renderWithOrganizations(
@@ -517,17 +527,17 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
       />
     );
 
-    const editBtn = await screen.findByRole("button", {
-      name: "Edit ada@example.com",
+    const moreBtn = await screen.findByRole("button", {
+      name: "More for ada@example.com",
     });
 
-    const row = editBtn.closest("tr");
+    const row = moreBtn.closest("tr");
     const cells = row?.querySelectorAll("td") ?? [];
 
     const sideCells = [...cells].filter((cell) => cell.dataset.area === "side");
 
     expect(sideCells).toHaveLength(1);
-    expect(editBtn.closest("td")?.dataset.area).not.toBe("side");
+    expect(moreBtn.closest("td")?.dataset.area).not.toBe("side");
   });
 
   it("does not loop when an oversized search query is entered", async () => {

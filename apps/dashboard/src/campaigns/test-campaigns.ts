@@ -38,6 +38,7 @@ export const ROAST = {
   doubleOptIn: false,
   id: "lst_01h455vb4pex5vsknk084sn02q",
   name: "Roast of the month",
+  signupFormUrl: null,
   subscriptions: { pending: 0, subscribed: 3, unsubscribed: 0 },
 };
 
@@ -47,6 +48,7 @@ export const OFFERS = {
   doubleOptIn: false,
   id: "lst_01h455vb4pex5vsknk084sn02r",
   name: "Offers",
+  signupFormUrl: null,
   subscriptions: { pending: 0, subscribed: 40, unsubscribed: 2 },
 };
 

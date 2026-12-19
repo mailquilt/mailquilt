@@ -422,9 +422,12 @@ export const ListSettingsPage = ({
               Signup form
             </LinkButton>
           }
-          crumbs={[{ href: "/lists", label: "Lists" }]}
+          crumbs={[
+            { href: "/lists", label: "Lists" },
+            { href: `/lists/${list.id}`, label: list.name },
+          ]}
           description={`Configure how new contacts confirm their subscription to ${list.name}.`}
-          title={list.name}
+          title="Double opt-in"
         />
         <DoubleOptInSection
           connectionsQuery={connectionsQuery}

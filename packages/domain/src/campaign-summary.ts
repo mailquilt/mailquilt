@@ -1,10 +1,10 @@
 import { Schema } from "effect";
 
 import {
-  CampaignListIds,
   CampaignStatusSchema,
   CampaignSubject,
   ExcludedListIds,
+  StoredCampaignListIds,
 } from "./campaign-content.ts";
 import { CampaignSchedule } from "./campaign-schedule.ts";
 import { Count } from "./count.ts";
@@ -30,7 +30,7 @@ export class CampaignSummary extends Schema.Class<CampaignSummary>(
   subject: CampaignSubject,
   from: Sender,
   replyTo: Schema.NullOr(MailAddress),
-  listIds: CampaignListIds,
+  listIds: StoredCampaignListIds,
   excludedListIds: ExcludedListIds,
   providerConnectionId: Schema.NullOr(ProviderConnectionIdSchema),
   trackOpens: Schema.Boolean,

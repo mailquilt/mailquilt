@@ -18,14 +18,15 @@ export const ListName = Schema.Trim.check(
 
 /**
  * A named group of Contacts, representing what they agreed to receive, with
- * its double opt-in settings and how many of its Subscriptions have each
- * status.
+ * its double opt-in settings, its published signup form URL when enabled, and
+ * how many of its Subscriptions have each status.
  */
 export class List extends Schema.Class<List>("List")({
   id: ListIdSchema,
   name: ListName,
   doubleOptIn: Schema.Boolean,
   confirmationEmail: ConfirmationEmail,
+  signupFormUrl: Schema.NullOr(Schema.String),
   createdAt: Schema.DateTimeUtc,
   subscriptions: Schema.Struct({
     subscribed: Count,

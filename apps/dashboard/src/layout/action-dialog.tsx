@@ -90,12 +90,12 @@ interface ActionDialogProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly title: string;
   readonly description: React.ReactNode;
-  /** The one thing the dialog does, such as "Create organization". */
-  readonly actionLabel: string;
+  /** The one thing the dialog does, such as "Create organization". Omit for a single-close dialog. */
+  readonly actionLabel?: string;
   /** The button that closes it without acting. @default "Cancel" */
   readonly dismissLabel?: string;
   /** The `id` of the form in `children` that the action submits. */
-  readonly formId: string;
+  readonly formId?: string;
   /** While the action runs: the button shows progress and nothing closes the dialog. */
   readonly busy: boolean;
   /** The action can't be undone, such as a delete: its button is drawn in the danger colour, and a click outside doesn't close it. */
@@ -178,7 +178,7 @@ export const ActionDialog = ({
       return;
     }
 
-    const action = actionOf(formId);
+    const action = formId === undefined ? null : actionOf(formId);
 
     if (
       busy &&
@@ -215,7 +215,10 @@ export const ActionDialog = ({
       finishClosing();
     };
 
-    const Root = destructive ? LayerDialog.Alert : LayerDialog.Root;
+    const hasAction = actionLabel !== undefined;
+
+    const Root =
+      destructive && hasAction ? LayerDialog.Alert : LayerDialog.Root;
 
     return (
       <Root
@@ -224,7 +227,10 @@ export const ActionDialog = ({
         onOpenChangeComplete={settle}
         open={open}
       >
-        <LayerDialog.Content verticalAlign="center">
+        <LayerDialog.Content
+          closeLabel={hasAction ? undefined : dismissLabel}
+          verticalAlign="center"
+        >
           <LayerDialog.Title>
             <span className="block font-display text-display-sm font-semibold text-balance break-words text-kumo-strong">
               {title}
@@ -240,16 +246,18 @@ export const ActionDialog = ({
               {children}
             </div>
           </LayerDialog.Body>
-          <LayerDialog.Actions dismissLabel={dismissLabel}>
-            <LayerDialog.Action
-              form={formId}
-              loading={busy}
-              type="submit"
-              variant={destructive ? "destructive" : "primary"}
-            >
-              {actionLabel}
-            </LayerDialog.Action>
-          </LayerDialog.Actions>
+          {hasAction ? (
+            <LayerDialog.Actions dismissLabel={dismissLabel}>
+              <LayerDialog.Action
+                form={formId}
+                loading={busy}
+                type="submit"
+                variant={destructive ? "destructive" : "primary"}
+              >
+                {actionLabel}
+              </LayerDialog.Action>
+            </LayerDialog.Actions>
+          ) : null}
         </LayerDialog.Content>
       </Root>
     );
@@ -308,15 +316,17 @@ export const ActionDialog = ({
               </div>
             </Drawer.Content>
             <div className="flex flex-col gap-2 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom">
-              <Button
-                className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
-                form={formId}
-                loading={busy}
-                type="submit"
-                variant={destructive ? "destructive" : "primary"}
-              >
-                {actionLabel}
-              </Button>
+              {actionLabel === undefined ? null : (
+                <Button
+                  className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
+                  form={formId}
+                  loading={busy}
+                  type="submit"
+                  variant={destructive ? "destructive" : "primary"}
+                >
+                  {actionLabel}
+                </Button>
+              )}
               <Drawer.Close
                 disabled={busy}
                 render={

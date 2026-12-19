@@ -21,6 +21,7 @@ const makeList = (id: string, name: string, doubleOptIn: boolean) =>
     doubleOptIn,
     id,
     name,
+    signupFormUrl: null,
     subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
   });
 

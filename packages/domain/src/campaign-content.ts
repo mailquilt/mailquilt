@@ -133,6 +133,15 @@ export const CampaignListIds = Schema.Array(ListIdSchema).check(
   eachOnce
 );
 
+/**
+ * The Lists stored on a Campaign summary: may be empty once every List a
+ * `draft`, `sent`, or `cancelled` Campaign targeted has been deleted.
+ */
+export const StoredCampaignListIds = Schema.Array(ListIdSchema).check(
+  atMostCampaignLists,
+  eachOnce
+);
+
 /** The Lists whose Contacts a Campaign leaves out, each once; none is fine. */
 export const ExcludedListIds = Schema.Array(ListIdSchema).check(
   atMostCampaignLists,

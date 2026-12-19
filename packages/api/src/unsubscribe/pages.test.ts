@@ -1,6 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import { confirmPage, stoppedAllPage, unsubscribedPage } from "./pages.ts";
+import {
+  confirmPage,
+  noActiveListsPage,
+  stoppedAllPage,
+  unsubscribedPage,
+} from "./pages.ts";
 
 const HOSTILE = {
   email: `"><img src=x onerror=alert(1)>@example.com`,
@@ -20,6 +25,15 @@ const pages = [
   [
     "unsubscribed",
     textOf(unsubscribedPage(HOSTILE, "/unsubscribe/all?token=t")),
+  ],
+  [
+    "no active lists",
+    textOf(
+      noActiveListsPage(
+        { ...HOSTILE, listNames: [] },
+        "/unsubscribe/all?token=t"
+      )
+    ),
   ],
   ["stopped all", textOf(stoppedAllPage(HOSTILE))],
 ] as const;

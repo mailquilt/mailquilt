@@ -150,6 +150,7 @@ export {
 export {
   addToList,
   createList,
+  deleteList,
   getList,
   Lists,
   listLists,

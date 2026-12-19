@@ -111,6 +111,10 @@ const API_ENDPOINT_AUTH = {
   "DELETE /api/organizations/:organizationId/invitations/:invitationId": {
     access: "session-only",
   },
+  "DELETE /api/organizations/:organizationId/lists/:listId": {
+    access: "api-key",
+    scopes: ["lists:write"],
+  },
   "DELETE /api/organizations/:organizationId/members/:memberId": {
     access: "session-only",
   },

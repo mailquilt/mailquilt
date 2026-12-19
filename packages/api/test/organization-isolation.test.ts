@@ -393,6 +393,10 @@ const TENANT_ENDPOINTS = {
       params: { listId, organizationId },
       payload: { doubleOptIn: true, name: "Intruder" },
     }),
+  "DELETE /api/organizations/:organizationId/lists/:listId": (
+    client: Client,
+    { listId, organizationId }: Target
+  ) => client.lists.remove({ params: { listId, organizationId } }),
   "POST /api/organizations/:organizationId/contacts": (
     client: Client,
     { listId, organizationId }: Target
@@ -1083,6 +1087,10 @@ layer(TestApp, { timeout: "2 minutes" })(
             })
             .pipe(Effect.flip);
 
+          const deletedForeignList = yield* outsider.lists
+            .remove({ params: { ...params, listId: target.listId } })
+            .pipe(Effect.flip);
+
           const foreignSignupForm = yield* outsider.lists
             .getSignupForm({ params: { ...params, listId: target.listId } })
             .pipe(Effect.flip);
@@ -1154,6 +1162,7 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(foreignList._tag, "ListNotFound");
           assert.strictEqual(updatedForeignList._tag, "ListNotFound");
+          assert.strictEqual(deletedForeignList._tag, "ListNotFound");
           assert.strictEqual(foreignSignupForm._tag, "ListNotFound");
           assert.strictEqual(updatedForeignSignupForm._tag, "ListNotFound");
           assert.strictEqual(

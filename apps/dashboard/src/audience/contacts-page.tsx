@@ -1,11 +1,4 @@
-import {
-  Button,
-  Checkbox,
-  DropdownMenu,
-  Input,
-  LinkButton,
-} from "@cloudflare/kumo";
-import { MAX_CONTACT_SEARCH_LENGTH } from "@repo/domain";
+import { Button, Checkbox, DropdownMenu, LinkButton } from "@cloudflare/kumo";
 import type {
   Contact,
   ContactField,
@@ -26,21 +19,12 @@ import {
 import type { RowSelectionState } from "@tanstack/react-table";
 import { Array as Arr } from "effect";
 import type { DateTime } from "effect";
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { Fragment, useCallback, useMemo, useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import {
   DotsThreeIcon,
   FileArrowUpIcon,
-  MagnifyingGlassIcon,
-  PencilSimpleIcon,
   PlusIcon,
   XIcon,
 } from "../icons/icons.tsx";
@@ -54,10 +38,13 @@ import { AddContactDialog } from "./add-contact-dialog.tsx";
 import { AddToListDialog } from "./add-to-list-dialog.tsx";
 import { useContactFields, useContactPage, useLists } from "./audience-api.ts";
 import type { ContactPageResult, InvalidFieldFilter } from "./audience-api.ts";
+import { ContactRowMenu } from "./contact-row-menu.tsx";
 import type { ContactSearch } from "./contact-search.ts";
 import { DataTable } from "./data-table.tsx";
 import type { StackedArea } from "./data-table.tsx";
+import { DeleteContactDialog } from "./delete-contact-dialog.tsx";
 import { EditContactDialog } from "./edit-contact-dialog.tsx";
+import { EmailSearchInput } from "./email-search-input.tsx";
 import { ExportContactsDialog } from "./export-contacts-dialog.tsx";
 import {
   FieldFilterDialog,
@@ -75,17 +62,34 @@ const ALL_CONTACTS = "all";
 
 const ALL_STATUSES = "all";
 
-const SEARCH_DEBOUNCE_MS = 250;
-
 const STATUSES: readonly SubscriptionStatus[] = [
   "subscribed",
   "pending",
   "unsubscribed",
 ];
 
+interface ContactTableRow {
+  readonly canAddToList: boolean;
+  readonly contact: Contact;
+  readonly listId: ListId | undefined;
+  readonly listNames: ReadonlyMap<ListId, string>;
+  readonly handleAddToList: (
+    contact: Contact,
+    trigger: HTMLButtonElement | null
+  ) => void;
+  readonly handleDelete: (
+    contact: Contact,
+    trigger: HTMLButtonElement | null
+  ) => void;
+  readonly handleEdit: (
+    contact: Contact,
+    trigger: HTMLButtonElement | null
+  ) => void;
+}
+
 const features = tableFeatures({ rowSelectionFeature });
 
-const helper = createColumnHelper<typeof features, Contact>();
+const helper = createColumnHelper<typeof features, ContactTableRow>();
 
 const totalOf = (list: List) =>
   list.subscriptions.subscribed +
@@ -144,7 +148,7 @@ const selectColumn = helper.display({
   cell: ({ row }) => (
     <span className={CHECKBOX_TARGET_LIKE_KUMO_TABLE}>
       <Checkbox
-        aria-label={`Select ${row.original.email}`}
+        aria-label={`Select ${row.original.contact.email}`}
         checked={row.getIsSelected()}
         onCheckedChange={(checked) => row.toggleSelected(checked)}
       />
@@ -170,7 +174,7 @@ const selectColumn = helper.display({
   id: "select",
 });
 
-const emailColumn = helper.accessor("email", {
+const emailColumn = helper.accessor((row) => row.contact.email, {
   cell: ({ getValue, row }) => {
     const email = getValue();
     const parts = emailBreakParts(email);
@@ -178,7 +182,7 @@ const emailColumn = helper.accessor("email", {
     return (
       <Link
         className="rounded-xs font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-        params={{ contactId: row.original.id }}
+        params={{ contactId: row.original.contact.id }}
         title={email}
         to="/contacts/$contactId"
       >
@@ -192,6 +196,7 @@ const emailColumn = helper.accessor("email", {
     );
   },
   header: "Email",
+  id: "email",
 });
 
 const quietDate = (date: DateTime.Utc) => (
@@ -200,147 +205,121 @@ const quietDate = (date: DateTime.Utc) => (
   </span>
 );
 
-const editActionColumn = (
-  onEdit: (contact: Contact, trigger: HTMLButtonElement) => void
-) =>
+const rowActionColumn = helper.display({
+  cell: ({ row }) => (
+    <ContactRowMenu
+      canAddToList={row.original.canAddToList}
+      contact={row.original.contact}
+      onAddToList={row.original.handleAddToList}
+      onDelete={row.original.handleDelete}
+      onEdit={row.original.handleEdit}
+    />
+  ),
+  header: () => <span className="sr-only">Actions</span>,
+  id: "actions",
+});
+
+// WARNING: TanStack renders each cell as a component, so column arrays stay module-level and list names/callbacks ride on row data so refetches never remount an open row DropdownMenu.
+const ALL_CONTACTS_COLUMNS = helper.columns([
+  selectColumn,
+  emailColumn,
+  helper.accessor((row) => row.contact.subscriptions, {
+    cell: ({ getValue, row }) => {
+      const subscriptions = getValue();
+
+      const nameOf = (listId: ListId) =>
+        row.original.listNames.get(listId) ?? "List";
+
+      if (subscriptions.length === 0) {
+        return <span className="text-sm text-kumo-subtle">No lists</span>;
+      }
+
+      const moreThan = (shown: number) => subscriptions.length - shown;
+
+      return (
+        <>
+          <span className="sr-only">
+            {subscriptions
+              .map(
+                (subscription) =>
+                  `${nameOf(subscription.listId)}, ${STATUS_LABELS[subscription.status].toLowerCase()}`
+              )
+              .join("; ")}
+          </span>
+          <span
+            aria-hidden="true"
+            className="flex min-w-0 items-center gap-1.5"
+            title={subscriptions
+              .map((subscription) => nameOf(subscription.listId))
+              .join(", ")}
+          >
+            {subscriptions.slice(0, 2).map((subscription, index) => (
+              <span
+                className={index === 0 ? "contents" : "contents max-xl:hidden"}
+                key={subscription.listId}
+              >
+                <ListChip
+                  name={nameOf(subscription.listId)}
+                  status={subscription.status}
+                />
+              </span>
+            ))}
+            {moreThan(1) > 0 ? (
+              <span className="text-sm text-kumo-subtle xl:hidden">
+                +{moreThan(1)}
+              </span>
+            ) : null}
+            {moreThan(2) > 0 ? (
+              <span className="text-sm text-kumo-subtle max-xl:hidden">
+                +{moreThan(2)}
+              </span>
+            ) : null}
+          </span>
+        </>
+      );
+    },
+    header: "Lists",
+    id: "lists",
+  }),
+  helper.accessor((row) => row.contact.createdAt, {
+    cell: ({ getValue }) => quietDate(getValue()),
+    header: "Added",
+    id: "added",
+  }),
+  rowActionColumn,
+]);
+
+const LIST_CONTACTS_COLUMNS = helper.columns([
+  selectColumn,
+  emailColumn,
   helper.display({
-    cell: ({ row }) => (
-      <button
-        aria-label={`Edit ${row.original.email}`}
-        className="mq-press inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
-        onClick={(event) => onEdit(row.original, event.currentTarget)}
-        type="button"
-      >
-        <PencilSimpleIcon aria-hidden="true" className="size-4" />
-      </button>
-    ),
-    header: () => <span className="sr-only">Actions</span>,
-    id: "actions",
-  });
+    cell: ({ row }) => {
+      const subscription = row.original.contact.subscriptions.find(
+        (s) => s.listId === row.original.listId
+      );
 
-const allContactsColumns = (
-  lists: readonly List[],
-  showEdit: boolean,
-  onEdit: (contact: Contact, trigger: HTMLButtonElement) => void
-) => {
-  const names = new Map(lists.map((list) => [list.id, list.name]));
-  const nameOf = (listId: ListId) => names.get(listId) ?? "List";
+      return subscription === undefined ? null : (
+        <SubscriptionStatusLabel status={subscription.status} />
+      );
+    },
+    header: "Status",
+    id: "status",
+  }),
+  helper.display({
+    cell: ({ row }) => {
+      const subscription = row.original.contact.subscriptions.find(
+        (s) => s.listId === row.original.listId
+      );
 
-  const cols = [
-    selectColumn,
-    emailColumn,
-    helper.accessor("subscriptions", {
-      cell: ({ getValue }) => {
-        const subscriptions = getValue();
-
-        if (subscriptions.length === 0) {
-          return <span className="text-sm text-kumo-subtle">No lists</span>;
-        }
-
-        const moreThan = (shown: number) => subscriptions.length - shown;
-
-        return (
-          <>
-            <span className="sr-only">
-              {subscriptions
-                .map(
-                  (subscription) =>
-                    `${nameOf(subscription.listId)}, ${STATUS_LABELS[subscription.status].toLowerCase()}`
-                )
-                .join("; ")}
-            </span>
-            <span
-              aria-hidden="true"
-              className="flex min-w-0 items-center gap-1.5"
-              title={subscriptions
-                .map((subscription) => nameOf(subscription.listId))
-                .join(", ")}
-            >
-              {subscriptions.slice(0, 2).map((subscription, index) => (
-                <span
-                  className={
-                    index === 0 ? "contents" : "contents max-xl:hidden"
-                  }
-                  key={subscription.listId}
-                >
-                  <ListChip
-                    name={nameOf(subscription.listId)}
-                    status={subscription.status}
-                  />
-                </span>
-              ))}
-              {moreThan(1) > 0 ? (
-                <span className="text-sm text-kumo-subtle xl:hidden">
-                  +{moreThan(1)}
-                </span>
-              ) : null}
-              {moreThan(2) > 0 ? (
-                <span className="text-sm text-kumo-subtle max-xl:hidden">
-                  +{moreThan(2)}
-                </span>
-              ) : null}
-            </span>
-          </>
-        );
-      },
-      header: "Lists",
-      id: "lists",
-    }),
-    helper.accessor("createdAt", {
-      cell: ({ getValue }) => quietDate(getValue()),
-      header: "Added",
-      id: "added",
-    }),
-  ];
-
-  if (showEdit) {
-    cols.push(editActionColumn(onEdit));
-  }
-
-  return helper.columns(cols);
-};
-
-const listColumns = (
-  list: List,
-  showEdit: boolean,
-  onEdit: (contact: Contact, trigger: HTMLButtonElement) => void
-) => {
-  const onList = (contact: Contact) =>
-    contact.subscriptions.find((s) => s.listId === list.id);
-
-  const cols = [
-    selectColumn,
-    emailColumn,
-    helper.display({
-      cell: ({ row }) => {
-        const subscription = onList(row.original);
-
-        return subscription === undefined ? null : (
-          <SubscriptionStatusLabel status={subscription.status} />
-        );
-      },
-      header: "Status",
-      id: "status",
-    }),
-    helper.display({
-      cell: ({ row }) => {
-        const subscription = onList(row.original);
-
-        return subscription === undefined
-          ? null
-          : quietDate(subscription.createdAt);
-      },
-      header: "Joined list",
-      id: "joined",
-    }),
-  ];
-
-  if (showEdit) {
-    cols.push(editActionColumn(onEdit));
-  }
-
-  return helper.columns(cols);
-};
+      return subscription === undefined
+        ? null
+        : quietDate(subscription.createdAt);
+    },
+    header: "Joined list",
+    id: "joined",
+  }),
+  rowActionColumn,
+]);
 
 const ListFilter = ({
   list,
@@ -448,94 +427,6 @@ const StatusFilter = ({
     ))}
   </LabeledSelect>
 );
-
-const normalizeEmailSearch = (raw: string) => {
-  const cleaned = raw.replaceAll("\0", "").trim();
-
-  if (cleaned === "") {
-    return;
-  }
-
-  return cleaned.slice(0, MAX_CONTACT_SEARCH_LENGTH);
-};
-
-const EmailSearchInput = ({
-  onApply,
-  value,
-}: {
-  onApply: (next: string | undefined) => void;
-  value: string | undefined;
-}) => {
-  const [draft, setDraft] = useState(value ?? "");
-  const [syncedValue, setSyncedValue] = useState(value);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const onApplyRef = useRef(onApply);
-
-  useEffect(() => {
-    onApplyRef.current = onApply;
-  }, [onApply]);
-
-  if (syncedValue !== value) {
-    setSyncedValue(value);
-    setDraft(value ?? "");
-  }
-
-  useEffect(() => {
-    const normalized = normalizeEmailSearch(draft);
-
-    if (normalized === value) {
-      return;
-    }
-
-    const timer = setTimeout(
-      () => onApplyRef.current(normalized),
-      SEARCH_DEBOUNCE_MS
-    );
-
-    return () => clearTimeout(timer);
-  }, [draft, value]);
-
-  return (
-    <search className="min-w-56 flex-1 max-sm:w-full sm:max-w-xs">
-      <form
-        className="relative w-full"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onApply(normalizeEmailSearch(draft));
-        }}
-      >
-        <MagnifyingGlassIcon
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
-        />
-        <Input
-          aria-label="Search contacts"
-          className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
-          maxLength={MAX_CONTACT_SEARCH_LENGTH}
-          onChange={(event) => setDraft(event.target.value)}
-          placeholder="Search by email"
-          ref={inputRef}
-          type="search"
-          value={draft}
-        />
-        {draft === "" ? null : (
-          <button
-            aria-label="Clear search"
-            className="mq-press absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
-            onClick={() => {
-              setDraft("");
-              onApply(undefined);
-              inputRef.current?.focus();
-            }}
-            type="button"
-          >
-            <XIcon aria-hidden="true" className="size-3.5" />
-          </button>
-        )}
-      </form>
-    </search>
-  );
-};
 
 const NoContacts = ({
   addButton,
@@ -662,7 +553,9 @@ const ContactsTable = ({
   list,
   lists,
   onAddContact,
+  onAddRowToList,
   onAddToList,
+  onDeleteContact,
   onEditContact,
   onFilterField,
   onSearch,
@@ -681,8 +574,13 @@ const ContactsTable = ({
   list: List | undefined;
   lists: readonly List[];
   onAddContact: () => void;
+  onAddRowToList: (contact: Contact, trigger: HTMLButtonElement | null) => void;
   onAddToList: (contactIds: readonly ContactId[]) => void;
-  onEditContact: (contact: Contact, trigger: HTMLButtonElement) => void;
+  onDeleteContact: (
+    contact: Contact,
+    trigger: HTMLButtonElement | null
+  ) => void;
+  onEditContact: (contact: Contact, trigger: HTMLButtonElement | null) => void;
   onFilterField: () => void;
   onSearch: (search: ContactSearch) => void;
   page: Exclude<ContactPageResult, null>;
@@ -701,21 +599,41 @@ const ContactsTable = ({
     setRowSelection({});
   }
 
-  const showEdit = customFields.length > 0;
+  const listNames = useMemo(
+    () => new Map(lists.map((candidate) => [candidate.id, candidate.name])),
+    [lists]
+  );
 
-  const columns = useMemo(
+  const canAddToList = lists.length > 0;
+
+  const rows = useMemo<readonly ContactTableRow[]>(
     () =>
-      shownList === undefined
-        ? allContactsColumns(lists, showEdit, onEditContact)
-        : listColumns(shownList, showEdit, onEditContact),
-    [shownList, lists, showEdit, onEditContact]
+      page.contacts.map((contact) => ({
+        canAddToList,
+        contact,
+        listId: shownList?.id,
+        listNames,
+        handleAddToList: onAddRowToList,
+        handleDelete: onDeleteContact,
+        handleEdit: onEditContact,
+      })),
+    [
+      canAddToList,
+      listNames,
+      onAddRowToList,
+      onDeleteContact,
+      onEditContact,
+      page.contacts,
+      shownList?.id,
+    ]
   );
 
   const table = useTable({
-    columns,
-    data: page.contacts,
+    columns:
+      shownList === undefined ? ALL_CONTACTS_COLUMNS : LIST_CONTACTS_COLUMNS,
+    data: rows,
     features,
-    getRowId: (contact) => contact.id,
+    getRowId: (row) => row.contact.id,
     onRowSelectionChange: setRowSelection,
     state: { rowSelection },
   });
@@ -1058,19 +976,44 @@ export const ContactsPage = ({
   const filteringField = useDialog();
   const exporting = useDialog();
   const editing = useDialog();
+  const deleting = useDialog();
+  const { setOpen: setAddingToListOpen } = addingToList;
+  const { setOpen: setDeletingOpen } = deleting;
   const { setOpen: setEditingOpen } = editing;
   const [editingContact, setEditingContact] = useState<Contact | undefined>();
+  const [deletingContact, setDeletingContact] = useState<Contact | undefined>();
   const [addToListIds, setAddToListIds] = useState<readonly ContactId[]>([]);
+
+  const addContactButton = useRef<HTMLButtonElement>(null);
+  const addToListButton = useRef<HTMLButtonElement>(null);
+  const addToListFinalFocusRef = useRef<HTMLElement | null>(null);
+  const filterFieldButton = useRef<HTMLButtonElement>(null);
+  const exportButton = useRef<HTMLButtonElement>(null);
+  const editTriggerRef = useRef<HTMLElement | null>(null);
+  const deleteTriggerRef = useRef<HTMLElement | null>(null);
 
   const startAdding = () => adding.setOpen(true);
 
-  const startAddingToList = (contactIds: readonly ContactId[]) => {
-    setAddToListIds(contactIds);
-    addingToList.setOpen(true);
-  };
+  const startAddingToList = useCallback(
+    (contactIds: readonly ContactId[]) => {
+      addToListFinalFocusRef.current = addToListButton.current;
+      setAddToListIds(contactIds);
+      setAddingToListOpen(true);
+    },
+    [setAddingToListOpen]
+  );
+
+  const startAddingRowToList = useCallback(
+    (contact: Contact, trigger: HTMLButtonElement | null) => {
+      addToListFinalFocusRef.current = trigger;
+      setAddToListIds([contact.id]);
+      setAddingToListOpen(true);
+    },
+    [setAddingToListOpen]
+  );
 
   const startEditing = useCallback(
-    (contact: Contact, trigger: HTMLButtonElement) => {
+    (contact: Contact, trigger: HTMLButtonElement | null) => {
       editTriggerRef.current = trigger;
       setEditingContact(contact);
       setEditingOpen(true);
@@ -1078,11 +1021,15 @@ export const ContactsPage = ({
     [setEditingOpen]
   );
 
-  const addContactButton = useRef<HTMLButtonElement>(null);
-  const addToListButton = useRef<HTMLButtonElement>(null);
-  const filterFieldButton = useRef<HTMLButtonElement>(null);
-  const exportButton = useRef<HTMLButtonElement>(null);
-  const editTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const startDeleting = useCallback(
+    (contact: Contact, trigger: HTMLButtonElement | null) => {
+      deleteTriggerRef.current = trigger;
+      setDeletingContact(contact);
+      setDeletingOpen(true);
+    },
+    [setDeletingOpen]
+  );
+
   const [shownSearch, setShownSearch] = useState(search);
 
   const searchKey = JSON.stringify(search);
@@ -1170,7 +1117,9 @@ export const ContactsPage = ({
         list={list}
         lists={lists.data}
         onAddContact={startAdding}
+        onAddRowToList={startAddingRowToList}
         onAddToList={startAddingToList}
+        onDeleteContact={startDeleting}
         onEditContact={startEditing}
         onFilterField={() => filteringField.setOpen(true)}
         onSearch={onSearch}
@@ -1240,7 +1189,7 @@ export const ContactsPage = ({
       />
       <AddToListDialog
         contactIds={addToListIds}
-        finalFocus={addToListButton}
+        finalFocus={addToListFinalFocusRef}
         lists={loadedLists}
         key={addingToList.key}
         onExited={() => {
@@ -1296,6 +1245,18 @@ export const ContactsPage = ({
         }}
         onOpenChange={editing.handleOpenChange}
         open={editing.open}
+        organization={organization}
+      />
+      <DeleteContactDialog
+        contact={deletingContact}
+        finalFocus={deleteTriggerRef}
+        key={deleting.key}
+        onExited={() => {
+          deleting.handleExited();
+          setDeletingContact(undefined);
+        }}
+        onOpenChange={deleting.handleOpenChange}
+        open={deleting.open}
         organization={organization}
       />
     </TablePage>

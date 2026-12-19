@@ -4,7 +4,9 @@ import { Array as Arr, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { ownOrganization } from "./accounts.ts";
-import { TestApp } from "./harness.ts";
+import { sendCampaign, startCampaign } from "./campaign-emails.ts";
+import { APP_URL, AppFetch, QueueWorker, TestApp } from "./harness.ts";
+import { addReadySendingDomain } from "./ready-sending-domain.ts";
 
 const LIST_ID = /^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$/u;
 
@@ -36,6 +38,7 @@ layer(TestApp, { timeout: "2 minutes" })("Lists", (test) => {
 
       assert.match(news.id, LIST_ID);
       assert.strictEqual(news.name, "Weekly news");
+      assert.isNull(news.signupFormUrl);
       assert.deepStrictEqual({ ...news.subscriptions }, NO_SUBSCRIPTIONS);
       assert.deepStrictEqual(yield* client.lists.list({ params }), [
         news,
@@ -154,5 +157,263 @@ layer(TestApp, { timeout: "2 minutes" })("Lists", (test) => {
         NO_SUBSCRIPTIONS
       );
     })
+  );
+
+  test.effect(
+    "returns signupFormUrl on GET /lists and GET /lists/:listId only when the signup form is enabled",
+    () =>
+      Effect.gen(function* signupFormUrlOnLists() {
+        const { client, params } = yield* ownOrganization;
+
+        const news = yield* client.lists.create({
+          params,
+          payload: { name: "Weekly news" },
+        });
+
+        const listParams = { ...params, listId: news.id };
+
+        assert.isNull(news.signupFormUrl);
+
+        yield* client.lists.updateSignupForm({
+          params: listParams,
+          payload: { enabled: true, slug: "weekly-news-live" },
+        });
+
+        const expectedUrl = `${APP_URL}/subscribe/weekly-news-live`;
+        const fetched = yield* client.lists.get({ params: listParams });
+        const all = yield* client.lists.list({ params });
+
+        assert.strictEqual(fetched.signupFormUrl, expectedUrl);
+        assert.strictEqual(all[0]?.signupFormUrl, expectedUrl);
+
+        const renamed = yield* client.lists.update({
+          params: listParams,
+          payload: { doubleOptIn: news.doubleOptIn, name: "Weekly digest" },
+        });
+
+        assert.strictEqual(renamed.name, "Weekly digest");
+        assert.strictEqual(renamed.signupFormUrl, expectedUrl);
+
+        yield* client.lists.updateSignupForm({
+          params: listParams,
+          payload: { enabled: false, slug: "weekly-news-live" },
+        });
+
+        assert.isNull(
+          (yield* client.lists.get({ params: listParams })).signupFormUrl
+        );
+      })
+  );
+
+  test.effect(
+    "refuses deleting a List with 409 ListInUse when referenced by a scheduled, sending, or paused Campaign",
+    () =>
+      Effect.gen(function* listInUseByActiveCampaigns() {
+        const owner = yield* ownOrganization;
+        const { client, params } = owner;
+
+        const targetList = yield* client.lists.create({
+          params,
+          payload: { name: "Active subscribers" },
+        });
+
+        const excludedList = yield* client.lists.create({
+          params,
+          payload: { name: "VIP exclusions" },
+        });
+
+        const sending = yield* startCampaign(owner, targetList.id, [
+          "ada@example.com",
+        ]);
+
+        const blockedSending = yield* client.lists
+          .remove({ params: { ...params, listId: targetList.id } })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(blockedSending._tag, "ListInUse");
+        assert.deepStrictEqual(
+          blockedSending._tag === "ListInUse"
+            ? blockedSending.campaigns.map((c) => ({
+                id: c.id,
+                status: c.status,
+                subject: c.subject,
+              }))
+            : [],
+          [
+            {
+              id: sending.campaignId,
+              status: "sending",
+              subject: sending.subject,
+            },
+          ]
+        );
+
+        yield* client.campaigns.pause({
+          params: { ...params, campaignId: sending.campaignId },
+        });
+
+        const blockedPaused = yield* client.lists
+          .remove({ params: { ...params, listId: targetList.id } })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(blockedPaused._tag, "ListInUse");
+        assert.strictEqual(
+          blockedPaused._tag === "ListInUse"
+            ? blockedPaused.campaigns[0]?.status
+            : undefined,
+          "paused"
+        );
+
+        yield* client.campaigns.cancel({
+          params: { ...params, campaignId: sending.campaignId },
+        });
+
+        const [connection] = yield* client.providerConnections.list({ params });
+
+        assert.isDefined(connection);
+        yield* addReadySendingDomain(owner, "example.com");
+
+        const scheduledDraft = yield* client.campaigns.create({
+          params,
+          payload: {
+            excludedListIds: [excludedList.id],
+            from: { email: "news@example.com", name: "News" },
+            html: "<p>Scheduled</p>",
+            listIds: [targetList.id],
+            providerConnectionId: connection.id,
+            subject: "Scheduled drop",
+          },
+        });
+
+        yield* client.campaigns.schedule({
+          params: { ...params, campaignId: scheduledDraft.id },
+          payload: {
+            localDateTime: "2099-01-15T09:00",
+            timeZone: "UTC",
+          },
+        });
+
+        const blockedScheduledTarget = yield* client.lists
+          .remove({ params: { ...params, listId: targetList.id } })
+          .pipe(Effect.flip);
+
+        const blockedScheduledExcluded = yield* client.lists
+          .remove({ params: { ...params, listId: excludedList.id } })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(blockedScheduledTarget._tag, "ListInUse");
+        assert.strictEqual(blockedScheduledExcluded._tag, "ListInUse");
+        assert.deepStrictEqual(
+          blockedScheduledTarget._tag === "ListInUse"
+            ? blockedScheduledTarget.campaigns.map((c) => ({
+                id: c.id,
+                status: c.status,
+                subject: c.subject,
+              }))
+            : [],
+          [
+            {
+              id: scheduledDraft.id,
+              status: "scheduled",
+              subject: "Scheduled drop",
+            },
+          ]
+        );
+      })
+  );
+
+  test.effect(
+    "deletes a List referenced only by draft, sent, or cancelled Campaigns, cascading subscriptions and signup form while keeping Contacts intact",
+    () =>
+      Effect.gen(function* deleteListCleanly() {
+        const owner = yield* ownOrganization;
+        const { client, params } = owner;
+
+        const list = yield* client.lists.create({
+          params,
+          payload: { name: "Retiring newsletter" },
+        });
+
+        const listParams = { ...params, listId: list.id };
+
+        yield* client.lists.updateSignupForm({
+          params: listParams,
+          payload: { enabled: true, slug: "retiring-list-slug" },
+        });
+
+        yield* sendCampaign(owner, list.id, ["ada@example.com"]);
+
+        const cancelled = yield* startCampaign(owner, list.id, [
+          "grace@example.com",
+        ]);
+
+        yield* client.campaigns.cancel({
+          params: { ...params, campaignId: cancelled.campaignId },
+        });
+        yield* (yield* QueueWorker).deliverAll;
+
+        const [connection] = yield* client.providerConnections.list({ params });
+
+        assert.isDefined(connection);
+
+        const draft = yield* client.campaigns.create({
+          params,
+          payload: {
+            excludedListIds: [],
+            from: { email: "news@example.com", name: "News" },
+            html: "<p>Draft</p>",
+            listIds: [list.id],
+            providerConnectionId: connection.id,
+            subject: "Unfinished draft",
+          },
+        });
+
+        const missingError = yield* client.lists
+          .remove({ params: { ...params, listId: NO_SUCH_LIST } })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(missingError._tag, "ListNotFound");
+
+        yield* client.lists.remove({ params: listParams });
+
+        const afterGet = yield* client.lists
+          .get({ params: listParams })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(afterGet._tag, "ListNotFound");
+
+        const remainingContacts = yield* client.contacts.list({
+          params,
+          query: {},
+        });
+
+        assert.strictEqual(remainingContacts.total, 2);
+        assert.isTrue(
+          remainingContacts.contacts.every(
+            (contact) => contact.subscriptions.length === 0
+          )
+        );
+
+        const fetchApp = yield* AppFetch;
+
+        const signupResponse = yield* Effect.promise(() =>
+          fetchApp(`${APP_URL}/subscribe/retiring-list-slug`)
+        );
+
+        assert.strictEqual(signupResponse.status, 404);
+
+        const draftAfter = yield* client.campaigns.get({
+          params: { ...params, campaignId: draft.id },
+        });
+
+        assert.deepStrictEqual([...draftAfter.listIds], []);
+
+        const allCampaigns = yield* client.campaigns.list({
+          params,
+          query: {},
+        });
+
+        assert.strictEqual(allCampaigns.total, 3);
+      })
   );
 });
