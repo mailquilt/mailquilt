@@ -2,6 +2,7 @@ import { Banner } from "@cloudflare/kumo";
 import {
   CampaignNotDraft,
   CampaignNotFound,
+  computeSampleSize,
   DnsLookupFailed,
   NoSubscribedContacts,
   OrganizationSuspended,
@@ -109,6 +110,7 @@ export const SendCampaignDialog = ({
   connectionName,
   count,
   finalFocus,
+  isSes = false,
   lists,
   onExited,
   onOpenChange,
@@ -122,6 +124,8 @@ export const SendCampaignDialog = ({
   /** How many it goes to now; undefined when it couldn't be counted. */
   count: number | undefined;
   finalFocus: React.RefObject<HTMLElement | null>;
+  /** True when the Campaign's Provider Connection is Amazon SES. */
+  isSes?: boolean;
   lists: readonly List[];
   onExited: () => void;
   onOpenChange: (open: boolean) => void;
@@ -133,6 +137,13 @@ export const SendCampaignDialog = ({
   const send = useSendCampaign(organization.id, campaign.id);
   const formId = useId();
   const failure = send.error;
+
+  const sampleSize =
+    campaign.sampleFirst && isSes && count !== undefined
+      ? computeSampleSize(count)
+      : null;
+
+  const sampleActive = sampleSize !== null && count !== undefined;
 
   const problem =
     failure === null || refusalOf(failure) !== undefined
@@ -156,21 +167,31 @@ export const SendCampaignDialog = ({
     });
   };
 
+  let description = `It goes now, through ${connectionName}, to everyone subscribed to its lists, except anyone who is or was on a list it leaves out, stopped all marketing email or has a suppressed address. You can pause or cancel it while it’s sending, though emails already delivered can’t be unsent.`;
+
+  if (sampleActive) {
+    const remaining = count - sampleSize;
+
+    description = `Mailquilt sends to a random 5% sample (${formatCount(sampleSize)} of ${formatCount(count)} contacts) through ${connectionName}, waits 30 minutes, and automatically sends the remaining ${formatCount(remaining)} if complaints stay under 0.2% and hard bounces under 5%.`;
+  } else if (count !== undefined) {
+    description = `It goes now, through ${connectionName}, to the ${contacts(count)} who would get it. You can pause or cancel it while it’s sending, though emails already delivered can’t be unsent.`;
+  }
+
   return (
     <ActionDialog
-      actionLabel="Send now"
+      actionLabel={sampleActive ? "Start sample send" : "Send now"}
       busy={send.isPending}
-      description={
-        count === undefined
-          ? `It goes now, through ${connectionName}, to everyone subscribed to its lists, except anyone who is or was on a list it leaves out, stopped all marketing email or has a suppressed address. You can pause or cancel it while it’s sending, though emails already delivered can’t be unsent.`
-          : `It goes now, through ${connectionName}, to the ${contacts(count)} who would get it. You can pause or cancel it while it’s sending, though emails already delivered can’t be unsent.`
-      }
+      description={description}
       finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="Send this campaign now?"
+      title={
+        sampleActive
+          ? `Send ${formatCount(sampleSize)}-contact sample first?`
+          : "Send this campaign now?"
+      }
     >
       <form
         className="flex flex-col gap-4"

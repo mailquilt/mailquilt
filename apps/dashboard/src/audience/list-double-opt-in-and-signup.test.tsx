@@ -28,6 +28,8 @@ const NEWS = {
   createdAt: "2026-11-02T09:00:00.000Z",
   doubleOptIn: false,
   id: LIST_ID,
+  lastImportedAt: null,
+  lastSentAt: null,
   name: "Roast of the month",
   signupFormUrl: null,
   subscriptions: { pending: 1, subscribed: 10, unsubscribed: 0 },

@@ -1,0 +1,369 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "77612295-c90b-4160-8126-1acfa71cb8f3",
+  "prevIds": ["ba8e56a8-904f-4c83-88db-2bd0e0249ac9"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_recipients",
+        "is_sample"
+      ],
+      "writes": [
+        "s|col|public.campaign_recipients.is_sample",
+        "n|col|public.campaign_recipients.is_sample",
+        "e|col|public.campaign_recipients.is_sample"
+      ],
+      "reads": ["n|tbl|public.campaign_recipients", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "sample_first"],
+      "writes": [
+        "s|col|public.campaigns.sample_first",
+        "n|col|public.campaigns.sample_first",
+        "e|col|public.campaigns.sample_first"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "sample_size"],
+      "writes": [
+        "s|col|public.campaigns.sample_size",
+        "n|col|public.campaigns.sample_size",
+        "e|col|public.campaigns.sample_size"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaigns",
+        "sample_evaluate_at"
+      ],
+      "writes": [
+        "s|col|public.campaigns.sample_evaluate_at",
+        "n|col|public.campaigns.sample_evaluate_at",
+        "e|col|public.campaigns.sample_evaluate_at"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaigns",
+        "sample_evaluated_at"
+      ],
+      "writes": [
+        "s|col|public.campaigns.sample_evaluated_at",
+        "n|col|public.campaigns.sample_evaluated_at",
+        "e|col|public.campaigns.sample_evaluated_at"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "pause_reason"],
+      "writes": [
+        "s|col|public.campaigns.pause_reason",
+        "n|col|public.campaigns.pause_reason",
+        "e|col|public.campaigns.pause_reason"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "pause_detail"],
+      "writes": [
+        "s|col|public.campaigns.pause_detail",
+        "n|col|public.campaigns.pause_detail",
+        "e|col|public.campaigns.pause_detail"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaigns",
+        "auto_pause_overridden_at"
+      ],
+      "writes": [
+        "s|col|public.campaigns.auto_pause_overridden_at",
+        "n|col|public.campaigns.auto_pause_overridden_at",
+        "e|col|public.campaigns.auto_pause_overridden_at"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "lists", "last_sent_at"],
+      "writes": [
+        "s|col|public.lists.last_sent_at",
+        "n|col|public.lists.last_sent_at",
+        "e|col|public.lists.last_sent_at"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_pause_reason_check",
+        "n|ck|public.campaigns.campaigns_pause_reason_check",
+        "e|ck|public.campaigns.campaigns_pause_reason_check",
+        "n|con|public.campaigns.campaigns_pause_reason_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.pause_reason"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_pause_detail_pair_check",
+        "n|ck|public.campaigns.campaigns_pause_detail_pair_check",
+        "e|ck|public.campaigns.campaigns_pause_detail_pair_check",
+        "n|con|public.campaigns.campaigns_pause_detail_pair_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.pause_reason",
+        "n|col|public.campaigns.pause_detail"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_sample_size_check",
+        "n|ck|public.campaigns.campaigns_sample_size_check",
+        "e|ck|public.campaigns.campaigns_sample_size_check",
+        "n|con|public.campaigns.campaigns_sample_size_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.sample_size"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_sample_state_check",
+        "n|ck|public.campaigns.campaigns_sample_state_check",
+        "e|ck|public.campaigns.campaigns_sample_state_check",
+        "n|con|public.campaigns.campaigns_sample_state_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.sample_size",
+        "n|col|public.campaigns.sample_first",
+        "n|col|public.campaigns.sample_evaluate_at",
+        "n|col|public.campaigns.sample_evaluated_at"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "is_sample",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "sample_first",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "sample_size",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "sample_evaluate_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "sample_evaluated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "pause_reason",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "pause_detail",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "auto_pause_overridden_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "last_sent_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_pause_reason_check",
+        "value": "\"pause_reason\" is null or \"pause_reason\" in ('manual', 'complaint-rate', 'hard-bounce-rate', 'sample-failed')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_pause_detail_pair_check",
+        "value": "coalesce(\"pause_reason\" in ('complaint-rate', 'hard-bounce-rate', 'sample-failed'), false) = (\"pause_detail\" is not null) and (\"pause_detail\" is null or btrim(\"pause_detail\") <> '')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_sample_size_check",
+        "value": "\"sample_size\" is null or \"sample_size\" > 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_sample_state_check",
+        "value": "(\"sample_size\" is null or \"sample_first\") and (\"sample_evaluate_at\" is null or \"sample_size\" is not null) and (\"sample_evaluated_at\" is null or \"sample_size\" is not null)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

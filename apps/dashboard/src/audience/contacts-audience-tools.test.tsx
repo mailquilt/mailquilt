@@ -25,6 +25,8 @@ const NEWS = {
   createdAt: "2026-11-02T09:00:00.000Z",
   doubleOptIn: false,
   id: "lst_01h455vb4pex5vsknk084sn02q",
+  lastImportedAt: null,
+  lastSentAt: null,
   name: "Weekly news",
   signupFormUrl: null,
   subscriptions: { pending: 0, subscribed: 2, unsubscribed: 0 },

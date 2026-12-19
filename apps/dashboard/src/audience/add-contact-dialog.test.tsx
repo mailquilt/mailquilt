@@ -33,6 +33,8 @@ const makeList = (suffix: string, name: string) =>
     createdAt: DateTime.makeUnsafe("2026-11-02T09:00:00.000Z"),
     doubleOptIn: false,
     id: `lst_01h455vb4pex5vsknk084sn${suffix.padStart(3, "0")}`,
+    lastImportedAt: null,
+    lastSentAt: null,
     name,
     signupFormUrl: null,
     subscriptions: { pending: 0, subscribed: 5, unsubscribed: 0 },

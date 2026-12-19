@@ -1,7 +1,10 @@
-import type { DateTime, Effect } from "effect";
-import { Context } from "effect";
+import type { AutoPauseReason, CampaignId } from "@repo/domain";
+import type { DateTime, Option } from "effect";
+import { Context, Effect } from "effect";
 
 import type { CurrentOrganization } from "./current-organization.ts";
+import { Organizations } from "./organizations.ts";
+import { sendCampaignAutoPausedEmail } from "./system-mailer.ts";
 
 /**
  * What SES said happened to an email: a bounce SES calls `Permanent` is a
@@ -20,6 +23,18 @@ export interface SesFeedback {
 export interface ReceivedSnsMessage {
   readonly id: string;
   readonly expiresAt: DateTime.Utc;
+}
+
+/**
+ * Returned once when an automatic deliverability guardrail atomically moves a
+ * `sending` Campaign to `paused`, so Organization owners receive one alert.
+ */
+export interface AutoPausedCampaign {
+  readonly campaignId: CampaignId;
+  readonly campaignSubject: string;
+  readonly detail: string;
+  readonly reason: AutoPauseReason;
+  readonly remaining: number;
 }
 
 /**
@@ -47,12 +62,46 @@ export class DeliveryFeedback extends Context.Service<
     /**
      * Records `feedback` once per SNS message: a message already recorded
      * changes nothing. Feedback about an email this Organization sent
-     * records its delivery event and, by the Suppression rules, Suppresses
-     * the address it went to; about any other email, it's ignored.
+     * records its delivery event, updates Campaign totals, Suppresses the
+     * address by the Suppression rules, and evaluates automatic Campaign pause
+     * once `sent >= 100`. Returns `Some` only on the single atomic transition
+     * that pauses the Campaign.
      */
     readonly record: (
       message: ReceivedSnsMessage,
       feedback: SesFeedback
-    ) => Effect.Effect<void, never, CurrentOrganization>;
+    ) => Effect.Effect<
+      Option.Option<AutoPausedCampaign>,
+      never,
+      CurrentOrganization
+    >;
   }
 >()("@repo/core/DeliveryFeedback") {}
+
+/**
+ * Alerts every owner of the current Organization through the System Mailer
+ * when a Campaign is automatically paused for bounce or complaint spikes.
+ */
+export const notifyOwnersCampaignAutoPaused = (paused: AutoPausedCampaign) =>
+  Effect.gen(function* alertOwnersCampaignAutoPaused() {
+    const organizations = yield* Organizations;
+    const { organizationName, ownerEmails } = yield* organizations.ownerEmails;
+    const seen = new Set<string>();
+
+    for (const email of ownerEmails) {
+      const normalized = email.trim().toLowerCase();
+
+      if (!seen.has(normalized)) {
+        seen.add(normalized);
+        yield* sendCampaignAutoPausedEmail({
+          campaignId: paused.campaignId,
+          campaignSubject: paused.campaignSubject,
+          detail: paused.detail,
+          organizationName,
+          reason: paused.reason,
+          remaining: paused.remaining,
+          to: email,
+        });
+      }
+    }
+  });

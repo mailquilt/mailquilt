@@ -19,6 +19,7 @@ import type {
   SignedTokens,
   SmtpProvider,
   SendingDomains,
+  SystemMailer,
 } from "@repo/core";
 import {
   BatchDeferred,
@@ -560,11 +561,13 @@ type WorkerPorts =
   | PublicPagesUrl
   | PublicUrl
   | Queue
+  | Scheduler
   | SecurityEvents
   | SendingDomains
   | SesProvider
   | SignedTokens
-  | SmtpProvider;
+  | SmtpProvider
+  | SystemMailer;
 
 export interface NodeQueueJob {
   readonly data: unknown;

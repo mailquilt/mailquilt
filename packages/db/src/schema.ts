@@ -524,6 +524,7 @@ export const lists = pgTable(
       .default("Subscribe"),
     signupFormSuccessMessage: text("signup_form_success_message"),
     lastImportedAt: timestamp("last_imported_at", { withTimezone: true }),
+    lastSentAt: timestamp("last_sent_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -946,9 +947,18 @@ export const campaigns = pgTable(
     replyTo: text("reply_to"),
     providerConnectionId: text("provider_connection_id"),
     html: text("html").notNull(),
+    sampleFirst: boolean("sample_first").notNull().default(false),
+    sampleSize: integer("sample_size"),
+    sampleEvaluateAt: timestamp("sample_evaluate_at", { withTimezone: true }),
+    sampleEvaluatedAt: timestamp("sample_evaluated_at", { withTimezone: true }),
     trackOpens: boolean("track_opens").notNull().default(false),
     trackClicks: boolean("track_clicks").notNull().default(false),
     status: text("status").notNull().default("draft"),
+    pauseReason: text("pause_reason"),
+    pauseDetail: text("pause_detail"),
+    autoPauseOverriddenAt: timestamp("auto_pause_overridden_at", {
+      withTimezone: true,
+    }),
     recipientsTotal: integer("recipients_total").notNull().default(0),
     recipientsSent: integer("recipients_sent").notNull().default(0),
     recipientsFailed: integer("recipients_failed").notNull().default(0),
@@ -995,6 +1005,22 @@ export const campaigns = pgTable(
     check(
       "campaigns_recipients_counts_check",
       sql`${table.recipientsTotal} >= 0 and ${table.recipientsSent} >= 0 and ${table.recipientsFailed} >= 0 and ${table.recipientsSent} + ${table.recipientsFailed} <= ${table.recipientsTotal}`
+    ),
+    check(
+      "campaigns_pause_reason_check",
+      sql`${table.pauseReason} is null or ${table.pauseReason} in ('manual', 'complaint-rate', 'hard-bounce-rate', 'sample-failed')`
+    ),
+    check(
+      "campaigns_pause_detail_pair_check",
+      sql`coalesce(${table.pauseReason} in ('complaint-rate', 'hard-bounce-rate', 'sample-failed'), false) = (${table.pauseDetail} is not null) and (${table.pauseDetail} is null or btrim(${table.pauseDetail}) <> '')`
+    ),
+    check(
+      "campaigns_sample_size_check",
+      sql`${table.sampleSize} is null or ${table.sampleSize} > 0`
+    ),
+    check(
+      "campaigns_sample_state_check",
+      sql`(${table.sampleSize} is null or ${table.sampleFirst}) and (${table.sampleEvaluateAt} is null or ${table.sampleSize} is not null) and (${table.sampleEvaluatedAt} is null or ${table.sampleSize} is not null)`
     ),
   ]
 );
@@ -1050,6 +1076,7 @@ export const campaignRecipients = pgTable(
     contactId: text("contact_id").notNull(),
     email: text("email"),
     batch: integer("batch").notNull(),
+    isSample: boolean("is_sample").notNull().default(false),
     status: text("status").notNull().default("queued"),
     providerMessageId: text("provider_message_id"),
     failureReason: text("failure_reason"),

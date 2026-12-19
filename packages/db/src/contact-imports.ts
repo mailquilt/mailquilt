@@ -71,6 +71,50 @@ import {
 
 const FIELD_UPSERT_CHUNK_SIZE = 2000;
 
+const NO_IMPORTED_LISTS: readonly string[] = [];
+
+const emptyBatchOutcome = (cleanupStagedRows: boolean, retry = false) => ({
+  cleanupStagedRows,
+  hasMore: false,
+  importedListIds: NO_IMPORTED_LISTS,
+  retry,
+});
+
+const skippedBatchOutcome = (
+  importRow:
+    | {
+        readonly mapping: unknown;
+        readonly processedRows: number;
+        readonly status: string;
+      }
+    | undefined,
+  peekedProcessedRows: number | null
+) => {
+  if (importRow === undefined) {
+    return emptyBatchOutcome(false);
+  }
+
+  if (importRow.status === "completed") {
+    return emptyBatchOutcome(true);
+  }
+
+  const runnable =
+    importRow.status === "queued" || importRow.status === "processing";
+
+  if (!runnable || importRow.mapping === null) {
+    return emptyBatchOutcome(false);
+  }
+
+  if (
+    peekedProcessedRows !== null &&
+    importRow.processedRows !== peekedProcessedRows
+  ) {
+    return emptyBatchOutcome(false, true);
+  }
+
+  return null;
+};
+
 const SUBSCRIPTION_INSERT_CHUNK_SIZE = 2000;
 
 const PRUNE_IMPORT_BATCH_SIZE = 500;
@@ -1310,6 +1354,7 @@ export const ContactImportsLive = Layer.effect(
           let outcome: {
             readonly cleanupStagedRows: boolean;
             readonly hasMore: boolean;
+            readonly importedListIds: readonly string[];
           };
 
           for (;;) {
@@ -1401,50 +1446,17 @@ export const ContactImportsLive = Layer.effect(
                     .for("no key update")
                     .pipe(Effect.orDie);
 
-                  if (importRow === undefined) {
-                    return {
-                      cleanupStagedRows: false,
-                      hasMore: false,
-                      retry: false,
-                    };
+                  const earlyOutcome = skippedBatchOutcome(
+                    importRow,
+                    peekedProcessedRows
+                  );
+
+                  if (earlyOutcome !== null) {
+                    return earlyOutcome;
                   }
 
-                  if (importRow.status === "completed") {
-                    return {
-                      cleanupStagedRows: true,
-                      hasMore: false,
-                      retry: false,
-                    };
-                  }
-
-                  if (
-                    importRow.status !== "queued" &&
-                    importRow.status !== "processing"
-                  ) {
-                    return {
-                      cleanupStagedRows: false,
-                      hasMore: false,
-                      retry: false,
-                    };
-                  }
-
-                  if (importRow.mapping === null) {
-                    return {
-                      cleanupStagedRows: false,
-                      hasMore: false,
-                      retry: false,
-                    };
-                  }
-
-                  if (
-                    peekedProcessedRows !== null &&
-                    importRow.processedRows !== peekedProcessedRows
-                  ) {
-                    return {
-                      cleanupStagedRows: false,
-                      hasMore: false,
-                      retry: true,
-                    };
+                  if (importRow === undefined || importRow.mapping === null) {
+                    return emptyBatchOutcome(false);
                   }
 
                   const mapping = decodeMapping(importRow.mapping);
@@ -1486,6 +1498,10 @@ export const ContactImportsLive = Layer.effect(
                     return {
                       cleanupStagedRows: true,
                       hasMore: false,
+                      importedListIds:
+                        importRow.createdCount + importRow.updatedCount > 0
+                          ? listIds
+                          : NO_IMPORTED_LISTS,
                       retry: false,
                     };
                   }
@@ -1632,9 +1648,19 @@ export const ContactImportsLive = Layer.effect(
                     yield* onContinue();
                   }
 
+                  const importedCount =
+                    importRow.createdCount +
+                    importRow.updatedCount +
+                    batchCreated +
+                    batchUpdated;
+
                   return {
                     cleanupStagedRows: isFinalBatch,
                     hasMore: !isFinalBatch,
+                    importedListIds:
+                      isFinalBatch && importedCount > 0
+                        ? targetLists.map((list) => list.id)
+                        : NO_IMPORTED_LISTS,
                     retry: false,
                   };
                 })
@@ -1645,6 +1671,22 @@ export const ContactImportsLive = Layer.effect(
               outcome = attempt;
               break;
             }
+          }
+
+          if (outcome.importedListIds.length > 0) {
+            yield* db
+              .update(lists)
+              .set({
+                lastImportedAt: sql`greatest(coalesce(${lists.lastImportedAt}, now()), now())`,
+                updatedAt: sql`now()`,
+              })
+              .where(
+                and(
+                  eq(lists.organizationId, organization),
+                  inArray(lists.id, [...outcome.importedListIds])
+                )
+              )
+              .pipe(Effect.orDie);
           }
 
           // WARNING: delete staged rows outside the batch transaction in bounded batches so a 100,000-row import completion never exceeds the 30s statement_timeout; retries and daily pruning sweep any rows left if cleanup is interrupted after commit.

@@ -1,4 +1,8 @@
-import type { CheckedCampaignSend, RecipientOutcome } from "@repo/core";
+import type {
+  AutoPausedCampaign,
+  CheckedCampaignSend,
+  RecipientOutcome,
+} from "@repo/core";
 import { CampaignChanged, Campaigns, currentOrganizationId } from "@repo/core";
 import type {
   CampaignDraft,
@@ -9,6 +13,7 @@ import type {
 } from "@repo/domain";
 import {
   Campaign,
+  CampaignIdSchema,
   CampaignNotDraft,
   CampaignNotFound,
   CampaignNotSending,
@@ -17,6 +22,8 @@ import {
   CampaignReport,
   ContactIdSchema,
   duplicateCampaignSubject,
+  evaluateSampleHealth,
+  isFeedbackCapableProvider,
   newCampaignId,
   normalizeSenderName,
   NoSubscribedContacts,
@@ -24,6 +31,10 @@ import {
   PostalAddressRequired,
   ProviderConnectionIdSchema,
   ProviderConnectionNotFound,
+  SAMPLE_FIRST_MAX_SIZE,
+  SAMPLE_FIRST_MIN_RECIPIENTS,
+  SAMPLE_FIRST_MIN_SIZE,
+  SAMPLE_FIRST_RATE,
 } from "@repo/domain";
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -70,6 +81,45 @@ const parseBigIntCount = (value: bigint | number | string) => {
 const toUtcDateTime = (value: Date | string) =>
   DateTime.fromDateUnsafe(value instanceof Date ? value : new Date(value));
 
+const resumePlanFor = (
+  locked: {
+    readonly pauseReason: string | null;
+    readonly sampleEvaluateAt: Date | null;
+    readonly sampleEvaluatedAt: Date | null;
+    readonly sampleSize: number | null;
+  },
+  now: DateTime.Utc
+) => {
+  const wasAutoPaused =
+    locked.pauseReason === "complaint-rate" ||
+    locked.pauseReason === "hard-bounce-rate" ||
+    locked.pauseReason === "sample-failed";
+
+  const nowMs = DateTime.toEpochMillis(now);
+
+  const samplePending =
+    locked.sampleSize !== null && locked.sampleEvaluatedAt === null;
+
+  const stillWaitingOnSampleHold =
+    !wasAutoPaused &&
+    samplePending &&
+    locked.sampleEvaluateAt !== null &&
+    locked.sampleEvaluateAt.getTime() > nowMs;
+
+  const stillSendingSample =
+    !wasAutoPaused && samplePending && locked.sampleEvaluateAt === null;
+
+  const shouldMarkSampleEvaluated =
+    samplePending && !stillWaitingOnSampleHold && !stillSendingSample;
+
+  return {
+    shouldMarkSampleEvaluated,
+    stillSendingSample,
+    stillWaitingOnSampleHold,
+    wasAutoPaused,
+  };
+};
+
 const summaryColumns = {
   createdAt: campaigns.createdAt,
   failed: campaigns.recipientsFailed,
@@ -82,8 +132,14 @@ const summaryColumns = {
   listIds: sql<
     string[]
   >`array(select list_id from ${campaignLists} where campaign_id = ${campaigns.id} and not excluded order by list_id)`,
+  pauseDetail: campaigns.pauseDetail,
+  pauseReason: campaigns.pauseReason,
   providerConnectionId: campaigns.providerConnectionId,
   replyTo: campaigns.replyTo,
+  sampleEvaluateAt: campaigns.sampleEvaluateAt,
+  sampleEvaluatedAt: campaigns.sampleEvaluatedAt,
+  sampleFirst: campaigns.sampleFirst,
+  sampleSize: campaigns.sampleSize,
   scheduledAt: campaigns.scheduledAt,
   scheduleMissed: campaigns.scheduleMissed,
   scheduleTimeZone: campaigns.scheduleTimeZone,
@@ -108,7 +164,13 @@ interface SummaryRow {
   readonly listIds: readonly string[];
   readonly excludedListIds: readonly string[];
   readonly providerConnectionId: string | null;
+  readonly sampleFirst: boolean;
+  readonly sampleSize: number | null;
+  readonly sampleEvaluateAt: Date | null;
+  readonly sampleEvaluatedAt: Date | null;
   readonly status: string;
+  readonly pauseReason: string | null;
+  readonly pauseDetail: string | null;
   readonly total: number;
   readonly sent: number;
   readonly failed: number;
@@ -131,9 +193,15 @@ const toSummary = (row: SummaryRow) => ({
   excludedListIds: row.excludedListIds,
   id: row.id,
   listIds: row.listIds,
+  pauseDetail: row.pauseDetail,
+  pauseReason: row.pauseReason,
   providerConnectionId: row.providerConnectionId,
   recipients: { failed: row.failed, sent: row.sent, total: row.total },
   replyTo: row.replyTo,
+  sampleEvaluateAt: optionalDate(row.sampleEvaluateAt),
+  sampleEvaluatedAt: optionalDate(row.sampleEvaluatedAt),
+  sampleFirst: row.sampleFirst,
+  sampleSize: row.sampleSize,
   schedule:
     row.scheduledAt === null
       ? null
@@ -165,12 +233,16 @@ const matchesCheckedSend = (checked: CheckedCampaignSend) =>
     eq(campaigns.trackClicks, checked.trackClicks)
   );
 
-const draftColumns = (draft: typeof CampaignDraft.Type) => ({
+const isSesProvider = (provider: string) =>
+  provider === "ses" && isFeedbackCapableProvider("ses");
+
+const draftColumns = (draft: typeof CampaignDraft.Type, provider: string) => ({
   fromEmail: draft.from.email,
   fromName: normalizeSenderName(draft.from.name),
   html: draft.html,
   providerConnectionId: draft.providerConnectionId,
   replyTo: draft.replyTo ?? null,
+  sampleFirst: isSesProvider(provider) ? (draft.sampleFirst ?? false) : false,
   subject: draft.subject,
   trackClicks: draft.trackClicks ?? false,
   trackOpens: draft.trackOpens ?? false,
@@ -259,7 +331,10 @@ const requireConnection = (
   id: ProviderConnectionId
 ) =>
   db
-    .select({ id: providerConnections.id })
+    .select({
+      id: providerConnections.id,
+      provider: providerConnections.provider,
+    })
     .from(providerConnections)
     .where(
       and(
@@ -273,7 +348,7 @@ const requireConnection = (
       Effect.flatMap(([row]) =>
         row === undefined
           ? Effect.fail(new ProviderConnectionNotFound())
-          : Effect.void
+          : Effect.succeed(row)
       )
     );
 
@@ -428,28 +503,53 @@ export const CampaignsLive = Layer.effect(
 
     // WARNING: run after the outcomes it counts commit, never in their transaction, or it would miss another batch's outcomes committing at the same time, and the Campaign would stay sending.
     const finishIfDone = (organization: OrganizationId, id: CampaignId) =>
-      db
-        .update(campaigns)
-        .set({ sentAt: sql`now()`, status: "sent", updatedAt: sql`now()` })
-        .where(
-          and(
-            inOrganization(organization, id),
-            inArray(campaigns.status, ["sending", "paused"]),
-            sql`${campaigns.recipientsSent} + ${campaigns.recipientsFailed} >= ${campaigns.recipientsTotal}`
+      Effect.gen(function* finishCampaign() {
+        const rows = yield* db
+          .update(campaigns)
+          .set({
+            pauseDetail: null,
+            pauseReason: null,
+            sentAt: sql`now()`,
+            status: "sent",
+            updatedAt: sql`now()`,
+          })
+          .where(
+            and(
+              inOrganization(organization, id),
+              inArray(campaigns.status, ["sending", "paused"]),
+              sql`${campaigns.recipientsSent} + ${campaigns.recipientsFailed} >= ${campaigns.recipientsTotal}`
+            )
           )
-        )
-        .returning({
-          provider: sql<string | null>`(
-            select pc.provider
-            from ${providerConnections} pc
-            where pc.organization_id = ${campaigns.organizationId}
-              and pc.id = ${campaigns.providerConnectionId}
-          )`,
-          recipientsFailed: campaigns.recipientsFailed,
-          recipientsSent: campaigns.recipientsSent,
-          sendingStartedAt: campaigns.sendingStartedAt,
-          sentAt: campaigns.sentAt,
-        });
+          .returning({
+            provider: sql<string | null>`(
+              select pc.provider
+              from ${providerConnections} pc
+              where pc.organization_id = ${campaigns.organizationId}
+                and pc.id = ${campaigns.providerConnectionId}
+            )`,
+            recipientsFailed: campaigns.recipientsFailed,
+            recipientsSent: campaigns.recipientsSent,
+            sendingStartedAt: campaigns.sendingStartedAt,
+            sentAt: campaigns.sentAt,
+          });
+
+        if (rows.length > 0) {
+          yield* db.execute(sql`
+            update ${listsTable}
+            set last_sent_at = greatest(coalesce(last_sent_at, now()), now()),
+              updated_at = now()
+            where organization_id = ${organization}
+              and id in (
+                select list_id from ${campaignLists}
+                where organization_id = ${organization}
+                  and campaign_id = ${id}
+                  and not excluded
+              )
+          `);
+        }
+
+        return rows;
+      });
 
     // WARNING: moving to the status it's already in answers with the Campaign, so a second click, or two members at once, aren't refused. One whose every email was recorded is done though not yet marked sent, so it's marked sent and refused rather than paused or cancelled.
     const moveSending = (
@@ -462,9 +562,19 @@ export const CampaignsLive = Layer.effect(
         const moved = yield* db
           .transaction(() =>
             Effect.gen(function* moveInsideTransaction() {
+              const setValues =
+                to === "paused"
+                  ? {
+                      pauseDetail: sql`case when ${campaigns.status} = 'paused' then ${campaigns.pauseDetail} else null end`,
+                      pauseReason: sql`case when ${campaigns.status} = 'paused' then ${campaigns.pauseReason} else 'manual' end`,
+                      status: to,
+                      updatedAt: sql`now()`,
+                    }
+                  : { status: to, updatedAt: sql`now()` };
+
               const [updated] = yield* db
                 .update(campaigns)
-                .set({ status: to, updatedAt: sql`now()` })
+                .set(setValues)
                 .where(
                   and(
                     inOrganization(organization, id),
@@ -524,7 +634,8 @@ export const CampaignsLive = Layer.effect(
                   [...draft.listIds, ...draft.excludedListIds],
                   { lock: true }
                 );
-                yield* requireConnection(
+
+                const connection = yield* requireConnection(
                   db,
                   organization,
                   draft.providerConnectionId
@@ -533,7 +644,7 @@ export const CampaignsLive = Layer.effect(
                 yield* db
                   .insert(campaigns)
                   .values({
-                    ...draftColumns(draft),
+                    ...draftColumns(draft, connection.provider),
                     id,
                     organizationId: organization,
                   })
@@ -599,6 +710,7 @@ export const CampaignsLive = Layer.effect(
                     html: campaigns.html,
                     providerConnectionId: campaigns.providerConnectionId,
                     replyTo: campaigns.replyTo,
+                    sampleFirst: campaigns.sampleFirst,
                     subject: campaigns.subject,
                     trackClicks: campaigns.trackClicks,
                     trackOpens: campaigns.trackOpens,
@@ -639,16 +751,23 @@ export const CampaignsLive = Layer.effect(
                   .insert(campaigns)
                   .values({
                     ...NO_SCHEDULE,
+                    autoPauseOverriddenAt: null,
                     fromEmail: source.fromEmail,
                     fromName: source.fromName,
                     html: source.html,
                     id: copyId,
                     organizationId: organization,
+                    pauseDetail: null,
+                    pauseReason: null,
                     providerConnectionId,
                     recipientsFailed: 0,
                     recipientsSent: 0,
                     recipientsTotal: 0,
                     replyTo: source.replyTo,
+                    sampleEvaluateAt: null,
+                    sampleEvaluatedAt: null,
+                    sampleFirst: source.sampleFirst,
+                    sampleSize: null,
                     sendingStartedAt: null,
                     sentAt: null,
                     status: "draft",
@@ -894,7 +1013,7 @@ export const CampaignsLive = Layer.effect(
           );
         }),
 
-      resume: (id, enqueue) =>
+      resume: (id, now, enqueue) =>
         db
           .transaction(() =>
             Effect.gen(function* resume() {
@@ -902,26 +1021,56 @@ export const CampaignsLive = Layer.effect(
 
               yield* requireNotSuspended(db, organization);
 
-              const [resumed] = yield* db
-                .update(campaigns)
-                .set({ status: "sending", updatedAt: sql`now()` })
-                .where(
-                  and(
-                    inOrganization(organization, id),
-                    eq(campaigns.status, "paused")
-                  )
-                )
-                .returning({ id: campaigns.id })
+              const [locked] = yield* db
+                .select({
+                  autoPauseOverriddenAt: campaigns.autoPauseOverriddenAt,
+                  id: campaigns.id,
+                  pauseReason: campaigns.pauseReason,
+                  sampleEvaluateAt: campaigns.sampleEvaluateAt,
+                  sampleEvaluatedAt: campaigns.sampleEvaluatedAt,
+                  sampleSize: campaigns.sampleSize,
+                  status: campaigns.status,
+                })
+                .from(campaigns)
+                .where(inOrganization(organization, id))
+                .for("update")
                 .pipe(Effect.orDie);
 
-              if (resumed === undefined) {
-                const current = yield* one(organization, id);
+              if (locked === undefined) {
+                return yield* new CampaignNotFound();
+              }
 
-                if (current.status !== "sending") {
-                  return yield* new CampaignNotSending();
-                }
+              if (locked.status === "sending") {
+                return yield* one(organization, id).pipe(Effect.orDie);
+              }
 
-                return current;
+              if (locked.status !== "paused") {
+                return yield* new CampaignNotSending();
+              }
+
+              const plan = resumePlanFor(locked, now);
+
+              yield* db
+                .update(campaigns)
+                .set({
+                  autoPauseOverriddenAt: plan.wasAutoPaused
+                    ? sql`now()`
+                    : locked.autoPauseOverriddenAt,
+                  pauseDetail: null,
+                  pauseReason: null,
+                  sampleEvaluatedAt: plan.shouldMarkSampleEvaluated
+                    ? sql`now()`
+                    : locked.sampleEvaluatedAt,
+                  status: "sending",
+                  updatedAt: sql`now()`,
+                })
+                .where(inOrganization(organization, id))
+                .pipe(Effect.orDie);
+
+              if (plan.stillWaitingOnSampleHold) {
+                yield* enqueue([]);
+
+                return yield* one(organization, id).pipe(Effect.orDie);
               }
 
               const unfinished = yield* db
@@ -931,13 +1080,16 @@ export const CampaignsLive = Layer.effect(
                   and(
                     eq(campaignRecipients.organizationId, organization),
                     eq(campaignRecipients.campaignId, id),
-                    inArray(campaignRecipients.status, ["queued", "sending"])
+                    inArray(campaignRecipients.status, ["queued", "sending"]),
+                    plan.stillSendingSample
+                      ? eq(campaignRecipients.isSample, true)
+                      : undefined
                   )
                 )
                 .orderBy(asc(campaignRecipients.batch))
                 .pipe(Effect.orDie);
 
-              if (unfinished.length === 0) {
+              if (unfinished.length === 0 && !plan.stillSendingSample) {
                 yield* finishIfDone(organization, id).pipe(Effect.orDie);
               }
 
@@ -1191,7 +1343,14 @@ export const CampaignsLive = Layer.effect(
             );
         }).pipe(Effect.orDie),
 
-      settleBatch: (id, batch, claimedBefore, cutOff) =>
+      settleBatch: (
+        id,
+        batch,
+        claimedBefore,
+        cutOff,
+        sampleEvaluateAt,
+        scheduleSampleEvaluation
+      ) =>
         Effect.gen(function* settleBatch() {
           const organization = yield* currentOrganizationId;
 
@@ -1217,6 +1376,39 @@ export const CampaignsLive = Layer.effect(
           `);
 
           const [finished] = yield* finishIfDone(organization, id);
+
+          // WARNING: schedule the 30-minute sample health check atomically with setting `sample_evaluate_at` so concurrent sample batches schedule `EvaluateCampaignSample` at most once (ADR 0017).
+          if (finished === undefined) {
+            yield* db.transaction(() =>
+              Effect.gen(function* maybeScheduleSampleEval() {
+                const { rows: scheduledRows } = yield* db.execute<{
+                  readonly id: string;
+                }>(sql`
+                  update ${campaigns}
+                  set sample_evaluate_at = ${DateTime.formatIso(sampleEvaluateAt)}::timestamptz,
+                    updated_at = now()
+                  where organization_id = ${organization}
+                    and id = ${id}
+                    and status = 'sending'
+                    and sample_size is not null
+                    and sample_evaluate_at is null
+                    and sample_evaluated_at is null
+                    and not exists (
+                      select 1 from ${campaignRecipients}
+                      where organization_id = ${organization}
+                        and campaign_id = ${id}
+                        and is_sample
+                        and status in ('queued', 'sending')
+                    )
+                  returning id
+                `);
+
+                if (scheduledRows.length > 0) {
+                  yield* scheduleSampleEvaluation(sampleEvaluateAt);
+                }
+              })
+            );
+          }
 
           // WARNING: a recipient another delivery put back in the queue after this one read the batch is unfinished too; counting only claims would let this delivery succeed and leave them queued with no delivery left to send them.
           const { rows } = yield* db.execute<{
@@ -1265,6 +1457,131 @@ export const CampaignsLive = Layer.effect(
           };
         }).pipe(Effect.orDie),
 
+      evaluateSample: (id, evaluateAt, enqueueRemainder) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* evaluateCampaignSampleTx() {
+              const organization = yield* currentOrganizationId;
+
+              const [org] = yield* db
+                .select({ suspendedAt: organizations.suspendedAt })
+                .from(organizations)
+                .where(eq(organizations.id, organization))
+                .for("share")
+                .pipe(Effect.orDie);
+
+              if (org !== undefined && org.suspendedAt !== null) {
+                return Option.none<AutoPausedCampaign>();
+              }
+
+              const [campaign] = yield* db
+                .select({
+                  id: campaigns.id,
+                  recipientsFailed: campaigns.recipientsFailed,
+                  recipientsSent: campaigns.recipientsSent,
+                  recipientsTotal: campaigns.recipientsTotal,
+                  sampleEvaluateAt: campaigns.sampleEvaluateAt,
+                  sampleEvaluatedAt: campaigns.sampleEvaluatedAt,
+                  sampleSize: campaigns.sampleSize,
+                  status: campaigns.status,
+                  subject: campaigns.subject,
+                })
+                .from(campaigns)
+                .where(inOrganization(organization, id))
+                .for("update")
+                .pipe(Effect.orDie);
+
+              if (
+                campaign === undefined ||
+                campaign.status !== "sending" ||
+                campaign.sampleSize === null ||
+                campaign.sampleEvaluateAt === null ||
+                campaign.sampleEvaluatedAt !== null ||
+                campaign.sampleEvaluateAt.getTime() !==
+                  DateTime.toEpochMillis(evaluateAt)
+              ) {
+                return Option.none<AutoPausedCampaign>();
+              }
+
+              const [totals] = yield* db
+                .select({
+                  complained: campaignTotals.complained,
+                  hardBounced: campaignTotals.hardBounced,
+                  sent: campaignTotals.sent,
+                })
+                .from(campaignTotals)
+                .where(
+                  and(
+                    eq(campaignTotals.organizationId, organization),
+                    eq(campaignTotals.campaignId, id)
+                  )
+                )
+                .pipe(Effect.orDie);
+
+              const breach = evaluateSampleHealth({
+                complained: totals?.complained ?? 0,
+                hardBounced: totals?.hardBounced ?? 0,
+                sent: totals?.sent ?? 0,
+              });
+
+              if (breach !== null) {
+                yield* db
+                  .update(campaigns)
+                  .set({
+                    pauseDetail: breach.detail,
+                    pauseReason: breach.reason,
+                    sampleEvaluatedAt: sql`now()`,
+                    status: "paused",
+                    updatedAt: sql`now()`,
+                  })
+                  .where(inOrganization(organization, id))
+                  .pipe(Effect.orDie);
+
+                return Option.some<AutoPausedCampaign>({
+                  campaignId: CampaignIdSchema.make(campaign.id),
+                  campaignSubject: campaign.subject,
+                  detail: breach.detail,
+                  reason: breach.reason,
+                  remaining: Math.max(
+                    0,
+                    campaign.recipientsTotal -
+                      campaign.recipientsSent -
+                      campaign.recipientsFailed
+                  ),
+                });
+              }
+
+              yield* db
+                .update(campaigns)
+                .set({
+                  sampleEvaluatedAt: sql`now()`,
+                  updatedAt: sql`now()`,
+                })
+                .where(inOrganization(organization, id))
+                .pipe(Effect.orDie);
+
+              const remaining = yield* db
+                .selectDistinct({ batch: campaignRecipients.batch })
+                .from(campaignRecipients)
+                .where(
+                  and(
+                    eq(campaignRecipients.organizationId, organization),
+                    eq(campaignRecipients.campaignId, id),
+                    inArray(campaignRecipients.status, ["queued", "sending"])
+                  )
+                )
+                .orderBy(asc(campaignRecipients.batch))
+                .pipe(Effect.orDie);
+
+              yield* remaining.length === 0
+                ? finishIfDone(organization, id).pipe(Effect.orDie)
+                : enqueueRemainder(remaining.map((row) => row.batch));
+
+              return Option.none<AutoPausedCampaign>();
+            })
+          )
+          .pipe(Effect.orDie),
+
       startSending: (id, batchSize, checked, enqueue, scheduledAt) =>
         db
           .transaction(() =>
@@ -1303,6 +1620,7 @@ export const CampaignsLive = Layer.effect(
                 )
                 .returning({
                   providerConnectionId: campaigns.providerConnectionId,
+                  sampleFirst: campaigns.sampleFirst,
                 })
                 .pipe(Effect.orDie);
 
@@ -1325,7 +1643,10 @@ export const CampaignsLive = Layer.effect(
               }
 
               const [connection] = yield* db
-                .select({ id: providerConnections.id })
+                .select({
+                  id: providerConnections.id,
+                  provider: providerConnections.provider,
+                })
                 .from(providerConnections)
                 .where(
                   and(
@@ -1348,20 +1669,97 @@ export const CampaignsLive = Layer.effect(
                 return yield* new PostalAddressRequired();
               }
 
-              const snapshot = yield* db
-                .execute<{ readonly recipients: number }>(sql`
-                  with snapshot as (
-                    insert into ${campaignRecipients} (organization_id, campaign_id, contact_id, email, batch)
-                    select ${organization}, ${id}, r.id, r.email,
-                      (row_number() over (order by r.id) - 1) / ${batchSize}
-                    from (${recipientsOf(organization, listsOfCampaign(organization, id))}) as r
-                    returning 1
-                  )
-                  select count(*)::int as recipients from snapshot
-                `)
-                .pipe(Effect.orDie);
+              const useSampleFirst =
+                started.sampleFirst && isSesProvider(connection.provider);
 
-              const recipients = snapshot.rows[0]?.recipients ?? 0;
+              let recipients = 0;
+              let sampleSize: number | null = null;
+              let batchesToEnqueue = 0;
+
+              if (useSampleFirst) {
+                const snapshot = yield* db
+                  .execute<{
+                    readonly last_batch: number;
+                    readonly last_sample_batch: number;
+                    readonly recipients: number;
+                    readonly sample_size: number;
+                  }>(sql`
+                    with eligible as (
+                      select r.id, r.email,
+                        row_number() over (order by random()) as rn,
+                        count(*) over ()::int as total_count
+                      from (${recipientsOf(organization, listsOfCampaign(organization, id))}) as r
+                    ),
+                    sized as (
+                      select id, email, rn,
+                        case
+                          when total_count >= ${SAMPLE_FIRST_MIN_RECIPIENTS}
+                            then least(
+                              ${SAMPLE_FIRST_MAX_SIZE},
+                              greatest(
+                                ${SAMPLE_FIRST_MIN_SIZE},
+                                round(total_count * ${SAMPLE_FIRST_RATE}::numeric)::int
+                              )
+                            )
+                          else 0
+                        end as sample_count
+                      from eligible
+                    ),
+                    snapshot as (
+                      insert into ${campaignRecipients} (organization_id, campaign_id, contact_id, email, batch, is_sample)
+                      select
+                        ${organization},
+                        ${id},
+                        id,
+                        email,
+                        case
+                          when sample_count > 0 and rn <= sample_count
+                            then ((rn - 1) / ${batchSize})::int
+                          when sample_count > 0
+                            then (ceil(sample_count::numeric / ${batchSize})::int + ((rn - sample_count - 1) / ${batchSize})::int)
+                          else ((rn - 1) / ${batchSize})::int
+                        end,
+                        (sample_count > 0 and rn <= sample_count)
+                      from sized
+                      returning batch, is_sample
+                    )
+                    select
+                      count(*)::int as recipients,
+                      count(*) filter (where is_sample)::int as sample_size,
+                      coalesce(max(batch) filter (where is_sample), -1)::int as last_sample_batch,
+                      coalesce(max(batch), -1)::int as last_batch
+                    from snapshot
+                  `)
+                  .pipe(Effect.orDie);
+
+                const [row] = snapshot.rows;
+
+                recipients = row?.recipients ?? 0;
+
+                if (row !== undefined && row.sample_size > 0) {
+                  sampleSize = row.sample_size;
+                  batchesToEnqueue = row.last_sample_batch + 1;
+                } else {
+                  batchesToEnqueue =
+                    row === undefined ? 0 : Math.max(0, row.last_batch + 1);
+                }
+              } else {
+                const snapshot = yield* db
+                  .execute<{ readonly recipients: number }>(sql`
+                    with snapshot as (
+                      insert into ${campaignRecipients} (organization_id, campaign_id, contact_id, email, batch)
+                      select ${organization}, ${id}, r.id, r.email,
+                        (row_number() over (order by r.id) - 1) / ${batchSize}
+                      from (${recipientsOf(organization, listsOfCampaign(organization, id))}) as r
+                      returning 1
+                    )
+                    select count(*)::int as recipients from snapshot
+                  `)
+                  .pipe(Effect.orDie);
+
+                recipients = snapshot.rows[0]?.recipients ?? 0;
+                batchesToEnqueue = Math.ceil(recipients / batchSize);
+              }
 
               if (recipients === 0) {
                 return yield* new NoSubscribedContacts();
@@ -1369,11 +1767,14 @@ export const CampaignsLive = Layer.effect(
 
               yield* db
                 .update(campaigns)
-                .set({ recipientsTotal: recipients })
+                .set({
+                  recipientsTotal: recipients,
+                  sampleSize,
+                })
                 .where(inOrganization(organization, id))
                 .pipe(Effect.orDie);
 
-              yield* enqueue(Math.ceil(recipients / batchSize));
+              yield* enqueue(batchesToEnqueue);
 
               return yield* one(organization, id).pipe(Effect.orDie);
             })
@@ -1506,7 +1907,8 @@ export const CampaignsLive = Layer.effect(
                 [...draft.listIds, ...draft.excludedListIds],
                 { lock: true }
               );
-              yield* requireConnection(
+
+              const connection = yield* requireConnection(
                 db,
                 organization,
                 draft.providerConnectionId
@@ -1514,7 +1916,10 @@ export const CampaignsLive = Layer.effect(
 
               const [row] = yield* db
                 .update(campaigns)
-                .set({ ...draftColumns(draft), updatedAt: sql`now()` })
+                .set({
+                  ...draftColumns(draft, connection.provider),
+                  updatedAt: sql`now()`,
+                })
                 .where(
                   and(
                     inOrganization(organization, id),

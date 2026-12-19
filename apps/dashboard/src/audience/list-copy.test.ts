@@ -20,6 +20,8 @@ const makeList = (id: string, name: string, doubleOptIn: boolean) =>
     createdAt: DateTime.makeUnsafe("2026-11-02T09:00:00.000Z"),
     doubleOptIn,
     id,
+    lastImportedAt: null,
+    lastSentAt: null,
     name,
     signupFormUrl: null,
     subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },

@@ -82,6 +82,25 @@ export {
 export type { CampaignStatus } from "./campaign-content.ts";
 
 export {
+  computeSampleSize,
+  evaluateDeliveryHealth,
+  evaluateSampleHealth,
+  exceedsComplaintRateLimit,
+  exceedsHardBounceRateLimit,
+  formatComplaintRate,
+  formatHardBounceRate,
+  isAutoPauseReason,
+  isFeedbackCapableProvider,
+  SAMPLE_FIRST_MAX_SIZE,
+  SAMPLE_FIRST_MIN_RECIPIENTS,
+  SAMPLE_FIRST_MIN_SIZE,
+  SAMPLE_FIRST_RATE,
+  SAMPLE_FIRST_WAIT_MINUTES,
+} from "./campaign-guardrails.ts";
+
+export type { AutoPauseReason } from "./campaign-guardrails.ts";
+
+export {
   postalAddressLine,
   withFooterHtml,
   withFooterText,
@@ -652,6 +671,8 @@ export { SystemMailerFromEnvironment } from "./system-mailer-from-environment.ts
 export { TelemetryDisabledByEnvironment } from "./telemetry-disabled-by-environment.ts";
 
 export {
+  campaignAutoPausedEmailContent,
+  campaignAutoPausedEmailSubject,
   EMAIL_LOGO_PATH,
   emailVerificationContent,
   invitationEmailContent,

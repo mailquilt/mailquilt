@@ -27,6 +27,8 @@ export class List extends Schema.Class<List>("List")({
   doubleOptIn: Schema.Boolean,
   confirmationEmail: ConfirmationEmail,
   signupFormUrl: Schema.NullOr(Schema.String),
+  lastImportedAt: Schema.NullOr(Schema.DateTimeUtc),
+  lastSentAt: Schema.NullOr(Schema.DateTimeUtc),
   createdAt: Schema.DateTimeUtc,
   subscriptions: Schema.Struct({
     subscribed: Count,

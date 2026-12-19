@@ -1,9 +1,13 @@
 import { currentOrganizationId, DeliveryFeedback } from "@repo/core";
-import type { SesFeedbackKind } from "@repo/core";
-import { newSuppressionId } from "@repo/domain";
+import type { AutoPausedCampaign, SesFeedbackKind } from "@repo/core";
+import {
+  CampaignIdSchema,
+  evaluateDeliveryHealth,
+  newSuppressionId,
+} from "@repo/domain";
 import type { OrganizationId } from "@repo/domain";
 import { sql } from "drizzle-orm";
-import { DateTime, Effect, Layer } from "effect";
+import { DateTime, Effect, Layer, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
@@ -201,7 +205,7 @@ export const DeliveryFeedbackLive = Layer.effect(
     ) =>
       Effect.gen(function* recordForRecipient() {
         if (alreadyRecorded(recipient, kind)) {
-          return;
+          return Option.none<AutoPausedCampaign>();
         }
 
         const alreadyBounced =
@@ -227,7 +231,11 @@ export const DeliveryFeedbackLive = Layer.effect(
           )
         `);
 
-        yield* db.execute(sql`
+        const { rows: updatedTotals } = yield* db.execute<{
+          readonly complained: number;
+          readonly hard_bounced: number;
+          readonly sent: number;
+        }>(sql`
           insert into campaign_totals (
             organization_id,
             campaign_id,
@@ -250,6 +258,7 @@ export const DeliveryFeedbackLive = Layer.effect(
               soft_bounced = campaign_totals.soft_bounced + excluded.soft_bounced,
               complained = campaign_totals.complained + excluded.complained,
               updated_at = now()
+          returning sent, hard_bounced, complained
         `);
 
         if (bouncedDelta > 0 || complainedDelta > 0) {
@@ -274,6 +283,68 @@ export const DeliveryFeedbackLive = Layer.effect(
         if (recipient.email !== null) {
           yield* suppressIfNeeded(organization, recipient.email, kind);
         }
+
+        if (kind !== "hard-bounce" && kind !== "complaint") {
+          return Option.none<AutoPausedCampaign>();
+        }
+
+        const [totals] = updatedTotals;
+
+        if (totals === undefined) {
+          return Option.none<AutoPausedCampaign>();
+        }
+
+        const breach = evaluateDeliveryHealth({
+          complained: totals.complained,
+          enforceMinSent: true,
+          hardBounced: totals.hard_bounced,
+          sent: totals.sent,
+        });
+
+        if (breach === null) {
+          return Option.none<AutoPausedCampaign>();
+        }
+
+        // WARNING: the conditional update locks the Campaign row so concurrent feedback events can transition `sending` -> `paused` at most once and never send duplicate owner alerts. Campaigns currently in a 30-minute sample hold (`sample_evaluate_at is not null and sample_evaluated_at is null`) have no in-flight sends and are evaluated with `sample-failed` by `EvaluateCampaignSample`.
+        const { rows: pausedRows } = yield* db.execute<{
+          readonly id: string;
+          readonly recipients_failed: number;
+          readonly recipients_sent: number;
+          readonly recipients_total: number;
+          readonly subject: string;
+        }>(sql`
+          update campaigns
+          set status = 'paused',
+            pause_reason = ${breach.reason},
+            pause_detail = ${breach.detail},
+            updated_at = now()
+          where organization_id = ${organization}
+            and id = ${recipient.campaign_id}
+            and status = 'sending'
+            and auto_pause_overridden_at is null
+            and (sample_evaluate_at is null or sample_evaluated_at is not null)
+            and recipients_sent + recipients_failed < recipients_total
+          returning id, subject, recipients_total, recipients_sent, recipients_failed
+        `);
+
+        const [paused] = pausedRows;
+
+        if (paused === undefined) {
+          return Option.none<AutoPausedCampaign>();
+        }
+
+        return Option.some<AutoPausedCampaign>({
+          campaignId: CampaignIdSchema.make(paused.id),
+          campaignSubject: paused.subject,
+          detail: breach.detail,
+          reason: breach.reason,
+          remaining: Math.max(
+            0,
+            paused.recipients_total -
+              paused.recipients_sent -
+              paused.recipients_failed
+          ),
+        });
       });
 
     const pruneAndClaimSnsMessage = (
@@ -341,7 +412,7 @@ export const DeliveryFeedbackLive = Layer.effect(
               );
 
               if (!fresh) {
-                return;
+                return Option.none<AutoPausedCampaign>();
               }
 
               // WARNING: the recipient's row is locked in a statement of its own, so a second copy of this bounce in another SNS message waits here, and its check below then sees this one's event.
@@ -364,9 +435,7 @@ export const DeliveryFeedbackLive = Layer.effect(
               const [recipient] = recipients;
 
               if (recipient !== undefined) {
-                yield* recordFor(organization, recipient, feedback.kind);
-
-                return;
+                return yield* recordFor(organization, recipient, feedback.kind);
               }
 
               const { rows: confirmations } =
@@ -389,6 +458,8 @@ export const DeliveryFeedbackLive = Layer.effect(
                 confirmations[0],
                 feedback.kind
               );
+
+              return Option.none<AutoPausedCampaign>();
             })
           )
           .pipe(Effect.orDie),

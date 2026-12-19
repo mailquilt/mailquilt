@@ -7,7 +7,10 @@ import type { OrganizationId, ProviderConnectionId } from "@repo/domain";
 import { Context, DateTime, Duration, Effect, Option, Schema } from "effect";
 
 import { CurrentOrganization } from "./current-organization.ts";
-import { DeliveryFeedback } from "./delivery-feedback.ts";
+import {
+  DeliveryFeedback,
+  notifyOwnersCampaignAutoPaused,
+} from "./delivery-feedback.ts";
 import type { SesFeedback } from "./delivery-feedback.ts";
 import { InvalidSnsMessage } from "./invalid-sns-message.ts";
 import { InvalidToken } from "./invalid-token.ts";
@@ -220,8 +223,14 @@ export const receiveSesNotification = (
       message.type === "Notification" &&
       message.feedback._tag === "Some"
     ) {
-      yield* feedback
+      const autoPaused = yield* feedback
         .record({ expiresAt, id: message.id }, message.feedback.value)
         .pipe(inOrganizationOf(target));
+
+      if (Option.isSome(autoPaused)) {
+        yield* notifyOwnersCampaignAutoPaused(autoPaused.value).pipe(
+          inOrganizationOf(target)
+        );
+      }
     }
   });
