@@ -110,7 +110,7 @@ The policy P1 ships with.
 ## Launch sequence
 
 1. **End of P1 (`v0.1.0`, shipped 2026-12-18):** open-source release, plus a **free hosted beta** deployed on Hetzner Cloud in parallel with P2 engineering.
-2. **P2 Core (`v0.2.0` – `v0.4.0`):** incremental minor releases culminating in the **paid hosted launch (`v0.4.0`)**, once Mailquilt can genuinely replace Sendy, listmonk or Kit: Contact/List management, Tags, Segments, file-export importers, address checks, and deliverability guardrails (`v0.2.0`, shipped 2026-12-19), followed by Events, Incoming Webhooks, Transactional Messages, and Core Automations (`v0.3.0`), and Creem billing via Billing Accounts (`v0.4.0`).
+2. **P2 Core (`v0.2.0` – `v0.4.0`):** incremental minor releases culminating in the **paid hosted launch (`v0.4.0`)**, once Mailquilt can genuinely replace Sendy, listmonk or Kit: Contact/List management, Tags, Segments, file-export importers, address checks, and deliverability guardrails (`v0.2.0`, shipped 2026-12-19), per-link click reporting, guided Tracking Domains, Events, Incoming Webhooks, Transactional Messages, and Core Automations (`v0.3.0`, shipped 2026-12-19), and Creem billing via Billing Accounts (`v0.4.0`).
 3. **P2b:** post-launch expansion (native Provider adapters, SMTP bounce-mailbox polling, content polish, public archive, outbound webhooks, SDK, and ecosystem plugins).
 4. **P3:** Commerce (Shopify and WooCommerce), deliverability tooling and more Integrations.
 5. **P4:** `ee/` features and the self-host Business license.
