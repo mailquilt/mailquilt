@@ -4,6 +4,36 @@ All notable changes to Mailquilt are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Mailquilt uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-19
+
+First Phase 2 Core release: full Contact and List management, append-only consent audit trails and GDPR JSON exports, Tags, live-SQL Segments, platform file-export importers, built-in and optional BYO ZeroBounce address checks, Sample-first sending, automatic Campaign pause guardrails, and Campaign duplication.
+
+### Added
+
+- **Contact & List management, consent logs & GDPR export**
+  - Dedicated Contact detail page (`/contacts/:contactId`) with case-insensitive email editing (409 conflict checks while preserving Subscriptions, Tags, and Opt-outs), manual List Subscription add/unsubscribe actions (never overriding `unsubscribed` or Opt-outs), and Contact deletion that preserves a non-removable `unsubscribed` Suppression and anonymizes `campaign_recipients.email` while keeping `campaign_totals` and ID-only `delivery_events` intact.
+  - Dedicated List detail page (`/lists/:listId`) with rename, subscriber counts, member listing, table row action menus on Contacts and Lists, and hard List deletion guarded by `409 ListInUse` when referenced by active (`scheduled`, `sending`, or `paused`) Campaigns or Segments.
+  - Append-only `contact_consent_events` audit log recorded transactionally across dashboard actions, imports, signup forms, double opt-in confirmations, unsubscribes, preference centers, and the Public API, paired with per-Contact GDPR JSON data export (`GET /api/organizations/:organizationId/contacts/:contactId/export`).
+
+- **Tags & live-SQL Segments**
+  - Organization-scoped flat Tags (`tag_…`, case-insensitive unique, up to 500 per Organization and 50 per Contact), dedicated `/tags` management page, Contact detail tagging, bulk Contact tag attach/detach actions, and `tags:read` / `tags:write` API scopes.
+  - Two-level `all`/`any` rule-based Segments (`seg_…`, up to 25 predicates) compiled to a single parameterized live SQL query with zero materialized cache, supporting email, typed custom fields, Tags, List Subscriptions, Opt-outs, `address_flags`, and engagement summaries, plus `segments:read` / `segments:write` scopes.
+  - Segment-targeted Campaigns supporting up to 10 target Segments and 10 excluded Segments alongside 20 included/excluded Lists (with Unsubscribe on Segment-only Campaigns recording an Opt-out).
+
+- **Platform importers & address hygiene**
+  - Platform file-export importers on top of the staged import pipeline for **Mailchimp** (multi-CSV audience ZIP and individual CSV exports), **Kit**, **Substack**, **Sendy**, and **listmonk** alongside standard CSV, preserving Subscription statuses, Tags, typed custom fields, Opt-outs, and Suppressions.
+  - Built-in Organization-configurable address checks (`Block`, `Flag`, or `Off`) across signup forms, imports, and the API: syntax enforcement, signup typo suggestions, RFC 7505 null-MX / RFC 5321 mail-server checks (cached per import batch, zero port-25 probing), bundled throwaway-domain detection, and role-address flagging stored in `contacts.address_flags`.
+  - Optional customer-owned **ZeroBounce** address verification Integration (`int_…`, AES-256-GCM encrypted write-only key, outbound SSRF guard, 90-day result reuse cache on Contacts, pre-import credit estimate in Step 2 of the import wizard, non-blocking background verification on signup forms, and `vendor-invalid` / `vendor-catch-all` / `vendor-unknown` Segment predicates).
+
+- **Sending safety nets & Campaign workflows**
+  - **Duplicate a Campaign** (`POST /api/organizations/:organizationId/campaigns/:campaignId/duplicate`) cloning subject, content, sender settings, and List/Segment targets into a clean draft with reset schedule and delivery counts.
+  - **Sample-first sending** for feedback-capable Providers (defaulting ON for newly imported Lists): sends a 5% sample (clamped 100–1,000, skipped under 200 recipients) and evaluates bounce/complaint rates 30 minutes later before dispatching the remaining 95%.
+  - **Automatic Campaign pause** past 100 sends when complaint rate reaches ≥ 0.2% or hard-bounce rate reaches ≥ 5%, recording `pause_reason` / `pause_detail`, alerting Organization owners via the System Mailer, and allowing manual resume or cancellation.
+
+- **Dashboard performance & Public API**
+  - Windowed virtualization (`@tanstack/react-virtual`) across large and unpaginated dashboard tables and searchable pickers (Contacts, Lists, Tags, Custom Fields, Imports, Segments, and Campaign targeting).
+  - OpenAPI 3.1 contract and interactive docs expanded to **129 operations** (`GET /api/openapi.json`).
+
 ## [0.1.0] - 2026-12-18
 
 First open-source release (Phase 1 MVP): self-host Mailquilt on Docker and PostgreSQL and send real, verified Campaigns through your own sending Provider.

@@ -110,7 +110,7 @@ Every pull request gets a review of its own diff against the release bar in [doc
 
 P2 Core ships in three incremental minor releases so self-hosters and hosted beta users get audience, importer, and Automation improvements immediately without waiting for one monolithic release. The paid launch (`v0.4.0`) comes after core Automations (`v0.3.0`), because "replace Kit" doesn't hold without them.
 
-- **`v0.2.0` — Audience, Tags, Segments & Switcher Imports**
+- **`v0.2.0` — Audience, Tags, Segments & Switcher Imports** _(shipped 2026-12-19)_
   1. Contact & List management, consent records, per-Contact GDPR export, and Duplicate a Campaign
   2. Tags and Segments (with live SQL evaluation and Segment-targeted Campaigns)
   3. Built-in address checks, platform file-export importers, optional ZeroBounce Integration, Sample-first sending, and automatic Campaign pause
