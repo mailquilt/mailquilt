@@ -248,6 +248,7 @@ export const NewCampaignPage = ({
 
   if (
     choices.loading ||
+    loadingFirstTime(instanceStatus) ||
     (templateId !== undefined &&
       copiedTemplate === null &&
       loadingFirstTime(template))
@@ -375,7 +376,11 @@ export const EditCampaignPage = ({
     [organization.id, queryClient]
   );
 
-  if (choices.loading || (lockedDraft === null && loadingFirstTime(campaign))) {
+  if (
+    choices.loading ||
+    loadingFirstTime(instanceStatus) ||
+    (lockedDraft === null && loadingFirstTime(campaign))
+  ) {
     return <PageAreaLoading label="Loading the draft" />;
   }
 

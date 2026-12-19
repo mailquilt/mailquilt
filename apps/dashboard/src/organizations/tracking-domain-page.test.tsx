@@ -1,6 +1,13 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  within,
+} from "@testing-library/react";
+import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { server } from "../test-setup.ts";
 import { useOrganizations } from "./organizations.tsx";
@@ -60,7 +67,20 @@ const VERIFIED_CHECK = {
   status: "verified",
 } as const;
 
+const setDocumentVisibility = (value: DocumentVisibilityState) => {
+  // oxlint-disable-next-line landmines-testing/no-test-doubles -- happy-dom has no API to toggle document.visibilityState.
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    value,
+  });
+};
+
 describe(TrackingDomainPage, () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    setDocumentVisibility("visible");
+  });
+
   it("guides an admin through step 1, previews tracked links, saves the domain, and runs the first DNS check", async () => {
     const saved: unknown[] = [];
     let verifyCalls = 0;
@@ -459,7 +479,11 @@ describe(TrackingDomainPage, () => {
     ).toBeDefined();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+    await expect
+      .poll(() =>
+        screen.queryByRole("dialog", { name: "Add CNAME to Cloudflare" })
+      )
+      .toBeNull();
     expect(document.activeElement).toBe(trigger);
   });
 
@@ -597,5 +621,460 @@ describe(TrackingDomainPage, () => {
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: "Change domain" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
+  });
+
+  it("sends only one verify request when saving a domain, polls every 60s across 30s clock ticks, pauses when hidden, and cleans up on unmount", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let verifyCalls = 0;
+
+    const releaseFirstVerify = Deferred.makeUnsafe<undefined>();
+
+    const savedOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: null,
+      trackingDomainVerifiedAt: null,
+    };
+
+    const checkedOrg = {
+      ...savedOrg,
+      trackingDomainLastCheck: UNVERIFIED_CHECK,
+    };
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.put(TRACKING_DOMAIN, () => HttpResponse.json(savedOrg)),
+      http.post(VERIFY_TRACKING_DOMAIN, async () => {
+        verifyCalls += 1;
+
+        if (verifyCalls === 1) {
+          await Effect.runPromise(Deferred.await(releaseFirstVerify));
+        }
+
+        return HttpResponse.json(checkedOrg);
+      })
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const input = await screen.findByRole("textbox", {
+      name: "Tracking domain",
+    });
+
+    fireEvent.change(input, { target: { value: "track.fernhillcoffee.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save domain" }));
+
+    await screen.findByText("Tracking hostname saved");
+    await expect.poll(() => verifyCalls).toBe(1);
+
+    Deferred.doneUnsafe(releaseFirstVerify, Effect.succeed(undefined));
+    await screen.findByText("DNS hosted on Cloudflare");
+    const afterFirstSettled = verifyCalls;
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    const after30s = verifyCalls;
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await expect.poll(() => verifyCalls).toBe(2);
+
+    setDocumentVisibility("hidden");
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    const whileHidden = verifyCalls;
+
+    setDocumentVisibility("visible");
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    await expect.poll(() => verifyCalls).toBe(3);
+
+    cleanup();
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    const afterUnmount = verifyCalls;
+
+    expect({
+      after30s,
+      afterFirstSettled,
+      afterUnmount,
+      whileHidden,
+    }).toStrictEqual({
+      after30s: 1,
+      afterFirstSettled: 1,
+      afterUnmount: 3,
+      whileHidden: 2,
+    });
+  });
+
+  it("moves keyboard focus across Save, Change domain, Cancel, and Check now transitions", async () => {
+    const savedUnverifiedOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: null,
+      trackingDomainVerifiedAt: null,
+    };
+
+    const checkedUnverifiedOrg = {
+      ...savedUnverifiedOrg,
+      trackingDomainLastCheck: UNVERIFIED_CHECK,
+    };
+
+    const verifiedOrg = {
+      ...savedUnverifiedOrg,
+      trackingDomainLastCheck: VERIFIED_CHECK,
+      trackingDomainVerifiedAt: "2026-12-19T12:05:00.000Z",
+    };
+
+    let verifyStep = 0;
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.put(TRACKING_DOMAIN, () => HttpResponse.json(savedUnverifiedOrg)),
+      http.post(VERIFY_TRACKING_DOMAIN, () => {
+        verifyStep += 1;
+
+        return HttpResponse.json(
+          verifyStep === 1 ? checkedUnverifiedOrg : verifiedOrg
+        );
+      })
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const initialInput = await screen.findByRole("textbox", {
+      name: "Tracking domain",
+    });
+
+    fireEvent.change(initialInput, {
+      target: { value: "track.fernhillcoffee.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save domain" }));
+
+    const step2Heading = await screen.findByRole("heading", {
+      level: 2,
+      name: "Step 2, next: Point your CNAME record",
+    });
+
+    await expect.poll(() => document.activeElement).toBe(step2Heading);
+    await screen.findByText("DNS hosted on Cloudflare");
+
+    fireEvent.click(screen.getByRole("button", { name: "Change domain" }));
+
+    const unverifiedEditInput = await screen.findByRole("textbox", {
+      name: "Tracking domain",
+    });
+
+    await expect.poll(() => document.activeElement).toBe(unverifiedEditInput);
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    const unverifiedChangeButton = await screen.findByRole("button", {
+      name: "Change domain",
+    });
+
+    await expect
+      .poll(() => document.activeElement)
+      .toBe(unverifiedChangeButton);
+
+    fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+
+    const verifiedHeading = await screen.findByRole("heading", {
+      level: 2,
+      name: "track.fernhillcoffee.com",
+    });
+
+    await expect.poll(() => document.activeElement).toBe(verifiedHeading);
+  });
+
+  it("moves keyboard focus across verified Change domain, Keep current domain, Save & reset verification, and Cloudflare apply", async () => {
+    const verifiedOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: VERIFIED_CHECK,
+      trackingDomainVerifiedAt: "2026-12-19T12:05:00.000Z",
+    };
+
+    const replacedOrg = {
+      ...BOLT,
+      trackingDomain: "clicks.fernhillcoffee.com",
+      trackingDomainLastCheck: null,
+      trackingDomainVerifiedAt: null,
+    };
+
+    const verifiedReplacedOrg = {
+      ...replacedOrg,
+      trackingDomainLastCheck: VERIFIED_CHECK,
+      trackingDomainVerifiedAt: "2026-12-19T12:10:00.000Z",
+    };
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () => HttpResponse.json([verifiedOrg])),
+      http.put(TRACKING_DOMAIN, () => HttpResponse.json(replacedOrg)),
+      http.post(VERIFY_TRACKING_DOMAIN, () =>
+        HttpResponse.json({
+          ...replacedOrg,
+          trackingDomainLastCheck: UNVERIFIED_CHECK,
+        })
+      ),
+      http.post(CLOUDFLARE_DNS, async ({ request }) => {
+        // SAFETY: test handler reads JSON matching the Cloudflare publish contract.
+        const body = (await request.json()) as { mode: "apply" | "preview" };
+
+        if (body.mode === "preview") {
+          return HttpResponse.json({
+            actions: [
+              {
+                action: "create",
+                content: "track.mailquilt.test",
+                name: "clicks.fernhillcoffee.com",
+                priority: null,
+                reason: "Will add a DNS-only CNAME record.",
+                type: "CNAME",
+              },
+            ],
+            mode: "preview",
+            zoneName: "fernhillcoffee.com",
+          });
+        }
+
+        return HttpResponse.json({
+          actions: [
+            {
+              action: "create",
+              content: "track.mailquilt.test",
+              name: "clicks.fernhillcoffee.com",
+              priority: null,
+              reason: "Will add a DNS-only CNAME record.",
+              type: "CNAME",
+            },
+          ],
+          appliedCount: 1,
+          mode: "apply",
+          organization: verifiedReplacedOrg,
+          skippedCount: 0,
+          zoneName: "fernhillcoffee.com",
+        });
+      })
+    );
+
+    renderWithOrganizations(<Page />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Change domain" })
+    );
+
+    const verifiedEditInput = await screen.findByRole("textbox", {
+      name: "Tracking domain",
+    });
+
+    await expect.poll(() => document.activeElement).toBe(verifiedEditInput);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Keep current domain" })
+    );
+
+    const verifiedChangeButton = await screen.findByRole("button", {
+      name: "Change domain",
+    });
+
+    await expect.poll(() => document.activeElement).toBe(verifiedChangeButton);
+
+    fireEvent.click(verifiedChangeButton);
+
+    const replaceInput = await screen.findByRole("textbox", {
+      name: "Tracking domain",
+    });
+
+    fireEvent.change(replaceInput, {
+      target: { value: "clicks.fernhillcoffee.com" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save & reset verification" })
+    );
+
+    const resetStep2Heading = await screen.findByRole("heading", {
+      level: 2,
+      name: "Step 2, next: Point your CNAME record",
+    });
+
+    await expect.poll(() => document.activeElement).toBe(resetStep2Heading);
+    await screen.findByText("DNS hosted on Cloudflare");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add CNAME to Cloudflare" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Add CNAME to Cloudflare",
+    });
+
+    fireEvent.change(
+      within(dialog).getByLabelText("One-time Cloudflare API token"),
+      { target: { value: "cf_focus_token_123456" } }
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Preview changes" })
+    );
+    await within(dialog).findByText(
+      "Planned change for zone fernhillcoffee.com"
+    );
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Add CNAME & verify" })
+    );
+
+    const verifiedAfterCloudflare = await screen.findByRole("heading", {
+      level: 2,
+      name: "clicks.fernhillcoffee.com",
+    });
+
+    await expect
+      .poll(() =>
+        screen.queryByRole("dialog", { name: "Add CNAME to Cloudflare" })
+      )
+      .toBeNull();
+    await expect
+      .poll(() => document.activeElement)
+      .toBe(verifiedAfterCloudflare);
+  });
+
+  it("preserves multi-part TLDs like .co.uk until dnsZoneApex and an origin-appending dnsHost are known", async () => {
+    const ukOrgUnknownZone = {
+      ...BOLT,
+      trackingDomain: "track.fernhill.co.uk",
+      trackingDomainLastCheck: {
+        checkedAt: "2026-12-19T12:00:00.000Z",
+        cnameTarget: "track.mailquilt.test",
+        dnsHost: "unknown" as const,
+        dnsZoneApex: null,
+        foundTargets: [],
+        problem: "missing" as const,
+        status: "unverified" as const,
+      },
+      trackingDomainVerifiedAt: null,
+    };
+
+    const ukOrgCloudflare = {
+      ...ukOrgUnknownZone,
+      trackingDomainLastCheck: {
+        checkedAt: "2026-12-19T12:01:00.000Z",
+        cnameTarget: "track.mailquilt.test",
+        dnsHost: "cloudflare" as const,
+        dnsZoneApex: "fernhill.co.uk",
+        foundTargets: [],
+        problem: "missing" as const,
+        status: "unverified" as const,
+      },
+    };
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([ukOrgUnknownZone])
+      ),
+      http.post(VERIFY_TRACKING_DOMAIN, () =>
+        HttpResponse.json(ukOrgCloudflare)
+      )
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const copyNameBefore = await screen.findByRole("button", {
+      name: "Copy the CNAME name",
+    });
+
+    expect(copyNameBefore.closest("dd")?.textContent).toBe(
+      "track.fernhill.co.uk"
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+
+    await screen.findByText("DNS hosted on Cloudflare");
+    expect(
+      screen.getByRole("button", { name: "Copy the CNAME name" }).closest("dd")
+        ?.textContent
+    ).toBe("track");
+  });
+
+  it("gates on initial instance status load and never renders a fake placeholder inside CopyValue when trackingCnameTarget is null", async () => {
+    const releaseInstance = Deferred.makeUnsafe<undefined>();
+
+    const unverifiedNoCheck = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: null,
+      trackingDomainVerifiedAt: null,
+    };
+
+    server.use(
+      http.get("*/api/instance", async () => {
+        await Effect.runPromise(Deferred.await(releaseInstance));
+
+        return HttpResponse.json({
+          ...INSTANCE_STATUS,
+          trackingCnameTarget: null,
+        });
+      }),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([unverifiedNoCheck])
+      ),
+      http.post(VERIFY_TRACKING_DOMAIN, () =>
+        HttpResponse.json(unverifiedNoCheck)
+      )
+    );
+
+    renderWithOrganizations(<Page />);
+
+    await expect(
+      screen.findByText("Loading tracking domain settings")
+    ).resolves.toBeDefined();
+    expect(document.body.textContent).not.toContain("your Mailquilt endpoint");
+
+    Deferred.doneUnsafe(releaseInstance, Effect.succeed(undefined));
+
+    await screen.findByText("Point your CNAME record");
+    expect({
+      copyTargetButton: screen.queryByRole("button", {
+        name: "Copy the CNAME target",
+      }),
+      hasPlaceholder: document.body.textContent?.includes(
+        "your Mailquilt endpoint"
+      ),
+    }).toStrictEqual({
+      copyTargetButton: null,
+      hasPlaceholder: false,
+    });
+  });
+
+  it("shows non-Cloudflare DNS helper copy when another DNS host is detected", async () => {
+    const route53Org = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: {
+        checkedAt: "2026-12-19T12:00:00.000Z",
+        cnameTarget: "track.mailquilt.test",
+        dnsHost: "route53" as const,
+        dnsZoneApex: "fernhillcoffee.com",
+        foundTargets: [],
+        problem: "missing" as const,
+        status: "unverified" as const,
+      },
+      trackingDomainVerifiedAt: null,
+    };
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () => HttpResponse.json([route53Org]))
+    );
+
+    renderWithOrganizations(<Page />);
+
+    await expect(
+      screen.findByText("DNS hosted on Amazon Route 53")
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByText(
+        "Copy the CNAME record below into your Amazon Route 53 DNS settings. If you manage DNS on Cloudflare, you can add it with a one-time token."
+      )
+    ).toBeDefined();
   });
 });

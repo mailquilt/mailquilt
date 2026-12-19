@@ -167,7 +167,7 @@ describe("Organization settings", () => {
       name: "Tracking domain",
     });
 
-    expect(within(region).getByText("track.fernhillcoffee.com")).toBeDefined();
+    expect(region.textContent).toContain("track.fernhillcoffee.com");
     expect(within(region).getByText("Awaiting CNAME")).toBeDefined();
     expect(region.textContent).toContain("track.mailquilt.test");
     expect(

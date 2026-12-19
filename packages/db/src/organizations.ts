@@ -852,6 +852,8 @@ export const OrganizationsLive = Layer.effect(
             Effect.orDie
           );
 
+          const checkedAt = DateTime.formatIso(check.checkedAt);
+
           const verifiedAt =
             check.status === "verified"
               ? DateTime.toDate(check.checkedAt)
@@ -878,7 +880,8 @@ export const OrganizationsLive = Layer.effect(
                   .where(
                     and(
                       eq(organizations.id, organizationId),
-                      eq(organizations.trackingDomain, expectedDomain)
+                      eq(organizations.trackingDomain, expectedDomain),
+                      sql`(${organizations.trackingDomainLastCheck} is null or (${organizations.trackingDomainLastCheck}->>'checkedAt')::timestamptz <= ${checkedAt}::timestamptz)`
                     )
                   )
                   .returning(ORGANIZATION_COLUMNS)

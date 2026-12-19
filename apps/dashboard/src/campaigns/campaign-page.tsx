@@ -710,6 +710,22 @@ const ProblemBanner = ({
 
   const canManage = hasOrgRole(organization.role, "admin");
 
+  const unverifiedTrackingDomain =
+    organization.trackingDomain !== null &&
+    organization.trackingDomainVerifiedAt === null
+      ? organization.trackingDomain
+      : null;
+
+  let trackingDomainDescription = canManage
+    ? "Hosted installs require your organization’s own tracking domain before open or click tracking can be used. Configure a tracking domain in Organization settings, or edit the draft to turn off tracking."
+    : "Hosted installs require your organization’s own tracking domain before open or click tracking can be used. Ask an organization admin or owner to configure one in Organization settings, or edit the draft to turn off tracking.";
+
+  if (unverifiedTrackingDomain !== null) {
+    trackingDomainDescription = canManage
+      ? `Hosted installs require a verified tracking domain before open or click tracking can be used. Finish CNAME verification for ${unverifiedTrackingDomain} in Organization settings, or edit the draft to turn off tracking.`
+      : `Hosted installs require a verified tracking domain before open or click tracking can be used. Ask an organization admin or owner to finish CNAME verification for ${unverifiedTrackingDomain} in Organization settings, or edit the draft to turn off tracking.`;
+  }
+
   const blocked = {
     address: {
       description: canManage
@@ -742,10 +758,11 @@ const ProblemBanner = ({
       title: "Sending for this organization is suspended",
     },
     "tracking-domain": {
-      description: canManage
-        ? "Hosted installs require your organization’s own tracking domain before open or click tracking can be used. Configure a tracking domain in Organization settings, or edit the draft to turn off tracking."
-        : "Hosted installs require your organization’s own tracking domain before open or click tracking can be used. Ask an organization admin or owner to configure one in Organization settings, or edit the draft to turn off tracking.",
-      title: "Add a tracking domain before sending",
+      description: trackingDomainDescription,
+      title:
+        unverifiedTrackingDomain === null
+          ? "Add a tracking domain before sending"
+          : "Verify your tracking domain before sending",
     },
   }[problem];
 
@@ -787,26 +804,66 @@ const nextAfterMissed = (schedule: Schedule, counted: number | undefined) =>
     ? `${contacts(counted)} would get it now: schedule it again, or send it now.`
     : "Schedule it again, or send it now.";
 
+const missedWhyFor = (
+  reason: MissedScheduleReason | null,
+  organization: Organization
+) => {
+  if (reason === null) {
+    return "";
+  }
+
+  if (reason === "tracking-domain-required") {
+    if (organization.trackingDomain === null) {
+      return "This organization didn’t have a tracking domain configured then, so it went back to being a draft.";
+    }
+
+    if (organization.trackingDomainVerifiedAt === null) {
+      return `This organization’s tracking domain (${organization.trackingDomain}) wasn’t verified yet then, so it went back to being a draft.`;
+    }
+
+    return "This organization didn’t have a verified tracking domain then, so it went back to being a draft.";
+  }
+
+  return MISSED_WHY[reason];
+};
+
 const MissedBanner = ({
   campaign,
-  canManage,
   counted,
   lists,
+  organization,
   schedule,
   segments,
   stillHolds,
 }: {
   campaign: Campaign;
-  canManage: boolean;
   counted: number | undefined;
   lists: readonly List[];
+  organization: Organization;
   schedule: Schedule;
   segments: readonly Segment[];
   stillHolds: boolean;
 }) => {
+  const canManage = hasOrgRole(organization.role, "admin");
   const title = `It wasn’t sent at ${missedWhen(schedule)}`;
 
-  const why = schedule.missed === null ? "" : MISSED_WHY[schedule.missed];
+  const why = missedWhyFor(schedule.missed, organization);
+
+  const unverifiedTrackingDomain =
+    organization.trackingDomain !== null &&
+    organization.trackingDomainVerifiedAt === null
+      ? organization.trackingDomain
+      : null;
+
+  let missedTrackingAction = canManage
+    ? "Configure a tracking domain in Organization settings or turn off tracking, then schedule it again or send it now."
+    : "Ask an organization admin or owner to configure a tracking domain in Organization settings, or turn off tracking, then schedule it again or send it now.";
+
+  if (unverifiedTrackingDomain !== null) {
+    missedTrackingAction = canManage
+      ? `Finish CNAME verification for ${unverifiedTrackingDomain} in Organization settings or turn off tracking, then schedule it again or send it now.`
+      : `Ask an organization admin or owner to finish CNAME verification for ${unverifiedTrackingDomain} in Organization settings, or turn off tracking, then schedule it again or send it now.`;
+  }
 
   if (stillHolds) {
     const what = {
@@ -820,9 +877,7 @@ const MissedBanner = ({
         "Contact the instance administrator before scheduling or sending it again.",
       "sending-domain-not-ready":
         "Fix its DKIM and DMARC records, then schedule it again or send it now.",
-      "tracking-domain-required": canManage
-        ? "Configure a tracking domain in Organization settings or turn off tracking, then schedule it again or send it now."
-        : "Ask an organization admin or owner to configure a tracking domain in Organization settings, or turn off tracking, then schedule it again or send it now.",
+      "tracking-domain-required": missedTrackingAction,
     }[schedule.missed ?? "no-subscribed-contacts"];
 
     return (
@@ -851,6 +906,22 @@ const ScheduledProblemBanner = ({
   segments: readonly Segment[];
 }) => {
   const canManage = hasOrgRole(organization.role, "admin");
+
+  const unverifiedTrackingDomain =
+    organization.trackingDomain !== null &&
+    organization.trackingDomainVerifiedAt === null
+      ? organization.trackingDomain
+      : null;
+
+  let scheduledTrackingDescription = canManage
+    ? "Configure a tracking domain in Organization settings or cancel the schedule and turn off tracking, or it goes back to being a draft at its time."
+    : "Ask an organization admin or owner to configure a tracking domain in Organization settings, or cancel the schedule and turn off tracking, or it goes back to being a draft at its time.";
+
+  if (unverifiedTrackingDomain !== null) {
+    scheduledTrackingDescription = canManage
+      ? `Finish CNAME verification for ${unverifiedTrackingDomain} in Organization settings or cancel the schedule and turn off tracking, or it goes back to being a draft at its time.`
+      : `Ask an organization admin or owner to finish CNAME verification for ${unverifiedTrackingDomain} in Organization settings, or cancel the schedule and turn off tracking, or it goes back to being a draft at its time.`;
+  }
 
   const said = {
     address: {
@@ -884,9 +955,7 @@ const ScheduledProblemBanner = ({
       title: `It won’t be sent at ${missedWhen(schedule)}`,
     },
     "tracking-domain": {
-      description: canManage
-        ? "Configure a tracking domain in Organization settings or cancel the schedule and turn off tracking, or it goes back to being a draft at its time."
-        : "Ask an organization admin or owner to configure a tracking domain in Organization settings, or cancel the schedule and turn off tracking, or it goes back to being a draft at its time.",
+      description: scheduledTrackingDescription,
       title: `It won’t be sent at ${missedWhen(schedule)}`,
     },
   }[problem];
@@ -971,9 +1040,9 @@ const PageBanner = ({
     return (
       <MissedBanner
         campaign={campaign}
-        canManage={hasOrgRole(organization.role, "admin")}
         counted={counted}
         lists={lists}
+        organization={organization}
         schedule={schedule}
         segments={segments}
         stillHolds={stillHolds}

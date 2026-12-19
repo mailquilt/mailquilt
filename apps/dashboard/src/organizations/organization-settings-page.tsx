@@ -14,6 +14,7 @@ import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { CheckIcon, WarningCircleIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
+import { Breakable } from "../layout/breakable.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import type { PageCursor } from "../layout/cursor-pager.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
@@ -251,8 +252,8 @@ const TrackingDomainSection = ({
     statusSummary = (
       <>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-sm font-medium text-kumo-strong">
-            {trackingDomain}
+          <span className="min-w-0 font-mono text-sm font-medium text-kumo-strong">
+            <Breakable value={trackingDomain} />
           </span>
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-kumo-strong">
             <span
@@ -266,7 +267,10 @@ const TrackingDomainSection = ({
         </div>
         <p className="text-sm text-pretty text-kumo-subtle">
           HTTPS is ready for{" "}
-          <span className="mq-inline-mono">{trackingDomain}</span>.
+          <span className="mq-inline-mono">
+            <Breakable value={trackingDomain} />
+          </span>
+          .
         </p>
       </>
     );
@@ -274,8 +278,8 @@ const TrackingDomainSection = ({
     statusSummary = (
       <>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-sm font-medium text-kumo-strong">
-            {trackingDomain}
+          <span className="min-w-0 font-mono text-sm font-medium text-kumo-strong">
+            <Breakable value={trackingDomain} />
           </span>
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-kumo-default">
             <span
@@ -291,8 +295,10 @@ const TrackingDomainSection = ({
           ) : (
             <>
               Point a CNAME record to{" "}
-              <span className="mq-inline-mono">{cnameTarget}</span> to finish
-              setup and enable HTTPS.
+              <span className="mq-inline-mono">
+                <Breakable value={cnameTarget} />
+              </span>{" "}
+              to finish setup and enable HTTPS.
             </>
           )}
         </p>

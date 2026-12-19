@@ -3,7 +3,13 @@ import {
   MAX_CAMPAIGN_LISTS,
   Organization,
 } from "@repo/domain";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { DateTime, Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -976,5 +982,103 @@ describe("writing and editing a campaign", () => {
 
     expect(openSwitch.hasAttribute("disabled")).toBeFalsy();
     expect(clickSwitch.hasAttribute("disabled")).toBeFalsy();
+  });
+
+  it("waits for /api/instance before rendering NewCampaignPage and EditCampaignPage so hosted installs never flash enabled tracking switches", async () => {
+    const releaseNewInstance = Deferred.makeUnsafe<undefined>();
+
+    server.use(
+      http.get("*/api/instance", async () => {
+        await Effect.runPromise(Deferred.await(releaseNewInstance));
+
+        return HttpResponse.json({
+          hosted: true,
+          magicLinkEnabled: false,
+          setUp: true,
+          signUp: "invite-only",
+          socialProviders: { github: false, google: false },
+          trackingCnameTarget: "track.mailquilt.test",
+          turnstileSiteKey: null,
+        });
+      }),
+      ...ready({ hosted: true })
+    );
+
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    await screen.findByText("Loading the form");
+
+    const newSwitchesWhileLoading = screen.queryByRole("switch", {
+      name: "Track opens",
+    });
+
+    Deferred.doneUnsafe(releaseNewInstance, Effect.succeed(undefined));
+
+    await screen.findByLabelText("Subject");
+
+    const newLoaded = {
+      bannerVisible: Boolean(screen.queryByText("Tracking domain required")),
+      openDisabled: screen
+        .getByRole("switch", { name: "Track opens" })
+        .hasAttribute("disabled"),
+    };
+
+    cleanup();
+
+    const releaseEditInstance = Deferred.makeUnsafe<undefined>();
+
+    server.use(
+      http.get("*/api/instance", async () => {
+        await Effect.runPromise(Deferred.await(releaseEditInstance));
+
+        return HttpResponse.json({
+          hosted: true,
+          magicLinkEnabled: false,
+          setUp: true,
+          signUp: "invite-only",
+          socialProviders: { github: false, google: false },
+          trackingCnameTarget: "track.mailquilt.test",
+          turnstileSiteKey: null,
+        });
+      }),
+      ...ready({ hosted: true }),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />
+    );
+
+    await screen.findByText("Loading the draft");
+
+    const editSwitchesWhileLoading = screen.queryByRole("switch", {
+      name: "Track opens",
+    });
+
+    Deferred.doneUnsafe(releaseEditInstance, Effect.succeed(undefined));
+
+    await screen.findByDisplayValue(DRAFT.subject);
+
+    const editLoaded = {
+      bannerVisible: Boolean(screen.queryByText("Tracking domain required")),
+      openDisabled: screen
+        .getByRole("switch", { name: "Track opens" })
+        .hasAttribute("disabled"),
+    };
+
+    expect({
+      editLoaded,
+      editSwitchesWhileLoading,
+      newLoaded,
+      newSwitchesWhileLoading,
+    }).toStrictEqual({
+      editLoaded: { bannerVisible: true, openDisabled: true },
+      editSwitchesWhileLoading: null,
+      newLoaded: { bannerVisible: true, openDisabled: true },
+      newSwitchesWhileLoading: null,
+    });
   });
 });
