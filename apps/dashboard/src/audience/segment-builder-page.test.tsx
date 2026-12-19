@@ -302,4 +302,334 @@ describe("Segment builder pages", () => {
     ).resolves.toBeDefined();
     expect(screen.getByText("December wholesale restock")).toBeDefined();
   });
+
+  it("builds an event predicate with time window toggle, property filter add/remove, live preview, and save", async () => {
+    const previewPayloads: unknown[] = [];
+    let createdPayload: unknown;
+
+    server.use(
+      http.post(
+        "*/api/organizations/:organizationId/segments/preview",
+        async ({ request }) => {
+          previewPayloads.push(await request.json());
+
+          return HttpResponse.json({
+            contacts: [ADA_CONTACT],
+            emailable: 1,
+            next: null,
+            previous: null,
+            start: 0,
+            total: 1,
+          });
+        }
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/segments",
+        async ({ request }) => {
+          createdPayload = await request.json();
+
+          return HttpResponse.json(
+            {
+              ...SAVED_SEGMENT,
+              name: "Recent wholesale buyers",
+            },
+            { status: 201 }
+          );
+        }
+      ),
+      ...mockBuilderEndpoints()
+    );
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await screen.findByText("ada@lovelace.example");
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Recent wholesale buyers" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Search attribute" }),
+      {
+        target: { value: "Event" },
+      }
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Event" }));
+
+    const eventNameInput = screen.getByLabelText("Event name");
+    expect(eventNameInput.getAttribute("placeholder")).toBe(
+      "e.g. order_placed"
+    );
+
+    fireEvent.change(eventNameInput, { target: { value: "order_placed" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Time window" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Within last" }));
+
+    fireEvent.change(screen.getByLabelText("Days"), {
+      target: { value: "14" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Filter by property" }));
+    expect(
+      screen.getAllByRole("button", { name: "Remove condition" })
+    ).toHaveLength(1);
+
+    fireEvent.change(screen.getByLabelText("Property name"), {
+      target: { value: "plan" },
+    });
+    fireEvent.change(screen.getByLabelText("Property value"), {
+      target: { value: "wholesale" },
+    });
+
+    await waitFor(() => {
+      expect(previewPayloads).toContainEqual({
+        definition: {
+          match: "all",
+          rules: [
+            {
+              eventName: "order_placed",
+              kind: "event",
+              operator: "occurred",
+              property: { key: "plan", value: "wholesale" },
+              withinDays: 14,
+            },
+          ],
+        },
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove property" }));
+    fireEvent.click(screen.getByRole("button", { name: "Time window" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Any time" }));
+
+    expect({
+      daysInput: screen.queryByLabelText("Days"),
+      filterButtonVisible:
+        screen.queryByRole("button", { name: "Filter by property" }) !== null,
+      propertyNameInput: screen.queryByLabelText("Property name"),
+    }).toStrictEqual({
+      daysInput: null,
+      filterButtonVisible: true,
+      propertyNameInput: null,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Operator" }));
+    fireEvent.click(
+      await screen.findByRole("option", { name: "has not occurred" })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    await waitFor(() => {
+      expect(createdPayload).toStrictEqual({
+        definition: {
+          match: "all",
+          rules: [
+            {
+              eventName: "order_placed",
+              kind: "event",
+              operator: "not_occurred",
+            },
+          ],
+        },
+        name: "Recent wholesale buyers",
+      });
+    });
+  });
+
+  it("shows inline field errors and a top banner on invalid event rules and pauses preview", async () => {
+    let previewCalls = 0;
+    let createCalls = 0;
+
+    server.use(
+      http.post("*/api/organizations/:organizationId/segments/preview", () => {
+        previewCalls += 1;
+
+        return HttpResponse.json({
+          contacts: [ADA_CONTACT],
+          emailable: 1,
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        });
+      }),
+      http.post("*/api/organizations/:organizationId/segments", () => {
+        createCalls += 1;
+
+        return HttpResponse.json(SAVED_SEGMENT, { status: 201 });
+      }),
+      ...mockBuilderEndpoints()
+    );
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await screen.findByText("ada@lovelace.example");
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Invalid event check" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Search attribute" }),
+      {
+        target: { value: "Event" },
+      }
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Event" }));
+
+    const callsBeforeInvalidEdit = previewCalls;
+
+    const eventNameInput = screen.getByLabelText("Event name");
+    fireEvent.change(eventNameInput, { target: { value: "Order Placed!" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Time window" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Within last" }));
+    const daysInput = screen.getByLabelText("Days");
+    fireEvent.change(daysInput, { target: { value: "4000" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Filter by property" }));
+    fireEvent.change(screen.getByLabelText("Property name"), {
+      target: { value: "plan" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    expect({
+      daysInvalid: daysInput.getAttribute("aria-invalid"),
+      eventNameInvalid: eventNameInput.getAttribute("aria-invalid"),
+      propertyValueInvalid: screen
+        .getByLabelText("Property value")
+        .getAttribute("aria-invalid"),
+    }).toStrictEqual({
+      daysInvalid: "true",
+      eventNameInvalid: "true",
+      propertyValueInvalid: "true",
+    });
+
+    expect({
+      bannerVisible:
+        screen.queryByText(
+          "Fix the highlighted event rules before saving this segment."
+        ) !== null,
+      previewPaused:
+        screen.queryByText("Finish the rules above to preview") !== null,
+      propertyValueErrorVisible:
+        screen.queryByText(
+          "Enter a value for the property filter, or remove the property filter."
+        ) !== null,
+    }).toStrictEqual({
+      bannerVisible: true,
+      previewPaused: true,
+      propertyValueErrorVisible: true,
+    });
+
+    expect({ createCalls, previewCalls }).toStrictEqual({
+      createCalls: 0,
+      previewCalls: callsBeforeInvalidEdit,
+    });
+  });
+
+  it("loads an existing event-based segment, edits it, and saves a lossless round-trip", async () => {
+    let updatedPayload: unknown;
+
+    const eventSegment = {
+      createdAt: "2026-12-01T09:00:00.000Z",
+      definition: {
+        match: "all" as const,
+        rules: [
+          {
+            eventName: "order_placed",
+            kind: "event" as const,
+            operator: "occurred" as const,
+            property: { key: "tier", value: 2 },
+            withinDays: 30,
+          },
+          {
+            eventName: "churn_requested",
+            kind: "event" as const,
+            operator: "not_occurred" as const,
+            withinDays: 90,
+          },
+        ],
+      },
+      id: "seg_01h455vb4pex5vsknk084sn02r",
+      name: "Active wholesale buyers",
+      updatedAt: "2026-12-18T09:00:00.000Z",
+    };
+
+    server.use(
+      ...mockBuilderEndpoints(),
+      http.get("*/api/organizations/:organizationId/segments/:segmentId", () =>
+        HttpResponse.json(eventSegment)
+      ),
+      http.put(
+        "*/api/organizations/:organizationId/segments/:segmentId",
+        async ({ request }) => {
+          updatedPayload = await request.json();
+
+          return HttpResponse.json(eventSegment);
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <SegmentDetailPage
+        organization={organization}
+        segmentId={SegmentIdSchema.make(eventSegment.id)}
+      />
+    );
+
+    await screen.findByDisplayValue("Active wholesale buyers");
+    expect({
+      days: screen
+        .getAllByLabelText("Days")
+        .map((input) => input.getAttribute("value")),
+      eventNames: screen
+        .getAllByLabelText("Event name")
+        .map((input) => input.getAttribute("value")),
+      propertyKey: screen.getByLabelText("Property name").getAttribute("value"),
+      propertyValue: screen
+        .getByLabelText("Property value")
+        .getAttribute("value"),
+    }).toStrictEqual({
+      days: ["30", "90"],
+      eventNames: ["order_placed", "churn_requested"],
+      propertyKey: "tier",
+      propertyValue: "2",
+    });
+
+    fireEvent.change(screen.getByLabelText("Property value"), {
+      target: { value: "true" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    await expect(
+      screen.findByText("Saved Active wholesale buyers")
+    ).resolves.toBeDefined();
+    expect(updatedPayload).toStrictEqual({
+      definition: {
+        match: "all",
+        rules: [
+          {
+            eventName: "order_placed",
+            kind: "event",
+            operator: "occurred",
+            property: { key: "tier", value: true },
+            withinDays: 30,
+          },
+          {
+            eventName: "churn_requested",
+            kind: "event",
+            operator: "not_occurred",
+            withinDays: 90,
+          },
+        ],
+      },
+      name: "Active wholesale buyers",
+    });
+  });
 });

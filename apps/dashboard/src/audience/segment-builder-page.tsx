@@ -58,11 +58,13 @@ import {
   countDraftRules,
   defaultRuleForAttribute,
   definitionToDraft,
+  hasInvalidEventRule,
   initialDraftDefinition,
   labelForAttribute,
   labelForOperator,
   newDraftId,
   operatorOptionsFor,
+  validateEventRule,
   valueInputKind,
 } from "./segment-summary.ts";
 import type {
@@ -97,6 +99,11 @@ const ADDRESS_FLAG_OPTIONS: readonly SearchablePickerOption[] = [
   { id: "vendor-invalid", label: "Invalid (ZeroBounce)" },
   { id: "vendor-catch-all", label: "Catch-all (ZeroBounce)" },
   { id: "vendor-unknown", label: "Unknown (ZeroBounce)" },
+];
+
+const EVENT_TIME_WINDOW_OPTIONS: readonly SearchablePickerOption[] = [
+  { id: "any_time", label: "Any time" },
+  { id: "within_last", label: "Within last" },
 ];
 
 const decodeSegmentName = Schema.decodeUnknownOption(SegmentName);
@@ -262,7 +269,7 @@ const RuleValueControl = ({
 }) => {
   const kind = valueInputKind(rule.attribute, rule.operator, context.fields);
 
-  if (kind === "none") {
+  if (kind === "none" || kind === "event") {
     return null;
   }
 
@@ -342,18 +349,417 @@ const RuleValueControl = ({
   );
 };
 
+interface EventTouchedState {
+  readonly days?: boolean;
+  readonly eventName?: boolean;
+  readonly propertyKey?: boolean;
+  readonly propertyValue?: boolean;
+}
+
+const EventPropertyFilterRow = ({
+  onBlurField,
+  onChange,
+  onRemove,
+  propertyKeyError,
+  propertyKeyErrorId,
+  propertyValueError,
+  propertyValueErrorId,
+  rule,
+}: {
+  onBlurField: (field: "propertyKey" | "propertyValue") => void;
+  onChange: (next: DraftRule) => void;
+  onRemove: () => void;
+  propertyKeyError?: string;
+  propertyKeyErrorId: string;
+  propertyValueError?: string;
+  propertyValueErrorId: string;
+  rule: DraftRule;
+}) => (
+  <div className="flex flex-col gap-1.5 border-t border-kumo-hairline pt-2 sm:border-t-0 sm:pt-0">
+    <div className="flex flex-col items-stretch gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
+      <div className="flex items-center justify-between gap-2 sm:contents">
+        <span className="text-xs font-medium text-kumo-subtle sm:text-sm sm:font-normal">
+          Property
+        </span>
+        <button
+          className="mq-press inline-flex min-h-7 cursor-pointer items-center rounded-md px-1.5 text-xs font-medium whitespace-nowrap text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus sm:order-10 sm:ml-auto sm:min-h-8 sm:px-2"
+          onClick={onRemove}
+          type="button"
+        >
+          Remove property
+        </button>
+      </div>
+      <Input
+        aria-describedby={
+          propertyKeyError === undefined ? undefined : propertyKeyErrorId
+        }
+        aria-invalid={propertyKeyError !== undefined || undefined}
+        aria-label="Property name"
+        autoCapitalize="none"
+        autoCorrect="off"
+        className="h-9 w-full text-sm max-sm:text-lg sm:w-[10.5rem] pointer-coarse:text-lg"
+        onBlur={() => onBlurField("propertyKey")}
+        onChange={(event) =>
+          onChange({ ...rule, eventPropertyKey: event.target.value })
+        }
+        placeholder="Property name"
+        spellCheck={false}
+        type="text"
+        value={rule.eventPropertyKey ?? ""}
+        variant={propertyKeyError === undefined ? "default" : "error"}
+      />
+      <span className="text-sm text-kumo-subtle">equals</span>
+      <Input
+        aria-describedby={
+          propertyValueError === undefined ? undefined : propertyValueErrorId
+        }
+        aria-invalid={propertyValueError !== undefined || undefined}
+        aria-label="Property value"
+        className="h-9 w-full text-sm max-sm:text-lg sm:w-[11.5rem] pointer-coarse:text-lg"
+        onBlur={() => onBlurField("propertyValue")}
+        onChange={(event) =>
+          onChange({ ...rule, eventPropertyValue: event.target.value })
+        }
+        placeholder="Value"
+        type="text"
+        value={rule.eventPropertyValue ?? ""}
+        variant={propertyValueError === undefined ? "default" : "error"}
+      />
+    </div>
+    {propertyKeyError === undefined ? null : (
+      <p
+        className="text-xs text-kumo-danger"
+        id={propertyKeyErrorId}
+        role="alert"
+      >
+        {propertyKeyError}
+      </p>
+    )}
+    {propertyValueError === undefined ? null : (
+      <p
+        className="text-xs text-kumo-danger"
+        id={propertyValueErrorId}
+        role="alert"
+      >
+        {propertyValueError}
+      </p>
+    )}
+  </div>
+);
+
+const EventRuleRefinements = ({
+  daysError,
+  daysErrorId,
+  onBlurField,
+  onChange,
+  onRemoveProperty,
+  propertyKeyError,
+  propertyKeyErrorId,
+  propertyValueError,
+  propertyValueErrorId,
+  rule,
+}: {
+  daysError?: string;
+  daysErrorId: string;
+  onBlurField: (field: "days" | "propertyKey" | "propertyValue") => void;
+  onChange: (next: DraftRule) => void;
+  onRemoveProperty: () => void;
+  propertyKeyError?: string;
+  propertyKeyErrorId: string;
+  propertyValueError?: string;
+  propertyValueErrorId: string;
+  rule: DraftRule;
+}) => {
+  const windowMode =
+    rule.eventWindow === "within_last" ? "within_last" : "any_time";
+
+  const propertyEnabled = rule.eventPropertyEnabled === true;
+
+  const handleWindowChange = (nextWindow: string) => {
+    if (nextWindow === "within_last") {
+      onChange({
+        ...rule,
+        eventDays:
+          rule.eventDays === undefined || rule.eventDays === ""
+            ? "30"
+            : rule.eventDays,
+        eventWindow: "within_last",
+      });
+
+      return;
+    }
+
+    onChange({
+      ...rule,
+      eventWindow: "any_time",
+    });
+  };
+
+  return (
+    <div className="ml-1.5 flex flex-col gap-2 border-l-2 border-kumo-hairline pl-3.5 max-sm:ml-0.5 max-sm:gap-2.5 max-sm:pl-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchablePicker
+          emptyMessage="No matching windows"
+          itemPlural="windows"
+          itemSingular="window"
+          label="Time window"
+          mode="single"
+          onSelect={handleWindowChange}
+          options={EVENT_TIME_WINDOW_OPTIONS}
+          searchPlaceholder="Search…"
+          triggerClassName="h-9 min-w-[8.25rem] max-sm:min-w-0 max-sm:flex-1 text-sm"
+          triggerValue={
+            windowMode === "within_last" ? "Within last" : "Any time"
+          }
+          value={windowMode}
+        />
+
+        {windowMode === "within_last" ? (
+          <div className="inline-flex items-center gap-2">
+            <Input
+              aria-describedby={
+                daysError === undefined ? undefined : daysErrorId
+              }
+              aria-invalid={daysError !== undefined || undefined}
+              aria-label="Days"
+              className="h-9 w-20 text-sm tabular-nums max-sm:w-[4.5rem] max-sm:text-lg pointer-coarse:text-lg"
+              max={MAX_SEGMENT_RELATIVE_DAYS}
+              min={1}
+              onBlur={() => onBlurField("days")}
+              onChange={(event) =>
+                onChange({ ...rule, eventDays: event.target.value })
+              }
+              placeholder="30"
+              type="number"
+              value={rule.eventDays ?? "30"}
+              variant={daysError === undefined ? "default" : "error"}
+            />
+            <span className="text-sm text-kumo-subtle">days</span>
+          </div>
+        ) : null}
+
+        {propertyEnabled ? null : (
+          <button
+            className="mq-press inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 text-sm font-medium text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:pl-0"
+            onClick={() =>
+              onChange({
+                ...rule,
+                eventPropertyEnabled: true,
+                eventPropertyKey: rule.eventPropertyKey ?? "",
+                eventPropertyValue: rule.eventPropertyValue ?? "",
+              })
+            }
+            type="button"
+          >
+            <PlusIcon aria-hidden="true" className="size-3.5" />
+            <span>Filter by property</span>
+          </button>
+        )}
+      </div>
+
+      {daysError === undefined ? null : (
+        <p className="text-xs text-kumo-danger" id={daysErrorId} role="alert">
+          {daysError}
+        </p>
+      )}
+
+      {propertyEnabled ? (
+        <EventPropertyFilterRow
+          onBlurField={onBlurField}
+          onChange={onChange}
+          onRemove={onRemoveProperty}
+          propertyKeyError={propertyKeyError}
+          propertyKeyErrorId={propertyKeyErrorId}
+          propertyValueError={propertyValueError}
+          propertyValueErrorId={propertyValueErrorId}
+          rule={rule}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+const EventRuleRow = ({
+  attributeOptions,
+  canRemove,
+  onAttributeChange,
+  onChange,
+  onOperatorChange,
+  onRemove,
+  operatorLabel,
+  operatorOptions,
+  rule,
+  showValidation,
+}: {
+  attributeOptions: readonly SearchablePickerOption[];
+  canRemove: boolean;
+  onAttributeChange: (nextAttributeId: string) => void;
+  onChange: (next: DraftRule) => void;
+  onOperatorChange: (nextOperator: string) => void;
+  onRemove: () => void;
+  operatorLabel: string;
+  operatorOptions: readonly SearchablePickerOption[];
+  rule: DraftRule;
+  showValidation: boolean;
+}) => {
+  const baseId = useId();
+  const [touched, setTouched] = useState<EventTouchedState>({});
+  const errors = validateEventRule(rule);
+
+  const visibleEventNameError =
+    showValidation || touched.eventName || rule.value.trim() !== ""
+      ? errors.eventName
+      : undefined;
+
+  const visibleDaysError =
+    showValidation || touched.days || (rule.eventDays ?? "").trim() !== ""
+      ? errors.days
+      : undefined;
+
+  const visiblePropertyKeyError =
+    showValidation ||
+    touched.propertyKey ||
+    (rule.eventPropertyKey ?? "").trim() !== ""
+      ? errors.propertyKey
+      : undefined;
+
+  const visiblePropertyValueError =
+    showValidation ||
+    touched.propertyValue ||
+    (rule.eventPropertyValue ?? "").trim() !== ""
+      ? errors.propertyValue
+      : undefined;
+
+  const eventNameErrorId = `${baseId}-event-name-error`;
+  const daysErrorId = `${baseId}-event-days-error`;
+  const propertyKeyErrorId = `${baseId}-event-prop-key-error`;
+  const propertyValueErrorId = `${baseId}-event-prop-value-error`;
+
+  const handleBlurField = (
+    field: "days" | "eventName" | "propertyKey" | "propertyValue"
+  ) => {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+  };
+
+  const handleRemoveProperty = () => {
+    setTouched((prev) => ({
+      ...prev,
+      propertyKey: false,
+      propertyValue: false,
+    }));
+    onChange({
+      ...rule,
+      eventPropertyEnabled: false,
+      eventPropertyKey: "",
+      eventPropertyValue: "",
+    });
+  };
+
+  return (
+    <div className="relative flex flex-col gap-2.5 rounded-lg border border-kumo-hairline bg-kumo-base p-2.5">
+      <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col items-stretch gap-2 max-sm:pr-10 sm:flex-row sm:flex-wrap sm:items-center">
+          <SearchablePicker
+            emptyMessage="No matching attributes"
+            itemPlural="attributes"
+            itemSingular="attribute"
+            label="Attribute"
+            mode="single"
+            onSelect={onAttributeChange}
+            options={attributeOptions}
+            searchPlaceholder="Search attributes…"
+            triggerClassName="h-9 max-sm:w-full sm:min-w-[9.5rem] text-sm"
+            triggerValue="Event"
+            value={rule.attribute}
+          />
+
+          <SearchablePicker
+            emptyMessage="No matching operators"
+            itemPlural="operators"
+            itemSingular="operator"
+            label="Operator"
+            mode="single"
+            onSelect={onOperatorChange}
+            options={operatorOptions}
+            searchPlaceholder="Search operators…"
+            triggerClassName="h-9 max-sm:w-full sm:min-w-[8.5rem] text-sm"
+            triggerValue={operatorLabel}
+            value={rule.operator}
+          />
+
+          <Input
+            aria-describedby={
+              visibleEventNameError === undefined ? undefined : eventNameErrorId
+            }
+            aria-invalid={visibleEventNameError !== undefined || undefined}
+            aria-label="Event name"
+            autoCapitalize="none"
+            autoCorrect="off"
+            className="h-9 text-sm max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg"
+            maxLength={64}
+            onBlur={() => handleBlurField("eventName")}
+            onChange={(event) =>
+              onChange({ ...rule, value: event.target.value })
+            }
+            placeholder="e.g. order_placed"
+            spellCheck={false}
+            type="text"
+            value={rule.value}
+            variant={visibleEventNameError === undefined ? "default" : "error"}
+          />
+
+          <button
+            aria-label="Remove condition"
+            className="mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2.5 max-sm:right-2 sm:ml-auto"
+            disabled={!canRemove}
+            onClick={onRemove}
+            type="button"
+          >
+            <XIcon aria-hidden="true" className="size-4" />
+          </button>
+        </div>
+
+        {visibleEventNameError === undefined ? null : (
+          <p
+            className="text-xs text-kumo-danger"
+            id={eventNameErrorId}
+            role="alert"
+          >
+            {visibleEventNameError}
+          </p>
+        )}
+      </div>
+
+      <EventRuleRefinements
+        daysError={visibleDaysError}
+        daysErrorId={daysErrorId}
+        onBlurField={handleBlurField}
+        onChange={onChange}
+        onRemoveProperty={handleRemoveProperty}
+        propertyKeyError={visiblePropertyKeyError}
+        propertyKeyErrorId={propertyKeyErrorId}
+        propertyValueError={visiblePropertyValueError}
+        propertyValueErrorId={propertyValueErrorId}
+        rule={rule}
+      />
+    </div>
+  );
+};
+
 const RuleRow = ({
   canRemove,
   context,
   onChange,
   onRemove,
   rule,
+  showValidation,
 }: {
   canRemove: boolean;
   context: SegmentContextData;
   onChange: (next: DraftRule) => void;
   onRemove: () => void;
   rule: DraftRule;
+  showValidation: boolean;
 }) => {
   const attributeOptions = useMemo(
     () => buildAttributeOptions(context.fields, rule.attribute),
@@ -417,6 +823,27 @@ const RuleRow = ({
       value: nextValue,
     });
   };
+
+  if (rule.attribute === "event") {
+    return (
+      <EventRuleRow
+        attributeOptions={attributeOptions}
+        canRemove={canRemove}
+        onAttributeChange={handleAttributeChange}
+        onChange={onChange}
+        onOperatorChange={handleOperatorChange}
+        onRemove={onRemove}
+        operatorLabel={labelForOperator(
+          rule.attribute,
+          rule.operator,
+          context.fields
+        )}
+        operatorOptions={operatorOptions}
+        rule={rule}
+        showValidation={showValidation}
+      />
+    );
+  }
 
   return (
     <div className="relative flex flex-col items-stretch gap-2 rounded-lg border border-kumo-hairline bg-kumo-base p-2.5 max-sm:pr-11 sm:flex-row sm:flex-wrap sm:items-center">
@@ -482,6 +909,7 @@ const SubGroupCard = ({
   onRemoveGroup,
   onRemoveRule,
   rootMatch,
+  showValidation,
 }: {
   canAddMore: boolean;
   canRemoveLeaf: boolean;
@@ -493,6 +921,7 @@ const SubGroupCard = ({
   onRemoveGroup: () => void;
   onRemoveRule: (ruleId: string) => void;
   rootMatch: SegmentMatchMode;
+  showValidation: boolean;
 }) => (
   <div className="flex flex-col gap-2.5 rounded-lg border border-l-2 border-kumo-hairline border-l-kumo-line bg-kumo-elevated/50 p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -546,6 +975,7 @@ const SubGroupCard = ({
           onChange={(next) => onChangeRule(rule.id, next)}
           onRemove={() => onRemoveRule(rule.id)}
           rule={rule}
+          showValidation={showValidation}
         />
       ))}
     </div>
@@ -784,6 +1214,7 @@ const SegmentBuilderView = ({
   );
 
   const [validationError, setValidationError] = useState<string | undefined>();
+  const [showValidation, setShowValidation] = useState(false);
 
   const totalRules = countDraftRules(draft);
   const canAddMore = totalRules < MAX_SEGMENT_PREDICATES;
@@ -973,11 +1404,17 @@ const SegmentBuilderView = ({
     }
 
     if (!compiled.ok) {
-      setValidationError(compiled.error);
+      setShowValidation(true);
+      setValidationError(
+        hasInvalidEventRule(draft)
+          ? "Fix the highlighted event rules before saving this segment."
+          : compiled.error
+      );
 
       return;
     }
 
+    setShowValidation(false);
     setValidationError(undefined);
 
     const payload = {
@@ -1121,6 +1558,7 @@ const SegmentBuilderView = ({
                         removeRuleInGroup(item.id, ruleId)
                       }
                       rootMatch={draft.match}
+                      showValidation={showValidation}
                     />
                   );
                 }
@@ -1133,6 +1571,7 @@ const SegmentBuilderView = ({
                     onChange={(next) => updateRootRule(item.id, next)}
                     onRemove={() => removeRootRule(item.id)}
                     rule={item}
+                    showValidation={showValidation}
                   />
                 );
               })}
