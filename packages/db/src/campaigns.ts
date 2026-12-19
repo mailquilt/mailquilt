@@ -41,7 +41,7 @@ import {
   SegmentDefinitionSchema,
   SegmentNotFound,
 } from "@repo/domain";
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -51,6 +51,7 @@ import { Database } from "./database.ts";
 import { newestFirstPage } from "./newest-first-page.ts";
 import { requireLists } from "./require-lists.ts";
 import {
+  campaignLinkClicks,
   campaignLists,
   campaignRecipients,
   campaignSegments,
@@ -1090,6 +1091,26 @@ export const CampaignsLive = Layer.effect(
             return yield* new CampaignNotFound();
           }
 
+          const links = yield* db
+            .select({
+              totalClicks: campaignLinkClicks.totalClicks,
+              uniqueClicks: campaignLinkClicks.uniqueClicks,
+              url: campaignLinkClicks.url,
+            })
+            .from(campaignLinkClicks)
+            .where(
+              and(
+                eq(campaignLinkClicks.organizationId, organization),
+                eq(campaignLinkClicks.campaignId, id)
+              )
+            )
+            .orderBy(
+              desc(campaignLinkClicks.uniqueClicks),
+              desc(campaignLinkClicks.totalClicks),
+              asc(campaignLinkClicks.url)
+            )
+            .pipe(Effect.orDie);
+
           const sent = row.sent ?? 0;
           const bounced = row.bounced ?? 0;
 
@@ -1099,6 +1120,7 @@ export const CampaignsLive = Layer.effect(
             complained: row.complained ?? 0,
             delivered: Math.max(0, sent - bounced),
             hardBounced: row.hardBounced ?? 0,
+            links,
             opened: row.opened ?? 0,
             opensInflatedByPrivacyProtection: true,
             sent,

@@ -160,6 +160,13 @@ export {
 
 export { renderMergeTagsHtml, renderMergeTagsSubject } from "./merge-tags.ts";
 
+/**
+ * Per-link click summary row included in `CampaignReport.links`.
+ *
+ * @public
+ */
+export { CampaignLinkClick } from "./campaign-link-click.ts";
+
 export { CampaignReport } from "./campaign-report.ts";
 
 export { NoSubscribedContacts } from "./no-subscribed-contacts.ts";

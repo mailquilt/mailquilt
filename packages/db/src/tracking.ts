@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { currentOrganizationId, TrackingEvents } from "@repo/core";
 import type { CampaignId, ContactId, OrganizationId } from "@repo/domain";
 import { sql } from "drizzle-orm";
@@ -11,13 +13,24 @@ interface TrackingRecipientRow {
   readonly clicked_at: Date | null;
 }
 
+interface InsertedLinkClickRow {
+  readonly inserted: number;
+}
+
+const hashTrackedUrl = (url: string) =>
+  createHash("sha256").update(url, "utf-8").digest("hex");
+
 /**
  * Records open and click tracking events in Postgres, scoped to
  * `CurrentOrganization`. In a single transaction, inserts into
- * `delivery_events`, marks `campaign_recipients.opened_at` / `clicked_at` on
- * first occurrence so `campaign_totals` and `contact_engagement` counts stay
- * idempotent per recipient per Campaign even after old `delivery_events`
- * partitions drop, and updates `last_opened_at` / `last_clicked_at`.
+ * `delivery_events` (recording `url` on clicks), marks
+ * `campaign_recipients.opened_at` / `clicked_at` on first occurrence so
+ * `campaign_totals` and `contact_engagement` counts stay idempotent per
+ * recipient per Campaign even after old `delivery_events` partitions drop,
+ * atomically upserts `campaign_recipient_link_clicks` and
+ * `campaign_link_clicks` on clicks so per-link unique and total clicks stay
+ * accurate under concurrency and partition retention, and updates
+ * `last_opened_at` / `last_clicked_at`.
  */
 export const TrackingEventsLive = Layer.effect(
   TrackingEvents,
@@ -28,12 +41,13 @@ export const TrackingEventsLive = Layer.effect(
       kind: "opened" | "clicked",
       organization: OrganizationId,
       campaignId: CampaignId,
-      contactId: ContactId
+      contactId: ContactId,
+      url: string | null
     ) =>
       db
         .transaction(() =>
           Effect.gen(function* recordTrackingEvent() {
-            // WARNING: locked so concurrent pixel loads or clicks only increment `campaign_totals` and `contact_engagement` counts once per recipient per Campaign.
+            // WARNING: locked so concurrent pixel loads or clicks only increment `campaign_totals`, `campaign_link_clicks.unique_clicks`, and `contact_engagement` counts once per recipient.
             const { rows } = yield* db.execute<TrackingRecipientRow>(sql`
               select provider_message_id, opened_at, clicked_at
               from campaign_recipients
@@ -50,8 +64,8 @@ export const TrackingEventsLive = Layer.effect(
             }
 
             yield* db.execute(sql`
-              insert into delivery_events (organization_id, campaign_id, contact_id, kind, provider_message_id)
-              values (${organization}, ${campaignId}, ${contactId}, ${kind}, ${recipient.provider_message_id})
+              insert into delivery_events (organization_id, campaign_id, contact_id, kind, provider_message_id, url)
+              values (${organization}, ${campaignId}, ${contactId}, ${kind}, ${recipient.provider_message_id}, ${url})
             `);
 
             if (kind === "opened") {
@@ -115,6 +129,41 @@ export const TrackingEventsLive = Layer.effect(
               `);
             }
 
+            if (url !== null) {
+              const urlHash = hashTrackedUrl(url);
+
+              const { rows: insertedLinkClicks } =
+                yield* db.execute<InsertedLinkClickRow>(sql`
+                  insert into campaign_recipient_link_clicks (
+                    organization_id,
+                    campaign_id,
+                    contact_id,
+                    url_hash
+                  )
+                  values (${organization}, ${campaignId}, ${contactId}, ${urlHash})
+                  on conflict (organization_id, campaign_id, contact_id, url_hash) do nothing
+                  returning 1 as inserted
+                `);
+
+              const uniqueLinkDelta = insertedLinkClicks.length > 0 ? 1 : 0;
+
+              yield* db.execute(sql`
+                insert into campaign_link_clicks (
+                  organization_id,
+                  campaign_id,
+                  url_hash,
+                  url,
+                  total_clicks,
+                  unique_clicks
+                )
+                values (${organization}, ${campaignId}, ${urlHash}, ${url}, 1, ${uniqueLinkDelta})
+                on conflict (organization_id, campaign_id, url_hash) do update
+                  set total_clicks = campaign_link_clicks.total_clicks + 1,
+                    unique_clicks = campaign_link_clicks.unique_clicks + ${uniqueLinkDelta},
+                    updated_at = now()
+              `);
+            }
+
             const delta = firstClick ? 1 : 0;
 
             yield* db.execute(sql`
@@ -136,18 +185,18 @@ export const TrackingEventsLive = Layer.effect(
         .pipe(Effect.orDie);
 
     return {
-      recordClick: (campaignId, contactId) =>
+      recordClick: (campaignId, contactId, url) =>
         Effect.gen(function* recordClick() {
           const organization = yield* currentOrganizationId;
 
-          yield* record("clicked", organization, campaignId, contactId);
+          yield* record("clicked", organization, campaignId, contactId, url);
         }),
 
       recordOpen: (campaignId, contactId) =>
         Effect.gen(function* recordOpen() {
           const organization = yield* currentOrganizationId;
 
-          yield* record("opened", organization, campaignId, contactId);
+          yield* record("opened", organization, campaignId, contactId, null);
         }),
     };
   })

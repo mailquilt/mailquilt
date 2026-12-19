@@ -1,3 +1,4 @@
+/* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: LinkClicksLedger uses CSS Grid rows to align columns on desktop and restack on phones, which drops native <table> semantics in Safari, so each element keeps its ARIA table role explicitly. */
 import { Button } from "@cloudflare/kumo";
 import {
   exceedsComplaintRateLimit,
@@ -5,15 +6,22 @@ import {
   formatComplaintRate,
   formatHardBounceRate,
 } from "@repo/domain";
-import type { Campaign, CampaignReport, OrganizationId } from "@repo/domain";
+import type {
+  Campaign,
+  CampaignLinkClick,
+  CampaignReport,
+  OrganizationId,
+} from "@repo/domain";
 import { useLayoutEffect, useRef } from "react";
 
 import { loadingFirstTime } from "../api.ts";
 import { formatCount } from "../audience/format.ts";
+import { ArrowSquareOutIcon } from "../icons/icons.tsx";
 import { PatchLoader } from "../layout/empty-state.tsx";
 import { useCampaignReport } from "./campaigns-api.ts";
 
 const ONE_HUNDRED = 100;
+const MAX_JOINED_TAIL_LENGTH = 8;
 
 const pct = (part: number, total: number) =>
   total === 0 ? "0%" : `${((part / total) * ONE_HUNDRED).toFixed(1)}%`;
@@ -137,6 +145,219 @@ const LedgerRow = ({
     </div>
   </div>
 );
+
+const splitTrailingText = (text: string) => {
+  if (text.length <= MAX_JOINED_TAIL_LENGTH) {
+    return { lead: "", tail: text };
+  }
+
+  const splitAt = text.length - MAX_JOINED_TAIL_LENGTH;
+
+  return {
+    lead: text.slice(0, splitAt),
+    tail: text.slice(splitAt),
+  };
+};
+
+const parseDisplayLink = (rawUrl: string) => {
+  let parsed: URL;
+
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return null;
+  }
+
+  const rawRest = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+
+  return {
+    host: parsed.host,
+    href: parsed.href,
+    rest: rawRest === "/" ? "" : rawRest,
+  };
+};
+
+const TrackedLinkDestination = ({ url }: { readonly url: string }) => {
+  const parsed = parseDisplayLink(url);
+
+  if (parsed === null) {
+    return (
+      <span
+        className="inline text-sm leading-5.5 wrap-anywhere text-kumo-default"
+        title={url}
+      >
+        {url}
+      </span>
+    );
+  }
+
+  const icon = (
+    <ArrowSquareOutIcon
+      aria-hidden="true"
+      className="ml-1 inline-block size-3.5 align-[-2px] text-kumo-subtle group-hover:text-kumo-strong"
+    />
+  );
+
+  if (parsed.rest.length === 0) {
+    const { lead, tail } = splitTrailingText(parsed.host);
+
+    return (
+      <a
+        className="group inline rounded-xs py-0.5 text-sm leading-5.5 wrap-anywhere no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+        href={parsed.href}
+        rel="noopener noreferrer"
+        target="_blank"
+        title={url}
+      >
+        {lead.length > 0 ? (
+          <span className="font-medium text-kumo-strong group-hover:underline group-hover:underline-offset-2">
+            {lead}
+          </span>
+        ) : null}
+        <span className="font-medium whitespace-nowrap text-kumo-strong group-hover:underline group-hover:underline-offset-2">
+          {tail}
+          {icon}
+        </span>
+        <span className="sr-only"> (opens in a new tab)</span>
+      </a>
+    );
+  }
+
+  const { lead, tail } = splitTrailingText(parsed.rest);
+
+  return (
+    <a
+      className="group inline rounded-xs py-0.5 text-sm leading-5.5 wrap-anywhere no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+      href={parsed.href}
+      rel="noopener noreferrer"
+      target="_blank"
+      title={url}
+    >
+      <span className="font-medium text-kumo-strong group-hover:underline group-hover:underline-offset-2">
+        {parsed.host}
+      </span>
+      {lead.length > 0 ? (
+        <span className="font-normal text-kumo-subtle group-hover:underline group-hover:underline-offset-2">
+          {lead}
+        </span>
+      ) : null}
+      <span className="font-normal whitespace-nowrap text-kumo-subtle group-hover:underline group-hover:underline-offset-2">
+        {tail}
+        {icon}
+      </span>
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+};
+
+const LinkClicksLedger = ({
+  links,
+}: {
+  readonly links: readonly CampaignLinkClick[];
+}) => {
+  const hasLinks = links.length > 0;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between pb-1.5 sm:grid sm:grid-cols-[minmax(0,1fr)_4.75rem_4.75rem] sm:gap-4">
+        <div className="inline-flex items-baseline gap-2">
+          <h2 className="text-sm font-semibold text-kumo-strong">
+            Link clicks
+          </h2>
+          {hasLinks ? (
+            <span className="text-sm font-normal text-kumo-subtle tabular-nums">
+              {formatCount(links.length)}
+            </span>
+          ) : null}
+        </div>
+        {hasLinks ? (
+          <>
+            <span
+              aria-hidden="true"
+              className="hidden text-right text-xs font-medium text-kumo-subtle sm:block"
+            >
+              Unique
+            </span>
+            <span
+              aria-hidden="true"
+              className="hidden text-right text-xs font-medium text-kumo-subtle sm:block"
+            >
+              Total
+            </span>
+          </>
+        ) : null}
+      </div>
+
+      {hasLinks ? (
+        <div aria-label="Link clicks" className="w-full" role="table">
+          <div className="sr-only" role="rowgroup">
+            <div role="row">
+              <div role="columnheader">Link</div>
+              <div role="columnheader">Unique</div>
+              <div role="columnheader">Total</div>
+            </div>
+          </div>
+          <div className="border-t border-kumo-hairline" role="rowgroup">
+            {links.map((link) => (
+              <div
+                className="grid grid-cols-2 items-baseline gap-x-3 gap-y-1.5 border-b border-kumo-hairline py-3 text-sm leading-5.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_4.75rem_4.75rem] sm:gap-4 sm:py-2.5"
+                key={link.url}
+                role="row"
+              >
+                <div className="min-w-0 max-sm:col-span-full" role="cell">
+                  <TrackedLinkDestination url={link.url} />
+                </div>
+                <div
+                  className="font-medium whitespace-nowrap text-kumo-strong tabular-nums max-sm:flex max-sm:items-baseline max-sm:gap-2 max-sm:text-left sm:text-right"
+                  role="cell"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="text-xs font-normal text-kumo-subtle sm:hidden"
+                  >
+                    Unique
+                  </span>
+                  <span>{formatCount(link.uniqueClicks)}</span>
+                </div>
+                <div
+                  className="whitespace-nowrap text-kumo-subtle tabular-nums max-sm:flex max-sm:items-baseline max-sm:gap-2 max-sm:text-left sm:text-right"
+                  role="cell"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="text-xs font-normal text-kumo-subtle sm:hidden"
+                  >
+                    Total
+                  </span>
+                  <span>{formatCount(link.totalClicks)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-1.5 border-t border-kumo-hairline py-5">
+          <div className="flex items-start gap-2">
+            <span className="inline-flex h-lh shrink-0 items-center">
+              <StatusBlock tone="slot" />
+            </span>
+            <p className="text-sm font-medium text-kumo-strong">
+              No link clicks recorded yet
+            </p>
+          </div>
+          <p className="text-sm text-kumo-subtle">
+            Clicks appear here once contacts follow a tracked link in this
+            campaign.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+};
 
 const ReportLoadFailed = ({
   onRetry,
@@ -308,6 +529,8 @@ const ReportLedger = ({
           )}
         </div>
       </div>
+
+      {campaign.trackClicks ? <LinkClicksLedger links={report.links} /> : null}
     </div>
   );
 };

@@ -1239,6 +1239,95 @@ export const campaignTotals = pgTable(
 );
 
 /**
+ * Per-link click totals for one Campaign, stored separately from
+ * `delivery_events` so dropping old monthly partitions never loses history.
+ * `url_hash` holds the 64-character lowercase SHA-256 hex digest of the
+ * normalized destination `url`, keeping the primary key index well inside
+ * Postgres's B-tree row limit even for URLs up to 4,096 characters.
+ * The composite primary key `(organization_id, campaign_id, url_hash)` also
+ * provides the leading non-partial index for the Campaign cascade foreign key.
+ */
+export const campaignLinkClicks = pgTable(
+  "campaign_link_clicks",
+  {
+    organizationId: text("organization_id").notNull(),
+    campaignId: text("campaign_id").notNull(),
+    urlHash: text("url_hash").notNull(),
+    url: text("url").notNull(),
+    totalClicks: integer("total_clicks").notNull().default(0),
+    uniqueClicks: integer("unique_clicks").notNull().default(0),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.organizationId, table.campaignId, table.urlHash],
+      name: "campaign_link_clicks_pkey",
+    }),
+    foreignKey({
+      columns: [table.organizationId, table.campaignId],
+      foreignColumns: [campaigns.organizationId, campaigns.id],
+      name: "campaign_link_clicks_campaign_fkey",
+    }).onDelete("cascade"),
+    check(
+      "campaign_link_clicks_counts_check",
+      sql`${table.totalClicks} >= 0 and ${table.uniqueClicks} >= 0 and ${table.uniqueClicks} <= ${table.totalClicks}`
+    ),
+    check(
+      "campaign_link_clicks_url_non_empty_check",
+      sql`char_length(${table.url}) > 0`
+    ),
+    check(
+      "campaign_link_clicks_url_hash_check",
+      sql`char_length(${table.urlHash}) = 64`
+    ),
+  ]
+);
+
+/**
+ * First-click deduplication record per recipient and tracked link within a
+ * Campaign. Stored separately from `delivery_events` so unique click counts
+ * stay idempotent even after old monthly event partitions drop. Like
+ * `campaign_recipients` and `delivery_events`, this table stores IDs and the
+ * URL hash without a foreign key to `contacts`, so deleting a Contact never
+ * breaks idempotency or triggers FK errors on subsequent clicks of an already
+ * delivered email. The composite primary key
+ * `(organization_id, campaign_id, contact_id, url_hash)` also provides the
+ * leading non-partial index for the Campaign cascade foreign key.
+ */
+export const campaignRecipientLinkClicks = pgTable(
+  "campaign_recipient_link_clicks",
+  {
+    organizationId: text("organization_id").notNull(),
+    campaignId: text("campaign_id").notNull(),
+    contactId: text("contact_id").notNull(),
+    urlHash: text("url_hash").notNull(),
+    firstClickedAt: timestamp("first_clicked_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.organizationId,
+        table.campaignId,
+        table.contactId,
+        table.urlHash,
+      ],
+      name: "campaign_recipient_link_clicks_pkey",
+    }),
+    foreignKey({
+      columns: [table.organizationId, table.campaignId],
+      foreignColumns: [campaigns.organizationId, campaigns.id],
+      name: "campaign_recipient_link_clicks_campaign_fkey",
+    }).onDelete("cascade"),
+    check(
+      "campaign_recipient_link_clicks_url_hash_check",
+      sql`char_length(${table.urlHash}) = 64`
+    ),
+  ]
+);
+
+/**
  * One Contact's lifetime engagement summary across Campaigns, stored
  * separately from `delivery_events` so dropping old monthly partitions never
  * loses history. Open and click counts and timestamps arrive with tracking
@@ -1291,6 +1380,7 @@ export const deliveryEvents = pgTable(
     contactId: text("contact_id").notNull(),
     kind: text("kind").notNull(),
     providerMessageId: text("provider_message_id"),
+    url: text("url"),
     occurredAt: timestamp("occurred_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

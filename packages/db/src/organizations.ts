@@ -165,6 +165,51 @@ export const OrganizationsLive = Layer.effect(
             `)
           );
 
+          yield* deleteInBatches(() =>
+            executeBatchDelete(sql`
+              with doomed as (
+                select campaign_id, contact_id, url_hash
+                from campaign_recipient_link_clicks
+                where organization_id = ${organizationId}
+                  and campaign_id in (${campaignIdList})
+                order by campaign_id asc, contact_id asc, url_hash asc
+                limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+              ),
+              removed as (
+                delete from campaign_recipient_link_clicks as crlc
+                using doomed as d
+                where crlc.organization_id = ${organizationId}
+                  and crlc.campaign_id = d.campaign_id
+                  and crlc.contact_id = d.contact_id
+                  and crlc.url_hash = d.url_hash
+                returning 1
+              )
+              select count(*)::int as deleted from removed
+            `)
+          );
+
+          yield* deleteInBatches(() =>
+            executeBatchDelete(sql`
+              with doomed as (
+                select campaign_id, url_hash
+                from campaign_link_clicks
+                where organization_id = ${organizationId}
+                  and campaign_id in (${campaignIdList})
+                order by campaign_id asc, url_hash asc
+                limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+              ),
+              removed as (
+                delete from campaign_link_clicks as clc
+                using doomed as d
+                where clc.organization_id = ${organizationId}
+                  and clc.campaign_id = d.campaign_id
+                  and clc.url_hash = d.url_hash
+                returning 1
+              )
+              select count(*)::int as deleted from removed
+            `)
+          );
+
           yield* db
             .delete(campaignTotals)
             .where(

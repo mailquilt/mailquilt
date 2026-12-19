@@ -1,0 +1,409 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "273b95a9-b888-436f-b882-5eab5a24a33f",
+  "prevIds": ["2a05f236-5e72-4440-a387-38c4dbd37942"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "campaign_link_clicks"],
+      "writes": [
+        "s|tbl|public.campaign_link_clicks",
+        "n|tbl|public.campaign_link_clicks",
+        "e|tbl|public.campaign_link_clicks",
+        "n|rel|public.campaign_link_clicks",
+        "n|type|public.campaign_link_clicks",
+        "n|rel|public.campaign_link_clicks_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "campaign_recipient_link_clicks"],
+      "writes": [
+        "s|tbl|public.campaign_recipient_link_clicks",
+        "n|tbl|public.campaign_recipient_link_clicks",
+        "e|tbl|public.campaign_recipient_link_clicks",
+        "n|rel|public.campaign_recipient_link_clicks",
+        "n|type|public.campaign_recipient_link_clicks",
+        "n|rel|public.campaign_recipient_link_clicks_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "delivery_events", "url"],
+      "writes": [
+        "s|col|public.delivery_events.url",
+        "n|col|public.delivery_events.url",
+        "e|col|public.delivery_events.url"
+      ],
+      "reads": ["n|tbl|public.delivery_events", "n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "campaign_link_clicks"],
+      "writes": [
+        "s|fk|public.campaign_link_clicks.campaign_link_clicks_campaign_fkey",
+        "n|fk|public.campaign_link_clicks.campaign_link_clicks_campaign_fkey",
+        "e|fk|public.campaign_link_clicks.campaign_link_clicks_campaign_fkey",
+        "n|con|public.campaign_link_clicks.campaign_link_clicks_campaign_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_link_clicks",
+        "n|sch|public",
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaign_link_clicks.organization_id",
+        "n|col|public.campaign_link_clicks.campaign_id",
+        "n|col|public.campaigns.organization_id",
+        "n|col|public.campaigns.id",
+        "e|uniqueness|public.campaigns.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "campaign_recipient_link_clicks"],
+      "writes": [
+        "s|fk|public.campaign_recipient_link_clicks.campaign_recipient_link_clicks_campaign_fkey",
+        "n|fk|public.campaign_recipient_link_clicks.campaign_recipient_link_clicks_campaign_fkey",
+        "e|fk|public.campaign_recipient_link_clicks.campaign_recipient_link_clicks_campaign_fkey",
+        "n|con|public.campaign_recipient_link_clicks.campaign_recipient_link_clicks_campaign_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_recipient_link_clicks",
+        "n|sch|public",
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaign_recipient_link_clicks.organization_id",
+        "n|col|public.campaign_recipient_link_clicks.campaign_id",
+        "n|col|public.campaigns.organization_id",
+        "n|col|public.campaigns.id",
+        "e|uniqueness|public.campaigns.id.organization_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "campaign_link_clicks",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "campaign_recipient_link_clicks",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_link_clicks",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_link_clicks",
+        "name": "campaign_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_link_clicks",
+        "name": "url_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_link_clicks",
+        "name": "url",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_link_clicks",
+        "name": "total_clicks",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_link_clicks",
+        "name": "unique_clicks",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_link_clicks",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipient_link_clicks",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipient_link_clicks",
+        "name": "campaign_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipient_link_clicks",
+        "name": "contact_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipient_link_clicks",
+        "name": "url_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipient_link_clicks",
+        "name": "first_clicked_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "delivery_events",
+        "name": "url",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_link_clicks",
+        "name": "campaign_link_clicks_campaign_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "campaign_id"],
+        "schemaTo": "public",
+        "tableTo": "campaigns",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipient_link_clicks",
+        "name": "campaign_recipient_link_clicks_campaign_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "campaign_id"],
+        "schemaTo": "public",
+        "tableTo": "campaigns",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_link_clicks",
+        "name": "campaign_link_clicks_pkey",
+        "columns": ["organization_id", "campaign_id", "url_hash"],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipient_link_clicks",
+        "name": "campaign_recipient_link_clicks_pkey",
+        "columns": ["organization_id", "campaign_id", "contact_id", "url_hash"],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_link_clicks",
+        "name": "campaign_link_clicks_counts_check",
+        "value": "\"total_clicks\" >= 0 and \"unique_clicks\" >= 0 and \"unique_clicks\" <= \"total_clicks\"",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_link_clicks",
+        "name": "campaign_link_clicks_url_non_empty_check",
+        "value": "char_length(\"url\") > 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_link_clicks",
+        "name": "campaign_link_clicks_url_hash_check",
+        "value": "char_length(\"url_hash\") = 64",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipient_link_clicks",
+        "name": "campaign_recipient_link_clicks_url_hash_check",
+        "value": "char_length(\"url_hash\") = 64",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

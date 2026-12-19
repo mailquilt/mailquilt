@@ -1010,4 +1010,116 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
         }).pipe(Effect.provide(client));
       })
   );
+
+  test.effect(
+    "enforces per-link click constraints, leading non-partial FK indexes, and Campaign delete cascades",
+    () =>
+      Effect.gen(function* perLinkClickConstraintsAndIndexes() {
+        const url = yield* emptyDatabase;
+
+        yield* migrateFromOneReplica(url);
+
+        const client = PgClient.layer({ url: Redacted.make(url) });
+
+        yield* Effect.gen(function* runChecks() {
+          const sql = yield* SqlClient.SqlClient;
+          const validHash = "a".repeat(64);
+
+          yield* sql`
+            insert into organizations (id, name)
+            values ('org_links', 'Links Org')
+          `;
+          yield* sql`
+            insert into campaigns (id, organization_id, subject, from_email, html, status)
+            values ('cmp_links', 'org_links', 'S', 'a@b.com', '<p>Hi</p>', 'sent')
+          `;
+
+          yield* assertConstraintFails(sql`
+            insert into campaign_link_clicks (organization_id, campaign_id, url_hash, url, total_clicks, unique_clicks)
+            values ('org_links', 'cmp_links', ${validHash}, 'https://example.com', 1, 2)
+          `);
+
+          yield* assertConstraintFails(sql`
+            insert into campaign_link_clicks (organization_id, campaign_id, url_hash, url, total_clicks, unique_clicks)
+            values ('org_links', 'cmp_links', ${validHash}, '', 1, 1)
+          `);
+
+          yield* assertConstraintFails(sql`
+            insert into campaign_link_clicks (organization_id, campaign_id, url_hash, url, total_clicks, unique_clicks)
+            values ('org_links', 'cmp_links', 'short', 'https://example.com', 1, 1)
+          `);
+
+          yield* assertConstraintFails(sql`
+            insert into campaign_recipient_link_clicks (organization_id, campaign_id, contact_id, url_hash)
+            values ('org_links', 'cmp_links', 'cnt_1', 'short')
+          `);
+
+          yield* sql`
+            insert into campaign_link_clicks (organization_id, campaign_id, url_hash, url, total_clicks, unique_clicks)
+            values ('org_links', 'cmp_links', ${validHash}, 'https://example.com', 2, 1)
+          `;
+          yield* sql`
+            insert into campaign_recipient_link_clicks (organization_id, campaign_id, contact_id, url_hash)
+            values ('org_links', 'cmp_links', 'cnt_1', ${validHash})
+          `;
+
+          const fkIndexes = yield* sql<{
+            readonly table_name: string;
+            readonly conname: string;
+            readonly has_leading_index: boolean;
+          }>`
+            select
+              t.relname as table_name,
+              c.conname,
+              exists (
+                select 1
+                from pg_index as i
+                where i.indrelid = c.conrelid
+                  and i.indisvalid
+                  and i.indpred is null
+                  and (string_to_array(i.indkey::text, ' ')::int2[])[1:array_length(c.conkey, 1)] = c.conkey::int2[]
+              ) as has_leading_index
+            from pg_constraint as c
+            join pg_class as t on t.oid = c.conrelid
+            join pg_namespace as n on n.oid = t.relnamespace
+            where n.nspname = 'public'
+              and c.contype = 'f'
+              and t.relname in ('campaign_link_clicks', 'campaign_recipient_link_clicks')
+            order by t.relname, c.conname
+          `;
+
+          assert.deepStrictEqual(fkIndexes, [
+            {
+              conname: "campaign_link_clicks_campaign_fkey",
+              has_leading_index: true,
+              table_name: "campaign_link_clicks",
+            },
+            {
+              conname: "campaign_recipient_link_clicks_campaign_fkey",
+              has_leading_index: true,
+              table_name: "campaign_recipient_link_clicks",
+            },
+          ]);
+
+          yield* sql`
+            delete from campaigns
+            where organization_id = 'org_links' and id = 'cmp_links'
+          `;
+
+          const [afterCascade] = yield* sql<{
+            readonly link_clicks: number;
+            readonly recipient_link_clicks: number;
+          }>`
+            select
+              (select count(*)::int from campaign_link_clicks where organization_id = 'org_links') as link_clicks,
+              (select count(*)::int from campaign_recipient_link_clicks where organization_id = 'org_links') as recipient_link_clicks
+          `;
+
+          assert.deepStrictEqual(afterCascade, {
+            link_clicks: 0,
+            recipient_link_clicks: 0,
+          });
+        }).pipe(Effect.provide(client));
+      })
+  );
 });

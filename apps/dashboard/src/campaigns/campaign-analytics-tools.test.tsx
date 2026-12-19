@@ -1,6 +1,6 @@
 import { CampaignIdSchema, Organization } from "@repo/domain";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -26,6 +26,8 @@ const REPORT = `${CAMPAIGN}/report`;
 const PREVIEW = `${CAMPAIGN}/preview`;
 const TEST_SEND = `${CAMPAIGN}/test-send`;
 const CONTACTS = `${ORGANIZATION}/contacts`;
+
+const UNSAFE_JAVASCRIPT_URL = ["javascript", "alert(1)"].join(":");
 
 const PreviewBody = Schema.Struct({
   contactId: Schema.optionalKey(Schema.String),
@@ -70,6 +72,7 @@ const HEALTHY_REPORT = {
   complained: 2,
   delivered: 2590,
   hardBounced: 9,
+  links: [],
   opened: 1184,
   opensInflatedByPrivacyProtection: true,
   sent: 2604,
@@ -199,6 +202,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
           complained: 0,
           delivered: 0,
           hardBounced: 0,
+          links: [],
           opened: 0,
           opensInflatedByPrivacyProtection: false,
           sent: 0,
@@ -223,6 +227,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
           complained: 0,
           delivered: 2,
           hardBounced: 1,
+          links: [],
           opened: 0,
           opensInflatedByPrivacyProtection: false,
           sent: 3,
@@ -235,6 +240,248 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
 
     await screen.findByText("delivered (2 of 3 sent)");
     expect(document.querySelector(".mq-report-seg-other")).toBeNull();
+  });
+
+  it("renders per-link click rows in API order with formatted counts, safe external links, and plain text for unsafe protocols", async () => {
+    const primaryUrl =
+      "https://fernhillcoffee.com/roasts/autumn-harvest-2026?utm_source=newsletter&utm_campaign=oct-drop";
+
+    const bareHttpUrl = "http://fernhillcoffee.com/";
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...SENT,
+          trackClicks: true,
+          trackOpens: true,
+        })
+      ),
+      http.get(REPORT, () =>
+        HttpResponse.json({
+          ...HEALTHY_REPORT,
+          links: [
+            { totalClicks: 2412, uniqueClicks: 1318, url: primaryUrl },
+            { totalClicks: 59, uniqueClicks: 42, url: bareHttpUrl },
+            { totalClicks: 5, uniqueClicks: 3, url: UNSAFE_JAVASCRIPT_URL },
+          ],
+        })
+      )
+    );
+
+    renderCampaignPage();
+
+    const report = await screen.findByRole("region", {
+      name: "Campaign report",
+    });
+
+    const heading = await within(report).findByRole("heading", {
+      name: "Link clicks",
+    });
+
+    const table = within(report).getByRole("table", { name: "Link clicks" });
+
+    const columnHeaders = within(table)
+      .getAllByRole("columnheader")
+      .map((header) => header.textContent);
+
+    const renderedRows = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => {
+        const anchor = within(row).queryByRole("link");
+        const cells = within(row).getAllByRole("cell");
+
+        return {
+          counts: cells.slice(1).map((cell) => cell.textContent),
+          hasDecorativeIcon:
+            anchor?.querySelector('svg[aria-hidden="true"]') !== null &&
+            anchor !== null,
+          href: anchor?.getAttribute("href") ?? null,
+          plainTextTitle:
+            anchor === null
+              ? (cells[0]?.querySelector("[title]")?.getAttribute("title") ??
+                null)
+              : null,
+          rel: anchor?.getAttribute("rel") ?? null,
+          target: anchor?.getAttribute("target") ?? null,
+          text: cells[0]?.textContent ?? "",
+          title: anchor?.getAttribute("title") ?? null,
+        };
+      });
+
+    expect({
+      columnHeaders,
+      headingRowText: heading.parentElement?.textContent,
+      renderedRows,
+    }).toStrictEqual({
+      columnHeaders: ["Link", "Unique", "Total"],
+      headingRowText: "Link clicks3",
+      renderedRows: [
+        {
+          counts: ["Unique1,318", "Total2,412"],
+          hasDecorativeIcon: true,
+          href: primaryUrl,
+          plainTextTitle: null,
+          rel: "noopener noreferrer",
+          target: "_blank",
+          text: "fernhillcoffee.com/roasts/autumn-harvest-2026?utm_source=newsletter&utm_campaign=oct-drop (opens in a new tab)",
+          title: primaryUrl,
+        },
+        {
+          counts: ["Unique42", "Total59"],
+          hasDecorativeIcon: true,
+          href: bareHttpUrl,
+          plainTextTitle: null,
+          rel: "noopener noreferrer",
+          target: "_blank",
+          text: "fernhillcoffee.com (opens in a new tab)",
+          title: bareHttpUrl,
+        },
+        {
+          counts: ["Unique3", "Total5"],
+          hasDecorativeIcon: false,
+          href: null,
+          plainTextTitle: UNSAFE_JAVASCRIPT_URL,
+          rel: null,
+          target: null,
+          text: UNSAFE_JAVASCRIPT_URL,
+          title: null,
+        },
+      ],
+    });
+  });
+
+  it("shows the Link clicks empty state when click tracking is enabled and no clicks are recorded yet", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...SENT,
+          trackClicks: true,
+          trackOpens: true,
+        })
+      ),
+      http.get(REPORT, () =>
+        HttpResponse.json({
+          ...HEALTHY_REPORT,
+          clicked: 0,
+          links: [],
+        })
+      )
+    );
+
+    renderCampaignPage();
+
+    const report = await screen.findByRole("region", {
+      name: "Campaign report",
+    });
+
+    const heading = await within(report).findByRole("heading", {
+      name: "Link clicks",
+    });
+
+    expect(heading.parentElement?.textContent).toBe("Link clicks");
+    expect(
+      within(report).getByText("No link clicks recorded yet")
+    ).toBeDefined();
+    expect(
+      within(report).getByText(
+        "Clicks appear here once contacts follow a tracked link in this campaign."
+      )
+    ).toBeDefined();
+    expect(within(report).queryByRole("table")).toBeNull();
+  });
+
+  it("omits the Link clicks section when click tracking was off for the campaign", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...SENT,
+          trackClicks: false,
+          trackOpens: true,
+        })
+      ),
+      http.get(REPORT, () =>
+        HttpResponse.json({
+          ...HEALTHY_REPORT,
+          clicked: 0,
+          links: [],
+        })
+      )
+    );
+
+    renderCampaignPage();
+
+    const report = await screen.findByRole("region", {
+      name: "Campaign report",
+    });
+
+    await expect(
+      within(report).findByText("Click tracking was off for this campaign.")
+    ).resolves.toBeDefined();
+    expect(
+      within(report).queryByRole("heading", { name: "Link clicks" })
+    ).toBeNull();
+    expect(
+      within(report).queryByText("No link clicks recorded yet")
+    ).toBeNull();
+  });
+
+  it("waits with the loader while the report is pending without flashing an empty Link clicks state", async () => {
+    const releaseReport = Effect.runSync(Deferred.make<boolean>());
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...SENT,
+          trackClicks: true,
+          trackOpens: true,
+        })
+      ),
+      http.get(REPORT, async () => {
+        await Effect.runPromise(Deferred.await(releaseReport));
+
+        return HttpResponse.json({
+          ...HEALTHY_REPORT,
+          links: [
+            {
+              totalClicks: 12,
+              uniqueClicks: 8,
+              url: "https://fernhillcoffee.com/tasting-room",
+            },
+          ],
+        });
+      })
+    );
+
+    renderCampaignPage();
+
+    const report = await screen.findByRole("region", {
+      name: "Campaign report",
+    });
+
+    expect(
+      within(report).getByRole("status", { name: "Loading campaign report" })
+    ).toBeDefined();
+    expect(
+      within(report).queryByRole("heading", { name: "Link clicks" })
+    ).toBeNull();
+    expect(
+      within(report).queryByText("No link clicks recorded yet")
+    ).toBeNull();
+
+    await Effect.runPromise(Deferred.succeed(releaseReport, true));
+
+    const table = await within(report).findByRole("table", {
+      name: "Link clicks",
+    });
+
+    expect(within(table).getByRole("link").getAttribute("href")).toBe(
+      "https://fernhillcoffee.com/tasting-room"
+    );
   });
 
   it("toggles Desktop/Mobile and Light/Dark preview in a sandboxed iframe", async () => {

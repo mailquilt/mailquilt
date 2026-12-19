@@ -8,8 +8,17 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { post, unsubscribePath } from "./campaign-emails.ts";
-import { QueueWorker, TestApp } from "./harness.ts";
+import { APP_URL, AppFetch, QueueWorker, TestApp } from "./harness.ts";
 import { notification, postSignedSns, sesSetup } from "./sns-helpers.ts";
+
+const TRACK_CLICK_HREFS = /href="(?<href>[^"]*\/t\/c\?token=[^"]+)"/gu;
+
+const fetchRedirectPath = (url: string) =>
+  Effect.gen(function* fetchClick() {
+    const fetch = yield* AppFetch;
+
+    return yield* Effect.promise(() => fetch(url, { redirect: "manual" }));
+  });
 
 const NO_SUCH_CAMPAIGN = CampaignIdSchema.make(
   "cmp_00000000000000000000000000"
@@ -81,6 +90,7 @@ layer(TestApp, { timeout: "2 minutes" })(
               complained: 0,
               delivered: 0,
               hardBounced: 0,
+              links: [],
               opened: 0,
               opensInflatedByPrivacyProtection: true,
               sent: 0,
@@ -212,6 +222,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             complained: 1,
             delivered: 3,
             hardBounced: 2,
+            links: [],
             opened: 0,
             opensInflatedByPrivacyProtection: true,
             sent: 6,
@@ -507,6 +518,7 @@ layer(TestApp, { timeout: "2 minutes" })(
               complained: 1,
               delivered: 2,
               hardBounced: 1,
+              links: [],
               opened: 0,
               opensInflatedByPrivacyProtection: true,
               sent: 3,
@@ -536,6 +548,227 @@ layer(TestApp, { timeout: "2 minutes" })(
             })).delivered,
             3
           );
+        })
+    );
+
+    test.effect(
+      "reports per-link total and unique clicks in deterministic order, keeps counts across partition drops, and isolates links per Organization",
+      () =>
+        Effect.gen(function* perLinkReportFlow() {
+          const owner = yield* sesSetup;
+          const otherOrg = yield* sesSetup;
+          const { client, params } = owner;
+          const sql = yield* SqlClient.SqlClient;
+
+          const recipients = [
+            "one@example.com",
+            "two@example.com",
+            "three@example.com",
+          ] as const;
+
+          yield* pipe(
+            recipients,
+            Effect.forEach((email) =>
+              client.contacts.create({
+                params,
+                payload: { email, listIds: [owner.listId] },
+              })
+            )
+          );
+
+          const urlZeta = "https://example.com/zeta";
+          const urlAlpha = "https://example.com/alpha";
+          const urlBeta = "https://example.com/beta";
+          const urlAaa = "https://example.com/aaa";
+          const subject = "Per-link clicks report";
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              from: { email: "news@acme.example" },
+              html: [
+                "<html><body>",
+                `<p><a href="${urlZeta}">Zeta</a></p>`,
+                `<p><a href="${urlAlpha}">Alpha</a></p>`,
+                `<p><a href="${urlBeta}">Beta</a></p>`,
+                `<p><a href="${urlAaa}">Aaa</a></p>`,
+                "</body></html>",
+              ].join(""),
+              listIds: [owner.listId],
+              providerConnectionId: owner.connectionId,
+              subject,
+              trackClicks: true,
+              trackOpens: true,
+            },
+          });
+
+          const otherCampaign = yield* otherOrg.client.campaigns.create({
+            params: otherOrg.params,
+            payload: {
+              excludedListIds: [],
+              from: { email: "news@acme.example" },
+              html: "<p>Other org</p>",
+              listIds: [otherOrg.listId],
+              providerConnectionId: otherOrg.connectionId,
+              subject: "Other org campaign",
+            },
+          });
+
+          yield* client.campaigns.send({
+            params: { ...params, campaignId: campaign.id },
+          });
+          yield* TestClock.withLive((yield* QueueWorker).deliverAll);
+
+          const sentEmails = (yield* (yield* SesOutbox).sent)
+            .map(({ email }) => email)
+            .filter((email) => email.subject === subject);
+
+          const trackedUrlsFor = (address: string) => {
+            const html =
+              sentEmails.find((email) => email.to === address)?.html ?? "";
+
+            const matches = [...html.matchAll(TRACK_CLICK_HREFS)].map(
+              (match) => match.groups?.href ?? ""
+            );
+
+            assert.strictEqual(matches.length, 4);
+
+            const [zeta, alpha, beta, aaa] = matches;
+
+            assert.isDefined(zeta);
+            assert.isDefined(alpha);
+            assert.isDefined(beta);
+            assert.isDefined(aaa);
+            assert.isTrue(zeta.startsWith(`${APP_URL}/t/c?token=`));
+
+            return { aaa, alpha, beta, zeta };
+          };
+
+          const linksOne = trackedUrlsFor("one@example.com");
+          const linksTwo = trackedUrlsFor("two@example.com");
+          const linksThree = trackedUrlsFor("three@example.com");
+
+          const responses = yield* Effect.all(
+            [
+              fetchRedirectPath(linksOne.beta),
+              fetchRedirectPath(linksOne.beta),
+              fetchRedirectPath(linksOne.beta),
+              fetchRedirectPath(linksOne.alpha),
+              fetchRedirectPath(linksTwo.alpha),
+              fetchRedirectPath(linksTwo.alpha),
+              fetchRedirectPath(linksTwo.beta),
+              fetchRedirectPath(linksThree.zeta),
+              fetchRedirectPath(linksThree.zeta),
+              fetchRedirectPath(linksThree.aaa),
+              fetchRedirectPath(linksThree.aaa),
+            ],
+            { concurrency: "unbounded" }
+          );
+
+          assert.strictEqual(responses.length, 11);
+          assert.isTrue(responses.every((res) => res.status === 302));
+
+          const expectedLinks = [
+            { totalClicks: 4, uniqueClicks: 2, url: urlBeta },
+            { totalClicks: 3, uniqueClicks: 2, url: urlAlpha },
+            { totalClicks: 2, uniqueClicks: 1, url: urlAaa },
+            { totalClicks: 2, uniqueClicks: 1, url: urlZeta },
+          ];
+
+          const beforeDrop = yield* client.campaigns.report({
+            params: { ...params, campaignId: campaign.id },
+          });
+
+          assert.strictEqual(beforeDrop.clicked, 3);
+          assert.deepStrictEqual(
+            beforeDrop.links.map((link) => ({ ...link })),
+            expectedLinks
+          );
+
+          const rawClickUrls = yield* sql<{
+            readonly url: string | null;
+            readonly count: number;
+          }>`
+            select url, count(*)::int as count
+            from delivery_events
+            where campaign_id = ${campaign.id}
+              and kind = 'clicked'
+            group by url
+            order by url asc
+          `;
+
+          assert.deepStrictEqual(rawClickUrls, [
+            { count: 2, url: urlAaa },
+            { count: 3, url: urlAlpha },
+            { count: 4, url: urlBeta },
+            { count: 2, url: urlZeta },
+          ]);
+
+          yield* moveCampaignEventsToPastMonth(campaign.id, 15);
+
+          const dropped = yield* maintainDeliveryEventPartitions.pipe(
+            Effect.provide(Layer.succeed(EventRetention, { window: 13 }))
+          );
+
+          assert.isAtLeast(dropped, 1);
+
+          const [remainingRaw] = yield* sql<{ readonly count: number }>`
+            select count(*)::int as count
+            from delivery_events
+            where campaign_id = ${campaign.id}
+          `;
+
+          assert.strictEqual(remainingRaw?.count, 0);
+
+          const afterDrop = yield* client.campaigns.report({
+            params: { ...params, campaignId: campaign.id },
+          });
+
+          assert.deepStrictEqual(
+            afterDrop.links.map((link) => ({ ...link })),
+            expectedLinks
+          );
+
+          const repeatRes = yield* fetchRedirectPath(linksOne.beta);
+
+          assert.strictEqual(repeatRes.status, 302);
+
+          const afterRepeatClick = yield* client.campaigns.report({
+            params: { ...params, campaignId: campaign.id },
+          });
+
+          assert.deepStrictEqual(
+            afterRepeatClick.links.map((link) => ({ ...link })),
+            [
+              { totalClicks: 5, uniqueClicks: 2, url: urlBeta },
+              { totalClicks: 3, uniqueClicks: 2, url: urlAlpha },
+              { totalClicks: 2, uniqueClicks: 1, url: urlAaa },
+              { totalClicks: 2, uniqueClicks: 1, url: urlZeta },
+            ]
+          );
+
+          const crossOrgDenied = yield* otherOrg.client.campaigns
+            .report({
+              params: { ...params, campaignId: campaign.id },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(crossOrgDenied._tag, "OrganizationNotFound");
+
+          const foreignCampaignDenied = yield* otherOrg.client.campaigns
+            .report({
+              params: { ...otherOrg.params, campaignId: campaign.id },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(foreignCampaignDenied._tag, "CampaignNotFound");
+
+          const otherOrgReport = yield* otherOrg.client.campaigns.report({
+            params: { ...otherOrg.params, campaignId: otherCampaign.id },
+          });
+
+          assert.deepStrictEqual(otherOrgReport.links, []);
         })
     );
   }

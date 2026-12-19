@@ -93,6 +93,7 @@ const makeReport = (
   complained: 0,
   delivered: 0,
   hardBounced: 0,
+  links: [],
   opened: 0,
   opensInflatedByPrivacyProtection: true,
   sent: 0,
