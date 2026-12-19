@@ -15,6 +15,7 @@ import {
   Copy01Icon,
   Csv01Icon,
   Delete02Icon,
+  Download01Icon,
   FileImportIcon,
   Globe02Icon,
   Home03Icon,
@@ -196,6 +197,12 @@ export const Info = InfoIcon;
 export const X = XIcon;
 
 export const DotsThreeIcon = hugeicon(MoreHorizontalIcon, "DotsThreeIcon");
+
+export const DownloadSimpleIcon = hugeicon(
+  Download01Icon,
+  "DownloadSimpleIcon"
+);
+
 export const EnvelopeBlockIcon = hugeicon(MailBlock01Icon, "EnvelopeBlockIcon");
 export const EnvelopeSimpleIcon = hugeicon(Mail01Icon, "EnvelopeSimpleIcon");
 export const FileArrowUpIcon = hugeicon(FileImportIcon, "FileArrowUpIcon");

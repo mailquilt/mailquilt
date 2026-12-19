@@ -125,6 +125,7 @@ const submit = Effect.gen(function* handleSignupSubmit() {
     honeypot,
     remoteIp,
     slug,
+    userAgent: request.headers["user-agent"],
   }).pipe(
     Effect.map((result) => seeOther(`${pathOf(result.slug)}?submitted=1`)),
     Effect.catchTag("RateLimited", (limited) =>

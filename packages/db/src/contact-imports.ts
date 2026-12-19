@@ -54,6 +54,7 @@ import { Database } from "./database.ts";
 import { newestFirstPage } from "./newest-first-page.ts";
 import { requireLists } from "./require-lists.ts";
 import {
+  contactConsentEvents,
   contactFields,
   contactFieldValues,
   contactImportRows,
@@ -766,6 +767,23 @@ export const ContactImportsLive = Layer.effect(
               listId: subscriptions.listId,
             })
             .pipe(Effect.orDie);
+
+          if (insertedSubs.length > 0) {
+            yield* db
+              .insert(contactConsentEvents)
+              .values(
+                insertedSubs.map((row) => ({
+                  action: "subscribed",
+                  contactId: row.contactId,
+                  ipAddress: null,
+                  listId: row.listId,
+                  organizationId: organization,
+                  source: "import",
+                  userAgent: null,
+                }))
+              )
+              .pipe(Effect.orDie);
+          }
 
           for (const row of insertedSubs) {
             if (doubleOptInListIds.has(row.listId)) {

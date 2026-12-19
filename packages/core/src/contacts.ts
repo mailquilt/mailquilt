@@ -1,10 +1,12 @@
 import type {
+  ConsentEvent,
   Contact,
   ContactAlreadyExists,
   ContactCsvRow,
   ContactFieldFilterOperator,
   ContactFieldNotFound,
   ContactFieldsPatch,
+  ContactGdprExport,
   ContactId,
   ContactNotFound,
   ContactPage,
@@ -19,6 +21,8 @@ import { formatContactCsvHeader, formatContactCsvRows } from "@repo/domain";
 import { Context, Effect, Option, Stream } from "effect";
 
 import { ContactFields } from "./contact-fields.ts";
+import { currentConsentActor } from "./current-membership.ts";
+import type { MembershipActor } from "./current-membership.ts";
 import {
   CurrentOrganization,
   currentOrganizationId,
@@ -99,7 +103,8 @@ export class Contacts extends Context.Service<
       fields: ContactFieldsPatch,
       onPending: (
         pending: readonly PendingSubscription[]
-      ) => Effect.Effect<void>
+      ) => Effect.Effect<void>,
+      source?: MembershipActor
     ) => Effect.Effect<
       Contact,
       ContactAlreadyExists | ListNotFound | InvalidContactFieldValue,
@@ -109,6 +114,24 @@ export class Contacts extends Context.Service<
     readonly get: (
       id: ContactId
     ) => Effect.Effect<Contact, ContactNotFound, CurrentOrganization>;
+    /**
+     * Returns the append-only consent audit log for one Contact, newest first.
+     */
+    readonly consentEvents: (
+      id: ContactId
+    ) => Effect.Effect<
+      readonly ConsentEvent[],
+      ContactNotFound,
+      CurrentOrganization
+    >;
+    /**
+     * Returns a complete single-Contact GDPR data export snapshot including
+     * profile, custom fields, Tags, Subscriptions, Opt-out and Suppression
+     * status, engagement summary, consent history, and retained delivery events.
+     */
+    readonly exportContact: (
+      id: ContactId
+    ) => Effect.Effect<ContactGdprExport, ContactNotFound, CurrentOrganization>;
     /**
      * Updates a Contact's email address and/or custom field values. Rejects
      * case-insensitive email collisions within the Organization with
@@ -133,7 +156,8 @@ export class Contacts extends Context.Service<
      */
     readonly unsubscribeFromList: (
       id: ContactId,
-      listId: ListId
+      listId: ListId,
+      source?: MembershipActor
     ) => Effect.Effect<
       Contact,
       ContactNotFound | ListNotFound,
@@ -209,20 +233,26 @@ export const createContact = (
     const contacts = yield* Contacts;
     const queue = yield* Queue;
     const organizationId = yield* currentOrganizationId;
+    const source = yield* currentConsentActor;
 
-    return yield* contacts.create(email, lists, fields, (pending) =>
-      pending.length === 0
-        ? Effect.void
-        : queue.enqueue(
-            pending.map(
-              ({ contactId, listId }) =>
-                new SendConfirmationEmail({
-                  contactId,
-                  listId,
-                  organizationId,
-                })
-            )
-          )
+    return yield* contacts.create(
+      email,
+      lists,
+      fields,
+      (pending) =>
+        pending.length === 0
+          ? Effect.void
+          : queue.enqueue(
+              pending.map(
+                ({ contactId, listId }) =>
+                  new SendConfirmationEmail({
+                    contactId,
+                    listId,
+                    organizationId,
+                  })
+              )
+            ),
+      source
     );
   });
 
@@ -232,6 +262,26 @@ export const getContact = (id: ContactId) =>
     const contacts = yield* Contacts;
 
     return yield* contacts.get(id);
+  });
+
+/** Returns the append-only consent history for one Contact, newest first. */
+export const listContactConsentEvents = (id: ContactId) =>
+  Effect.gen(function* listOrganizationContactConsentEvents() {
+    const contacts = yield* Contacts;
+
+    return yield* contacts.consentEvents(id);
+  });
+
+/**
+ * Exports all stored data for one Contact in the Organization as a GDPR JSON
+ * snapshot. Does not require 10-minute re-confirmation because a single
+ * Contact's data is already visible to the acting member.
+ */
+export const exportContactData = (id: ContactId) =>
+  Effect.gen(function* exportOrganizationContact() {
+    const contacts = yield* Contacts;
+
+    return yield* contacts.exportContact(id);
   });
 
 /** Updates a Contact's email address and/or custom field values in the Organization this request acts in. */
@@ -246,8 +296,9 @@ export const updateContact = (id: ContactId, changes: ContactChanges) =>
 export const unsubscribeContactFromList = (id: ContactId, listId: ListId) =>
   Effect.gen(function* unsubscribeOrganizationContact() {
     const contacts = yield* Contacts;
+    const source = yield* currentConsentActor;
 
-    return yield* contacts.unsubscribeFromList(id, listId);
+    return yield* contacts.unsubscribeFromList(id, listId, source);
   });
 
 /** Permanently deletes a Contact in the Organization this request acts in. */

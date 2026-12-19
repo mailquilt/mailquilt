@@ -1,3 +1,5 @@
+import { normalizeConsentIp, scrubConsentUserAgent } from "@repo/domain";
+import type { ConsentProof } from "@repo/domain";
 import { Option } from "effect";
 import type { HttpServerRequest } from "effect/http";
 
@@ -14,3 +16,18 @@ export const clientIpFromHeaderOrPeer = (
     onNone: () => request.remoteAddress,
     onSome: (name) => Option.fromNullishOr(request.headers[name]),
   });
+
+/**
+ * Extracts normalized client IP and scrubbed User-Agent proof for a public
+ * recipient-initiated consent action.
+ */
+export const consentProofFromRequest = (
+  request: HttpServerRequest.HttpServerRequest,
+  header: Option.Option<string>
+) =>
+  ({
+    ipAddress: normalizeConsentIp(
+      Option.getOrNull(clientIpFromHeaderOrPeer(request, header))
+    ),
+    userAgent: scrubConsentUserAgent(request.headers["user-agent"]),
+  }) satisfies ConsentProof;

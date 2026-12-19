@@ -367,6 +367,18 @@ const ENDPOINT_AUTH_MATRIX = {
       client.contacts.get({ params: { contactId, organizationId } }),
     scopes: ["contacts:read"],
   },
+  "GET /api/organizations/:organizationId/contacts/:contactId/consent-events": {
+    access: "api-key",
+    call: (client, { contactId, organizationId }) =>
+      client.contacts.consentEvents({ params: { contactId, organizationId } }),
+    scopes: ["contacts:read"],
+  },
+  "GET /api/organizations/:organizationId/contacts/:contactId/export": {
+    access: "api-key",
+    call: (client, { contactId, organizationId }) =>
+      client.contacts.exportContact({ params: { contactId, organizationId } }),
+    scopes: ["contacts:read"],
+  },
   "GET /api/organizations/:organizationId/contacts/export": {
     access: "session-only",
     call: (client, { organizationId }) =>

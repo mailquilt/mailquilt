@@ -42,6 +42,17 @@ export const formatDay = (date: DateTime.Utc) => {
       });
 };
 
+/** A date and 24-hour time for audit ledgers: "Dec 14, 2026, 09:18". */
+export const formatDateTime = (date: DateTime.Utc) =>
+  DateTime.toDate(date).toLocaleString("en-US", {
+    day: "numeric",
+    hour: "2-digit",
+    hour12: false,
+    minute: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+
 /** Ends a phrase cleanly with one period, avoiding "Co.." when a name already ends in ".". */
 export const sentenceEnd = (text: string) =>
   text.endsWith(".") ? text : `${text}.`;

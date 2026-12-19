@@ -4,8 +4,10 @@ import {
   scrubLogText,
 } from "@repo/core";
 import { Cause, Effect, Layer } from "effect";
-import { HttpRouter } from "effect/http";
+import { HttpRouter, HttpServerRequest } from "effect/http";
 
+import { AuthConfig } from "../auth/config.ts";
+import { consentProofFromRequest } from "../client-ip.ts";
 import { htmlPage, seeOther, tokenParam } from "../public-pages/responses.ts";
 import {
   brokenConfirmationLinkPage,
@@ -51,8 +53,11 @@ const showPage = Effect.gen(function* showConfirmationPage() {
 
 const confirm = Effect.gen(function* submitConfirmation() {
   const token = yield* tokenParam;
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const authConfig = yield* AuthConfig;
+  const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
 
-  return yield* confirmSubscription(token).pipe(
+  return yield* confirmSubscription(token, proof).pipe(
     Effect.as(seeOther(pathOf(token))),
     Effect.catchTag("InvalidToken", () =>
       Effect.succeed(htmlPage(brokenConfirmationLinkPage(), 404))

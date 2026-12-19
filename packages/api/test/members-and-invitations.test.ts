@@ -335,6 +335,16 @@ const TENANT_ENDPOINT_ROLES = {
       client.contacts.get({ params: { contactId, organizationId } }),
     role: "member",
   },
+  "GET /api/organizations/:organizationId/contacts/:contactId/consent-events": {
+    call: (client, { contactId, organizationId }) =>
+      client.contacts.consentEvents({ params: { contactId, organizationId } }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/contacts/:contactId/export": {
+    call: (client, { contactId, organizationId }) =>
+      client.contacts.exportContact({ params: { contactId, organizationId } }),
+    role: "member",
+  },
   "PUT /api/organizations/:organizationId/contacts/:contactId": {
     call: (client, { contactId, organizationId }) =>
       client.contacts.update({

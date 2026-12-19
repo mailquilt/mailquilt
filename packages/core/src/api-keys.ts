@@ -257,6 +257,9 @@ export const asApiKeyOf =
 
       return yield* effect.pipe(
         Effect.provideService(CurrentOrganization, { id: organizationId }),
-        Effect.provideService(CurrentMembership, { role: "member" })
+        Effect.provideService(CurrentMembership, {
+          actor: "api",
+          role: "member",
+        })
       );
     });

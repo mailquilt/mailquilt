@@ -11,9 +11,12 @@ import type {
   SignedTokens,
   Unsubscribes,
 } from "@repo/core";
+import type { ConsentProof } from "@repo/domain";
 import { Cause, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, UrlParams } from "effect/http";
 
+import { AuthConfig } from "../auth/config.ts";
+import { consentProofFromRequest } from "../client-ip.ts";
 import {
   formFields,
   htmlPage,
@@ -112,7 +115,8 @@ const act = (step: {
   readonly path: string;
   readonly run: (
     token: string,
-    list: string
+    list: string,
+    proof: ConsentProof
   ) => Effect.Effect<
     void,
     InvalidToken,
@@ -123,8 +127,11 @@ const act = (step: {
   Effect.gen(function* changePreferences() {
     const token = yield* tokenParam;
     const list = yield* listField;
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const authConfig = yield* AuthConfig;
+    const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
 
-    return yield* step.run(token, list).pipe(
+    return yield* step.run(token, list, proof).pipe(
       Effect.as(seeOther(step.done(token, list))),
       Effect.catchTag("InvalidToken", () =>
         Effect.succeed(htmlPage(brokenPreferencesLinkPage(), 404))
@@ -186,7 +193,7 @@ export const PreferencesRoutes = Layer.mergeAll(
       done: (token) => pageOf(token),
       failed: "stop marketing",
       path: STOP_ALL,
-      run: (token) => stopAllFromPreferences(token),
+      run: (token, _list, proof) => stopAllFromPreferences(token, proof),
     })
   )
 );

@@ -6,8 +6,10 @@ import {
   createContact,
   detachTagsBulk,
   detachTagFromContact,
+  exportContactData,
   exportContacts,
   getContact,
+  listContactConsentEvents,
   listContacts,
   removeContact,
   unsubscribeContactFromList,
@@ -75,6 +77,31 @@ export const ContactsHandlers = HttpApiBuilder.group(
       )
       .handle("get", ({ params }) =>
         getContact(params.contactId).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:read",
+          })
+        )
+      )
+      .handle("consentEvents", ({ params }) =>
+        listContactConsentEvents(params.contactId).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:read",
+          })
+        )
+      )
+      .handle("exportContact", ({ params }) =>
+        exportContactData(params.contactId).pipe(
+          Effect.map((body) =>
+            HttpApiSchema.withHeaders({
+              body,
+              headers: {
+                "cache-control": "no-store",
+                "content-disposition": `attachment; filename="contact-${params.contactId}.json"`,
+              },
+            })
+          ),
           authorizeOrganization(params.organizationId, {
             role: "member",
             scope: "contacts:read",

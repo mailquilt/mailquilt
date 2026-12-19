@@ -5,9 +5,17 @@ import {
   unsubscribePage,
 } from "@repo/core";
 import type { InvalidToken, SignedTokens, Unsubscribes } from "@repo/core";
+import type { ConsentProof } from "@repo/domain";
 import { Cause, Effect, Layer, Option } from "effect";
-import { HttpRouter, HttpServerResponse, UrlParams } from "effect/http";
+import {
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerResponse,
+  UrlParams,
+} from "effect/http";
 
+import { AuthConfig } from "../auth/config.ts";
+import { consentProofFromRequest } from "../client-ip.ts";
 import {
   formFields,
   htmlPage as page,
@@ -84,7 +92,8 @@ const oneClickText = (text: string, status = 200) =>
 
 const act = (step: {
   readonly run: (
-    token: string
+    token: string,
+    options: { readonly oneClick: boolean; readonly proof: ConsentProof }
   ) => Effect.Effect<void, InvalidToken, SignedTokens | Unsubscribes>;
   readonly path: (token: string) => string;
   readonly failed: FailedStep;
@@ -92,8 +101,11 @@ const act = (step: {
   Effect.gen(function* unsubscribeStep() {
     const token = yield* tokenParam;
     const oneClick = yield* isOneClick;
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const authConfig = yield* AuthConfig;
+    const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
 
-    return yield* step.run(token).pipe(
+    return yield* step.run(token, { oneClick, proof }).pipe(
       Effect.as(
         oneClick ? oneClickText("Unsubscribed.") : seeOther(pathOf(token))
       ),

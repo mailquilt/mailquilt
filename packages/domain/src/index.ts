@@ -177,6 +177,28 @@ export { ContactPage, PAGE_SIZE } from "./contact-page.ts";
 
 export { Contact, ContactEmail } from "./contact.ts";
 
+export {
+  ConsentEvent,
+  EMPTY_CONSENT_PROOF,
+  normalizeConsentIp,
+  scrubConsentUserAgent,
+} from "./consent-event.ts";
+
+export type {
+  ConsentEventAction,
+  ConsentEventSource,
+  ConsentProof,
+} from "./consent-event.ts";
+
+/**
+ * Required by `@repo/contract` declaration portability for `ContactGdprExport.deliveryEvents`.
+ *
+ * @public
+ */
+export { ContactDeliveryEvent } from "./contact-delivery-event.ts";
+
+export { ContactGdprExport } from "./contact-gdpr-export.ts";
+
 export { ContactSuppression } from "./contact-suppression.ts";
 
 /**

@@ -1,10 +1,12 @@
 import {
+  ConsentEvent,
   Contact,
   ContactEmail,
   ContactFieldFilterOperatorSchema,
   ContactFieldFilterValue,
   ContactFieldKey,
   ContactFieldsInput,
+  ContactGdprExport,
   ContactIdSchema,
   ContactPage,
   ContactSearch,
@@ -220,6 +222,43 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         ],
         params: contactParams,
         success: Contact,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "consentEvents",
+      "/organizations/:organizationId/contacts/:contactId/consent-events",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          ContactNotFoundError,
+        ],
+        params: contactParams,
+        success: Schema.Array(ConsentEvent),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "exportContact",
+      "/organizations/:organizationId/contacts/:contactId/export",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          ContactNotFoundError,
+        ],
+        params: contactParams,
+        success: HttpApiSchema.WithHeaders(ContactGdprExport, {
+          "cache-control": Schema.String,
+          "content-disposition": Schema.String,
+        }),
       }
     )
   )

@@ -1,0 +1,480 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "ae78f24b-45e6-4658-a20e-76f6ad8cd0cc",
+  "prevIds": ["56ed6907-7545-4e89-9a0f-128bfec0b391"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "contact_consent_events"],
+      "writes": [
+        "s|tbl|public.contact_consent_events",
+        "n|tbl|public.contact_consent_events",
+        "e|tbl|public.contact_consent_events",
+        "n|rel|public.contact_consent_events",
+        "n|type|public.contact_consent_events",
+        "n|rel|public.contact_consent_events_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_consent_events",
+        "contact_consent_events_organization_id_contact_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_consent_events_organization_id_contact_id_idx",
+        "n|idx|public.contact_consent_events_organization_id_contact_id_idx",
+        "e|idx|public.contact_consent_events_organization_id_contact_id_idx",
+        "n|rel|public.contact_consent_events_organization_id_contact_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_consent_events",
+        "n|sch|public",
+        "n|col|public.contact_consent_events.organization_id",
+        "n|col|public.contact_consent_events.contact_id",
+        "n|col|public.contact_consent_events.occurred_at",
+        "n|col|public.contact_consent_events.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_consent_events",
+        "contact_consent_events_organization_id_list_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_consent_events_organization_id_list_id_idx",
+        "n|idx|public.contact_consent_events_organization_id_list_id_idx",
+        "e|idx|public.contact_consent_events_organization_id_list_id_idx",
+        "n|rel|public.contact_consent_events_organization_id_list_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_consent_events",
+        "n|sch|public",
+        "n|col|public.contact_consent_events.organization_id",
+        "n|col|public.contact_consent_events.list_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "delivery_events",
+        "delivery_events_organization_id_contact_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.delivery_events_organization_id_contact_id_idx",
+        "n|idx|public.delivery_events_organization_id_contact_id_idx",
+        "e|idx|public.delivery_events_organization_id_contact_id_idx",
+        "n|rel|public.delivery_events_organization_id_contact_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.delivery_events",
+        "n|sch|public",
+        "n|col|public.delivery_events.organization_id",
+        "n|col|public.delivery_events.contact_id",
+        "n|col|public.delivery_events.occurred_at"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "contact_consent_events"],
+      "writes": [
+        "s|fk|public.contact_consent_events.contact_consent_events_contact_fkey",
+        "n|fk|public.contact_consent_events.contact_consent_events_contact_fkey",
+        "e|fk|public.contact_consent_events.contact_consent_events_contact_fkey",
+        "n|con|public.contact_consent_events.contact_consent_events_contact_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.contact_consent_events",
+        "n|sch|public",
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.contact_consent_events.organization_id",
+        "n|col|public.contact_consent_events.contact_id",
+        "n|col|public.contacts.organization_id",
+        "n|col|public.contacts.id",
+        "e|uniqueness|public.contacts.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "contact_consent_events"],
+      "writes": [
+        "s|fk|public.contact_consent_events.contact_consent_events_list_fkey",
+        "n|fk|public.contact_consent_events.contact_consent_events_list_fkey",
+        "e|fk|public.contact_consent_events.contact_consent_events_list_fkey",
+        "n|con|public.contact_consent_events.contact_consent_events_list_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.contact_consent_events",
+        "n|sch|public",
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.contact_consent_events.organization_id",
+        "n|col|public.contact_consent_events.list_id",
+        "n|col|public.lists.organization_id",
+        "n|col|public.lists.id",
+        "e|uniqueness|public.lists.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "subscriptions"],
+      "writes": [
+        "s|ck|public.subscriptions.subscriptions_consent_source_check"
+      ],
+      "reads": [
+        "n|tbl|public.subscriptions",
+        "n|sch|public",
+        "n|col|public.subscriptions.consent_source",
+        "e|col|public.subscriptions.consent_source"
+      ],
+      "sqlHash": "553fdc05b931962a"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "contact_consent_events",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "id",
+        "type": "bigserial",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "contact_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "list_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "action",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "source",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "ip_address",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "user_agent",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "occurred_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "contact_consent_events_organization_id_contact_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "occurred_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "contact_consent_events_organization_id_list_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "list_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "delivery_events",
+        "name": "delivery_events_organization_id_contact_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "occurred_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "contact_consent_events_contact_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "contact_id"],
+        "schemaTo": "public",
+        "tableTo": "contacts",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "contact_consent_events_list_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "list_id"],
+        "schemaTo": "public",
+        "tableTo": "lists",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "contact_consent_events_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "contact_consent_events_action_check",
+        "value": "\"action\" in ('subscribed', 'confirmed', 'unsubscribed', 'opted_out', 'opt_out_lifted')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "contact_consent_events_source_check",
+        "value": "\"source\" in ('signup-form', 'double-opt-in', 'import', 'member', 'preferences', 'unsubscribe-link', 'one-click', 'api', 'incoming-webhook')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"subscriptions\",\"subscriptions_consent_source_check\"]",
+      "set": {
+        "value": "\"consent_source\" in ('api', 'double-opt-in', 'import', 'member', 'preferences', 'signup-form')"
+      }
+    }
+  ]
+}

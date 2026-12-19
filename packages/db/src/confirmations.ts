@@ -1,5 +1,6 @@
 import { Confirmations, currentOrganizationId } from "@repo/core";
 import {
+  EMPTY_CONSENT_PROOF,
   ProviderConnectionIdSchema,
   SubscriptionStatusSchema,
 } from "@repo/domain";
@@ -7,7 +8,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
 
 import { Database } from "./database.ts";
-import { contacts } from "./schema.ts";
+import { contactConsentEvents, contacts } from "./schema.ts";
 
 const decodeStatus = Schema.decodeUnknownEffect(SubscriptionStatusSchema);
 
@@ -41,7 +42,7 @@ export const ConfirmationsLive = Layer.effect(
 
     return {
       // WARNING: lock the Contact row before touching Subscriptions to match `PreferencesLive.subscribe` and prevent 40P01 deadlocks; confirming a pending Subscription, recording consent, and lifting an Opt-out happen together in one transaction.
-      confirm: (listId, contactId) =>
+      confirm: (listId, contactId, proof = EMPTY_CONSENT_PROOF) =>
         db
           .transaction(() =>
             Effect.gen(function* confirmSubscription() {
@@ -62,7 +63,11 @@ export const ConfirmationsLive = Layer.effect(
                 return;
               }
 
-              yield* db.execute(sql`
+              const { rows } = yield* db.execute<{
+                readonly did_confirm: boolean;
+                readonly did_lift: boolean;
+                readonly unsubscribed_list_ids: readonly string[];
+              }>(sql`
                 with confirmed as (
                   update subscriptions
                   set status = 'subscribed',
@@ -73,7 +78,7 @@ export const ConfirmationsLive = Layer.effect(
                     and list_id = ${listId}
                     and contact_id = ${contactId}
                     and status = 'pending'
-                  returning 1
+                  returning list_id
                 ),
                 lifted as (
                   update contacts set opted_out_at = null, updated_at = now()
@@ -81,7 +86,7 @@ export const ConfirmationsLive = Layer.effect(
                     and id = ${contactId}
                     and opted_out_at is not null
                     and exists (select 1 from confirmed)
-                  returning 1
+                  returning id
                 ),
                 others as (
                   update subscriptions set status = 'unsubscribed', updated_at = now()
@@ -90,9 +95,65 @@ export const ConfirmationsLive = Layer.effect(
                     and list_id <> ${listId}
                     and status <> 'unsubscribed'
                     and exists (select 1 from lifted)
+                  returning list_id
                 )
-                select 1
+                select
+                  exists(select 1 from confirmed) as did_confirm,
+                  exists(select 1 from lifted) as did_lift,
+                  coalesce(array(select list_id from others order by list_id), '{}'::text[]) as unsubscribed_list_ids
               `);
+
+              const [outcome] = rows;
+
+              if (outcome === undefined || !outcome.did_confirm) {
+                return;
+              }
+
+              const events: {
+                readonly action: string;
+                readonly contactId: string;
+                readonly ipAddress: string | null;
+                readonly listId: string | null;
+                readonly organizationId: string;
+                readonly source: string;
+                readonly userAgent: string | null;
+              }[] = [];
+
+              if (outcome.did_lift) {
+                events.push({
+                  action: "opt_out_lifted",
+                  contactId,
+                  ipAddress: proof.ipAddress,
+                  listId: null,
+                  organizationId: organization,
+                  source: "double-opt-in",
+                  userAgent: proof.userAgent,
+                });
+
+                for (const otherListId of outcome.unsubscribed_list_ids) {
+                  events.push({
+                    action: "unsubscribed",
+                    contactId,
+                    ipAddress: proof.ipAddress,
+                    listId: otherListId,
+                    organizationId: organization,
+                    source: "double-opt-in",
+                    userAgent: proof.userAgent,
+                  });
+                }
+              }
+
+              events.push({
+                action: "confirmed",
+                contactId,
+                ipAddress: proof.ipAddress,
+                listId,
+                organizationId: organization,
+                source: "double-opt-in",
+                userAgent: proof.userAgent,
+              });
+
+              yield* db.insert(contactConsentEvents).values(events);
             })
           )
           .pipe(Effect.orDie),

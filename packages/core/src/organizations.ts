@@ -218,7 +218,10 @@ export const asMemberOf =
 
       return yield* effect.pipe(
         Effect.provideService(CurrentOrganization, { id: organizationId }),
-        Effect.provideService(CurrentMembership, { role: role.value })
+        Effect.provideService(CurrentMembership, {
+          actor: "member",
+          role: role.value,
+        })
       );
     });
 

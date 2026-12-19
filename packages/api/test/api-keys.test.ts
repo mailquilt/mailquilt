@@ -200,6 +200,14 @@ const API_ENDPOINT_AUTH = {
     access: "api-key",
     scopes: ["contacts:read"],
   },
+  "GET /api/organizations/:organizationId/contacts/:contactId/consent-events": {
+    access: "api-key",
+    scopes: ["contacts:read"],
+  },
+  "GET /api/organizations/:organizationId/contacts/:contactId/export": {
+    access: "api-key",
+    scopes: ["contacts:read"],
+  },
   "GET /api/organizations/:organizationId/contacts/export": {
     access: "session-only",
   },
