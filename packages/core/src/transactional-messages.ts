@@ -62,6 +62,7 @@ export interface QueuedTransactionalMessage {
 /** Outcome of atomically claiming a queued Transactional Message for delivery. */
 export type TransactionalClaimResult =
   | "claimed"
+  | "queued"
   | "settled"
   | "suspended"
   | "suppressed"
@@ -144,7 +145,8 @@ export class TransactionalMessages extends Context.Service<
     readonly claim: (
       id: TransactionalMessageId,
       now: DateTime.Utc,
-      staleBefore: DateTime.Utc
+      staleBefore: DateTime.Utc,
+      options?: { readonly onlyIfSending?: boolean }
     ) => Effect.Effect<TransactionalClaimResult, never, CurrentOrganization>;
     /** Marks a claimed message `sent` with the Provider's message ID. */
     readonly recordSent: (
@@ -230,13 +232,16 @@ export const deliverTransactionalMessage = (
     if (row.status === "sending") {
       const now = yield* DateTime.now;
       const staleBefore = DateTime.subtractDuration(now, CLAIM_EXPIRY);
-      const state = yield* messages.claim(row.id, now, staleBefore);
+
+      const state = yield* messages.claim(row.id, now, staleBefore, {
+        onlyIfSending: true,
+      });
 
       if (state === "still_sending") {
         return yield* new BatchStillSending();
       }
 
-      if (state !== "claimed") {
+      if (state !== "queued") {
         return;
       }
     }

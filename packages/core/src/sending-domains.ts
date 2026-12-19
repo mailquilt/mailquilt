@@ -276,7 +276,7 @@ export const requireReadySendingDomainCached = (from: string) =>
       )
     );
 
-    if (checked.check?.status === "blocked") {
+    if (checked.check === null || checked.check.status === "blocked") {
       return yield* new SendingDomainNotReady({
         domain,
         sendingDomainId: checked.id,

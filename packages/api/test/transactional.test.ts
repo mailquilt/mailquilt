@@ -911,6 +911,84 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(bouncedSuppression?.reason, "hard-bounce");
 
+          const unsubscribedEmail = uniqueEmail();
+
+          const deletedContact = yield* client.contacts.create({
+            params,
+            payload: { email: unsubscribedEmail, listIds: [listId] },
+          });
+
+          yield* client.contacts.unsubscribe({
+            params: {
+              ...params,
+              contactId: deletedContact.id,
+              listId,
+            },
+          });
+
+          yield* client.contacts.remove({
+            params: { ...params, contactId: deletedContact.id },
+          });
+
+          const beforeUnsubBounce = (yield* client.suppressions.list({
+            params,
+            query: {},
+          })).suppressions.find(
+            (item) =>
+              item.email.toLowerCase() === unsubscribedEmail.toLowerCase()
+          );
+
+          assert.strictEqual(beforeUnsubBounce?.reason, "unsubscribed");
+
+          const unsubBounceAccepted = yield* client.transactional.send({
+            headers: {},
+            params,
+            payload: {
+              html: "<p>Allowed despite unsubscribed suppression</p>",
+              subject: "Receipt",
+              to: unsubscribedEmail,
+            },
+          });
+
+          yield* TestClock.withLive(worker.deliverAll);
+
+          const unsubBounceMsg = yield* client.transactional.get({
+            params: { ...params, messageId: unsubBounceAccepted.id },
+          });
+
+          assert.strictEqual(unsubBounceMsg.status, "sent");
+
+          assert.strictEqual(
+            yield* postSignedSns(
+              url,
+              notification(
+                sesBounce(unsubBounceMsg.providerMessageId ?? "", "Permanent")
+              )
+            ),
+            200
+          );
+
+          const blockedAfterUnsubUpgrade = yield* client.transactional
+            .send({
+              headers: {},
+              params,
+              payload: {
+                html: "<p>Must be blocked after bounce upgrade</p>",
+                subject: "Blocked",
+                to: unsubscribedEmail,
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(
+            blockedAfterUnsubUpgrade._tag,
+            "RecipientSuppressed"
+          );
+
+          if (blockedAfterUnsubUpgrade._tag === "RecipientSuppressed") {
+            assert.strictEqual(blockedAfterUnsubUpgrade.reason, "hard-bounce");
+          }
+
           const complainedEmail = uniqueEmail();
 
           const complainedAccepted = yield* client.transactional.send({

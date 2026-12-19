@@ -150,7 +150,7 @@ export const TransactionalMessagesLive = Layer.effect(
       });
 
     return {
-      claim: (id, now, staleBefore) =>
+      claim: (id, now, staleBefore, options) =>
         db
           .transaction(() =>
             Effect.gen(function* claimTransactionalMessage() {
@@ -197,6 +197,10 @@ export const TransactionalMessagesLive = Layer.effect(
                 }
 
                 return "still_sending" satisfies TransactionalClaimResult;
+              }
+
+              if (options?.onlyIfSending === true) {
+                return "queued" satisfies TransactionalClaimResult;
               }
 
               const [org] = yield* db
@@ -342,88 +346,94 @@ export const TransactionalMessagesLive = Layer.effect(
                   ? null
                   : DateTime.toDateUtc(record.idempotencyExpiresAt);
 
-              const { rows: insertedRows } = yield* db
-                .execute<{
-                  readonly id: string;
-                  readonly status: string;
-                }>(sql`
-                  insert into transactional_messages (
-                    id,
-                    organization_id,
-                    to_email,
-                    from_name,
-                    from_email,
-                    reply_to,
-                    subject,
-                    html,
-                    text,
-                    template_id,
-                    provider_connection_id,
-                    status,
-                    idempotency_key,
-                    idempotency_expires_at
-                  )
-                  values (
-                    ${id},
-                    ${organization},
-                    ${record.toEmail},
-                    ${record.fromName},
-                    ${record.fromEmail},
-                    ${record.replyTo},
-                    ${record.subject},
-                    ${record.html},
-                    ${record.text},
-                    ${record.templateId},
-                    ${record.providerConnectionId},
-                    'queued',
-                    ${record.idempotencyKey},
-                    ${expiresAt}
-                  )
-                  on conflict (organization_id, idempotency_key)
-                    where idempotency_key is not null
-                    do nothing
-                  returning id, status
-                `)
-                .pipe(Effect.orDie);
+              for (let attempt = 0; attempt < 2; attempt += 1) {
+                const { rows: insertedRows } = yield* db
+                  .execute<{
+                    readonly id: string;
+                    readonly status: string;
+                  }>(sql`
+                    insert into transactional_messages (
+                      id,
+                      organization_id,
+                      to_email,
+                      from_name,
+                      from_email,
+                      reply_to,
+                      subject,
+                      html,
+                      text,
+                      template_id,
+                      provider_connection_id,
+                      status,
+                      idempotency_key,
+                      idempotency_expires_at
+                    )
+                    values (
+                      ${id},
+                      ${organization},
+                      ${record.toEmail},
+                      ${record.fromName},
+                      ${record.fromEmail},
+                      ${record.replyTo},
+                      ${record.subject},
+                      ${record.html},
+                      ${record.text},
+                      ${record.templateId},
+                      ${record.providerConnectionId},
+                      'queued',
+                      ${record.idempotencyKey},
+                      ${expiresAt}
+                    )
+                    on conflict (organization_id, idempotency_key)
+                      where idempotency_key is not null
+                      do nothing
+                    returning id, status
+                  `)
+                  .pipe(Effect.orDie);
 
-              const [inserted] = insertedRows;
+                const [inserted] = insertedRows;
 
-              if (inserted !== undefined) {
-                yield* enqueue(TransactionalMessageIdSchema.make(inserted.id));
+                if (inserted !== undefined) {
+                  yield* enqueue(
+                    TransactionalMessageIdSchema.make(inserted.id)
+                  );
 
-                return yield* decodeAccepted(inserted).pipe(Effect.orDie);
+                  return yield* decodeAccepted(inserted).pipe(Effect.orDie);
+                }
+
+                if (record.idempotencyKey === null) {
+                  return yield* Effect.die(
+                    new Error(
+                      "Inserting a Transactional Message returned no row"
+                    )
+                  );
+                }
+
+                const { rows: existingRows } = yield* db
+                  .execute<{
+                    readonly id: string;
+                    readonly status: string;
+                  }>(sql`
+                    select id, status
+                    from transactional_messages
+                    where organization_id = ${organization}
+                      and idempotency_key = ${record.idempotencyKey}
+                    limit 1
+                  `)
+                  .pipe(Effect.orDie);
+
+                const [existing] = existingRows;
+
+                if (existing !== undefined) {
+                  return yield* decodeAccepted(existing).pipe(Effect.orDie);
+                }
               }
 
-              if (record.idempotencyKey === null) {
-                return yield* Effect.die(
-                  new Error("Inserting a Transactional Message returned no row")
-                );
-              }
-
-              const { rows: existingRows } = yield* db
-                .execute<{
-                  readonly id: string;
-                  readonly status: string;
-                }>(sql`
-                  select id, status
-                  from transactional_messages
-                  where organization_id = ${organization}
-                    and idempotency_key = ${record.idempotencyKey}
-                  limit 1
-                `)
-                .pipe(Effect.orDie);
-
-              const [existing] = existingRows;
-
-              if (existing === undefined) {
-                return yield* Effect.die(
-                  new Error(
-                    "Idempotent Transactional Message lookup returned no row after conflict"
-                  )
-                );
-              }
-
-              return yield* decodeAccepted(existing).pipe(Effect.orDie);
+              return yield* Effect.die(
+                new Error(
+                  "Idempotent Transactional Message lookup returned no row after conflict"
+                )
+              );
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),

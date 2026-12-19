@@ -124,7 +124,7 @@ export const DeliveryFeedbackLive = Layer.effect(
             values (${id}, ${organization}, ${email}, ${kind})
             on conflict (organization_id, lower(email)) do update
               set reason = excluded.reason
-              where suppressions.reason = 'manual'
+              where suppressions.reason in ('manual', 'unsubscribed')
           `);
 
           return;
@@ -160,7 +160,7 @@ export const DeliveryFeedbackLive = Layer.effect(
           ) >= ${SOFT_BOUNCES_TO_SUPPRESS}
           on conflict (organization_id, lower(email)) do update
             set reason = excluded.reason
-            where suppressions.reason = 'manual'
+            where suppressions.reason in ('manual', 'unsubscribed')
         `);
       });
 
