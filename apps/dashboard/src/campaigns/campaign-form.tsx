@@ -543,6 +543,63 @@ const ContentField = ({
   );
 };
 
+const HostedTrackingBanner = ({
+  canManage,
+  trackingDomain,
+}: {
+  readonly canManage: boolean;
+  readonly trackingDomain: string | null;
+}) => {
+  if (trackingDomain === null) {
+    return (
+      <Banner
+        description={
+          <span>
+            Hosted installs require your organization’s own verified tracking
+            domain before open or click tracking can be turned on.{" "}
+            {canManage ? (
+              <Link
+                className="font-medium underline"
+                to="/settings/tracking-domain"
+              >
+                Set up a tracking domain
+              </Link>
+            ) : (
+              "Ask an organization admin or owner to set one up in Organization settings."
+            )}
+          </span>
+        }
+        title="Tracking domain required"
+        variant="alert"
+      />
+    );
+  }
+
+  return (
+    <Banner
+      description={
+        <span>
+          <span className="mq-inline-mono">{trackingDomain}</span> is saved, but
+          its CNAME record is not verified yet. Open and click tracking stay off
+          until DNS verification completes.{" "}
+          {canManage ? (
+            <Link
+              className="font-medium underline"
+              to="/settings/tracking-domain"
+            >
+              Verify tracking domain
+            </Link>
+          ) : (
+            "Ask an organization admin or owner to verify it in Organization settings."
+          )}
+        </span>
+      }
+      title="Verify your tracking domain to enable tracking"
+      variant="alert"
+    />
+  );
+};
+
 /**
  * A Campaign's draft: the Lists it goes to and leaves out, with how many
  * Contacts they reach now, the Provider Connection it goes through and who
@@ -597,8 +654,11 @@ export const CampaignForm = ({
 
   const canManage = hasOrgRole(organization.role, "admin");
 
-  const hostedBlocked =
-    trackingDomainRequired && organization.trackingDomain === null;
+  const hasVerifiedTrackingDomain =
+    organization.trackingDomain !== null &&
+    organization.trackingDomainVerifiedAt !== null;
+
+  const hostedBlocked = trackingDomainRequired && !hasVerifiedTrackingDomain;
 
   const form = useForm({
     defaultValues: defaultsFor(
@@ -906,27 +966,9 @@ export const CampaignForm = ({
       >
         <div className="flex flex-col gap-4">
           {hostedBlocked ? (
-            <Banner
-              description={
-                <span>
-                  Hosted installs require your organization’s own tracking
-                  domain before open or click tracking can be turned on.{" "}
-                  {canManage ? (
-                    <Link
-                      className="font-medium underline"
-                      rel="noopener noreferrer"
-                      target="_blank"
-                      to="/settings"
-                    >
-                      Add a tracking domain
-                    </Link>
-                  ) : (
-                    "Ask an organization admin or owner to add one in Organization settings."
-                  )}
-                </span>
-              }
-              title="Tracking domain required"
-              variant="alert"
+            <HostedTrackingBanner
+              canManage={canManage}
+              trackingDomain={organization.trackingDomain}
             />
           ) : null}
 

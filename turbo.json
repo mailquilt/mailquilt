@@ -61,6 +61,8 @@
         "S3_*",
         "SES_CFN_*",
         "SYSTEM_MAILER_*",
+        "TLS_ALLOW_SECRET",
+        "TRACKING_CNAME_TARGET",
         "TURNSTILE_*"
       ]
     },

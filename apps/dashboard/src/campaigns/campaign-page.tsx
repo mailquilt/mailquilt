@@ -525,12 +525,16 @@ const senderFacts = (
     ],
   ] satisfies FactRows;
 
+const hasVerifiedTrackingDomain = (organization: Organization) =>
+  organization.trackingDomain !== null &&
+  organization.trackingDomainVerifiedAt !== null;
+
 const hasMissedTrackingProblem = (
   campaign: Campaign,
   organization: Organization
 ) =>
   campaign.schedule?.missed === "tracking-domain-required" &&
-  organization.trackingDomain === null &&
+  !hasVerifiedTrackingDomain(organization) &&
   (campaign.trackOpens || campaign.trackClicks);
 
 const problemOf = (
@@ -908,7 +912,7 @@ const missedStillHolds = (
 
   if (missed === "tracking-domain-required") {
     return (
-      organization.trackingDomain === null &&
+      !hasVerifiedTrackingDomain(organization) &&
       (campaign.trackOpens || campaign.trackClicks)
     );
   }
@@ -1005,7 +1009,8 @@ const fixElsewhere = (
   problem: Problem,
   campaign: Campaign,
   domain: SendingDomain | undefined,
-  canManage: boolean
+  canManage: boolean,
+  organization: Organization
 ) => {
   if (problem === "address") {
     return canManage
@@ -1031,9 +1036,17 @@ const fixElsewhere = (
   }
 
   if (problem === "tracking-domain") {
-    return canManage
-      ? { href: "/settings", label: "Add tracking domain" }
-      : undefined;
+    if (!canManage) {
+      return;
+    }
+
+    return {
+      href: "/settings/tracking-domain",
+      label:
+        organization.trackingDomain === null
+          ? "Set up tracking domain"
+          : "Verify tracking domain",
+    };
   }
 };
 
@@ -1080,7 +1093,7 @@ const stillHolds = (refused: Refused, loaded: Loaded) => {
 
   if (refused.reason === "tracking-domain") {
     const stillMissingTrackingDomain =
-      loaded.organization.trackingDomain === null ||
+      !hasVerifiedTrackingDomain(loaded.organization) ||
       refused.organization === loaded.organization;
 
     const stillTracks =
@@ -1382,7 +1395,13 @@ const CampaignHeaderActions = ({
         {canSendTest(problem) ? sendTestButton : null}
         <BlockedActions
           editHref={editHref}
-          fix={fixElsewhere(problem, campaign, sendingDomain, canManage)}
+          fix={fixElsewhere(
+            problem,
+            campaign,
+            sendingDomain,
+            canManage,
+            organization
+          )}
         />
         <MoreCampaignActions
           busy={duplicating}

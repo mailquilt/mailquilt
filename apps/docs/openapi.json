@@ -432,7 +432,361 @@
           "required": true
         },
         "summary": "Update tracking domain",
-        "description": "Sets or clears the Organization's custom open- and click-tracking domain. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Sets or clears the Organization's custom open- and click-tracking domain, resetting prior DNS verification state when changed. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/tracking-domain/verify": {
+      "post": {
+        "tags": ["organizations"],
+        "operationId": "organizations.verifyTrackingDomain",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TrackingDomainRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackingDomainRequiredEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "DnsLookupFailed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DnsLookupFailedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Verify tracking domain CNAME",
+        "description": "Resolves live DNS CNAME records for the Organization's configured Tracking Domain against the install's expected CNAME target and persists verification state. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/tracking-domain/cloudflare-dns": {
+      "post": {
+        "tags": ["organizations"],
+        "operationId": "organizations.publishTrackingDomainCloudflareDns",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "actions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "action": {
+                                "type": "string",
+                                "enum": [
+                                  "create",
+                                  "already-present",
+                                  "skip-existing-conflict"
+                                ]
+                              },
+                              "content": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "priority": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string",
+                                "enum": ["CNAME", "TXT", "MX"]
+                              }
+                            },
+                            "required": [
+                              "action",
+                              "content",
+                              "name",
+                              "priority",
+                              "reason",
+                              "type"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "mode": {
+                          "type": "string",
+                          "enum": ["preview"]
+                        },
+                        "zoneName": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["actions", "mode", "zoneName"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "actions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "action": {
+                                "type": "string",
+                                "enum": [
+                                  "create",
+                                  "already-present",
+                                  "skip-existing-conflict"
+                                ]
+                              },
+                              "content": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "priority": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string",
+                                "enum": ["CNAME", "TXT", "MX"]
+                              }
+                            },
+                            "required": [
+                              "action",
+                              "content",
+                              "name",
+                              "priority",
+                              "reason",
+                              "type"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "appliedCount": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "mode": {
+                          "type": "string",
+                          "enum": ["apply"]
+                        },
+                        "organization": {
+                          "$ref": "#/components/schemas/OrganizationEncoded"
+                        },
+                        "skippedCount": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "zoneName": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "actions",
+                        "appliedCount",
+                        "mode",
+                        "organization",
+                        "skippedCount",
+                        "zoneName"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TrackingDomainRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackingDomainRequiredEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "SendFailed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendFailedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "apiToken": {
+                    "type": "string"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": ["preview", "apply"]
+                  }
+                },
+                "required": ["apiToken", "mode"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Publish tracking domain CNAME to Cloudflare DNS",
+        "description": "Previews or creates the Tracking Domain CNAME record in Cloudflare DNS (`proxied: false`, non-destructive) using a one-time API token that is never stored, then re-checks DNS. Requires admin or owner role and is rate-limited to 10 requests per 10 minutes per user.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/settings/address-checks": {
@@ -10070,6 +10424,7 @@
                 "provider_connection_deleted",
                 "provider_connection_default_changed",
                 "sending_domain_dns_published",
+                "tracking_domain_dns_published",
                 "api_key_created",
                 "api_key_revoked",
                 "contacts_exported",
@@ -15889,6 +16244,16 @@
           },
           "magicLinkEnabled": {
             "type": "boolean"
+          },
+          "trackingCnameTarget": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -15897,7 +16262,8 @@
           "hosted",
           "turnstileSiteKey",
           "socialProviders",
-          "magicLinkEnabled"
+          "magicLinkEnabled",
+          "trackingCnameTarget"
         ],
         "additionalProperties": false
       },
@@ -17897,6 +18263,7 @@
               "provider_connection_deleted",
               "provider_connection_default_changed",
               "sending_domain_dns_published",
+              "tracking_domain_dns_published",
               "api_key_created",
               "api_key_revoked",
               "contacts_exported",
@@ -21100,6 +21467,89 @@
               }
             ]
           },
+          "trackingDomainVerifiedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trackingDomainLastCheck": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "checkedAt": {
+                    "type": "string"
+                  },
+                  "cnameTarget": {
+                    "type": "string"
+                  },
+                  "dnsHost": {
+                    "type": "string",
+                    "enum": [
+                      "cloudflare",
+                      "route53",
+                      "godaddy",
+                      "namecheap",
+                      "porkbun",
+                      "vercel",
+                      "digitalocean",
+                      "hetzner",
+                      "unknown"
+                    ]
+                  },
+                  "dnsZoneApex": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "foundTargets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "problem": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["missing", "wrong-target"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": ["verified", "unverified"]
+                  }
+                },
+                "required": [
+                  "checkedAt",
+                  "cnameTarget",
+                  "dnsHost",
+                  "dnsZoneApex",
+                  "foundTargets",
+                  "problem",
+                  "status"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "suspendedAt": {
             "anyOf": [
               {
@@ -21130,6 +21580,8 @@
           "name",
           "postalAddress",
           "trackingDomain",
+          "trackingDomainVerifiedAt",
+          "trackingDomainLastCheck",
           "suspendedAt",
           "suspendedReason",
           "role"

@@ -67,7 +67,7 @@ const DEFAULT_API_ERROR_MESSAGES: Record<
   RecentSignInRequired: () => recentSignInMessage(),
   SignInRequired: "You’ve been signed out. Sign in again, then try again.",
   TrackingDomainRequired:
-    "Configure a tracking domain in Organization settings or turn off open and click tracking, then try again.",
+    "Verify a tracking domain in Organization settings or turn off open and click tracking, then try again.",
 };
 
 const resolveHandler = (handler: ApiErrorHandler, error: Error) =>

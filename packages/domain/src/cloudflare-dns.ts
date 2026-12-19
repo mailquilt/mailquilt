@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { noNulCharacters } from "./no-nul-characters.ts";
+import { Organization } from "./organization.ts";
 import { SendingDomain } from "./sending-domain.ts";
 
 /** How many ephemeral Cloudflare DNS preview/apply requests a user may run in one window. */
@@ -68,4 +69,20 @@ export const CloudflareDnsApplied = Schema.Struct({
 export const CloudflareDnsResult = Schema.Union([
   CloudflareDnsPreview,
   CloudflareDnsApplied,
+]);
+
+/** Result of applying a non-destructive Tracking Domain CNAME to Cloudflare DNS and re-checking DNS. */
+export const TrackingDomainCloudflareDnsApplied = Schema.Struct({
+  actions: Schema.Array(PlannedDnsAction),
+  appliedCount: Schema.Int,
+  mode: Schema.Literal("apply"),
+  organization: Organization,
+  skippedCount: Schema.Int,
+  zoneName: Schema.String,
+});
+
+/** Response from previewing or applying an ephemeral Cloudflare CNAME record for a Tracking Domain. */
+export const TrackingDomainCloudflareDnsResult = Schema.Union([
+  CloudflareDnsPreview,
+  TrackingDomainCloudflareDnsApplied,
 ]);

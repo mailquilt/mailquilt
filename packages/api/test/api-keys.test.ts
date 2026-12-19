@@ -447,6 +447,12 @@ const API_ENDPOINT_AUTH = {
     access: "api-key",
     scopes: ["campaigns:write"],
   },
+  "POST /api/organizations/:organizationId/tracking-domain/cloudflare-dns": {
+    access: "session-only",
+  },
+  "POST /api/organizations/:organizationId/tracking-domain/verify": {
+    access: "session-only",
+  },
   "POST /api/organizations/:organizationId/transactional/send": {
     access: "api-key",
     scopes: ["transactional:send"],

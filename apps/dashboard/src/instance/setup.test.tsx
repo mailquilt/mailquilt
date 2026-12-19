@@ -122,6 +122,7 @@ const statusPayload = (status: { setUp: boolean; signUp: string }) => ({
   hosted: false,
   magicLinkEnabled: false,
   socialProviders: { github: false, google: false },
+  trackingCnameTarget: null,
   turnstileSiteKey: null,
   ...status,
 });
@@ -534,6 +535,7 @@ describe("first-run setup", () => {
           setUp: false,
           signUp: "open",
           socialProviders: { github: false, google: false },
+          trackingCnameTarget: null,
           turnstileSiteKey: "0x4HOSTEDSETUPKEY",
         })
       ),

@@ -30,6 +30,7 @@ const INSTANCE_STATUS = {
   setUp: true,
   signUp: "invite-only",
   socialProviders: { github: false, google: false },
+  trackingCnameTarget: null,
   turnstileSiteKey: null,
 } as const;
 
@@ -122,6 +123,8 @@ describe("Accept invitation page", () => {
           suspendedAt: null,
           suspendedReason: null,
           trackingDomain: null,
+          trackingDomainLastCheck: null,
+          trackingDomainVerifiedAt: null,
         });
       })
     );
@@ -186,6 +189,8 @@ describe("Accept invitation page", () => {
             suspendedAt: null,
             suspendedReason: null,
             trackingDomain: null,
+            trackingDomainLastCheck: null,
+            trackingDomainVerifiedAt: null,
           },
           { status: 201 }
         );
@@ -357,6 +362,8 @@ describe("Accept invitation page", () => {
           suspendedAt: null,
           suspendedReason: null,
           trackingDomain: null,
+          trackingDomainLastCheck: null,
+          trackingDomainVerifiedAt: null,
         });
       })
     );

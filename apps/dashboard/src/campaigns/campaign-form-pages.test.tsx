@@ -4,7 +4,7 @@ import {
   Organization,
 } from "@repo/domain";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { Deferred, Effect, Schema } from "effect";
+import { DateTime, Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -491,7 +491,7 @@ describe("writing and editing a campaign", () => {
       "hosted tracking needs a tracking domain",
       () =>
         HttpResponse.json({ _tag: "TrackingDomainRequired" }, { status: 409 }),
-      "Hosted installs require your organization’s own tracking domain before open or click tracking can be turned on.",
+      "Hosted installs require a verified tracking domain before open or click tracking can be turned on.",
     ],
     [
       "the server can't be reached",
@@ -887,5 +887,94 @@ describe("writing and editing a campaign", () => {
     await expect(create.received).resolves.toMatchObject({
       listIds: [target.id],
     });
+  });
+
+  it("disables open and click tracking on hosted installs with an unconfigured tracking domain and links to /settings/tracking-domain", async () => {
+    server.use(...ready({ hosted: true }));
+
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    await screen.findByLabelText("Subject");
+    await expect(
+      screen.findByText("Tracking domain required")
+    ).resolves.toBeDefined();
+
+    const setupLink = screen.getByRole("link", {
+      name: "Set up a tracking domain",
+    });
+
+    expect(setupLink.getAttribute("href")).toBe("/settings/tracking-domain");
+
+    const openSwitch = screen.getByRole("switch", { name: "Track opens" });
+    const clickSwitch = screen.getByRole("switch", { name: "Track clicks" });
+
+    expect(openSwitch.hasAttribute("disabled")).toBeTruthy();
+    expect(clickSwitch.hasAttribute("disabled")).toBeTruthy();
+  });
+
+  it("shows the verification banner and disables tracking on hosted installs when the tracking domain is saved but unverified", async () => {
+    const unverifiedPayload = {
+      ...ACME,
+      trackingDomain: "track.acme.example",
+      trackingDomainLastCheck: null,
+      trackingDomainVerifiedAt: null,
+    };
+
+    const unverifiedOrg =
+      Schema.decodeUnknownSync(Organization)(unverifiedPayload);
+
+    server.use(...ready({ hosted: true, organization: unverifiedPayload }));
+
+    renderWithOrganizations(<NewCampaignPage organization={unverifiedOrg} />);
+
+    await screen.findByLabelText("Subject");
+    await expect(
+      screen.findByText("Verify your tracking domain to enable tracking")
+    ).resolves.toBeDefined();
+
+    const verifyLink = screen.getByRole("link", {
+      name: "Verify tracking domain",
+    });
+
+    expect(verifyLink.getAttribute("href")).toBe("/settings/tracking-domain");
+
+    const openSwitch = screen.getByRole("switch", { name: "Track opens" });
+    const clickSwitch = screen.getByRole("switch", { name: "Track clicks" });
+
+    expect(openSwitch.hasAttribute("disabled")).toBeTruthy();
+    expect(clickSwitch.hasAttribute("disabled")).toBeTruthy();
+  });
+
+  it("enables open and click tracking without a banner on hosted installs once the tracking domain is verified", async () => {
+    const verifiedPayload = {
+      ...ACME,
+      trackingDomain: "track.acme.example",
+      trackingDomainLastCheck: null,
+      trackingDomainVerifiedAt: "2026-12-19T12:00:00.000Z",
+    };
+
+    const verifiedOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      trackingDomain: "track.acme.example",
+      trackingDomainLastCheck: null,
+      trackingDomainVerifiedAt: DateTime.makeUnsafe("2026-12-19T12:00:00.000Z"),
+    });
+
+    server.use(...ready({ hosted: true, organization: verifiedPayload }));
+
+    renderWithOrganizations(<NewCampaignPage organization={verifiedOrg} />);
+
+    await screen.findByLabelText("Subject");
+
+    expect(screen.queryByText("Tracking domain required")).toBeNull();
+    expect(
+      screen.queryByText("Verify your tracking domain to enable tracking")
+    ).toBeNull();
+
+    const openSwitch = screen.getByRole("switch", { name: "Track opens" });
+    const clickSwitch = screen.getByRole("switch", { name: "Track clicks" });
+
+    expect(openSwitch.hasAttribute("disabled")).toBeFalsy();
+    expect(clickSwitch.hasAttribute("disabled")).toBeFalsy();
   });
 });

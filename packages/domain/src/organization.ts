@@ -2,7 +2,7 @@ import { Schema } from "effect";
 
 import { OrganizationIdSchema } from "./ids.ts";
 import { noNulCharacters } from "./no-nul-characters.ts";
-import { DomainName } from "./sending-domain.ts";
+import { DnsHostSchema, DomainName } from "./sending-domain.ts";
 
 const MAX_NAME_LENGTH = 100;
 
@@ -57,6 +57,22 @@ const ROLE_RANK: Record<Role, number> = {
 export const hasRole = (actual: Role, minimum: Role) =>
   ROLE_RANK[actual] >= ROLE_RANK[minimum];
 
+/**
+ * What an Organization's Tracking Domain CNAME check showed when it was last
+ * checked. `status` is `"verified"` when at least one resolved CNAME target
+ * matches `cnameTarget` (case-insensitive, trailing-dot normalized), and
+ * `"unverified"` with `problem` (`"missing"` or `"wrong-target"`) otherwise.
+ */
+export const TrackingDomainCheck = Schema.Struct({
+  checkedAt: Schema.DateTimeUtc,
+  cnameTarget: Schema.String,
+  dnsHost: DnsHostSchema,
+  dnsZoneApex: Schema.NullOr(DomainName),
+  foundTargets: Schema.Array(Schema.String),
+  problem: Schema.NullOr(Schema.Literals(["missing", "wrong-target"])),
+  status: Schema.Literals(["verified", "unverified"]),
+});
+
 /** An Organization, as one of its members sees it. */
 export class Organization extends Schema.Class<Organization>("Organization")({
   id: OrganizationIdSchema,
@@ -65,6 +81,10 @@ export class Organization extends Schema.Class<Organization>("Organization")({
   postalAddress: Schema.NullOr(PostalAddress),
   /** Custom hostname used for open and click tracking URLs, or `null` when unset. Required on hosted installs to enable tracking. */
   trackingDomain: Schema.NullOr(DomainName),
+  /** When the custom tracking domain last passed CNAME verification, or `null` when unset or unverified. */
+  trackingDomainVerifiedAt: Schema.NullOr(Schema.DateTimeUtc),
+  /** Latest CNAME verification diagnostics for the tracking domain, or `null` before the first check or after a hostname change. */
+  trackingDomainLastCheck: Schema.NullOr(TrackingDomainCheck),
   /** When an instance admin suspended sending for this Organization, or `null` when active. */
   suspendedAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Why an instance admin suspended this Organization, or `null` when active. */

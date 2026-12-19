@@ -315,11 +315,10 @@ const inOrganizationOf =
 
 /**
  * Whether `requestHostname` is allowed to serve open or click tracking for
- * `target`'s Organization. When the Organization configures a custom
- * `trackingDomain`, only that hostname is accepted. When unset, hosted
- * installs refuse all hosts and self-hosted installs accept only the
- * `PublicPagesUrl` hostname (which equals `APP_URL`'s hostname on
- * single-origin installs).
+ * `target`'s Organization. On hosted installs, the Organization must have a
+ * verified custom `trackingDomain` matching `requestHostname`. On self-hosted
+ * installs, a configured `trackingDomain` accepts only that hostname, while
+ * an unset `trackingDomain` accepts the `PublicPagesUrl` hostname.
  */
 export const isTrackingHostAllowed = (
   target: OpenTrackingTarget,
@@ -332,22 +331,26 @@ export const isTrackingHostAllowed = (
 
     const organizations = yield* Organizations;
 
-    const trackingDomain = yield* organizations.trackingDomain.pipe(
+    const trackingState = yield* organizations.trackingDomain.pipe(
       inOrganizationOf(target)
     );
 
-    if (Option.isNone(trackingDomain)) {
+    if (Option.isNone(trackingState)) {
       return false;
-    }
-
-    if (trackingDomain.value !== null) {
-      return requestHostname === trackingDomain.value;
     }
 
     const { hosted } = yield* DeploymentMode;
 
     if (hosted) {
-      return false;
+      return (
+        trackingState.value.domain !== null &&
+        trackingState.value.verifiedAt !== null &&
+        requestHostname === trackingState.value.domain
+      );
+    }
+
+    if (trackingState.value.domain !== null) {
+      return requestHostname === trackingState.value.domain;
     }
 
     const { origin } = yield* PublicPagesUrl;

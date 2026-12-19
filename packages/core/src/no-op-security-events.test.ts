@@ -71,6 +71,7 @@ describe("no-op state changes skip duplicate security events and alert emails", 
             create: () => Effect.die("unused"),
             current: Effect.die("unused"),
             isSuspended: Effect.sync(() => suspended),
+            isVerifiedTrackingDomainAllowed: () => Effect.succeed(false),
             listAll: Effect.succeed([]),
             listFor: () => Effect.succeed([]),
             ownerAlertTargetsForUser: () => Effect.succeed([]),
@@ -80,6 +81,7 @@ describe("no-op state changes skip duplicate security events and alert emails", 
             }),
             remove: Effect.die("unused"),
             roleOf: () => Effect.succeed(Option.none()),
+            saveTrackingDomainCheck: () => Effect.die("unused"),
             suspend: () =>
               Effect.sync(() => {
                 const changed = !suspended;
@@ -87,7 +89,9 @@ describe("no-op state changes skip duplicate security events and alert emails", 
 
                 return { changed, organization: makeOrg() };
               }),
-            trackingDomain: Effect.succeed(Option.some(null)),
+            trackingDomain: Effect.succeed(
+              Option.some({ domain: null, verifiedAt: null })
+            ),
             unsuspend: () =>
               Effect.sync(() => {
                 const changed = suspended;
@@ -196,6 +200,7 @@ describe("no-op state changes skip duplicate security events and alert emails", 
             create: () => Effect.die("unused"),
             current: Effect.die("unused"),
             isSuspended: Effect.succeed(false),
+            isVerifiedTrackingDomainAllowed: () => Effect.succeed(false),
             listAll: Effect.succeed([]),
             listFor: () => Effect.succeed([]),
             ownerAlertTargetsForUser: () => Effect.succeed([]),
@@ -205,8 +210,11 @@ describe("no-op state changes skip duplicate security events and alert emails", 
             }),
             remove: Effect.die("unused"),
             roleOf: () => Effect.succeed(Option.none()),
+            saveTrackingDomainCheck: () => Effect.die("unused"),
             suspend: () => Effect.die("unused"),
-            trackingDomain: Effect.succeed(Option.some(null)),
+            trackingDomain: Effect.succeed(
+              Option.some({ domain: null, verifiedAt: null })
+            ),
             unsuspend: () => Effect.die("unused"),
             updateAddressCheckSettings: () => Effect.die("unused"),
             updatePostalAddress: () => Effect.die("unused"),
@@ -315,6 +323,7 @@ describe("no-op state changes skip duplicate security events and alert emails", 
             create: () => Effect.die("unused"),
             current: Effect.die("unused"),
             isSuspended: Effect.succeed(false),
+            isVerifiedTrackingDomainAllowed: () => Effect.succeed(false),
             listAll: Effect.succeed([]),
             listFor: () => Effect.succeed([]),
             ownerAlertTargetsForUser: () => Effect.succeed([]),
@@ -324,8 +333,11 @@ describe("no-op state changes skip duplicate security events and alert emails", 
             }),
             remove: Effect.die("unused"),
             roleOf: () => Effect.succeed(Option.none()),
+            saveTrackingDomainCheck: () => Effect.die("unused"),
             suspend: () => Effect.die("unused"),
-            trackingDomain: Effect.succeed(Option.some(null)),
+            trackingDomain: Effect.succeed(
+              Option.some({ domain: null, verifiedAt: null })
+            ),
             unsuspend: () => Effect.die("unused"),
             updateAddressCheckSettings: () => Effect.die("unused"),
             updatePostalAddress: () => Effect.die("unused"),

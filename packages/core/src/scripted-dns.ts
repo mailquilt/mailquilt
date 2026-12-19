@@ -46,6 +46,18 @@ export const mxRecord = (exchange: string, priority = DEFAULT_MX_PRIORITY) =>
     priority,
   });
 
+/** A CNAME record pointing to `target`. */
+export const cnameRecord = (target: string) =>
+  Dns.makeRecordUnsafe("CNAME", {
+    target: Host.domainNameFromStringUnsafe(target),
+  });
+
+/** An NS record pointing to `host`. */
+export const nsRecord = (host: string) =>
+  Dns.makeRecordUnsafe("NS", {
+    host: Host.domainNameFromStringUnsafe(host),
+  });
+
 /** An IPv4 A record. */
 export const aRecord = (address: string) =>
   Dns.makeRecordUnsafe("A", {

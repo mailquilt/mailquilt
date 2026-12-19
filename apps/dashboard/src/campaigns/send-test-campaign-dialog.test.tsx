@@ -28,6 +28,8 @@ const ORG = Schema.decodeSync(Organization)({
   suspendedAt: null,
   suspendedReason: null,
   trackingDomain: null,
+  trackingDomainLastCheck: null,
+  trackingDomainVerifiedAt: null,
 });
 
 const CAMPAIGN = Schema.decodeSync(Campaign)({

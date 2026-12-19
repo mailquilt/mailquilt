@@ -1,0 +1,1166 @@
+import { Banner, Button } from "@cloudflare/kumo";
+import type { Organization } from "@repo/domain";
+import { DnsLookupFailed, DomainName } from "@repo/domain";
+import { useForm, useStore } from "@tanstack/react-form";
+import { DateTime, Schema } from "effect";
+import { useEffect, useId, useRef, useState } from "react";
+
+import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
+import { isTerminalClientError } from "../api.ts";
+import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
+import type { StepState } from "../brand/quilt-block.tsx";
+import { checkedWhen } from "../domains/dns-records.ts";
+import { CopyValue, MarkBlock } from "../domains/domain-status.tsx";
+import {
+  dnsHostMeta,
+  formatRecordNameForHost,
+} from "../domains/registrar-format.ts";
+import { FormField } from "../forms/form-field.tsx";
+import { submitForm } from "../forms/submit-form.ts";
+import { CheckIcon } from "../icons/icons.tsx";
+import { useInstanceStatus } from "../instance/instance-api.ts";
+import { useDialog } from "../layout/action-dialog.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
+import { PageFrame } from "../layout/page-frame.tsx";
+import { PageHeader } from "../layout/page-header.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
+import {
+  useUpdateTrackingDomain,
+  useVerifyTrackingDomain,
+} from "./organizations.tsx";
+import { hasOrgRole } from "./roles.ts";
+import { TrackedLinkPreview } from "./tracked-link-preview.tsx";
+import { TrackingDomainCloudflareDialog } from "./tracking-domain-cloudflare-dialog.tsx";
+
+const CRUMBS = [{ href: "/settings", label: "Settings" }] as const;
+
+const CHECK_AGAIN_MS = 60_000;
+const NOW_EVERY_MS = 30_000;
+
+const TrackingDomainFormSchema = Schema.Struct({ trackingDomain: DomainName });
+
+const STEP_NOTE: Record<StepState, string> = {
+  done: ", done: ",
+  later: ": ",
+  next: ", next: ",
+  waiting: ", missing: ",
+};
+
+const useNow = () => {
+  const [now, setNow] = useState(() => DateTime.nowUnsafe());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(DateTime.nowUnsafe()), NOW_EVERY_MS);
+
+    return () => clearInterval(timer);
+  }, []);
+
+  return now;
+};
+
+const saveErrorMessage = (error: Error, action: "clear" | "save") =>
+  matchApiError(error, {
+    fallback:
+      action === "clear"
+        ? "Mailquilt couldn’t clear the tracking domain. Check your connection, then try again."
+        : "Mailquilt couldn’t save the tracking domain. Check your connection, then try again.",
+    overrides: {
+      InsufficientRole:
+        "Only an organization owner or admin can change the tracking domain.",
+      RateLimited: (failure) => rateLimitedMessage(failure),
+      TrackingDomainUnavailable:
+        "That tracking domain isn’t available. Choose a different domain.",
+    },
+  });
+
+const verifyErrorMessage = (error: Error) => {
+  if (error instanceof DnsLookupFailed) {
+    return error.detail;
+  }
+
+  return matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t check DNS right now. Check your connection, then try again.",
+    overrides: {
+      InsufficientRole:
+        "Only an organization owner or admin can verify the tracking domain.",
+      RateLimited: (failure) => rateLimitedMessage(failure),
+      TrackingDomainRequired: "Save a tracking domain first, then check DNS.",
+    },
+  });
+};
+
+const relativeRecordName = (
+  trackingDomain: string,
+  check: Organization["trackingDomainLastCheck"]
+) => {
+  if (check !== null && check.dnsZoneApex !== null) {
+    return formatRecordNameForHost(
+      trackingDomain,
+      check.dnsZoneApex,
+      check.dnsHost,
+      false
+    );
+  }
+
+  const labels = trackingDomain.split(".");
+
+  return labels.length > 2 ? labels.slice(0, -2).join(".") : trackingDomain;
+};
+
+const checkedLineFor = ({
+  canManage,
+  checking,
+  firstCheckRunning,
+  lastCheck,
+  now,
+  verified,
+}: {
+  readonly canManage: boolean;
+  readonly checking: boolean;
+  readonly firstCheckRunning: boolean;
+  readonly lastCheck: Organization["trackingDomainLastCheck"];
+  readonly now: DateTime.Utc;
+  readonly verified: boolean;
+}) => {
+  if (lastCheck !== null) {
+    const when = `Checked ${checkedWhen(lastCheck.checkedAt, now)}.`;
+
+    if (checking) {
+      return `${when} Checking again now…`;
+    }
+
+    if (verified || !canManage) {
+      return when;
+    }
+
+    return `${when} Checks again every minute while this page is open.`;
+  }
+
+  if (!canManage) {
+    return "Not checked yet. Ask an organization admin or owner to verify DNS.";
+  }
+
+  return firstCheckRunning
+    ? "Mailquilt is looking up your CNAME record now."
+    : "Check now to look up your CNAME record.";
+};
+
+const StepItem = ({
+  children,
+  last = false,
+  mutedTitle = false,
+  number,
+  state,
+  title,
+}: {
+  readonly children: React.ReactNode;
+  readonly last?: boolean;
+  readonly mutedTitle?: boolean;
+  readonly number: number;
+  readonly state: StepState;
+  readonly title: string;
+}) => (
+  <li
+    aria-current={state === "next" ? "step" : undefined}
+    className={`relative grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-5 max-sm:grid-cols-1 max-sm:gap-y-3 ${last ? "" : "pb-10 max-sm:pb-8"}`}
+  >
+    {last ? null : (
+      <span className="contents max-sm:hidden">
+        <StepSeam done={state === "done"} />
+      </span>
+    )}
+    <span className="contents max-sm:hidden">
+      <StepBlock number={number} state={state} />
+    </span>
+    <div className="flex min-w-0 flex-col gap-3.5 pt-1 max-sm:pt-0">
+      <div className="flex items-center gap-3">
+        <span className="hidden max-sm:contents">
+          <StepBlock number={number} state={state} />
+        </span>
+        <h2
+          className={`font-display text-display-sm font-semibold ${mutedTitle ? "text-kumo-subtle" : "text-kumo-strong"}`}
+          tabIndex={-1}
+        >
+          <span className="sr-only">
+            Step {number}
+            {STEP_NOTE[state]}
+          </span>
+          {title}
+        </h2>
+      </div>
+      {children}
+    </div>
+  </li>
+);
+
+const CnameRecordBlock = ({
+  cnameTarget,
+  firstCheckRunning,
+  lastCheck,
+  trackingDomain,
+}: {
+  readonly cnameTarget: string;
+  readonly firstCheckRunning: boolean;
+  readonly lastCheck: Organization["trackingDomainLastCheck"];
+  readonly trackingDomain: string;
+}) => {
+  const showWrongTargetBanner = lastCheck?.problem === "wrong-target";
+  const recordName = relativeRecordName(trackingDomain, lastCheck);
+
+  return (
+    <div className="flex min-w-0 flex-col gap-3.5 rounded-xl bg-kumo-base p-4 ring ring-kumo-hairline max-sm:p-3.5">
+      {showWrongTargetBanner ? null : (
+        <p className="flex items-start gap-2 text-sm text-pretty text-kumo-default">
+          <span className="flex h-lh items-center">
+            <MarkBlock mark="pending" />
+          </span>
+          <span>
+            {firstCheckRunning
+              ? "Checking DNS records…"
+              : "Waiting for CNAME record. Not found yet."}
+          </span>
+        </p>
+      )}
+      <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-4 gap-y-3 text-sm max-sm:grid-cols-[minmax(0,1fr)] max-sm:gap-y-1 max-sm:[&_dd]:mb-2.5 max-sm:[&_dd:last-child]:mb-0">
+        <dt className="text-kumo-subtle">Type</dt>
+        <dd className="font-medium text-kumo-strong">CNAME</dd>
+        <dt className="text-kumo-subtle">Name</dt>
+        <dd className="min-w-0">
+          <CopyValue label="CNAME name" text={recordName} />
+        </dd>
+        <dt className="text-kumo-subtle">Target</dt>
+        <dd className="min-w-0">
+          <CopyValue label="CNAME target" text={cnameTarget} />
+        </dd>
+        <dt className="text-kumo-subtle">Proxy status</dt>
+        <dd className="text-kumo-strong">DNS only</dd>
+      </dl>
+    </div>
+  );
+};
+
+const DomainEntryForm = ({
+  actionLabel,
+  busy,
+  cancelLabel,
+  cnameTarget,
+  defaultValue,
+  error,
+  inputRef,
+  onCancel,
+  onClearError,
+  onSubmit,
+  wasVerified,
+}: {
+  readonly actionLabel: string;
+  readonly busy: boolean;
+  readonly cancelLabel?: string;
+  readonly cnameTarget: string;
+  readonly defaultValue: string;
+  readonly error: Error | null;
+  readonly inputRef: React.RefObject<HTMLInputElement | null>;
+  readonly onCancel?: () => void;
+  readonly onClearError: () => void;
+  readonly onSubmit: (trackingDomain: string) => void;
+  readonly wasVerified: boolean;
+}) => {
+  const formId = useId();
+
+  const form = useForm({
+    defaultValues: { trackingDomain: defaultValue },
+    onSubmit: ({ value }) => {
+      if (busy) {
+        return;
+      }
+
+      const { trackingDomain } = Schema.decodeSync(TrackingDomainFormSchema)(
+        value
+      );
+
+      onSubmit(trackingDomain);
+    },
+    validators: {
+      onSubmit: Schema.toStandardSchemaV1(TrackingDomainFormSchema),
+    },
+  });
+
+  const typed = useStore(form.store, (state) => state.values.trackingDomain);
+
+  return (
+    <div className="flex flex-col gap-5">
+      {wasVerified ? (
+        <Banner
+          description={
+            <span>
+              Open and click tracking stop using{" "}
+              <span className="mq-inline-mono">{defaultValue}</span> until the
+              new hostname passes CNAME verification. Previously sent links
+              remain valid only if the old DNS record stays in place.
+            </span>
+          }
+          title="Changing this hostname resets verification"
+          variant="alert"
+        />
+      ) : null}
+
+      <form
+        className="flex flex-col gap-4"
+        id={formId}
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        <form.Field
+          listeners={{
+            onChange: () => {
+              onClearError();
+            },
+          }}
+          name="trackingDomain"
+        >
+          {(field) => (
+            <FormField
+              autoCapitalize="none"
+              autoComplete="off"
+              className="w-full font-mono max-sm:h-11 pointer-coarse:h-11"
+              description={
+                wasVerified ? (
+                  <span>
+                    You will add a CNAME record pointing this hostname to{" "}
+                    <span className="mq-inline-mono">{cnameTarget}</span> after
+                    saving.
+                  </span>
+                ) : (
+                  "Do not use your root domain or a subdomain that already serves a website."
+                )
+              }
+              field={field}
+              label="Tracking domain"
+              placeholder="track.yourdomain.com"
+              ref={inputRef}
+              size="base"
+              spellCheck={false}
+            />
+          )}
+        </form.Field>
+
+        {error === null ? null : (
+          <Banner
+            role="alert"
+            title={saveErrorMessage(error, "save")}
+            variant="error"
+          />
+        )}
+
+        <div className="mq-form-end">
+          {onCancel === undefined || cancelLabel === undefined ? null : (
+            <Button
+              disabled={busy}
+              onClick={onCancel}
+              type="button"
+              variant="secondary"
+            >
+              {cancelLabel}
+            </Button>
+          )}
+          <BusyButton
+            busy={busy}
+            busyLabel="Saving…"
+            form={formId}
+            type="submit"
+            variant="primary"
+          >
+            {actionLabel}
+          </BusyButton>
+        </div>
+      </form>
+
+      <TrackedLinkPreview trackingDomain={typed} />
+    </div>
+  );
+};
+
+const useTrackingDomainPolling = ({
+  canManage,
+  checking,
+  checkNow,
+  editing,
+  error,
+  hasDomain,
+  unchecked,
+  verified,
+}: {
+  readonly canManage: boolean;
+  readonly checking: boolean;
+  readonly checkNow: () => void;
+  readonly editing: boolean;
+  readonly error: Error | null;
+  readonly hasDomain: boolean;
+  readonly unchecked: boolean;
+  readonly verified: boolean;
+}) => {
+  const checkingRef = useRef(checking);
+  const initialCheckedFor = useRef<string | null>(null);
+
+  useEffect(() => {
+    checkingRef.current = checking;
+  }, [checking]);
+
+  const stopPolling = error !== null && isTerminalClientError(error);
+
+  useEffect(() => {
+    if (!canManage || !hasDomain || !unchecked || editing) {
+      return;
+    }
+
+    if (initialCheckedFor.current === "started") {
+      return;
+    }
+
+    initialCheckedFor.current = "started";
+    checkNow();
+  }, [canManage, checkNow, editing, hasDomain, unchecked]);
+
+  useEffect(() => {
+    if (!hasDomain || !unchecked) {
+      initialCheckedFor.current = null;
+    }
+  }, [hasDomain, unchecked]);
+
+  useEffect(() => {
+    if (!canManage || !hasDomain || verified || editing || stopPolling) {
+      return;
+    }
+
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible" && !checkingRef.current) {
+        checkNow();
+      }
+    }, CHECK_AGAIN_MS);
+
+    return () => clearInterval(timer);
+  }, [canManage, checkNow, editing, hasDomain, stopPolling, verified]);
+};
+
+const VerifiedTrackingDomainCard = ({
+  actions,
+  clearError,
+  cnameTarget,
+  lastCheck,
+  memberNotice,
+  now,
+  trackingDomain,
+  verifyError,
+}: {
+  readonly actions?: React.ReactNode;
+  readonly clearError?: Error | null;
+  readonly cnameTarget: string;
+  readonly lastCheck: Organization["trackingDomainLastCheck"];
+  readonly memberNotice?: boolean;
+  readonly now: DateTime.Utc;
+  readonly trackingDomain: string;
+  readonly verifyError?: Error | null;
+}) => (
+  <div className="mt-8 flex flex-col gap-5">
+    <div className="flex flex-col gap-4 rounded-xl bg-kumo-base p-5 ring ring-kumo-hairline">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <span className="font-mono text-base font-medium text-kumo-strong">
+          {trackingDomain}
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-sm font-medium text-kumo-strong">
+          <span
+            aria-hidden="true"
+            className="flex size-4 items-center justify-center rounded-quilt bg-(--mq-block-ink) text-kumo-inverse"
+          >
+            <CheckIcon className="size-3" weight="bold" />
+          </span>
+          <span>Verified</span>
+        </span>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <p className="flex items-center gap-2 text-sm text-kumo-default">
+          <span
+            aria-hidden="true"
+            className="size-2 shrink-0 rounded-full bg-(--mq-ok)"
+          />
+          <span>
+            HTTPS is ready for{" "}
+            <span className="mq-inline-mono">{trackingDomain}</span>.
+          </span>
+        </p>
+        <p className="text-sm text-kumo-subtle">
+          CNAME points to <span className="mq-inline-mono">{cnameTarget}</span>.
+          {lastCheck === null
+            ? null
+            : ` Checked ${checkedWhen(lastCheck.checkedAt, now)}.`}
+        </p>
+      </div>
+
+      {verifyError === undefined || verifyError === null ? null : (
+        <Banner
+          description={verifyErrorMessage(verifyError)}
+          role="alert"
+          title="DNS check failed"
+          variant="error"
+        />
+      )}
+
+      {clearError === undefined || clearError === null ? null : (
+        <Banner
+          role="alert"
+          title={saveErrorMessage(clearError, "clear")}
+          variant="error"
+        />
+      )}
+
+      {actions === undefined ? null : (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-kumo-hairline pt-4">
+          {actions}
+        </div>
+      )}
+
+      {memberNotice ? (
+        <p className="border-t border-kumo-hairline pt-3 text-sm text-kumo-subtle">
+          Only an organization owner or admin can change the tracking domain.
+        </p>
+      ) : null}
+    </div>
+
+    <TrackedLinkPreview trackingDomain={trackingDomain} />
+  </div>
+);
+
+const MemberTrackingDomainView = ({
+  cnameTarget,
+  lastCheck,
+  now,
+  trackingDomain,
+  verified,
+}: {
+  readonly cnameTarget: string;
+  readonly lastCheck: Organization["trackingDomainLastCheck"];
+  readonly now: DateTime.Utc;
+  readonly trackingDomain: string | null;
+  readonly verified: boolean;
+}) => {
+  if (trackingDomain === null) {
+    return (
+      <div className="mt-8 flex flex-col gap-5">
+        <div className="rounded-xl bg-kumo-base p-5 ring ring-kumo-hairline">
+          <p className="text-sm font-medium text-kumo-strong">
+            No tracking domain configured
+          </p>
+          <p className="mt-1 text-sm text-pretty text-kumo-subtle">
+            Only an organization owner or admin can set up a tracking domain.
+          </p>
+        </div>
+        <TrackedLinkPreview trackingDomain="" />
+      </div>
+    );
+  }
+
+  if (verified) {
+    return (
+      <VerifiedTrackingDomainCard
+        cnameTarget={cnameTarget}
+        lastCheck={lastCheck}
+        memberNotice
+        now={now}
+        trackingDomain={trackingDomain}
+      />
+    );
+  }
+
+  return (
+    <div className="mt-8 flex flex-col gap-5">
+      <CnameRecordBlock
+        cnameTarget={cnameTarget}
+        firstCheckRunning={false}
+        lastCheck={lastCheck}
+        trackingDomain={trackingDomain}
+      />
+      <p className="text-sm text-kumo-subtle">
+        Only an organization owner or admin can verify or change the tracking
+        domain.
+      </p>
+      <TrackedLinkPreview trackingDomain={trackingDomain} />
+    </div>
+  );
+};
+
+const VerifyStatusBanner = ({
+  cnameTarget,
+  lastCheck,
+  trackingDomain,
+  verifyError,
+}: {
+  readonly cnameTarget: string;
+  readonly lastCheck: Organization["trackingDomainLastCheck"];
+  readonly trackingDomain: string;
+  readonly verifyError: Error | null;
+}) => {
+  if (verifyError !== null) {
+    return (
+      <Banner
+        description={verifyErrorMessage(verifyError)}
+        role="alert"
+        title="DNS check failed"
+        variant="error"
+      />
+    );
+  }
+
+  if (lastCheck?.problem === "wrong-target") {
+    return (
+      <Banner
+        description={
+          <span>
+            Found{" "}
+            <span className="mq-inline-mono">
+              {lastCheck.foundTargets.join(", ")}
+            </span>{" "}
+            for <span className="mq-inline-mono">{trackingDomain}</span>. Update
+            the CNAME target to{" "}
+            <span className="mq-inline-mono">{cnameTarget}</span>, then check
+            again.
+          </span>
+        }
+        role="alert"
+        title="CNAME record points to the wrong target"
+        variant="error"
+      />
+    );
+  }
+
+  return null;
+};
+
+const UnverifiedTrackingDomainSteps = ({
+  canManage,
+  checking,
+  clearError,
+  clearing,
+  cloudflareButtonRef,
+  cnameTarget,
+  firstCheckRunning,
+  lastCheck,
+  now,
+  onChangeDomain,
+  onCheckNow,
+  onClearDomain,
+  onOpenCloudflare,
+  trackingDomain,
+  updating,
+  verifyError,
+}: {
+  readonly canManage: boolean;
+  readonly checking: boolean;
+  readonly clearError: Error | null;
+  readonly clearing: boolean;
+  readonly cloudflareButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly cnameTarget: string;
+  readonly firstCheckRunning: boolean;
+  readonly lastCheck: Organization["trackingDomainLastCheck"];
+  readonly now: DateTime.Utc;
+  readonly onChangeDomain: () => void;
+  readonly onCheckNow: () => void;
+  readonly onClearDomain: () => void;
+  readonly onOpenCloudflare: () => void;
+  readonly trackingDomain: string;
+  readonly updating: boolean;
+  readonly verifyError: Error | null;
+}) => {
+  const detectedHost = lastCheck?.dnsHost;
+  const hostMeta = dnsHostMeta(detectedHost);
+  const isCloudflare = detectedHost === "cloudflare";
+  const isWrongTarget = lastCheck?.problem === "wrong-target";
+
+  let dnsHostHeading = "Using Cloudflare DNS?";
+
+  if (isCloudflare) {
+    dnsHostHeading = "DNS hosted on Cloudflare";
+  } else if (detectedHost !== undefined && detectedHost !== "unknown") {
+    dnsHostHeading = `DNS hosted on ${hostMeta.label}`;
+  }
+
+  return (
+    <div className="mt-8 flex flex-col gap-6">
+      <ol className="flex flex-col">
+        <StepItem number={1} state="done" title="Tracking hostname saved">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="font-mono text-sm font-medium text-kumo-strong">
+              {trackingDomain}
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                disabled={updating}
+                onClick={onChangeDomain}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                Change domain
+              </Button>
+              <BusyButton
+                busy={clearing}
+                busyLabel="Clearing…"
+                onClick={onClearDomain}
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                Clear domain
+              </BusyButton>
+            </div>
+          </div>
+          {clearError === null ? null : (
+            <Banner
+              role="alert"
+              title={saveErrorMessage(clearError, "clear")}
+              variant="error"
+            />
+          )}
+        </StepItem>
+
+        <StepItem last number={2} state="next" title="Point your CNAME record">
+          <p className="text-sm text-pretty text-kumo-subtle">
+            Add this CNAME record at your DNS host so Mailquilt can route
+            tracked links and provision HTTPS for{" "}
+            <span className="mq-inline-mono">{trackingDomain}</span>.
+          </p>
+
+          <VerifyStatusBanner
+            cnameTarget={cnameTarget}
+            lastCheck={lastCheck}
+            trackingDomain={trackingDomain}
+            verifyError={verifyError}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <p className="text-sm font-medium text-kumo-strong">
+                {dnsHostHeading}
+              </p>
+              <p className="text-sm text-pretty text-kumo-subtle">
+                Add this record automatically with a one-time token, or copy it
+                below.
+              </p>
+            </div>
+            <Button
+              onClick={onOpenCloudflare}
+              ref={cloudflareButtonRef}
+              size="sm"
+              type="button"
+              variant={isCloudflare && !isWrongTarget ? "primary" : "secondary"}
+            >
+              Add CNAME to Cloudflare
+            </Button>
+          </div>
+
+          <CnameRecordBlock
+            cnameTarget={cnameTarget}
+            firstCheckRunning={firstCheckRunning}
+            lastCheck={lastCheck}
+            trackingDomain={trackingDomain}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <p className="text-sm text-kumo-subtle">
+              {checkedLineFor({
+                canManage,
+                checking,
+                firstCheckRunning,
+                lastCheck,
+                now,
+                verified: false,
+              })}
+            </p>
+            <BusyButton
+              busy={checking}
+              busyLabel="Checking…"
+              onClick={onCheckNow}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Check now
+            </BusyButton>
+          </div>
+        </StepItem>
+      </ol>
+
+      <TrackedLinkPreview trackingDomain={trackingDomain} />
+    </div>
+  );
+};
+
+const headerDescriptionFor = ({
+  canManage,
+  checking,
+  editing,
+  firstCheckRunning,
+  lastCheck,
+  now,
+  trackingDomain,
+  verified,
+}: {
+  readonly canManage: boolean;
+  readonly checking: boolean;
+  readonly editing: boolean;
+  readonly firstCheckRunning: boolean;
+  readonly lastCheck: Organization["trackingDomainLastCheck"];
+  readonly now: DateTime.Utc;
+  readonly trackingDomain: string | null;
+  readonly verified: boolean;
+}) => {
+  if (trackingDomain === null || editing) {
+    return "Tracked links and open pixels use this domain instead of the app’s own address. Required on hosted installs to enable tracking.";
+  }
+
+  if (verified) {
+    return `Verified. HTTPS is ready for ${trackingDomain}.`;
+  }
+
+  return checkedLineFor({
+    canManage,
+    checking,
+    firstCheckRunning,
+    lastCheck,
+    now,
+    verified: false,
+  });
+};
+
+const verifyToastFor = (updated: Organization) => {
+  if (updated.trackingDomainVerifiedAt !== null) {
+    return {
+      description: `HTTPS is ready for ${updated.trackingDomain}.`,
+      title: "Tracking domain verified",
+    };
+  }
+
+  if (updated.trackingDomainLastCheck?.problem === "wrong-target") {
+    return {
+      description: "The CNAME record points to a different target.",
+      title: "CNAME target mismatch",
+    };
+  }
+
+  return {
+    description: "DNS records can take a few minutes to propagate.",
+    title: "CNAME not found yet",
+  };
+};
+
+/**
+ * Dedicated `/settings/tracking-domain` guided setup page (Direction A + B
+ * Hybrid): two-step `StepBlock` flow for choosing a tracking hostname and
+ * pointing its CNAME record, 1-click ephemeral Cloudflare CNAME dialog, live
+ * verification with 60-second foreground polling, calm verified card, and
+ * explicit verification-reset warning when editing a verified hostname.
+ */
+export const TrackingDomainPage = ({
+  organization,
+}: {
+  readonly organization: Organization;
+}) => {
+  const canManage = hasOrgRole(organization.role, "admin");
+  const instanceStatus = useInstanceStatus();
+  const update = useUpdateTrackingDomain(organization.id);
+  const verify = useVerifyTrackingDomain(organization.id);
+  const toasts = useConfirmationToast();
+  const cloudflareDialog = useDialog();
+  const cloudflareButtonRef = useRef<HTMLButtonElement>(null);
+  const domainInputRef = useRef<HTMLInputElement>(null);
+  const focusInputAfterClear = useRef(false);
+  const now = useNow();
+  const [editing, setEditing] = useState(false);
+  const [saveAction, setSaveAction] = useState<"clear" | "save">("save");
+
+  const { trackingDomain } = organization;
+
+  const verified =
+    trackingDomain !== null && organization.trackingDomainVerifiedAt !== null;
+
+  const lastCheck = organization.trackingDomainLastCheck;
+
+  useEffect(() => {
+    if (trackingDomain === null && focusInputAfterClear.current) {
+      focusInputAfterClear.current = false;
+      domainInputRef.current?.focus();
+    }
+  }, [trackingDomain]);
+
+  const cnameTarget =
+    lastCheck?.cnameTarget ??
+    instanceStatus.data?.trackingCnameTarget ??
+    "your Mailquilt endpoint";
+
+  const { isPending: checking, mutate: runVerify } = verify;
+
+  const checkNowWithToast = () => {
+    if (checking) {
+      return;
+    }
+
+    runVerify(undefined, {
+      onSuccess: (updated) => {
+        toasts.add(verifyToastFor(updated));
+      },
+    });
+  };
+
+  useTrackingDomainPolling({
+    canManage,
+    checking,
+    checkNow: () => runVerify(),
+    editing,
+    error: verify.error,
+    hasDomain: trackingDomain !== null,
+    unchecked: lastCheck === null,
+    verified,
+  });
+
+  const handleSaveDomain = (nextDomain: string) => {
+    if (update.isPending) {
+      return;
+    }
+
+    const wasVerified = verified && nextDomain !== trackingDomain;
+
+    setSaveAction("save");
+    update.mutate(nextDomain, {
+      onSuccess: (updated) => {
+        setEditing(false);
+        verify.reset();
+        toasts.add({
+          title: wasVerified
+            ? "Saved new tracking domain"
+            : "Saved the tracking domain",
+        });
+
+        if (
+          updated.trackingDomain !== null &&
+          updated.trackingDomainVerifiedAt === null
+        ) {
+          runVerify();
+        }
+      },
+    });
+  };
+
+  const handleClearDomain = () => {
+    if (update.isPending) {
+      return;
+    }
+
+    setSaveAction("clear");
+    update.mutate(null, {
+      onSuccess: () => {
+        focusInputAfterClear.current = true;
+        setEditing(false);
+        verify.reset();
+        toasts.add({ title: "Cleared the tracking domain" });
+      },
+    });
+  };
+
+  const handleStartEditing = () => {
+    update.reset();
+    verify.reset();
+    setEditing(true);
+  };
+
+  const firstCheckRunning =
+    canManage &&
+    trackingDomain !== null &&
+    lastCheck === null &&
+    (checking || verify.error === null);
+
+  const headerTitle =
+    trackingDomain !== null && !editing ? trackingDomain : "Tracking domain";
+
+  const headerDescription = headerDescriptionFor({
+    canManage,
+    checking,
+    editing,
+    firstCheckRunning,
+    lastCheck,
+    now,
+    trackingDomain,
+    verified,
+  });
+
+  const clearError = saveAction === "clear" ? update.error : null;
+  const saveError = saveAction === "save" ? update.error : null;
+  const clearing = update.isPending && saveAction === "clear";
+  const saving = update.isPending && saveAction === "save";
+
+  const renderAdminBody = () => {
+    if (editing && trackingDomain !== null) {
+      return (
+        <div className="mt-8">
+          <DomainEntryForm
+            actionLabel={verified ? "Save & reset verification" : "Save domain"}
+            busy={saving}
+            cancelLabel={verified ? "Keep current domain" : "Cancel"}
+            cnameTarget={cnameTarget}
+            defaultValue={trackingDomain}
+            error={saveError}
+            inputRef={domainInputRef}
+            onCancel={() => {
+              update.reset();
+              setEditing(false);
+            }}
+            onClearError={() => update.reset()}
+            onSubmit={handleSaveDomain}
+            wasVerified={verified}
+          />
+        </div>
+      );
+    }
+
+    if (trackingDomain === null) {
+      return (
+        <div className="mt-8 flex flex-col gap-8">
+          <ol className="flex flex-col">
+            <StepItem number={1} state="next" title="Choose a tracking domain">
+              <p className="text-sm text-pretty text-kumo-subtle">
+                Use a dedicated subdomain of your brand domain so links match
+                who sent the email.
+              </p>
+              <DomainEntryForm
+                actionLabel="Save domain"
+                busy={saving}
+                cnameTarget={cnameTarget}
+                defaultValue=""
+                error={saveError}
+                inputRef={domainInputRef}
+                onClearError={() => update.reset()}
+                onSubmit={handleSaveDomain}
+                wasVerified={false}
+              />
+            </StepItem>
+            <StepItem
+              last
+              mutedTitle
+              number={2}
+              state="later"
+              title="Point your CNAME record"
+            >
+              <p className="text-sm text-pretty text-kumo-subtle">
+                After you save a hostname, Mailquilt gives you the CNAME record
+                to add at your DNS host and verifies HTTPS automatically.
+              </p>
+            </StepItem>
+          </ol>
+        </div>
+      );
+    }
+
+    if (verified) {
+      return (
+        <VerifiedTrackingDomainCard
+          actions={
+            <>
+              <BusyButton
+                busy={checking}
+                busyLabel="Checking…"
+                onClick={checkNowWithToast}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                Check now
+              </BusyButton>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  disabled={update.isPending}
+                  onClick={handleStartEditing}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Change domain
+                </Button>
+                <BusyButton
+                  busy={clearing}
+                  busyLabel="Clearing…"
+                  onClick={handleClearDomain}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  Clear domain
+                </BusyButton>
+              </div>
+            </>
+          }
+          clearError={clearError}
+          cnameTarget={cnameTarget}
+          lastCheck={lastCheck}
+          now={now}
+          trackingDomain={trackingDomain}
+          verifyError={verify.error}
+        />
+      );
+    }
+
+    return (
+      <UnverifiedTrackingDomainSteps
+        canManage={canManage}
+        checking={checking}
+        clearError={clearError}
+        clearing={clearing}
+        cloudflareButtonRef={cloudflareButtonRef}
+        cnameTarget={cnameTarget}
+        firstCheckRunning={firstCheckRunning}
+        lastCheck={lastCheck}
+        now={now}
+        onChangeDomain={handleStartEditing}
+        onCheckNow={checkNowWithToast}
+        onClearDomain={handleClearDomain}
+        onOpenCloudflare={() => cloudflareDialog.setOpen(true)}
+        trackingDomain={trackingDomain}
+        updating={update.isPending}
+        verifyError={verify.error}
+      />
+    );
+  };
+
+  return (
+    <PageFrame>
+      <div className="mq-capped">
+        <PageHeader
+          crumbs={CRUMBS}
+          description={headerDescription}
+          title={headerTitle}
+        />
+        {canManage ? (
+          renderAdminBody()
+        ) : (
+          <MemberTrackingDomainView
+            cnameTarget={cnameTarget}
+            lastCheck={lastCheck}
+            now={now}
+            trackingDomain={trackingDomain}
+            verified={verified}
+          />
+        )}
+      </div>
+
+      {trackingDomain === null || !canManage ? null : (
+        <TrackingDomainCloudflareDialog
+          finalFocus={cloudflareButtonRef}
+          key={cloudflareDialog.key}
+          onExited={cloudflareDialog.handleExited}
+          onOpenChange={cloudflareDialog.handleOpenChange}
+          open={cloudflareDialog.open}
+          organization={organization}
+          trackingDomain={trackingDomain}
+        />
+      )}
+    </PageFrame>
+  );
+};

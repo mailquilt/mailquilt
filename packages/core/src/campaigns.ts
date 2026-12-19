@@ -132,6 +132,7 @@ export interface CampaignBatch {
   /** `null` only for a Campaign that started sending before Organizations had one. */
   readonly postalAddress: string | null;
   readonly trackingDomain: string | null;
+  readonly trackingDomainVerifiedAt: DateTime.Utc | null;
   readonly trackOpens: boolean;
   readonly trackClicks: boolean;
   readonly providerConnectionId: ProviderConnectionId | null;
@@ -468,9 +469,13 @@ const requireTrackingDomainIfHosted = (
     }
 
     const organizations = yield* Organizations;
-    const trackingDomain = yield* organizations.trackingDomain;
+    const trackingState = yield* organizations.trackingDomain;
 
-    if (Option.isNone(trackingDomain) || trackingDomain.value === null) {
+    if (
+      Option.isNone(trackingState) ||
+      trackingState.value.domain === null ||
+      trackingState.value.verifiedAt === null
+    ) {
       return yield* new TrackingDomainRequired();
     }
   });
@@ -1306,7 +1311,12 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
 
     const batch = found.value;
     const { hosted } = yield* DeploymentMode;
-    const canTrack = !hosted || batch.trackingDomain !== null;
+
+    const canTrack =
+      !hosted ||
+      (batch.trackingDomain !== null &&
+        batch.trackingDomainVerifiedAt !== null);
+
     const htmlHasMergeTags = batch.html.includes("{{");
     const sharedText = htmlHasMergeTags ? null : plainTextOf(batch.html);
 

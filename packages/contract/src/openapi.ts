@@ -171,9 +171,11 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.get",
   "organizations.getAddressCheckSettings",
   "organizations.list",
+  "organizations.publishTrackingDomainCloudflareDns",
   "organizations.updateAddressCheckSettings",
   "organizations.updatePostalAddress",
   "organizations.updateTrackingDomain",
+  "organizations.verifyTrackingDomain",
   "providerConnections.create",
   "providerConnections.createSesDomainIdentity",
   "providerConnections.createSesSetupSession",
@@ -246,8 +248,24 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "organizations.updateTrackingDomain",
     {
       description:
-        "Sets or clears the Organization's custom open- and click-tracking domain. Requires admin or owner role.",
+        "Sets or clears the Organization's custom open- and click-tracking domain, resetting prior DNS verification state when changed. Requires admin or owner role.",
       summary: "Update tracking domain",
+    },
+  ],
+  [
+    "organizations.verifyTrackingDomain",
+    {
+      description:
+        "Resolves live DNS CNAME records for the Organization's configured Tracking Domain against the install's expected CNAME target and persists verification state. Requires admin or owner role.",
+      summary: "Verify tracking domain CNAME",
+    },
+  ],
+  [
+    "organizations.publishTrackingDomainCloudflareDns",
+    {
+      description:
+        "Previews or creates the Tracking Domain CNAME record in Cloudflare DNS (`proxied: false`, non-destructive) using a one-time API token that is never stored, then re-checks DNS. Requires admin or owner role and is rate-limited to 10 requests per 10 minutes per user.",
+      summary: "Publish tracking domain CNAME to Cloudflare DNS",
     },
   ],
   [

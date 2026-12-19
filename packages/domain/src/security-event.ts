@@ -21,6 +21,7 @@ export const SecurityEventKindSchema = Schema.Literals([
   "provider_connection_deleted",
   "provider_connection_default_changed",
   "sending_domain_dns_published",
+  "tracking_domain_dns_published",
   "api_key_created",
   "api_key_revoked",
   "contacts_exported",

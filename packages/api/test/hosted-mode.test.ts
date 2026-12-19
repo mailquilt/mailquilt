@@ -6,7 +6,12 @@ import {
   StartScheduledCampaign,
 } from "@repo/core";
 import type { CurrentOrganization } from "@repo/core";
-import { SmtpOutbox, SystemMailerOutbox } from "@repo/core/testing";
+import {
+  cnameRecord,
+  DnsZone,
+  SmtpOutbox,
+  SystemMailerOutbox,
+} from "@repo/core/testing";
 import {
   CAPTCHA_FAILED,
   ContactEmail,
@@ -1108,6 +1113,7 @@ layer(
         const fetchApp = yield* AppFetch;
         const worker = yield* QueueWorker;
         const outbox = yield* SmtpOutbox;
+        const dnsZone = yield* DnsZone;
         const sql = yield* SqlClient.SqlClient;
 
         const clientA = yield* signedInClient;
@@ -1185,6 +1191,15 @@ layer(
           params: paramsB,
           payload: { trackingDomain: "track.orgb.example" },
         });
+        yield* dnsZone.set("track.orgb.example", [
+          cnameRecord("pages.mailquilt.test"),
+        ]);
+
+        const verifiedOrgB = yield* clientB.organizations.verifyTrackingDomain({
+          params: paramsB,
+        });
+
+        assert.isNotNull(verifiedOrgB.trackingDomainVerifiedAt);
 
         yield* clientB.organizations.updatePostalAddress({
           params: paramsB,

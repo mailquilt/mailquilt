@@ -47,6 +47,7 @@ import { SystemHandlers } from "./system.ts";
 import { TagsHandlers } from "./tags.ts";
 import { TemplatesHandlers } from "./templates.ts";
 import { TrackingRoutes } from "./tracking/routes.ts";
+import { TlsAllowRoutes } from "./tracking/tls-allow.ts";
 import { TransactionalHandlers } from "./transactional.ts";
 import { UnsubscribeRoutes } from "./unsubscribe/routes.ts";
 import { SesWebhookRoutes } from "./webhooks/ses.ts";
@@ -95,7 +96,7 @@ const isHostAllowedForRequest = (
   const requestHostname = extractRequestHostname(request);
   const pathname = extractRequestPathname(request);
 
-  if (pathname === "/health") {
+  if (pathname === "/health" || pathname === "/api/internal/tls-allow") {
     return requestHostname !== publicPagesHostname;
   }
 
@@ -282,6 +283,7 @@ export const ApiLive = Layer.mergeAll(
     PreferencesRoutes,
     SesWebhookRoutes,
     SignupRoutes,
+    TlsAllowRoutes,
     TrackingRoutes,
     UnsubscribeRoutes
   ).pipe(Layer.provide(OriginIsolationRouteMiddleware)),

@@ -19,6 +19,8 @@ import {
   signedTokensLayer,
   SystemMailerConfig,
   SystemMailerLive,
+  TlsAllowConfig,
+  TrackingDomainConfig,
   TransactionalMessages,
   UpdateChecker,
   updateCheckerDisabled,
@@ -116,6 +118,8 @@ type DatabasePorts =
   | AbuseContact
   | PublicPagesUrl
   | PublicUrl
+  | TlsAllowConfig
+  | TrackingDomainConfig
   | Layer.Success<ReturnType<typeof signedTokensLayer>>;
 
 type Fakes =
@@ -180,6 +184,10 @@ interface TestAppOptions {
   readonly hosted?: boolean;
   /** Optional separate public-pages origin (`PUBLIC_PAGES_URL`); defaults to `APP_URL`. */
   readonly publicPagesUrl?: string;
+  /** Optional CNAME target hostname (`TRACKING_CNAME_TARGET`); defaults to `publicPagesUrl` hostname. */
+  readonly trackingCnameTarget?: string;
+  /** Optional internal TLS allow bearer secret (`TLS_ALLOW_SECRET`); disabled when omitted. */
+  readonly tlsAllowSecret?: string;
   /** Optional abuse contact email (`ABUSE_EMAIL`). */
   readonly abuseEmail?: string;
   /** Optional Turnstile token sent by the harness when signing in `INSTANCE_ADMIN` in hosted mode. */
@@ -420,9 +428,16 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
 
       const publicPagesOrigin = options.publicPagesUrl ?? APP_URL;
 
+      const publicPagesHostname =
+        URL.parse(publicPagesOrigin)?.hostname.toLowerCase() ?? "";
+
       const separateDomain =
-        (URL.parse(publicPagesOrigin)?.hostname.toLowerCase() ?? "") !==
+        publicPagesHostname !==
         (URL.parse(APP_URL)?.hostname.toLowerCase() ?? "");
+
+      const trackingCnameTarget = (
+        options.trackingCnameTarget ?? publicPagesHostname
+      ).toLowerCase();
 
       const databasePorts = yield* Layer.build(
         DatabasePortsLive.pipe(
@@ -436,6 +451,19 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
             Layer.succeed(PublicPagesUrl, {
               origin: publicPagesOrigin,
               separateDomain,
+            })
+          ),
+          Layer.provideMerge(
+            Layer.succeed(TrackingDomainConfig, {
+              cnameTarget: trackingCnameTarget,
+            })
+          ),
+          Layer.provideMerge(
+            Layer.succeed(TlsAllowConfig, {
+              secret:
+                options.tlsAllowSecret === undefined
+                  ? Option.none()
+                  : Option.some(Redacted.make(options.tlsAllowSecret)),
             })
           ),
           Layer.provideMerge(

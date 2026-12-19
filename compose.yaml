@@ -77,6 +77,12 @@
 #                           hostname from APP_URL when MAILQUILT_HOSTED=true
 #                           (the server fails on startup otherwise); optional
 #                           when self-hosted (falls back to APP_URL).
+#   TRACKING_CNAME_TARGET   optional hostname customers point their custom
+#                           Tracking Domain CNAME records to (defaults to the
+#                           PUBLIC_PAGES_URL hostname, or APP_URL when unset)
+#   TLS_ALLOW_SECRET        optional shared Bearer secret enabling
+#                           GET /api/internal/tls-allow for reverse-proxy
+#                           on-demand TLS checks (disabled when unset)
 #   ABUSE_EMAIL             optional contact email shown on the public /abuse page
 #   MAILQUILT_HOSTED        true enables multi-tenant hosted mode (requires
 #                           Turnstile and PUBLIC_PAGES_URL set to a distinct
@@ -141,6 +147,8 @@ services:
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
       PUBLIC_PAGES_URL: ${PUBLIC_PAGES_URL:-}
+      TRACKING_CNAME_TARGET: ${TRACKING_CNAME_TARGET:-}
+      TLS_ALLOW_SECRET: ${TLS_ALLOW_SECRET:-}
       ABUSE_EMAIL: ${ABUSE_EMAIL:-}
       MAILQUILT_HOSTED: ${MAILQUILT_HOSTED:-}
       SES_CFN_ROLE_TEMPLATE_URL: ${SES_CFN_ROLE_TEMPLATE_URL:-}

@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from "react";
 import { matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { useLists, useSegments } from "../audience/audience-api.ts";
+import { useInstanceStatus } from "../instance/instance-api.ts";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -86,7 +87,7 @@ const saveFailureMessage = (failure: Error | null, saving: string) => {
         "The provider connection you chose was deleted. Choose another.",
       SegmentNotFound: "A segment you chose was deleted. Choose another.",
       TrackingDomainRequired:
-        "Hosted installs require your organization’s own tracking domain before open or click tracking can be turned on.",
+        "Hosted installs require a verified tracking domain before open or click tracking can be turned on.",
     },
   });
 };
@@ -178,6 +179,46 @@ const useChoices = (organization: Organization) => {
   };
 };
 
+const TemplateUnavailable = ({
+  isFetching,
+  onRetry,
+  state,
+}: {
+  readonly isFetching: boolean;
+  readonly onRetry: () => void;
+  readonly state: "failed" | "missing";
+}) => (
+  <FormPage
+    description="Write the email, choose who gets it, and save it as a draft."
+    title="New campaign"
+  >
+    <InPlaceOfForm>
+      {state === "failed" ? (
+        <LoadFailed
+          onRetry={onRetry}
+          retrying={isFetching}
+          title="The template didn’t load"
+        />
+      ) : (
+        <EmptyState
+          actions={
+            <div className="flex flex-wrap justify-center gap-2">
+              <LinkButton href="/templates" variant="primary">
+                Choose a template
+              </LinkButton>
+              <LinkButton href="/campaigns/new" variant="secondary">
+                Start blank campaign
+              </LinkButton>
+            </div>
+          }
+          description="This template may have been deleted. Choose another template or start a blank campaign."
+          title="Template not found"
+        />
+      )}
+    </InPlaceOfForm>
+  </FormPage>
+);
+
 /** Writes a new Campaign and saves it as a draft, then opens its page to check and send it. */
 export const NewCampaignPage = ({
   organization,
@@ -187,6 +228,7 @@ export const NewCampaignPage = ({
   templateId?: TemplateId | undefined;
 }) => {
   const choices = useChoices(organization);
+  const instanceStatus = useInstanceStatus();
   const template = useTemplate(organization.id, templateId);
   const [lockedTemplate, setLockedTemplate] = useState<Template | null>(null);
   const create = useCreateCampaign(organization.id);
@@ -226,55 +268,26 @@ export const NewCampaignPage = ({
     );
   }
 
-  if (
-    templateId !== undefined &&
-    copiedTemplate === null &&
-    failedWithoutRealData(template)
-  ) {
-    return (
-      <FormPage
-        description="Write the email, choose who gets it, and save it as a draft."
-        title="New campaign"
-      >
-        <InPlaceOfForm>
-          <LoadFailed
-            onRetry={() => template.refetch()}
-            retrying={template.isFetching}
-            title="The template didn’t load"
-          />
-        </InPlaceOfForm>
-      </FormPage>
-    );
-  }
+  if (templateId !== undefined && copiedTemplate === null) {
+    if (failedWithoutRealData(template)) {
+      return (
+        <TemplateUnavailable
+          isFetching={template.isFetching}
+          onRetry={() => template.refetch()}
+          state="failed"
+        />
+      );
+    }
 
-  if (
-    templateId !== undefined &&
-    copiedTemplate === null &&
-    template.data === null
-  ) {
-    return (
-      <FormPage
-        description="Write the email, choose who gets it, and save it as a draft."
-        title="New campaign"
-      >
-        <InPlaceOfForm>
-          <EmptyState
-            actions={
-              <div className="flex flex-wrap justify-center gap-2">
-                <LinkButton href="/templates" variant="primary">
-                  Choose a template
-                </LinkButton>
-                <LinkButton href="/campaigns/new" variant="secondary">
-                  Start blank campaign
-                </LinkButton>
-              </div>
-            }
-            description="This template may have been deleted. Choose another template or start a blank campaign."
-            title="Template not found"
-          />
-        </InPlaceOfForm>
-      </FormPage>
-    );
+    if (template.data === null) {
+      return (
+        <TemplateUnavailable
+          isFetching={template.isFetching}
+          onRetry={() => template.refetch()}
+          state="missing"
+        />
+      );
+    }
   }
 
   return (
@@ -315,7 +328,10 @@ export const NewCampaignPage = ({
         segments={choices.segments}
         submitLabel="Save draft"
         template={copiedTemplate}
-        trackingDomainRequired={create.error instanceof TrackingDomainRequired}
+        trackingDomainRequired={
+          instanceStatus.data?.hosted === true ||
+          create.error instanceof TrackingDomainRequired
+        }
       />
     </FormPage>
   );
@@ -331,6 +347,7 @@ export const EditCampaignPage = ({
 }) => {
   const campaign = useCampaign(organization.id, campaignId);
   const choices = useChoices(organization);
+  const instanceStatus = useInstanceStatus();
   const update = useUpdateCampaign(organization.id, campaignId);
   const navigate = useNavigate();
   const toasts = useConfirmationToast();
@@ -459,7 +476,10 @@ export const EditCampaignPage = ({
         organization={organization}
         segments={choices.segments}
         submitLabel="Save changes"
-        trackingDomainRequired={update.error instanceof TrackingDomainRequired}
+        trackingDomainRequired={
+          instanceStatus.data?.hosted === true ||
+          update.error instanceof TrackingDomainRequired
+        }
       />
     );
   };

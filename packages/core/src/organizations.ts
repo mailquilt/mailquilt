@@ -4,6 +4,7 @@ import type {
   Organization,
   OrganizationId,
   Role,
+  TrackingDomainCheck,
   UserId,
 } from "@repo/domain";
 import {
@@ -14,6 +15,7 @@ import {
   TrackingDomainUnavailable,
 } from "@repo/domain";
 import { Context, Effect, Option } from "effect";
+import type { DateTime } from "effect";
 import { HttpClientRequest } from "effect/http";
 
 import { CurrentMembership } from "./current-membership.ts";
@@ -30,6 +32,7 @@ import { checkRecentSignIn } from "./recent-sign-in.ts";
 import { Storage } from "./storage.ts";
 import { sendSecurityAlertEmail } from "./system-mailer.ts";
 import { captureTelemetry, whenTelemetryEnabled } from "./telemetry-port.ts";
+import { TrackingDomainConfig } from "./tracking-domain-config.ts";
 
 /** An Organization's name and its owners' email addresses, for security alerts. */
 export interface OrganizationOwnerAlertTarget {
@@ -40,6 +43,12 @@ export interface OrganizationOwnerAlertTarget {
 /** Information returned atomically when an Organization is deleted. */
 export interface RemovedOrganization extends OrganizationOwnerAlertTarget {
   readonly imageKeys: readonly string[];
+}
+
+/** An Organization's Tracking Domain hostname and verification timestamp. */
+export interface OrganizationTrackingDomainState {
+  readonly domain: string | null;
+  readonly verifiedAt: DateTime.Utc | null;
 }
 
 /** Port: Organizations and who belongs to them. */
@@ -66,7 +75,7 @@ export class Organizations extends Context.Service<
       OrganizationNotFound,
       CurrentOrganization | CurrentMembership
     >;
-    /** Sets or clears the custom hostname used for open and click tracking links, rechecking acting admin/owner under lock. */
+    /** Sets or clears the custom hostname used for open and click tracking links, clearing verification state when changed and rechecking acting admin/owner under lock. */
     readonly updateTrackingDomain: (
       trackingDomain: string | null
     ) => Effect.Effect<
@@ -74,6 +83,27 @@ export class Organizations extends Context.Service<
       OrganizationNotFound | InsufficientRole | TrackingDomainUnavailable,
       CurrentOrganization | CurrentUser
     >;
+    /**
+     * Persists a live Tracking Domain CNAME check result if the Organization's
+     * `tracking_domain` still matches `expectedDomain`, rechecking acting
+     * admin/owner under lock.
+     */
+    readonly saveTrackingDomainCheck: (
+      expectedDomain: string,
+      check: typeof TrackingDomainCheck.Type
+    ) => Effect.Effect<
+      Organization,
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    /**
+     * Returns `true` iff `hostname` matches an active (non-suspended)
+     * Organization's verified `tracking_domain`. Used exclusively by the
+     * internal TLS allow endpoint without exposing tenant data.
+     */
+    readonly isVerifiedTrackingDomainAllowed: (
+      hostname: string
+    ) => Effect.Effect<boolean>;
     /** Reads the current Organization's built-in email address check policy. */
     readonly addressCheckSettings: Effect.Effect<
       AddressCheckSettings,
@@ -89,12 +119,11 @@ export class Organizations extends Context.Service<
       CurrentOrganization | CurrentUser
     >;
     /**
-     * The current Organization's configured tracking domain (`Option.some(domain)`
-     * or `Option.some(null)` when unset), or `Option.none()` if the Organization
-     * no longer exists.
+     * The current Organization's configured tracking domain and verification
+     * timestamp, or `Option.none()` if the Organization no longer exists.
      */
     readonly trackingDomain: Effect.Effect<
-      Option.Option<string | null>,
+      Option.Option<OrganizationTrackingDomainState>,
       never,
       CurrentOrganization
     >;
@@ -293,10 +322,15 @@ export const updateTrackingDomain = (trackingDomain: string | null) =>
       normalized = trackingDomain.toLowerCase();
       const publicUrl = yield* PublicUrl;
       const publicPagesUrl = yield* PublicPagesUrl;
+      const trackingDomainConfig = yield* TrackingDomainConfig;
       const appHostname = hostnameFromOrigin(publicUrl.origin);
       const publicPagesHostname = hostnameFromOrigin(publicPagesUrl.origin);
 
-      if (normalized === appHostname || normalized === publicPagesHostname) {
+      if (
+        normalized === appHostname ||
+        normalized === publicPagesHostname ||
+        normalized === trackingDomainConfig.cnameTarget
+      ) {
         return yield* new TrackingDomainUnavailable();
       }
     }

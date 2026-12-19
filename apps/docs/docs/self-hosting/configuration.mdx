@@ -31,6 +31,8 @@ Mailquilt validates every environment variable on startup before running databas
 | `BLOCK_PRIVATE_NETWORKS` | `false` (`true` when `MAILQUILT_HOSTED=true`) | Blocks outbound SMTP connections to RFC 1918 private networks and loopback addresses in addition to cloud metadata, link-local, and reserved ranges (which are always blocked). Leave `false` if you send through an internal SMTP relay. |
 | `DNS_SERVERS` | System resolvers | Comma-separated DNS resolver IPs used for Sending Domain checks (for example `1.1.1.1,8.8.8.8`). Each lookup waits up to 5 seconds and tries twice. |
 | `PUBLIC_PAGES_URL` | Falls back to `APP_URL` | Separate `http://` or `https://` origin serving public recipient pages (`/unsubscribe`, `/preferences`, `/confirm`, `/subscribe/:slug`, `/t/*`, `/legal/*`, `/abuse`) and uploaded images (`/images/*`) without session cookies. **Required** with a distinct hostname from `APP_URL` when `MAILQUILT_HOSTED=true`. |
+| `TRACKING_CNAME_TARGET` | `PUBLIC_PAGES_URL` hostname | Hostname Organizations point their custom Tracking Domain CNAME records to (for example `track.mailquilt.app`). Verified by `POST /api/organizations/:organizationId/tracking-domain/verify` and used by 1-click Cloudflare CNAME publishing. |
+| `TLS_ALLOW_SECRET` | Unset (endpoint disabled) | Shared Bearer secret (`Authorization: Bearer <secret>`, compared in constant time) authenticating reverse-proxy certificate checks at `GET /api/internal/tls-allow?domain=<hostname>` (such as Caddy `on_demand_tls`). Returns `200` only for `APP_URL`, `PUBLIC_PAGES_URL`, or active Organizations with a verified Tracking Domain. |
 | `ABUSE_EMAIL` | Unset | Contact email displayed on the public `/abuse` page. |
 
 ## System Mailer

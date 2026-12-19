@@ -729,7 +729,13 @@ describe("one campaign's page", () => {
         answering(
           [ACME],
           [ACME],
-          [{ ...ACME, trackingDomain: "track.acme.example" }]
+          [
+            {
+              ...ACME,
+              trackingDomain: "track.acme.example",
+              trackingDomainVerifiedAt: "2026-12-19T12:00:00.000Z",
+            },
+          ]
         )
       ),
       ...ready(),
@@ -749,8 +755,10 @@ describe("one campaign's page", () => {
       screen.findByText("Add a tracking domain before sending")
     ).resolves.toBeDefined();
     expect(
-      screen.getByRole("link", { name: "Add tracking domain" })
-    ).toBeDefined();
+      screen
+        .getByRole("link", { name: "Set up tracking domain" })
+        .getAttribute("href")
+    ).toBe("/settings/tracking-domain");
     expect([
       screen.queryByRole("button", { name: "Send now" }),
       screen.queryByRole("button", { name: "Schedule" }),

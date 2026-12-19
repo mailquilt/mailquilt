@@ -108,6 +108,8 @@ const LATE = {
   suspendedAt: null,
   suspendedReason: null,
   trackingDomain: null,
+  trackingDomainLastCheck: null,
+  trackingDomainVerifiedAt: null,
 } as const;
 
 const SignedInShell = () => (

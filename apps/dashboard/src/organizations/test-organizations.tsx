@@ -41,6 +41,8 @@ export const ACME = {
   suspendedAt: null,
   suspendedReason: null,
   trackingDomain: null,
+  trackingDomainLastCheck: null,
+  trackingDomainVerifiedAt: null,
 } as const;
 
 export const BOLT = {
@@ -51,6 +53,8 @@ export const BOLT = {
   suspendedAt: null,
   suspendedReason: null,
   trackingDomain: null,
+  trackingDomainLastCheck: null,
+  trackingDomainVerifiedAt: null,
 } as const;
 
 const ADA = {

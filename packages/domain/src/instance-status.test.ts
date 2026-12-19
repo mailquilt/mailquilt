@@ -20,6 +20,7 @@ describe("InstanceStatus schema", () => {
       setUp: true,
       signUp: "open",
       socialProviders: { github: false, google: true },
+      trackingCnameTarget: "pages.mailquilt.test",
       turnstileSiteKey: null,
     });
 
@@ -29,6 +30,7 @@ describe("InstanceStatus schema", () => {
       setUp: true,
       signUp: "open",
       socialProviders: { github: false, google: true },
+      trackingCnameTarget: "pages.mailquilt.test",
       turnstileSiteKey: null,
     });
   });
