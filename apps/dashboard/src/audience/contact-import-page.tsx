@@ -1,9 +1,23 @@
-import { Banner, Button, LinkButton, Loader } from "@cloudflare/kumo";
-import { MAX_CSV_IMPORT_BYTES, MAX_CSV_IMPORT_LISTS } from "@repo/domain";
+import {
+  Banner,
+  Button,
+  LayerCard,
+  LinkButton,
+  Loader,
+  Switch,
+} from "@cloudflare/kumo";
+import {
+  detectPlatformColumnRoles,
+  MAX_CSV_IMPORT_BYTES,
+  MAX_CSV_IMPORT_LISTS,
+  suggestPlatformFieldKey,
+} from "@repo/domain";
 import type {
   ContactField,
   ContactImport,
   ContactImportId,
+  ContactImportRowDisposition,
+  ContactImportSourcePlatform,
   List,
   ListId,
   Organization,
@@ -35,14 +49,79 @@ import {
   useStartContactImport,
   useUploadContactImport,
 } from "./audience-api.ts";
-import { ADDRESS_HEADER } from "./csv-addresses.ts";
 import { formatCount, formatRows, formatSize } from "./format.ts";
 import { addContactListsDescription } from "./list-copy.ts";
 
 const SKIP_COLUMN = "__skip__";
 const EMAIL_TARGET = "__email__";
+const TAGS_TARGET = "__tags__";
+const ATTRIBUTES_TARGET = "__attributes__";
 const PROGRESS_SEGMENTS = 20;
 const CSV_EXTENSION = /\.csv$/iu;
+const ZIP_EXTENSION = /\.zip$/iu;
+
+interface PlatformOption {
+  readonly acceptsZip: boolean;
+  readonly ext: string;
+  readonly hint: string;
+  readonly id: ContactImportSourcePlatform;
+  readonly name: string;
+}
+
+const PLATFORMS: readonly PlatformOption[] = [
+  {
+    acceptsZip: true,
+    ext: "Audience .zip or .csv",
+    hint: "Export from Audience > All contacts > Export Audience. Upload the full ZIP to preserve subscribed, unsubscribed, cleaned bounces, and tags in one pass.",
+    id: "mailchimp",
+    name: "Mailchimp",
+  },
+  {
+    acceptsZip: false,
+    ext: "Subscribers .csv",
+    hint: "Export from Grow > Subscribers > Bulk Actions > Export. Preserves active, cancelled, bounced, complained statuses and tags.",
+    id: "kit",
+    name: "Kit",
+  },
+  {
+    acceptsZip: false,
+    ext: "Subscribers .csv",
+    hint: "Export from Subscribers > Export. Preserves active status, disabled emails, and subscription tier.",
+    id: "substack",
+    name: "Substack",
+  },
+  {
+    acceptsZip: false,
+    ext: "List export .csv",
+    hint: "Upload subscribed, unsubscribed, bounced, or complained CSVs from your Sendy list.",
+    id: "sendy",
+    name: "Sendy",
+  },
+  {
+    acceptsZip: false,
+    ext: "Subscribers .csv",
+    hint: "Export subscribers CSV from listmonk. Preserves enabled/blocklisted status and JSON attributes.",
+    id: "listmonk",
+    name: "listmonk",
+  },
+  {
+    acceptsZip: false,
+    ext: "Any .csv up to 10 MB",
+    hint: "Map any email column and custom fields manually.",
+    id: "csv",
+    name: "Standard CSV",
+  },
+];
+
+const platformOptionFor = (id: ContactImportSourcePlatform) =>
+  PLATFORMS.find((item) => item.id === id) ??
+  PLATFORMS.at(-1) ?? {
+    acceptsZip: false,
+    ext: "Any .csv up to 10 MB",
+    hint: "Map any email column and custom fields manually.",
+    id: "csv" as const,
+    name: "Standard CSV",
+  };
 
 const detailOrFallback = (error: Error, fallback: string) => {
   if (
@@ -62,14 +141,14 @@ const detailOrFallback = (error: Error, fallback: string) => {
 const uploadErrorMessage = (error: Error) =>
   matchApiError(error, {
     fallback:
-      "Mailquilt couldn’t upload that CSV file. Check your connection, then try again.",
+      "Mailquilt couldn’t upload that file. Check your connection, then try again.",
     overrides: {
       InsufficientScope:
         "You don’t have permission to import contacts into this organization.",
       InvalidCsvFile: (failure) =>
         detailOrFallback(
           failure,
-          "That CSV file couldn’t be read. Check the format and try again."
+          "That file couldn’t be read. Check the export format and try again."
         ),
       OrganizationNotFound: "This organization is no longer available.",
     },
@@ -81,7 +160,7 @@ const startImportErrorMessage = (error: Error) =>
       "Mailquilt couldn’t start the import. Check your connection, then try again.",
     overrides: {
       ContactImportNotFound:
-        "This import is no longer available. Upload the CSV file again.",
+        "This import is no longer available. Upload the file again.",
       ContactImportNotStartable: "This import has already been started.",
       InsufficientScope: "You don’t have permission to start contact imports.",
       InvalidContactImportMapping: (failure) =>
@@ -123,8 +202,19 @@ const skippedRowsErrorMessage = (error: Error | null) =>
         },
       });
 
-const validateFile = (file: File) => {
-  if (!CSV_EXTENSION.test(file.name) && file.type !== "text/csv") {
+const validateFile = (file: File, platform: PlatformOption) => {
+  const isCsv = CSV_EXTENSION.test(file.name) || file.type === "text/csv";
+
+  const isZip =
+    ZIP_EXTENSION.test(file.name) ||
+    file.type === "application/zip" ||
+    file.type === "application/x-zip-compressed";
+
+  if (platform.acceptsZip) {
+    if (!isCsv && !isZip) {
+      return `${file.name} isn’t a ZIP or CSV file. Export your audience from Mailchimp and upload the .zip or .csv file.`;
+    }
+  } else if (!isCsv) {
     return `${file.name} isn’t a CSV file. Export it as comma-separated values (.csv) and try again.`;
   }
 
@@ -133,33 +223,43 @@ const validateFile = (file: File) => {
   }
 
   if (file.size > MAX_CSV_IMPORT_BYTES) {
-    return `${file.name} is ${formatSize(file.size)}. Mailquilt imports CSV files up to 10 MB.`;
+    return `${file.name} is ${formatSize(file.size)}. Mailquilt imports files up to 10 MB.`;
   }
 };
 
 const initialMappingFor = (
+  sourcePlatform: ContactImportSourcePlatform,
   headers: readonly string[],
   customFields: readonly ContactField[]
 ) => {
-  const fieldByKey = new Map(
+  const roles = detectPlatformColumnRoles(sourcePlatform, headers);
+
+  const fieldByLowerKey = new Map(
     customFields.map((field) => [field.key.toLowerCase(), field.key])
   );
 
   const usedFields = new Set<string>();
-  let emailAssigned = false;
 
   const entries = headers.map((rawHeader, index) => {
-    const normalized = rawHeader.trim().toLowerCase().replaceAll(/\s+/gu, "_");
-
-    if (!emailAssigned && ADDRESS_HEADER.test(rawHeader.trim())) {
-      emailAssigned = true;
-
+    if (roles.emailColumn === index) {
       return [index, EMAIL_TARGET] as const;
     }
 
-    const matchedKey = fieldByKey.get(normalized);
+    if (roles.tagsColumn === index) {
+      return [index, TAGS_TARGET] as const;
+    }
 
-    if (matchedKey !== undefined && !usedFields.has(matchedKey)) {
+    if (roles.attributesColumn === index) {
+      return [index, ATTRIBUTES_TARGET] as const;
+    }
+
+    const matchedKey = suggestPlatformFieldKey(
+      sourcePlatform,
+      rawHeader,
+      fieldByLowerKey
+    );
+
+    if (matchedKey !== null && !usedFields.has(matchedKey)) {
       usedFields.add(matchedKey);
 
       return [index, matchedKey] as const;
@@ -192,14 +292,103 @@ const sampleValuesFor = (
   return values.length === 0 ? "—" : values.join(", ");
 };
 
+const formatTagPreview = (
+  detectedTagCount: number,
+  sampleTags: readonly string[]
+) => {
+  if (detectedTagCount === 0) {
+    return "No tags found in this column.";
+  }
+
+  const shown = sampleTags.slice(0, 3);
+  const remaining = Math.max(0, detectedTagCount - shown.length);
+  const tagWord = detectedTagCount === 1 ? "tag" : "tags";
+
+  if (shown.length === 0) {
+    return `${formatCount(detectedTagCount)} ${tagWord} detected`;
+  }
+
+  const suffix = remaining > 0 ? `, and ${formatCount(remaining)} more` : "";
+
+  return `${formatCount(detectedTagCount)} ${tagWord} detected (${shown.join(", ")}${suffix})`;
+};
+
+type ChipTone = "danger" | "ink" | "muted" | "ok" | "warn";
+
+const StatusChip = ({
+  label,
+  tone,
+}: {
+  readonly label: string;
+  readonly tone: ChipTone;
+}) => (
+  <span className="mq-import-status-chip">
+    <span aria-hidden="true" className="mq-import-sq" data-tone={tone} />
+    {label}
+  </span>
+);
+
+interface StatusChipSpec {
+  readonly label: string;
+  readonly tone: ChipTone;
+}
+
+const dispositionChipFor = (disposition: ContactImportRowDisposition) => {
+  if (disposition === "subscribed") {
+    return { label: "Subscribed", tone: "ok" } satisfies StatusChipSpec;
+  }
+
+  if (disposition === "unsubscribed") {
+    return { label: "Unsubscribed", tone: "muted" } satisfies StatusChipSpec;
+  }
+
+  if (disposition === "opted_out") {
+    return { label: "Opted out", tone: "muted" } satisfies StatusChipSpec;
+  }
+
+  if (disposition === "hard_bounce" || disposition === "complaint") {
+    return { label: "Suppressed", tone: "danger" } satisfies StatusChipSpec;
+  }
+
+  return { label: "Non-subscribed", tone: "muted" } satisfies StatusChipSpec;
+};
+
+const mailchimpFileDescription = (
+  disposition: ContactImportRowDisposition,
+  rowCount: number,
+  detectedTagCount: number
+) => {
+  const rows = formatRows(rowCount);
+
+  if (disposition === "subscribed") {
+    return detectedTagCount > 0
+      ? `${rows} will subscribe to your selected list and attach ${formatCount(detectedTagCount)} ${detectedTagCount === 1 ? "tag" : "tags"} from TAGS.`
+      : `${rows} will subscribe to your selected list.`;
+  }
+
+  if (disposition === "unsubscribed") {
+    return `${rows} will be recorded as unsubscribed so they are never accidentally emailed.`;
+  }
+
+  if (disposition === "hard_bounce") {
+    return `${rows} will be added as permanent hard-bounce suppressions.`;
+  }
+
+  return `${rows} will be imported as contacts without subscribing them to marketing lists.`;
+};
+
 const StepUpload = ({
   headingRef,
+  onSelectPlatform,
   onUploaded,
   organization,
+  selectedPlatform,
 }: {
-  headingRef: React.Ref<HTMLHeadingElement>;
-  onUploaded: (job: ContactImport) => void;
-  organization: Organization;
+  readonly headingRef: React.Ref<HTMLHeadingElement>;
+  readonly onSelectPlatform: (next: ContactImportSourcePlatform) => void;
+  readonly onUploaded: (job: ContactImport) => void;
+  readonly organization: Organization;
+  readonly selectedPlatform: ContactImportSourcePlatform;
 }) => {
   const upload = useUploadContactImport(organization.id);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -207,6 +396,8 @@ const StepUpload = ({
   const hintId = useId();
   const [clientError, setClientError] = useState<string | undefined>();
   const [dragging, setDragging] = useState(false);
+
+  const platform = platformOptionFor(selectedPlatform);
 
   const handleFile = (file: File | undefined) => {
     if (file === undefined || upload.isPending || uploadingRef.current) {
@@ -217,7 +408,7 @@ const StepUpload = ({
       upload.reset();
     }
 
-    const problem = validateFile(file);
+    const problem = validateFile(file, platform);
 
     if (problem !== undefined) {
       setClientError(problem);
@@ -227,14 +418,17 @@ const StepUpload = ({
 
     setClientError(undefined);
     uploadingRef.current = true;
-    upload.mutate(file, {
-      onSettled: () => {
-        uploadingRef.current = false;
-      },
-      onSuccess: (job) => {
-        onUploaded(job);
-      },
-    });
+    upload.mutate(
+      { file, sourcePlatform: platform.id },
+      {
+        onSettled: () => {
+          uploadingRef.current = false;
+        },
+        onSuccess: (job) => {
+          onUploaded(job);
+        },
+      }
+    );
   };
 
   const error =
@@ -247,110 +441,420 @@ const StepUpload = ({
     }
   };
 
+  const uploadHeading =
+    platform.id === "csv"
+      ? "2. Upload CSV file"
+      : `2. Upload ${platform.name} file`;
+
+  const chooseLabel = platform.acceptsZip
+    ? "Choose ZIP or CSV file"
+    : "Choose CSV file";
+
+  const acceptAttr = platform.acceptsZip
+    ? ".zip,.csv,text/csv,application/zip,application/x-zip-compressed"
+    : ".csv,text/csv";
+
   return (
     <div className="flex flex-col gap-4">
-      {error === undefined ? null : (
-        <Banner role="alert" title={error} variant="error" />
-      )}
-
-      <div
-        className="mq-dropzone relative flex flex-col items-center justify-center gap-1 px-6 py-10 text-center max-sm:py-8"
-        data-dragging={dragging ? "" : undefined}
-        data-invalid={error === undefined ? undefined : ""}
-        onDragEnter={(event) => {
-          event.preventDefault();
-
-          if (!upload.isPending && !uploadingRef.current) {
-            setDragging(true);
-          }
-        }}
-        onDragLeave={(event) => {
-          if (
-            !(
-              event.relatedTarget instanceof Node &&
-              event.currentTarget.contains(event.relatedTarget)
-            )
-          ) {
-            setDragging(false);
-          }
-        }}
-        onDragOver={(event) => {
-          event.preventDefault();
-
-          if (!dragging && !upload.isPending && !uploadingRef.current) {
-            setDragging(true);
-          }
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          setDragging(false);
-          handleFile(event.dataTransfer.files[0]);
-        }}
-      >
-        <FileArrowUpIcon
-          aria-hidden="true"
-          className="pointer-events-none size-7 text-kumo-subtle"
-        />
-        <h2
-          className="pointer-events-none mt-3 text-base font-medium text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
-          ref={headingRef}
-          tabIndex={-1}
-        >
-          Upload a CSV file
-        </h2>
-        <p className="pointer-events-none text-sm text-kumo-subtle" id={hintId}>
-          <span className="max-sm:hidden">
-            Drop one here, or click to choose.{" "}
+      <LayerCard>
+        <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+          <h2
+            className="text-sm font-semibold text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            ref={headingRef}
+            tabIndex={-1}
+          >
+            1. Choose export source
+          </h2>
+          <span className="text-sm font-normal text-kumo-subtle">
+            Preserves subscriptions, tags, unsubscribes, and bounces
           </span>
-          <span className="sm:hidden">Tap here to choose. </span>
-          Up to 10 MB and 100,000 rows.
-        </p>
+        </LayerCard.Secondary>
+        <LayerCard.Primary className="gap-0 overflow-hidden p-0">
+          <div className="grid grid-cols-2 gap-2 p-3.5 sm:grid-cols-3">
+            {PLATFORMS.map((item) => {
+              const selected = item.id === platform.id;
 
-        <span
-          aria-hidden="true"
-          className="mq-dropzone-cta pointer-events-none mt-4 inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-(--color-kumo-brand) px-3 text-base leading-5 font-medium text-kumo-inverse shadow-xs select-none"
-        >
-          {upload.isPending ? (
-            <>
-              <Loader size={14} />
-              Uploading…
-            </>
-          ) : (
-            "Choose CSV file"
+              return (
+                <button
+                  aria-pressed={selected}
+                  className="mq-import-plat-tile"
+                  disabled={upload.isPending}
+                  key={item.id}
+                  onClick={() => {
+                    if (!upload.isPending) {
+                      onSelectPlatform(item.id);
+                      setClientError(undefined);
+
+                      if (upload.isError) {
+                        upload.reset();
+                      }
+                    }
+                  }}
+                  type="button"
+                >
+                  <span className="text-sm font-semibold text-kumo-strong">
+                    {item.name}
+                  </span>
+                  <span className="text-xs text-kumo-subtle">{item.ext}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="border-t border-kumo-hairline bg-kumo-canvas px-4 py-2.5 text-sm text-kumo-subtle">
+            {platform.hint}
+          </div>
+        </LayerCard.Primary>
+      </LayerCard>
+
+      <LayerCard>
+        <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+          <h2 className="text-sm font-semibold text-kumo-strong">
+            {uploadHeading}
+          </h2>
+          <span className="text-sm font-normal text-kumo-subtle">
+            Up to 10 MB, 100,000 rows
+          </span>
+        </LayerCard.Secondary>
+        <LayerCard.Primary className="gap-3 p-4">
+          {error === undefined ? null : (
+            <Banner role="alert" title={error} variant="error" />
           )}
-        </span>
 
-        <button
-          aria-busy={upload.isPending}
-          aria-describedby={hintId}
-          aria-disabled={upload.isPending || undefined}
-          aria-label={upload.isPending ? "Uploading…" : "Choose CSV file"}
-          className="absolute inset-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-kumo-focus aria-disabled:cursor-default"
-          onClick={openPicker}
-          type="button"
-        />
+          <div
+            className="mq-dropzone relative flex flex-col items-center justify-center gap-1 px-6 py-9 text-center max-sm:py-7"
+            data-dragging={dragging ? "" : undefined}
+            data-invalid={error === undefined ? undefined : ""}
+            onDragEnter={(event) => {
+              event.preventDefault();
 
-        <input
-          accept=".csv,text/csv"
-          aria-label="CSV file"
-          className="sr-only"
-          onChange={(event) => {
-            handleFile(event.target.files?.[0]);
-            event.target.value = "";
-          }}
-          ref={fileInput}
-          tabIndex={-1}
-          type="file"
-        />
-      </div>
+              if (!upload.isPending && !uploadingRef.current) {
+                setDragging(true);
+              }
+            }}
+            onDragLeave={(event) => {
+              if (
+                !(
+                  event.relatedTarget instanceof Node &&
+                  event.currentTarget.contains(event.relatedTarget)
+                )
+              ) {
+                setDragging(false);
+              }
+            }}
+            onDragOver={(event) => {
+              event.preventDefault();
 
-      <p className="text-sm text-pretty text-kumo-subtle">
-        Include column headers in the first row.{" "}
-        <span>Existing opt-outs are always preserved.</span>
-      </p>
+              if (!dragging && !upload.isPending && !uploadingRef.current) {
+                setDragging(true);
+              }
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragging(false);
+              handleFile(event.dataTransfer.files[0]);
+            }}
+          >
+            <FileArrowUpIcon
+              aria-hidden="true"
+              className="pointer-events-none size-7 text-kumo-subtle"
+            />
+            <p className="pointer-events-none mt-2 text-sm font-semibold text-kumo-strong">
+              <span className="max-sm:hidden">
+                Drop {platform.name}{" "}
+                {platform.acceptsZip ? ".zip or .csv" : ".csv"} here, or click
+                to choose
+              </span>
+              <span className="sm:hidden">
+                Tap to choose a {platform.name}{" "}
+                {platform.acceptsZip ? ".zip or .csv" : ".csv"} file
+              </span>
+            </p>
+            <p
+              className="pointer-events-none text-sm text-kumo-subtle"
+              id={hintId}
+            >
+              Mailquilt checks file contents and previews every column before
+              importing anything.
+            </p>
+
+            <span
+              aria-hidden="true"
+              className="mq-dropzone-cta pointer-events-none mt-3 inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-(--color-kumo-brand) px-3 text-sm leading-5 font-medium text-kumo-inverse shadow-xs select-none"
+            >
+              {upload.isPending ? (
+                <>
+                  <Loader size={14} />
+                  Uploading…
+                </>
+              ) : (
+                chooseLabel
+              )}
+            </span>
+
+            <button
+              aria-busy={upload.isPending}
+              aria-describedby={hintId}
+              aria-disabled={upload.isPending || undefined}
+              aria-label={upload.isPending ? "Uploading…" : chooseLabel}
+              className="absolute inset-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-kumo-focus aria-disabled:cursor-default"
+              onClick={openPicker}
+              type="button"
+            />
+
+            <input
+              accept={acceptAttr}
+              aria-label="Import file"
+              className="sr-only"
+              onChange={(event) => {
+                handleFile(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+              ref={fileInput}
+              tabIndex={-1}
+              type="file"
+            />
+          </div>
+        </LayerCard.Primary>
+      </LayerCard>
     </div>
   );
 };
+
+const OptOutUnsubscribedRow = ({
+  checked,
+  disabled,
+  onChange,
+  unsubscribedCount,
+}: {
+  readonly checked: boolean;
+  readonly disabled: boolean;
+  readonly onChange: (next: boolean) => void;
+  readonly unsubscribedCount: number;
+}) => {
+  const switchId = useId();
+  const labelId = useId();
+  const descId = useId();
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3">
+      <div className="min-w-48 flex-1">
+        <label
+          className="block text-sm font-semibold text-kumo-strong"
+          htmlFor={switchId}
+          id={labelId}
+        >
+          Also mark unsubscribed rows as organization-wide opt-out
+        </label>
+        <p className="mt-0.5 text-sm text-kumo-subtle" id={descId}>
+          Prevents these {formatCount(unsubscribedCount)}{" "}
+          {unsubscribedCount === 1 ? "address" : "addresses"} from receiving any
+          marketing campaign across all lists.
+        </p>
+      </div>
+      <Switch
+        aria-describedby={descId}
+        aria-labelledby={labelId}
+        checked={checked}
+        disabled={disabled}
+        id={switchId}
+        onCheckedChange={onChange}
+      />
+    </div>
+  );
+};
+
+const PlatformFidelityCard = ({
+  disabled,
+  headingRef,
+  job,
+  onOptOutChange,
+  optOutUnsubscribed,
+}: {
+  readonly disabled: boolean;
+  readonly headingRef: React.Ref<HTMLHeadingElement>;
+  readonly job: ContactImport;
+  readonly onOptOutChange: (next: boolean) => void;
+  readonly optOutUnsubscribed: boolean;
+}) => {
+  const platform = platformOptionFor(job.sourcePlatform);
+  const summary = job.previewSummary;
+  const suppressedTotal = summary.hardBounce + summary.complaint;
+
+  if (job.sourcePlatform === "mailchimp" && job.sourceFiles.length > 0) {
+    return (
+      <LayerCard>
+        <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+          <h2
+            className="text-sm font-semibold text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            ref={headingRef}
+            tabIndex={-1}
+          >
+            Detected Mailchimp files
+          </h2>
+          <span className="text-sm font-normal text-kumo-subtle">
+            Existing unsubscribes and opt-outs are never overwritten
+          </span>
+        </LayerCard.Secondary>
+        <LayerCard.Primary className="gap-0 overflow-hidden p-0">
+          <div className="divide-y divide-kumo-hairline">
+            {job.sourceFiles.map((file) => {
+              const chip = dispositionChipFor(file.disposition);
+
+              return (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
+                  key={file.name}
+                >
+                  <div className="min-w-48 flex-1">
+                    <p className="mq-inline-mono font-semibold text-kumo-strong">
+                      {file.name}
+                    </p>
+                    <p className="mt-0.5 text-sm text-kumo-subtle">
+                      {mailchimpFileDescription(
+                        file.disposition,
+                        file.rowCount,
+                        summary.detectedTagCount
+                      )}
+                    </p>
+                  </div>
+                  <StatusChip label={chip.label} tone={chip.tone} />
+                </div>
+              );
+            })}
+
+            {summary.unsubscribed > 0 ? (
+              <OptOutUnsubscribedRow
+                checked={optOutUnsubscribed}
+                disabled={disabled}
+                onChange={onOptOutChange}
+                unsubscribedCount={summary.unsubscribed}
+              />
+            ) : null}
+          </div>
+        </LayerCard.Primary>
+      </LayerCard>
+    );
+  }
+
+  return (
+    <LayerCard>
+      <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+        <h2
+          className="text-sm font-semibold text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          ref={headingRef}
+          tabIndex={-1}
+        >
+          {platform.name} status &amp; consent mapping
+        </h2>
+        <span className="text-sm font-normal text-kumo-subtle">
+          Detected automatically from export columns
+        </span>
+      </LayerCard.Secondary>
+      <LayerCard.Primary className="gap-0 overflow-hidden p-0">
+        <div className="divide-y divide-kumo-hairline">
+          {summary.subscribed > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+              <div className="min-w-48 flex-1">
+                <p className="text-sm font-semibold text-kumo-strong">
+                  Active subscribers
+                </p>
+                <p className="mt-0.5 text-sm text-kumo-subtle">
+                  {formatRows(summary.subscribed)} will subscribe to your
+                  selected list.
+                </p>
+              </div>
+              <StatusChip label="Subscribed" tone="ok" />
+            </div>
+          ) : null}
+
+          {summary.unsubscribed > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+              <div className="min-w-48 flex-1">
+                <p className="text-sm font-semibold text-kumo-strong">
+                  Unsubscribed or disabled rows
+                </p>
+                <p className="mt-0.5 text-sm text-kumo-subtle">
+                  {formatRows(summary.unsubscribed)} keep their unsubscribed
+                  status so they are never emailed.
+                </p>
+              </div>
+              <StatusChip label="Unsubscribed" tone="muted" />
+            </div>
+          ) : null}
+
+          {summary.optedOut > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+              <div className="min-w-48 flex-1">
+                <p className="text-sm font-semibold text-kumo-strong">
+                  Blocklisted rows
+                </p>
+                <p className="mt-0.5 text-sm text-kumo-subtle">
+                  {formatRows(summary.optedOut)} will be recorded with an
+                  organization-wide opt-out.
+                </p>
+              </div>
+              <StatusChip label="Opted out" tone="muted" />
+            </div>
+          ) : null}
+
+          {suppressedTotal > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+              <div className="min-w-48 flex-1">
+                <p className="text-sm font-semibold text-kumo-strong">
+                  Bounced &amp; complained rows
+                </p>
+                <p className="mt-0.5 text-sm text-kumo-subtle">
+                  {formatCount(suppressedTotal)}{" "}
+                  {suppressedTotal === 1 ? "address" : "addresses"} will be
+                  added as permanent bounce or complaint suppressions.
+                </p>
+              </div>
+              <StatusChip label="Suppressed" tone="danger" />
+            </div>
+          ) : null}
+
+          {summary.nonSubscribed > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+              <div className="min-w-48 flex-1">
+                <p className="text-sm font-semibold text-kumo-strong">
+                  Non-subscribed rows
+                </p>
+                <p className="mt-0.5 text-sm text-kumo-subtle">
+                  {formatRows(summary.nonSubscribed)} will be imported as
+                  contacts without subscribing to marketing lists.
+                </p>
+              </div>
+              <StatusChip label="Non-subscribed" tone="muted" />
+            </div>
+          ) : null}
+
+          {summary.unsubscribed > 0 ? (
+            <OptOutUnsubscribedRow
+              checked={optOutUnsubscribed}
+              disabled={disabled}
+              onChange={onOptOutChange}
+              unsubscribedCount={summary.unsubscribed}
+            />
+          ) : null}
+        </div>
+      </LayerCard.Primary>
+    </LayerCard>
+  );
+};
+
+interface MutableMappingDraft {
+  attributesColumn?: number;
+  emailColumn: number;
+  fields: Record<string, number>;
+  tagsColumn?: number;
+}
+
+interface StartImportMutationDraft {
+  importId: ContactImportId;
+  listIds: readonly ListId[];
+  mapping: MutableMappingDraft;
+  optOutUnsubscribed?: boolean;
+}
 
 const StepMapping = ({
   customFields,
@@ -361,23 +865,38 @@ const StepMapping = ({
   onStarted,
   organization,
 }: {
-  customFields: readonly ContactField[];
-  headingRef: React.Ref<HTMLHeadingElement>;
-  job: ContactImport;
-  lists: readonly List[];
-  onCancel: () => void;
-  onStarted: (started: ContactImport) => void;
-  organization: Organization;
+  readonly customFields: readonly ContactField[];
+  readonly headingRef: React.Ref<HTMLHeadingElement>;
+  readonly job: ContactImport;
+  readonly lists: readonly List[];
+  readonly onCancel: () => void;
+  readonly onStarted: (started: ContactImport) => void;
+  readonly organization: Organization;
 }) => {
   const start = useStartContactImport(organization.id);
 
   const [columnTargets, setColumnTargets] = useState<Record<number, string>>(
-    () => initialMappingFor(job.headers, customFields)
+    () => initialMappingFor(job.sourcePlatform, job.headers, customFields)
   );
 
   const [selectedLists, setSelectedLists] = useState<readonly ListId[]>([]);
+
+  const [optOutUnsubscribed, setOptOutUnsubscribed] = useState(
+    () =>
+      job.sourcePlatform === "mailchimp" && job.previewSummary.unsubscribed > 0
+  );
+
   const [validationError, setValidationError] = useState<string | undefined>();
   const listHeadingId = useId();
+
+  const hasPlatformFidelityCard = job.sourcePlatform !== "csv";
+
+  const matchedColumnCount = useMemo(
+    () =>
+      Object.values(columnTargets).filter((target) => target !== SKIP_COLUMN)
+        .length,
+    [columnTargets]
+  );
 
   const handleStart = (event: React.FormEvent) => {
     event.preventDefault();
@@ -387,6 +906,8 @@ const StepMapping = ({
     }
 
     let emailColumn: number | undefined;
+    let tagsColumn: number | undefined;
+    let attributesColumn: number | undefined;
     const fields: Record<string, number> = {};
 
     for (const [index] of job.headers.entries()) {
@@ -398,7 +919,7 @@ const StepMapping = ({
 
       if (target === EMAIL_TARGET) {
         if (emailColumn !== undefined) {
-          setValidationError("Map only one CSV column to Email.");
+          setValidationError("Map only one column to Email.");
 
           return;
         }
@@ -407,10 +928,32 @@ const StepMapping = ({
         continue;
       }
 
+      if (target === TAGS_TARGET) {
+        if (tagsColumn !== undefined) {
+          setValidationError("Map only one column to Tags.");
+
+          return;
+        }
+
+        tagsColumn = index;
+        continue;
+      }
+
+      if (target === ATTRIBUTES_TARGET) {
+        if (attributesColumn !== undefined) {
+          setValidationError("Map only one column to JSON attributes.");
+
+          return;
+        }
+
+        attributesColumn = index;
+        continue;
+      }
+
       if (Object.hasOwn(fields, target)) {
         const name = customFields.find((f) => f.key === target)?.name ?? target;
 
-        setValidationError(`Map only one CSV column to ${name}.`);
+        setValidationError(`Map only one column to ${name}.`);
 
         return;
       }
@@ -419,7 +962,7 @@ const StepMapping = ({
     }
 
     if (emailColumn === undefined) {
-      setValidationError("Choose which CSV column holds the Email address.");
+      setValidationError("Choose which column holds the Email address.");
 
       return;
     }
@@ -433,18 +976,35 @@ const StepMapping = ({
     }
 
     setValidationError(undefined);
-    start.mutate(
-      {
-        importId: job.id,
-        listIds: selectedLists,
-        mapping: { emailColumn, fields },
+
+    const mapping: MutableMappingDraft = {
+      emailColumn,
+      fields,
+    };
+
+    if (attributesColumn !== undefined) {
+      mapping.attributesColumn = attributesColumn;
+    }
+
+    if (tagsColumn !== undefined) {
+      mapping.tagsColumn = tagsColumn;
+    }
+
+    const mutationInput: StartImportMutationDraft = {
+      importId: job.id,
+      listIds: selectedLists,
+      mapping,
+    };
+
+    if (optOutUnsubscribed) {
+      mutationInput.optOutUnsubscribed = true;
+    }
+
+    start.mutate(mutationInput, {
+      onSuccess: (started) => {
+        onStarted(started);
       },
-      {
-        onSuccess: (started) => {
-          onStarted(started);
-        },
-      }
-    );
+    });
   };
 
   const clearStartError = () => {
@@ -459,14 +1019,40 @@ const StepMapping = ({
     validationError ??
     (start.isError ? startImportErrorMessage(start.error) : undefined);
 
-  const mappingOptions = useMemo<readonly SearchablePickerOption[]>(
-    () => [
+  const mappingOptions = useMemo<readonly SearchablePickerOption[]>(() => {
+    const specialOptions: SearchablePickerOption[] = [
       {
         detail: "Required",
         id: EMAIL_TARGET,
         label: "Email (required)",
         searchText: "email required",
       },
+    ];
+
+    if (
+      job.sourcePlatform === "mailchimp" ||
+      job.sourcePlatform === "kit" ||
+      job.previewSummary.detectedTagCount > 0
+    ) {
+      specialOptions.push({
+        detail: "Organization tags",
+        id: TAGS_TARGET,
+        label: "Import as Tags",
+        searchText: "tags labels mailchimp kit",
+      });
+    }
+
+    if (job.sourcePlatform === "listmonk") {
+      specialOptions.push({
+        detail: "JSON object",
+        id: ATTRIBUTES_TARGET,
+        label: "Map JSON attributes",
+        searchText: "attributes json listmonk custom fields",
+      });
+    }
+
+    return [
+      ...specialOptions,
       ...customFields.map((field) => ({
         detail: field.type,
         id: field.key,
@@ -478,9 +1064,8 @@ const StepMapping = ({
         label: "Skip column",
         searchText: "skip ignore none",
       },
-    ],
-    [customFields]
-  );
+    ];
+  }, [customFields, job.previewSummary.detectedTagCount, job.sourcePlatform]);
 
   const targetLabels = useMemo(
     () =>
@@ -532,149 +1117,183 @@ const StepMapping = ({
   };
 
   return (
-    <form className="flex flex-col gap-6" noValidate onSubmit={handleStart}>
-      <h2
-        className="font-display text-display-xs font-semibold text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
-        ref={headingRef}
-        tabIndex={-1}
-      >
-        Map CSV columns
-      </h2>
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-kumo-hairline bg-kumo-elevated px-4 py-3 text-sm">
-        <div>
-          <span className="font-medium text-kumo-strong">
-            {job.filename ?? "Uploaded CSV"}
-          </span>{" "}
-          <span className="text-kumo-subtle">
-            · {formatRows(job.totalRows)}
-          </span>
-        </div>
-        <span className="text-sm text-kumo-subtle">
-          Existing opt-outs are always preserved
-        </span>
-      </div>
-
+    <form className="flex flex-col gap-4" noValidate onSubmit={handleStart}>
       {error === undefined ? null : (
         <Banner role="alert" title={error} variant="error" />
       )}
 
-      <div className="divide-y divide-kumo-hairline overflow-hidden rounded-xl border border-kumo-line bg-kumo-base">
-        <div className="hidden min-h-11 grid-cols-[1.2fr_1.4fr_1.4fr] items-center gap-4 bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid">
-          <span>CSV column</span>
-          <span>Sample values</span>
-          <span>Map to</span>
-        </div>
-        {job.headers.map((header, index) => {
-          const currentTarget = columnTargets[index] ?? SKIP_COLUMN;
-          const columnLabel = header || `Column ${index + 1}`;
-
-          return (
-            <div
-              className="grid grid-cols-1 gap-2 px-4 py-3 text-sm sm:grid-cols-[1.2fr_1.4fr_1.4fr] sm:items-center sm:gap-4"
-              key={`${index}-${header}`}
-            >
-              <span className="font-mono text-xs font-medium text-kumo-strong">
-                {columnLabel}
-              </span>
-              <span className="truncate text-sm text-kumo-subtle">
-                {sampleValuesFor(job.sampleRows, index)}
-              </span>
-              <SearchablePicker
-                align="end"
-                emptyMessage="No matching fields"
-                itemPlural="fields"
-                itemSingular="field"
-                label={`Map ${columnLabel}`}
-                mode="single"
-                onSelect={(next) => {
-                  setColumnTargets((current) => ({
-                    ...current,
-                    [index]: next,
-                  }));
-                  clearStartError();
-                }}
-                options={mappingOptions}
-                searchPlaceholder="Search fields"
-                triggerClassName="w-full"
-                triggerValue={targetLabels.get(currentTarget) ?? "Skip column"}
-                value={currentTarget}
-              />
-            </div>
-          );
-        })}
-      </div>
-
-      {lists.length === 0 ? null : (
-        <fieldset
-          aria-labelledby={listHeadingId}
-          className="flex flex-col gap-2"
-        >
-          <legend
-            className="text-sm font-medium text-kumo-strong"
-            id={listHeadingId}
-          >
-            Add imported contacts to lists
-          </legend>
-          <p className="text-sm text-kumo-subtle">
-            {addContactListsDescription(lists)} Already-unsubscribed contacts
-            stay unsubscribed.
-            {lists.length > MAX_CSV_IMPORT_LISTS
-              ? ` Choose up to ${formatCount(MAX_CSV_IMPORT_LISTS)} lists.`
-              : ""}
-          </p>
-          <div className="flex flex-col gap-2 rounded-xl border border-kumo-line bg-kumo-base p-3">
-            <SearchablePickerList
-              emptyMessage="No matching lists"
-              itemPlural="lists"
-              itemSingular="list"
-              label="Lists"
-              maxHeight={240}
-              mode="multiple"
-              onSelect={toggleList}
-              options={listOptions}
-              searchPlaceholder="Search lists"
-              values={selectedLists}
-            />
-            {selectedLists.length === 0 ? null : (
-              <div className="flex items-center justify-between text-xs text-kumo-subtle">
-                <span className="tabular-nums">
-                  {formatCount(selectedLists.length)}{" "}
-                  {selectedLists.length === 1 ? "list" : "lists"} selected
-                </span>
-                <button
-                  className="cursor-pointer font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
-                  onClick={() => {
-                    clearStartError();
-                    setSelectedLists([]);
-                  }}
-                  type="button"
-                >
-                  Clear selection
-                </button>
-              </div>
-            )}
-          </div>
-        </fieldset>
-      )}
-
-      <div className="mq-form-end pt-2">
-        <Button
+      {hasPlatformFidelityCard ? (
+        <PlatformFidelityCard
           disabled={start.isPending}
-          onClick={() => {
-            if (!start.isPending) {
-              onCancel();
-            }
+          headingRef={headingRef}
+          job={job}
+          onOptOutChange={(next) => {
+            clearStartError();
+            setOptOutUnsubscribed(next);
           }}
-          type="button"
-          variant="secondary"
-        >
-          Cancel
-        </Button>
-        <Button aria-busy={start.isPending} type="submit" variant="primary">
-          {start.isPending
-            ? "Starting import…"
-            : `Start import (${formatRows(job.totalRows)})`}
-        </Button>
+          optOutUnsubscribed={optOutUnsubscribed}
+        />
+      ) : null}
+
+      <LayerCard>
+        <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+          <h2
+            className="text-sm font-semibold text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            ref={hasPlatformFidelityCard ? undefined : headingRef}
+            tabIndex={hasPlatformFidelityCard ? undefined : -1}
+          >
+            Target list &amp; pre-mapped columns
+          </h2>
+          <span className="text-sm font-normal text-kumo-subtle">
+            {formatCount(matchedColumnCount)}{" "}
+            {matchedColumnCount === 1 ? "column" : "columns"} matched
+            automatically
+          </span>
+        </LayerCard.Secondary>
+        <LayerCard.Primary className="gap-0 overflow-hidden p-0">
+          {lists.length === 0 ? null : (
+            <fieldset
+              aria-labelledby={listHeadingId}
+              className="flex flex-col gap-2 border-b border-kumo-hairline p-4"
+            >
+              <legend
+                className="text-sm font-semibold text-kumo-strong"
+                id={listHeadingId}
+              >
+                Add subscribed contacts to lists
+              </legend>
+              <p className="text-sm text-kumo-subtle">
+                {addContactListsDescription(lists)} Already-unsubscribed
+                contacts stay unsubscribed.
+                {lists.length > MAX_CSV_IMPORT_LISTS
+                  ? ` Choose up to ${formatCount(MAX_CSV_IMPORT_LISTS)} lists.`
+                  : ""}
+              </p>
+              <div className="flex flex-col gap-2 rounded-lg border border-kumo-hairline bg-kumo-canvas p-2.5">
+                <SearchablePickerList
+                  emptyMessage="No matching lists"
+                  itemPlural="lists"
+                  itemSingular="list"
+                  label="Lists"
+                  maxHeight={220}
+                  mode="multiple"
+                  onSelect={toggleList}
+                  options={listOptions}
+                  searchPlaceholder="Search lists"
+                  values={selectedLists}
+                />
+                {selectedLists.length === 0 ? null : (
+                  <div className="flex items-center justify-between text-xs text-kumo-subtle">
+                    <span className="tabular-nums">
+                      {formatCount(selectedLists.length)}{" "}
+                      {selectedLists.length === 1 ? "list" : "lists"} selected
+                    </span>
+                    <button
+                      className="cursor-pointer font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                      onClick={() => {
+                        clearStartError();
+                        setSelectedLists([]);
+                      }}
+                      type="button"
+                    >
+                      Clear selection
+                    </button>
+                  </div>
+                )}
+              </div>
+            </fieldset>
+          )}
+
+          <div className="divide-y divide-kumo-hairline">
+            {job.headers.map((header, index) => {
+              const currentTarget = columnTargets[index] ?? SKIP_COLUMN;
+              const columnLabel = header || `Column ${index + 1}`;
+
+              let helperText: string;
+
+              if (currentTarget === TAGS_TARGET) {
+                helperText = formatTagPreview(
+                  job.previewSummary.detectedTagCount,
+                  job.previewSummary.sampleTags
+                );
+              } else if (currentTarget === ATTRIBUTES_TARGET) {
+                helperText = "Parsed into matching organization custom fields";
+              } else {
+                helperText = sampleValuesFor(job.sampleRows, index);
+              }
+
+              return (
+                <div
+                  className="grid grid-cols-1 gap-2 px-4 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_14rem] sm:items-center sm:gap-4"
+                  key={`${index}-${header}`}
+                >
+                  <div className="min-w-0">
+                    <p className="mq-inline-mono font-semibold text-kumo-strong">
+                      {columnLabel}
+                    </p>
+                    <p className="mt-0.5 truncate text-sm text-kumo-subtle">
+                      {helperText}
+                    </p>
+                  </div>
+                  <SearchablePicker
+                    align="end"
+                    emptyMessage="No matching fields"
+                    itemPlural="fields"
+                    itemSingular="field"
+                    label={`Map ${columnLabel}`}
+                    mode="single"
+                    onSelect={(next) => {
+                      setColumnTargets((current) => ({
+                        ...current,
+                        [index]: next,
+                      }));
+                      clearStartError();
+                    }}
+                    options={mappingOptions}
+                    searchPlaceholder="Search fields"
+                    triggerClassName="w-full"
+                    triggerValue={
+                      targetLabels.get(currentTarget) ?? "Skip column"
+                    }
+                    value={currentTarget}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </LayerCard.Primary>
+      </LayerCard>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-kumo-hairline bg-kumo-canvas px-4 py-3">
+        <span className="text-sm text-kumo-subtle">
+          Runs in background batches of 500 rows. You can leave this page once
+          started.
+        </span>
+        <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:*:flex-1">
+          <Button
+            disabled={start.isPending}
+            onClick={() => {
+              if (!start.isPending) {
+                onCancel();
+              }
+            }}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Cancel
+          </Button>
+          <Button
+            aria-busy={start.isPending}
+            size="sm"
+            type="submit"
+            variant="primary"
+          >
+            {start.isPending
+              ? "Starting import…"
+              : `Start import (${formatRows(job.totalRows)})`}
+          </Button>
+        </div>
       </div>
     </form>
   );
@@ -688,18 +1307,139 @@ const progressPercentage = (job: ContactImport) => {
   return Math.min(100, Math.round((job.processedRows / job.totalRows) * 100));
 };
 
+const progressToneFor = (isDone: boolean, isFailed: boolean) => {
+  if (isDone) {
+    return "ok" as const;
+  }
+
+  if (isFailed) {
+    return "danger" as const;
+  }
+
+  return "ink" as const;
+};
+
+const consentSubnoteFor = (
+  unsubscribedCount: number,
+  optedOutCount: number
+) => {
+  if (unsubscribedCount > 0 && optedOutCount > 0) {
+    return `${formatCount(unsubscribedCount)} unsubscribed, ${formatCount(optedOutCount)} opted out`;
+  }
+
+  if (optedOutCount > 0) {
+    return `${formatCount(optedOutCount)} opted out`;
+  }
+
+  if (unsubscribedCount > 0) {
+    return `${formatCount(unsubscribedCount)} unsubscribed`;
+  }
+
+  return "Consent preserved";
+};
+
+const progressFooterSummary = (skippedCount: number) =>
+  skippedCount === 0
+    ? "No rows skipped."
+    : `${formatCount(skippedCount)} ${skippedCount === 1 ? "row" : "rows"} skipped.`;
+
+const SkippedRowsCard = ({
+  job,
+  onPage,
+  skippedQuery,
+}: {
+  readonly job: ContactImport;
+  readonly onPage: (cursor: {
+    readonly after?: number;
+    readonly before?: number;
+  }) => void;
+  readonly skippedQuery: ReturnType<typeof useContactImportSkippedRows>;
+}) => {
+  if (job.skippedCount === 0) {
+    return null;
+  }
+
+  if (failedWithoutRealData(skippedQuery)) {
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <Banner
+          role="alert"
+          title={skippedRowsErrorMessage(skippedQuery.error)}
+          variant="error"
+        />
+        <Button
+          aria-busy={skippedQuery.isFetching}
+          onClick={() => {
+            if (!skippedQuery.isFetching) {
+              skippedQuery.refetch();
+            }
+          }}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          {skippedQuery.isFetching ? "Retrying…" : "Try again"}
+        </Button>
+      </div>
+    );
+  }
+
+  if (skippedQuery.data === undefined) {
+    return null;
+  }
+
+  return (
+    <LayerCard>
+      <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+        <h3 className="text-sm font-semibold text-kumo-strong">
+          Skipped rows ({formatCount(job.skippedCount)})
+        </h3>
+      </LayerCard.Secondary>
+      <LayerCard.Primary className="gap-0 overflow-hidden p-0">
+        <ul className="divide-y divide-kumo-hairline">
+          {skippedQuery.data.rows.map((item) => (
+            <li
+              className="flex flex-col gap-0.5 px-4 py-2.5 text-sm sm:flex-row sm:items-baseline sm:justify-between sm:gap-2"
+              key={item.rowNumber}
+            >
+              <span className="mq-inline-mono text-kumo-strong">
+                Row {formatCount(item.rowNumber)}
+                {item.email === null ? "" : `: ${item.email}`}
+              </span>
+              <span className="text-kumo-subtle">{item.reason}</span>
+            </li>
+          ))}
+        </ul>
+        {skippedQuery.data.next !== null ||
+        skippedQuery.data.previous !== null ? (
+          <div className="border-t border-kumo-hairline px-4 py-2">
+            <CursorPager
+              label="Pages of skipped rows"
+              loading={skippedQuery.isPlaceholderData}
+              next={skippedQuery.data.next}
+              onPage={onPage}
+              previous={skippedQuery.data.previous}
+              shown={skippedQuery.data.rows.length}
+              start={skippedQuery.data.start}
+              total={skippedQuery.data.total}
+            />
+          </div>
+        ) : null}
+      </LayerCard.Primary>
+    </LayerCard>
+  );
+};
+
 const StepProgress = ({
   headingRef,
   importId,
   initialJob,
-  onStartAnother,
   organization,
 }: {
-  headingRef: React.Ref<HTMLHeadingElement>;
-  importId: ContactImportId;
-  initialJob: ContactImport;
-  onStartAnother: () => void;
-  organization: Organization;
+  readonly headingRef: React.Ref<HTMLHeadingElement>;
+  readonly importId: ContactImportId;
+  readonly initialJob: ContactImport;
+  readonly organization: Organization;
 }) => {
   const queryClient = useQueryClient();
   const toasts = useConfirmationToast();
@@ -774,87 +1514,116 @@ const StepProgress = ({
   const percentage = progressPercentage(job);
   const filledSegments = Math.round((percentage / 100) * PROGRESS_SEGMENTS);
 
-  const statusHeadline = () => {
-    if (isDone) {
-      return `Finished importing ${job.filename ?? "CSV"}`;
-    }
+  const consentPreservedTotal = job.optOutUnsubscribed
+    ? Math.max(job.unsubscribedCount, job.optedOutCount)
+    : job.unsubscribedCount + job.optedOutCount;
 
-    if (isFailed) {
-      return `Import failed for ${job.filename ?? "CSV"}`;
-    }
+  const progressTone = progressToneFor(isDone, isFailed);
 
-    return `Importing ${job.filename ?? "CSV"}`;
-  };
+  const consentSubnote = consentSubnoteFor(
+    job.unsubscribedCount,
+    job.optedOutCount
+  );
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2.5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+    <div className="flex flex-col gap-4">
+      <LayerCard>
+        <LayerCard.Secondary className="flex-wrap justify-between gap-2">
           <h2
-            className="flex items-center gap-2.5 font-medium text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            className="flex items-center gap-2 text-sm font-semibold text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
             ref={headingRef}
             tabIndex={-1}
           >
-            {isDone ? (
-              <span
-                aria-hidden="true"
-                className="mq-done-block"
-                data-done-mark=""
-              />
-            ) : null}
-            <span>{statusHeadline()}</span>
+            <span
+              aria-hidden="true"
+              className="mq-import-sq"
+              data-done-mark={isDone ? "" : undefined}
+              data-tone={progressTone}
+            />
+            <span className="tabular-nums">
+              {formatCount(job.processedRows)} of {formatCount(job.totalRows)}{" "}
+              rows processed
+            </span>
           </h2>
-          <span className="font-mono text-xs text-kumo-subtle tabular-nums">
-            {formatCount(job.processedRows)} / {formatCount(job.totalRows)} rows
-            ({percentage}%)
+          <span className="text-sm font-normal text-kumo-subtle tabular-nums">
+            {job.taggedCount > 0
+              ? `${formatCount(job.taggedCount)} contacts tagged`
+              : `${percentage}%`}
           </span>
-        </div>
+        </LayerCard.Secondary>
 
-        <progress
-          aria-label="Import progress"
-          className="sr-only"
-          max={100}
-          value={percentage}
-        />
-        <div aria-hidden="true" className="mq-batches">
-          {Array.from({ length: PROGRESS_SEGMENTS }, (_, segmentIndex) => {
-            let state: "done" | "sending" | "waiting" = "waiting";
+        <LayerCard.Primary className="gap-0 overflow-hidden p-0">
+          <div className="px-4 pt-3.5 pb-3">
+            <progress
+              aria-label="Import progress"
+              className="sr-only"
+              max={100}
+              value={percentage}
+            />
+            <div aria-hidden="true" className="mq-batches">
+              {Array.from({ length: PROGRESS_SEGMENTS }, (_, segmentIndex) => {
+                let state: "done" | "sending" | "waiting" = "waiting";
 
-            if (segmentIndex < filledSegments) {
-              state = "done";
-            } else if (
-              !isDone &&
-              !isFailed &&
-              segmentIndex === filledSegments
-            ) {
-              state = "sending";
-            }
+                if (segmentIndex < filledSegments) {
+                  state = "done";
+                } else if (
+                  !isDone &&
+                  !isFailed &&
+                  segmentIndex === filledSegments
+                ) {
+                  state = "sending";
+                }
 
-            return <i data-state={state} key={segmentIndex} />;
-          })}
-        </div>
+                return <i data-state={state} key={segmentIndex} />;
+              })}
+            </div>
+          </div>
 
-        <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-kumo-subtle tabular-nums">
-          <span>
-            <strong className="font-medium text-kumo-strong">
-              {formatCount(job.createdCount)}
-            </strong>{" "}
-            created
-          </span>
-          <span>
-            <strong className="font-medium text-kumo-strong">
-              {formatCount(job.updatedCount)}
-            </strong>{" "}
-            updated
-          </span>
-          <span>
-            <strong className="font-medium text-kumo-strong">
-              {formatCount(job.skippedCount)}
-            </strong>{" "}
-            skipped
-          </span>
-        </div>
-      </div>
+          <div className="mq-import-stat-strip">
+            <div className="mq-import-stat-cell">
+              <span className="text-xs text-kumo-subtle">Created</span>
+              <span className="text-sm font-semibold text-kumo-strong tabular-nums">
+                {formatCount(job.createdCount)}
+              </span>
+            </div>
+            <div className="mq-import-stat-cell">
+              <span className="text-xs text-kumo-subtle">Updated</span>
+              <span className="text-sm font-semibold text-kumo-strong tabular-nums">
+                {formatCount(job.updatedCount)}
+              </span>
+              {job.taggedCount > 0 ? (
+                <span className="text-xs text-kumo-subtle tabular-nums">
+                  {formatCount(job.taggedCount)} tagged
+                </span>
+              ) : null}
+            </div>
+            <div className="mq-import-stat-cell">
+              <span className="text-xs text-kumo-subtle">
+                Unsubscribed / Opted out
+              </span>
+              <span className="text-sm font-semibold text-kumo-strong tabular-nums">
+                {formatCount(consentPreservedTotal)}
+              </span>
+              <span className="text-xs text-kumo-subtle">{consentSubnote}</span>
+            </div>
+            <div className="mq-import-stat-cell">
+              <span className="text-xs text-kumo-subtle">Suppressed</span>
+              <span className="text-sm font-semibold text-kumo-strong tabular-nums">
+                {formatCount(job.suppressedCount)}
+              </span>
+              <span className="text-xs text-kumo-subtle">
+                {job.suppressedCount > 0 ? "Hard-bounce and complaint" : "None"}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-kumo-hairline bg-kumo-canvas px-4 py-2.5 text-sm text-kumo-subtle">
+            <span className="tabular-nums">
+              {progressFooterSummary(job.skippedCount)}
+            </span>
+          </div>
+        </LayerCard.Primary>
+      </LayerCard>
 
       {isFailed ? (
         <Banner
@@ -890,78 +1659,11 @@ const StepProgress = ({
         </div>
       ) : null}
 
-      {job.skippedCount > 0 && failedWithoutRealData(skippedQuery) ? (
-        <div className="flex flex-col items-start gap-2">
-          <Banner
-            role="alert"
-            title={skippedRowsErrorMessage(skippedQuery.error)}
-            variant="error"
-          />
-          <Button
-            aria-busy={skippedQuery.isFetching}
-            onClick={() => {
-              if (!skippedQuery.isFetching) {
-                skippedQuery.refetch();
-              }
-            }}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            {skippedQuery.isFetching ? "Retrying…" : "Try again"}
-          </Button>
-        </div>
-      ) : null}
-
-      {job.skippedCount > 0 &&
-      !failedWithoutRealData(skippedQuery) &&
-      skippedQuery.data !== undefined ? (
-        <div className="overflow-hidden rounded-xl border border-kumo-line bg-kumo-base">
-          <div className="border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle">
-            Skipped rows ({formatCount(job.skippedCount)})
-          </div>
-          <ul className="divide-y divide-kumo-hairline">
-            {skippedQuery.data.rows.map((item) => (
-              <li
-                className="flex flex-col gap-0.5 px-4 py-2.5 text-sm sm:flex-row sm:items-baseline sm:justify-between sm:gap-2"
-                key={item.rowNumber}
-              >
-                <span className="font-mono text-xs text-kumo-strong">
-                  Row {formatCount(item.rowNumber)}
-                  {item.email === null ? "" : `: ${item.email}`}
-                </span>
-                <span className="text-kumo-subtle">{item.reason}</span>
-              </li>
-            ))}
-          </ul>
-          {skippedQuery.data.next !== null ||
-          skippedQuery.data.previous !== null ? (
-            <div className="border-t border-kumo-hairline px-4 py-2">
-              <CursorPager
-                label="Pages of skipped rows"
-                loading={skippedQuery.isPlaceholderData}
-                next={skippedQuery.data.next}
-                onPage={(cursor) => setSkippedCursor(cursor)}
-                previous={skippedQuery.data.previous}
-                shown={skippedQuery.data.rows.length}
-                start={skippedQuery.data.start}
-                total={skippedQuery.data.total}
-              />
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      {isDone || isFailed ? (
-        <div className="mq-form-end pt-2">
-          <Button onClick={onStartAnother} type="button" variant="secondary">
-            Import another file
-          </Button>
-          <LinkButton href="/contacts" variant="primary">
-            View contacts
-          </LinkButton>
-        </div>
-      ) : null}
+      <SkippedRowsCard
+        job={job}
+        onPage={(cursor) => setSkippedCursor(cursor)}
+        skippedQuery={skippedQuery}
+      />
     </div>
   );
 };
@@ -969,22 +1671,25 @@ const StepProgress = ({
 type RenderedImportStep = "upload" | "mapping" | "progress";
 
 /**
- * Stepped 3-step CSV contact import page (Direction A):
- * 1. Choose & upload CSV file
- * 2. Map CSV columns to Email + custom fields and pick target Lists
- * 3. Watch background progress and inspect paginated skipped rows
+ * Stepped 3-step guided platform contact importer (Design Pack C):
+ * 1. Choose export source (Mailchimp, Kit, Substack, Sendy, listmonk, Standard CSV) & upload file
+ * 2. Review detected files/statuses, map columns & custom fields, pick target Lists, and toggle opt-out
+ * 3. Watch background batch progress and inspect flush hairline summary counts + paginated skipped rows
  */
 export const ContactImportPage = ({
   importId: routeImportId,
   onImportIdChange,
   organization,
 }: {
-  importId?: ContactImportId;
-  onImportIdChange?: (importId: ContactImportId | undefined) => void;
-  organization: Organization;
+  readonly importId?: ContactImportId;
+  readonly onImportIdChange?: (importId: ContactImportId | undefined) => void;
+  readonly organization: Organization;
 }) => {
   const listsQuery = useLists(organization.id);
   const customFieldsQuery = useContactFields(organization.id);
+
+  const [selectedPlatform, setSelectedPlatform] =
+    useState<ContactImportSourcePlatform>("mailchimp");
 
   const [localImportId, setLocalImportId] = useState<
     ContactImportId | undefined
@@ -997,12 +1702,15 @@ export const ContactImportPage = ({
   const activeImportId =
     onImportIdChange === undefined ? localImportId : routeImportId;
 
-  const hasLocalJob =
-    activeImportId !== undefined && localJob?.id === activeImportId;
+  const shouldSubscribeToImport =
+    activeImportId !== undefined &&
+    (localJob?.id !== activeImportId ||
+      localJob.status === "queued" ||
+      localJob.status === "processing");
 
   const activeImportQuery = useContactImport(
     organization.id,
-    hasLocalJob ? undefined : activeImportId
+    shouldSubscribeToImport ? activeImportId : undefined
   );
 
   const setActiveImportId = (next: ContactImportId | undefined) => {
@@ -1083,24 +1791,122 @@ export const ContactImportPage = ({
     previousStepRef.current = visibleStep;
   }, [visibleStep]);
 
-  const descriptionFor = () => {
-    if (currentStep === "upload") {
-      return "Step 1 of 3: upload a CSV file of contacts to import into your audience.";
+  const activePlatform = platformOptionFor(
+    job?.sourcePlatform ?? selectedPlatform
+  );
+
+  const singleTargetList =
+    job !== undefined && job.listIds.length === 1
+      ? listsQuery.data?.find((item) => item.id === job.listIds[0])
+      : undefined;
+
+  const titleFor = () => {
+    if (currentStep === "mapping" && job !== undefined) {
+      return job.sourcePlatform === "csv"
+        ? "Review CSV import"
+        : `Review ${activePlatform.name} import`;
     }
 
-    if (currentStep === "mapping") {
-      return "Step 2 of 3: match your CSV columns to contact fields and choose target lists.";
+    if (currentStep === "progress" && job !== undefined) {
+      if (job.status === "completed") {
+        return job.sourcePlatform === "csv"
+          ? "Import complete"
+          : `${activePlatform.name} import complete`;
+      }
+
+      if (job.status === "failed") {
+        return "Import failed";
+      }
+
+      return job.sourcePlatform === "csv"
+        ? "Importing contacts"
+        : `Importing ${activePlatform.name} contacts`;
+    }
+
+    return "Import contacts";
+  };
+
+  const descriptionFor = () => {
+    if (currentStep === "upload") {
+      return "Bring contacts from another email platform or upload a standard CSV.";
+    }
+
+    if (currentStep === "mapping" && job !== undefined) {
+      const name = job.filename ?? "Uploaded file";
+
+      if (job.sourceFiles.length > 0) {
+        const fileWord = job.sourceFiles.length === 1 ? "file" : "files";
+
+        return `${name} (${formatRows(job.totalRows)} across ${formatCount(job.sourceFiles.length)} matched ${fileWord})`;
+      }
+
+      return `${name} (${formatRows(job.totalRows)} detected)`;
     }
 
     if (job?.status === "completed") {
-      return "Step 3 of 3: import finished. Review created, updated, and skipped rows below.";
+      if (singleTargetList !== undefined) {
+        return `Imported into ${singleTargetList.name}.`;
+      }
+
+      if (job.listIds.length > 1) {
+        return `Imported into ${formatCount(job.listIds.length)} lists.`;
+      }
+
+      return `Finished importing ${job.filename ?? "uploaded file"}.`;
     }
 
     if (job?.status === "failed") {
-      return "Step 3 of 3: import stopped before finishing. Review the error below.";
+      return `Import stopped before finishing ${job.filename ?? "uploaded file"}.`;
     }
 
-    return "Step 3 of 3: importing your CSV rows now. Keep this tab open to watch progress.";
+    return "Processing rows in background batches of 500. You can leave this page safely.";
+  };
+
+  const headerActions = () => {
+    if (currentStep === "mapping" && job !== undefined) {
+      return (
+        <Button
+          onClick={clearImport}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Change file
+        </Button>
+      );
+    }
+
+    if (
+      currentStep === "progress" &&
+      job !== undefined &&
+      (job.status === "completed" || job.status === "failed")
+    ) {
+      return (
+        <>
+          <Button
+            onClick={clearImport}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Import another file
+          </Button>
+          <LinkButton
+            href={
+              singleTargetList === undefined
+                ? "/contacts"
+                : `/lists/${singleTargetList.id}`
+            }
+            size="sm"
+            variant="primary"
+          >
+            {singleTargetList === undefined
+              ? "View contacts"
+              : `View ${singleTargetList.name}`}
+          </LinkButton>
+        </>
+      );
+    }
   };
 
   const retryMappingDependencies = () => {
@@ -1118,8 +1924,10 @@ export const ContactImportPage = ({
       return (
         <StepUpload
           headingRef={stepHeadingRef}
+          onSelectPlatform={setSelectedPlatform}
           onUploaded={handleUploaded}
           organization={organization}
+          selectedPlatform={selectedPlatform}
         />
       );
     }
@@ -1193,7 +2001,6 @@ export const ContactImportPage = ({
         importId={job.id}
         initialJob={job}
         key={job.id}
-        onStartAnother={clearImport}
         organization={organization}
       />
     );
@@ -1203,11 +2010,11 @@ export const ContactImportPage = ({
     <PageFrame>
       <div className="mq-capped">
         <PageHeader
+          actions={headerActions()}
           crumbs={[{ href: "/contacts", label: "Contacts" }]}
           description={descriptionFor()}
-          title={
-            currentStep === "progress" ? "Import progress" : "Import contacts"
-          }
+          title={titleFor()}
+          titleRunsToActions
         />
         <div className="mq-step-enter" key={visibleStep ?? "loading"}>
           {body()}

@@ -2,11 +2,12 @@ import type {
   AddressCheckSettings,
   ContactImport,
   ContactImportId,
-  ContactImportMapping,
+  ContactImportMappingInput,
   ContactImportNotFound,
   ContactImportNotStartable,
   ContactImportPage,
   ContactImportSkippedRowPage,
+  ContactImportSourcePlatform,
   InvalidContactImportMapping,
   InvalidCsvFile,
   ListId,
@@ -80,7 +81,8 @@ export class ContactImports extends Context.Service<
      */
     readonly createFromStream: (
       filename: string | null,
-      stream: Stream.Stream<Uint8Array, never, never>
+      stream: Stream.Stream<Uint8Array, never, never>,
+      sourcePlatform?: ContactImportSourcePlatform
     ) => Effect.Effect<ContactImport, InvalidCsvFile, CurrentOrganization>;
     /** Returns one Contact CSV import in the Organization. */
     readonly get: (
@@ -103,8 +105,9 @@ export class ContactImports extends Context.Service<
     readonly start: (
       id: ContactImportId,
       listIds: readonly ListId[],
-      mapping: ContactImportMapping,
-      onStarted: () => Effect.Effect<void>
+      mapping: ContactImportMappingInput,
+      onStarted: () => Effect.Effect<void>,
+      optOutUnsubscribed?: boolean
     ) => Effect.Effect<
       ContactImport,
       | ContactImportNotFound
@@ -165,15 +168,20 @@ export class ContactImports extends Context.Service<
   }
 >()("@repo/core/ContactImports") {}
 
-/** Streams and stages a CSV file for column mapping. */
+/** Streams and stages a CSV or platform export archive for column mapping. */
 export const uploadContactImport = (
   filename: string | null,
-  stream: Stream.Stream<Uint8Array, never, never>
+  stream: Stream.Stream<Uint8Array, never, never>,
+  sourcePlatform: ContactImportSourcePlatform = "csv"
 ) =>
   Effect.gen(function* uploadImport() {
     const contactImports = yield* ContactImports;
 
-    return yield* contactImports.createFromStream(filename, stream);
+    return yield* contactImports.createFromStream(
+      filename,
+      stream,
+      sourcePlatform
+    );
   });
 
 /** Returns one Contact CSV import in the Organization this request acts in. */
@@ -199,20 +207,26 @@ export const listContactImports = (filter: ContactImportFilter) =>
 export const startContactImport = (
   id: ContactImportId,
   listIds: readonly ListId[],
-  mapping: ContactImportMapping
+  mapping: ContactImportMappingInput,
+  optOutUnsubscribed = false
 ) =>
   Effect.gen(function* startImport() {
     const contactImports = yield* ContactImports;
     const queue = yield* Queue;
     const organizationId = yield* currentOrganizationId;
 
-    return yield* contactImports.start(id, listIds, mapping, () =>
-      queue.enqueue([
-        new ProcessContactImport({
-          importId: id,
-          organizationId,
-        }),
-      ])
+    return yield* contactImports.start(
+      id,
+      listIds,
+      mapping,
+      () =>
+        queue.enqueue([
+          new ProcessContactImport({
+            importId: id,
+            organizationId,
+          }),
+        ]),
+      optOutUnsubscribed
     );
   });
 
@@ -314,6 +328,7 @@ export const processContactImport = (
                       info.mapping?.fields ?? {}
                     ).length,
                     skipped_bucket: bucketCount(info.skippedCount),
+                    source_platform: info.sourcePlatform,
                     target_list_count: info.listIds.length,
                   },
                 });

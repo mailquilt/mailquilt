@@ -1,0 +1,368 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7ce2eba1-6ec7-451e-b4f9-b0c8d3a98302",
+  "prevIds": ["9b2790e7-5aa8-4373-be99-b2f0a5e68231"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_import_rows",
+        "disposition"
+      ],
+      "writes": [
+        "s|col|public.contact_import_rows.disposition",
+        "n|col|public.contact_import_rows.disposition",
+        "e|col|public.contact_import_rows.disposition"
+      ],
+      "reads": ["n|tbl|public.contact_import_rows", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_imports",
+        "source_platform"
+      ],
+      "writes": [
+        "s|col|public.contact_imports.source_platform",
+        "n|col|public.contact_imports.source_platform",
+        "e|col|public.contact_imports.source_platform"
+      ],
+      "reads": ["n|tbl|public.contact_imports", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_imports",
+        "source_files"
+      ],
+      "writes": [
+        "s|col|public.contact_imports.source_files",
+        "n|col|public.contact_imports.source_files",
+        "e|col|public.contact_imports.source_files"
+      ],
+      "reads": ["n|tbl|public.contact_imports", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_imports",
+        "preview_summary"
+      ],
+      "writes": [
+        "s|col|public.contact_imports.preview_summary",
+        "n|col|public.contact_imports.preview_summary",
+        "e|col|public.contact_imports.preview_summary"
+      ],
+      "reads": ["n|tbl|public.contact_imports", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_imports",
+        "opt_out_unsubscribed"
+      ],
+      "writes": [
+        "s|col|public.contact_imports.opt_out_unsubscribed",
+        "n|col|public.contact_imports.opt_out_unsubscribed",
+        "e|col|public.contact_imports.opt_out_unsubscribed"
+      ],
+      "reads": ["n|tbl|public.contact_imports", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_imports",
+        "tagged_count"
+      ],
+      "writes": [
+        "s|col|public.contact_imports.tagged_count",
+        "n|col|public.contact_imports.tagged_count",
+        "e|col|public.contact_imports.tagged_count"
+      ],
+      "reads": ["n|tbl|public.contact_imports", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_imports",
+        "unsubscribed_count"
+      ],
+      "writes": [
+        "s|col|public.contact_imports.unsubscribed_count",
+        "n|col|public.contact_imports.unsubscribed_count",
+        "e|col|public.contact_imports.unsubscribed_count"
+      ],
+      "reads": ["n|tbl|public.contact_imports", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_imports",
+        "opted_out_count"
+      ],
+      "writes": [
+        "s|col|public.contact_imports.opted_out_count",
+        "n|col|public.contact_imports.opted_out_count",
+        "e|col|public.contact_imports.opted_out_count"
+      ],
+      "reads": ["n|tbl|public.contact_imports", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_imports",
+        "suppressed_count"
+      ],
+      "writes": [
+        "s|col|public.contact_imports.suppressed_count",
+        "n|col|public.contact_imports.suppressed_count",
+        "e|col|public.contact_imports.suppressed_count"
+      ],
+      "reads": ["n|tbl|public.contact_imports", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "contact_import_rows"],
+      "writes": [
+        "s|ck|public.contact_import_rows.contact_import_rows_disposition_check",
+        "n|ck|public.contact_import_rows.contact_import_rows_disposition_check",
+        "e|ck|public.contact_import_rows.contact_import_rows_disposition_check",
+        "n|con|public.contact_import_rows.contact_import_rows_disposition_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_import_rows",
+        "n|sch|public",
+        "n|col|public.contact_import_rows.disposition"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "contact_imports"],
+      "writes": [
+        "s|ck|public.contact_imports.contact_imports_source_platform_check",
+        "n|ck|public.contact_imports.contact_imports_source_platform_check",
+        "e|ck|public.contact_imports.contact_imports_source_platform_check",
+        "n|con|public.contact_imports.contact_imports_source_platform_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_imports",
+        "n|sch|public",
+        "n|col|public.contact_imports.source_platform"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "contact_imports"],
+      "writes": [
+        "s|ck|public.contact_imports.contact_imports_platform_counts_check",
+        "n|ck|public.contact_imports.contact_imports_platform_counts_check",
+        "e|ck|public.contact_imports.contact_imports_platform_counts_check",
+        "n|con|public.contact_imports.contact_imports_platform_counts_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_imports",
+        "n|sch|public",
+        "n|col|public.contact_imports.tagged_count",
+        "n|col|public.contact_imports.unsubscribed_count",
+        "n|col|public.contact_imports.opted_out_count",
+        "n|col|public.contact_imports.suppressed_count"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_import_rows",
+        "name": "disposition",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'subscribed'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_imports",
+        "name": "source_platform",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'csv'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_imports",
+        "name": "source_files",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'[]'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_imports",
+        "name": "preview_summary",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'{\"complaint\":0,\"detectedTagCount\":0,\"hardBounce\":0,\"nonSubscribed\":0,\"optedOut\":0,\"sampleTags\":[],\"subscribed\":0,\"unsubscribed\":0}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_imports",
+        "name": "opt_out_unsubscribed",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_imports",
+        "name": "tagged_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_imports",
+        "name": "unsubscribed_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_imports",
+        "name": "opted_out_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_imports",
+        "name": "suppressed_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_import_rows",
+        "name": "contact_import_rows_disposition_check",
+        "value": "\"disposition\" in ('subscribed', 'unsubscribed', 'opted_out', 'hard_bounce', 'complaint', 'non_subscribed')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_imports",
+        "name": "contact_imports_source_platform_check",
+        "value": "\"source_platform\" in ('csv', 'mailchimp', 'kit', 'substack', 'sendy', 'listmonk')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_imports",
+        "name": "contact_imports_platform_counts_check",
+        "value": "\"tagged_count\" >= 0 and \"unsubscribed_count\" >= 0 and \"opted_out_count\" >= 0 and \"suppressed_count\" >= 0",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

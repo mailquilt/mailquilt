@@ -47,6 +47,70 @@ export const ContactImportFilename = Schema.Trim.check(
   noNulCharacters
 );
 
+/** Supported source platforms for Contact file-export imports. */
+export const ContactImportSourcePlatformSchema = Schema.Literals([
+  "csv",
+  "mailchimp",
+  "kit",
+  "substack",
+  "sendy",
+  "listmonk",
+]);
+
+export type ContactImportSourcePlatform =
+  typeof ContactImportSourcePlatformSchema.Type;
+
+/**
+ * Consent and suppression disposition of a staged import row, derived from the
+ * platform export file or status column.
+ */
+export const ContactImportRowDispositionSchema = Schema.Literals([
+  "subscribed",
+  "unsubscribed",
+  "opted_out",
+  "hard_bounce",
+  "complaint",
+  "non_subscribed",
+]);
+
+export type ContactImportRowDisposition =
+  typeof ContactImportRowDispositionSchema.Type;
+
+const ContactImportSourceFileSchema = Schema.Struct({
+  disposition: ContactImportRowDispositionSchema,
+  name: Schema.String,
+  rowCount: Count,
+});
+
+export type ContactImportSourceFile = typeof ContactImportSourceFileSchema.Type;
+
+const ContactImportPreviewSummarySchema = Schema.Struct({
+  complaint: Count,
+  detectedTagCount: Count,
+  hardBounce: Count,
+  nonSubscribed: Count,
+  optedOut: Count,
+  sampleTags: Schema.Array(Schema.String),
+  subscribed: Count,
+  unsubscribed: Count,
+});
+
+export type ContactImportPreviewSummary =
+  typeof ContactImportPreviewSummarySchema.Type;
+
+/** Default zeroed preview summary for standard CSV imports or empty rows. */
+export const EMPTY_CONTACT_IMPORT_PREVIEW_SUMMARY: ContactImportPreviewSummary =
+  {
+    complaint: 0,
+    detectedTagCount: 0,
+    hardBounce: 0,
+    nonSubscribed: 0,
+    optedOut: 0,
+    sampleTags: [],
+    subscribed: 0,
+    unsubscribed: 0,
+  };
+
 /** Lifecycle state of a Contact CSV import job. */
 export const ContactImportStatusSchema = Schema.Literals([
   "pending_mapping",
@@ -61,32 +125,51 @@ const ContactImportColumnIndex = Schema.Int.check(
   Schema.isLessThan(MAX_CSV_IMPORT_COLUMNS)
 );
 
-/**
- * Column-to-field mapping for a CSV import. `emailColumn` selects which CSV
- * column holds Contact email addresses; `fields` maps Organization-defined
- * Contact custom field keys to their CSV column indices. Any column not
- * referenced is ignored.
- */
-export const ContactImportMappingSchema = Schema.Struct({
+const ContactImportMappingInputSchema = Schema.Struct({
+  attributesColumn: Schema.optionalKey(Schema.NullOr(ContactImportColumnIndex)),
   emailColumn: ContactImportColumnIndex,
   fields: Schema.Record(ContactFieldKey, ContactImportColumnIndex),
+  tagsColumn: Schema.optionalKey(Schema.NullOr(ContactImportColumnIndex)),
+});
+
+export type ContactImportMappingInput =
+  typeof ContactImportMappingInputSchema.Type;
+
+/**
+ * Stored column-to-field mapping for a Contact import. `emailColumn` selects
+ * which column holds Contact email addresses; `fields` maps Organization-defined
+ * Contact custom field keys to their column indices; `tagsColumn` maps a
+ * platform tag column (Mailchimp `TAGS` or Kit `tags`); `attributesColumn` maps
+ * a JSON object column (listmonk `attributes`). Any column not referenced is
+ * ignored.
+ */
+export const ContactImportMappingSchema = Schema.Struct({
+  attributesColumn: Schema.NullOr(ContactImportColumnIndex),
+  emailColumn: ContactImportColumnIndex,
+  fields: Schema.Record(ContactFieldKey, ContactImportColumnIndex),
+  tagsColumn: Schema.NullOr(ContactImportColumnIndex),
 });
 
 export type ContactImportMapping = typeof ContactImportMappingSchema.Type;
 
-/** Input to start a `pending_mapping` CSV import in the background. */
+/** Input to start a `pending_mapping` Contact import in the background. */
 export const ContactImportStartInput = Schema.Struct({
   listIds: Schema.optionalKey(
     Schema.Array(ListIdSchema).check(Schema.isMaxLength(MAX_CSV_IMPORT_LISTS))
   ),
-  mapping: ContactImportMappingSchema,
+  mapping: ContactImportMappingInputSchema,
+  optOutUnsubscribed: Schema.optionalKey(Schema.Boolean),
 });
 
-/** One Contact CSV import job, its column-mapping metadata, progress, and counts. */
+/** One Contact import job, its source platform metadata, column mapping, progress, and counts. */
 export class ContactImport extends Schema.Class<ContactImport>("ContactImport")(
   {
     id: ContactImportIdSchema,
     filename: Schema.NullOr(ContactImportFilename),
+    sourcePlatform: ContactImportSourcePlatformSchema,
+    sourceFiles: Schema.Array(ContactImportSourceFileSchema),
+    previewSummary: ContactImportPreviewSummarySchema,
+    optOutUnsubscribed: Schema.Boolean,
     status: ContactImportStatusSchema,
     headers: Schema.Array(Schema.String),
     sampleRows: Schema.Array(Schema.Array(Schema.String)),
@@ -97,6 +180,10 @@ export class ContactImport extends Schema.Class<ContactImport>("ContactImport")(
     createdCount: Count,
     updatedCount: Count,
     skippedCount: Count,
+    taggedCount: Count,
+    unsubscribedCount: Count,
+    optedOutCount: Count,
+    suppressedCount: Count,
     errorMessage: Schema.NullOr(Schema.String),
     createdAt: Schema.DateTimeUtc,
     startedAt: Schema.NullOr(Schema.DateTimeUtc),

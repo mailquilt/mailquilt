@@ -7,7 +7,8 @@ import type {
   ContactFieldType,
   ContactId,
   ContactImportId,
-  ContactImportMapping,
+  ContactImportMappingInput,
+  ContactImportSourcePlatform,
   ContactPage,
   List,
   ListId,
@@ -655,23 +656,39 @@ export const useDeleteContact = (organizationId: OrganizationId) => {
   });
 };
 
-/** Uploads a CSV file to start a Contact import job. */
+/** Uploads a CSV or Mailchimp ZIP file to start a Contact import job. */
 export const useUploadContactImport = (organizationId: OrganizationId) =>
   useMutation({
-    mutationFn: async (file: File) => {
+    mutationFn: async ({
+      file,
+      sourcePlatform = "csv",
+    }: {
+      readonly file: File;
+      readonly sourcePlatform?: ContactImportSourcePlatform;
+    }) => {
       const bytes = new Uint8Array(await file.arrayBuffer());
+      const trimmedName = file.name.trim();
 
       return callApi((client) =>
         client.contactImports.upload({
           params: { organizationId },
           payload: Stream.make(bytes),
-          query: file.name.trim() === "" ? {} : { filename: file.name },
+          query:
+            trimmedName === ""
+              ? { sourcePlatform }
+              : { filename: trimmedName, sourcePlatform },
         })
       );
     },
   });
 
-/** Starts a `pending_mapping` Contact CSV import job with its column mapping and target Lists. */
+interface StartImportPayloadDraft {
+  listIds?: readonly ListId[];
+  mapping: ContactImportMappingInput;
+  optOutUnsubscribed?: boolean;
+}
+
+/** Starts a `pending_mapping` Contact import job with its column mapping, target Lists, and opt-out preference. */
 export const useStartContactImport = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
 
@@ -680,20 +697,29 @@ export const useStartContactImport = (organizationId: OrganizationId) => {
       importId,
       listIds,
       mapping,
+      optOutUnsubscribed,
     }: {
       readonly importId: ContactImportId;
       readonly listIds?: readonly ListId[];
-      readonly mapping: ContactImportMapping;
+      readonly mapping: ContactImportMappingInput;
+      readonly optOutUnsubscribed?: boolean;
     }) =>
-      callApi((client) =>
-        client.contactImports.start({
+      callApi((client) => {
+        const payload: StartImportPayloadDraft = { mapping };
+
+        if (listIds !== undefined && listIds.length > 0) {
+          payload.listIds = listIds;
+        }
+
+        if (optOutUnsubscribed !== undefined) {
+          payload.optOutUnsubscribed = optOutUnsubscribed;
+        }
+
+        return client.contactImports.start({
           params: { importId, organizationId },
-          payload:
-            listIds !== undefined && listIds.length > 0
-              ? { listIds, mapping }
-              : { mapping },
-        })
-      ),
+          payload,
+        });
+      }),
     onSuccess: (started) =>
       updateQueryData(
         queryClient,

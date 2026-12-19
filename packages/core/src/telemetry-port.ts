@@ -1,6 +1,7 @@
 import type {
   ApiKeyScope,
   ContactFieldType,
+  ContactImportSourcePlatform,
   DnsHost,
   OrganizationId,
   Role,
@@ -326,6 +327,7 @@ export type TelemetryEvent =
         readonly imported_bucket: CountBucket;
         readonly mapped_custom_field_count: number;
         readonly skipped_bucket: CountBucket;
+        readonly source_platform: ContactImportSourcePlatform;
         readonly target_list_count: number;
       };
     }

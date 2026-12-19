@@ -1353,6 +1353,18 @@ export const contactImports = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     filename: text("filename"),
+    sourcePlatform: text("source_platform").notNull().default("csv"),
+    sourceFiles: jsonb("source_files")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    previewSummary: jsonb("preview_summary")
+      .notNull()
+      .default(
+        sql`'{"complaint":0,"detectedTagCount":0,"hardBounce":0,"nonSubscribed":0,"optedOut":0,"sampleTags":[],"subscribed":0,"unsubscribed":0}'::jsonb`
+      ),
+    optOutUnsubscribed: boolean("opt_out_unsubscribed")
+      .notNull()
+      .default(false),
     status: text("status").notNull(),
     headers: jsonb("headers").notNull(),
     sampleRows: jsonb("sample_rows").notNull(),
@@ -1365,6 +1377,10 @@ export const contactImports = pgTable(
     createdCount: integer("created_count").notNull().default(0),
     updatedCount: integer("updated_count").notNull().default(0),
     skippedCount: integer("skipped_count").notNull().default(0),
+    taggedCount: integer("tagged_count").notNull().default(0),
+    unsubscribedCount: integer("unsubscribed_count").notNull().default(0),
+    optedOutCount: integer("opted_out_count").notNull().default(0),
+    suppressedCount: integer("suppressed_count").notNull().default(0),
     errorMessage: text("error_message"),
     stagedAt: timestamp("staged_at", { withTimezone: true }),
     createdAt: createdAt(),
@@ -1390,8 +1406,16 @@ export const contactImports = pgTable(
       sql`${table.status} in ('pending_mapping', 'queued', 'processing', 'completed', 'failed')`
     ),
     check(
+      "contact_imports_source_platform_check",
+      sql`${table.sourcePlatform} in ('csv', 'mailchimp', 'kit', 'substack', 'sendy', 'listmonk')`
+    ),
+    check(
       "contact_imports_counts_check",
       sql`${table.totalRows} >= 0 and ${table.processedRows} >= 0 and ${table.processedRows} <= ${table.totalRows} and ${table.createdCount} >= 0 and ${table.updatedCount} >= 0 and ${table.skippedCount} >= 0`
+    ),
+    check(
+      "contact_imports_platform_counts_check",
+      sql`${table.taggedCount} >= 0 and ${table.unsubscribedCount} >= 0 and ${table.optedOutCount} >= 0 and ${table.suppressedCount} >= 0`
     ),
     check(
       "contact_imports_started_pair_check",
@@ -1418,6 +1442,7 @@ export const contactImportRows = pgTable(
     organizationId: text("organization_id").notNull(),
     importId: text("import_id").notNull(),
     rowNumber: integer("row_number").notNull(),
+    disposition: text("disposition").notNull().default("subscribed"),
     values: jsonb("values").notNull(),
   },
   (table) => [
@@ -1431,6 +1456,10 @@ export const contactImportRows = pgTable(
       name: "contact_import_rows_import_fkey",
     }).onDelete("cascade"),
     check("contact_import_rows_row_number_check", sql`${table.rowNumber} >= 1`),
+    check(
+      "contact_import_rows_disposition_check",
+      sql`${table.disposition} in ('subscribed', 'unsubscribed', 'opted_out', 'hard_bounce', 'complaint', 'non_subscribed')`
+    ),
   ]
 );
 
