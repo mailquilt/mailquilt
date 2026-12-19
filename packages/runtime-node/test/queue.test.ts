@@ -27,6 +27,7 @@ import {
   SignedTokens,
   SmtpProvider,
   StartScheduledCampaign,
+  SystemMailer,
 } from "@repo/core";
 import { DatabaseLive } from "@repo/db";
 import { migrateDatabase } from "@repo/db/migrate";
@@ -515,11 +516,13 @@ const consumerPorts = (
     }),
     Layer.succeed(PublicUrl, { origin: "https://mail.example.com" }),
     Layer.mock(Queue, {}),
+    Layer.mock(Scheduler, {}),
     Layer.mock(Dns.Dns, {}),
     Layer.mock(SendingDomains, {}),
     Layer.mock(SesProvider, {}),
     Layer.mock(SignedTokens, {}),
     Layer.mock(SmtpProvider, {}),
+    Layer.mock(SystemMailer, {}),
     deploymentModeLayer(false)
   );
 

@@ -385,13 +385,18 @@ export const useCancelCampaign = (
   campaignId: CampaignId
 ) => useMoveSending(organizationId, campaignId, "cancel");
 
-/** Delivery and engagement counts for a sent Campaign. */
+/** Delivery and engagement counts for a Campaign; polls while `poll` is true. */
 export const useCampaignReport = (
   organizationId: OrganizationId,
   campaignId: CampaignId,
-  enabled: boolean
-) =>
-  useQuery({
+  enabled: boolean,
+  options?: {
+    readonly poll?: boolean;
+  }
+) => {
+  const poll = options?.poll ?? false;
+
+  return useQuery({
     enabled,
     queryFn: ({ signal }) =>
       callApi(
@@ -400,7 +405,22 @@ export const useCampaignReport = (
         signal
       ),
     queryKey: [...campaignKey(organizationId, campaignId), "report"],
+    refetchInterval: (query) => {
+      if (!poll) {
+        return false;
+      }
+
+      if (
+        query.state.error !== null &&
+        isTerminalClientError(query.state.error)
+      ) {
+        return false;
+      }
+
+      return SENDING_POLL_MS;
+    },
   });
+};
 
 /**
  * Rendered preview of a saved Campaign with merge tags substituted for a

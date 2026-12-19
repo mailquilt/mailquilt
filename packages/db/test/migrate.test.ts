@@ -47,6 +47,13 @@ const migrateFromOneReplica = (
     Effect.provide(PgClient.layer({ url: Redacted.make(url) }))
   );
 
+const assertConstraintFails = (statement: Effect.Effect<unknown, unknown>) =>
+  Effect.gen(function* failCheck() {
+    const failure = yield* Effect.flip(statement);
+
+    assert.isDefined(failure);
+  });
+
 const showRoleTimeouts = (url: string) =>
   Effect.gen(function* showTimeouts() {
     const sql = yield* SqlClient.SqlClient;
@@ -932,6 +939,75 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
         } finally {
           rmSync(priorDir, { force: true, recursive: true });
         }
+      })
+  );
+
+  test.effect(
+    "enforces Campaign pause_reason/pause_detail and sample-first CHECK constraints",
+    () =>
+      Effect.gen(function* guardrailCheckConstraints() {
+        const url = yield* emptyDatabase;
+
+        yield* migrateFromOneReplica(url);
+
+        const client = PgClient.layer({ url: Redacted.make(url) });
+
+        yield* Effect.gen(function* runChecks() {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql`
+            insert into organizations (id, name)
+            values ('org_guard', 'Guard Org')
+          `;
+
+          yield* assertConstraintFails(sql`
+            insert into campaigns (id, organization_id, subject, from_email, html, status, pause_reason)
+            values ('cmp_bad_reason', 'org_guard', 'S', 'a@b.com', '<p>Hi</p>', 'paused', 'unknown')
+          `);
+
+          yield* assertConstraintFails(sql`
+            insert into campaigns (id, organization_id, subject, from_email, html, status, pause_reason, pause_detail)
+            values ('cmp_missing_detail', 'org_guard', 'S', 'a@b.com', '<p>Hi</p>', 'paused', 'complaint-rate', null)
+          `);
+
+          yield* assertConstraintFails(sql`
+            insert into campaigns (id, organization_id, subject, from_email, html, status, pause_reason, pause_detail)
+            values ('cmp_orphan_detail', 'org_guard', 'S', 'a@b.com', '<p>Hi</p>', 'paused', null, 'stray detail')
+          `);
+
+          yield* assertConstraintFails(sql`
+            insert into campaigns (id, organization_id, subject, from_email, html, status, pause_reason, pause_detail)
+            values ('cmp_manual_detail', 'org_guard', 'S', 'a@b.com', '<p>Hi</p>', 'paused', 'manual', 'should be null')
+          `);
+
+          yield* assertConstraintFails(sql`
+            insert into campaigns (id, organization_id, subject, from_email, html, status, sample_first, sample_size)
+            values ('cmp_zero_sample', 'org_guard', 'S', 'a@b.com', '<p>Hi</p>', 'sending', true, 0)
+          `);
+
+          yield* assertConstraintFails(sql`
+            insert into campaigns (id, organization_id, subject, from_email, html, status, sample_first, sample_size)
+            values ('cmp_sample_without_flag', 'org_guard', 'S', 'a@b.com', '<p>Hi</p>', 'sending', false, 100)
+          `);
+
+          yield* sql`
+            insert into campaigns (id, organization_id, subject, from_email, html, status, pause_reason, pause_detail, sample_first, sample_size, sample_evaluate_at, sample_evaluated_at)
+            values (
+              'cmp_valid_guard',
+              'org_guard',
+              'S',
+              'a@b.com',
+              '<p>Hi</p>',
+              'paused',
+              'sample-failed',
+              'Sample hard-bounce rate reached 5.8% (14 of 240 sample recipients, limit: 5%).',
+              true,
+              240,
+              now(),
+              now()
+            )
+          `;
+        }).pipe(Effect.provide(client));
       })
   );
 });

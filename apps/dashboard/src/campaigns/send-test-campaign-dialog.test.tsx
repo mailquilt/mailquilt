@@ -37,11 +37,17 @@ const CAMPAIGN = Schema.decodeSync(Campaign)({
   html: "<p>Hello {{ email }}</p>",
   id: CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02q"),
   listIds: [ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q")],
+  pauseDetail: null,
+  pauseReason: null,
   providerConnectionId: ProviderConnectionIdSchema.make(
     "pcn_01h455vb4pex5vsknk084sn02q"
   ),
   recipients: { failed: 0, sent: 0, total: 0 },
   replyTo: null,
+  sampleEvaluateAt: null,
+  sampleEvaluatedAt: null,
+  sampleFirst: false,
+  sampleSize: null,
   schedule: null,
   sendingStartedAt: null,
   sentAt: null,

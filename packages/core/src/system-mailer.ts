@@ -1,11 +1,12 @@
 import {
+  campaignAutoPausedEmailContent,
   emailVerificationContent,
   invitationEmailContent,
   magicLinkEmailContent,
   passwordResetEmailContent,
   securityAlertEmailContent,
 } from "@repo/domain";
-import type { Role } from "@repo/domain";
+import type { AutoPauseReason, CampaignId, Role } from "@repo/domain";
 import {
   Cause,
   Context,
@@ -265,6 +266,39 @@ export const sendSecurityAlertEmail = (input: {
       appOrigin,
       detail: input.detail,
       organizationName: input.organizationName,
+    });
+
+    yield* mailer.send({ ...rendered, to: input.to });
+  });
+
+/**
+ * Sends an automatic Campaign pause alert email to an Organization owner
+ * through the System Mailer. Never includes Contact addresses or credentials.
+ */
+export const sendCampaignAutoPausedEmail = (input: {
+  readonly campaignId: CampaignId;
+  readonly campaignSubject: string;
+  readonly detail: string;
+  readonly organizationName: string;
+  readonly reason: AutoPauseReason;
+  readonly remaining: number;
+  readonly to: string;
+}) =>
+  Effect.gen(function* sendCampaignAutoPaused() {
+    const mailer = yield* SystemMailer;
+    const appOrigin = yield* resolveAppOrigin;
+
+    const campaignUrl =
+      appOrigin === null ? null : `${appOrigin}/campaigns/${input.campaignId}`;
+
+    const rendered = campaignAutoPausedEmailContent({
+      appOrigin,
+      campaignSubject: input.campaignSubject,
+      campaignUrl,
+      detail: input.detail,
+      organizationName: input.organizationName,
+      reason: input.reason,
+      remaining: input.remaining,
     });
 
     yield* mailer.send({ ...rendered, to: input.to });

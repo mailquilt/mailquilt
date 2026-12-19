@@ -410,7 +410,11 @@ export type { SnsMessage } from "./ses-notifications.ts";
 
 export { DeliveryFeedback } from "./delivery-feedback.ts";
 
-export type { SesFeedback, SesFeedbackKind } from "./delivery-feedback.ts";
+export type {
+  AutoPausedCampaign,
+  SesFeedback,
+  SesFeedbackKind,
+} from "./delivery-feedback.ts";
 
 export { InvalidSnsMessage } from "./invalid-sns-message.ts";
 

@@ -1,4 +1,10 @@
 import { Button } from "@cloudflare/kumo";
+import {
+  exceedsComplaintRateLimit,
+  exceedsHardBounceRateLimit,
+  formatComplaintRate,
+  formatHardBounceRate,
+} from "@repo/domain";
 import type { Campaign, CampaignReport, OrganizationId } from "@repo/domain";
 import { useLayoutEffect, useRef } from "react";
 
@@ -197,8 +203,8 @@ const ReportLedger = ({
 }) => {
   const bounceDetail =
     report.bounced > 0
-      ? `${formatCount(report.hardBounced)} hard, ${formatCount(report.softBounced)} soft`
-      : undefined;
+      ? `${formatCount(report.hardBounced)} hard, ${formatCount(report.softBounced)} soft · Auto-pause limit: 5% hard bounces`
+      : "Auto-pause limit: 5% hard bounces";
 
   return (
     <div className="flex flex-col gap-6">
@@ -239,6 +245,7 @@ const ReportLedger = ({
             value={report.bounced}
           />
           <LedgerRow
+            detail="Auto-pause limit: 0.2%"
             label="Complained"
             rate={pct(report.complained, report.sent)}
             tone="pale"
@@ -361,6 +368,72 @@ export const CampaignReportSection = ({
       tabIndex={-1}
     >
       {body}
+    </section>
+  );
+};
+
+/**
+ * Compact 4-cell live delivery health strip shown during Sample-first checks
+ * and on automatically paused Campaigns, displaying exact Sent, Delivered,
+ * Hard bounces, and Complaints with auto-pause limit sub-notes.
+ */
+export const CampaignHealthStrip = ({
+  campaign,
+  report,
+}: {
+  readonly campaign: Campaign;
+  readonly report: CampaignReport | undefined;
+}) => {
+  const sent = report?.sent ?? campaign.recipients.sent;
+  const delivered = report?.delivered ?? Math.max(0, sent);
+  const hardBounced = report?.hardBounced ?? 0;
+  const complained = report?.complained ?? 0;
+
+  const hardBounceDanger =
+    campaign.pauseReason === "hard-bounce-rate" ||
+    (campaign.pauseReason === "sample-failed" &&
+      exceedsHardBounceRateLimit(hardBounced, sent));
+
+  const complaintDanger =
+    campaign.pauseReason === "complaint-rate" ||
+    (campaign.pauseReason === "sample-failed" &&
+      exceedsComplaintRateLimit(complained, sent));
+
+  return (
+    <section
+      aria-label="Delivery health summary"
+      className="mq-contact-summary mb-7"
+    >
+      <div className="mq-contact-summary-cell">
+        <span className="text-xs text-kumo-subtle">Sent</span>
+        <span className="text-sm font-semibold text-kumo-strong tabular-nums">
+          {formatCount(sent)}
+        </span>
+      </div>
+      <div className="mq-contact-summary-cell">
+        <span className="text-xs text-kumo-subtle">Delivered</span>
+        <span className="text-sm font-semibold text-kumo-strong tabular-nums">
+          {formatCount(delivered)}
+        </span>
+      </div>
+      <div className="mq-contact-summary-cell">
+        <span className="text-xs text-kumo-subtle">Hard bounces</span>
+        <span
+          className={`text-sm font-semibold tabular-nums ${hardBounceDanger ? "text-kumo-danger" : "text-kumo-strong"}`}
+        >
+          {formatCount(hardBounced)} ({formatHardBounceRate(hardBounced, sent)})
+        </span>
+        <span className="text-xs text-kumo-subtle">Auto-pause limit: 5%</span>
+      </div>
+      <div className="mq-contact-summary-cell">
+        <span className="text-xs text-kumo-subtle">Complaints</span>
+        <span
+          className={`text-sm font-semibold tabular-nums ${complaintDanger ? "text-kumo-danger" : "text-kumo-strong"}`}
+        >
+          {formatCount(complained)} ({formatComplaintRate(complained, sent)})
+        </span>
+        <span className="text-xs text-kumo-subtle">Auto-pause limit: 0.2%</span>
+      </div>
     </section>
   );
 };

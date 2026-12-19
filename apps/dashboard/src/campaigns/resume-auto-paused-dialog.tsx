@@ -1,0 +1,171 @@
+import { Banner } from "@cloudflare/kumo";
+import {
+  formatComplaintRate,
+  formatHardBounceRate,
+  isAutoPauseReason,
+} from "@repo/domain";
+import type {
+  AutoPauseReason,
+  Campaign,
+  CampaignReport,
+  Organization,
+} from "@repo/domain";
+import { useEffect, useId } from "react";
+
+import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
+import { formatCount } from "../audience/format.ts";
+import { domainOf } from "../domains/dns-records.ts";
+import { ActionDialog } from "../layout/action-dialog.tsx";
+import { stillToSend } from "./campaign-progress.tsx";
+import { useResumeCampaign } from "./campaigns-api.ts";
+import { movedOn } from "./cancel-campaign-dialog.tsx";
+import { dnsProblemOf } from "./send-campaign-dialog.tsx";
+
+const dialogCopyFor = (
+  reason: AutoPauseReason,
+  campaign: Campaign,
+  report: CampaignReport | undefined
+) => {
+  const remaining = stillToSend(campaign);
+  const sent = report?.sent ?? campaign.recipients.sent;
+  const complained = report?.complained ?? 0;
+  const hardBounced = report?.hardBounced ?? 0;
+
+  if (reason === "complaint-rate") {
+    const rate = formatComplaintRate(complained, sent);
+
+    return {
+      description: `This campaign paused after hitting ${rate} complaints (${formatCount(complained)} of ${formatCount(sent)} sent), above the 0.2% limit. Resuming sends to the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"} and can hurt domain reputation.`,
+      title: "Resume despite high complaint rate?",
+    };
+  }
+
+  if (reason === "hard-bounce-rate") {
+    const rate = formatHardBounceRate(hardBounced, sent);
+
+    return {
+      description: `This campaign paused after hitting ${rate} hard bounces (${formatCount(hardBounced)} of ${formatCount(sent)} sent), above the 5% limit. Resuming sends to the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
+      title: "Resume despite high hard-bounce rate?",
+    };
+  }
+
+  const detail =
+    campaign.pauseDetail === null ? "" : ` (${campaign.pauseDetail})`;
+
+  return {
+    description: `The 5% sample exceeded deliverability limits${detail}. Resuming dispatches all remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
+    title: `Send remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"} anyway?`,
+  };
+};
+
+/**
+ * Destructive confirmation dialog opened before resuming an automatically
+ * paused Campaign so nobody accidentally blasts into a bounce or complaint
+ * spike.
+ */
+export const ResumeAutoPausedDialog = ({
+  campaign,
+  finalFocus,
+  onExited,
+  onOpenChange,
+  onOutdated,
+  onRefused,
+  onResumed,
+  open,
+  organization,
+  report,
+}: {
+  readonly campaign: Campaign;
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly onExited?: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onOutdated: () => void;
+  readonly onRefused: () => void;
+  readonly onResumed: (resumed: Campaign) => void;
+  readonly open: boolean;
+  readonly organization: Organization;
+  readonly report: CampaignReport | undefined;
+}) => {
+  const resume = useResumeCampaign(organization.id, campaign.id);
+  const formId = useId();
+
+  const autoPaused =
+    campaign.status === "paused" && isAutoPauseReason(campaign.pauseReason);
+
+  const { isPending, isSuccess } = resume;
+
+  useEffect(() => {
+    if (open && !autoPaused && !isPending && !isSuccess) {
+      onOutdated();
+    }
+  }, [autoPaused, isPending, isSuccess, onOutdated, open]);
+
+  const reason: AutoPauseReason = isAutoPauseReason(campaign.pauseReason)
+    ? campaign.pauseReason
+    : "complaint-rate";
+
+  const copy = dialogCopyFor(reason, campaign, report);
+
+  const confirmResume = () => {
+    if (resume.isPending) {
+      return;
+    }
+
+    resume.mutate(undefined, {
+      onError: (error) => {
+        if (movedOn(error)) {
+          onRefused();
+        }
+      },
+      onSuccess: onResumed,
+    });
+  };
+
+  const problem =
+    resume.error === null || movedOn(resume.error)
+      ? null
+      : matchApiError(resume.error, {
+          fallback: (failure) =>
+            dnsProblemOf(failure, "It’s still paused.") ??
+            "Mailquilt couldn’t reach its server. Check your connection, then try again. It’s still paused.",
+          overrides: {
+            RateLimited: (error) =>
+              `${rateLimitedMessage(error)} It’s still paused.`,
+            SendingDomainNotReady: `${domainOf(campaign.from.email)} hasn’t passed its DKIM and DMARC checks yet.`,
+            SendingDomainRequired: `Add ${domainOf(campaign.from.email)} as a sending domain before resuming this campaign.`,
+            SignInRequired:
+              "You’ve been signed out. Sign in again, then resume it. It’s still paused.",
+            TrackingDomainRequired:
+              "Hosted installs require your organization’s own tracking domain before resuming a campaign with tracking enabled.",
+          },
+        });
+
+  return (
+    <ActionDialog
+      actionLabel="Resume sending"
+      busy={resume.isPending}
+      description={copy.description}
+      destructive
+      dismissLabel="Keep paused"
+      finalFocus={finalFocus}
+      formId={formId}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title={copy.title}
+    >
+      <form
+        id={formId}
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          confirmResume();
+        }}
+      >
+        {problem === null ? null : (
+          <Banner role="alert" title={problem} variant="error" />
+        )}
+      </form>
+    </ActionDialog>
+  );
+};

@@ -9656,6 +9656,9 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "sampleFirst": {
+                    "type": "boolean"
+                  },
                   "trackOpens": {
                     "type": "boolean"
                   },
@@ -9677,7 +9680,7 @@
           "required": true
         },
         "summary": "Create a Campaign",
-        "description": "Creates a new draft Campaign targeting up to 20 included Lists and 20 excluded Lists (HTML capped at 60 KiB UTF-8 JSON).\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+        "description": "Creates a new draft Campaign targeting up to 20 included Lists and 20 excluded Lists (HTML capped at 60 KiB UTF-8 JSON), with optional open/click tracking and Amazon SES Sample-first sending.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
       }
     },
     "/api/organizations/{organizationId}/campaigns/overview": {
@@ -10136,6 +10139,9 @@
                   "html": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "sampleFirst": {
+                    "type": "boolean"
                   },
                   "trackOpens": {
                     "type": "boolean"
@@ -10990,7 +10996,7 @@
           }
         },
         "summary": "Resume a Campaign",
-        "description": "Resumes a paused Campaign (re-queueing remaining batches after a pause or interruption) after re-checking its Sending Domain.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+        "description": "Resumes a paused Campaign (re-queueing remaining batches after a manual or automatic pause, and recording an explicit auto-pause override when resuming an auto-paused Campaign) after re-checking its Sending Domain.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
       }
     },
     "/api/organizations/{organizationId}/campaigns/{campaignId}/cancel": {
@@ -14112,6 +14118,41 @@
               }
             ]
           },
+          "sampleFirst": {
+            "type": "boolean"
+          },
+          "sampleSize": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9007199254740991,
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sampleEvaluateAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sampleEvaluatedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "trackOpens": {
             "type": "boolean"
           },
@@ -14127,6 +14168,32 @@
               "paused",
               "sent",
               "cancelled"
+            ]
+          },
+          "pauseReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "manual",
+                  "complaint-rate",
+                  "hard-bounce-rate",
+                  "sample-failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pauseDetail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "recipients": {
@@ -14226,9 +14293,15 @@
           "listIds",
           "excludedListIds",
           "providerConnectionId",
+          "sampleFirst",
+          "sampleSize",
+          "sampleEvaluateAt",
+          "sampleEvaluatedAt",
           "trackOpens",
           "trackClicks",
           "status",
+          "pauseReason",
+          "pauseDetail",
           "recipients",
           "schedule",
           "createdAt",
@@ -14868,6 +14941,41 @@
               }
             ]
           },
+          "sampleFirst": {
+            "type": "boolean"
+          },
+          "sampleSize": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9007199254740991,
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sampleEvaluateAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sampleEvaluatedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "trackOpens": {
             "type": "boolean"
           },
@@ -14883,6 +14991,32 @@
               "paused",
               "sent",
               "cancelled"
+            ]
+          },
+          "pauseReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "manual",
+                  "complaint-rate",
+                  "hard-bounce-rate",
+                  "sample-failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pauseDetail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "recipients": {
@@ -14978,9 +15112,15 @@
           "listIds",
           "excludedListIds",
           "providerConnectionId",
+          "sampleFirst",
+          "sampleSize",
+          "sampleEvaluateAt",
+          "sampleEvaluatedAt",
           "trackOpens",
           "trackClicks",
           "status",
+          "pauseReason",
+          "pauseDetail",
           "recipients",
           "schedule",
           "createdAt",
@@ -16066,6 +16206,26 @@
               }
             ]
           },
+          "lastImportedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastSentAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "createdAt": {
             "type": "string"
           },
@@ -16098,6 +16258,8 @@
           "doubleOptIn",
           "confirmationEmail",
           "signupFormUrl",
+          "lastImportedAt",
+          "lastSentAt",
           "createdAt",
           "subscriptions"
         ],

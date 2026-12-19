@@ -1,7 +1,16 @@
 import { Banner, Button, DropdownMenu, LinkButton } from "@cloudflare/kumo";
+import {
+  exceedsComplaintRateLimit,
+  formatComplaintRate,
+  formatHardBounceRate,
+  isAutoPauseReason,
+  isFeedbackCapableProvider,
+} from "@repo/domain";
 import type {
+  AutoPauseReason,
   Campaign,
   CampaignId,
+  CampaignReport,
   List,
   MissedScheduleReason,
   Organization,
@@ -67,10 +76,14 @@ import {
   CampaignPreviewFrame,
 } from "./campaign-preview.tsx";
 import { CampaignProgress, stillToSend } from "./campaign-progress.tsx";
-import { CampaignReportSection } from "./campaign-report.tsx";
+import {
+  CampaignHealthStrip,
+  CampaignReportSection,
+} from "./campaign-report.tsx";
 import { CampaignBlock } from "./campaign-status.tsx";
 import {
   useCampaign,
+  useCampaignReport,
   useCancelSchedule,
   usePauseCampaign,
   useRecipientCount,
@@ -80,6 +93,8 @@ import {
 import { CancelCampaignDialog, movedOn } from "./cancel-campaign-dialog.tsx";
 import { EmailPreview } from "./email-preview.tsx";
 import { failedToCount, TryAgain } from "./list-choice.tsx";
+import { ResumeAutoPausedDialog } from "./resume-auto-paused-dialog.tsx";
+import { SampleFirstCard } from "./sample-first-card.tsx";
 import { ScheduleCampaignDialog } from "./schedule-campaign-dialog.tsx";
 import {
   cityOf,
@@ -166,6 +181,26 @@ const statusWords = (campaign: Campaign, connectionName: string) => {
   }
 
   if (campaign.status === "sending") {
+    if (campaign.sampleSize !== null && campaign.sampleEvaluatedAt === null) {
+      if (campaign.sampleEvaluateAt !== null) {
+        return (
+          <>
+            <Strong>Checking 5% sample</Strong>,{" "}
+            {formatCount(campaign.recipients.sent)} of{" "}
+            {formatCount(campaign.recipients.total)} sent.
+          </>
+        );
+      }
+
+      return (
+        <>
+          <Strong>Sending 5% sample</Strong>,{" "}
+          {formatCount(campaign.recipients.sent)} of{" "}
+          {formatCount(campaign.sampleSize)} sample contacts sent.
+        </>
+      );
+    }
+
     const since =
       campaign.sendingStartedAt === null
         ? ""
@@ -180,6 +215,16 @@ const statusWords = (campaign: Campaign, connectionName: string) => {
   }
 
   if (campaign.status === "paused") {
+    if (isAutoPauseReason(campaign.pauseReason)) {
+      return (
+        <>
+          <Strong>Paused automatically</Strong>,{" "}
+          {formatCount(campaign.recipients.sent)} of{" "}
+          {formatCount(campaign.recipients.total)} sent.
+        </>
+      );
+    }
+
     return (
       <>
         <Strong>Paused</Strong>, with {sentSoFar(campaign)} sent it and{" "}
@@ -1082,6 +1127,88 @@ const MoreCampaignActions = ({
   </DropdownMenu>
 );
 
+const autoPauseBannerCopy = (
+  reason: AutoPauseReason,
+  campaign: Campaign,
+  report: CampaignReport | undefined
+) => {
+  const remaining = stillToSend(campaign);
+  const sent = report?.sent ?? campaign.recipients.sent;
+  const complained = report?.complained ?? 0;
+  const hardBounced = report?.hardBounced ?? 0;
+
+  if (reason === "complaint-rate") {
+    const rate = formatComplaintRate(complained, sent);
+
+    return {
+      description: `${formatCount(complained)} spam ${complained === 1 ? "complaint" : "complaints"} arrived across ${formatCount(sent)} sent emails. Organization owners were notified by email. Review the audience before resuming, or cancel the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
+      title: `Paused automatically: complaint rate reached ${rate} (limit: 0.2%)`,
+    };
+  }
+
+  if (reason === "hard-bounce-rate") {
+    const rate = formatHardBounceRate(hardBounced, sent);
+
+    return {
+      description: `${formatCount(hardBounced)} hard ${hardBounced === 1 ? "bounce" : "bounces"} arrived across ${formatCount(sent)} sent emails. Organization owners were notified by email. Clean invalid addresses before resuming, or cancel the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
+      title: `Paused automatically: hard-bounce rate reached ${rate} (limit: 5%)`,
+    };
+  }
+
+  const complaintFailed = exceedsComplaintRateLimit(complained, sent);
+
+  if (complaintFailed) {
+    const rate = formatComplaintRate(complained, sent);
+
+    return {
+      description: `${formatCount(complained)} of ${formatCount(sent)} sample recipients complained during the 30-minute check. The remaining ${formatCount(remaining)} ${remaining === 1 ? "contact was" : "contacts were"} never sent. Organization owners were notified.`,
+      title: `Paused after 5% sample check: complaint rate reached ${rate} (limit: 0.2%)`,
+    };
+  }
+
+  if (sent > 0) {
+    const rate = formatHardBounceRate(hardBounced, sent);
+
+    return {
+      description: `${formatCount(hardBounced)} of ${formatCount(sent)} sample recipients hard-bounced during the 30-minute check. The remaining ${formatCount(remaining)} ${remaining === 1 ? "contact was" : "contacts were"} never sent. Organization owners were notified.`,
+      title: `Paused after 5% sample check: hard-bounce rate reached ${rate} (limit: 5%)`,
+    };
+  }
+
+  return {
+    description: `${campaign.pauseDetail ?? "The 5% sample did not pass deliverability checks."} The remaining ${formatCount(remaining)} ${remaining === 1 ? "contact was" : "contacts were"} never sent. Organization owners were notified.`,
+    title: "Paused after 5% sample check",
+  };
+};
+
+const AutoPauseBanner = ({
+  campaign,
+  report,
+}: {
+  readonly campaign: Campaign;
+  readonly report: CampaignReport | undefined;
+}) => {
+  if (
+    campaign.status !== "paused" ||
+    !isAutoPauseReason(campaign.pauseReason)
+  ) {
+    return null;
+  }
+
+  const copy = autoPauseBannerCopy(campaign.pauseReason, campaign, report);
+
+  return (
+    <div className="mb-5">
+      <Banner
+        description={copy.description}
+        role="alert"
+        title={copy.title}
+        variant="error"
+      />
+    </div>
+  );
+};
+
 const CampaignHeaderActions = ({
   campaign,
   cancelCampaign,
@@ -1093,6 +1220,7 @@ const CampaignHeaderActions = ({
   moreActionsButton,
   onCancelSchedule,
   onDuplicate,
+  onOpenResume,
   onOpenSchedule,
   onOpenSend,
   onOpenTestFromMenu,
@@ -1101,6 +1229,7 @@ const CampaignHeaderActions = ({
   organization,
   pausing,
   problem,
+  resumeButton,
   resuming,
   scheduleButton,
   sendButton,
@@ -1117,6 +1246,7 @@ const CampaignHeaderActions = ({
   readonly moreActionsButton: React.RefObject<HTMLButtonElement | null>;
   readonly onCancelSchedule: () => void;
   readonly onDuplicate: (trigger: HTMLButtonElement | null) => void;
+  readonly onOpenResume: () => void;
   readonly onOpenSchedule: () => void;
   readonly onOpenSend: () => void;
   readonly onOpenTestFromMenu: () => void;
@@ -1125,6 +1255,7 @@ const CampaignHeaderActions = ({
   readonly organization: Organization;
   readonly pausing: boolean;
   readonly problem: Problem | undefined;
+  readonly resumeButton: React.RefObject<HTMLButtonElement | null>;
   readonly resuming: boolean;
   readonly scheduleButton: React.RefObject<HTMLButtonElement | null>;
   readonly sendButton: React.RefObject<HTMLButtonElement | null>;
@@ -1148,16 +1279,26 @@ const CampaignHeaderActions = ({
   }
 
   if (campaign.status === "paused") {
+    const autoPaused = isAutoPauseReason(campaign.pauseReason);
+    let resumeLabel = "Resume";
+
+    if (autoPaused) {
+      resumeLabel = "Resume sending";
+    } else if (resuming) {
+      resumeLabel = "Resuming…";
+    }
+
     return (
       <>
         {cancelCampaign}
         <Button
           disabled={organization.suspendedAt !== null}
           icon={PlayIcon}
-          onClick={onResume}
+          onClick={autoPaused ? onOpenResume : onResume}
+          ref={resumeButton}
           variant="primary"
         >
-          {resuming ? "Resuming…" : "Resume"}
+          {resumeLabel}
         </Button>
         <MoreCampaignActions
           busy={duplicating}
@@ -1290,9 +1431,11 @@ const CampaignView = ({
   const sending = useDialog();
   const scheduling = useDialog();
   const stopping = useDialog();
+  const resumingGuardrail = useDialog();
   const testing = useDialog();
   const sendButton = useRef<HTMLButtonElement>(null);
   const scheduleButton = useRef<HTMLButtonElement>(null);
+  const resumeButton = useRef<HTMLButtonElement>(null);
   const testButton = useRef<HTMLButtonElement>(null);
   const moreActionsButton = useRef<HTMLButtonElement>(null);
   const duplicateButton = useRef<HTMLButtonElement>(null);
@@ -1305,6 +1448,24 @@ const CampaignView = ({
   );
 
   const connectionName = connection?.name ?? "the provider";
+
+  const isSesConnection =
+    connection !== undefined && isFeedbackCapableProvider(connection.provider);
+
+  const inSampleCheck =
+    campaign.status === "sending" &&
+    campaign.sampleSize !== null &&
+    campaign.sampleEvaluatedAt === null;
+
+  const isAutoPaused =
+    campaign.status === "paused" && isAutoPauseReason(campaign.pauseReason);
+
+  const liveReport = useCampaignReport(
+    organization.id,
+    campaign.id,
+    inSampleCheck || isAutoPaused,
+    { poll: inSampleCheck || isAutoPaused }
+  );
 
   const sendingDomain = sendingDomainOf(campaign, domains);
 
@@ -1545,6 +1706,10 @@ const CampaignView = ({
       moreActionsButton={moreActionsButton}
       onCancelSchedule={cancelSchedule}
       onDuplicate={(trigger) => duplicating.duplicate(campaign.id, trigger)}
+      onOpenResume={() => {
+        returnFocus.current = resumeButton.current;
+        resumingGuardrail.setOpen(true);
+      }}
       onOpenSchedule={openSchedule}
       onOpenSend={() => {
         returnFocus.current = sendButton.current;
@@ -1559,6 +1724,7 @@ const CampaignView = ({
       organization={organization}
       pausing={pausing.isPending}
       problem={problem}
+      resumeButton={resumeButton}
       resuming={resuming.isPending}
       scheduleButton={scheduleButton}
       sendButton={sendButton}
@@ -1583,9 +1749,21 @@ const CampaignView = ({
           title={campaign.subject}
           titleRunsToActions
         />
-        {unsent || campaign.status === "sent" ? null : (
+        {unsent ||
+        campaign.status === "sent" ||
+        inSampleCheck ||
+        isAutoPaused ? null : (
           <CampaignProgress campaign={campaign} />
         )}
+        <AutoPauseBanner campaign={campaign} report={liveReport.data} />
+        <SampleFirstCard
+          campaign={campaign}
+          connectionName={connectionName}
+          report={liveReport.data}
+        />
+        {inSampleCheck || isAutoPaused ? (
+          <CampaignHealthStrip campaign={campaign} report={liveReport.data} />
+        ) : null}
         <CampaignReportSection
           campaign={campaign}
           organizationId={organization.id}
@@ -1648,6 +1826,7 @@ const CampaignView = ({
         connectionName={connectionName}
         count={counted}
         finalFocus={returnFocus}
+        isSes={isSesConnection}
         key={sending.key}
         lists={lists}
         onExited={sending.handleExited}
@@ -1665,6 +1844,34 @@ const CampaignView = ({
         }}
         open={sending.open}
         organization={organization}
+      />
+      <ResumeAutoPausedDialog
+        campaign={campaign}
+        finalFocus={returnFocus}
+        key={resumingGuardrail.key}
+        onExited={resumingGuardrail.handleExited}
+        onOpenChange={resumingGuardrail.handleOpenChange}
+        onOutdated={() => {
+          returnFocus.current = statusLine.current;
+          resumingGuardrail.setOpen(false);
+        }}
+        onRefused={() => {
+          returnFocus.current = statusLine.current;
+          resumingGuardrail.setOpen(false);
+          sayMovedOn("resumed");
+        }}
+        onResumed={(resumed) => {
+          moveProblem.clear();
+          toasts.add({
+            description: `Sending to the ${formatCount(stillToSend(resumed))} it hasn’t reached yet.`,
+            title: "Sending again",
+          });
+          returnFocus.current = statusLine.current;
+          resumingGuardrail.setOpen(false);
+        }}
+        open={resumingGuardrail.open}
+        organization={organization}
+        report={liveReport.data}
       />
       <CancelCampaignDialog
         campaign={campaign}

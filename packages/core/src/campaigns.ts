@@ -31,6 +31,7 @@ import {
   ProviderConnectionNotFound,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
+  SAMPLE_FIRST_WAIT_MINUTES,
   ScheduleInPast,
   scheduledInstant,
   SendFailed,
@@ -60,7 +61,10 @@ import { processContactImport } from "./contact-imports.ts";
 import { Contacts } from "./contacts.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
+import { notifyOwnersCampaignAutoPaused } from "./delivery-feedback.ts";
+import type { AutoPausedCampaign } from "./delivery-feedback.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
+import { EvaluateCampaignSample } from "./evaluate-campaign-sample.ts";
 import {
   Organizations,
   requireOrganizationNotSuspended,
@@ -304,6 +308,7 @@ export class Campaigns extends Context.Service<
      */
     readonly resume: (
       id: CampaignId,
+      now: DateTime.Utc,
       enqueue: (batches: readonly number[]) => Effect.Effect<void>
     ) => Effect.Effect<
       Campaign,
@@ -374,12 +379,29 @@ export class Campaigns extends Context.Service<
       id: CampaignId,
       batch: number,
       claimedBefore: DateTime.Utc,
-      cutOff: SendFailed
+      cutOff: SendFailed,
+      sampleEvaluateAt: DateTime.Utc,
+      scheduleSampleEvaluation: (at: DateTime.Utc) => Effect.Effect<void>
     ) => Effect.Effect<
       {
         readonly completed?: CompletedCampaignSummary | undefined;
         readonly unsettled: boolean;
       },
+      never,
+      CurrentOrganization
+    >;
+    /**
+     * Evaluates a Sample-first Campaign after its 30-minute hold if it is
+     * still `sending` and waiting on `evaluateAt`: dispatches the remaining
+     * batches via `enqueueRemainder` when healthy, or atomically transitions
+     * to `paused` (`sample-failed`) and returns the alert summary.
+     */
+    readonly evaluateSample: (
+      id: CampaignId,
+      evaluateAt: DateTime.Utc,
+      enqueueRemainder: (batches: readonly number[]) => Effect.Effect<void>
+    ) => Effect.Effect<
+      Option.Option<AutoPausedCampaign>,
       never,
       CurrentOrganization
     >;
@@ -973,7 +995,9 @@ export const resumeCampaign = (id: CampaignId) =>
 
     yield* requireCampaignReadyToSend(campaign);
 
-    const resumed = yield* campaigns.resume(id, (batches) =>
+    const now = yield* DateTime.now;
+
+    const resumed = yield* campaigns.resume(id, now, (batches) =>
       queue.enqueue(
         batches.map(
           (batch) =>
@@ -1192,15 +1216,31 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
 
     const campaigns = yield* Campaigns;
     const connections = yield* ProviderConnections;
+    const scheduler = yield* Scheduler;
 
     const settle = Effect.gen(function* settleBatch() {
       const now = yield* DateTime.now;
+
+      const evaluateAt = DateTime.addDuration(
+        now,
+        Duration.minutes(SAMPLE_FIRST_WAIT_MINUTES)
+      );
 
       const { completed, unsettled } = yield* campaigns.settleBatch(
         message.campaignId,
         message.batch,
         DateTime.subtractDuration(now, CLAIM_EXPIRES_AFTER),
-        CUT_OFF
+        CUT_OFF,
+        evaluateAt,
+        (at) =>
+          scheduler.schedule(
+            new EvaluateCampaignSample({
+              campaignId: message.campaignId,
+              evaluateAt: at,
+              organizationId: message.organizationId,
+            }),
+            at
+          )
       );
 
       if (completed !== undefined && completed.provider !== null) {
@@ -1562,9 +1602,42 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
     }
   }).pipe(asQueuedFor(message));
 
+const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
+  Effect.gen(function* evaluateSample() {
+    const organizations = yield* Organizations;
+
+    if (yield* organizations.isSuspended) {
+      return;
+    }
+
+    const campaigns = yield* Campaigns;
+    const queue = yield* Queue;
+
+    const autoPaused = yield* campaigns.evaluateSample(
+      message.campaignId,
+      message.evaluateAt,
+      (batches) =>
+        queue.enqueue(
+          batches.map(
+            (batch) =>
+              new SendCampaignBatch({
+                batch,
+                campaignId: message.campaignId,
+                organizationId: message.organizationId,
+              })
+          )
+        )
+    );
+
+    if (Option.isSome(autoPaused)) {
+      yield* notifyOwnersCampaignAutoPaused(autoPaused.value);
+    }
+  }).pipe(asQueuedFor(message));
+
 /**
- * Does the work one queue message asks for (`ProcessContactImport`,
- * `SendCampaignBatch`, `SendConfirmationEmail`, or `StartScheduledCampaign`):
+ * Does the work one queue message asks for (`EvaluateCampaignSample`,
+ * `ProcessContactImport`, `SendCampaignBatch`, `SendConfirmationEmail`, or
+ * `StartScheduledCampaign`):
  *
  * - `ProcessContactImport`: processes staged Contact CSV import rows in
  *   batches, updating progress atomically per batch and re-enqueueing when
@@ -1594,6 +1667,10 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
  */
 export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
   Effect.gen(function* handleMessage() {
+    if (message._tag === "EvaluateCampaignSample") {
+      return yield* evaluateCampaignSample(message);
+    }
+
     if (message._tag === "ProcessContactImport") {
       return yield* processContactImport(message, attempt);
     }

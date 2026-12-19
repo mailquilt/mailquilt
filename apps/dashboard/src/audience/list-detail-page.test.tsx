@@ -38,6 +38,8 @@ const WEEKLY_LIST = {
   createdAt: "2026-11-12T09:00:00.000Z",
   doubleOptIn: true,
   id: LIST_ID,
+  lastImportedAt: null,
+  lastSentAt: null,
   name: "Weekly roast notes",
   signupFormUrl: "https://pages.mailquilt.app/subscribe/weekly-roast",
   subscriptions: { pending: 94, subscribed: 1248, unsubscribed: 78 },

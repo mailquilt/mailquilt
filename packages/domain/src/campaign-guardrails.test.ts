@@ -1,0 +1,114 @@
+import { assert, describe, it } from "@effect/vitest";
+
+import {
+  computeSampleSize,
+  evaluateDeliveryHealth,
+  evaluateSampleHealth,
+  exceedsComplaintRateLimit,
+  exceedsHardBounceRateLimit,
+  formatComplaintRate,
+  formatHardBounceRate,
+  isAutoPauseReason,
+  isFeedbackCapableProvider,
+} from "./campaign-guardrails.ts";
+
+describe("campaign deliverability guardrails", () => {
+  it("computes 5% sample size clamped to 100–1,000 and skips below 200 recipients", () => {
+    assert.isNull(computeSampleSize(0));
+    assert.isNull(computeSampleSize(199));
+    assert.strictEqual(computeSampleSize(200), 100);
+    assert.strictEqual(computeSampleSize(1000), 100);
+    assert.strictEqual(computeSampleSize(2000), 100);
+    assert.strictEqual(computeSampleSize(4800), 240);
+    assert.strictEqual(computeSampleSize(20_000), 1000);
+    assert.strictEqual(computeSampleSize(50_000), 1000);
+  });
+
+  it("gates feedback capability strictly to Amazon SES", () => {
+    assert.isTrue(isFeedbackCapableProvider("ses"));
+    assert.isFalse(isFeedbackCapableProvider("smtp"));
+    assert.isFalse(isFeedbackCapableProvider("cloudflare"));
+  });
+
+  it("identifies auto-pause reasons separately from manual pauses", () => {
+    assert.isFalse(isAutoPauseReason(null));
+    assert.isFalse(isAutoPauseReason("manual"));
+    assert.isTrue(isAutoPauseReason("complaint-rate"));
+    assert.isTrue(isAutoPauseReason("hard-bounce-rate"));
+    assert.isTrue(isAutoPauseReason("sample-failed"));
+  });
+
+  it("never triggers live auto-pause below 100 sent and triggers accurately at 0.2% complaints or 5% hard bounces", () => {
+    assert.isNull(
+      evaluateDeliveryHealth({ complained: 5, hardBounced: 20, sent: 99 })
+    );
+    assert.isNull(
+      evaluateDeliveryHealth({ complained: 1, hardBounced: 24, sent: 501 })
+    );
+    assert.isNull(
+      evaluateDeliveryHealth({ complained: 0, hardBounced: 4, sent: 100 })
+    );
+
+    const complaintBoundary = evaluateDeliveryHealth({
+      complained: 1,
+      hardBounced: 0,
+      sent: 500,
+    });
+
+    assert.strictEqual(complaintBoundary?.reason, "complaint-rate");
+    assert.include(complaintBoundary?.detail ?? "", "0.20%");
+
+    const bounceBoundary = evaluateDeliveryHealth({
+      complained: 0,
+      hardBounced: 5,
+      sent: 100,
+    });
+
+    assert.strictEqual(bounceBoundary?.reason, "hard-bounce-rate");
+    assert.include(bounceBoundary?.detail ?? "", "5.0%");
+
+    assert.isFalse(exceedsComplaintRateLimit(1, 501));
+    assert.isTrue(exceedsComplaintRateLimit(1, 500));
+    assert.isFalse(exceedsHardBounceRateLimit(11, 240));
+    assert.isTrue(exceedsHardBounceRateLimit(12, 240));
+  });
+
+  it("evaluates sample health and fails when all sample sends failed or rates exceed ceilings", () => {
+    assert.isNull(
+      evaluateSampleHealth({ complained: 0, hardBounced: 1, sent: 240 })
+    );
+
+    const allFailed = evaluateSampleHealth({
+      complained: 0,
+      hardBounced: 0,
+      sent: 0,
+    });
+
+    assert.strictEqual(allFailed?.reason, "sample-failed");
+
+    const bounceFailed = evaluateSampleHealth({
+      complained: 0,
+      hardBounced: 14,
+      sent: 240,
+    });
+
+    assert.strictEqual(bounceFailed?.reason, "sample-failed");
+    assert.include(bounceFailed?.detail ?? "", "5.8%");
+
+    const complaintFailed = evaluateSampleHealth({
+      complained: 1,
+      hardBounced: 0,
+      sent: 240,
+    });
+
+    assert.strictEqual(complaintFailed?.reason, "sample-failed");
+    assert.include(complaintFailed?.detail ?? "", "0.42%");
+  });
+
+  it("formats complaint and hard-bounce percentages consistently", () => {
+    assert.strictEqual(formatComplaintRate(0, 240), "0.0%");
+    assert.strictEqual(formatComplaintRate(4, 1420), "0.28%");
+    assert.strictEqual(formatHardBounceRate(0, 240), "0.0%");
+    assert.strictEqual(formatHardBounceRate(87, 1420), "6.1%");
+  });
+});

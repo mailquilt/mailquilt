@@ -10,12 +10,15 @@ import {
   CampaignHtml,
   CampaignListIds,
   CampaignSubject,
+  computeSampleSize,
   ExcludedListIds,
+  isFeedbackCapableProvider,
   ListIdSchema,
   MailAddress,
   campaignHtmlBytes,
   MAX_CAMPAIGN_HTML_BYTES,
   ProviderConnectionIdSchema,
+  SAMPLE_FIRST_MIN_RECIPIENTS,
   SenderNameInput,
 } from "@repo/domain";
 import type {
@@ -29,9 +32,9 @@ import type {
 import { useForm, useStore } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
 import { Link } from "@tanstack/react-router";
-import { Schema } from "effect";
+import { DateTime, Schema } from "effect";
 import type { Types } from "effect";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { formatCount } from "../audience/format.ts";
@@ -42,8 +45,10 @@ import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
+import { formatMoment } from "./campaign-dates.ts";
 import { CampaignPreviewFrame } from "./campaign-preview.tsx";
-import { ListChecklists, ReachLine } from "./list-choice.tsx";
+import { useRecipientCount } from "./campaigns-api.ts";
+import { failedToCount, ListChecklists, ReachLine } from "./list-choice.tsx";
 
 const KIB = 1024;
 
@@ -58,6 +63,7 @@ const CampaignFormValues = Schema.Struct({
   listIds: Schema.Array(ListIdSchema),
   providerConnectionId: ProviderConnectionIdSchema,
   replyTo: Schema.Trim,
+  sampleFirst: Schema.Boolean,
   subject: CampaignSubject,
   trackClicks: Schema.Boolean,
   trackOpens: Schema.Boolean,
@@ -101,6 +107,96 @@ type Tab = "html" | "preview";
 const only = <T,>(items: readonly T[]) =>
   items.length === 1 ? items.at(0) : undefined;
 
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+const isNewlyImportedList = (list: List) =>
+  list.lastImportedAt !== null &&
+  (list.lastSentAt === null ||
+    DateTime.isGreaterThan(list.lastImportedAt, list.lastSentAt));
+
+const newlyImportedTargets = (
+  selectedIds: readonly string[],
+  lists: readonly List[]
+) =>
+  lists.filter(
+    (list) => selectedIds.includes(list.id) && isNewlyImportedList(list)
+  );
+
+const formatImportedAgo = (at: DateTime.Utc) => {
+  const diffMs = Math.max(0, Date.now() - DateTime.toEpochMillis(at));
+
+  if (diffMs < MINUTE_MS) {
+    return "just now";
+  }
+
+  if (diffMs < HOUR_MS) {
+    const minutes = Math.round(diffMs / MINUTE_MS);
+
+    return `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
+  }
+
+  if (diffMs < DAY_MS) {
+    const hours = Math.round(diffMs / HOUR_MS);
+
+    return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  }
+
+  return formatMoment(at);
+};
+
+const sampleFirstDescription = ({
+  connection,
+  effectiveChecked,
+  importedLists,
+  recipientCount,
+  tooSmall,
+}: {
+  readonly connection: ProviderConnection | undefined;
+  readonly effectiveChecked: boolean;
+  readonly importedLists: readonly List[];
+  readonly recipientCount: number | undefined;
+  readonly tooSmall: boolean;
+}) => {
+  if (connection === undefined) {
+    return "Choose an Amazon SES connection to enable sample-first sending.";
+  }
+
+  if (!isFeedbackCapableProvider(connection.provider)) {
+    return "Available on Amazon SES connections, which report bounce and complaint feedback.";
+  }
+
+  if (tooSmall && recipientCount !== undefined) {
+    return `Skipped automatically below ${formatCount(SAMPLE_FIRST_MIN_RECIPIENTS)} recipients. This campaign will send to all ${formatCount(recipientCount)} ${recipientCount === 1 ? "contact" : "contacts"} at once.`;
+  }
+
+  if (!effectiveChecked) {
+    return "Send a 5% test slice (100–1,000 contacts) and wait 30 min before dispatching the rest.";
+  }
+
+  const sampleN =
+    recipientCount === undefined ? null : computeSampleSize(recipientCount);
+
+  const sendSummary =
+    sampleN !== null && recipientCount !== undefined
+      ? `Sends 5% (${formatCount(sampleN)} contacts), waits 30 min, then sends the remaining ${formatCount(recipientCount - sampleN)} if healthy.`
+      : "Sends a 5% test slice (100–1,000 contacts), waits 30 min, then sends the rest if healthy.";
+
+  const [firstImported] = importedLists;
+
+  if (firstImported !== undefined && firstImported.lastImportedAt !== null) {
+    const listLabel =
+      importedLists.length === 1
+        ? `“${firstImported.name}” was`
+        : `${importedLists.length} selected lists were`;
+
+    return `Defaulted on because ${listLabel} imported ${formatImportedAgo(firstImported.lastImportedAt)}. ${sendSummary}`;
+  }
+
+  return sendSummary;
+};
+
 const defaultsFor = (
   lists: readonly List[],
   connections: readonly ProviderConnection[],
@@ -123,6 +219,7 @@ const defaultsFor = (
         ? (campaign.providerConnectionId ?? "")
         : "",
       replyTo: campaign.replyTo ?? "",
+      sampleFirst: campaign.sampleFirst,
       subject: campaign.subject,
       trackClicks: campaign.trackClicks,
       trackOpens: campaign.trackOpens,
@@ -136,15 +233,22 @@ const defaultsFor = (
     only(connections);
 
   const list = only(lists);
+  const initialListIds = list === undefined ? [] : [list.id];
+
+  const defaultSampleFirst =
+    connection !== undefined &&
+    isFeedbackCapableProvider(connection.provider) &&
+    newlyImportedTargets(initialListIds, lists).length > 0;
 
   const values: typeof CampaignFormValues.Encoded = {
     excludedListIds: [],
     fromEmail: connection?.from.email ?? "",
     fromName: connection?.from.name ?? "",
     html: template?.html ?? "",
-    listIds: list === undefined ? [] : [list.id],
+    listIds: initialListIds,
     providerConnectionId: connection?.id ?? "",
     replyTo: "",
+    sampleFirst: defaultSampleFirst,
     subject: template?.subject ?? "",
     trackClicks: false,
     trackOpens: false,
@@ -155,8 +259,11 @@ const defaultsFor = (
 
 const draftFrom = (
   value: typeof CampaignFormValues.Type,
+  isSesConnection: boolean,
   campaign?: Campaign
 ) => {
+  const effectiveSampleFirst = isSesConnection && value.sampleFirst;
+
   const draft: Types.Mutable<typeof CampaignDraft.Type> = {
     from: { email: value.fromEmail, name: value.fromName },
     excludedListIds: value.excludedListIds,
@@ -168,6 +275,10 @@ const draftFrom = (
 
   if (value.replyTo !== "") {
     draft.replyTo = value.replyTo;
+  }
+
+  if (effectiveSampleFirst || campaign?.sampleFirst === true) {
+    draft.sampleFirst = effectiveSampleFirst;
   }
 
   if (value.trackOpens || campaign?.trackOpens === true) {
@@ -423,6 +534,10 @@ export const CampaignForm = ({
   trackingDomainRequired?: boolean;
 }) => {
   const [tab, setTab] = useState<Tab>("html");
+  const sampleFirstTouched = useRef(campaign !== undefined);
+  const sampleFirstId = useId();
+  const sampleFirstLabelId = useId();
+  const sampleFirstDescId = useId();
   const trackOpensId = useId();
   const trackOpensLabelId = useId();
   const trackOpensDescId = useId();
@@ -439,7 +554,14 @@ export const CampaignForm = ({
     defaultValues: defaultsFor(lists, connections, campaign, template),
     onSubmit: ({ value }) => {
       if (!busy) {
-        onSubmit(draftFrom(decodeValues(value), campaign));
+        const chosen = connections.find(
+          (candidate) => candidate.id === value.providerConnectionId
+        );
+
+        const isSesConnection =
+          chosen !== undefined && isFeedbackCapableProvider(chosen.provider);
+
+        onSubmit(draftFrom(decodeValues(value), isSesConnection, campaign));
       }
     },
     // WARNING: the HTML's error and its field show only on the HTML tab, and focus moves to the first field with an error once this returns, so the tab must be drawn before then.
@@ -469,6 +591,50 @@ export const CampaignForm = ({
   const connection = connections.find(
     (candidate) => candidate.id === connectionId
   );
+
+  const isSes =
+    connection !== undefined && isFeedbackCapableProvider(connection.provider);
+
+  const importedLists = useMemo(
+    () => newlyImportedTargets(listIds, lists),
+    [listIds, lists]
+  );
+
+  const count = useRecipientCount(organization.id, {
+    excludedListIds: excludedListIds.map((id) => ListIdSchema.make(id)),
+    listIds: listIds.map((id) => ListIdSchema.make(id)),
+  });
+
+  const recipientCount =
+    listIds.length === 0 || failedToCount(count) || count.isPlaceholderData
+      ? undefined
+      : count.data;
+
+  const tooSmallForSample =
+    isSes &&
+    recipientCount !== undefined &&
+    recipientCount < SAMPLE_FIRST_MIN_RECIPIENTS;
+
+  // WARNING: automatically enable Sample-first for new drafts targeting a newly imported List on Amazon SES until the member manually overrides the toggle; always clear it when switching to a non-SES Provider Connection.
+  useEffect(() => {
+    if (!isSes) {
+      if (form.getFieldValue("sampleFirst")) {
+        form.setFieldValue("sampleFirst", false);
+      }
+
+      return;
+    }
+
+    if (sampleFirstTouched.current) {
+      return;
+    }
+
+    const shouldDefaultOn = importedLists.length > 0;
+
+    if (form.getFieldValue("sampleFirst") !== shouldDefaultOn) {
+      form.setFieldValue("sampleFirst", shouldDefaultOn);
+    }
+  }, [form, importedLists.length, isSes]);
 
   const connectionOptions = useMemo<readonly SearchablePickerOption[]>(
     () =>
@@ -631,8 +797,8 @@ export const CampaignForm = ({
         </form.Field>
       </SettingsSection>
       <SettingsSection
-        about="Both toggles start off so emails stay plain unless you choose to measure engagement."
-        title="Tracking"
+        about="Sample-first sending protects newly imported lists on Amazon SES; tracking toggles stay off unless you turn them on."
+        title="Delivery & tracking"
       >
         <div className="flex flex-col gap-4">
           {hostedBlocked ? (
@@ -661,6 +827,52 @@ export const CampaignForm = ({
           ) : null}
 
           <div className="divide-y divide-kumo-hairline rounded-xl border border-kumo-hairline bg-kumo-base px-4">
+            <form.Field name="sampleFirst">
+              {(field) => {
+                const effectiveChecked =
+                  isSes && !tooSmallForSample && field.state.value;
+
+                return (
+                  <div className="flex items-start justify-between gap-6 py-4">
+                    <div className="flex flex-col gap-1">
+                      <label
+                        className="text-sm font-medium text-kumo-strong"
+                        htmlFor={sampleFirstId}
+                        id={sampleFirstLabelId}
+                      >
+                        Sample-first sending
+                      </label>
+                      <span
+                        className="text-sm text-kumo-subtle"
+                        id={sampleFirstDescId}
+                      >
+                        {sampleFirstDescription({
+                          connection,
+                          effectiveChecked,
+                          importedLists,
+                          recipientCount,
+                          tooSmall: tooSmallForSample,
+                        })}
+                      </span>
+                    </div>
+                    <div className="pt-0.5">
+                      <Switch
+                        aria-describedby={sampleFirstDescId}
+                        aria-labelledby={sampleFirstLabelId}
+                        checked={effectiveChecked}
+                        disabled={!isSes || tooSmallForSample}
+                        id={sampleFirstId}
+                        onCheckedChange={(checked) => {
+                          sampleFirstTouched.current = true;
+                          field.handleChange(checked);
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              }}
+            </form.Field>
+
             <form.Field name="trackOpens">
               {(field) => (
                 <div className="flex items-start justify-between gap-6 py-4">

@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  campaignAutoPausedEmailContent,
+  campaignAutoPausedEmailSubject,
   EMAIL_LOGO_PATH,
   emailVerificationContent,
   invitationEmailContent,
@@ -189,5 +191,33 @@ describe("system email rendering", () => {
 
     assert.notInclude(rendered.html, "alert(1)");
     assert.notInclude(rendered.html, "<a ");
+  });
+
+  it("renders campaign auto-pause alerts with escaped subjects, details, and safe links", () => {
+    const rendered = campaignAutoPausedEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      campaignSubject: "December <Roast> & Drop",
+      campaignUrl:
+        "https://app.mailquilt.example/campaigns/cmp_01h455vb4pex5vsknk084sn02q",
+      detail: "Complaint rate reached 0.28% (4 of 1420 sent, limit: 0.2%).",
+      organizationName: "Acme <HQ>",
+      reason: "complaint-rate",
+      remaining: 3380,
+    });
+
+    assert.strictEqual(
+      rendered.subject,
+      campaignAutoPausedEmailSubject("Acme <HQ>")
+    );
+    assert.notInclude(rendered.html, "<Roast>");
+    assert.notInclude(rendered.html, "<HQ>");
+    assert.include(rendered.html, "December &lt;Roast&gt; &amp; Drop");
+    assert.include(rendered.html, "0.28%");
+    assert.include(rendered.html, "3,380 unsent");
+    assert.include(rendered.html, "Review campaign");
+    assert.include(
+      rendered.text,
+      "https://app.mailquilt.example/campaigns/cmp_01h455vb4pex5vsknk084sn02q"
+    );
   });
 });

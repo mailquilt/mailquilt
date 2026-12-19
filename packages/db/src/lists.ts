@@ -46,6 +46,8 @@ const SavedListSchema = Schema.Struct({
   createdAt: Schema.DateTimeUtc,
   doubleOptIn: Schema.Boolean,
   id: ListIdSchema,
+  lastImportedAt: Schema.NullOr(Schema.DateTimeUtc),
+  lastSentAt: Schema.NullOr(Schema.DateTimeUtc),
   name: ListName,
   signupFormEnabled: Schema.Boolean,
   signupFormSlug: Schema.NullOr(SignupFormSlug),
@@ -79,6 +81,8 @@ const listColumns = {
   createdAt: lists.createdAt,
   doubleOptIn: lists.doubleOptIn,
   id: lists.id,
+  lastImportedAt: lists.lastImportedAt,
+  lastSentAt: lists.lastSentAt,
   name: lists.name,
   pending: countWithStatus("pending"),
   signupFormEnabled: lists.signupFormEnabled,
@@ -97,6 +101,8 @@ interface ListRow {
   readonly confirmationProviderConnectionId: string | null;
   readonly signupFormEnabled: boolean;
   readonly signupFormSlug: string | null;
+  readonly lastImportedAt: Date | null;
+  readonly lastSentAt: Date | null;
   readonly createdAt: Date;
   readonly subscribed: number;
   readonly pending: number;
@@ -123,6 +129,12 @@ const toSavedList = (row: ListRow) => ({
   createdAt: DateTime.fromDateUnsafe(row.createdAt),
   doubleOptIn: row.doubleOptIn,
   id: row.id,
+  lastImportedAt:
+    row.lastImportedAt === null
+      ? null
+      : DateTime.fromDateUnsafe(row.lastImportedAt),
+  lastSentAt:
+    row.lastSentAt === null ? null : DateTime.fromDateUnsafe(row.lastSentAt),
   name: row.name,
   signupFormEnabled: row.signupFormEnabled,
   signupFormSlug: row.signupFormSlug,
@@ -413,6 +425,8 @@ export const ListsLive = Layer.effect(
                   confirmationSubject,
                   doubleOptIn,
                   id,
+                  lastImportedAt: null,
+                  lastSentAt: null,
                   name: input.name,
                   organizationId: organization,
                 })
@@ -428,6 +442,8 @@ export const ListsLive = Layer.effect(
                   createdAt: created?.createdAt ?? new Date(Number.NaN),
                   doubleOptIn,
                   id,
+                  lastImportedAt: null,
+                  lastSentAt: null,
                   name: input.name,
                   pending: 0,
                   signupFormEnabled: false,

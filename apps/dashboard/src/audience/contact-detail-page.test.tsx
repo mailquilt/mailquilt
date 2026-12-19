@@ -34,6 +34,8 @@ const WEEKLY_LIST = {
   createdAt: "2026-03-01T09:00:00.000Z",
   doubleOptIn: false,
   id: "lst_01h455vb4pex5vsknk084sn02q",
+  lastImportedAt: null,
+  lastSentAt: null,
   name: "Weekly roast notes",
   signupFormUrl: null,
   subscriptions: { pending: 0, subscribed: 12, unsubscribed: 1 },

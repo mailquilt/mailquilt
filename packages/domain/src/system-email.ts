@@ -1,3 +1,4 @@
+import type { AutoPauseReason } from "./campaign-guardrails.ts";
 import { escapeHtml } from "./html-scan.ts";
 import { INVITATION_LIFETIME_DAYS } from "./invitation.ts";
 import type { Role } from "./organization.ts";
@@ -37,6 +38,10 @@ export const securityAlertEmailSubject = (
   organizationName: string,
   action: string
 ) => `Security alert for ${organizationName}: ${action}`;
+
+/** The subject of an automatic Campaign pause alert sent to an Organization's owners. */
+export const campaignAutoPausedEmailSubject = (organizationName: string) =>
+  `Campaign paused automatically in ${organizationName}`;
 
 /** Public path where the official dark-background Mailquilt logo PNG is served for app emails. */
 export const EMAIL_LOGO_PATH = "/mailquilt-logo-dark.png";
@@ -573,5 +578,102 @@ export const providerTestEmailContent = (input: {
       "",
       `It was sent through your provider connection "${input.connectionName}" (${input.providerDetail}). If you can read it, the connection works.`,
     ].join("\n"),
+  };
+};
+
+const autoPauseReasonLabel = (reason: AutoPauseReason) => {
+  if (reason === "complaint-rate") {
+    return "Complaint rate exceeded 0.2%";
+  }
+
+  if (reason === "hard-bounce-rate") {
+    return "Hard-bounce rate exceeded 5%";
+  }
+
+  return "5% sample check exceeded deliverability limits";
+};
+
+/**
+ * Renders the HTML and plain-text parts of an automatic Campaign pause alert
+ * email sent to an Organization's owners. Never includes Contact addresses.
+ */
+export const campaignAutoPausedEmailContent = (input: {
+  readonly appOrigin?: string | null | undefined;
+  readonly campaignSubject: string;
+  readonly campaignUrl?: string | null | undefined;
+  readonly detail: string;
+  readonly organizationName: string;
+  readonly reason: AutoPauseReason;
+  readonly remaining: number;
+}) => {
+  const subject = campaignAutoPausedEmailSubject(input.organizationName);
+  const reasonLabel = autoPauseReasonLabel(input.reason);
+  const remainingLabel = `${input.remaining.toLocaleString("en-US")} unsent`;
+
+  const rows: DetailRow[] = [
+    { emphasis: true, label: "Campaign", value: input.campaignSubject },
+    { label: "Trigger", value: reasonLabel },
+    { label: "Details", value: input.detail },
+    { label: "Remaining", value: remainingLabel },
+  ];
+
+  const trimmedUrl = input.campaignUrl?.trim() ?? "";
+
+  const safeCampaignHref =
+    trimmedUrl === "" ? null : safeActionHref(trimmedUrl);
+
+  const textLines = [
+    `Campaign paused automatically — ${input.organizationName}`,
+    "",
+    `Mailquilt automatically paused a sending campaign in ${input.organizationName} to protect your sender reputation:`,
+    "",
+    `Campaign: ${input.campaignSubject}`,
+    `Trigger: ${reasonLabel}`,
+    `Details: ${input.detail}`,
+    `Remaining: ${remainingLabel}`,
+  ];
+
+  if (safeCampaignHref !== null) {
+    textLines.push(
+      "",
+      "Inspect the campaign report to resume or cancel it:",
+      "",
+      safeCampaignHref
+    );
+  }
+
+  textLines.push(
+    "",
+    "No further emails will be sent for this campaign unless a member reviews the report and resumes sending."
+  );
+
+  const actionHtml =
+    safeCampaignHref === null
+      ? ""
+      : renderActionSection({
+          buttonLabel: "Review campaign",
+          kind: "action",
+          url: safeCampaignHref,
+        });
+
+  const bodyHtml = `${escapeHtml(
+    `Mailquilt automatically paused a sending campaign in ${input.organizationName} to protect your sender reputation.`
+  )}${renderDetailsSection({ kind: "details", rows })}${actionHtml}`;
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml,
+      heading: "Campaign paused",
+      headingMuted: input.organizationName,
+      note: "No further emails will be sent for this campaign unless a member reviews the report and resumes sending.",
+      preheader: input.detail,
+      section: {
+        kind: "none",
+      },
+      title: subject,
+    }),
+    subject,
+    text: textLines.join("\n"),
   };
 };

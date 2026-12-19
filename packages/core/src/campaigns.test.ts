@@ -53,6 +53,7 @@ import { SesProvider } from "./ses-provider.ts";
 import { SignedTokens } from "./signed-tokens.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
 import { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
+import { SystemMailer } from "./system-mailer.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const CAMPAIGN_ID = CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02q");
@@ -122,9 +123,15 @@ const makeCampaign = (
     html: "<p>Hello</p>",
     id: CAMPAIGN_ID,
     listIds: [LIST_ID],
+    pauseDetail: null,
+    pauseReason: null,
     providerConnectionId: CONN_ID,
     recipients: { failed: 0, sent: 0, total: 2 },
     replyTo: null,
+    sampleEvaluateAt: null,
+    sampleEvaluatedAt: null,
+    sampleFirst: false,
+    sampleSize: null,
     schedule: overrides?.schedule ?? null,
     sendingStartedAt: CREATED_AT,
     sentAt: null,
@@ -206,6 +213,8 @@ const commonBatchLayers = Layer.mergeAll(
   }),
   Layer.succeed(PublicUrl, { origin: "https://app.acme.example" }),
   Layer.succeed(Queue, { enqueue: unused }),
+  Layer.succeed(Scheduler, { schedule: unused }),
+  Layer.succeed(SystemMailer, { send: unused }),
   Layer.succeed(SendingDomains, {
     create: unused,
     find: unused,
@@ -266,6 +275,7 @@ describe("campaign sending and resume reliability", () => {
                 countRecipients: unused,
                 create: unused,
                 duplicate: unused,
+                evaluateSample: unused,
                 get: () => Effect.succeed(sending),
                 missSchedule: unused,
                 overview: unused,
@@ -350,6 +360,7 @@ describe("campaign sending and resume reliability", () => {
                   countRecipients: unused,
                   create: unused,
                   duplicate: unused,
+                  evaluateSample: unused,
                   get: () => Effect.succeed(makeCampaign(status)),
                   missSchedule: unused,
                   overview: unused,
@@ -429,6 +440,7 @@ describe("campaign sending and resume reliability", () => {
                 countRecipients: unused,
                 create: unused,
                 duplicate: unused,
+                evaluateSample: unused,
                 get: () => Effect.succeed(makeCampaign("sending")),
                 missSchedule: unused,
                 overview: unused,
@@ -529,6 +541,7 @@ describe("campaign sending and resume reliability", () => {
                 countRecipients: unused,
                 create: unused,
                 duplicate: unused,
+                evaluateSample: unused,
                 get: () => Effect.succeed(makeCampaign("sending")),
                 missSchedule: unused,
                 overview: unused,
@@ -668,6 +681,7 @@ describe("campaign sending and resume reliability", () => {
             countRecipients: unused,
             create: unused,
             duplicate: unused,
+            evaluateSample: unused,
             get: () => Effect.succeed(makeCampaign("draft")),
             missSchedule: unused,
             overview: unused,
@@ -770,6 +784,7 @@ describe("campaign sending and resume reliability", () => {
                 countRecipients: unused,
                 create: unused,
                 duplicate: unused,
+                evaluateSample: unused,
                 get: () =>
                   Effect.succeed(
                     makeCampaign("scheduled", {

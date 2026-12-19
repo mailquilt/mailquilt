@@ -159,8 +159,8 @@
   --mq-control-border: #4a4a55;
   --mq-focus-border: rgb(240 246 252 / 0.6);
   --mq-focus-halo: rgb(240 246 252 / 0.12);
-  --mq-warn: #f59e0b;
-  --mq-ok: #22c55e;
+  --mq-warn: #fbbf24;
+  --mq-ok: #4ade80;
 
   --text-color-kumo-default: #e4e4e7;
   --text-color-kumo-strong: #f0f6fc;
@@ -2294,6 +2294,28 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
 .mq-report-seg-other {
   background: var(--mq-patch-grey);
   border-radius: 2px;
+}
+
+.mq-sample-track {
+  display: flex;
+  height: 0.375rem;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 0.1875rem;
+  gap: 2px;
+  background: var(--color-kumo-fill);
+}
+
+.mq-sample-seg-ok {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--mq-ok);
+}
+
+.mq-sample-seg-warn {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--mq-warn);
 }
 
 .mq-stat-value-lg {

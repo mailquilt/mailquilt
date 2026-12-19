@@ -835,7 +835,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.create",
     {
       description:
-        "Creates a new draft Campaign targeting up to 20 included Lists and 20 excluded Lists (HTML capped at 60 KiB UTF-8 JSON).",
+        "Creates a new draft Campaign targeting up to 20 included Lists and 20 excluded Lists (HTML capped at 60 KiB UTF-8 JSON), with optional open/click tracking and Amazon SES Sample-first sending.",
       summary: "Create a Campaign",
     },
   ],
@@ -922,7 +922,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.resume",
     {
       description:
-        "Resumes a paused Campaign (re-queueing remaining batches after a pause or interruption) after re-checking its Sending Domain.",
+        "Resumes a paused Campaign (re-queueing remaining batches after a manual or automatic pause, and recording an explicit auto-pause override when resuming an auto-paused Campaign) after re-checking its Sending Domain.",
       summary: "Resume a Campaign",
     },
   ],

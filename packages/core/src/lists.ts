@@ -45,6 +45,8 @@ export interface SavedList {
   readonly confirmationEmail: ConfirmationEmail;
   readonly signupFormEnabled: boolean;
   readonly signupFormSlug: string | null;
+  readonly lastImportedAt: DateTime.Utc | null;
+  readonly lastSentAt: DateTime.Utc | null;
   readonly createdAt: DateTime.Utc;
   readonly subscriptions: {
     readonly subscribed: number;
@@ -123,6 +125,8 @@ const toPublicList = (saved: SavedList, origin: string) =>
     createdAt: saved.createdAt,
     doubleOptIn: saved.doubleOptIn,
     id: saved.id,
+    lastImportedAt: saved.lastImportedAt,
+    lastSentAt: saved.lastSentAt,
     name: saved.name,
     signupFormUrl:
       saved.signupFormEnabled && saved.signupFormSlug !== null
