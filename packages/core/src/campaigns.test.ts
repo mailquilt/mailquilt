@@ -56,6 +56,7 @@ import { SignedTokens } from "./signed-tokens.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
 import { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
 import { SystemMailer } from "./system-mailer.ts";
+import { TransactionalMessages } from "./transactional-messages.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const CAMPAIGN_ID = CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02q");
@@ -168,6 +169,7 @@ const smtpOpened = (password: string) =>
     connection: new SmtpConnection({
       createdAt: CREATED_AT,
       defaultForCampaigns: true,
+      defaultForTransactional: true,
       emailsPerMinute: 60,
       from: { email: "news@acme.example", name: "Acme" },
       id: CONN_ID,
@@ -270,6 +272,18 @@ const commonBatchLayers = Layer.mergeAll(
   Layer.succeed(AddressVerifier, {
     validateCredentials: unused,
     verify: unused,
+  }),
+  Layer.succeed(TransactionalMessages, {
+    claim: unused,
+    createAndEnqueue: unused,
+    findBlockingSuppression: unused,
+    findByIdempotencyKey: unused,
+    get: unused,
+    loadForDelivery: unused,
+    pruneExpiredIdempotencyKeys: unused,
+    putBack: unused,
+    recordFailed: unused,
+    recordSent: unused,
   })
 );
 
@@ -406,7 +420,10 @@ describe("campaign sending and resume reliability", () => {
                 Layer.succeed(ProviderConnections, {
                   all: unusedEffect,
                   create: unused,
+                  defaultForTransactional: unusedEffect,
+                  get: unused,
                   makeCampaignDefault: unused,
+                  makeTransactionalDefault: unused,
                   remove: unused,
                   takeSendSlot: () => {
                     slotTakes += 1;
@@ -481,7 +498,10 @@ describe("campaign sending and resume reliability", () => {
               Layer.succeed(ProviderConnections, {
                 all: unusedEffect,
                 create: unused,
+                defaultForTransactional: unusedEffect,
+                get: unused,
                 makeCampaignDefault: unused,
+                makeTransactionalDefault: unused,
                 remove: unused,
                 takeSendSlot: (_id, _interval, now) => {
                   slotCalls += 1;
@@ -579,7 +599,10 @@ describe("campaign sending and resume reliability", () => {
               Layer.succeed(ProviderConnections, {
                 all: unusedEffect,
                 create: unused,
+                defaultForTransactional: unusedEffect,
+                get: unused,
                 makeCampaignDefault: unused,
+                makeTransactionalDefault: unused,
                 remove: unused,
                 takeSendSlot: (_id, _interval, now) => {
                   slotCalls += 1;
@@ -783,7 +806,10 @@ describe("campaign sending and resume reliability", () => {
               Layer.succeed(ProviderConnections, {
                 all: unusedEffect,
                 create: unused,
+                defaultForTransactional: unusedEffect,
+                get: unused,
                 makeCampaignDefault: unused,
+                makeTransactionalDefault: unused,
                 remove: unused,
                 takeSendSlot: unused,
                 update: unused,

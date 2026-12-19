@@ -17,6 +17,7 @@ import {
   signedTokensLayer,
   SystemMailerConfig,
   SystemMailerLive,
+  TransactionalMessages,
   UpdateChecker,
   updateCheckerDisabled,
 } from "@repo/core";
@@ -506,6 +507,10 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           Context.get(databasePorts, DeliveryEventPartitions)
         ),
         Context.add(SecurityEvents, Context.get(databasePorts, SecurityEvents)),
+        Context.add(
+          TransactionalMessages,
+          Context.get(databasePorts, TransactionalMessages)
+        ),
         Context.add(
           QueueWorker,
           queueWorker(Context.merge(databasePorts, fakes))

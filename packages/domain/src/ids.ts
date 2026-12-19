@@ -292,3 +292,15 @@ export type IntegrationId = typeof IntegrationIdSchema.Type;
 export const newIntegrationId = newId("int").pipe(
   Effect.map((id) => IntegrationIdSchema.make(id))
 );
+
+/** A Transactional Message's ID, `trx_…`. */
+export const TransactionalMessageIdSchema = Schema.String.check(
+  hasPrefix("trx")
+).pipe(Schema.brand("TransactionalMessageId"));
+
+export type TransactionalMessageId = typeof TransactionalMessageIdSchema.Type;
+
+/** A new Transactional Message ID. IDs made later sort after earlier ones. */
+export const newTransactionalMessageId = newId("trx").pipe(
+  Effect.map((id) => TransactionalMessageIdSchema.make(id))
+);

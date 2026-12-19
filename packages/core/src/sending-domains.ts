@@ -14,8 +14,9 @@ import {
   SendingDomainNameTooLong,
   SendingDomainNotReady,
   SendingDomainRequired,
+  TRANSACTIONAL_DNS_CACHE_TTL_MINUTES,
 } from "@repo/domain";
-import { Context, Effect, Option } from "effect";
+import { Context, DateTime, Duration, Effect, Option } from "effect";
 
 import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
@@ -216,6 +217,57 @@ export const requireReadySendingDomain = (from: string) =>
 
     if (Option.isNone(found)) {
       return yield* new SendingDomainRequired({ domain });
+    }
+
+    const checked = yield* checkAndSave(found.value).pipe(
+      Effect.catchTag("SendingDomainNotFound", () =>
+        Effect.fail(new SendingDomainRequired({ domain }))
+      )
+    );
+
+    if (checked.check?.status === "blocked") {
+      return yield* new SendingDomainNotReady({
+        domain,
+        sendingDomainId: checked.id,
+      });
+    }
+  });
+
+const TRANSACTIONAL_DNS_CACHE_TTL = Duration.minutes(
+  TRANSACTIONAL_DNS_CACHE_TTL_MINUTES
+);
+
+const isFreshVerifiedCheck = (
+  check: typeof SendingDomainCheck.Type | null,
+  now: DateTime.Utc
+) =>
+  check !== null &&
+  check.status !== "blocked" &&
+  DateTime.isLessThan(
+    now,
+    DateTime.addDuration(check.checkedAt, TRANSACTIONAL_DNS_CACHE_TTL)
+  );
+
+/**
+ * Checks that `from`'s domain is an Organization Sending Domain whose DNS
+ * passes DKIM and DMARC, using the stored `last_check` when it passed and is
+ * younger than 15 minutes, and falling back to a live `Dns` lookup (and
+ * updating `last_check`) on cache miss, expiry, or previous failure (ADR 0025).
+ */
+export const requireReadySendingDomainCached = (from: string) =>
+  Effect.gen(function* requireReadyDomainCached() {
+    const domains = yield* SendingDomains;
+    const domain = domainOf(from);
+    const found = yield* domains.find(domain);
+
+    if (Option.isNone(found)) {
+      return yield* new SendingDomainRequired({ domain });
+    }
+
+    const now = yield* DateTime.now;
+
+    if (isFreshVerifiedCheck(found.value.check, now)) {
+      return;
     }
 
     const checked = yield* checkAndSave(found.value).pipe(

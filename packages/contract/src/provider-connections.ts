@@ -313,6 +313,24 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
     )
   )
   .add(
+    HttpApiEndpoint.put(
+      "makeTransactionalDefault",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/transactional-default",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          RecentSignInRequiredError,
+          ProviderConnectionNotFoundError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        success: ProviderConnectionSchema,
+      }
+    )
+  )
+  .add(
     HttpApiEndpoint.get(
       "sesNotificationsUrl",
       "/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url",

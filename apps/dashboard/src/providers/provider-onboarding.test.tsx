@@ -53,6 +53,7 @@ const SES_INSPECTION = {
 const CREATED_SES = {
   createdAt: "2026-12-08T10:05:00.000Z",
   defaultForCampaigns: false,
+  defaultForTransactional: false,
   emailsPerMinute: null,
   from: { email: "news@acme.example", name: null },
   id: "pcn_01h455vb4pex5vsknk084sn02r",
@@ -69,6 +70,7 @@ const CREATED_SES = {
 const CREATED_SES_ROLE = {
   createdAt: "2026-12-08T10:05:00.000Z",
   defaultForCampaigns: false,
+  defaultForTransactional: false,
   emailsPerMinute: null,
   from: { email: "news@acme.example", name: null },
   id: "pcn_01h455vb4pex5vsknk084sn02t",

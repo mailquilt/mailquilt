@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-const SendFailureReasonSchema = Schema.Literals([
+export const SendFailureReasonSchema = Schema.Literals([
   "blocked",
   "host-not-found",
   "unreachable",

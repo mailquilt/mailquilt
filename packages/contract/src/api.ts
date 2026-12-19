@@ -20,6 +20,7 @@ import { SuppressionsApi } from "./suppressions.ts";
 import { SystemApi } from "./system.ts";
 import { TagsApi } from "./tags.ts";
 import { TemplatesApi } from "./templates.ts";
+import { TransactionalApi } from "./transactional.ts";
 
 /**
  * The public API. Every group is served under `/api` (ADR 0004): add new
@@ -43,6 +44,7 @@ export class MailquiltApi extends HttpApi.make("mailquilt")
   .add(SecurityEventsApi)
   .add(SendingDomainsApi)
   .add(CampaignsApi)
+  .add(TransactionalApi)
   .add(TemplatesApi)
   .add(ImagesApi)
   .add(InstanceApi)

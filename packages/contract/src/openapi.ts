@@ -132,6 +132,8 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["templates.list", requireScope("campaigns:read")],
   ["templates.remove", requireScope("campaigns:write")],
   ["templates.update", requireScope("campaigns:write")],
+  ["transactional.get", requireScope("transactional:read")],
+  ["transactional.send", requireScope("transactional:send")],
 ]);
 
 const SESSION_ONLY_OPERATIONS = new Set([
@@ -178,6 +180,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "providerConnections.inspect",
   "providerConnections.list",
   "providerConnections.makeCampaignDefault",
+  "providerConnections.makeTransactionalDefault",
   "providerConnections.sendTestEmail",
   "providerConnections.sesNotificationsUrl",
   "providerConnections.update",
@@ -823,6 +826,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     },
   ],
   [
+    "providerConnections.makeTransactionalDefault",
+    {
+      description:
+        "Sets this Provider Connection as the Organization's default for Transactional Messages. Requires admin or owner role and a sign-in within the last 10 minutes.",
+      summary: "Set default Transactional Provider",
+    },
+  ],
+  [
     "providerConnections.sesNotificationsUrl",
     {
       description:
@@ -1109,6 +1120,22 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     },
   ],
   [
+    "transactional.send",
+    {
+      description:
+        "Validates a single-recipient Transactional Message synchronously (suspension, optional 24-hour `Idempotency-Key` header, Template or inline merge-tag rendering, bounce/complaint Suppressions while ignoring Subscriptions and Opt-outs, and 15-minute cached Sending Domain DKIM/DMARC) and enqueues it onto the high-priority `send-transactional` queue before returning `202 Accepted`.",
+      summary: "Send a Transactional Message",
+    },
+  ],
+  [
+    "transactional.get",
+    {
+      description:
+        "Returns delivery status (`queued`, `sending`, `sent`, or `failed`), timestamps, provider message ID, and failure or bounce/complaint details for one Transactional Message.",
+      summary: "Get a Transactional Message",
+    },
+  ],
+  [
     "images.list",
     {
       description:
@@ -1282,6 +1309,10 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   [
     "campaigns",
     "One-time emails targeting included and excluded Lists and Segments with live DNS checks, scheduling, pause/resume/cancel, previews, and reports.",
+  ],
+  [
+    "transactional",
+    "Application-triggered single-recipient Transactional Messages validated synchronously and delivered on a dedicated high-priority queue with 24-hour idempotency keys and SES bounce/complaint feedback.",
   ],
   [
     "templates",

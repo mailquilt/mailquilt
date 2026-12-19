@@ -90,6 +90,8 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   ["templates.list", ["campaigns:read"]],
   ["templates.remove", ["campaigns:write"]],
   ["templates.update", ["campaigns:write"]],
+  ["transactional.get", ["transactional:read"]],
+  ["transactional.send", ["transactional:send"]],
 ]);
 
 const EXPECTED_SESSION_ONLY_OPERATIONS = [
@@ -136,6 +138,7 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "providerConnections.inspect",
   "providerConnections.list",
   "providerConnections.makeCampaignDefault",
+  "providerConnections.makeTransactionalDefault",
   "providerConnections.sendTestEmail",
   "providerConnections.sesNotificationsUrl",
   "providerConnections.update",

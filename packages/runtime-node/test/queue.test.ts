@@ -25,11 +25,13 @@ import {
   SEND_BATCH_SIZE,
   SendCampaignBatch,
   SendingDomains,
+  SendTransactionalMessage,
   SesProvider,
   SignedTokens,
   SmtpProvider,
   StartScheduledCampaign,
   SystemMailer,
+  TransactionalMessages,
 } from "@repo/core";
 import { DatabaseLive } from "@repo/db";
 import { migrateDatabase } from "@repo/db/migrate";
@@ -38,6 +40,7 @@ import {
   CampaignIdSchema,
   ContactImportIdSchema,
   OrganizationIdSchema,
+  TransactionalMessageIdSchema,
 } from "@repo/domain";
 import { SEND_TIMEOUT_SECONDS } from "@repo/providers/smtp";
 import {
@@ -83,6 +86,8 @@ import {
   QueueWorkersLive,
   runMaintenanceJob,
   runPgBossMigration,
+  TRANSACTIONAL_QUEUE,
+  TRANSACTIONAL_QUEUE_OPTIONS,
 } from "../src/queue.ts";
 import type { BossErrorEvent } from "../src/queue.ts";
 
@@ -269,6 +274,51 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
         assert.deepStrictEqual(
           jobs.map((job) => job.data.batch),
           [1]
+        );
+      })
+  );
+
+  it.effect(
+    "routes SendTransactionalMessage onto the dedicated send-transactional queue transactionally",
+    () =>
+      Effect.gen(function* routesTransactionalQueue() {
+        const url = yield* emptyDatabase;
+
+        const messageId = TransactionalMessageIdSchema.make(
+          "trx_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const organizationId = OrganizationIdSchema.make(
+          "org_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const rows = yield* Effect.gen(function* enqueueTransactional() {
+          const sql = yield* SqlClient.SqlClient;
+          const queue = yield* Queue;
+
+          yield* sql.withTransaction(
+            queue.enqueue([
+              new SendTransactionalMessage({ messageId, organizationId }),
+              batch(7),
+            ])
+          );
+
+          return yield* sql<{
+            readonly name: string;
+            readonly data: { readonly _tag: string };
+          }>`
+            select name, data
+            from pgboss.job
+            order by name asc
+          `.withoutTransform;
+        }).pipe(Effect.provide(queueIn(url)));
+
+        assert.deepStrictEqual(
+          rows.map((row) => ({ name: row.name, tag: row.data._tag })),
+          [
+            { name: MESSAGES_QUEUE, tag: "SendCampaignBatch" },
+            { name: TRANSACTIONAL_QUEUE, tag: "SendTransactionalMessage" },
+          ]
         );
       })
   );
@@ -529,6 +579,9 @@ const consumerPorts = (
     Layer.mock(SignedTokens, {}),
     Layer.mock(SmtpProvider, {}),
     Layer.mock(SystemMailer, {}),
+    Layer.mock(TransactionalMessages, {
+      pruneExpiredIdempotencyKeys: () => Effect.succeed(0),
+    }),
     deploymentModeLayer(false)
   );
 
@@ -887,11 +940,13 @@ describe("QueueWorkersLive and maintenance", () => {
 
         assert.deepStrictEqual(events, [
           "partitions:createAhead",
+          `work:${TRANSACTIONAL_QUEUE}`,
           `work:${MESSAGES_QUEUE}`,
           `work:${MAINTENANCE_QUEUE}`,
           `schedule:${MAINTENANCE_QUEUE}`,
           `offWork:${MAINTENANCE_QUEUE}:worker-${MAINTENANCE_QUEUE}:false`,
           `offWork:${MESSAGES_QUEUE}:worker-${MESSAGES_QUEUE}:false`,
+          `offWork:${TRANSACTIONAL_QUEUE}:worker-${TRANSACTIONAL_QUEUE}:false`,
         ]);
         assert.deepStrictEqual(schedules, [
           {
@@ -1142,6 +1197,10 @@ describe("QueueWorkersLive and maintenance", () => {
           graceful: true,
           timeout: BOSS_STOP_TIMEOUT_MS,
         });
+        assert.deepStrictEqual(
+          created.find((entry) => entry.name === TRANSACTIONAL_QUEUE)?.options,
+          TRANSACTIONAL_QUEUE_OPTIONS
+        );
         assert.deepStrictEqual(
           created.find((entry) => entry.name === MAINTENANCE_QUEUE)?.options,
           MAINTENANCE_QUEUE_OPTIONS

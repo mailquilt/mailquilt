@@ -21,6 +21,7 @@ import type {
   SuppressionId,
   TagId,
   TemplateId,
+  TransactionalMessageId,
 } from "@repo/domain";
 import {
   INVITATION_SEND_LIMIT,
@@ -30,6 +31,7 @@ import {
   MAGIC_LINK_EMAIL_SUBJECT,
   RoleSchema,
   SIGN_UP_CLOSED,
+  TransactionalMessageIdSchema,
   VERIFICATION_EMAIL_SUBJECT,
 } from "@repo/domain";
 import { DateTime, Effect, Redacted, Schema, Stream } from "effect";
@@ -117,6 +119,7 @@ interface RoleTarget {
   readonly suppressionId: SuppressionId;
   readonly tagId: TagId;
   readonly templateId: TemplateId;
+  readonly transactionalMessageId: TransactionalMessageId;
 }
 
 type EndpointCall = (
@@ -776,6 +779,34 @@ const TENANT_ENDPOINT_ROLES = {
         }),
       role: "admin",
     },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/transactional-default":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.makeTransactionalDefault({
+          params: { organizationId, providerConnectionId },
+        }),
+      role: "admin",
+    },
+  "POST /api/organizations/:organizationId/transactional/send": {
+    call: (client, { organizationId }) =>
+      client.transactional.send({
+        headers: {},
+        params: { organizationId },
+        payload: {
+          html: "<p>Role test</p>",
+          subject: "Role test",
+          to: "recipient@example.com",
+        },
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/transactional/:messageId": {
+    call: (client, { organizationId, transactionalMessageId }) =>
+      client.transactional.get({
+        params: { messageId: transactionalMessageId, organizationId },
+      }),
+    role: "member",
+  },
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
     {
       call: (client, { organizationId, providerConnectionId }) =>
@@ -1838,6 +1869,9 @@ layer(TestApp, { timeout: "2 minutes" })(
             suppressionId: suppression?.id ?? assert.fail(),
             tagId: tag.id,
             templateId: template.id,
+            transactionalMessageId: TransactionalMessageIdSchema.make(
+              "trx_01h455vb4pex5vsknk084sn02q"
+            ),
           };
 
           const runRefused = (

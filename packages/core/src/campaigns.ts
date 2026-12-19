@@ -100,6 +100,7 @@ import {
   openTrackingUrl,
   rewriteLinksForTracking,
 } from "./tracking.ts";
+import { deliverTransactionalMessage } from "./transactional-messages.ts";
 import { unsubscribeHeaders, unsubscribeUrl } from "./unsubscribe.ts";
 
 /** How many of a Campaign's recipients one queue message sends to. */
@@ -1690,6 +1691,10 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
 
     if (message._tag === "SendConfirmationEmail") {
       return yield* sendConfirmationEmail(message, attempt);
+    }
+
+    if (message._tag === "SendTransactionalMessage") {
+      return yield* deliverTransactionalMessage(message, attempt);
     }
 
     if (message._tag === "VerifySignupAddress") {

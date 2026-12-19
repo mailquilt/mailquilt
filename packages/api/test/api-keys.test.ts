@@ -286,6 +286,10 @@ const API_ENDPOINT_AUTH = {
     access: "api-key",
     scopes: ["campaigns:read"],
   },
+  "GET /api/organizations/:organizationId/transactional/:messageId": {
+    access: "api-key",
+    scopes: ["transactional:read"],
+  },
   "GET /health": { access: "public" },
   "POST /api/instance/organizations/:organizationId/suspend": {
     access: "session-only",
@@ -435,6 +439,10 @@ const API_ENDPOINT_AUTH = {
     access: "api-key",
     scopes: ["campaigns:write"],
   },
+  "POST /api/organizations/:organizationId/transactional/send": {
+    access: "api-key",
+    scopes: ["transactional:send"],
+  },
   "PUT /api/instance/settings/sign-up": { access: "session-only" },
   "PUT /api/instance/settings/system-mailer": { access: "session-only" },
   "PUT /api/instance/settings/telemetry": { access: "session-only" },
@@ -471,6 +479,8 @@ const API_ENDPOINT_AUTH = {
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId":
     { access: "session-only" },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/campaign-default":
+    { access: "session-only" },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/transactional-default":
     { access: "session-only" },
   "PUT /api/organizations/:organizationId/segments/:segmentId": {
     access: "api-key",

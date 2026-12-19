@@ -173,6 +173,20 @@ export class ProviderConnections extends Context.Service<
       never,
       CurrentOrganization
     >;
+    /** Reads one Provider Connection (without credentials) in the current Organization. */
+    readonly get: (
+      id: ProviderConnectionId
+    ) => Effect.Effect<
+      ProviderConnection,
+      ProviderConnectionNotFound,
+      CurrentOrganization
+    >;
+    /** The Organization's default Provider Connection for Transactional Messages, if one is set. */
+    readonly defaultForTransactional: Effect.Effect<
+      Option.Option<ProviderConnection>,
+      never,
+      CurrentOrganization
+    >;
     /**
      * Changes a connection, rechecking acting admin/owner under lock. Keeping
      * its saved credentials (`"keep"`) while its Provider, or where it sends
@@ -206,6 +220,21 @@ export class ProviderConnections extends Context.Service<
      * whether the default actually changed.
      */
     readonly makeCampaignDefault: (id: ProviderConnectionId) => Effect.Effect<
+      {
+        readonly changed: boolean;
+        readonly connection: ProviderConnection;
+      },
+      ProviderConnectionNotFound | OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    /**
+     * Makes a connection the Organization's default for Transactional Messages,
+     * in place of any other, rechecking acting admin/owner under lock and
+     * reporting whether the default actually changed.
+     */
+    readonly makeTransactionalDefault: (
+      id: ProviderConnectionId
+    ) => Effect.Effect<
       {
         readonly changed: boolean;
         readonly connection: ProviderConnection;
@@ -497,6 +526,41 @@ export const makeCampaignDefault = (id: ProviderConnectionId) =>
         }
 
         const summary = `Set "${saved.name}" as the default provider connection for campaigns.`;
+        yield* recordSecurityEvent(
+          "provider_connection_default_changed",
+          summary
+        );
+
+        return { changed: true as const, detail: summary, updated: saved };
+      })
+    );
+
+    if (changed) {
+      yield* notifyOrganizationOwners({
+        action: "Default provider connection changed",
+        detail,
+      });
+    }
+
+    return updated;
+  });
+
+/** Makes a Provider Connection the Organization's default for Transactional Messages. */
+export const makeTransactionalDefault = (id: ProviderConnectionId) =>
+  Effect.gen(function* makeOrganizationTransactionalDefault() {
+    yield* checkRecentSignIn;
+    const connections = yield* ProviderConnections;
+
+    const { changed, detail, updated } = yield* withSecurityEventTransaction(
+      Effect.gen(function* setTransactionalDefaultAndRecord() {
+        const { changed: defaultChanged, connection: saved } =
+          yield* connections.makeTransactionalDefault(id);
+
+        if (!defaultChanged) {
+          return { changed: false as const, detail: "", updated: saved };
+        }
+
+        const summary = `Set "${saved.name}" as the default provider connection for transactional messages.`;
         yield* recordSecurityEvent(
           "provider_connection_default_changed",
           summary

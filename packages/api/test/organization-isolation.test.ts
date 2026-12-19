@@ -7,7 +7,10 @@ import {
   signOpenToken,
 } from "@repo/core";
 import { SystemMailerOutbox } from "@repo/core/testing";
-import { OrganizationIdSchema } from "@repo/domain";
+import {
+  OrganizationIdSchema,
+  TransactionalMessageIdSchema,
+} from "@repo/domain";
 import type {
   ApiKeyId,
   CampaignId,
@@ -26,6 +29,7 @@ import type {
   SuppressionId,
   TagId,
   TemplateId,
+  TransactionalMessageId,
 } from "@repo/domain";
 import { sesBounce } from "@repo/providers/testing";
 import { Effect, Redacted, Stream } from "effect";
@@ -36,6 +40,7 @@ import { API_CSP } from "../src/security-headers.ts";
 import { signedInClient } from "./accounts.ts";
 import { assertPublicPageHeaders } from "./campaign-emails.ts";
 import { APP_URL, AppFetch, TEST_ENCRYPTION_KEYS, TestApp } from "./harness.ts";
+import { addReadySendingDomain } from "./ready-sending-domain.ts";
 import { notification, postSignedSns, SES_ACCOUNT } from "./sns-helpers.ts";
 
 type Client = Effect.Success<typeof signedInClient>;
@@ -59,6 +64,7 @@ interface Target {
   readonly suppressionId: SuppressionId;
   readonly tagId: TagId;
   readonly templateId: TemplateId;
+  readonly transactionalMessageId: TransactionalMessageId;
 }
 
 type TenantCall = (
@@ -675,6 +681,31 @@ const TENANT_ENDPOINTS = {
       client.providerConnections.makeCampaignDefault({
         params: { organizationId, providerConnectionId },
       }),
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/transactional-default":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.makeTransactionalDefault({
+        params: { organizationId, providerConnectionId },
+      }),
+  "POST /api/organizations/:organizationId/transactional/send": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.transactional.send({
+      headers: {},
+      params: { organizationId },
+      payload: {
+        html: "<p>Intruder</p>",
+        subject: "Intruder",
+        to: "intruder@example.com",
+      },
+    }),
+  "GET /api/organizations/:organizationId/transactional/:messageId": (
+    client: Client,
+    { organizationId, transactionalMessageId }: Target
+  ) =>
+    client.transactional.get({
+      params: { messageId: transactionalMessageId, organizationId },
+    }),
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
     (client: Client, { organizationId, providerConnectionId }: Target) =>
       client.providerConnections.sesNotificationsUrl({
@@ -964,6 +995,9 @@ const ownedData = (owner: Client) =>
       suppressionId: suppressions.suppressions[0]?.id ?? assert.fail(),
       tagId: tag.id,
       templateId: template.id,
+      transactionalMessageId: TransactionalMessageIdSchema.make(
+        "trx_01h455vb4pex5vsknk084sn02q"
+      ),
     } satisfies Target;
   });
 
@@ -1221,6 +1255,10 @@ layer(TestApp, { timeout: "2 minutes" })(
             .makeCampaignDefault({ params: foreign })
             .pipe(Effect.flip);
 
+          const madeTransactionalDefault = yield* outsider.providerConnections
+            .makeTransactionalDefault({ params: foreign })
+            .pipe(Effect.flip);
+
           const foreignSes = yield* owner.providerConnections.create({
             params: { organizationId: target.organizationId },
             payload: {
@@ -1250,6 +1288,10 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(removal._tag, "ProviderConnectionNotFound");
           assert.strictEqual(madeDefault._tag, "ProviderConnectionNotFound");
           assert.strictEqual(
+            madeTransactionalDefault._tag,
+            "ProviderConnectionNotFound"
+          );
+          assert.strictEqual(
             notificationsUrl._tag,
             "ProviderConnectionNotFound"
           );
@@ -1263,6 +1305,82 @@ layer(TestApp, { timeout: "2 minutes" })(
             connections.map((connection) => connection.id),
             [own.providerConnectionId]
           );
+        })
+    );
+
+    test.effect(
+      "never reaches another Organization's Transactional Messages, Provider Connections, or Templates via transactional endpoints",
+      () =>
+        Effect.gen(function* transactionalForeignIds() {
+          const owner = yield* signedInClient;
+          const outsider = yield* signedInClient;
+          const target = yield* ownedData(owner);
+          const own = yield* ownedData(outsider);
+          const ownParams = { organizationId: own.organizationId };
+          const targetParams = { organizationId: target.organizationId };
+
+          yield* addReadySendingDomain(
+            { client: owner, params: targetParams },
+            "owner-trx.example"
+          );
+          yield* addReadySendingDomain(
+            { client: outsider, params: ownParams },
+            "outsider-trx.example"
+          );
+
+          const accepted = yield* owner.transactional.send({
+            headers: {},
+            params: targetParams,
+            payload: {
+              fromEmail: "alerts@owner-trx.example",
+              html: "<p>Owner transactional</p>",
+              subject: "Owner secret",
+              to: "victim@example.com",
+            },
+          });
+
+          const foreignRead = yield* outsider.transactional
+            .get({
+              params: {
+                ...ownParams,
+                messageId: accepted.id,
+              },
+            })
+            .pipe(Effect.flip);
+
+          const foreignConnectionSend = yield* outsider.transactional
+            .send({
+              headers: {},
+              params: ownParams,
+              payload: {
+                fromEmail: "alerts@outsider-trx.example",
+                html: "<p>Hijack</p>",
+                providerConnectionId: target.providerConnectionId,
+                subject: "Hijack",
+                to: "victim@example.com",
+              },
+            })
+            .pipe(Effect.flip);
+
+          const foreignTemplateSend = yield* outsider.transactional
+            .send({
+              headers: {},
+              params: ownParams,
+              payload: {
+                fromEmail: "alerts@outsider-trx.example",
+                subject: "Hijack",
+                templateId: target.templateId,
+                to: "victim@example.com",
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(foreignRead._tag, "TransactionalMessageNotFound");
+          assert.strictEqual(
+            foreignConnectionSend._tag,
+            "ProviderConnectionNotFound"
+          );
+          assert.strictEqual(foreignTemplateSend._tag, "TemplateNotFound");
         })
     );
 

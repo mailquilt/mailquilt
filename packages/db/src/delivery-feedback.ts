@@ -42,6 +42,11 @@ interface ConfirmationDeliveryRow extends FeedbackTimestamps {
   readonly email: string;
 }
 
+interface TransactionalMessageRow extends FeedbackTimestamps {
+  readonly id: string;
+  readonly to_email: string;
+}
+
 const alreadyRecorded = (row: FeedbackTimestamps, kind: SesFeedbackKind) => {
   if (kind === "hard-bounce") {
     return row.hard_bounced_at !== null;
@@ -144,6 +149,13 @@ export const DeliveryFeedbackLive = Layer.effect(
                 and d.soft_bounced_at is not null
                 and d.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
                 and lower(d.email) = lower(${email})
+            ) + (
+              select count(*)
+              from transactional_messages t
+              where t.organization_id = ${organization}
+                and t.soft_bounced_at is not null
+                and t.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
+                and lower(t.to_email) = lower(${email})
             )
           ) >= ${SOFT_BOUNCES_TO_SUPPRESS}
           on conflict (organization_id, lower(email)) do update
@@ -195,6 +207,54 @@ export const DeliveryFeedbackLive = Layer.effect(
 
         yield* markConfirmationDelivery(organization, delivery, kind);
         yield* suppressIfNeeded(organization, delivery.email, kind);
+      });
+
+    const markTransactionalMessage = (
+      organization: OrganizationId,
+      message: TransactionalMessageRow,
+      kind: SesFeedbackKind
+    ) => {
+      if (kind === "hard-bounce") {
+        return db.execute(sql`
+          update transactional_messages
+          set hard_bounced_at = now(),
+              updated_at = now()
+          where organization_id = ${organization}
+            and id = ${message.id}
+        `);
+      }
+
+      if (kind === "soft-bounce") {
+        return db.execute(sql`
+          update transactional_messages
+          set soft_bounced_at = now(),
+              updated_at = now()
+          where organization_id = ${organization}
+            and id = ${message.id}
+        `);
+      }
+
+      return db.execute(sql`
+        update transactional_messages
+        set complained_at = now(),
+            updated_at = now()
+        where organization_id = ${organization}
+          and id = ${message.id}
+      `);
+    };
+
+    const recordForTransactional = (
+      organization: OrganizationId,
+      message: TransactionalMessageRow | undefined,
+      kind: SesFeedbackKind
+    ) =>
+      Effect.gen(function* recordForTransactionalMessage() {
+        if (message === undefined || alreadyRecorded(message, kind)) {
+          return;
+        }
+
+        yield* markTransactionalMessage(organization, message, kind);
+        yield* suppressIfNeeded(organization, message.to_email, kind);
       });
 
     // WARNING: an email has at most one event of each kind, tracked on the locked `campaign_recipients` row so duplicates stay idempotent even after `delivery_events` partitions drop, and a recipient who gets both a soft and a hard bounce only increments `bounced` once.
@@ -453,9 +513,34 @@ export const DeliveryFeedbackLive = Layer.effect(
                   for no key update
                 `);
 
-              yield* recordForConfirmation(
+              if (confirmations[0] !== undefined) {
+                yield* recordForConfirmation(
+                  organization,
+                  confirmations[0],
+                  feedback.kind
+                );
+
+                return Option.none<AutoPausedCampaign>();
+              }
+
+              const { rows: transactionalRows } =
+                yield* db.execute<TransactionalMessageRow>(sql`
+                  select
+                    id,
+                    to_email,
+                    hard_bounced_at,
+                    soft_bounced_at,
+                    complained_at
+                  from transactional_messages
+                  where organization_id = ${organization}
+                    and provider_message_id = ${feedback.providerMessageId}
+                  limit 1
+                  for no key update
+                `);
+
+              yield* recordForTransactional(
                 organization,
-                confirmations[0],
+                transactionalRows[0],
                 feedback.kind
               );
 

@@ -834,6 +834,72 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
   );
 
   test.effect(
+    "makes one connection the Organization's default for Transactional Messages independently of Campaigns and logs a security event",
+    () =>
+      Effect.gen(function* transactionalDefault() {
+        const { client, params } = yield* owner;
+
+        const smtp = yield* client.providerConnections.create({
+          params,
+          payload: WITHOUT_CREDENTIALS,
+        });
+
+        const ses = yield* client.providerConnections.create({
+          params,
+          payload: SES,
+        });
+
+        assert.isTrue(smtp.defaultForCampaigns);
+        assert.isTrue(smtp.defaultForTransactional);
+        assert.isFalse(ses.defaultForCampaigns);
+        assert.isFalse(ses.defaultForTransactional);
+
+        const madeDefault =
+          yield* client.providerConnections.makeTransactionalDefault({
+            params: { ...params, providerConnectionId: ses.id },
+          });
+
+        assert.isTrue(madeDefault.defaultForTransactional);
+        assert.isFalse(madeDefault.defaultForCampaigns);
+
+        const listed = yield* client.providerConnections.list({ params });
+
+        assert.deepStrictEqual(
+          listed.map((connection) => [
+            connection.name,
+            connection.defaultForCampaigns,
+            connection.defaultForTransactional,
+          ]),
+          [
+            ["Postmark", true, false],
+            ["SES", false, true],
+          ]
+        );
+
+        const events = yield* client.securityEvents.list({
+          params,
+          query: {},
+        });
+
+        const defaultEvent = events.events.find(
+          (event) =>
+            event.kind === "provider_connection_default_changed" &&
+            event.summary.includes("transactional messages")
+        );
+
+        assert.isDefined(defaultEvent);
+
+        const missing = yield* client.providerConnections
+          .makeTransactionalDefault({
+            params: { ...params, providerConnectionId: NO_SUCH_CONNECTION },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(missing._tag, "ProviderConnectionNotFound");
+      })
+  );
+
+  test.effect(
     "makes a connection the default for Campaigns when the Organization has none, and only then",
     () =>
       Effect.gen(function* firstIsDefault() {

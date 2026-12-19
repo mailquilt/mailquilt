@@ -21,6 +21,7 @@ const decodeDomain = Schema.decodeUnknownSync(
 const SES_CONNECTION = decodeConnection({
   createdAt: "2026-11-27T09:00:00.000Z",
   defaultForCampaigns: true,
+  defaultForTransactional: true,
   emailsPerMinute: null,
   from: { email: "news@acme.example", name: null },
   id: "pcn_01h455vb4pex5vsknk084sn02r",

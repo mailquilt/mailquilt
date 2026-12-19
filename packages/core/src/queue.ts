@@ -5,6 +5,7 @@ import { EvaluateCampaignSample } from "./evaluate-campaign-sample.ts";
 import { ProcessContactImport } from "./process-contact-import.ts";
 import { SendCampaignBatch } from "./send-campaign-batch.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
+import { SendTransactionalMessage } from "./send-transactional-message.ts";
 import { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
 import { VerifySignupAddress } from "./verify-signup-address.ts";
 
@@ -18,6 +19,7 @@ export const QueueMessageSchema = Schema.Union([
   ProcessContactImport,
   SendCampaignBatch,
   SendConfirmationEmail,
+  SendTransactionalMessage,
   StartScheduledCampaign,
   VerifySignupAddress,
 ]);

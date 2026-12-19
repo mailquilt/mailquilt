@@ -28,12 +28,14 @@ const POSTMARK = {
   signsIn: true,
   emailsPerMinute: null,
   defaultForCampaigns: false,
+  defaultForTransactional: false,
   smtp: { host: "smtp.postmarkapp.com", port: 587, security: "starttls" },
 };
 
 const SES = {
   createdAt: "2026-11-27T09:00:00.000Z",
   defaultForCampaigns: true,
+  defaultForTransactional: true,
   emailsPerMinute: null,
   from: { email: "news@acme.example", name: null },
   id: "pcn_01h455vb4pex5vsknk084sn02r",
@@ -50,6 +52,7 @@ const SES = {
 const SES_IAM_ROLE = {
   createdAt: "2026-11-29T09:00:00.000Z",
   defaultForCampaigns: false,
+  defaultForTransactional: false,
   emailsPerMinute: 300,
   from: { email: "news@acme.example", name: "Acme News" },
   id: "pcn_01h455vb4pex5vsknk084sn02t",
@@ -67,6 +70,7 @@ const CLOUDFLARE = {
   cloudflare: { accountId: "023e105f4ecef8ad9ca31a8372d0c353" },
   createdAt: "2026-11-28T09:00:00.000Z",
   defaultForCampaigns: false,
+  defaultForTransactional: false,
   emailsPerMinute: null,
   from: { email: "orders@acme.example", name: null },
   id: "pcn_01h455vb4pex5vsknk084sn02s",

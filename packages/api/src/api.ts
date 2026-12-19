@@ -46,6 +46,7 @@ import { SystemHandlers } from "./system.ts";
 import { TagsHandlers } from "./tags.ts";
 import { TemplatesHandlers } from "./templates.ts";
 import { TrackingRoutes } from "./tracking/routes.ts";
+import { TransactionalHandlers } from "./transactional.ts";
 import { UnsubscribeRoutes } from "./unsubscribe/routes.ts";
 import { SesWebhookRoutes } from "./webhooks/ses.ts";
 
@@ -263,7 +264,8 @@ export const ApiLive = Layer.mergeAll(
           SuppressionsHandlers,
           SystemHandlers,
           TagsHandlers,
-          TemplatesHandlers
+          TemplatesHandlers,
+          TransactionalHandlers
         )
       ),
       HttpRouter.provideRequest(

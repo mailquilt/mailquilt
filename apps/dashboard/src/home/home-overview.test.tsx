@@ -36,6 +36,7 @@ const HELD_SECOND_DOMAIN = {
 const POSTMARK = {
   createdAt: "2026-11-22T09:00:00.000Z",
   defaultForCampaigns: true,
+  defaultForTransactional: true,
   emailsPerMinute: 120,
   from: { email: "news@acme.example", name: "Acme" },
   id: "pcn_01h455vb4pex5vsknk084sn02q",
