@@ -409,6 +409,22 @@ const TENANT_ENDPOINT_ROLES = {
       client.contacts.consentEvents({ params: { contactId, organizationId } }),
     role: "member",
   },
+  "GET /api/organizations/:organizationId/contacts/:contactId/events": {
+    call: (client, { contactId, organizationId }) =>
+      client.events.listForContact({
+        params: { contactId, organizationId },
+        query: {},
+      }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/events": {
+    call: (client, { contactId, organizationId }) =>
+      client.events.create({
+        params: { organizationId },
+        payload: { contactId, name: "role_checked" },
+      }),
+    role: "member",
+  },
   "GET /api/organizations/:organizationId/contacts/:contactId/export": {
     call: (client, { contactId, organizationId }) =>
       client.contacts.exportContact({ params: { contactId, organizationId } }),

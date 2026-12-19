@@ -33,6 +33,18 @@ describe(SegmentDefinitionSchema, () => {
         { flag: "role", kind: "address_flag", operator: "not_has" },
         { kind: "address_flag", operator: "clean" },
         {
+          eventName: "order_placed",
+          kind: "event",
+          operator: "occurred",
+          property: { key: "plan", value: "pro" },
+          withinDays: 30,
+        },
+        {
+          eventName: "trial_expired",
+          kind: "event",
+          operator: "not_occurred",
+        },
+        {
           kind: "group",
           match: "any",
           rules: [
@@ -61,7 +73,7 @@ describe(SegmentDefinitionSchema, () => {
       ],
     });
 
-    assert.strictEqual(countSegmentPredicates(definition), 11);
+    assert.strictEqual(countSegmentPredicates(definition), 13);
     assert.deepStrictEqual(collectSegmentReferences(definition), {
       fieldKeys: ["company", "plan"],
       listIds: [LIST_A],

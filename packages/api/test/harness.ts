@@ -3,6 +3,8 @@ import { MailquiltApi } from "@repo/contract";
 import {
   AbuseContact,
   Campaigns,
+  ContactEventPartitions,
+  ContactEvents,
   ContactImports,
   credentialCipherLayer,
   DeliveryEventPartitions,
@@ -501,6 +503,11 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
         Context.add(AppFetchWithClock, fetchWithClock),
         Context.add(SnsSigner, snsSigner),
         Context.add(Campaigns, Context.get(databasePorts, Campaigns)),
+        Context.add(
+          ContactEventPartitions,
+          Context.get(databasePorts, ContactEventPartitions)
+        ),
+        Context.add(ContactEvents, Context.get(databasePorts, ContactEvents)),
         Context.add(ContactImports, Context.get(databasePorts, ContactImports)),
         Context.add(
           DeliveryEventPartitions,

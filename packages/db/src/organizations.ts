@@ -341,6 +341,45 @@ export const OrganizationsLive = Layer.effect(
         yield* deleteInBatches(() =>
           executeBatchDelete(sql`
             with doomed as (
+              select occurred_at, id
+              from contact_events
+              where organization_id = ${organizationId}
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from contact_events as ce
+              using doomed as d
+              where ce.occurred_at = d.occurred_at
+                and ce.id = d.id
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select organization_id, idempotency_key
+              from contact_event_idempotency
+              where organization_id = ${organizationId}
+              order by idempotency_key asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from contact_event_idempotency as cei
+              using doomed as d
+              where cei.organization_id = d.organization_id
+                and cei.idempotency_key = d.idempotency_key
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
               select id
               from contact_consent_events
               where organization_id = ${organizationId}

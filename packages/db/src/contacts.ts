@@ -49,6 +49,7 @@ import {
   campaigns,
   contactConsentEvents,
   contactEngagement,
+  contactEvents,
   contactFields,
   contactFieldValues,
   contacts,
@@ -509,6 +510,42 @@ const loadConsentEventsForContact = (
           occurredAt: DateTime.fromDateUnsafe(row.occurredAt),
           source: row.source,
           userAgent: row.userAgent,
+        }))
+      )
+    );
+
+const loadContactEventsForContact = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  contactId: string
+) =>
+  db
+    .select({
+      contactId: contactEvents.contactId,
+      id: contactEvents.id,
+      name: contactEvents.name,
+      occurredAt: contactEvents.occurredAt,
+      properties: contactEvents.properties,
+      source: contactEvents.source,
+    })
+    .from(contactEvents)
+    .where(
+      and(
+        eq(contactEvents.organizationId, organization),
+        eq(contactEvents.contactId, contactId)
+      )
+    )
+    .orderBy(desc(contactEvents.occurredAt), desc(contactEvents.id))
+    .pipe(
+      Effect.orDie,
+      Effect.map((rows) =>
+        rows.map((row) => ({
+          contactId: row.contactId,
+          id: row.id,
+          name: row.name,
+          occurredAt: DateTime.fromDateUnsafe(row.occurredAt),
+          properties: row.properties,
+          source: row.source,
         }))
       )
     );
@@ -1164,17 +1201,23 @@ export const ContactsLive = Layer.effect(
                 const organization = yield* currentOrganizationId;
                 const contact = yield* loadOneContact(organization, id);
 
-                const [consentEvents, deliveryEventsRows, exportedAt] =
-                  yield* Effect.all([
-                    loadConsentEventsForContact(db, organization, id),
-                    loadDeliveryEventsForContact(db, organization, id),
-                    DateTime.now,
-                  ]);
+                const [
+                  consentEvents,
+                  deliveryEventsRows,
+                  contactEventsRows,
+                  exportedAt,
+                ] = yield* Effect.all([
+                  loadConsentEventsForContact(db, organization, id),
+                  loadDeliveryEventsForContact(db, organization, id),
+                  loadContactEventsForContact(db, organization, id),
+                  DateTime.now,
+                ]);
 
                 return yield* decodeContactGdprExport({
                   consentEvents,
                   contact,
                   deliveryEvents: deliveryEventsRows,
+                  events: contactEventsRows,
                   exportedAt,
                   organizationId: organization,
                 }).pipe(Effect.orDie);

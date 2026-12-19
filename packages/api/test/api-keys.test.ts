@@ -210,6 +210,10 @@ const API_ENDPOINT_AUTH = {
     access: "api-key",
     scopes: ["contacts:read"],
   },
+  "GET /api/organizations/:organizationId/contacts/:contactId/events": {
+    access: "api-key",
+    scopes: ["events:read"],
+  },
   "GET /api/organizations/:organizationId/contacts/:contactId/export": {
     access: "api-key",
     scopes: ["contacts:read"],
@@ -376,6 +380,10 @@ const API_ENDPOINT_AUTH = {
     access: "api-key",
     anyOfScopes: ["contacts:write", "tags:write"],
     scopes: [],
+  },
+  "POST /api/organizations/:organizationId/events": {
+    access: "api-key",
+    scopes: ["events:write"],
   },
   "POST /api/organizations/:organizationId/images": {
     access: "api-key",

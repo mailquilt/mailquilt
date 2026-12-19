@@ -302,6 +302,23 @@ export type {
  */
 export { ContactDeliveryEvent } from "./contact-delivery-event.ts";
 
+export {
+  ContactEvent,
+  EVENT_IDEMPOTENCY_TTL_HOURS,
+  EventIdempotencyKey,
+  EventName,
+  EventProperties,
+  MAX_EVENT_PROPERTIES_BYTES,
+  MAX_EVENT_PROPERTY_KEYS,
+} from "./contact-event.ts";
+
+export type {
+  ContactEventSource,
+  EventPropertiesRecord,
+} from "./contact-event.ts";
+
+export { ContactEventPage } from "./contact-event-page.ts";
+
 export { ContactGdprExport } from "./contact-gdpr-export.ts";
 
 export { ContactSuppression } from "./contact-suppression.ts";
@@ -357,6 +374,7 @@ export {
   ContactFieldIdSchema,
   ContactIdSchema,
   ContactImportIdSchema,
+  EventIdSchema,
   ImageIdSchema,
   IntegrationIdSchema,
   InvitationIdSchema,
@@ -367,6 +385,7 @@ export {
   newContactFieldId,
   newContactId,
   newContactImportId,
+  newEventId,
   newImageId,
   newIntegrationId,
   newInvitationId,
@@ -402,6 +421,7 @@ export type {
   ContactFieldId,
   ContactId,
   ContactImportId,
+  EventId,
   ImageId,
   IntegrationId,
   InvitationId,

@@ -2,6 +2,11 @@ import { Array as Arr, Order, Schema } from "effect";
 
 import { AddressFlagSchema } from "./address-checks.ts";
 import {
+  EventName,
+  EventPropertyKey,
+  EventPropertyValueSchema,
+} from "./contact-event.ts";
+import {
   ContactFieldKey,
   isValidIsoDate,
   MAX_CONTACT_FIELD_TEXT_LENGTH,
@@ -211,14 +216,27 @@ const AddressFlagSegmentPredicateSchema = Schema.Union([
   AddressFlagPresenceSegmentPredicateSchema,
 ]).annotate({ identifier: "AddressFlagSegmentPredicate" });
 
+const EventPropertyMatchSchema = Schema.Struct({
+  key: EventPropertyKey,
+  value: EventPropertyValueSchema,
+}).annotate({ identifier: "EventPropertyMatch" });
+
+const EventSegmentPredicateSchema = Schema.Struct({
+  eventName: EventName,
+  kind: Schema.Literal("event"),
+  operator: Schema.Literals(["occurred", "not_occurred"]),
+  property: Schema.optionalKey(EventPropertyMatchSchema),
+  withinDays: Schema.optionalKey(RelativeDaysValue),
+}).annotate({ identifier: "EventSegmentPredicate" });
+
 /**
  * One leaf predicate in a Segment rule tree. Structured as a discriminated
- * union on `kind` so future predicates (such as `event`) register additional
- * variants without rewriting the SQL compiler.
+ * union on `kind` so every predicate compiles through one registry.
  */
 export const SegmentPredicateSchema = Schema.Union([
   AddressFlagSegmentPredicateSchema,
   EmailSegmentPredicateSchema,
+  EventSegmentPredicateSchema,
   FieldSegmentPredicateSchema,
   TagSegmentPredicateSchema,
   ListSubscriptionSegmentPredicateSchema,

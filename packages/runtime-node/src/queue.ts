@@ -5,6 +5,8 @@ import type {
   Campaigns,
   CloudflareEmailProvider,
   Confirmations,
+  ContactEventPartitions,
+  ContactEvents,
   ContactImports,
   DeliveryEventPartitions,
   DeploymentMode,
@@ -27,10 +29,13 @@ import type {
 import {
   BatchDeferred,
   BatchStillSending,
+  createContactEventPartitions,
   createDeliveryEventPartitions,
   handleQueueMessage,
+  maintainContactEventPartitions,
   maintainDeliveryEventPartitions,
   pruneAbandonedContactImports,
+  pruneExpiredContactEventIdempotencyKeys,
   pruneExpiredSecurityEvents,
   pruneExpiredSetupSessions,
   pruneExpiredTransactionalIdempotencyKeys,
@@ -596,6 +601,8 @@ type WorkerPorts =
   | Campaigns
   | CloudflareEmailProvider
   | Confirmations
+  | ContactEventPartitions
+  | ContactEvents
   | ContactImports
   | DeliveryEventPartitions
   | DeploymentMode
@@ -749,6 +756,18 @@ export const runMaintenanceJob = (jobId: string) =>
       maintainDeliveryEventPartitions
     );
 
+    const contactEventPartitionsFailure = yield* runMaintenanceTask(
+      "maintainContactEventPartitions",
+      jobId,
+      maintainContactEventPartitions
+    );
+
+    const idempotencyKeysFailure = yield* runMaintenanceTask(
+      "pruneExpiredContactEventIdempotencyKeys",
+      jobId,
+      pruneExpiredContactEventIdempotencyKeys
+    );
+
     const pruneFailure = yield* runMaintenanceTask(
       "pruneExpiredSecurityEvents",
       jobId,
@@ -778,6 +797,14 @@ export const runMaintenanceJob = (jobId: string) =>
 
     if (Option.isSome(partitionsFailure)) {
       return yield* Effect.failCause(partitionsFailure.value);
+    }
+
+    if (Option.isSome(contactEventPartitionsFailure)) {
+      return yield* Effect.failCause(contactEventPartitionsFailure.value);
+    }
+
+    if (Option.isSome(idempotencyKeysFailure)) {
+      return yield* Effect.failCause(idempotencyKeysFailure.value);
     }
 
     if (Option.isSome(pruneFailure)) {
@@ -829,6 +856,7 @@ export const QueueWorkersLive = Layer.effectDiscard(
     const run = Effect.runPromiseWith(ports);
 
     yield* createDeliveryEventPartitions;
+    yield* createContactEventPartitions;
 
     yield* Effect.acquireRelease(
       Effect.promise(() =>

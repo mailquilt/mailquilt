@@ -70,6 +70,21 @@ export {
 } from "./templates.ts";
 
 export {
+  ContactEventPartitions,
+  createContactEventPartitions,
+  maintainContactEventPartitions,
+} from "./contact-event-partitions.ts";
+
+export {
+  ContactEvents,
+  listContactEvents,
+  pruneExpiredContactEventIdempotencyKeys,
+  recordContactEvent,
+} from "./contact-events.ts";
+
+export type { RecordContactEventTarget } from "./contact-events.ts";
+
+export {
   createDeliveryEventPartitions,
   DeliveryEventPartitions,
   maintainDeliveryEventPartitions,

@@ -58,6 +58,8 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   ["contacts.removeTag", ["contacts:write", "tags:write"]],
   ["contacts.unsubscribe", ["contacts:write"]],
   ["contacts.update", ["contacts:write"]],
+  ["events.create", ["events:write"]],
+  ["events.listForContact", ["events:read"]],
   ["images.list", ["campaigns:read"]],
   ["images.remove", ["campaigns:write"]],
   ["images.upload", ["campaigns:write"]],

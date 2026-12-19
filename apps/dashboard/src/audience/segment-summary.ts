@@ -1,4 +1,5 @@
 import {
+  EventName,
   isValidIsoDate,
   ListIdSchema,
   MAX_SEGMENT_RELATIVE_DAYS,
@@ -15,7 +16,7 @@ import type {
   SegmentRuleItem,
   Tag,
 } from "@repo/domain";
-import { Option, Schema } from "effect";
+import { Option, Predicate, Schema } from "effect";
 
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 
@@ -28,6 +29,7 @@ export interface SegmentContextData {
 export type AttributeId =
   | "address_flag"
   | "email"
+  | "event"
   | "list_subscription"
   | "tag"
   | "opted_out"
@@ -41,6 +43,11 @@ export type AttributeId =
 
 export interface DraftRule {
   readonly attribute: AttributeId;
+  readonly eventDays?: string;
+  readonly eventPropertyEnabled?: boolean;
+  readonly eventPropertyKey?: string;
+  readonly eventPropertyValue?: string;
+  readonly eventWindow?: "any_time" | "within_last";
   readonly id: string;
   readonly operator: string;
   readonly value: string;
@@ -66,6 +73,26 @@ interface OperatorOption {
 }
 
 const decodePredicate = Schema.decodeUnknownOption(SegmentPredicateSchema);
+
+const decodeEventName = Schema.decodeUnknownOption(EventName);
+
+const MAX_EVENT_NAME_LENGTH = 64;
+
+const MAX_EVENT_PROPERTY_KEY_LENGTH = 128;
+
+const NUMERIC_LITERAL_PATTERN =
+  /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/u;
+
+const RESERVED_EVENT_PROPERTY_KEYS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+const EVENT_OPERATORS: readonly OperatorOption[] = [
+  { id: "occurred", label: "has occurred" },
+  { id: "not_occurred", label: "has not occurred" },
+];
 
 const EMAIL_OPERATORS: readonly OperatorOption[] = [
   { id: "eq", label: "equals" },
@@ -165,6 +192,7 @@ const BUILTIN_ATTRIBUTE_LABELS = new Map<string, string>([
   ["engagement:last_sent_at", "Last sent"],
   ["engagement:opened_count", "Emails opened"],
   ["engagement:sent_count", "Emails sent"],
+  ["event", "Event"],
   ["list_subscription", "List"],
   ["opted_out", "Opt-out status"],
   ["tag", "Tag"],
@@ -244,6 +272,7 @@ export const buildAttributeOptions = (
       label: "Links clicked",
     },
     { group: "Engagement", id: "engagement:sent_count", label: "Emails sent" },
+    { group: "Events", id: "event", label: "Event" },
   ];
 
   for (const field of fields) {
@@ -321,6 +350,10 @@ export const operatorOptionsFor = (
     return ADDRESS_FLAG_OPERATORS;
   }
 
+  if (attribute === "event") {
+    return EVENT_OPERATORS;
+  }
+
   if (ENGAGEMENT_COUNT_ATTRIBUTES.has(attribute)) {
     return NUMERIC_OPERATORS;
   }
@@ -373,6 +406,10 @@ export const valueInputKind = (
 
   if (attribute === "address_flag") {
     return "address_flag" as const;
+  }
+
+  if (attribute === "event") {
+    return "event" as const;
   }
 
   if (ENGAGEMENT_COUNT_ATTRIBUTES.has(attribute)) {
@@ -461,6 +498,20 @@ export const defaultRuleForAttribute = (
   context: SegmentContextData,
   id = newDraftId("rule")
 ) => {
+  if (attribute === "event") {
+    return {
+      attribute: "event",
+      eventDays: "30",
+      eventPropertyEnabled: false,
+      eventPropertyKey: "",
+      eventPropertyValue: "",
+      eventWindow: "any_time",
+      id,
+      operator: "occurred",
+      value: "",
+    } satisfies DraftRule;
+  }
+
   const { operator, value } = defaultOperatorAndValue(attribute, context);
 
   return {
@@ -490,6 +541,68 @@ export const initialDraftDefinition = (context: SegmentContextData) => {
       },
     ],
   } satisfies DraftDefinition;
+};
+
+const formatEventPropertyValue = (value: string | number | boolean | null) => {
+  if (value === null) {
+    return "null";
+  }
+
+  if (Predicate.isBoolean(value) || Predicate.isNumber(value)) {
+    return String(value);
+  }
+
+  if (
+    value === "" ||
+    value === "true" ||
+    value === "false" ||
+    value === "null" ||
+    NUMERIC_LITERAL_PATTERN.test(value) ||
+    (value.startsWith('"') && value.endsWith('"')) ||
+    value !== value.trim()
+  ) {
+    return JSON.stringify(value);
+  }
+
+  return value;
+};
+
+const parseEventPropertyValue = (raw: string) => {
+  const trimmed = raw.trim();
+
+  if (trimmed === "true") {
+    return true;
+  }
+
+  if (trimmed === "false") {
+    return false;
+  }
+
+  if (trimmed === "null") {
+    return null;
+  }
+
+  if (NUMERIC_LITERAL_PATTERN.test(trimmed)) {
+    const parsedNumber = Number(trimmed);
+
+    if (Number.isFinite(parsedNumber)) {
+      return parsedNumber;
+    }
+  }
+
+  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+
+      if (Predicate.isString(parsed)) {
+        return parsed;
+      }
+    } catch {
+      return trimmed;
+    }
+  }
+
+  return trimmed;
 };
 
 const predicateToDraftRule = (predicate: SegmentPredicate) => {
@@ -546,6 +659,27 @@ const predicateToDraftRule = (predicate: SegmentPredicate) => {
       id,
       operator: predicate.operator,
       value: "value" in predicate ? String(predicate.value) : "",
+    } satisfies DraftRule;
+  }
+
+  if (predicate.kind === "event") {
+    return {
+      attribute: "event",
+      eventDays:
+        predicate.withinDays === undefined
+          ? "30"
+          : String(predicate.withinDays),
+      eventPropertyEnabled: predicate.property !== undefined,
+      eventPropertyKey: predicate.property?.key ?? "",
+      eventPropertyValue:
+        predicate.property === undefined
+          ? ""
+          : formatEventPropertyValue(predicate.property.value),
+      eventWindow:
+        predicate.withinDays === undefined ? "any_time" : "within_last",
+      id,
+      operator: predicate.operator,
+      value: predicate.eventName,
     } satisfies DraftRule;
   }
 
@@ -632,6 +766,16 @@ type CandidatePredicateInput =
       readonly kind: "email";
       readonly operator: string;
       readonly value: string;
+    }
+  | {
+      readonly eventName: string;
+      readonly kind: "event";
+      readonly operator: string;
+      readonly property?: {
+        readonly key: string;
+        readonly value: string | number | boolean | null;
+      };
+      readonly withinDays?: number;
     }
   | {
       readonly kind: "list_subscription";
@@ -853,6 +997,185 @@ const compileFieldRule = (rule: DraftRule, context: SegmentContextData) => {
   );
 };
 
+const validateEventNameField = (raw: string) => {
+  const trimmed = raw.trim();
+
+  if (trimmed === "") {
+    return "Enter an event name.";
+  }
+
+  if (trimmed.length > MAX_EVENT_NAME_LENGTH) {
+    return `Event names must be ${MAX_EVENT_NAME_LENGTH} characters or fewer.`;
+  }
+
+  if (Option.isNone(decodeEventName(trimmed))) {
+    return "Event names use lowercase letters, numbers, dots, underscores, or hyphens.";
+  }
+};
+
+const validateEventDaysField = (rule: DraftRule) => {
+  if (rule.eventWindow !== "within_last") {
+    return;
+  }
+
+  const rawDays = (rule.eventDays ?? "").trim();
+  const parsedDays = Number(rawDays);
+
+  if (
+    rawDays === "" ||
+    !Number.isInteger(parsedDays) ||
+    parsedDays < 1 ||
+    parsedDays > MAX_SEGMENT_RELATIVE_DAYS
+  ) {
+    return `Enter between 1 and ${MAX_SEGMENT_RELATIVE_DAYS} days.`;
+  }
+};
+
+const validateEventPropertyKeyField = (rule: DraftRule) => {
+  if (!rule.eventPropertyEnabled) {
+    return;
+  }
+
+  const key = (rule.eventPropertyKey ?? "").trim();
+
+  if (key === "") {
+    return "Enter a property name, or remove the property filter.";
+  }
+
+  if (key.length > MAX_EVENT_PROPERTY_KEY_LENGTH) {
+    return `Property names must be ${MAX_EVENT_PROPERTY_KEY_LENGTH} characters or fewer.`;
+  }
+
+  if (key.includes("\0")) {
+    return "Property names cannot contain null characters.";
+  }
+
+  if (RESERVED_EVENT_PROPERTY_KEYS.has(key)) {
+    return "That property name is reserved.";
+  }
+};
+
+const validateEventPropertyValueField = (rule: DraftRule) => {
+  if (!rule.eventPropertyEnabled) {
+    return;
+  }
+
+  const trimmed = (rule.eventPropertyValue ?? "").trim();
+
+  if (trimmed === "") {
+    return "Enter a value for the property filter, or remove the property filter.";
+  }
+
+  const parsed = parseEventPropertyValue(trimmed);
+
+  if (Predicate.isString(parsed) && parsed.includes("\0")) {
+    return "Property values cannot contain null characters.";
+  }
+};
+
+/** Per-field validation messages for an `event` draft rule. */
+export const validateEventRule = (rule: DraftRule) => ({
+  days: validateEventDaysField(rule),
+  eventName: validateEventNameField(rule.value),
+  propertyKey: validateEventPropertyKeyField(rule),
+  propertyValue: validateEventPropertyValueField(rule),
+});
+
+const firstEventRuleError = (errors: ReturnType<typeof validateEventRule>) =>
+  errors.eventName ?? errors.days ?? errors.propertyKey ?? errors.propertyValue;
+
+/** Reports whether any event rule in the draft currently has validation errors. */
+export const hasInvalidEventRule = (draft: DraftDefinition) => {
+  for (const item of draft.rules) {
+    if (item.kind === "group") {
+      for (const rule of item.rules) {
+        if (
+          rule.attribute === "event" &&
+          firstEventRuleError(validateEventRule(rule)) !== undefined
+        ) {
+          return true;
+        }
+      }
+    } else if (
+      item.attribute === "event" &&
+      firstEventRuleError(validateEventRule(item)) !== undefined
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+const compileEventRule = (rule: DraftRule) => {
+  const errors = validateEventRule(rule);
+  const firstError = firstEventRuleError(errors);
+
+  if (firstError !== undefined) {
+    return { error: firstError, ok: false } satisfies CompiledRule;
+  }
+
+  const withinDays =
+    rule.eventWindow === "within_last"
+      ? Number((rule.eventDays ?? "").trim())
+      : undefined;
+
+  const property = rule.eventPropertyEnabled
+    ? {
+        key: (rule.eventPropertyKey ?? "").trim(),
+        value: parseEventPropertyValue(rule.eventPropertyValue ?? ""),
+      }
+    : undefined;
+
+  const eventName = rule.value.trim();
+
+  if (property !== undefined && withinDays !== undefined) {
+    return parseCandidatePredicate(
+      {
+        eventName,
+        kind: "event",
+        operator: rule.operator,
+        property,
+        withinDays,
+      },
+      "Check the event condition."
+    );
+  }
+
+  if (property !== undefined) {
+    return parseCandidatePredicate(
+      {
+        eventName,
+        kind: "event",
+        operator: rule.operator,
+        property,
+      },
+      "Check the event condition."
+    );
+  }
+
+  if (withinDays !== undefined) {
+    return parseCandidatePredicate(
+      {
+        eventName,
+        kind: "event",
+        operator: rule.operator,
+        withinDays,
+      },
+      "Check the event condition."
+    );
+  }
+
+  return parseCandidatePredicate(
+    {
+      eventName,
+      kind: "event",
+      operator: rule.operator,
+    },
+    "Check the event condition."
+  );
+};
+
 const compileDraftRule = (rule: DraftRule, context: SegmentContextData) => {
   if (rule.attribute === "email") {
     const trimmed = rule.value.trim();
@@ -947,6 +1270,10 @@ const compileDraftRule = (rule: DraftRule, context: SegmentContextData) => {
       },
       "Check the address flag condition."
     );
+  }
+
+  if (rule.attribute === "event") {
+    return compileEventRule(rule);
   }
 
   if (rule.attribute.startsWith("engagement:")) {
@@ -1065,6 +1392,42 @@ const summarizeEngagementPredicate = (
     : `Never ${metricLabel.replace(/^Last /u, "").toLowerCase()}`;
 };
 
+const summarizeAddressFlagPredicate = (
+  predicate: Extract<SegmentPredicate, { readonly kind: "address_flag" }>
+) => {
+  if (!("flag" in predicate)) {
+    return predicate.operator === "clean"
+      ? "Address flag has no flags"
+      : "Address flag has any flag";
+  }
+
+  const flagLabel = (
+    ADDRESS_FLAG_LABELS.get(predicate.flag) ?? predicate.flag
+  ).toLowerCase();
+
+  return predicate.operator === "has"
+    ? `Address flag has ${flagLabel}`
+    : `Without ${flagLabel} flag`;
+};
+
+const summarizeEventPredicate = (
+  predicate: Extract<SegmentPredicate, { readonly kind: "event" }>
+) => {
+  const verb = predicate.operator === "occurred" ? "occurred" : "did not occur";
+
+  const windowPart =
+    predicate.withinDays === undefined
+      ? ""
+      : ` within last ${predicate.withinDays}d`;
+
+  const propertyPart =
+    predicate.property === undefined
+      ? ""
+      : ` (${predicate.property.key} = ${String(predicate.property.value)})`;
+
+  return `Event ${predicate.eventName} ${verb}${windowPart}${propertyPart}`;
+};
+
 const summarizePredicate = (
   predicate: SegmentPredicate,
   context: SegmentContextData
@@ -1092,19 +1455,7 @@ const summarizePredicate = (
   }
 
   if (predicate.kind === "address_flag") {
-    if (!("flag" in predicate)) {
-      return predicate.operator === "clean"
-        ? "Address flag has no flags"
-        : "Address flag has any flag";
-    }
-
-    const flagLabel = (
-      ADDRESS_FLAG_LABELS.get(predicate.flag) ?? predicate.flag
-    ).toLowerCase();
-
-    return predicate.operator === "has"
-      ? `Address flag has ${flagLabel}`
-      : `Without ${flagLabel} flag`;
+    return summarizeAddressFlagPredicate(predicate);
   }
 
   if (predicate.kind === "field") {
@@ -1118,6 +1469,10 @@ const summarizePredicate = (
     return "value" in predicate
       ? `${fieldName} ${op} ${String(predicate.value)}`
       : `${fieldName} ${op}`;
+  }
+
+  if (predicate.kind === "event") {
+    return summarizeEventPredicate(predicate);
   }
 
   return summarizeEngagementPredicate(predicate);

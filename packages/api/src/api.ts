@@ -17,6 +17,7 @@ import { ConfirmRoutes } from "./confirm/routes.ts";
 import { ContactFieldsHandlers } from "./contact-fields.ts";
 import { ContactImportsHandlers } from "./contact-imports.ts";
 import { ContactsHandlers } from "./contacts.ts";
+import { EventsHandlers } from "./events.ts";
 import { ImageServeRoutes, ImagesHandlers } from "./images.ts";
 import { InstanceHandlers } from "./instance.ts";
 import { IntegrationsHandlers } from "./integrations.ts";
@@ -250,6 +251,7 @@ export const ApiLive = Layer.mergeAll(
           ContactFieldsHandlers,
           ContactImportsHandlers,
           ContactsHandlers,
+          EventsHandlers,
           ImagesHandlers,
           InstanceHandlers,
           IntegrationsHandlers,

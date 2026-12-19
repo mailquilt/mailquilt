@@ -4,6 +4,8 @@ import { SecureRandom } from "effect/crypto";
 import { ApiKeysLive } from "./api-keys.ts";
 import { CampaignsLive } from "./campaigns.ts";
 import { ConfirmationsLive } from "./confirmations.ts";
+import { ContactEventPartitionsLive } from "./contact-event-partitions.ts";
+import { ContactEventsLive } from "./contact-events.ts";
 import { ContactFieldsLive } from "./contact-fields.ts";
 import { ContactImportsLive } from "./contact-imports.ts";
 import { ContactsLive } from "./contacts.ts";
@@ -43,6 +45,8 @@ export const DatabasePortsLive = Layer.mergeAll(
   ApiKeysLive,
   CampaignsLive,
   ConfirmationsLive,
+  ContactEventPartitionsLive,
+  ContactEventsLive,
   ContactFieldsLive,
   ContactImportsLive,
   ContactsLive,

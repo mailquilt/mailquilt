@@ -304,3 +304,15 @@ export type TransactionalMessageId = typeof TransactionalMessageIdSchema.Type;
 export const newTransactionalMessageId = newId("trx").pipe(
   Effect.map((id) => TransactionalMessageIdSchema.make(id))
 );
+
+/** A Contact Event's ID, `evt_…`. */
+export const EventIdSchema = Schema.String.check(hasPrefix("evt")).pipe(
+  Schema.brand("EventId")
+);
+
+export type EventId = typeof EventIdSchema.Type;
+
+/** A new Event ID. IDs made later sort after earlier ones. */
+export const newEventId = newId("evt").pipe(
+  Effect.map((id) => EventIdSchema.make(id))
+);
