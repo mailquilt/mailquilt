@@ -2,8 +2,8 @@
   "type": "diff",
   "version": "10",
   "dialect": "postgres",
-  "id": "f5758532-9a89-4e9f-8ec8-c8e9b4a4c19b",
-  "prevIds": ["6f1923f0-5f60-4808-b34d-25a6cacd9ce9"],
+  "id": "dd83956d-34dc-4442-9651-cc7066b54201",
+  "prevIds": ["2a05f236-5e72-4440-a387-38c4dbd37942"],
   "footprints": [
     {
       "statementType": "create_table",
@@ -167,7 +167,7 @@
         "n|col|public.api_keys.scopes",
         "e|col|public.api_keys.scopes"
       ],
-      "sqlHash": "efbbdd2ee7ff46e9"
+      "sqlHash": "d41237e5b9d92107"
     }
   ],
   "deltas": [
@@ -613,7 +613,7 @@
       "op": "alter",
       "key": "checks\u0000[\"public\",\"api_keys\",\"api_keys_scopes_valid_check\"]",
       "set": {
-        "value": "\"scopes\" <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'events:read', 'events:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write']::text[]"
+        "value": "\"scopes\" <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'events:read', 'events:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write', 'transactional:send', 'transactional:read']::text[]"
       }
     }
   ]

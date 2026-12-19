@@ -34,7 +34,7 @@ CREATE INDEX "contact_events_organization_id_contact_id_name_occurred_at_idx" ON
 CREATE INDEX "contact_events_organization_id_id_idx" ON "contact_events" ("organization_id","id");--> statement-breakpoint
 ALTER TABLE "contact_event_idempotency" ADD CONSTRAINT "contact_event_idempotency_organization_id_organizations_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "contact_events" ADD CONSTRAINT "contact_events_contact_fkey" FOREIGN KEY ("organization_id","contact_id") REFERENCES "contacts"("organization_id","id") ON DELETE CASCADE;--> statement-breakpoint
-ALTER TABLE "api_keys" DROP CONSTRAINT "api_keys_scopes_valid_check", ADD CONSTRAINT "api_keys_scopes_valid_check" CHECK ("scopes" <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'events:read', 'events:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write']::text[]);--> statement-breakpoint
+ALTER TABLE "api_keys" DROP CONSTRAINT "api_keys_scopes_valid_check", ADD CONSTRAINT "api_keys_scopes_valid_check" CHECK ("scopes" <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'events:read', 'events:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write', 'transactional:send', 'transactional:read']::text[]);--> statement-breakpoint
 CREATE FUNCTION "create_contact_event_partitions"("months_ahead" integer) RETURNS void
 LANGUAGE plpgsql
 SET search_path = public, pg_catalog
