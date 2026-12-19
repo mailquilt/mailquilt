@@ -1,7 +1,7 @@
 import { Banner, Input } from "@cloudflare/kumo";
 import { ContactEmail } from "@repo/domain";
 import type { Contact, Organization } from "@repo/domain";
-import { Option, Schema } from "effect";
+import { Option, Predicate, Schema } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
@@ -14,6 +14,28 @@ const DUPLICATE_EMAIL_ERROR =
   "Another contact already uses this email address. Mailquilt doesn’t merge contacts.";
 
 const decodeContactEmail = Schema.decodeUnknownOption(ContactEmail);
+
+const addressBlockedMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "This email address was blocked by your organization’s address check rules.",
+    overrides: {
+      AddressBlocked: (failure) => {
+        if (
+          Predicate.hasProperty(failure, "detail") &&
+          Predicate.isString(failure.detail)
+        ) {
+          const detail = failure.detail.trim();
+
+          if (detail !== "") {
+            return detail;
+          }
+        }
+
+        return "This email address was blocked by your organization’s address check rules.";
+      },
+    },
+  });
 
 const editEmailFailureMessage = (error: Error) =>
   matchApiError(error, {
@@ -66,16 +88,27 @@ export const EditContactEmailDialog = ({
   const isDuplicateError =
     hasUpdateError && isApiErrorTag(updateError, "ContactAlreadyExists");
 
+  const isAddressBlockedError =
+    hasUpdateError && isApiErrorTag(updateError, "AddressBlocked");
+
   useEffect(() => {
-    if (isDuplicateError) {
+    if (isDuplicateError || isAddressBlockedError) {
       emailInput.current?.focus();
     }
-  }, [isDuplicateError]);
+  }, [isAddressBlockedError, isDuplicateError]);
 
-  const inlineError = isDuplicateError ? DUPLICATE_EMAIL_ERROR : fieldError;
+  let inlineError: string | undefined;
+
+  if (isDuplicateError) {
+    inlineError = DUPLICATE_EMAIL_ERROR;
+  } else if (isAddressBlockedError) {
+    inlineError = addressBlockedMessage(updateError);
+  } else {
+    inlineError = fieldError;
+  }
 
   const bannerError =
-    hasUpdateError && !isDuplicateError
+    hasUpdateError && !isDuplicateError && !isAddressBlockedError
       ? editEmailFailureMessage(updateError)
       : undefined;
 

@@ -83,6 +83,7 @@ const WHOLESALE_TAG = {
 };
 
 const ACTIVE_CONTACT = {
+  addressFlags: [],
   createdAt: "2026-03-18T09:00:00.000Z",
   email: "maya.lin@fernhillcoffee.com",
   engagement: {
@@ -133,6 +134,7 @@ const ACTIVE_CONTACT = {
 };
 
 const EMPTY_CONTACT = {
+  addressFlags: [],
   createdAt: "2026-11-20T09:00:00.000Z",
   email: "new@fernhillcoffee.com",
   engagement: {
@@ -271,6 +273,12 @@ const renderPage = () =>
       <ContactDetailPage contactId={CONTACT_ID} organization={organization} />
     </main>
   );
+
+const preventDownloadNavigation = (event: MouseEvent) => {
+  if (event.target instanceof HTMLAnchorElement && event.target.download) {
+    event.preventDefault();
+  }
+};
 
 describe("Contact detail page", () => {
   it("renders profile header, 4-cell summary band, Overview + Custom fields + Consent tabs, subscriptions, and lifetime engagement", async () => {
@@ -806,6 +814,8 @@ describe("Contact detail page", () => {
       )
     );
 
+    document.addEventListener("click", preventDownloadNavigation);
+
     const createObjectUrl = vi.spyOn(URL, "createObjectURL");
     const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL");
 
@@ -849,8 +859,106 @@ describe("Contact detail page", () => {
         });
       });
     } finally {
+      document.removeEventListener("click", preventDownloadNavigation);
       createObjectUrl.mockRestore();
       revokeObjectUrl.mockRestore();
     }
+  });
+
+  it("hides the Address flags card when the contact has no flags", async () => {
+    setupHandlers({ contact: ACTIVE_CONTACT });
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+
+    expect(screen.queryByText("Address flags")).toBeNull();
+  });
+
+  it("renders calm Deliverability and the Address flags card when flagged", async () => {
+    const flaggedContact = {
+      ...ACTIVE_CONTACT,
+      addressFlags: ["disposable", "role"],
+      email: "sales@mailinator.com",
+    };
+
+    setupHandlers({ contact: flaggedContact });
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+
+    expect({
+      deliverability: screen.getByText("Eligible").textContent,
+      disposableDesc: screen.getByText(
+        "mailinator.com is on Mailquilt’s disposable-domain list."
+      ).textContent,
+      disposableTitle: screen.getByText("Throwaway domain").textContent,
+      flagSubline: screen.getByText("2 address flags").textContent,
+      footer: screen.getByText(
+        "This contact stays subscribed. Exclude flagged addresses from campaigns using a Segment rule."
+      ).textContent,
+      heading: screen.getByText("Address flags").textContent,
+      roleDesc: screen.getByText(
+        "sales@ matches a shared role prefix, which tends to have higher complaint rates."
+      ).textContent,
+      roleTitle: screen.getByText("Role address").textContent,
+      rulesHref: screen
+        .getByRole("link", { name: "Address check rules" })
+        .getAttribute("href"),
+    }).toStrictEqual({
+      deliverability: "Eligible",
+      disposableDesc:
+        "mailinator.com is on Mailquilt’s disposable-domain list.",
+      disposableTitle: "Throwaway domain",
+      flagSubline: "2 address flags",
+      footer:
+        "This contact stays subscribed. Exclude flagged addresses from campaigns using a Segment rule.",
+      heading: "Address flags",
+      roleDesc:
+        "sales@ matches a shared role prefix, which tends to have higher complaint rates.",
+      roleTitle: "Role address",
+      rulesHref: "/settings?tab=address-checks",
+    });
+  });
+
+  it("shows an inline field error in EditContactEmailDialog on 422 AddressBlocked", async () => {
+    setupHandlers();
+
+    server.use(
+      http.put("*/api/organizations/:organizationId/contacts/:contactId", () =>
+        HttpResponse.json(
+          {
+            _tag: "AddressBlocked",
+            detail:
+              "This email domain can’t receive mail (no MX or address records found).",
+            reason: "no_mx",
+          },
+          { status: 422 }
+        )
+      )
+    );
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit email" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Edit email address",
+    });
+
+    const input = within(dialog).getByLabelText("Email address");
+
+    fireEvent.change(input, { target: { value: "maya@nomx.example" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save email" }));
+
+    await expect(
+      within(dialog).findByText(
+        "This email domain can’t receive mail (no MX or address records found)."
+      )
+    ).resolves.toBeTruthy();
+    expect(input.getAttribute("aria-invalid")).toBe("true");
   });
 });

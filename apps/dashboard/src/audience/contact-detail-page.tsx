@@ -9,6 +9,7 @@ import {
   Tabs,
 } from "@cloudflare/kumo";
 import type {
+  AddressFlag,
   ConsentEvent,
   Contact,
   ContactField,
@@ -21,6 +22,7 @@ import type {
   SuppressionReason,
   Tag,
 } from "@repo/domain";
+import { splitEmailAddress } from "@repo/domain";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Predicate } from "effect";
 import { useId, useRef, useState } from "react";
@@ -40,6 +42,7 @@ import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { hasOrgRole } from "../organizations/roles.ts";
 import { AddToListDialog } from "./add-to-list-dialog.tsx";
 import {
   useContact,
@@ -283,6 +286,105 @@ const saveFieldsFailureMessage = (error: Error) =>
       OrganizationNotFound: "This organization is no longer available.",
     },
   });
+
+const deliverabilityIndicatorClass = (contact: Contact) => {
+  if (contact.optedOutAt !== null || contact.suppression !== null) {
+    return "bg-(--mq-danger-button)";
+  }
+
+  if (contact.addressFlags.length > 0) {
+    return "bg-(--mq-warn)";
+  }
+
+  if (contact.subscriptions.some((sub) => sub.status === "subscribed")) {
+    return "bg-(--mq-ok)";
+  }
+
+  return "bg-(--mq-patch-grey)";
+};
+
+const addressFlagDetails = (flag: AddressFlag, email: string) => {
+  const parts = splitEmailAddress(email);
+  const domain = parts?.domain ?? "This domain";
+  const local = parts?.local ?? "This address";
+
+  if (flag === "disposable") {
+    return {
+      description: `${domain} is on Mailquilt’s disposable-domain list.`,
+      title: "Throwaway domain",
+    };
+  }
+
+  if (flag === "role") {
+    return {
+      description: `${local}@ matches a shared role prefix, which tends to have higher complaint rates.`,
+      title: "Role address",
+    };
+  }
+
+  return {
+    description: `${domain} doesn’t publish MX or address records to receive mail.`,
+    title: "No MX record",
+  };
+};
+
+const AddressFlagsCard = ({
+  contact,
+  organization,
+}: {
+  readonly contact: Contact;
+  readonly organization: Organization;
+}) => {
+  const canManage = hasOrgRole(organization.role, "admin");
+
+  return (
+    <LayerCard>
+      <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+        <span className="inline-flex items-center gap-2 text-sm font-semibold text-kumo-strong">
+          <span>Address flags</span>
+          <span className="font-normal text-kumo-subtle tabular-nums">
+            {formatCount(contact.addressFlags.length)}
+          </span>
+        </span>
+        {canManage ? (
+          <Link
+            className="rounded-xs text-sm font-medium text-kumo-strong underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+            search={{ tab: "address-checks" }}
+            to="/settings"
+          >
+            Address check rules
+          </Link>
+        ) : null}
+      </LayerCard.Secondary>
+      <LayerCard.Primary className="gap-0 overflow-hidden p-0">
+        <ul className="divide-y divide-kumo-hairline">
+          {contact.addressFlags.map((flag) => {
+            const detail = addressFlagDetails(flag, contact.email);
+
+            return (
+              <li className="px-4 py-3" key={flag}>
+                <div className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
+                  <span
+                    aria-hidden="true"
+                    className="inline-block size-2 shrink-0 rounded-xs bg-(--mq-warn)"
+                  />
+                  <span>{detail.title}</span>
+                </div>
+                <p className="mt-0.5 text-sm text-kumo-subtle">
+                  {detail.description}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="border-t border-kumo-hairline bg-kumo-canvas px-4 py-2.5 text-sm text-kumo-subtle">
+          This contact stays subscribed. Exclude flagged addresses from
+          campaigns using a Segment rule.
+        </div>
+      </LayerCard.Primary>
+    </LayerCard>
+  );
+};
 
 const SubscriptionsCard = ({
   contact,
@@ -837,6 +939,9 @@ const ContactDetailContent = ({
   if (activeTab === "overview") {
     tabPanel = (
       <div className="flex flex-col gap-4">
+        {contact.addressFlags.length > 0 ? (
+          <AddressFlagsCard contact={contact} organization={organization} />
+        ) : null}
         <SubscriptionsCard
           contact={contact}
           emptyAddButton={emptyAddToListButton}
@@ -1003,9 +1108,21 @@ const ContactDetailContent = ({
         <dl className="mq-contact-summary mb-5">
           <div className="mq-contact-summary-cell">
             <dt className="text-xs text-kumo-subtle">Deliverability</dt>
-            <dd className="text-sm font-semibold text-kumo-strong tabular-nums">
-              {deliverabilityValue(contact)}
+            <dd className="flex items-center gap-1.5 text-sm font-semibold text-kumo-strong tabular-nums">
+              <span
+                aria-hidden="true"
+                className={`inline-block size-2 shrink-0 rounded-xs ${deliverabilityIndicatorClass(contact)}`}
+              />
+              <span>{deliverabilityValue(contact)}</span>
             </dd>
+            {contact.addressFlags.length > 0 ? (
+              <dd className="text-xs text-kumo-subtle tabular-nums">
+                {formatCount(contact.addressFlags.length)}{" "}
+                {contact.addressFlags.length === 1
+                  ? "address flag"
+                  : "address flags"}
+              </dd>
+            ) : null}
           </div>
           <div className="mq-contact-summary-cell">
             <dt className="text-xs text-kumo-subtle">Subscriptions</dt>

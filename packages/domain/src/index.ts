@@ -16,6 +16,29 @@ export {
 
 export { AccountAlreadyExists } from "./account-already-exists.ts";
 
+export { AddressBlocked } from "./address-blocked.ts";
+
+export {
+  addressBlockedDetail,
+  addressBlockedImportReason,
+  addressBlockedSignupMessage,
+  AddressCheckSettingsSchema,
+  COMMON_DOMAIN_TYPOS,
+  DEFAULT_ADDRESS_CHECK_SETTINGS,
+  isRoleAddress,
+  splitEmailAddress,
+  suggestEmailTypo,
+} from "./address-checks.ts";
+
+export type {
+  AddressCheckAction,
+  AddressCheckSettings,
+  AddressFlag,
+  EmailTypoSuggestion,
+} from "./address-checks.ts";
+
+export { isDisposableDomain } from "./disposable-domains.ts";
+
 export { CaptchaFailed } from "./captcha-failed.ts";
 
 export { PasswordCompromised } from "./password-compromised.ts";

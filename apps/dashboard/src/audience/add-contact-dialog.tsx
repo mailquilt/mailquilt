@@ -45,6 +45,28 @@ const NewContact = Schema.Struct({
 const selectedLists = (lists: readonly List[], ids: readonly string[]) =>
   lists.filter((list) => ids.includes(list.id));
 
+const addressBlockedMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "This email address was blocked by your organization’s address check rules.",
+    overrides: {
+      AddressBlocked: (failure) => {
+        if (
+          Predicate.hasProperty(failure, "detail") &&
+          Predicate.isString(failure.detail)
+        ) {
+          const detail = failure.detail.trim();
+
+          if (detail !== "") {
+            return detail;
+          }
+        }
+
+        return "This email address was blocked by your organization’s address check rules.";
+      },
+    },
+  });
+
 const addContactFailureMessage = (error: Error) =>
   matchApiError(error, {
     fallback:
@@ -170,16 +192,19 @@ export const AddContactDialog = ({
               form.getFieldValue("email") === value.email;
 
             if (
-              isApiErrorTag(error, "ContactAlreadyExists") &&
+              (isApiErrorTag(error, "ContactAlreadyExists") ||
+                isApiErrorTag(error, "AddressBlocked")) &&
               stillTheSameAddress
             ) {
+              const message = isApiErrorTag(error, "ContactAlreadyExists")
+                ? `${organization.name} already has a contact with this address.`
+                : addressBlockedMessage(error);
+
               form.setFieldMeta("email", (meta) => ({
                 ...meta,
                 errorMap: {
                   ...meta.errorMap,
-                  onSubmit: {
-                    message: `${organization.name} already has a contact with this address.`,
-                  },
+                  onSubmit: { message },
                 },
               }));
               emailField.current?.focus();
@@ -229,7 +254,9 @@ export const AddContactDialog = ({
   };
 
   const failedOtherwise =
-    create.isError && !isApiErrorTag(create.error, "ContactAlreadyExists");
+    create.isError &&
+    !isApiErrorTag(create.error, "ContactAlreadyExists") &&
+    !isApiErrorTag(create.error, "AddressBlocked");
 
   return (
     <ActionDialog

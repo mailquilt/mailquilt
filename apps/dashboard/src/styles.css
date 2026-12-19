@@ -111,6 +111,8 @@
   --mq-google-red: #ea4335;
   --mq-danger-button: #b91c1c;
   --mq-danger-button-hover: #991b1b;
+  --mq-warn: #b45309;
+  --mq-ok: #15803d;
 
   --text-color-kumo-default: #27272a;
   --text-color-kumo-strong: #111113;
@@ -157,6 +159,8 @@
   --mq-control-border: #4a4a55;
   --mq-focus-border: rgb(240 246 252 / 0.6);
   --mq-focus-halo: rgb(240 246 252 / 0.12);
+  --mq-warn: #f59e0b;
+  --mq-ok: #22c55e;
 
   --text-color-kumo-default: #e4e4e7;
   --text-color-kumo-strong: #f0f6fc;

@@ -111,10 +111,19 @@ interface SuppressionColumnsRow {
 }
 
 interface ContactRow {
+  readonly addressFlags: readonly string[];
   readonly id: string;
   readonly email: string;
   readonly optedOutAt: Date | null;
   readonly createdAt: Date;
+}
+
+interface ContactUpdateValues {
+  addressFlags?: string[];
+  addressVerificationStatus?: null;
+  addressVerifiedAt?: null;
+  email?: string;
+  updatedAt: ReturnType<typeof sql>;
 }
 
 interface ResolvedFieldUpsert {
@@ -141,6 +150,7 @@ const NO_ENGAGEMENT: EngagementRow = {
 };
 
 const contactColumns = {
+  addressFlags: contacts.addressFlags,
   createdAt: contacts.createdAt,
   email: contacts.email,
   id: contacts.id,
@@ -205,6 +215,7 @@ const toContact = (
   tagRows: readonly ContactTagRow[],
   fields: Record<string, ContactFieldValue>
 ) => ({
+  addressFlags: row.addressFlags,
   createdAt: DateTime.fromDateUnsafe(row.createdAt),
   email: row.email,
   engagement: {
@@ -873,7 +884,14 @@ export const ContactsLive = Layer.effect(
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),
 
-      create: (email, listIds, fields, onPending, source = "member") =>
+      create: (
+        email,
+        listIds,
+        fields,
+        addressFlags,
+        onPending,
+        source = "member"
+      ) =>
         Effect.gen(function* createContact() {
           const organization = yield* currentOrganizationId;
           const uniqueListIds = [...new Set<ListId>(listIds)].toSorted();
@@ -919,7 +937,12 @@ export const ContactsLive = Layer.effect(
 
                 const [created] = yield* db
                   .insert(contacts)
-                  .values({ email, id, organizationId: organization })
+                  .values({
+                    addressFlags: [...addressFlags],
+                    email,
+                    id,
+                    organizationId: organization,
+                  })
                   .onConflictDoNothing()
                   .returning(contactColumns)
                   .pipe(Effect.orDie);
@@ -1439,14 +1462,37 @@ export const ContactsLive = Layer.effect(
               const emailChanged =
                 changes.email !== undefined && changes.email !== locked.email;
 
+              const emailAddressChanged =
+                changes.email !== undefined &&
+                changes.email.toLowerCase() !== locked.email.toLowerCase();
+
+              const flagsProvided = changes.addressFlags !== undefined;
+
               const fieldsChanged =
                 writes.toDeleteFieldIds.length > 0 ||
                 writes.toUpsert.length > 0;
 
-              if (emailChanged) {
+              if (emailChanged || flagsProvided) {
+                const contactUpdates: ContactUpdateValues = {
+                  updatedAt: sql`now()`,
+                };
+
+                if (emailChanged && changes.email !== undefined) {
+                  contactUpdates.email = changes.email;
+                }
+
+                if (flagsProvided && changes.addressFlags !== undefined) {
+                  contactUpdates.addressFlags = [...changes.addressFlags];
+                }
+
+                if (emailAddressChanged) {
+                  contactUpdates.addressVerificationStatus = null;
+                  contactUpdates.addressVerifiedAt = null;
+                }
+
                 yield* db
                   .update(contacts)
-                  .set({ email: changes.email, updatedAt: sql`now()` })
+                  .set(contactUpdates)
                   .where(
                     and(
                       eq(contacts.organizationId, organization),
@@ -1468,7 +1514,7 @@ export const ContactsLive = Layer.effect(
               if (fieldsChanged) {
                 yield* applyFieldWrites(organization, id, writes);
 
-                if (!emailChanged) {
+                if (!emailChanged && !flagsProvided) {
                   yield* db
                     .update(contacts)
                     .set({ updatedAt: sql`now()` })

@@ -226,6 +226,26 @@ const TENANT_ENDPOINTS = {
       params: { organizationId },
       payload: { trackingDomain: "track.intruder.example" },
     }),
+  "GET /api/organizations/:organizationId/settings/address-checks": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.organizations.getAddressCheckSettings({
+      params: { organizationId },
+    }),
+  "PUT /api/organizations/:organizationId/settings/address-checks": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.organizations.updateAddressCheckSettings({
+      params: { organizationId },
+      payload: {
+        disposableImport: "flag",
+        disposableSignup: "block",
+        mx: "block",
+        role: "flag",
+      },
+    }),
   "DELETE /api/organizations/:organizationId": (
     client: Client,
     { organizationId }: Target

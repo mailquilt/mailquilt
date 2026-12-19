@@ -21,6 +21,7 @@ import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { AddressChecksTab } from "./address-checks-tab.tsx";
 import {
   ApiKeysTab,
   MembersTab,
@@ -35,6 +36,7 @@ import { hasOrgRole } from "./roles.ts";
 import type { SecurityEventsFilter } from "./security-events-api.ts";
 
 export type OrganizationSettingsTab =
+  | "address-checks"
   | "api-keys"
   | "general"
   | "members"
@@ -47,6 +49,7 @@ const SETTINGS_TABS: readonly {
   { id: "general", label: "General" },
   { id: "members", label: "Members" },
   { id: "api-keys", label: "API keys" },
+  { id: "address-checks", label: "Address checks" },
   { id: "security", label: "Security log" },
 ];
 
@@ -650,6 +653,9 @@ export const OrganizationSettingsPage = ({
           ) : null}
           {currentTab === "api-keys" ? (
             <ApiKeysTab organization={organization} />
+          ) : null}
+          {currentTab === "address-checks" ? (
+            <AddressChecksTab organization={organization} />
           ) : null}
           {currentTab === "security" ? (
             <SecurityLogTab

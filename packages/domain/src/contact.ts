@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { BROWSER_EMAIL_INPUT_PATTERN, MAX_EMAIL_LENGTH } from "./account.ts";
+import { AddressFlagSchema } from "./address-checks.ts";
 import { ContactEngagement } from "./contact-engagement.ts";
 import { ContactFieldsSchema } from "./contact-field.ts";
 import { ContactSuppression } from "./contact-suppression.ts";
@@ -21,16 +22,18 @@ export const ContactEmail = Schema.Trim.check(
 /**
  * One person in an Organization, identified by their email address, with
  * their Subscriptions, oldest first, their Tags, alphabetical, their Opt-out
- * and Suppression state, their engagement summary, and their custom field values.
+ * and Suppression state, their address hygiene flags, their engagement
+ * summary, and their custom field values.
  */
 export class Contact extends Schema.Class<Contact>("Contact")({
-  id: ContactIdSchema,
-  email: ContactEmail,
+  addressFlags: Schema.Array(AddressFlagSchema),
   createdAt: Schema.DateTimeUtc,
-  optedOutAt: Schema.NullOr(Schema.DateTimeUtc),
-  suppression: Schema.NullOr(ContactSuppression),
-  subscriptions: Schema.Array(Subscription),
-  tags: Schema.Array(ContactTag),
+  email: ContactEmail,
   engagement: ContactEngagement,
   fields: ContactFieldsSchema,
+  id: ContactIdSchema,
+  optedOutAt: Schema.NullOr(Schema.DateTimeUtc),
+  subscriptions: Schema.Array(Subscription),
+  suppression: Schema.NullOr(ContactSuppression),
+  tags: Schema.Array(ContactTag),
 }) {}

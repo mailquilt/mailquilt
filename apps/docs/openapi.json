@@ -435,6 +435,148 @@
         "description": "Sets or clears the Organization's custom open- and click-tracking domain. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
+    "/api/organizations/{organizationId}/settings/address-checks": {
+      "get": {
+        "tags": ["organizations"],
+        "operationId": "organizations.getAddressCheckSettings",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "AddressCheckSettings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressCheckSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get address check settings",
+        "description": "Returns the Organization's built-in email address check policy (`mx`, `disposableSignup`, `disposableImport`, `role`). Readable by all Members.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      },
+      "put": {
+        "tags": ["organizations"],
+        "operationId": "organizations.updateAddressCheckSettings",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "AddressCheckSettings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressCheckSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressCheckSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Update address check settings",
+        "description": "Updates the Organization's built-in email address check policy (`block`, `flag`, or `off` per check; syntax is always enforced and recipient SMTP servers on port 25 are never probed). Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations/{organizationId}/api-keys": {
       "get": {
         "tags": ["apiKeys"],
@@ -3045,11 +3187,18 @@
             }
           },
           "422": {
-            "description": "InvalidContactFieldValue",
+            "description": "AddressBlocked | InvalidContactFieldValue",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidContactFieldValueEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AddressBlockedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidContactFieldValueEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -3475,11 +3624,18 @@
             }
           },
           "422": {
-            "description": "InvalidContactFieldValue",
+            "description": "AddressBlocked | InvalidContactFieldValue",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidContactFieldValueEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AddressBlockedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidContactFieldValueEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -16133,47 +16289,18 @@
       "ContactEncoded": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "email": {
-            "type": "string"
+          "addressFlags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["disposable", "no_mx", "role"]
+            }
           },
           "createdAt": {
             "type": "string"
           },
-          "optedOutAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "suppression": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ContactSuppressionEncoded"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "subscriptions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SubscriptionEncoded"
-            }
-          },
-          "tags": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ContactTagEncoded"
-            }
+          "email": {
+            "type": "string"
           },
           "engagement": {
             "$ref": "#/components/schemas/ContactEngagementEncoded"
@@ -16194,18 +16321,153 @@
                 }
               ]
             }
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "optedOutAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subscriptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionEncoded"
+            }
+          },
+          "suppression": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactSuppressionEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContactTagEncoded"
+            }
           }
         },
         "required": [
-          "id",
-          "email",
+          "addressFlags",
           "createdAt",
-          "optedOutAt",
-          "suppression",
-          "subscriptions",
-          "tags",
+          "email",
           "engagement",
-          "fields"
+          "fields",
+          "id",
+          "optedOutAt",
+          "subscriptions",
+          "suppression",
+          "tags"
+        ],
+        "additionalProperties": false
+      },
+      "ContactTagEncoded": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "name"],
+        "additionalProperties": false
+      },
+      "ContactSuppressionEncoded": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^sup_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "hard-bounce",
+              "soft-bounce",
+              "complaint",
+              "unsubscribed",
+              "manual"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "reason", "createdAt"],
+        "additionalProperties": false
+      },
+      "SubscriptionEncoded": {
+        "type": "object",
+        "properties": {
+          "listId": {
+            "type": "string",
+            "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "listName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["subscribed", "pending", "unsubscribed"]
+          },
+          "consentSource": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "api",
+                  "double-opt-in",
+                  "import",
+                  "member",
+                  "preferences",
+                  "signup-form"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "consentedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "listId",
+          "listName",
+          "status",
+          "consentSource",
+          "consentedAt",
+          "createdAt",
+          "updatedAt"
         ],
         "additionalProperties": false
       },
@@ -16286,102 +16548,15 @@
         ],
         "additionalProperties": false
       },
-      "ContactTagEncoded": {
+      "ContactAlreadyExistsEncoded": {
         "type": "object",
         "properties": {
-          "id": {
+          "_tag": {
             "type": "string",
-            "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "name": {
-            "type": "string"
+            "enum": ["ContactAlreadyExists"]
           }
         },
-        "required": ["id", "name"],
-        "additionalProperties": false
-      },
-      "SubscriptionEncoded": {
-        "type": "object",
-        "properties": {
-          "listId": {
-            "type": "string",
-            "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "listName": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string",
-            "enum": ["subscribed", "pending", "unsubscribed"]
-          },
-          "consentSource": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "api",
-                  "double-opt-in",
-                  "import",
-                  "member",
-                  "preferences",
-                  "signup-form"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "consentedAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "updatedAt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "listId",
-          "listName",
-          "status",
-          "consentSource",
-          "consentedAt",
-          "createdAt",
-          "updatedAt"
-        ],
-        "additionalProperties": false
-      },
-      "ContactSuppressionEncoded": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^sup_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "reason": {
-            "type": "string",
-            "enum": [
-              "hard-bounce",
-              "soft-bounce",
-              "complaint",
-              "unsubscribed",
-              "manual"
-            ]
-          },
-          "createdAt": {
-            "type": "string"
-          }
-        },
-        "required": ["id", "reason", "createdAt"],
+        "required": ["_tag"],
         "additionalProperties": false
       },
       "InvalidContactFieldValueEncoded": {
@@ -16401,15 +16576,22 @@
         "required": ["_tag", "key", "detail"],
         "additionalProperties": false
       },
-      "ContactAlreadyExistsEncoded": {
+      "AddressBlockedEncoded": {
         "type": "object",
         "properties": {
           "_tag": {
             "type": "string",
-            "enum": ["ContactAlreadyExists"]
+            "enum": ["AddressBlocked"]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": ["disposable", "no_mx", "role"]
           }
         },
-        "required": ["_tag"],
+        "required": ["_tag", "detail", "reason"],
         "additionalProperties": false
       },
       "ContactGdprExportEncoded": {
@@ -17531,6 +17713,29 @@
           "revokedAt",
           "scopes"
         ],
+        "additionalProperties": false
+      },
+      "AddressCheckSettings": {
+        "type": "object",
+        "properties": {
+          "mx": {
+            "type": "string",
+            "enum": ["block", "flag", "off"]
+          },
+          "disposableSignup": {
+            "type": "string",
+            "enum": ["block", "flag", "off"]
+          },
+          "disposableImport": {
+            "type": "string",
+            "enum": ["block", "flag", "off"]
+          },
+          "role": {
+            "type": "string",
+            "enum": ["block", "flag", "off"]
+          }
+        },
+        "required": ["mx", "disposableSignup", "disposableImport", "role"],
         "additionalProperties": false
       },
       "TrackingDomainUnavailableEncoded": {

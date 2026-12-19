@@ -58,6 +58,17 @@ body { margin: 0; min-height: 100vh; min-height: 100svh; display: flex; flex-dir
 .mq-signup-input:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--mq-focus-border, var(--mq-block-ink)), 0 0 0 3px var(--mq-focus-halo, rgb(17 17 19 / 0.08)); }
 .mq-signup-input-error { border-color: var(--text-color-kumo-danger, var(--mq-danger-button)); }
 .mq-public .mq-signup-error { margin: 0; font-size: var(--text-sm); line-height: var(--text-sm--line-height); color: var(--text-color-kumo-danger, var(--mq-danger-button)); }
+.mq-signup-typo { margin-top: 4px; padding: 10px 12px; border-radius: 8px; background: var(--color-kumo-tint); border: 1px solid var(--color-kumo-hairline); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; font-size: var(--text-sm); line-height: var(--text-sm--line-height); color: var(--text-color-kumo-default); }
+.mq-signup-typo-text { overflow-wrap: anywhere; }
+.mq-signup-typo-text strong { font-weight: 600; color: var(--text-color-kumo-strong); }
+.mq-signup-typo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mq-signup-typo-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 30px; padding: 0 10px; border-radius: 7px; font: inherit; font-size: var(--text-xs, 0.75rem); font-weight: 500; cursor: pointer; white-space: nowrap; }
+.mq-signup-typo-use { background: var(--color-kumo-control, var(--color-kumo-base)); color: var(--text-color-kumo-strong); border: 1px solid var(--mq-control-border, var(--color-kumo-line)); }
+.mq-signup-typo-use:hover { background: var(--color-kumo-fill-hover, var(--color-kumo-fill)); }
+.mq-signup-typo-keep { background: transparent; color: var(--text-color-kumo-default); border: 1px solid transparent; }
+.mq-signup-typo-keep:hover { background: var(--color-kumo-fill-hover, var(--color-kumo-fill)); }
+.mq-signup-typo-btn:focus-visible { outline: 2px solid var(--color-kumo-focus, var(--mq-block-ink)); outline-offset: 2px; }
+.mq-public .mq-signup-typo-applied { margin: 4px 0 0; font-size: var(--text-sm); line-height: var(--text-sm--line-height); font-weight: 500; color: var(--text-color-kumo-strong); }
 .mq-signup-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 @media (max-width: 639px) { .mq-public-footer > span { flex-basis: 100%; } }
 @media (min-width: 768px) { .mq-public { padding-top: 120px; } .mq-public h1 { font-size: var(--text-display-lg); line-height: var(--text-display-lg--line-height); } .mq-public-block { width: 64px; height: 64px; } .mq-public-block-row { width: 136px; height: 40px; } }

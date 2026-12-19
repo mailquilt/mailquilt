@@ -53,13 +53,13 @@ import type {
 import {
   InMemoryStorageLive,
   InProcessQueueLive,
+  makeScriptedDns,
   QueueInbox,
   RecordingCloudflareDnsLive,
   RecordingCloudflareEmailProviderLive,
   RecordingSesProviderLive,
   RecordingSmtpProviderLive,
   recordingTelemetryLayer,
-  ScriptedDnsLive,
   SystemMailerOutboxLive,
 } from "@repo/core/testing";
 import { DatabaseLive, DatabasePortsLive } from "@repo/db";
@@ -393,7 +393,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           sesSetupConfigLayer(),
           InProcessQueueLive,
           InMemoryStorageLive,
-          ScriptedDnsLive,
+          makeScriptedDns({ defaultMxForUnsetDomains: true }),
           recordingTelemetryLayer({
             disabledByEnvironment:
               options.telemetryDisabledByEnvironment ?? false,

@@ -1031,6 +1031,26 @@ const ENDPOINT_AUTH_MATRIX = {
       }),
     scopes: ["tags:write"],
   },
+  "GET /api/organizations/:organizationId/settings/address-checks": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.organizations.getAddressCheckSettings({
+        params: { organizationId },
+      }),
+  },
+  "PUT /api/organizations/:organizationId/settings/address-checks": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.organizations.updateAddressCheckSettings({
+        params: { organizationId },
+        payload: {
+          disposableImport: "flag",
+          disposableSignup: "block",
+          mx: "block",
+          role: "flag",
+        },
+      }),
+  },
   "PUT /api/organizations/:organizationId/tracking-domain": {
     access: "session-only",
     call: (client, { organizationId }) =>

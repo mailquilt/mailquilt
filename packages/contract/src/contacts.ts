@@ -22,6 +22,7 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  AddressBlockedError,
   ContactAlreadyExistsError,
   ContactFieldNotFoundError,
   ContactNotFoundError,
@@ -191,6 +192,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         OrganizationNotFoundError,
         InsufficientScopeError,
         RateLimitedError,
+        AddressBlockedError,
         ContactAlreadyExistsError,
         ListNotFoundError,
         InvalidContactFieldValueError,
@@ -272,6 +274,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
           OrganizationNotFoundError,
           InsufficientScopeError,
           RateLimitedError,
+          AddressBlockedError,
           ContactNotFoundError,
           ContactAlreadyExistsError,
           InvalidContactFieldValueError,

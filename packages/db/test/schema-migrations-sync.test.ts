@@ -84,6 +84,7 @@ describe("schema and migrations sync", () => {
       "contact_tags_organization_id_tag_id_idx",
       "contact_imports_status_created_at_idx",
       "contact_imports_status_updated_at_idx",
+      "contacts_address_flags_gin_idx",
       "delivery_events_organization_id_campaign_id_contact_id_idx",
       "delivery_events_organization_id_contact_id_idx",
       "images_uploaded_by_user_id_idx",

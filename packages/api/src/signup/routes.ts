@@ -5,6 +5,8 @@ import {
   submitSignupForm,
   TURNSTILE_RESPONSE_FIELD,
 } from "@repo/core";
+import { addressBlockedSignupMessage } from "@repo/domain";
+import type { EmailTypoSuggestion } from "@repo/domain";
 import { Cause, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, UrlParams } from "effect/http";
 
@@ -105,13 +107,49 @@ const renderFormError = (slug: string, email: string, error: string) =>
     )
   );
 
+const renderTypoSuggestion = (
+  slug: string,
+  email: string,
+  typoSuggestion: EmailTypoSuggestion
+) =>
+  publicSignupPage(slug).pipe(
+    Effect.map(({ challenge, form }) =>
+      signupHtmlPage(
+        signupFormPage({
+          action: pathOf(form.slug),
+          challenge,
+          email,
+          form,
+          typoSuggestion,
+        }),
+        { status: 200, turnstile: challenge.kind === "turnstile" }
+      )
+    ),
+    Effect.catchTag("SignupFormNotFound", () =>
+      Effect.succeed(
+        signupHtmlPage(notFoundSignupPage(), { status: 404, turnstile: false })
+      )
+    )
+  );
+
 const submit = Effect.gen(function* handleSignupSubmit() {
   const slug = yield* slugParam;
   const request = yield* HttpServerRequest.HttpServerRequest;
   const authConfig = yield* AuthConfig;
   const fields = yield* formFields;
 
-  const email = fieldOf(fields, "email");
+  const rawEmail = fieldOf(fields, "email");
+  const emailAction = fieldOf(fields, "email_action");
+  const suggestedEmail = fieldOf(fields, "suggested_email");
+
+  const email =
+    emailAction === "use_suggested" && suggestedEmail.trim() !== ""
+      ? suggestedEmail
+      : rawEmail;
+
+  const keepEmail =
+    emailAction === "keep" ? email : fieldOf(fields, "keep_email");
+
   const captchaToken = fieldOf(fields, TURNSTILE_RESPONSE_FIELD);
   const honeypot = fieldOf(fields, HONEYPOT_FIELD_NAME);
 
@@ -123,6 +161,7 @@ const submit = Effect.gen(function* handleSignupSubmit() {
     captchaToken,
     email,
     honeypot,
+    keepEmail: keepEmail === "" ? undefined : keepEmail,
     remoteIp,
     slug,
     userAgent: request.headers["user-agent"],
@@ -148,6 +187,12 @@ const submit = Effect.gen(function* handleSignupSubmit() {
         email,
         "Enter an email address like name@example.com."
       )
+    ),
+    Effect.catchTag("SignupEmailTypo", ({ suggestion }) =>
+      renderTypoSuggestion(slug, email, suggestion)
+    ),
+    Effect.catchTag("AddressBlocked", (blocked) =>
+      renderFormError(slug, email, addressBlockedSignupMessage(blocked.reason))
     ),
     Effect.catchTag("CaptchaFailed", () =>
       renderFormError(

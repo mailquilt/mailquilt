@@ -1,4 +1,5 @@
 import {
+  AddressCheckSettingsSchema,
   DomainName,
   Organization,
   OrganizationName,
@@ -75,6 +76,38 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         params: organizationParams,
         payload: Schema.Struct({ trackingDomain: Schema.NullOr(DomainName) }),
         success: Organization,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "getAddressCheckSettings",
+      "/organizations/:organizationId/settings/address-checks",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: AddressCheckSettingsSchema,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "updateAddressCheckSettings",
+      "/organizations/:organizationId/settings/address-checks",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: AddressCheckSettingsSchema,
+        success: AddressCheckSettingsSchema,
       }
     )
   )

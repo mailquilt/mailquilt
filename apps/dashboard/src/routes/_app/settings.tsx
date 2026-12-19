@@ -13,6 +13,7 @@ const SettingsTabSchema = Schema.Literals([
   "general",
   "members",
   "api-keys",
+  "address-checks",
   "security",
 ]);
 

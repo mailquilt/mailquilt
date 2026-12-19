@@ -177,6 +177,26 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "admin",
   },
+  "GET /api/organizations/:organizationId/settings/address-checks": {
+    call: (client, { organizationId }) =>
+      client.organizations.getAddressCheckSettings({
+        params: { organizationId },
+      }),
+    role: "member",
+  },
+  "PUT /api/organizations/:organizationId/settings/address-checks": {
+    call: (client, { organizationId }) =>
+      client.organizations.updateAddressCheckSettings({
+        params: { organizationId },
+        payload: {
+          disposableImport: "flag",
+          disposableSignup: "block",
+          mx: "block",
+          role: "flag",
+        },
+      }),
+    role: "admin",
+  },
   "PUT /api/organizations/:organizationId/tracking-domain": {
     call: (client, { organizationId }) =>
       client.organizations.updateTrackingDomain({

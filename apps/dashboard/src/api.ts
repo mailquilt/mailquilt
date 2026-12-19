@@ -33,6 +33,7 @@ const RETRIES = 3;
 
 const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "AccountAlreadyExists",
+  "AddressBlocked",
   "ApiKeyNotFound",
   "BadRequest",
   "CampaignNotDraft",
