@@ -1,10 +1,17 @@
 import {
+  builtInAddressFlags,
   CONTACT_IMPORT_BATCH_SIZE,
   ContactImports,
   currentOrganizationId,
+  isAlreadyMailedWithoutBounces,
+  isVerificationFresh,
   withUploadTimeouts,
 } from "@repo/core";
-import type { AddressCheckOutcome, PendingSubscription } from "@repo/core";
+import type {
+  ImportEmailEvaluationOutcome,
+  ImportEmailVerificationResult,
+  PendingSubscription,
+} from "@repo/core";
 import type {
   AddressFlag,
   ContactFieldType,
@@ -21,6 +28,8 @@ import type {
 import {
   addressBlockedImportReason,
   AddressCheckSettingsSchema,
+  AddressVerificationSettingsSchema,
+  AddressVerificationVendorSchema,
   buildPlatformDispositionIndex,
   ContactEmail,
   ContactFieldTypeSchema,
@@ -33,6 +42,7 @@ import {
   ContactImportRowDispositionSchema,
   ContactImportSkippedRowPage,
   ContactImportSourcePlatformSchema,
+  ContactImportVerificationEstimate,
   createCsvStreamParser,
   EMPTY_CONTACT_IMPORT_PREVIEW_SUMMARY,
   InvalidContactImportMapping,
@@ -54,6 +64,7 @@ import {
   parsePlatformFieldValue,
   parsePlatformTagsCell,
   resolvePlatformRowDisposition,
+  VENDOR_ADDRESS_FLAGS,
 } from "@repo/domain";
 import {
   and,
@@ -82,6 +93,7 @@ import { newestFirstPage } from "./newest-first-page.ts";
 import { requireLists } from "./require-lists.ts";
 import {
   contactConsentEvents,
+  contactEngagement,
   contactFields,
   contactFieldValues,
   contactImportRows,
@@ -89,6 +101,7 @@ import {
   contactImportSkippedRows,
   contacts,
   contactTags,
+  integrations,
   lists,
   organizations,
   subscriptions,
@@ -148,6 +161,21 @@ const SUBSCRIPTION_INSERT_CHUNK_SIZE = 2000;
 const TAG_ATTACH_CHUNK_SIZE = 2000;
 
 const SUPPRESSION_INSERT_CHUNK_SIZE = 2000;
+
+const ESTIMATE_ROW_BATCH_SIZE = 2000;
+
+const ESTIMATE_CONTACT_LOOKUP_CHUNK_SIZE = 1000;
+
+const VENDOR_FLAG_SET: ReadonlySet<string> = new Set(VENDOR_ADDRESS_FLAGS);
+
+const ALL_FLAG_ORDER: readonly AddressFlag[] = [
+  "disposable",
+  "no_mx",
+  "role",
+  "vendor-invalid",
+  "vendor-catch-all",
+  "vendor-unknown",
+];
 
 const PRUNE_IMPORT_BATCH_SIZE = 500;
 
@@ -223,6 +251,18 @@ const normalizeStoredMapping = (row: { readonly mapping: unknown }) => {
   };
 };
 
+const decodeVerificationEstimate = Schema.decodeUnknownEffect(
+  ContactImportVerificationEstimate
+);
+
+const decodeVerificationSettings = Schema.decodeUnknownSync(
+  AddressVerificationSettingsSchema
+);
+
+const decodeVerificationVendor = Schema.decodeUnknownSync(
+  AddressVerificationVendorSchema
+);
+
 interface ContactImportSummaryRow {
   readonly id: string;
   readonly filename: string | null;
@@ -267,6 +307,7 @@ interface MergedImportContact {
   readonly fields: Map<string, TypedContactFieldValue>;
   readonly tags: Map<string, string>;
   rowCount: number;
+  verification?: ImportEmailVerificationResult | undefined;
 }
 
 interface MergedSuppressionEntry {
@@ -409,6 +450,21 @@ const mergeSuppressionReason = (
   right: SuppressionReason
 ) => (left === "complaint" || right === "complaint" ? "complaint" : left);
 
+const mergeBuiltInWithExistingVendorFlags = (
+  newBuiltInFlags: readonly AddressFlag[],
+  existingFlags: readonly string[]
+) => {
+  const merged = new Set<string>(builtInAddressFlags(newBuiltInFlags));
+
+  for (const flag of existingFlags) {
+    if (VENDOR_FLAG_SET.has(flag)) {
+      merged.add(flag);
+    }
+  }
+
+  return ALL_FLAG_ORDER.filter((flag) => merged.has(flag));
+};
+
 const parseContactRowFields = (
   cells: readonly string[],
   mapping: ContactImportMapping,
@@ -509,6 +565,7 @@ const mergeValidatedContactRow = (
     readonly fields: Map<string, TypedContactFieldValue>;
     readonly lowerEmail: string;
     readonly rowTags: readonly string[];
+    readonly verification?: ImportEmailVerificationResult | undefined;
   }
 ) => {
   const existingSuppression = suppressionsByLowerEmail.get(entry.lowerEmail);
@@ -540,6 +597,7 @@ const mergeValidatedContactRow = (
       lowerEmail: entry.lowerEmail,
       rowCount: 1,
       tags: tagMap,
+      verification: entry.verification,
     });
 
     return;
@@ -550,6 +608,10 @@ const mergeValidatedContactRow = (
     existing.disposition,
     effectiveDisposition
   );
+
+  if (existing.verification === undefined && entry.verification !== undefined) {
+    existing.verification = entry.verification;
+  }
 
   for (const [key, typedValue] of entry.fields) {
     existing.fields.set(key, typedValue);
@@ -573,7 +635,7 @@ const validateBatchRows = (
   mapping: ContactImportMapping,
   sourcePlatform: ContactImportSourcePlatform,
   fieldDefinitionsByKey: ReadonlyMap<string, FieldDefinition>,
-  addressOutcomes: ReadonlyMap<string, AddressCheckOutcome>
+  addressOutcomes: ReadonlyMap<string, ImportEmailEvaluationOutcome>
 ) => {
   const mergedByLowerEmail = new Map<string, MergedImportContact>();
   const suppressionsByLowerEmail = new Map<string, MergedSuppressionEntry>();
@@ -644,6 +706,11 @@ const validateBatchRows = (
     const addressFlags =
       addressOutcome?.status === "allowed" ? addressOutcome.flags : [];
 
+    const verification =
+      addressOutcome?.status === "allowed"
+        ? addressOutcome.verification
+        : undefined;
+
     const fieldsResult = parseContactRowFields(
       cells,
       mapping,
@@ -675,6 +742,7 @@ const validateBatchRows = (
       fields: fieldsResult.fields,
       lowerEmail,
       rowTags,
+      verification,
     });
   }
 
@@ -1119,6 +1187,8 @@ export const ContactImportsLive = Layer.effect(
         const existingContacts = yield* db
           .select({
             addressFlags: contacts.addressFlags,
+            addressVerificationStatus: contacts.addressVerificationStatus,
+            addressVerifiedAt: contacts.addressVerifiedAt,
             id: contacts.id,
             lowerEmail: sql<string>`lower(${contacts.email})`,
             optedOutAt: contacts.optedOutAt,
@@ -1139,19 +1209,56 @@ export const ContactImportsLive = Layer.effect(
           { readonly flags: readonly AddressFlag[]; readonly ids: string[] }
         >();
 
+        const verificationUpdates: {
+          readonly flags: readonly AddressFlag[];
+          readonly id: string;
+          readonly status: string;
+          readonly verifiedAt: Date;
+        }[] = [];
+
         for (const row of existingContacts) {
           const entry = mergedByLowerEmail.get(row.lowerEmail);
 
-          if (
-            entry !== undefined &&
-            !sameFlags(row.addressFlags, entry.addressFlags)
-          ) {
-            const key = entry.addressFlags.join(",");
+          if (entry === undefined) {
+            continue;
+          }
+
+          if (entry.verification !== undefined) {
+            const nextVerifiedAt = DateTime.toDateUtc(
+              entry.verification.verifiedAt
+            );
+
+            const verificationChanged =
+              row.addressVerificationStatus !== entry.verification.status ||
+              row.addressVerifiedAt?.getTime() !== nextVerifiedAt.getTime();
+
+            if (
+              verificationChanged ||
+              !sameFlags(row.addressFlags, entry.addressFlags)
+            ) {
+              verificationUpdates.push({
+                flags: entry.addressFlags,
+                id: row.id,
+                status: entry.verification.status,
+                verifiedAt: nextVerifiedAt,
+              });
+            }
+
+            continue;
+          }
+
+          const mergedFlags = mergeBuiltInWithExistingVendorFlags(
+            entry.addressFlags,
+            row.addressFlags
+          );
+
+          if (!sameFlags(row.addressFlags, mergedFlags)) {
+            const key = mergedFlags.join(",");
             const group = existingIdsByFlagKey.get(key);
 
             if (group === undefined) {
               existingIdsByFlagKey.set(key, {
-                flags: entry.addressFlags,
+                flags: mergedFlags,
                 ids: [row.id],
               });
             } else {
@@ -1173,6 +1280,36 @@ export const ContactImportsLive = Layer.effect(
                 inArray(contacts.id, group.ids)
               )
             )
+            .pipe(Effect.orDie);
+        }
+
+        if (verificationUpdates.length > 0) {
+          const valuesSql = sql.join(
+            verificationUpdates.map((item) => {
+              const flagsSql =
+                item.flags.length === 0
+                  ? sql`'{}'::text[]`
+                  : sql`array[${sql.join(
+                      item.flags.map((flag) => sql`${flag}`),
+                      sql`, `
+                    )}]::text[]`;
+
+              return sql`(${item.id}, ${flagsSql}, ${item.status}, ${item.verifiedAt.toISOString()}::timestamptz)`;
+            }),
+            sql`, `
+          );
+
+          yield* db
+            .execute(sql`
+              update contacts as c
+              set address_flags = v.flags,
+                  address_verification_status = v.status,
+                  address_verified_at = v.verified_at,
+                  updated_at = now()
+              from (values ${valuesSql}) as v(id, flags, status, verified_at)
+              where c.organization_id = ${organization}
+                and c.id = v.id
+            `)
             .pipe(Effect.orDie);
         }
 
@@ -1213,6 +1350,11 @@ export const ContactImportsLive = Layer.effect(
           .values(
             toInsert.map((entry, index) => ({
               addressFlags: [...entry.addressFlags],
+              addressVerificationStatus: entry.verification?.status ?? null,
+              addressVerifiedAt:
+                entry.verification === undefined
+                  ? null
+                  : DateTime.toDateUtc(entry.verification.verifiedAt),
               email: entry.email,
               id: newIds[index] ?? "",
               organizationId: organization,
@@ -2187,6 +2329,240 @@ export const ContactImportsLive = Layer.effect(
           );
         }),
 
+      estimateVerification: (id, emailColumn, now) =>
+        Effect.gen(function* computeVerificationEstimate() {
+          const organization = yield* currentOrganizationId;
+
+          const [importRow] = yield* db
+            .select({
+              headers: contactImports.headers,
+              id: contactImports.id,
+            })
+            .from(contactImports)
+            .where(
+              and(
+                eq(contactImports.organizationId, organization),
+                eq(contactImports.id, id),
+                isNotNull(contactImports.stagedAt)
+              )
+            )
+            .pipe(Effect.orDie);
+
+          if (importRow === undefined) {
+            return yield* new ContactImportNotFound();
+          }
+
+          const headers = decodeStringArray(importRow.headers);
+
+          if (emailColumn < 0 || emailColumn >= headers.length) {
+            return yield* new InvalidContactImportMapping({
+              detail: `Email column index ${emailColumn} is out of range for ${headers.length} CSV columns.`,
+            });
+          }
+
+          const [integrationRow] = yield* db
+            .select({
+              enabled: integrations.enabled,
+              settings: integrations.settings,
+              vendor: integrations.vendor,
+            })
+            .from(integrations)
+            .where(
+              and(
+                eq(integrations.organizationId, organization),
+                eq(integrations.kind, "address-verification")
+              )
+            )
+            .pipe(Effect.orDie);
+
+          const collectUniqueEmails = Effect.gen(function* scanImportRows() {
+            const uniqueLowerEmails = new Set<string>();
+            let lastRowNumber = 0;
+
+            for (;;) {
+              const batch = yield* db
+                .select({
+                  disposition: contactImportRows.disposition,
+                  rowNumber: contactImportRows.rowNumber,
+                  values: contactImportRows.values,
+                })
+                .from(contactImportRows)
+                .where(
+                  and(
+                    eq(contactImportRows.organizationId, organization),
+                    eq(contactImportRows.importId, id),
+                    gt(contactImportRows.rowNumber, lastRowNumber)
+                  )
+                )
+                .orderBy(asc(contactImportRows.rowNumber))
+                .limit(ESTIMATE_ROW_BATCH_SIZE)
+                .pipe(Effect.orDie);
+
+              if (batch.length === 0) {
+                break;
+              }
+
+              for (const row of batch) {
+                if (
+                  row.disposition !== "subscribed" &&
+                  row.disposition !== "non_subscribed"
+                ) {
+                  continue;
+                }
+
+                const rawEmail = (
+                  decodeStringArray(row.values)[emailColumn] ?? ""
+                ).trim();
+
+                if (rawEmail.length === 0) {
+                  continue;
+                }
+
+                const parsed = decodeContactEmail(rawEmail);
+
+                if (Result.isSuccess(parsed)) {
+                  uniqueLowerEmails.add(parsed.success.toLowerCase());
+                }
+              }
+
+              lastRowNumber = batch.at(-1)?.rowNumber ?? lastRowNumber;
+
+              if (batch.length < ESTIMATE_ROW_BATCH_SIZE) {
+                break;
+              }
+            }
+
+            return [...uniqueLowerEmails];
+          });
+
+          const allUnique = yield* collectUniqueEmails;
+          const totalUniqueCount = allUnique.length;
+
+          const parsedSettings =
+            integrationRow === undefined
+              ? null
+              : decodeVerificationSettings(integrationRow.settings);
+
+          const parsedVendor =
+            integrationRow === undefined
+              ? null
+              : decodeVerificationVendor(integrationRow.vendor);
+
+          if (
+            integrationRow === undefined ||
+            !integrationRow.enabled ||
+            parsedSettings === null ||
+            !parsedSettings.runOnImports
+          ) {
+            return yield* decodeVerificationEstimate({
+              alreadyMailedCount: 0,
+              billableCount: 0,
+              cachedCount: 0,
+              enabled: false,
+              onlyUnmailed: parsedSettings?.onlyUnmailed ?? false,
+              totalUniqueCount,
+              vendor: parsedVendor,
+            }).pipe(Effect.orDie);
+          }
+
+          const loadExistingStates = Effect.gen(
+            function* fetchExistingContactStates() {
+              const map = new Map<
+                string,
+                {
+                  readonly addressVerifiedAt: DateTime.Utc | null;
+                  readonly bouncedCount: number;
+                  readonly sentCount: number;
+                }
+              >();
+
+              for (const chunk of sliceIntoChunks(
+                allUnique,
+                ESTIMATE_CONTACT_LOOKUP_CHUNK_SIZE
+              )) {
+                const rows = yield* db
+                  .select({
+                    addressVerifiedAt: contacts.addressVerifiedAt,
+                    bouncedCount: contactEngagement.bouncedCount,
+                    lowerEmail: sql<string>`lower(${contacts.email})`,
+                    sentCount: contactEngagement.sentCount,
+                  })
+                  .from(contacts)
+                  .leftJoin(
+                    contactEngagement,
+                    and(
+                      eq(
+                        contactEngagement.organizationId,
+                        contacts.organizationId
+                      ),
+                      eq(contactEngagement.contactId, contacts.id)
+                    )
+                  )
+                  .where(
+                    and(
+                      eq(contacts.organizationId, organization),
+                      inArray(sql`lower(${contacts.email})`, chunk)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                for (const row of rows) {
+                  map.set(row.lowerEmail, {
+                    addressVerifiedAt: optionalDate(row.addressVerifiedAt),
+                    bouncedCount: row.bouncedCount ?? 0,
+                    sentCount: row.sentCount ?? 0,
+                  });
+                }
+              }
+
+              return map;
+            }
+          );
+
+          const existingByLowerEmail = yield* loadExistingStates;
+
+          const tallyCounts = () => {
+            let cachedCount = 0;
+            let alreadyMailedCount = 0;
+            let billableCount = 0;
+
+            for (const lowerEmail of allUnique) {
+              const existing = existingByLowerEmail.get(lowerEmail);
+
+              if (
+                existing !== undefined &&
+                isVerificationFresh(existing.addressVerifiedAt, now)
+              ) {
+                cachedCount += 1;
+                continue;
+              }
+
+              if (
+                parsedSettings.onlyUnmailed &&
+                existing !== undefined &&
+                isAlreadyMailedWithoutBounces(existing)
+              ) {
+                alreadyMailedCount += 1;
+                continue;
+              }
+
+              billableCount += 1;
+            }
+
+            return { alreadyMailedCount, billableCount, cachedCount };
+          };
+
+          const counts = tallyCounts();
+
+          return yield* decodeVerificationEstimate({
+            ...counts,
+            enabled: true,
+            onlyUnmailed: parsedSettings.onlyUnmailed,
+            totalUniqueCount,
+            vendor: parsedVendor,
+          }).pipe(Effect.orDie);
+        }),
+
       get: (id) =>
         Effect.gen(function* getImport() {
           const organization = yield* currentOrganizationId;
@@ -2448,12 +2824,13 @@ export const ContactImportsLive = Layer.effect(
           };
 
           for (;;) {
-            // WARNING: evaluate DNS/MX address checks outside the Postgres transaction so slow DNS lookups never hold row locks or hit statement_timeout.
+            // WARNING: evaluate DNS/MX and optional third-party address verification outside the Postgres transaction so slow network calls never hold row locks or hit statement_timeout.
             const [peekImport] = yield* db
               .select({
                 addressCheckSettings: organizations.addressCheckSettings,
                 mapping: contactImports.mapping,
                 processedRows: contactImports.processedRows,
+                skipAddressVerification: contactImports.skipAddressVerification,
                 status: contactImports.status,
               })
               .from(contactImports)
@@ -2472,8 +2849,10 @@ export const ContactImportsLive = Layer.effect(
 
             let peekedProcessedRows: number | null = null;
 
-            let addressOutcomes: ReadonlyMap<string, AddressCheckOutcome> =
-              new Map();
+            let addressOutcomes: ReadonlyMap<
+              string,
+              ImportEmailEvaluationOutcome
+            > = new Map();
 
             if (
               peekImport !== undefined &&
@@ -2518,7 +2897,8 @@ export const ContactImportsLive = Layer.effect(
                 if (candidateEmails.length > 0) {
                   addressOutcomes = yield* evaluateEmails(
                     candidateEmails,
-                    settings
+                    settings,
+                    peekImport.skipAddressVerification
                   );
                 }
               }
@@ -2922,7 +3302,8 @@ export const ContactImportsLive = Layer.effect(
         listIds,
         mappingInput,
         onStarted,
-        optOutUnsubscribed = false
+        optOutUnsubscribed = false,
+        skipAddressVerification = false
       ) =>
         db
           .transaction(() =>
@@ -3036,6 +3417,7 @@ export const ContactImportsLive = Layer.effect(
                   listIds: [...uniqueListIds],
                   mapping: normalizedMapping,
                   optOutUnsubscribed,
+                  skipAddressVerification,
                   startedAt: sql`now()`,
                   status: "queued",
                   updatedAt: sql`now()`,

@@ -33,6 +33,8 @@ const ADA = {
     unsubscribed: 0,
   },
   addressFlags: [],
+  addressVerificationStatus: null,
+  addressVerifiedAt: null,
   fields: {},
   id: "cnt_01h455vb4pex5vsknk084sn02q",
   optedOutAt: null,

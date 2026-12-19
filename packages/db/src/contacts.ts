@@ -112,6 +112,8 @@ interface SuppressionColumnsRow {
 
 interface ContactRow {
   readonly addressFlags: readonly string[];
+  readonly addressVerificationStatus: string | null;
+  readonly addressVerifiedAt: Date | null;
   readonly id: string;
   readonly email: string;
   readonly optedOutAt: Date | null;
@@ -151,6 +153,8 @@ const NO_ENGAGEMENT: EngagementRow = {
 
 const contactColumns = {
   addressFlags: contacts.addressFlags,
+  addressVerificationStatus: contacts.addressVerificationStatus,
+  addressVerifiedAt: contacts.addressVerifiedAt,
   createdAt: contacts.createdAt,
   email: contacts.email,
   id: contacts.id,
@@ -216,6 +220,8 @@ const toContact = (
   fields: Record<string, ContactFieldValue>
 ) => ({
   addressFlags: row.addressFlags,
+  addressVerificationStatus: row.addressVerificationStatus,
+  addressVerifiedAt: optionalDate(row.addressVerifiedAt),
   createdAt: DateTime.fromDateUnsafe(row.createdAt),
   email: row.email,
   engagement: {

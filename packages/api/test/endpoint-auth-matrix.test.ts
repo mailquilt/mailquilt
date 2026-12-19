@@ -346,6 +346,16 @@ const ENDPOINT_AUTH_MATRIX = {
         }),
       scopes: ["contacts:read"],
     },
+  "GET /api/organizations/:organizationId/contact-imports/:importId/verification-estimate":
+    {
+      access: "api-key",
+      call: (client, { contactImportId, organizationId }) =>
+        client.contactImports.verificationEstimate({
+          params: { importId: contactImportId, organizationId },
+          query: { emailColumn: 0 },
+        }),
+      scopes: ["contacts:read"],
+    },
   "GET /api/organizations/:organizationId/contacts": {
     access: "api-key",
     call: (client, { organizationId }) =>
@@ -1106,6 +1116,41 @@ const ENDPOINT_AUTH_MATRIX = {
       }),
     scopes: ["tags:write"],
   },
+  "GET /api/organizations/:organizationId/integrations/address-verification": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.integrations.getAddressVerification({
+        params: { organizationId },
+      }),
+  },
+  "PUT /api/organizations/:organizationId/integrations/address-verification": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.integrations.connectAddressVerification({
+        params: { organizationId },
+        payload: {
+          apiKey: Redacted.make("zb_matrix_test_key"),
+          vendor: "zerobounce",
+        },
+      }),
+  },
+  "PATCH /api/organizations/:organizationId/integrations/address-verification":
+    {
+      access: "session-only",
+      call: (client, { organizationId }) =>
+        client.integrations.updateAddressVerification({
+          params: { organizationId },
+          payload: { enabled: false },
+        }),
+    },
+  "DELETE /api/organizations/:organizationId/integrations/address-verification":
+    {
+      access: "session-only",
+      call: (client, { organizationId }) =>
+        client.integrations.disconnectAddressVerification({
+          params: { organizationId },
+        }),
+    },
   "GET /api/organizations/:organizationId/settings/address-checks": {
     access: "session-only",
     call: (client, { organizationId }) =>

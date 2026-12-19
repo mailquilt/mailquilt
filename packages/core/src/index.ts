@@ -1,4 +1,22 @@
-export type { AddressCheckOutcome } from "./address-checks.ts";
+export { AddressVerifier, builtInAddressFlags } from "./address-verifier.ts";
+
+export type { AddressVerificationVerdict } from "./address-verifier.ts";
+
+export {
+  connectAddressVerificationIntegration,
+  disconnectAddressVerificationIntegration,
+  getAddressVerificationIntegration,
+  Integrations,
+  isAlreadyMailedWithoutBounces,
+  isVerificationFresh,
+  updateAddressVerificationIntegration,
+} from "./integrations.ts";
+
+export type {
+  AddressVerificationWithCredentials,
+  ContactVerificationState,
+  ContactVerificationTarget,
+} from "./integrations.ts";
 
 export { scrubLogText, scrubUrl } from "./log-scrub.ts";
 
@@ -97,12 +115,18 @@ export {
   CONTACT_IMPORT_BATCH_SIZE,
   CONTACT_IMPORT_FAILED_MESSAGE,
   ContactImports,
+  estimateContactImportVerification,
   getContactImport,
   listContactImports,
   listContactImportSkippedRows,
   pruneAbandonedContactImports,
   startContactImport,
   uploadContactImport,
+} from "./contact-imports.ts";
+
+export type {
+  ImportEmailEvaluationOutcome,
+  ImportEmailVerificationResult,
 } from "./contact-imports.ts";
 
 export {

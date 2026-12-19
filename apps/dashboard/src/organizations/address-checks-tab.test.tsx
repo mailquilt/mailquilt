@@ -18,6 +18,24 @@ const MEMBER_ORG = Schema.decodeUnknownSync(Organization)({
 
 const ADDRESS_CHECKS_URL = `*/api/organizations/${ADMIN_ORG.id}/settings/address-checks`;
 
+const ZEROBOUNCE_URL = `*/api/organizations/${ADMIN_ORG.id}/integrations/address-verification`;
+
+const CONNECTED_ZEROBOUNCE = {
+  createdAt: "2026-12-19T08:00:00.000Z",
+  enabled: true,
+  id: "int_01h455vb4pex5vsknk084sn02q",
+  kind: "address-verification",
+  settings: {
+    actionOnCatchAll: "flag",
+    actionOnInvalid: "block",
+    onlyUnmailed: true,
+    runOnImports: true,
+    runOnSignups: true,
+  },
+  updatedAt: "2026-12-19T08:00:00.000Z",
+  vendor: "zerobounce",
+};
+
 const DEFAULT_SETTINGS = {
   disposableImport: "flag",
   disposableSignup: "block",
@@ -32,6 +50,7 @@ describe("Organization settings: Address checks tab", () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(ADDRESS_CHECKS_URL, () => HttpResponse.json(DEFAULT_SETTINGS)),
+      http.get(ZEROBOUNCE_URL, () => HttpResponse.json(null)),
       http.put(ADDRESS_CHECKS_URL, async ({ request }) => {
         const body = Schema.decodeUnknownSync(AddressCheckSettingsSchema)(
           await request.json()
@@ -113,7 +132,8 @@ describe("Organization settings: Address checks tab", () => {
       http.get("*/api/organizations", () =>
         HttpResponse.json([{ ...ACME, role: "member" }])
       ),
-      http.get(ADDRESS_CHECKS_URL, () => HttpResponse.json(DEFAULT_SETTINGS))
+      http.get(ADDRESS_CHECKS_URL, () => HttpResponse.json(DEFAULT_SETTINGS)),
+      http.get(ZEROBOUNCE_URL, () => HttpResponse.json(null))
     );
 
     renderWithOrganizations(
@@ -157,6 +177,7 @@ describe("Organization settings: Address checks tab", () => {
 
         return HttpResponse.json(DEFAULT_SETTINGS);
       }),
+      http.get(ZEROBOUNCE_URL, () => HttpResponse.json(null)),
       http.put(ADDRESS_CHECKS_URL, () => HttpResponse.error())
     );
 
@@ -181,5 +202,174 @@ describe("Organization settings: Address checks tab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     await expect(screen.findByRole("alert")).resolves.toBeTruthy();
+  });
+
+  it("shows an inline error on rejected ZeroBounce keys and connects on valid keys", async () => {
+    let connectAttempts = 0;
+    let submittedPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(ADDRESS_CHECKS_URL, () => HttpResponse.json(DEFAULT_SETTINGS)),
+      http.get(ZEROBOUNCE_URL, () => HttpResponse.json(null)),
+      http.put(ZEROBOUNCE_URL, async ({ request }) => {
+        connectAttempts += 1;
+        submittedPayload = await request.json();
+
+        if (connectAttempts === 1) {
+          return HttpResponse.json(
+            {
+              _tag: "InvalidIntegrationApiKey",
+              detail: "ZeroBounce rejected that API key.",
+            },
+            { status: 422 }
+          );
+        }
+
+        return HttpResponse.json(CONNECTED_ZEROBOUNCE);
+      })
+    );
+
+    renderWithOrganizations(
+      <OrganizationSettingsPage
+        activeTab="address-checks"
+        organization={ADMIN_ORG}
+      />
+    );
+
+    await screen.findByText("Direct customer-owned subprocessor");
+
+    const keyInput = screen.getByLabelText("ZeroBounce API key");
+
+    expect(keyInput).toHaveProperty("value", "");
+
+    fireEvent.change(keyInput, { target: { value: "test-bad-key" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect ZeroBounce" }));
+
+    await screen.findByText("ZeroBounce rejected that API key");
+
+    fireEvent.change(keyInput, { target: { value: "test-key-one" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect ZeroBounce" }));
+
+    await screen.findByText("Connected ZeroBounce integration");
+    await screen.findByText("Subprocessor disclosure");
+
+    expect(submittedPayload).toMatchObject({
+      apiKey: "test-key-one",
+      vendor: "zerobounce",
+    });
+  });
+
+  it("pauses and dims policies, rotates API key via dialog, and disconnects via confirmation dialog", async () => {
+    const patches: unknown[] = [];
+    let disconnected = false;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(ADDRESS_CHECKS_URL, () => HttpResponse.json(DEFAULT_SETTINGS)),
+      http.get(ZEROBOUNCE_URL, () => HttpResponse.json(CONNECTED_ZEROBOUNCE)),
+      http.patch(ZEROBOUNCE_URL, async ({ request }) => {
+        const body = await request.json();
+
+        patches.push(body);
+
+        return HttpResponse.json(CONNECTED_ZEROBOUNCE);
+      }),
+      http.delete(ZEROBOUNCE_URL, () => {
+        disconnected = true;
+
+        return new HttpResponse(null, { status: 204 });
+      })
+    );
+
+    renderWithOrganizations(
+      <OrganizationSettingsPage
+        activeTab="address-checks"
+        organization={ADMIN_ORG}
+      />
+    );
+
+    await screen.findByText("Subprocessor disclosure");
+
+    fireEvent.click(screen.getByRole("switch", { name: "Enable ZeroBounce" }));
+
+    expect(
+      screen.getByText(
+        "Paused: save changes to stop sending addresses to ZeroBounce."
+      )
+    ).toBeTruthy();
+
+    const zbSaveButton = screen
+      .getAllByRole("button", { name: "Save changes" })
+      .at(-1);
+
+    if (zbSaveButton !== undefined) {
+      fireEvent.click(zbSaveButton);
+    }
+
+    await screen.findByText("Saved ZeroBounce settings");
+
+    fireEvent.click(screen.getByRole("button", { name: "Rotate API key" }));
+
+    const rotateDialog = await screen.findByRole("dialog", {
+      name: "Rotate ZeroBounce API key",
+    });
+
+    fireEvent.change(
+      within(rotateDialog).getByLabelText("New ZeroBounce API key"),
+      { target: { value: "test-key-two" } }
+    );
+    fireEvent.click(
+      within(rotateDialog).getByRole("button", { name: "Save new key" })
+    );
+
+    await screen.findByText("Updated ZeroBounce API key");
+
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+
+    const disconnectDialog = await screen.findByRole("alertdialog", {
+      name: "Disconnect ZeroBounce?",
+    });
+
+    fireEvent.click(
+      within(disconnectDialog).getByRole("button", { name: "Disconnect" })
+    );
+
+    await screen.findByText("Disconnected ZeroBounce");
+    await screen.findByText("Direct customer-owned subprocessor");
+
+    expect(patches).toContainEqual(expect.objectContaining({ enabled: false }));
+    expect(patches).toContainEqual(
+      expect.objectContaining({ apiKey: "test-key-two" })
+    );
+    expect(disconnected).toBeTruthy();
+  });
+
+  it("renders a read-only connected ZeroBounce view for members without secret or disconnect controls", async () => {
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, role: "member" }])
+      ),
+      http.get(ADDRESS_CHECKS_URL, () => HttpResponse.json(DEFAULT_SETTINGS)),
+      http.get(ZEROBOUNCE_URL, () => HttpResponse.json(CONNECTED_ZEROBOUNCE))
+    );
+
+    renderWithOrganizations(
+      <OrganizationSettingsPage
+        activeTab="address-checks"
+        organization={MEMBER_ORG}
+      />
+    );
+
+    await screen.findByText("Subprocessor disclosure");
+
+    expect(
+      screen.getByText(
+        "Only an organization admin or owner can configure ZeroBounce."
+      )
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Rotate API key" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
+    expect(screen.queryAllByRole("switch")).toHaveLength(0);
   });
 });

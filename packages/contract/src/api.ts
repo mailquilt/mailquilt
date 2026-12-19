@@ -7,6 +7,7 @@ import { ContactImportsApi } from "./contact-imports.ts";
 import { ContactsApi } from "./contacts.ts";
 import { ImagesApi } from "./images.ts";
 import { InstanceApi } from "./instance.ts";
+import { IntegrationsApi } from "./integrations.ts";
 import { InvitationsApi } from "./invitations.ts";
 import { ListsApi } from "./lists.ts";
 import { MembersApi } from "./members.ts";
@@ -38,6 +39,7 @@ export class MailquiltApi extends HttpApi.make("mailquilt")
   .add(SegmentsApi)
   .add(TagsApi)
   .add(ProviderConnectionsApi)
+  .add(IntegrationsApi)
   .add(SecurityEventsApi)
   .add(SendingDomainsApi)
   .add(CampaignsApi)
@@ -50,5 +52,5 @@ export class MailquiltApi extends HttpApi.make("mailquilt")
   .annotate(OpenApi.Version, "1.0.0")
   .annotate(
     OpenApi.Description,
-    "Mailquilt public HTTP API. Operations declaring `bearerAuth` accept server-to-server requests with `Authorization: Bearer mq_...` using a scoped Organization API key (600 requests/minute per key; CORS disabled) as well as signed-in browser sessions. Session-only endpoints (Organization, Member, Invitation, API Key, Provider Connection, Sending Domain, Security Event, Instance admin endpoints, `contacts.export`, and `campaigns.testSend`) require a signed-in browser session and reject API keys with `401 SignInRequired`."
+    "Mailquilt public HTTP API. Operations declaring `bearerAuth` accept server-to-server requests with `Authorization: Bearer mq_...` using a scoped Organization API key (600 requests/minute per key; CORS disabled) as well as signed-in browser sessions. Session-only endpoints (Organization, Member, Invitation, API Key, Provider Connection, Integration, Sending Domain, Security Event, Instance admin endpoints, `contacts.export`, and `campaigns.testSend`) require a signed-in browser session and reject API keys with `401 SignInRequired`."
   ) {}

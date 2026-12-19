@@ -24,6 +24,7 @@ import {
 import { Dns } from "effect/net";
 import { TestClock } from "effect/testing";
 
+import { AddressVerifier } from "./address-verifier.ts";
 import { CampaignChanged } from "./campaign-changed.ts";
 import {
   Campaigns,
@@ -38,6 +39,7 @@ import { Confirmations } from "./confirmations.ts";
 import { ContactImports } from "./contact-imports.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
+import { Integrations } from "./integrations.ts";
 import { Organizations } from "./organizations.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type { ProviderConnectionWithCredentials } from "./provider.ts";
@@ -246,6 +248,7 @@ const commonBatchLayers = Layer.mergeAll(
   }),
   Layer.succeed(ContactImports, {
     createFromStream: unused,
+    estimateVerification: unused,
     get: unused,
     markFailed: unused,
     page: unused,
@@ -253,6 +256,20 @@ const commonBatchLayers = Layer.mergeAll(
     pruneAbandonedPendingMapping: unused,
     skippedRows: unused,
     start: unused,
+  }),
+  Layer.succeed(Integrations, {
+    connectAddressVerification: unused,
+    disconnectAddressVerification: unusedEffect,
+    findVerificationTarget: unused,
+    getAddressVerification: unusedEffect,
+    loadVerificationStates: unused,
+    recordVerificationResult: unused,
+    updateAddressVerification: unused,
+    withAddressVerificationCredentials: unusedEffect,
+  }),
+  Layer.succeed(AddressVerifier, {
+    validateCredentials: unused,
+    verify: unused,
   })
 );
 

@@ -32,7 +32,7 @@ Every Mailquilt deployment serves its machine-readable OpenAPI 3.1 schema at:
 GET /api/openapi.json
 ```
 
-Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types, or browse all 124 operations directly in the [API Endpoints Reference](/reference).
+Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types, or browse all 129 operations directly in the [API Endpoints Reference](/reference).
 
 ## Authentication
 
@@ -58,7 +58,7 @@ API keys are strictly for **server-to-server** use. Mailquilt does not send `Acc
 
 | Scope | Grants access to |
 | --- | --- |
-| `contacts:read` | List and read Contacts (filtering by `listId` also requires `lists:read`; filtering by `tagId` also requires `tags:read`), Contact consent history, single-Contact GDPR JSON exports, Contact custom fields, Contact imports, and import skipped rows; also required alongside `campaigns:read` for Contact-based Campaign previews (`contactId`) and alongside `segments:read` for Segment Contact listings and previews |
+| `contacts:read` | List and read Contacts (filtering by `listId` also requires `lists:read`; filtering by `tagId` also requires `tags:read`), Contact consent history, single-Contact GDPR JSON exports, Contact custom fields, Contact imports, pre-import verification estimates, and import skipped rows; also required alongside `campaigns:read` for Contact-based Campaign previews (`contactId`) and alongside `segments:read` for Segment Contact listings and previews |
 | `contacts:write` | Create and update Contacts (passing non-empty `listIds` also requires `lists:write`), attach/detach existing Tags on Contacts (individually or in bulk), create/update/remove Contact custom fields, upload and start Contact imports (passing non-empty `listIds` also requires `lists:write`) |
 | `lists:read` | List and read Lists and List signup forms; also required alongside `contacts:read` when filtering Contacts by `listId` |
 | `lists:write` | Create, update, and delete Lists, add Contacts to Lists (including via `listIds` when creating Contacts or starting Contact imports), update List signup forms |
@@ -78,6 +78,7 @@ The following endpoints require a signed-in browser session and reject API keys 
 - **Contacts and Campaigns**: Exporting Contacts (`contacts.export`) and sending Campaign test emails (`campaigns.testSend`).
 - **Organizations**: Listing, creating, and reading Organizations, updating postal address or tracking domain, reading or updating built-in address check settings, and deleting an Organization.
 - **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, inspecting connection credentials (`POST /api/organizations/:organizationId/provider-connections/inspect`), setting the Campaign default, fetching the SES notifications URL, creating SES domain identities, creating and reading SES setup sessions, and sending provider test emails.
+- **Integrations**: Reading, connecting, updating, rotating API keys for, and disconnecting optional customer-owned third-party integrations (such as ZeroBounce address verification).
 - **Sending Domains**: Listing, reading, adding, updating DKIM selectors or return path, checking, previewing or applying Cloudflare DNS records, and removing Sending Domains.
 - **Members and Invitations**: Listing Members, changing roles, removing Members, and listing, creating, resending, revoking, or accepting invitations.
 - **API Keys and Security Events**: Listing, creating, and revoking API keys, and viewing Organization security events.
@@ -102,6 +103,7 @@ Every Organization-scoped endpoint names the Organization in its path (`/api/org
 | `imp_` | Contact CSV import   | `sup_` | Suppression            |
 | `lst_` | List                 | `sec_` | Security Event         |
 | `seg_` | Segment              | `tag_` | Tag                    |
+| `int_` | Integration          |        |                        |
 
 ### Cursor pagination
 

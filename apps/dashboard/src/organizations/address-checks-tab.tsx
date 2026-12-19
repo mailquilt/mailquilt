@@ -18,6 +18,7 @@ import {
   useUpdateAddressCheckSettings,
 } from "./address-checks-api.ts";
 import { hasOrgRole } from "./roles.ts";
+import { ZeroBounceIntegrationCard } from "./zerobounce-integration-card.tsx";
 
 type CheckKey = keyof AddressCheckSettings;
 
@@ -292,6 +293,7 @@ export const AddressChecksTab = ({
           </div>
         </LayerCard.Primary>
       </LayerCard>
+      <ZeroBounceIntegrationCard organization={organization} />
     </div>
   );
 };

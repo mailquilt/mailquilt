@@ -89,6 +89,7 @@ describe("schema and migrations sync", () => {
       "delivery_events_organization_id_campaign_id_contact_id_idx",
       "delivery_events_organization_id_contact_id_idx",
       "images_uploaded_by_user_id_idx",
+      "integrations_organization_id_kind_key",
       "invitations_invited_by_user_id_idx",
       "lists_confirmation_provider_connection_idx",
       "organizations_tracking_domain_unique",

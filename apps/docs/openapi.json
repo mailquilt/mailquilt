@@ -3,7 +3,7 @@
   "info": {
     "title": "Mailquilt API",
     "version": "1.0.0",
-    "description": "Mailquilt public HTTP API. Operations declaring `bearerAuth` accept server-to-server requests with `Authorization: Bearer mq_...` using a scoped Organization API key (600 requests/minute per key; CORS disabled) as well as signed-in browser sessions. Session-only endpoints (Organization, Member, Invitation, API Key, Provider Connection, Sending Domain, Security Event, Instance admin endpoints, `contacts.export`, and `campaigns.testSend`) require a signed-in browser session and reject API keys with `401 SignInRequired`."
+    "description": "Mailquilt public HTTP API. Operations declaring `bearerAuth` accept server-to-server requests with `Authorization: Bearer mq_...` using a scoped Organization API key (600 requests/minute per key; CORS disabled) as well as signed-in browser sessions. Session-only endpoints (Organization, Member, Invitation, API Key, Provider Connection, Integration, Sending Domain, Security Event, Instance admin endpoints, `contacts.export`, and `campaigns.testSend`) require a signed-in browser session and reject API keys with `401 SignInRequired`."
   },
   "paths": {
     "/api/organizations": {
@@ -2705,6 +2705,116 @@
         "description": "Returns a Contact import job's status, source platform, detected files, consent preview summary, headers, sample rows, and processing counts (`created`, `updated`, `skipped`, `tagged`, `unsubscribed`, `optedOut`, and `suppressed`).\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
       }
     },
+    "/api/organizations/{organizationId}/contact-imports/{importId}/verification-estimate": {
+      "get": {
+        "tags": ["contactImports"],
+        "operationId": "contactImports.verificationEstimate",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "importId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^imp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "emailColumn",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ContactImportVerificationEstimate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactImportVerificationEstimateEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContactImportNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactImportNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "InvalidContactImportMapping",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidContactImportMappingEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Estimate import address verification",
+        "description": "Computes the exact pre-import count of unique valid addresses in a staged CSV import that will be sent to the Organization's configured third-party address verification vendor, accounting for deduplication, 90-day result caching, and `onlyUnmailed`.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
+      }
+    },
     "/api/organizations/{organizationId}/contact-imports/{importId}/start": {
       "post": {
         "tags": ["contactImports"],
@@ -2875,6 +2985,9 @@
                     "additionalProperties": false
                   },
                   "optOutUnsubscribed": {
+                    "type": "boolean"
+                  },
+                  "skipAddressVerification": {
                     "type": "boolean"
                   }
                 },
@@ -9212,6 +9325,385 @@
         },
         "summary": "Send Provider test email",
         "description": "Sends a test email through a Provider Connection's default sender (rate-limited to 10 per 10 minutes per user). Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/integrations/address-verification": {
+      "get": {
+        "tags": ["integrations"],
+        "operationId": "integrations.getAddressVerification",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AddressVerificationIntegrationEncoded"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get address verification integration",
+        "description": "Returns the Organization's configured third-party address verification Integration (`null` when disconnected) without returning its write-only API key. Readable by all Members.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      },
+      "put": {
+        "tags": ["integrations"],
+        "operationId": "integrations.connectAddressVerification",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "AddressVerificationIntegration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressVerificationIntegrationEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "InvalidIntegrationApiKey",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidIntegrationApiKeyEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "AddressVerificationUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressVerificationUnavailableEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "apiKey": {
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "settings": {
+                    "$ref": "#/components/schemas/AddressVerificationSettings"
+                  },
+                  "vendor": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["zerobounce"]
+                      }
+                    ]
+                  }
+                },
+                "required": ["apiKey", "vendor"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Connect address verification integration",
+        "description": "Validates and connects a customer-owned third-party address verification Integration (such as ZeroBounce), sealing the write-only API key under ADR 0009. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      },
+      "patch": {
+        "tags": ["integrations"],
+        "operationId": "integrations.updateAddressVerification",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "AddressVerificationIntegration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressVerificationIntegrationEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | IntegrationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IntegrationNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "InvalidIntegrationApiKey",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidIntegrationApiKeyEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "AddressVerificationUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressVerificationUnavailableEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "apiKey": {
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "settings": {
+                    "$ref": "#/components/schemas/AddressVerificationSettings"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Update address verification integration",
+        "description": "Updates an existing address verification Integration's master toggle, import/signup policies, or rotated API key (re-validating the new key before saving). Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      },
+      "delete": {
+        "tags": ["integrations"],
+        "operationId": "integrations.disconnectAddressVerification",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | IntegrationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IntegrationNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Disconnect address verification integration",
+        "description": "Disconnects the Organization's third-party address verification Integration and deletes its sealed API key while keeping existing Contact verification flags and timestamps intact. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/security-events": {
@@ -16494,6 +16986,122 @@
         ],
         "additionalProperties": false
       },
+      "IntegrationNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["IntegrationNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "AddressVerificationUnavailableEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["AddressVerificationUnavailable"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false
+      },
+      "InvalidIntegrationApiKeyEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["InvalidIntegrationApiKey"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false
+      },
+      "AddressVerificationIntegrationEncoded": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^int_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["address-verification"]
+              }
+            ]
+          },
+          "settings": {
+            "$ref": "#/components/schemas/AddressVerificationSettings"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "vendor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["zerobounce"]
+              }
+            ]
+          }
+        },
+        "required": [
+          "createdAt",
+          "enabled",
+          "id",
+          "kind",
+          "settings",
+          "updatedAt",
+          "vendor"
+        ],
+        "additionalProperties": false
+      },
+      "AddressVerificationSettings": {
+        "type": "object",
+        "properties": {
+          "actionOnCatchAll": {
+            "type": "string",
+            "enum": ["flag", "allow"]
+          },
+          "actionOnInvalid": {
+            "type": "string",
+            "enum": ["block", "flag"]
+          },
+          "onlyUnmailed": {
+            "type": "boolean"
+          },
+          "runOnImports": {
+            "type": "boolean"
+          },
+          "runOnSignups": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "actionOnCatchAll",
+          "actionOnInvalid",
+          "onlyUnmailed",
+          "runOnImports",
+          "runOnSignups"
+        ],
+        "additionalProperties": false
+      },
       "SesSetupSessionExpiredEncoded": {
         "type": "object",
         "properties": {
@@ -16977,8 +17585,36 @@
             "type": "array",
             "items": {
               "type": "string",
-              "enum": ["disposable", "no_mx", "role"]
+              "enum": [
+                "disposable",
+                "no_mx",
+                "role",
+                "vendor-invalid",
+                "vendor-catch-all",
+                "vendor-unknown"
+              ]
             }
+          },
+          "addressVerificationStatus": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["valid", "invalid", "catch-all", "unknown"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "addressVerifiedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "createdAt": {
             "type": "string"
@@ -17045,6 +17681,8 @@
         },
         "required": [
           "addressFlags",
+          "addressVerificationStatus",
+          "addressVerifiedAt",
           "createdAt",
           "email",
           "engagement",
@@ -17659,7 +18297,14 @@
         "properties": {
           "flag": {
             "type": "string",
-            "enum": ["disposable", "no_mx", "role"]
+            "enum": [
+              "disposable",
+              "no_mx",
+              "role",
+              "vendor-invalid",
+              "vendor-catch-all",
+              "vendor-unknown"
+            ]
           },
           "kind": {
             "type": "string",
@@ -18187,7 +18832,14 @@
           },
           "reason": {
             "type": "string",
-            "enum": ["disposable", "no_mx", "role"]
+            "enum": [
+              "disposable",
+              "no_mx",
+              "role",
+              "vendor-invalid",
+              "vendor-catch-all",
+              "vendor-unknown"
+            ]
           }
         },
         "required": ["_tag", "detail", "reason"],
@@ -18845,6 +19497,58 @@
           "createdAt",
           "startedAt",
           "completedAt"
+        ],
+        "additionalProperties": false
+      },
+      "ContactImportVerificationEstimateEncoded": {
+        "type": "object",
+        "properties": {
+          "alreadyMailedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "billableCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "cachedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "onlyUnmailed": {
+            "type": "boolean"
+          },
+          "totalUniqueCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "vendor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["zerobounce"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "alreadyMailedCount",
+          "billableCount",
+          "cachedCount",
+          "enabled",
+          "onlyUnmailed",
+          "totalUniqueCount",
+          "vendor"
         ],
         "additionalProperties": false
       },
@@ -19623,6 +20327,10 @@
     {
       "name": "providerConnections",
       "description": "Encrypted credentials, rate limits, and guided setup sessions for Amazon SES, SMTP, and Cloudflare Email (beta)."
+    },
+    {
+      "name": "integrations",
+      "description": "Optional customer-owned third-party integrations (such as ZeroBounce address verification) with sealed write-only credentials."
     },
     {
       "name": "securityEvents",

@@ -26,6 +26,7 @@ import {
   UpdateCheckerFromEnv,
 } from "@repo/core";
 import {
+  AddressVerifierLive,
   CloudflareDnsLive,
   CloudflareEmailProviderLive,
   DnsFromEnv,
@@ -146,6 +147,7 @@ const TelemetryRuntimeInfoLive = Layer.effect(
 );
 
 const BaseConfigLive = Layer.mergeAll(
+  AddressVerifierLive,
   AuthConfigFromEnv,
   CaptchaLive,
   CloudflareDnsLive,

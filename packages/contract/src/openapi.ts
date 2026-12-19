@@ -76,6 +76,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
     ]),
   ],
   ["contactImports.upload", requireScope("contacts:write")],
+  ["contactImports.verificationEstimate", requireScope("contacts:read")],
   ["contacts.addTag", requireAnyScope("contacts:write", "tags:write")],
   ["contacts.attachTags", requireAnyScope("contacts:write", "tags:write")],
   ["contacts.consentEvents", requireScope("contacts:read")],
@@ -147,6 +148,10 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "instance.updateSignUp",
   "instance.updateSystemMailer",
   "instance.updateTelemetry",
+  "integrations.connectAddressVerification",
+  "integrations.disconnectAddressVerification",
+  "integrations.getAddressVerification",
+  "integrations.updateAddressVerification",
   "invitations.accept",
   "invitations.acceptPending",
   "invitations.create",
@@ -451,6 +456,46 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Returns a cursor-paged list of rows skipped during a Contact CSV import along with their validation reasons.",
       summary: "List skipped import rows",
+    },
+  ],
+  [
+    "contactImports.verificationEstimate",
+    {
+      description:
+        "Computes the exact pre-import count of unique valid addresses in a staged CSV import that will be sent to the Organization's configured third-party address verification vendor, accounting for deduplication, 90-day result caching, and `onlyUnmailed`.",
+      summary: "Estimate import address verification",
+    },
+  ],
+  [
+    "integrations.getAddressVerification",
+    {
+      description:
+        "Returns the Organization's configured third-party address verification Integration (`null` when disconnected) without returning its write-only API key. Readable by all Members.",
+      summary: "Get address verification integration",
+    },
+  ],
+  [
+    "integrations.connectAddressVerification",
+    {
+      description:
+        "Validates and connects a customer-owned third-party address verification Integration (such as ZeroBounce), sealing the write-only API key under ADR 0009. Requires admin or owner role.",
+      summary: "Connect address verification integration",
+    },
+  ],
+  [
+    "integrations.updateAddressVerification",
+    {
+      description:
+        "Updates an existing address verification Integration's master toggle, import/signup policies, or rotated API key (re-validating the new key before saving). Requires admin or owner role.",
+      summary: "Update address verification integration",
+    },
+  ],
+  [
+    "integrations.disconnectAddressVerification",
+    {
+      description:
+        "Disconnects the Organization's third-party address verification Integration and deletes its sealed API key while keeping existing Contact verification flags and timestamps intact. Requires admin or owner role.",
+      summary: "Disconnect address verification integration",
     },
   ],
   [
@@ -1249,6 +1294,10 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   [
     "instance",
     "First-run setup and instance-admin settings for sign-up policy, System Mailer, telemetry, updates, and suspensions.",
+  ],
+  [
+    "integrations",
+    "Optional customer-owned third-party integrations (such as ZeroBounce address verification) with sealed write-only credentials.",
   ],
   ["system", "Process and database health endpoints."],
 ]);

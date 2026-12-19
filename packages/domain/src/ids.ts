@@ -280,3 +280,15 @@ export type SegmentId = typeof SegmentIdSchema.Type;
 export const newSegmentId = newId("seg").pipe(
   Effect.map((id) => SegmentIdSchema.make(id))
 );
+
+/** A third-party Integration's ID, `int_…`. */
+export const IntegrationIdSchema = Schema.String.check(hasPrefix("int")).pipe(
+  Schema.brand("IntegrationId")
+);
+
+export type IntegrationId = typeof IntegrationIdSchema.Type;
+
+/** A new Integration ID. IDs made later sort after earlier ones. */
+export const newIntegrationId = newId("int").pipe(
+  Effect.map((id) => IntegrationIdSchema.make(id))
+);

@@ -47,6 +47,8 @@ const PLAN_FIELD = {
 
 const ADA_CONTACT = {
   addressFlags: [],
+  addressVerificationStatus: null,
+  addressVerifiedAt: null,
   createdAt: "2026-11-10T09:00:00.000Z",
   email: "ada@lovelace.example",
   engagement: {

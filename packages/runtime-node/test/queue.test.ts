@@ -1,6 +1,7 @@
 import { PgClient } from "@effect/sql-pg";
 import { assert, describe, it as vitestIt, layer } from "@effect/vitest";
 import {
+  AddressVerifier,
   Campaigns,
   CloudflareEmailProvider,
   Confirmations,
@@ -8,6 +9,7 @@ import {
   DeliveryEventPartitions,
   deploymentModeLayer,
   EventRetention,
+  Integrations,
   Organizations,
   ProcessContactImport,
   ProviderConnections,
@@ -502,12 +504,16 @@ const consumerPorts = (
 ) =>
   Layer.mergeAll(
     campaigns,
+    Layer.mock(AddressVerifier, {}),
     Layer.mock(CloudflareEmailProvider, {}),
     Layer.mock(Confirmations, {}),
     contactImports ??
       Layer.mock(ContactImports, {
         pruneAbandonedPendingMapping: () => Effect.succeed(0),
       }),
+    Layer.mock(Integrations, {
+      withAddressVerificationCredentials: Effect.succeed(Option.none()),
+    }),
     Layer.mock(Organizations, { isSuspended: Effect.succeed(false) }),
     Layer.mock(ProviderConnections, {}),
     Layer.succeed(PublicPagesUrl, {

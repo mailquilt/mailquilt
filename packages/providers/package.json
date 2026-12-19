@@ -9,7 +9,8 @@
     "./cloudflare-email": "./src/cloudflare-email.ts",
     "./sns": "./src/sns.ts",
     "./testing": "./test/sns.ts",
-    "./smtp": "./src/smtp.ts"
+    "./smtp": "./src/smtp.ts",
+    "./zerobounce": "./src/zerobounce.ts"
   },
   "scripts": {
     "check-types": "tsc --noEmit",

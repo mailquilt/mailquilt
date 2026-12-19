@@ -1,6 +1,7 @@
 import {
   AccountAlreadyExists,
   AddressBlocked,
+  AddressVerificationUnavailable,
   ApiKeyNotFound,
   CampaignNotDraft,
   CampaignNotFound,
@@ -21,10 +22,12 @@ import {
   InstanceAdminRequired,
   InsufficientRole,
   InsufficientScope,
+  IntegrationNotFound,
   InvalidContactFieldValue,
   InvalidContactImportMapping,
   InvalidCsvFile,
   InvalidImageFile,
+  InvalidIntegrationApiKey,
   InvalidSegmentDefinition,
   InvalidTemplateContent,
   InvitationAlreadyExists,
@@ -374,3 +377,17 @@ export const InvalidSegmentDefinitionError = InvalidSegmentDefinition.pipe(
 
 /** The Segment is still referenced by active Campaigns (`scheduled`, `sending`, or `paused`) and cannot be deleted yet. */
 export const SegmentInUseError = SegmentInUse.pipe(HttpApiSchema.status(409));
+
+/** No matching third-party Integration is configured for this Organization. */
+export const IntegrationNotFoundError = IntegrationNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** The third-party verification vendor rejected the supplied API key. */
+export const InvalidIntegrationApiKeyError = InvalidIntegrationApiKey.pipe(
+  HttpApiSchema.status(422)
+);
+
+/** The third-party address verification vendor could not be reached or failed unexpectedly. */
+export const AddressVerificationUnavailableError =
+  AddressVerificationUnavailable.pipe(HttpApiSchema.status(502));

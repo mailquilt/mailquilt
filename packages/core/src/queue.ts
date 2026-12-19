@@ -6,6 +6,7 @@ import { ProcessContactImport } from "./process-contact-import.ts";
 import { SendCampaignBatch } from "./send-campaign-batch.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
 import { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
+import { VerifySignupAddress } from "./verify-signup-address.ts";
 
 /**
  * Work the app sends itself to do later, outside the request that asked for
@@ -18,6 +19,7 @@ export const QueueMessageSchema = Schema.Union([
   SendCampaignBatch,
   SendConfirmationEmail,
   StartScheduledCampaign,
+  VerifySignupAddress,
 ]);
 
 export type QueueMessage = typeof QueueMessageSchema.Type;

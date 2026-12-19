@@ -23,19 +23,48 @@ export {
   addressBlockedImportReason,
   addressBlockedSignupMessage,
   AddressCheckSettingsSchema,
+  AddressFlagSchema,
+  AddressVerificationStatusSchema,
   COMMON_DOMAIN_TYPOS,
   DEFAULT_ADDRESS_CHECK_SETTINGS,
   isRoleAddress,
   splitEmailAddress,
   suggestEmailTypo,
+  VENDOR_ADDRESS_FLAGS,
 } from "./address-checks.ts";
 
 export type {
   AddressCheckAction,
   AddressCheckSettings,
   AddressFlag,
+  AddressVerificationStatus,
   EmailTypoSuggestion,
 } from "./address-checks.ts";
+
+export { AddressVerificationUnavailable } from "./address-verification-unavailable.ts";
+
+export {
+  ADDRESS_VERIFICATION_CACHE_DAYS,
+  AddressVerificationIntegration,
+  AddressVerificationSettingsSchema,
+  AddressVerificationVendorSchema,
+  ConnectAddressVerificationInput,
+  DEFAULT_ADDRESS_VERIFICATION_SETTINGS,
+  INTEGRATION_VERIFY_LIMIT,
+  IntegrationApiKey,
+  UpdateAddressVerificationInput,
+} from "./integration.ts";
+
+export type {
+  AddressVerificationCatchAllAction,
+  AddressVerificationInvalidAction,
+  AddressVerificationSettings,
+  AddressVerificationVendor,
+} from "./integration.ts";
+
+export { IntegrationNotFound } from "./integration-not-found.ts";
+
+export { InvalidIntegrationApiKey } from "./invalid-integration-api-key.ts";
 
 export { isDisposableDomain } from "./disposable-domains.ts";
 
@@ -185,6 +214,7 @@ export { ContactImportNotStartable } from "./contact-import-not-startable.ts";
 
 export {
   ContactImport,
+  ContactImportColumnIndex,
   ContactImportFilename,
   ContactImportMappingSchema,
   ContactImportRowDispositionSchema,
@@ -199,6 +229,8 @@ export {
   MAX_CSV_IMPORT_SAMPLE_ROWS,
   parseCsvFieldValue,
 } from "./contact-import.ts";
+
+export { ContactImportVerificationEstimate } from "./contact-import-verification-estimate.ts";
 
 export { ContactImportPage } from "./contact-import-page.ts";
 
@@ -319,6 +351,7 @@ export {
   ContactIdSchema,
   ContactImportIdSchema,
   ImageIdSchema,
+  IntegrationIdSchema,
   InvitationIdSchema,
   ListIdSchema,
   MemberIdSchema,
@@ -328,6 +361,7 @@ export {
   newContactId,
   newContactImportId,
   newImageId,
+  newIntegrationId,
   newInvitationId,
   newListId,
   newMemberId,
@@ -360,6 +394,7 @@ export type {
   ContactId,
   ContactImportId,
   ImageId,
+  IntegrationId,
   InvitationId,
   ListId,
   MemberId,

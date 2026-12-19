@@ -686,9 +686,10 @@ interface StartImportPayloadDraft {
   listIds?: readonly ListId[];
   mapping: ContactImportMappingInput;
   optOutUnsubscribed?: boolean;
+  skipAddressVerification?: boolean;
 }
 
-/** Starts a `pending_mapping` Contact import job with its column mapping, target Lists, and opt-out preference. */
+/** Starts a `pending_mapping` Contact import job with its column mapping, target Lists, opt-out preference, and verification override. */
 export const useStartContactImport = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
 
@@ -698,11 +699,13 @@ export const useStartContactImport = (organizationId: OrganizationId) => {
       listIds,
       mapping,
       optOutUnsubscribed,
+      skipAddressVerification,
     }: {
       readonly importId: ContactImportId;
       readonly listIds?: readonly ListId[];
       readonly mapping: ContactImportMappingInput;
       readonly optOutUnsubscribed?: boolean;
+      readonly skipAddressVerification?: boolean;
     }) =>
       callApi((client) => {
         const payload: StartImportPayloadDraft = { mapping };
@@ -713,6 +716,10 @@ export const useStartContactImport = (organizationId: OrganizationId) => {
 
         if (optOutUnsubscribed !== undefined) {
           payload.optOutUnsubscribed = optOutUnsubscribed;
+        }
+
+        if (skipAddressVerification !== undefined) {
+          payload.skipAddressVerification = skipAddressVerification;
         }
 
         return client.contactImports.start({
@@ -728,6 +735,36 @@ export const useStartContactImport = (organizationId: OrganizationId) => {
       ),
   });
 };
+
+/** Pre-import billable address verification estimate for a staged CSV import. */
+export const useContactImportVerificationEstimate = (
+  organizationId: OrganizationId,
+  importId: ContactImportId,
+  emailColumn: number | undefined
+) =>
+  useQuery({
+    enabled: emailColumn !== undefined,
+    queryFn: ({ signal }) => {
+      if (emailColumn === undefined) {
+        return Promise.reject(new Error("Missing email column"));
+      }
+
+      return callApi(
+        (client) =>
+          client.contactImports.verificationEstimate({
+            params: { importId, organizationId },
+            query: { emailColumn },
+          }),
+        signal
+      );
+    },
+    queryKey: [
+      ...contactImportsKey(organizationId),
+      importId,
+      "verification-estimate",
+      emailColumn,
+    ],
+  });
 
 const IMPORT_POLL_INTERVAL_MS = 1500;
 
