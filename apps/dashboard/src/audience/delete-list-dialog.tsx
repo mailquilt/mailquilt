@@ -1,8 +1,14 @@
 import { Banner } from "@cloudflare/kumo";
-import { ListInUseCampaignSchema, ListInUseSegmentSchema } from "@repo/domain";
+import {
+  ListInUseAutomationSchema,
+  ListInUseCampaignSchema,
+  ListInUseSegmentSchema,
+} from "@repo/domain";
 import type {
+  BlockingAutomationStatus,
   BlockingCampaignStatus,
   List,
+  ListInUseAutomation,
   ListInUseCampaign,
   ListInUseSegment,
   Organization,
@@ -17,8 +23,13 @@ import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useDeleteList } from "./audience-api.ts";
 
+const BlockingAutomationsSchema = Schema.Array(ListInUseAutomationSchema);
 const BlockingCampaignsSchema = Schema.Array(ListInUseCampaignSchema);
 const BlockingSegmentsSchema = Schema.Array(ListInUseSegmentSchema);
+
+const decodeBlockingAutomations = Schema.decodeUnknownOption(
+  BlockingAutomationsSchema
+);
 
 const decodeBlockingCampaigns = Schema.decodeUnknownOption(
   BlockingCampaignsSchema
@@ -28,6 +39,14 @@ const decodeBlockingSegments = Schema.decodeUnknownOption(
   BlockingSegmentsSchema
 );
 
+const BLOCKING_AUTOMATION_STATUS_COPY: Record<
+  BlockingAutomationStatus,
+  string
+> = {
+  active: "Active automation",
+  paused: "Paused automation",
+};
+
 const BLOCKING_STATUS_COPY: Record<BlockingCampaignStatus, string> = {
   paused: "Paused",
   scheduled: "Scheduled",
@@ -35,6 +54,7 @@ const BLOCKING_STATUS_COPY: Record<BlockingCampaignStatus, string> = {
 };
 
 interface ListBlockers {
+  readonly automations: readonly ListInUseAutomation[];
   readonly campaigns: readonly ListInUseCampaign[];
   readonly segments: readonly ListInUseSegment[];
 }
@@ -44,6 +64,10 @@ const extractBlockers = (error: Error) => {
     return;
   }
 
+  const automations = Predicate.hasProperty(error, "automations")
+    ? Option.getOrUndefined(decodeBlockingAutomations(error.automations))
+    : [];
+
   const campaigns = Predicate.hasProperty(error, "campaigns")
     ? Option.getOrUndefined(decodeBlockingCampaigns(error.campaigns))
     : [];
@@ -52,22 +76,43 @@ const extractBlockers = (error: Error) => {
     ? Option.getOrUndefined(decodeBlockingSegments(error.segments))
     : [];
 
-  if (campaigns === undefined || segments === undefined) {
+  if (
+    automations === undefined ||
+    campaigns === undefined ||
+    segments === undefined
+  ) {
     return;
   }
 
-  return { campaigns, segments };
+  return { automations, campaigns, segments };
 };
 
 const blockedDescription = (blockers: ListBlockers) => {
-  const hasCampaigns = blockers.campaigns.length > 0;
-  const hasSegments = blockers.segments.length > 0;
+  const kinds: string[] = [];
 
-  if (hasCampaigns && hasSegments) {
-    return "Active campaigns and saved segments still use this list. Finish or cancel those campaigns and update or delete those segments first, then try deleting it again.";
+  if (blockers.campaigns.length > 0) {
+    kinds.push("active campaigns");
   }
 
-  if (hasSegments) {
+  if (blockers.segments.length > 0) {
+    kinds.push("saved segments");
+  }
+
+  if (blockers.automations.length > 0) {
+    kinds.push("active or paused automations");
+  }
+
+  if (kinds.length > 1) {
+    const last = kinds.pop();
+
+    return `This list is still used by ${kinds.join(", ")} and ${last}. Finish, update, or archive them first, then try deleting this list again.`;
+  }
+
+  if (blockers.automations.length > 0) {
+    return "Active or paused automations still trigger on this list. Archive them or change their trigger first, then try deleting this list again.";
+  }
+
+  if (blockers.segments.length > 0) {
     return "Saved segments still reference this list in their rules. Update or delete those segments first, then try deleting this list again.";
   }
 
@@ -240,6 +285,28 @@ export const DeleteListDialog = ({
                   >
                     Open
                   </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {blockers.automations.length === 0 ? null : (
+            <ul
+              aria-label="Blocking automations"
+              className="divide-y divide-kumo-hairline overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-base"
+            >
+              {blockers.automations.map((automation) => (
+                <li
+                  className="flex items-center justify-between gap-4 px-3.5 py-2.5 max-sm:flex-col max-sm:items-start max-sm:gap-2"
+                  key={automation.id}
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium wrap-anywhere text-kumo-strong">
+                      {automation.name}
+                    </p>
+                    <p className="mt-0.5 text-xs text-kumo-subtle">
+                      {BLOCKING_AUTOMATION_STATUS_COPY[automation.status]}
+                    </p>
+                  </div>
                 </li>
               ))}
             </ul>

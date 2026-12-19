@@ -1391,11 +1391,14 @@ export const deliveryEvents = pgTable(
   {
     id: bigserial("id", { mode: "number" }),
     organizationId: text("organization_id").notNull(),
-    campaignId: text("campaign_id").notNull(),
+    campaignId: text("campaign_id"),
+    automationRunId: text("automation_run_id"),
+    automationStepId: text("automation_step_id"),
     contactId: text("contact_id").notNull(),
     kind: text("kind").notNull(),
     providerMessageId: text("provider_message_id"),
     url: text("url"),
+    likelyMachineOpen: boolean("likely_machine_open"),
     occurredAt: timestamp("occurred_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1412,6 +1415,11 @@ export const deliveryEvents = pgTable(
       table.contactId,
       table.occurredAt
     ),
+    index("delivery_events_org_automation_run_step_idx").on(
+      table.organizationId,
+      table.automationRunId,
+      table.automationStepId
+    ),
     foreignKey({
       columns: [table.organizationId, table.campaignId],
       foreignColumns: [campaigns.organizationId, campaigns.id],
@@ -1423,6 +1431,10 @@ export const deliveryEvents = pgTable(
     check(
       "delivery_events_kind_check",
       sql`${table.kind} in ('sent', 'bounced', 'soft-bounced', 'complained', 'unsubscribed', 'opened', 'clicked')`
+    ),
+    check(
+      "delivery_events_owner_check",
+      sql`(${table.campaignId} is not null and ${table.automationRunId} is null and ${table.automationStepId} is null) or (${table.campaignId} is null and ${table.automationRunId} is not null and ${table.automationStepId} is not null)`
     ),
   ]
 );
@@ -1682,7 +1694,7 @@ export const apiKeys = pgTable(
     ),
     check(
       "api_keys_scopes_valid_check",
-      sql`${table.scopes} <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'events:read', 'events:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write', 'transactional:send', 'transactional:read']::text[]`
+      sql`${table.scopes} <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'events:read', 'events:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write', 'transactional:send', 'transactional:read', 'automations:read', 'automations:write']::text[]`
     ),
   ]
 );
@@ -2162,6 +2174,345 @@ export const incomingWebhookSamples = pgTable(
     check(
       "incoming_webhook_samples_size_bytes_check",
       sql`${table.sizeBytes} between 0 and 65536`
+    ),
+  ]
+);
+
+/**
+ * A reusable multi-step Automation (`aut_…`, ADR 0026). Editing mutates
+ * `draft_definition`; publishing freezes a new immutable row in
+ * `automation_versions` and updates `published_version_id` while in-flight
+ * Runs stay pinned to the version they started on.
+ */
+export const automations = pgTable(
+  "automations",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    status: text("status").notNull().default("draft"),
+    draftDefinition: jsonb("draft_definition").notNull(),
+    publishedVersionId: text("published_version_id"),
+    providerConnectionId: text("provider_connection_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    unique("automations_organization_id_id_key").on(
+      table.organizationId,
+      table.id
+    ),
+    index("automations_organization_id_status_idx").on(
+      table.organizationId,
+      table.status
+    ),
+    index("automations_published_version_idx").on(
+      table.organizationId,
+      table.publishedVersionId
+    ),
+    index("automations_provider_connection_idx").on(
+      table.organizationId,
+      table.providerConnectionId
+    ),
+    // WARNING: the migration narrows this to `on delete set null (provider_connection_id)`, which Drizzle can't declare; a regenerated migration would null `organization_id` too.
+    foreignKey({
+      columns: [table.organizationId, table.providerConnectionId],
+      foreignColumns: [
+        providerConnections.organizationId,
+        providerConnections.id,
+      ],
+      name: "automations_provider_connection_fkey",
+    }).onDelete("set null"),
+    // WARNING: the migration adds the composite FK `(organization_id, published_version_id) -> automation_versions(organization_id, id) on delete set null (published_version_id)` after `automation_versions` is created to avoid a circular TypeScript table initializer.
+    check(
+      "automations_status_check",
+      sql`${table.status} in ('draft', 'active', 'paused', 'archived')`
+    ),
+    check(
+      "automations_name_length_check",
+      sql`char_length(${table.name}) between 1 and 100`
+    ),
+    check(
+      "automations_name_trimmed_check",
+      sql`${table.name} = btrim(${table.name})`
+    ),
+    check(
+      "automations_published_state_check",
+      sql`${table.status} not in ('active', 'paused') or ${table.publishedVersionId} is not null`
+    ),
+  ]
+);
+
+/**
+ * One immutable published version of an Automation (`auv_…`, ADR 0026). Once
+ * created, its `trigger`, `entry_step_id`, and `steps` never change so
+ * in-flight Runs stay pinned to a valid DAG.
+ */
+export const automationVersions = pgTable(
+  "automation_versions",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    automationId: text("automation_id").notNull(),
+    versionNumber: integer("version_number").notNull(),
+    trigger: jsonb("trigger").notNull(),
+    entryStepId: text("entry_step_id").notNull(),
+    steps: jsonb("steps").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    unique("automation_versions_organization_id_id_key").on(
+      table.organizationId,
+      table.id
+    ),
+    unique("automation_versions_org_automation_version_key").on(
+      table.organizationId,
+      table.automationId,
+      table.versionNumber
+    ),
+    index("automation_versions_organization_id_automation_id_idx").on(
+      table.organizationId,
+      table.automationId
+    ),
+    foreignKey({
+      columns: [table.organizationId, table.automationId],
+      foreignColumns: [automations.organizationId, automations.id],
+      name: "automation_versions_automation_fkey",
+    }).onDelete("cascade"),
+    check(
+      "automation_versions_version_number_check",
+      sql`${table.versionNumber} >= 1`
+    ),
+    check(
+      "automation_versions_entry_step_id_check",
+      sql`char_length(${table.entryStepId}) between 1 and 64`
+    ),
+  ]
+);
+
+/**
+ * One Contact's single trip through a pinned published version of an
+ * Automation (`aur_…`, ADR 0026). Tracks the current Step, scheduled `wake_at`
+ * for `wait` Steps, `trigger_context` (such as Event properties or clicked
+ * URL), and `hop_depth` for loop protection.
+ */
+export const automationRuns = pgTable(
+  "automation_runs",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    automationId: text("automation_id").notNull(),
+    versionId: text("version_id").notNull(),
+    contactId: text("contact_id").notNull(),
+    status: text("status").notNull(),
+    currentStepId: text("current_step_id"),
+    wakeAt: timestamp("wake_at", { withTimezone: true }),
+    triggerContext: jsonb("trigger_context")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    hopDepth: integer("hop_depth").notNull().default(0),
+    startedAt: timestamp("started_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    unique("automation_runs_organization_id_id_key").on(
+      table.organizationId,
+      table.id
+    ),
+    index("automation_runs_org_automation_id_idx").on(
+      table.organizationId,
+      table.automationId,
+      table.id
+    ),
+    index("automation_runs_org_version_id_idx").on(
+      table.organizationId,
+      table.versionId
+    ),
+    index("automation_runs_org_contact_id_idx").on(
+      table.organizationId,
+      table.contactId
+    ),
+    index("automation_runs_org_automation_contact_status_idx").on(
+      table.organizationId,
+      table.automationId,
+      table.contactId,
+      table.status
+    ),
+    index("automation_runs_org_automation_status_wake_at_idx").on(
+      table.organizationId,
+      table.automationId,
+      table.status,
+      table.wakeAt
+    ),
+    foreignKey({
+      columns: [table.organizationId, table.automationId],
+      foreignColumns: [automations.organizationId, automations.id],
+      name: "automation_runs_automation_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.organizationId, table.versionId],
+      foreignColumns: [
+        automationVersions.organizationId,
+        automationVersions.id,
+      ],
+      name: "automation_runs_version_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.organizationId, table.contactId],
+      foreignColumns: [contacts.organizationId, contacts.id],
+      name: "automation_runs_contact_fkey",
+    }).onDelete("cascade"),
+    check(
+      "automation_runs_status_check",
+      sql`${table.status} in ('running', 'waiting', 'paused', 'completed', 'exited', 'failed')`
+    ),
+    check("automation_runs_hop_depth_check", sql`${table.hopDepth} >= 0`),
+    check(
+      "automation_runs_completed_at_check",
+      sql`(${table.status} in ('completed', 'exited', 'failed')) = (${table.completedAt} is not null)`
+    ),
+    check(
+      "automation_runs_trigger_context_object_check",
+      sql`jsonb_typeof(${table.triggerContext}) = 'object'`
+    ),
+  ]
+);
+
+/**
+ * Executed Step ledger for an Automation Run. The primary key
+ * `(run_id, step_id)` structurally guarantees a Contact never receives the
+ * same Send Step twice in one Automation Run (ADR 0026).
+ */
+export const automationRunSteps = pgTable(
+  "automation_run_steps",
+  {
+    organizationId: text("organization_id").notNull(),
+    runId: text("run_id").notNull(),
+    stepId: text("step_id").notNull(),
+    status: text("status").notNull(),
+    detail: text("detail"),
+    executedAt: timestamp("executed_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.runId, table.stepId],
+      name: "automation_run_steps_pkey",
+    }),
+    index("automation_run_steps_organization_id_run_id_idx").on(
+      table.organizationId,
+      table.runId
+    ),
+    foreignKey({
+      columns: [table.organizationId, table.runId],
+      foreignColumns: [automationRuns.organizationId, automationRuns.id],
+      name: "automation_run_steps_run_fkey",
+    }).onDelete("cascade"),
+    check(
+      "automation_run_steps_status_check",
+      sql`${table.status} in ('completed', 'waiting', 'skipped', 'failed')`
+    ),
+  ]
+);
+
+/**
+ * Sent Automation emails keyed by `(run_id, step_id)` with `provider_message_id`
+ * and per-delivery open/click/bounce/complaint/unsubscribe timestamps so SES
+ * webhooks, tracking pixels/redirects, and downstream `branch` Steps operate
+ * idempotently even after old `delivery_events` partitions drop (ADR 0026).
+ */
+export const automationDeliveries = pgTable(
+  "automation_deliveries",
+  {
+    organizationId: text("organization_id").notNull(),
+    runId: text("run_id").notNull(),
+    stepId: text("step_id").notNull(),
+    contactId: text("contact_id").notNull(),
+    email: text("email").notNull(),
+    providerMessageId: text("provider_message_id"),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+    clickedAt: timestamp("clicked_at", { withTimezone: true }),
+    hardBouncedAt: timestamp("hard_bounced_at", { withTimezone: true }),
+    softBouncedAt: timestamp("soft_bounced_at", { withTimezone: true }),
+    complainedAt: timestamp("complained_at", { withTimezone: true }),
+    unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.runId, table.stepId],
+      name: "automation_deliveries_pkey",
+    }),
+    index("automation_deliveries_organization_id_run_id_idx").on(
+      table.organizationId,
+      table.runId
+    ),
+    index("automation_deliveries_organization_id_contact_id_idx").on(
+      table.organizationId,
+      table.contactId
+    ),
+    index("automation_deliveries_provider_message_id_idx")
+      .on(table.organizationId, table.providerMessageId)
+      .where(sql`${table.providerMessageId} is not null`),
+    index("automation_deliveries_soft_bounces_idx")
+      .on(table.organizationId, sql`lower(${table.email})`, table.softBouncedAt)
+      .where(sql`${table.softBouncedAt} is not null`),
+    foreignKey({
+      columns: [table.organizationId, table.runId],
+      foreignColumns: [automationRuns.organizationId, automationRuns.id],
+      name: "automation_deliveries_run_fkey",
+    }).onDelete("cascade"),
+  ]
+);
+
+/**
+ * Per-step aggregate counts (`entered`, `waiting`, `sent`, `exited`) for one
+ * published Automation version (ADR 0026).
+ */
+export const automationStepCounts = pgTable(
+  "automation_step_counts",
+  {
+    organizationId: text("organization_id").notNull(),
+    automationId: text("automation_id").notNull(),
+    versionId: text("version_id").notNull(),
+    stepId: text("step_id").notNull(),
+    entered: integer("entered").notNull().default(0),
+    waiting: integer("waiting").notNull().default(0),
+    sent: integer("sent").notNull().default(0),
+    exited: integer("exited").notNull().default(0),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.organizationId, table.versionId, table.stepId],
+      name: "automation_step_counts_pkey",
+    }),
+    index("automation_step_counts_organization_id_automation_id_idx").on(
+      table.organizationId,
+      table.automationId
+    ),
+    foreignKey({
+      columns: [table.organizationId, table.automationId],
+      foreignColumns: [automations.organizationId, automations.id],
+      name: "automation_step_counts_automation_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.organizationId, table.versionId],
+      foreignColumns: [
+        automationVersions.organizationId,
+        automationVersions.id,
+      ],
+      name: "automation_step_counts_version_fkey",
+    }).onDelete("cascade"),
+    check(
+      "automation_step_counts_non_negative_check",
+      sql`${table.entered} >= 0 and ${table.waiting} >= 0 and ${table.sent} >= 0 and ${table.exited} >= 0`
     ),
   ]
 );

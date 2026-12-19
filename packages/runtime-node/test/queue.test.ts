@@ -2,6 +2,8 @@ import { PgClient } from "@effect/sql-pg";
 import { assert, describe, it as vitestIt, layer } from "@effect/vitest";
 import {
   AddressVerifier,
+  AdvanceAutomationRun,
+  Automations,
   Campaigns,
   CloudflareEmailProvider,
   Confirmations,
@@ -40,9 +42,11 @@ import { DatabaseLive } from "@repo/db";
 import { migrateDatabase } from "@repo/db/migrate";
 import { emptyDatabase, PostgresLive } from "@repo/db/testing";
 import {
+  AutomationRunIdSchema,
   CampaignIdSchema,
   ContactImportIdSchema,
   OrganizationIdSchema,
+  StepIdSchema,
   TransactionalMessageIdSchema,
 } from "@repo/domain";
 import { SEND_TIMEOUT_SECONDS } from "@repo/providers/smtp";
@@ -76,6 +80,8 @@ import type {
 import { migrateOnBoot } from "../src/migrate.ts";
 import {
   acquireBoss,
+  AUTOMATION_QUEUE,
+  AUTOMATION_QUEUE_OPTIONS,
   Boss,
   BOSS_STOP_TIMEOUT_MS,
   consumeQueueJobs,
@@ -295,6 +301,10 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           "org_01h455vb4pex5vsknk084sn02q"
         );
 
+        const runId = AutomationRunIdSchema.make(
+          "aur_01h455vb4pex5vsknk084sn02q"
+        );
+
         const rows = yield* Effect.gen(function* enqueueTransactional() {
           const sql = yield* SqlClient.SqlClient;
           const queue = yield* Queue;
@@ -302,6 +312,12 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           yield* sql.withTransaction(
             queue.enqueue([
               new SendTransactionalMessage({ messageId, organizationId }),
+              new AdvanceAutomationRun({
+                expectedStepId: StepIdSchema.make("send_welcome"),
+                expectedWakeAt: null,
+                organizationId,
+                runId,
+              }),
               batch(7),
             ])
           );
@@ -320,6 +336,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           rows.map((row) => ({ name: row.name, tag: row.data._tag })),
           [
             { name: MESSAGES_QUEUE, tag: "SendCampaignBatch" },
+            { name: AUTOMATION_QUEUE, tag: "AdvanceAutomationRun" },
             { name: TRANSACTIONAL_QUEUE, tag: "SendTransactionalMessage" },
           ]
         );
@@ -582,6 +599,7 @@ const consumerPorts = (
     Layer.mock(SignedTokens, {}),
     Layer.mock(SmtpProvider, {}),
     Layer.mock(SystemMailer, {}),
+    Layer.mock(Automations, {}),
     Layer.mock(TransactionalMessages, {
       pruneExpiredIdempotencyKeys: () => Effect.succeed(0),
     }),
@@ -974,11 +992,13 @@ describe("QueueWorkersLive and maintenance", () => {
           "partitions:createAhead",
           "contactEventPartitions:createAhead",
           `work:${TRANSACTIONAL_QUEUE}`,
+          `work:${AUTOMATION_QUEUE}`,
           `work:${MESSAGES_QUEUE}`,
           `work:${MAINTENANCE_QUEUE}`,
           `schedule:${MAINTENANCE_QUEUE}`,
           `offWork:${MAINTENANCE_QUEUE}:worker-${MAINTENANCE_QUEUE}:false`,
           `offWork:${MESSAGES_QUEUE}:worker-${MESSAGES_QUEUE}:false`,
+          `offWork:${AUTOMATION_QUEUE}:worker-${AUTOMATION_QUEUE}:false`,
           `offWork:${TRANSACTIONAL_QUEUE}:worker-${TRANSACTIONAL_QUEUE}:false`,
         ]);
         assert.deepStrictEqual(schedules, [
@@ -1261,6 +1281,10 @@ describe("QueueWorkersLive and maintenance", () => {
         assert.deepStrictEqual(
           created.find((entry) => entry.name === TRANSACTIONAL_QUEUE)?.options,
           TRANSACTIONAL_QUEUE_OPTIONS
+        );
+        assert.deepStrictEqual(
+          created.find((entry) => entry.name === AUTOMATION_QUEUE)?.options,
+          AUTOMATION_QUEUE_OPTIONS
         );
         assert.deepStrictEqual(
           created.find((entry) => entry.name === MAINTENANCE_QUEUE)?.options,

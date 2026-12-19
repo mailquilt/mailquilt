@@ -53,6 +53,7 @@ import {
 } from "effect";
 import type { Types } from "effect";
 
+import { advanceAutomationRun } from "./automations.ts";
 import { BatchDeferred } from "./batch-deferred.ts";
 import { BatchStillSending } from "./batch-still-sending.ts";
 import { CampaignChanged } from "./campaign-changed.ts";
@@ -1687,6 +1688,10 @@ const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
  */
 export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
   Effect.gen(function* handleMessage() {
+    if (message._tag === "AdvanceAutomationRun") {
+      return yield* advanceAutomationRun(message, attempt);
+    }
+
     if (message._tag === "EvaluateCampaignSample") {
       return yield* evaluateCampaignSample(message);
     }

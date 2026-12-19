@@ -4,6 +4,8 @@ import { SignedTokens, signedTokensLayer } from "@repo/core";
 import { SystemMailerOutbox } from "@repo/core/testing";
 import type {
   ApiKeyId,
+  AutomationId,
+  AutomationRunId,
   CampaignId,
   ContactFieldId,
   ContactId,
@@ -25,6 +27,7 @@ import type {
   TransactionalMessageId,
 } from "@repo/domain";
 import {
+  AutomationRunIdSchema,
   INVITATION_SEND_LIMIT,
   INVITATION_SIGN_UP_LIMIT,
   InvitationIdSchema,
@@ -104,6 +107,8 @@ const inviteAndAccept = (
 
 interface RoleTarget {
   readonly apiKeyId: ApiKeyId;
+  readonly automationId: AutomationId;
+  readonly automationRunId: AutomationRunId;
   readonly organizationId: OrganizationId;
   readonly campaignId: CampaignId;
   readonly contactFieldId: ContactFieldId;
@@ -148,6 +153,7 @@ const samplePng = new Uint8Array([
 // WARNING: every endpoint under /organizations/:organizationId must declare its required role here; the coverage test fails if any endpoint is missing.
 const isDestructiveRoleEndpoint = (name: string) =>
   name.startsWith("DELETE ") ||
+  name.endsWith("/archive") ||
   name.endsWith("/cancel") ||
   name.endsWith("/send") ||
   name.endsWith("/start");
@@ -899,6 +905,104 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "member",
   },
+  "GET /api/organizations/:organizationId/automations": {
+    call: (client, { organizationId }) =>
+      client.automations.list({ params: { organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/automations": {
+    call: (client, { listId, organizationId }) =>
+      client.automations.create({
+        params: { organizationId },
+        payload: {
+          definition: {
+            entryStepId: "step_exit",
+            steps: [{ id: "step_exit", kind: "exit" }],
+            trigger: {
+              kind: "list_joined",
+              listId,
+              reEntry: "once",
+            },
+          },
+          name: "Role Created Automation",
+        },
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/automations/:automationId": {
+    call: (client, { automationId, organizationId }) =>
+      client.automations.get({ params: { automationId, organizationId } }),
+    role: "member",
+  },
+  "PUT /api/organizations/:organizationId/automations/:automationId": {
+    call: (client, { automationId, listId, organizationId }) =>
+      client.automations.update({
+        params: { automationId, organizationId },
+        payload: {
+          definition: {
+            entryStepId: "step_exit",
+            steps: [{ id: "step_exit", kind: "exit" }],
+            trigger: {
+              kind: "list_joined",
+              listId,
+              reEntry: "once",
+            },
+          },
+          name: "Role Updated Automation",
+        },
+      }),
+    role: "member",
+  },
+  "DELETE /api/organizations/:organizationId/automations/:automationId": {
+    call: (client, { automationId, organizationId }) =>
+      client.automations.remove({ params: { automationId, organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/automations/:automationId/publish": {
+    call: (client, { automationId, organizationId }) =>
+      client.automations.publish({ params: { automationId, organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/automations/:automationId/pause": {
+    call: (client, { automationId, organizationId }) =>
+      client.automations.pause({ params: { automationId, organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/automations/:automationId/resume": {
+    call: (client, { automationId, organizationId }) =>
+      client.automations.resume({ params: { automationId, organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/automations/:automationId/archive": {
+    call: (client, { automationId, organizationId }) =>
+      client.automations.archive({ params: { automationId, organizationId } }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/automations/:automationId/runs": {
+    call: (client, { automationId, organizationId }) =>
+      client.automations.listRuns({
+        params: { automationId, organizationId },
+        query: {},
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/automations/:automationId/runs/:runId/steps":
+    {
+      call: (client, { automationId, automationRunId, organizationId }) =>
+        client.automations.getRunSteps({
+          params: { automationId, organizationId, runId: automationRunId },
+        }),
+      role: "member",
+    },
+  "GET /api/organizations/:organizationId/automations/:automationId/step-counts":
+    {
+      call: (client, { automationId, organizationId }) =>
+        client.automations.getStepCounts({
+          params: { automationId, organizationId },
+          query: {},
+        }),
+      role: "member",
+    },
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
     {
       call: (client, { organizationId, providerConnectionId }) =>
@@ -1952,8 +2056,28 @@ layer(TestApp, { timeout: "2 minutes" })(
             },
           });
 
+          const automation = yield* owner.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "step_exit",
+                steps: [{ id: "step_exit", kind: "exit" }],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Role Setup Automation",
+            },
+          });
+
           const target: RoleTarget = {
             apiKeyId: createdApiKey.apiKey.id,
+            automationId: automation.id,
+            automationRunId: AutomationRunIdSchema.make(
+              "aur_01h455vb4pex5vsknk084sn02q"
+            ),
             campaignId: campaign.id,
             contactFieldId: contactField.id,
             contactId: contact.id,

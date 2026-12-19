@@ -3,6 +3,15 @@ import {
   AddressBlocked,
   AddressVerificationUnavailable,
   ApiKeyNotFound,
+  AutomationArchived,
+  AutomationInvalidDefinition,
+  AutomationNotActive,
+  AutomationNotDraft,
+  AutomationNotFound,
+  AutomationNotPaused,
+  AutomationNotPublishable,
+  AutomationRunNotFound,
+  AutomationVersionNotFound,
   CampaignNotDraft,
   CampaignNotFound,
   CampaignNotSending,
@@ -413,3 +422,47 @@ export const IncomingWebhookNotFoundError = IncomingWebhookNotFound.pipe(
 /** An Incoming Webhook cannot be enabled until its email JSON path is configured. */
 export const IncomingWebhookMappingRequiredError =
   IncomingWebhookMappingRequired.pipe(HttpApiSchema.status(409));
+
+/** No Automation with this ID exists in the Organization. */
+export const AutomationNotFoundError = AutomationNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** No published Automation version with this ID exists for the Automation. */
+export const AutomationVersionNotFoundError = AutomationVersionNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** No Automation Run with this ID exists for the Automation. */
+export const AutomationRunNotFoundError = AutomationRunNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** The Automation's Step graph violates acyclic DAG or Step rules. */
+export const AutomationInvalidDefinitionError =
+  AutomationInvalidDefinition.pipe(HttpApiSchema.status(422));
+
+/** The Automation cannot be published in its current state. */
+export const AutomationNotPublishableError = AutomationNotPublishable.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** Only a draft Automation that has never been published can be deleted. */
+export const AutomationNotDraftError = AutomationNotDraft.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** Only an active Automation can be paused. */
+export const AutomationNotActiveError = AutomationNotActive.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** Only a paused Automation can be resumed. */
+export const AutomationNotPausedError = AutomationNotPaused.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** An archived Automation cannot be edited, published, paused, or resumed. */
+export const AutomationArchivedError = AutomationArchived.pipe(
+  HttpApiSchema.status(409)
+);

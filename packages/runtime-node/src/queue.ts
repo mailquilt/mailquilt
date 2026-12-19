@@ -2,6 +2,7 @@ import { setTimeout as sleepMs } from "node:timers/promises";
 
 import type {
   AddressVerifier,
+  Automations,
   Campaigns,
   CloudflareEmailProvider,
   Confirmations,
@@ -78,6 +79,8 @@ const MESSAGES_QUEUE = "mailquilt";
 
 export const TRANSACTIONAL_QUEUE = "send-transactional";
 
+export const AUTOMATION_QUEUE = "send-automation";
+
 const MAINTENANCE_QUEUE = "maintenance";
 
 const MARGIN_SECONDS = 300;
@@ -109,6 +112,15 @@ const MESSAGES_QUEUE_OPTIONS = {
 };
 
 export const TRANSACTIONAL_QUEUE_OPTIONS = {
+  expireInSeconds: TRANSACTIONAL_EXPIRES_IN_SECONDS,
+  heartbeatSeconds: HEARTBEAT_SECONDS,
+  retryBackoff: true,
+  retryDelay: QUEUE_RETRY_DELAY_SECONDS,
+  retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
+  retryLimit: QUEUE_RETRIES,
+};
+
+export const AUTOMATION_QUEUE_OPTIONS = {
   expireInSeconds: TRANSACTIONAL_EXPIRES_IN_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
   retryBackoff: true,
@@ -481,6 +493,12 @@ export const acquireBoss = <T extends BossLifecycle>(create: () => T) =>
       boss.updateQueue(TRANSACTIONAL_QUEUE, TRANSACTIONAL_QUEUE_OPTIONS)
     );
     yield* Effect.promise(() =>
+      boss.createQueue(AUTOMATION_QUEUE, AUTOMATION_QUEUE_OPTIONS)
+    );
+    yield* Effect.promise(() =>
+      boss.updateQueue(AUTOMATION_QUEUE, AUTOMATION_QUEUE_OPTIONS)
+    );
+    yield* Effect.promise(() =>
       boss.createQueue(MAINTENANCE_QUEUE, MAINTENANCE_QUEUE_OPTIONS)
     );
     yield* Effect.promise(() =>
@@ -524,6 +542,18 @@ interface Job {
   readonly startAfter?: Date;
 }
 
+const queueFor = (message: QueueMessage) => {
+  if (message._tag === "SendTransactionalMessage") {
+    return TRANSACTIONAL_QUEUE;
+  }
+
+  if (message._tag === "AdvanceAutomationRun") {
+    return AUTOMATION_QUEUE;
+  }
+
+  return MESSAGES_QUEUE;
+};
+
 const PgBossQueueLive = Layer.effectContext(
   Effect.gen(function* pgBossQueue() {
     const boss = yield* Boss;
@@ -541,10 +571,7 @@ const PgBossQueueLive = Layer.effectContext(
             Effect.map(encodeMessage(message), (data) => ({
               payload:
                 startAfter === undefined ? { data } : { data, startAfter },
-              queue:
-                message._tag === "SendTransactionalMessage"
-                  ? TRANSACTIONAL_QUEUE
-                  : MESSAGES_QUEUE,
+              queue: queueFor(message),
             }))
           )
         );
@@ -563,6 +590,10 @@ const PgBossQueueLive = Layer.effectContext(
           .filter((entry) => entry.queue === TRANSACTIONAL_QUEUE)
           .map((entry) => entry.payload);
 
+        const automationPayloads = encoded
+          .filter((entry) => entry.queue === AUTOMATION_QUEUE)
+          .map((entry) => entry.payload);
+
         const defaultPayloads = encoded
           .filter((entry) => entry.queue === MESSAGES_QUEUE)
           .map((entry) => entry.payload);
@@ -570,6 +601,12 @@ const PgBossQueueLive = Layer.effectContext(
         if (transactionalPayloads.length > 0) {
           yield* Effect.promise(() =>
             boss.insert(TRANSACTIONAL_QUEUE, transactionalPayloads, { db })
+          );
+        }
+
+        if (automationPayloads.length > 0) {
+          yield* Effect.promise(() =>
+            boss.insert(AUTOMATION_QUEUE, automationPayloads, { db })
           );
         }
 
@@ -600,6 +637,7 @@ export const PgBossLive = PgBossQueueLive.pipe(Layer.provideMerge(BossLive));
 
 type WorkerPorts =
   | AddressVerifier
+  | Automations
   | Campaigns
   | CloudflareEmailProvider
   | Confirmations
@@ -886,6 +924,24 @@ export const QueueWorkersLive = Layer.effectDiscard(
       (id) =>
         Effect.promise(() =>
           boss.offWork(TRANSACTIONAL_QUEUE, { id, wait: false })
+        ).pipe(Effect.ignore)
+    );
+
+    yield* Effect.acquireRelease(
+      Effect.promise(() =>
+        boss.work(AUTOMATION_QUEUE, async (jobs) => {
+          await Promise.all(
+            jobs.map((job) =>
+              run(consumeQueueJobs([job], AUTOMATION_QUEUE), {
+                signal: job.signal,
+              })
+            )
+          );
+        })
+      ),
+      (id) =>
+        Effect.promise(() =>
+          boss.offWork(AUTOMATION_QUEUE, { id, wait: false })
         ).pipe(Effect.ignore)
     );
 

@@ -250,6 +250,7 @@ describe("lists page", () => {
           return HttpResponse.json(
             {
               _tag: "ListInUse",
+              automations: [],
               campaigns: [
                 {
                   id: "cmp_01h455vb4pex5vsknk084sn02q",
@@ -324,6 +325,7 @@ describe("lists page", () => {
         HttpResponse.json(
           {
             _tag: "ListInUse",
+            automations: [],
             campaigns: [],
             segments: [
               {
@@ -457,5 +459,63 @@ describe("lists page", () => {
         "Audience list 187",
       ]);
     });
+  });
+
+  it("shows blocking automations when deleting a list returns 409 ListInUse", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.delete(`*/api/organizations/:organizationId/lists/${NEWS.id}`, () =>
+        HttpResponse.json(
+          {
+            _tag: "ListInUse",
+            automations: [
+              {
+                id: "aut_01h455vb4pex5vsknk084sn02q",
+                name: "Welcome series",
+                status: "active",
+              },
+            ],
+            campaigns: [],
+            segments: [],
+          },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<ListsPage organization={organization} />);
+
+    const moreTrigger = await screen.findByRole("button", {
+      name: `More for ${NEWS.name}`,
+    });
+
+    fireEvent.click(moreTrigger);
+
+    const deleteItem = await screen.findByRole("menuitem", { name: "Delete" });
+
+    fireEvent.click(deleteItem);
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: `Delete ${NEWS.name}?`,
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete list" })
+    );
+
+    const blockersList = await screen.findByRole("list", {
+      name: "Blocking automations",
+    });
+
+    expect(blockersList.textContent).toContain("Welcome series");
+    expect(blockersList.textContent).toContain("Active automation");
+    expect(
+      screen.getByText(
+        "Active or paused automations still trigger on this list. Archive them or change their trigger first, then try deleting this list again."
+      )
+    ).toBeDefined();
   });
 });

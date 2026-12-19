@@ -32,7 +32,7 @@ Every Mailquilt deployment serves its machine-readable OpenAPI 3.1 schema at:
 GET /api/openapi.json
 ```
 
-Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types, or browse all 143 operations directly in the [API Endpoints Reference](/reference).
+Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types, or browse all 155 operations directly in the [API Endpoints Reference](/reference).
 
 ## Authentication
 
@@ -74,6 +74,8 @@ API keys are strictly for **server-to-server** use. Mailquilt does not send `Acc
 | `suppressions:write` | Add manual Suppressions and remove manual Suppressions |
 | `transactional:send` | Send single-recipient Transactional Messages (`POST /api/organizations/:organizationId/transactional/send`) |
 | `transactional:read` | Read delivery status and timestamps for a Transactional Message (`GET /api/organizations/:organizationId/transactional/:messageId`) |
+| `automations:read` | List and read Automations, list Automation Runs, read Run step histories, and read per-step counts |
+| `automations:write` | Create, update, delete draft, publish, pause, resume, and archive Automations |
 
 ### Session-only endpoints
 
@@ -110,11 +112,12 @@ Every Organization-scoped endpoint names the Organization in its path (`/api/org
 | `seg_` | Segment              | `tag_` | Tag                    |
 | `int_` | Integration          | `trx_` | Transactional Message  |
 | `evt_` | Contact Event        | `whk_` | Incoming Webhook       |
-| `whs_` | Webhook Sample       |        |                        |
+| `whs_` | Webhook Sample       | `aut_` | Automation             |
+| `auv_` | Automation Version   | `aur_` | Automation Run         |
 
 ### Cursor pagination
 
-Collections that grow with your audience (**Contacts**, **Contact Events**, **Contact Imports**, **Suppressions**, **Campaigns**, **Templates**, **Images**, and **Security Events**) return up to **50 items per page**, newest first, with:
+Collections that grow with your audience (**Contacts**, **Contact Events**, **Contact Imports**, **Suppressions**, **Campaigns**, **Automation Runs**, **Templates**, **Images**, and **Security Events**) return up to **50 items per page**, newest first, with:
 
 - `total` — total matching items
 - `start` — how many matching items come before this page (`0` on the first page)

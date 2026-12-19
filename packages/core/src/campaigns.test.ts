@@ -25,6 +25,7 @@ import { Dns } from "effect/net";
 import { TestClock } from "effect/testing";
 
 import { AddressVerifier } from "./address-verifier.ts";
+import { Automations } from "./automations.ts";
 import { CampaignChanged } from "./campaign-changed.ts";
 import {
   Campaigns,
@@ -277,6 +278,34 @@ const commonBatchLayers = Layer.mergeAll(
   Layer.succeed(AddressVerifier, {
     validateCredentials: unused,
     verify: unused,
+  }),
+  Layer.succeed(Automations, {
+    advancePastExecutedStep: unused,
+    archive: unused,
+    claimSendStep: unused,
+    completeExitStep: unused,
+    completeStepAndAdvance: unused,
+    completeWaitStep: unused,
+    create: unused,
+    enrollMatching: unused,
+    enterWaitStep: unused,
+    evaluateBranchCondition: unused,
+    executeTagStep: unused,
+    executeUpdateFieldStep: unused,
+    get: unused,
+    getRunSteps: unused,
+    getStepCounts: unused,
+    list: unused,
+    listRuns: unused,
+    loadRun: unused,
+    pause: unused,
+    publish: unused,
+    recordSendStepFailed: unused,
+    recordSendStepSent: unused,
+    releaseSendStepClaim: unused,
+    remove: unused,
+    resume: unused,
+    update: unused,
   }),
   Layer.succeed(TransactionalMessages, {
     claim: unused,

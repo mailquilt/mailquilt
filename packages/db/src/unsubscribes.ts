@@ -1,6 +1,12 @@
 import { currentOrganizationId, Unsubscribes } from "@repo/core";
 import { EMPTY_CONSENT_PROOF } from "@repo/domain";
-import type { CampaignId, ContactId, OrganizationId } from "@repo/domain";
+import type {
+  AutomationRunId,
+  CampaignId,
+  ContactId,
+  OrganizationId,
+  StepId,
+} from "@repo/domain";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 
@@ -19,6 +25,15 @@ interface UnsubscriptionRow {
 interface UnsubscribeRecipientRow {
   readonly provider_message_id: string | null;
   readonly unsubscribed_at: Date | null;
+}
+
+interface AutomationUnsubscriptionRow {
+  readonly organization_name: string;
+  readonly email: string;
+  readonly trigger_list_id: string | null;
+  readonly trigger_list_name: string | null;
+  readonly trigger_subscription_status: string | null;
+  readonly opted_out: boolean;
 }
 
 /**
@@ -89,6 +104,112 @@ export const UnsubscribesLive = Layer.effect(
               updated_at = now()
         `);
       });
+
+    const recordAutomationUnsubscribed = (
+      organization: OrganizationId,
+      runId: AutomationRunId,
+      stepId: StepId,
+      contactId: ContactId
+    ) =>
+      Effect.gen(function* recordAutoUnsubscribe() {
+        const { rows } = yield* db.execute<UnsubscribeRecipientRow>(sql`
+          select provider_message_id, unsubscribed_at
+          from automation_deliveries
+          where organization_id = ${organization}
+            and run_id = ${runId}
+            and step_id = ${stepId}
+            and contact_id = ${contactId}
+          for no key update
+        `);
+
+        const [delivery] = rows;
+
+        if (delivery === undefined || delivery.unsubscribed_at !== null) {
+          return;
+        }
+
+        yield* db.execute(sql`
+          update automation_deliveries
+          set unsubscribed_at = now()
+          where organization_id = ${organization}
+            and run_id = ${runId}
+            and step_id = ${stepId}
+        `);
+
+        yield* db.execute(sql`
+          insert into delivery_events (
+            organization_id,
+            automation_run_id,
+            automation_step_id,
+            contact_id,
+            kind,
+            provider_message_id
+          )
+          values (
+            ${organization},
+            ${runId},
+            ${stepId},
+            ${contactId},
+            'unsubscribed',
+            ${delivery.provider_message_id}
+          )
+        `);
+
+        yield* db.execute(sql`
+          insert into contact_engagement (organization_id, contact_id, unsubscribed_count)
+          select ${organization}, c.id, 1
+          from contacts as c
+          where c.organization_id = ${organization}
+            and c.id = ${contactId}
+          on conflict (contact_id) do update
+            set unsubscribed_count = contact_engagement.unsubscribed_count + 1,
+              updated_at = now()
+        `);
+      });
+
+    const queryAutomationUnsubscription = (
+      organization: OrganizationId,
+      runId: AutomationRunId,
+      stepId: StepId,
+      contactId: ContactId
+    ) =>
+      db.execute<AutomationUnsubscriptionRow>(sql`
+        select
+          o.name as organization_name,
+          c.email,
+          case
+            when av.trigger->>'kind' = 'list_joined' then av.trigger->>'listId'
+            else null
+          end as trigger_list_id,
+          l.name as trigger_list_name,
+          s.status as trigger_subscription_status,
+          c.opted_out_at is not null as opted_out
+        from automation_runs ar
+        join automation_versions av
+          on av.organization_id = ar.organization_id
+          and av.id = ar.version_id
+        join automation_deliveries ad
+          on ad.organization_id = ar.organization_id
+          and ad.run_id = ar.id
+          and ad.step_id = ${stepId}
+          and ad.contact_id = ar.contact_id
+        join organizations o on o.id = ar.organization_id
+        join contacts c
+          on c.organization_id = ar.organization_id
+          and c.id = ar.contact_id
+        left join lists l
+          on av.trigger->>'kind' = 'list_joined'
+          and l.organization_id = ar.organization_id
+          and l.id = av.trigger->>'listId'
+        left join subscriptions s
+          on av.trigger->>'kind' = 'list_joined'
+          and s.organization_id = ar.organization_id
+          and s.list_id = av.trigger->>'listId'
+          and s.contact_id = c.id
+        where ar.organization_id = ${organization}
+          and ar.id = ${runId}
+          and ar.contact_id = ${contactId}
+      `);
 
     return {
       unsubscriptionOf: (campaignId, contactId) =>
@@ -290,6 +411,169 @@ export const UnsubscribesLive = Layer.effect(
               }
 
               yield* recordUnsubscribed(organization, campaignId, contactId);
+            })
+          )
+          .pipe(Effect.orDie),
+
+      automationUnsubscriptionOf: (runId, stepId, contactId) =>
+        Effect.gen(function* findAutomationUnsubscription() {
+          const organization = yield* currentOrganizationId;
+
+          const { rows } = yield* queryAutomationUnsubscription(
+            organization,
+            runId,
+            stepId,
+            contactId
+          );
+
+          return Option.map(Option.fromNullishOr(rows[0]), (row) => {
+            const isListTriggered =
+              row.trigger_list_id !== null &&
+              row.trigger_list_name !== null &&
+              row.trigger_subscription_status !== null;
+
+            return {
+              email: row.email,
+              listNames: isListTriggered ? [row.trigger_list_name] : [],
+              optOutOnUnsubscribe: !isListTriggered,
+              optedOut: row.opted_out,
+              organizationName: row.organization_name,
+              subscribed:
+                isListTriggered &&
+                row.trigger_subscription_status !== "unsubscribed",
+            };
+          });
+        }).pipe(Effect.orDie),
+
+      unsubscribeFromAutomation: (runId, stepId, contactId, options) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* unsubscribeAutomation() {
+              const organization = yield* currentOrganizationId;
+              const proof = options?.proof ?? EMPTY_CONSENT_PROOF;
+              const source = options?.source ?? "unsubscribe-link";
+
+              // WARNING: lock the Contact row before touching Subscriptions to match `PreferencesLive.subscribe` and prevent 40P01 deadlocks.
+              yield* db
+                .select({ id: contacts.id })
+                .from(contacts)
+                .where(
+                  and(
+                    eq(contacts.organizationId, organization),
+                    eq(contacts.id, contactId)
+                  )
+                )
+                .for("no key update");
+
+              const { rows } = yield* queryAutomationUnsubscription(
+                organization,
+                runId,
+                stepId,
+                contactId
+              );
+
+              const [row] = rows;
+
+              if (row === undefined) {
+                return;
+              }
+
+              const isListTriggered =
+                row.trigger_list_id !== null &&
+                row.trigger_subscription_status !== null;
+
+              if (isListTriggered) {
+                const { rows: updated } = yield* db.execute<{
+                  readonly list_id: string;
+                }>(sql`
+                  update subscriptions
+                  set status = 'unsubscribed', updated_at = now()
+                  where organization_id = ${organization}
+                    and contact_id = ${contactId}
+                    and list_id = ${row.trigger_list_id}
+                    and status <> 'unsubscribed'
+                  returning list_id
+                `);
+
+                if (updated.length > 0) {
+                  yield* db.insert(contactConsentEvents).values({
+                    action: "unsubscribed",
+                    contactId,
+                    ipAddress: proof.ipAddress,
+                    listId: row.trigger_list_id,
+                    organizationId: organization,
+                    source,
+                    userAgent: proof.userAgent,
+                  });
+                }
+              } else {
+                const { rows: optedOutRows } = yield* db.execute<{
+                  readonly id: string;
+                }>(sql`
+                  update contacts set opted_out_at = now(), updated_at = now()
+                  where organization_id = ${organization}
+                    and id = ${contactId}
+                    and opted_out_at is null
+                  returning id
+                `);
+
+                if (optedOutRows.length > 0) {
+                  yield* db.insert(contactConsentEvents).values({
+                    action: "opted_out",
+                    contactId,
+                    ipAddress: proof.ipAddress,
+                    listId: null,
+                    organizationId: organization,
+                    source,
+                    userAgent: proof.userAgent,
+                  });
+                }
+              }
+
+              yield* recordAutomationUnsubscribed(
+                organization,
+                runId,
+                stepId,
+                contactId
+              );
+            })
+          )
+          .pipe(Effect.orDie),
+
+      optOutFromAutomation: (runId, stepId, contactId, options) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* optOutAutomation() {
+              const organization = yield* currentOrganizationId;
+              const proof = options?.proof ?? EMPTY_CONSENT_PROOF;
+              const source = options?.source ?? "unsubscribe-link";
+
+              const { rows } = yield* db.execute<{ readonly id: string }>(sql`
+                update contacts set opted_out_at = now(), updated_at = now()
+                where organization_id = ${organization}
+                  and id = ${contactId}
+                  and opted_out_at is null
+                returning id
+              `);
+
+              if (rows.length > 0) {
+                yield* db.insert(contactConsentEvents).values({
+                  action: "opted_out",
+                  contactId,
+                  ipAddress: proof.ipAddress,
+                  listId: null,
+                  organizationId: organization,
+                  source,
+                  userAgent: proof.userAgent,
+                });
+              }
+
+              yield* recordAutomationUnsubscribed(
+                organization,
+                runId,
+                stepId,
+                contactId
+              );
             })
           )
           .pipe(Effect.orDie),

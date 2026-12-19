@@ -35,6 +35,8 @@ export const API_KEY_SCOPES = [
   "suppressions:write",
   "transactional:send",
   "transactional:read",
+  "automations:read",
+  "automations:write",
 ] as const;
 
 /** One permission scope on an Organization's API key. */

@@ -338,3 +338,39 @@ export const IncomingWebhookSampleIdSchema = Schema.String.check(
 export const newIncomingWebhookSampleId = newId("whs").pipe(
   Effect.map((id) => IncomingWebhookSampleIdSchema.make(id))
 );
+
+/** An Automation's ID, `aut_…`. */
+export const AutomationIdSchema = Schema.String.check(hasPrefix("aut")).pipe(
+  Schema.brand("AutomationId")
+);
+
+export type AutomationId = typeof AutomationIdSchema.Type;
+
+/** A new Automation ID. IDs made later sort after earlier ones. */
+export const newAutomationId = newId("aut").pipe(
+  Effect.map((id) => AutomationIdSchema.make(id))
+);
+
+/** An immutable published Automation version's ID, `auv_…`. */
+export const AutomationVersionIdSchema = Schema.String.check(
+  hasPrefix("auv")
+).pipe(Schema.brand("AutomationVersionId"));
+
+export type AutomationVersionId = typeof AutomationVersionIdSchema.Type;
+
+/** A new Automation version ID. IDs made later sort after earlier ones. */
+export const newAutomationVersionId = newId("auv").pipe(
+  Effect.map((id) => AutomationVersionIdSchema.make(id))
+);
+
+/** An Automation Run's ID, `aur_…`. */
+export const AutomationRunIdSchema = Schema.String.check(hasPrefix("aur")).pipe(
+  Schema.brand("AutomationRunId")
+);
+
+export type AutomationRunId = typeof AutomationRunIdSchema.Type;
+
+/** A new Automation Run ID. IDs made later sort after earlier ones. */
+export const newAutomationRunId = newId("aur").pipe(
+  Effect.map((id) => AutomationRunIdSchema.make(id))
+);

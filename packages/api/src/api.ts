@@ -12,6 +12,7 @@ import { HttpApiBuilder } from "effect/http-api";
 
 import { ApiKeysHandlers } from "./api-keys.ts";
 import { AuthRoutes } from "./auth/routes.ts";
+import { AutomationsHandlers } from "./automations.ts";
 import { CampaignsHandlers } from "./campaigns.ts";
 import { ConfirmRoutes } from "./confirm/routes.ts";
 import { ContactFieldsHandlers } from "./contact-fields.ts";
@@ -251,6 +252,7 @@ export const ApiLive = Layer.mergeAll(
       Layer.provide(
         Layer.mergeAll(
           ApiKeysHandlers,
+          AutomationsHandlers,
           CampaignsHandlers,
           ContactFieldsHandlers,
           ContactImportsHandlers,

@@ -1,6 +1,7 @@
 import { currentOrganizationId, Tags } from "@repo/core";
 import type { OrganizationId, TagId } from "@repo/domain";
 import {
+  ContactIdSchema,
   ContactNotFound,
   ContactsTagged,
   ContactsUntagged,
@@ -10,6 +11,7 @@ import {
   newTagId,
   Tag,
   TagAlreadyExists,
+  TagIdSchema,
   TagLimitReached,
   TagNotFound,
 } from "@repo/domain";
@@ -92,7 +94,7 @@ export const TagsLive = Layer.effect(
         return yield* decodeTags(rows.map(toTag));
       }).pipe(Effect.orDie),
 
-      attachBulk: (contactIds, tagIds) =>
+      attachBulk: (contactIds, tagIds, onAttached) =>
         db
           .transaction(() =>
             Effect.gen(function* bulkAttach() {
@@ -180,8 +182,20 @@ export const TagsLive = Layer.effect(
                 .onConflictDoNothing({
                   target: [contactTags.contactId, contactTags.tagId],
                 })
-                .returning({ contactId: contactTags.contactId })
+                .returning({
+                  contactId: contactTags.contactId,
+                  tagId: contactTags.tagId,
+                })
                 .pipe(Effect.orDie);
+
+              if (inserted.length > 0 && onAttached !== undefined) {
+                yield* onAttached(
+                  inserted.map((row) => ({
+                    contactId: ContactIdSchema.make(row.contactId),
+                    tagId: TagIdSchema.make(row.tagId),
+                  }))
+                );
+              }
 
               return yield* decodeContactsTagged({
                 alreadyAttached: pairs.length - inserted.length,
@@ -191,7 +205,7 @@ export const TagsLive = Layer.effect(
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),
 
-      attachToContact: (contactId, tagId) =>
+      attachToContact: (contactId, tagId, onAttached) =>
         db
           .transaction(() =>
             Effect.gen(function* attachSingle() {
@@ -255,7 +269,7 @@ export const TagsLive = Layer.effect(
                   return yield* new ContactTagLimitReached();
                 }
 
-                yield* db
+                const inserted = yield* db
                   .insert(contactTags)
                   .values({
                     contactId,
@@ -265,7 +279,12 @@ export const TagsLive = Layer.effect(
                   .onConflictDoNothing({
                     target: [contactTags.contactId, contactTags.tagId],
                   })
+                  .returning({ contactId: contactTags.contactId })
                   .pipe(Effect.orDie);
+
+                if (inserted.length > 0 && onAttached !== undefined) {
+                  yield* onAttached({ contactId, tagId });
+                }
               }
 
               return yield* loadContactById(db, organization, contactId);
@@ -341,7 +360,7 @@ export const TagsLive = Layer.effect(
           return yield* decodeTag(toTag(created)).pipe(Effect.orDie);
         }),
 
-      detachBulk: (contactIds, tagIds) =>
+      detachBulk: (contactIds, tagIds, onDetached) =>
         db
           .transaction(() =>
             Effect.gen(function* bulkDetach() {
@@ -392,8 +411,20 @@ export const TagsLive = Layer.effect(
                     inArray(contactTags.tagId, uniqueTags)
                   )
                 )
-                .returning({ contactId: contactTags.contactId })
+                .returning({
+                  contactId: contactTags.contactId,
+                  tagId: contactTags.tagId,
+                })
                 .pipe(Effect.orDie);
+
+              if (deleted.length > 0 && onDetached !== undefined) {
+                yield* onDetached(
+                  deleted.map((row) => ({
+                    contactId: ContactIdSchema.make(row.contactId),
+                    tagId: TagIdSchema.make(row.tagId),
+                  }))
+                );
+              }
 
               const totalPairs = uniqueContacts.length * uniqueTags.length;
 
@@ -405,7 +436,7 @@ export const TagsLive = Layer.effect(
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),
 
-      detachFromContact: (contactId, tagId) =>
+      detachFromContact: (contactId, tagId, onDetached) =>
         db
           .transaction(() =>
             Effect.gen(function* detachSingle() {
@@ -440,7 +471,7 @@ export const TagsLive = Layer.effect(
                 return yield* new TagNotFound();
               }
 
-              yield* db
+              const deleted = yield* db
                 .delete(contactTags)
                 .where(
                   and(
@@ -449,7 +480,12 @@ export const TagsLive = Layer.effect(
                     eq(contactTags.tagId, tagId)
                   )
                 )
+                .returning({ contactId: contactTags.contactId })
                 .pipe(Effect.orDie);
+
+              if (deleted.length > 0 && onDetached !== undefined) {
+                yield* onDetached({ contactId, tagId });
+              }
 
               return yield* loadContactById(db, organization, contactId);
             })

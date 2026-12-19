@@ -13,6 +13,7 @@ import { List } from "@repo/domain";
 import { Context, Effect } from "effect";
 import type { DateTime } from "effect";
 
+import { emitAutomationTrigger } from "./automation-triggers.ts";
 import { currentConsentActor } from "./current-membership.ts";
 import type { MembershipActor } from "./current-membership.ts";
 import { currentOrganizationId } from "./current-organization.ts";
@@ -110,7 +111,8 @@ export class Lists extends Context.Service<
       list: ListId,
       contacts: readonly ContactId[],
       onPending: (contactIds: readonly ContactId[]) => Effect.Effect<void>,
-      source?: MembershipActor
+      source?: MembershipActor,
+      onSubscribed?: (contactIds: readonly ContactId[]) => Effect.Effect<void>
     ) => Effect.Effect<
       AddedToList,
       ListNotFound | ContactNotFound,
@@ -213,7 +215,9 @@ export const addToList = (list: ListId, contacts: readonly ContactId[]) =>
     const organizationId = yield* currentOrganizationId;
     const source = yield* currentConsentActor;
 
-    return yield* lists.addContacts(
+    const subscribedContactIds: ContactId[] = [];
+
+    const result = yield* lists.addContacts(
       list,
       contacts,
       (pendingContactIds) =>
@@ -229,6 +233,20 @@ export const addToList = (list: ListId, contacts: readonly ContactId[]) =>
                   })
               )
             ),
-      source
+      source,
+      (addedIds) =>
+        Effect.sync(() => {
+          subscribedContactIds.push(...addedIds);
+        })
     );
+
+    for (const contactId of subscribedContactIds) {
+      yield* emitAutomationTrigger({
+        contactId,
+        kind: "list_joined",
+        listId: list,
+      });
+    }
+
+    return result;
   });

@@ -67,8 +67,9 @@ export const PreferencesLive = Layer.effect(
         }).pipe(Effect.orDie),
 
       // WARNING: lock the Contact row FOR NO KEY UPDATE before the single-statement Opt-out lift and Subscription update so concurrent subscribes serialize and each sees committed consent state.
-      subscribe: (contactId, listId, proof = EMPTY_CONSENT_PROOF) =>
+      subscribe: (contactId, listId, rawProof, onSubscribed) =>
         Effect.gen(function* subscribe() {
+          const proof = rawProof ?? EMPTY_CONSENT_PROOF;
           const organization = yield* currentOrganizationId;
 
           yield* db.transaction(() =>
@@ -188,6 +189,10 @@ export const PreferencesLive = Layer.effect(
 
               if (events.length > 0) {
                 yield* db.insert(contactConsentEvents).values(events);
+              }
+
+              if (outcome.did_subscribe && onSubscribed !== undefined) {
+                yield* onSubscribed();
               }
             })
           );

@@ -9,6 +9,7 @@ import type {
 } from "@repo/domain";
 import { Context, DateTime, Effect } from "effect";
 
+import { emitAutomationTrigger } from "./automation-triggers.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 
 /** Identifies the Contact a new Event belongs to: by ID or by email (auto-creating if unknown). */
@@ -72,7 +73,17 @@ export class ContactEvents extends Context.Service<
 export const recordContactEvent = (input: RecordContactEventInput) =>
   Effect.gen(function* recordOrganizationContactEvent() {
     const events = yield* ContactEvents;
-    const { event } = yield* events.record(input);
+    const { deduplicated, event } = yield* events.record(input);
+
+    if (!deduplicated) {
+      yield* emitAutomationTrigger({
+        contactId: event.contactId,
+        eventId: event.id,
+        eventName: event.name,
+        eventProperties: event.properties,
+        kind: "event_recorded",
+      });
+    }
 
     return event;
   });

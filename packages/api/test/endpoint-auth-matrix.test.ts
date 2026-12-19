@@ -1,9 +1,15 @@
 import { assert, layer } from "@effect/vitest";
 import { MailquiltApi } from "@repo/contract";
-import { API_KEY_SCOPES, TransactionalMessageIdSchema } from "@repo/domain";
+import {
+  API_KEY_SCOPES,
+  AutomationRunIdSchema,
+  TransactionalMessageIdSchema,
+} from "@repo/domain";
 import type {
   ApiKeyId,
   ApiKeyScope,
+  AutomationId,
+  AutomationRunId,
   CampaignId,
   ContactFieldId,
   ContactId,
@@ -43,6 +49,8 @@ const toNonEmptyScopes = (scopes: readonly ApiKeyScope[]) => {
 
 interface MatrixTarget {
   readonly apiKeyId: ApiKeyId;
+  readonly automationId: AutomationId;
+  readonly automationRunId: AutomationRunId;
   readonly campaignId: CampaignId;
   readonly contactFieldId: ContactFieldId;
   readonly contactId: ContactId;
@@ -139,6 +147,13 @@ const ENDPOINT_AUTH_MATRIX = {
     access: "session-only",
     call: (client, { apiKeyId, organizationId }) =>
       client.apiKeys.revoke({ params: { apiKeyId, organizationId } }),
+  },
+  "DELETE /api/organizations/:organizationId/automations/:automationId": {
+    access: "api-key",
+    call: (client, { automationId, organizationId }) =>
+      client.automations.remove({ params: { automationId, organizationId } }),
+    destructive: true,
+    scopes: ["automations:write"],
   },
   "DELETE /api/organizations/:organizationId/campaigns/:campaignId/schedule": {
     access: "api-key",
@@ -281,6 +296,46 @@ const ENDPOINT_AUTH_MATRIX = {
     call: (client, { organizationId }) =>
       client.apiKeys.list({ params: { organizationId } }),
   },
+  "GET /api/organizations/:organizationId/automations": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.automations.list({ params: { organizationId } }),
+    scopes: ["automations:read"],
+  },
+  "GET /api/organizations/:organizationId/automations/:automationId": {
+    access: "api-key",
+    call: (client, { automationId, organizationId }) =>
+      client.automations.get({ params: { automationId, organizationId } }),
+    scopes: ["automations:read"],
+  },
+  "GET /api/organizations/:organizationId/automations/:automationId/runs": {
+    access: "api-key",
+    call: (client, { automationId, organizationId }) =>
+      client.automations.listRuns({
+        params: { automationId, organizationId },
+        query: {},
+      }),
+    scopes: ["automations:read"],
+  },
+  "GET /api/organizations/:organizationId/automations/:automationId/runs/:runId/steps":
+    {
+      access: "api-key",
+      call: (client, { automationId, automationRunId, organizationId }) =>
+        client.automations.getRunSteps({
+          params: { automationId, organizationId, runId: automationRunId },
+        }),
+      scopes: ["automations:read"],
+    },
+  "GET /api/organizations/:organizationId/automations/:automationId/step-counts":
+    {
+      access: "api-key",
+      call: (client, { automationId, organizationId }) =>
+        client.automations.getStepCounts({
+          params: { automationId, organizationId },
+          query: {},
+        }),
+      scopes: ["automations:read"],
+    },
   "GET /api/organizations/:organizationId/campaigns": {
     access: "api-key",
     call: (client, { organizationId }) =>
@@ -1168,6 +1223,71 @@ const ENDPOINT_AUTH_MATRIX = {
       }),
     scopes: ["tags:write"],
   },
+  "POST /api/organizations/:organizationId/automations": {
+    access: "api-key",
+    call: (client, { listId, organizationId }) =>
+      client.automations.create({
+        params: { organizationId },
+        payload: {
+          definition: {
+            entryStepId: "step_exit",
+            steps: [{ id: "step_exit", kind: "exit" }],
+            trigger: {
+              kind: "list_joined",
+              listId,
+              reEntry: "once",
+            },
+          },
+          name: "Matrix Created Automation",
+        },
+      }),
+    scopes: ["automations:write"],
+  },
+  "PUT /api/organizations/:organizationId/automations/:automationId": {
+    access: "api-key",
+    call: (client, { automationId, listId, organizationId }) =>
+      client.automations.update({
+        params: { automationId, organizationId },
+        payload: {
+          definition: {
+            entryStepId: "step_exit",
+            steps: [{ id: "step_exit", kind: "exit" }],
+            trigger: {
+              kind: "list_joined",
+              listId,
+              reEntry: "once",
+            },
+          },
+          name: "Matrix Updated Automation",
+        },
+      }),
+    scopes: ["automations:write"],
+  },
+  "POST /api/organizations/:organizationId/automations/:automationId/publish": {
+    access: "api-key",
+    call: (client, { automationId, organizationId }) =>
+      client.automations.publish({ params: { automationId, organizationId } }),
+    scopes: ["automations:write"],
+  },
+  "POST /api/organizations/:organizationId/automations/:automationId/pause": {
+    access: "api-key",
+    call: (client, { automationId, organizationId }) =>
+      client.automations.pause({ params: { automationId, organizationId } }),
+    scopes: ["automations:write"],
+  },
+  "POST /api/organizations/:organizationId/automations/:automationId/resume": {
+    access: "api-key",
+    call: (client, { automationId, organizationId }) =>
+      client.automations.resume({ params: { automationId, organizationId } }),
+    scopes: ["automations:write"],
+  },
+  "POST /api/organizations/:organizationId/automations/:automationId/archive": {
+    access: "api-key",
+    call: (client, { automationId, organizationId }) =>
+      client.automations.archive({ params: { automationId, organizationId } }),
+    destructive: true,
+    scopes: ["automations:write"],
+  },
   "GET /api/organizations/:organizationId/integrations/address-verification": {
     access: "session-only",
     call: (client, { organizationId }) =>
@@ -1464,6 +1584,22 @@ layer(TestApp, { timeout: "2 minutes" })(
             },
           });
 
+          const automation = yield* owner.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "step_exit",
+                steps: [{ id: "step_exit", kind: "exit" }],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Matrix Setup Automation",
+            },
+          });
+
           const allScopesKey = yield* owner.apiKeys.create({
             params,
             payload: { name: "All Scopes", scopes: [...API_KEY_SCOPES] },
@@ -1516,6 +1652,10 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           const target: MatrixTarget = {
             apiKeyId: allScopesKey.apiKey.id,
+            automationId: automation.id,
+            automationRunId: AutomationRunIdSchema.make(
+              "aur_01h455vb4pex5vsknk084sn02q"
+            ),
             campaignId: campaign.id,
             contactFieldId: contactField.id,
             contactId: contact.id,

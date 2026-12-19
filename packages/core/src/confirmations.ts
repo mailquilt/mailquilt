@@ -17,6 +17,7 @@ import type {
 } from "@repo/domain";
 import { Context, DateTime, Duration, Effect, Option, Schema } from "effect";
 
+import { emitAutomationTrigger } from "./automation-triggers.ts";
 import { BatchDeferred } from "./batch-deferred.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "./current-organization.ts";
@@ -99,7 +100,8 @@ export class Confirmations extends Context.Service<
     readonly confirm: (
       listId: ListId,
       contactId: ContactId,
-      proof?: ConsentProof
+      proof?: ConsentProof,
+      onConfirmed?: () => Effect.Effect<void>
     ) => Effect.Effect<void, never, CurrentOrganizationTag>;
     /**
      * Loads what's needed to send a confirmation email, or none when the
@@ -211,11 +213,24 @@ export const confirmSubscription = (
   Effect.gen(function* confirmPendingSubscription() {
     const target = yield* targetOf(token);
     const confirmations = yield* Confirmations;
+    let confirmed = false;
 
     yield* foundFor(target);
     yield* confirmations
-      .confirm(target.listId, target.contactId, proof)
+      .confirm(target.listId, target.contactId, proof, () =>
+        Effect.sync(() => {
+          confirmed = true;
+        })
+      )
       .pipe(inOrganizationOf(target));
+
+    if (confirmed) {
+      yield* emitAutomationTrigger({
+        contactId: target.contactId,
+        kind: "list_joined",
+        listId: target.listId,
+      }).pipe(inOrganizationOf(target));
+    }
   });
 
 /**

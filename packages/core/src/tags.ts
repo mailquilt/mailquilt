@@ -13,7 +13,14 @@ import type {
 } from "@repo/domain";
 import { Context, Effect } from "effect";
 
+import { emitAutomationTrigger } from "./automation-triggers.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
+
+/** One Contact/Tag pair that actually changed during attach or detach. */
+export interface TagAttachmentChange {
+  readonly contactId: ContactId;
+  readonly tagId: TagId;
+}
 
 /** Port: the Tags of the Organization a request acts in. */
 export class Tags extends Context.Service<
@@ -58,7 +65,8 @@ export class Tags extends Context.Service<
      */
     readonly attachToContact: (
       contactId: ContactId,
-      tagId: TagId
+      tagId: TagId,
+      onAttached?: (change: TagAttachmentChange) => Effect.Effect<void>
     ) => Effect.Effect<
       Contact,
       ContactNotFound | TagNotFound | ContactTagLimitReached,
@@ -67,7 +75,8 @@ export class Tags extends Context.Service<
     /** Detaches an existing Tag from one Contact (idempotent if not attached). */
     readonly detachFromContact: (
       contactId: ContactId,
-      tagId: TagId
+      tagId: TagId,
+      onDetached?: (change: TagAttachmentChange) => Effect.Effect<void>
     ) => Effect.Effect<
       Contact,
       ContactNotFound | TagNotFound,
@@ -80,7 +89,10 @@ export class Tags extends Context.Service<
      */
     readonly attachBulk: (
       contactIds: readonly ContactId[],
-      tagIds: readonly TagId[]
+      tagIds: readonly TagId[],
+      onAttached?: (
+        changes: readonly TagAttachmentChange[]
+      ) => Effect.Effect<void>
     ) => Effect.Effect<
       ContactsTagged,
       ContactNotFound | TagNotFound | ContactTagLimitReached,
@@ -92,7 +104,10 @@ export class Tags extends Context.Service<
      */
     readonly detachBulk: (
       contactIds: readonly ContactId[],
-      tagIds: readonly TagId[]
+      tagIds: readonly TagId[],
+      onDetached?: (
+        changes: readonly TagAttachmentChange[]
+      ) => Effect.Effect<void>
     ) => Effect.Effect<
       ContactsUntagged,
       ContactNotFound | TagNotFound,
@@ -144,16 +159,46 @@ export const removeTag = (id: TagId) =>
 export const attachTagToContact = (contactId: ContactId, tagId: TagId) =>
   Effect.gen(function* attachTag() {
     const tags = yield* Tags;
+    const attached: TagAttachmentChange[] = [];
 
-    return yield* tags.attachToContact(contactId, tagId);
+    const contact = yield* tags.attachToContact(contactId, tagId, (change) =>
+      Effect.sync(() => {
+        attached.push(change);
+      })
+    );
+
+    for (const change of attached) {
+      yield* emitAutomationTrigger({
+        contactId: change.contactId,
+        kind: "tag_added",
+        tagId: change.tagId,
+      });
+    }
+
+    return contact;
   });
 
 /** Detaches an existing Tag from one Contact. */
 export const detachTagFromContact = (contactId: ContactId, tagId: TagId) =>
   Effect.gen(function* detachTag() {
     const tags = yield* Tags;
+    const detached: TagAttachmentChange[] = [];
 
-    return yield* tags.detachFromContact(contactId, tagId);
+    const contact = yield* tags.detachFromContact(contactId, tagId, (change) =>
+      Effect.sync(() => {
+        detached.push(change);
+      })
+    );
+
+    for (const change of detached) {
+      yield* emitAutomationTrigger({
+        contactId: change.contactId,
+        kind: "tag_removed",
+        tagId: change.tagId,
+      });
+    }
+
+    return contact;
   });
 
 /** Bulk-attaches existing Tags to up to 50 Contacts. */
@@ -163,8 +208,23 @@ export const attachTagsBulk = (
 ) =>
   Effect.gen(function* bulkAttachTags() {
     const tags = yield* Tags;
+    const attached: TagAttachmentChange[] = [];
 
-    return yield* tags.attachBulk(contactIds, tagIds);
+    const result = yield* tags.attachBulk(contactIds, tagIds, (changes) =>
+      Effect.sync(() => {
+        attached.push(...changes);
+      })
+    );
+
+    for (const change of attached) {
+      yield* emitAutomationTrigger({
+        contactId: change.contactId,
+        kind: "tag_added",
+        tagId: change.tagId,
+      });
+    }
+
+    return result;
   });
 
 /** Bulk-detaches existing Tags from up to 50 Contacts. */
@@ -174,6 +234,21 @@ export const detachTagsBulk = (
 ) =>
   Effect.gen(function* bulkDetachTags() {
     const tags = yield* Tags;
+    const detached: TagAttachmentChange[] = [];
 
-    return yield* tags.detachBulk(contactIds, tagIds);
+    const result = yield* tags.detachBulk(contactIds, tagIds, (changes) =>
+      Effect.sync(() => {
+        detached.push(...changes);
+      })
+    );
+
+    for (const change of detached) {
+      yield* emitAutomationTrigger({
+        contactId: change.contactId,
+        kind: "tag_removed",
+        tagId: change.tagId,
+      });
+    }
+
+    return result;
   });

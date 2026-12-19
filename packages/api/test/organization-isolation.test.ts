@@ -8,11 +8,14 @@ import {
 } from "@repo/core";
 import { SystemMailerOutbox } from "@repo/core/testing";
 import {
+  AutomationRunIdSchema,
   OrganizationIdSchema,
   TransactionalMessageIdSchema,
 } from "@repo/domain";
 import type {
   ApiKeyId,
+  AutomationId,
+  AutomationRunId,
   CampaignId,
   ContactFieldId,
   ContactId,
@@ -48,6 +51,8 @@ type Client = Effect.Success<typeof signedInClient>;
 
 interface Target {
   readonly apiKeyId: ApiKeyId;
+  readonly automationId: AutomationId;
+  readonly automationRunId: AutomationRunId;
   readonly organizationId: OrganizationId;
   readonly campaignId: CampaignId;
   readonly contactFieldId: ContactFieldId;
@@ -791,6 +796,94 @@ const TENANT_ENDPOINTS = {
     client.transactional.get({
       params: { messageId: transactionalMessageId, organizationId },
     }),
+  "GET /api/organizations/:organizationId/automations": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.automations.list({ params: { organizationId } }),
+  "POST /api/organizations/:organizationId/automations": (
+    client: Client,
+    { listId, organizationId }: Target
+  ) =>
+    client.automations.create({
+      params: { organizationId },
+      payload: {
+        definition: {
+          entryStepId: "step_exit",
+          steps: [{ id: "step_exit", kind: "exit" }],
+          trigger: {
+            kind: "list_joined",
+            listId,
+            reEntry: "once",
+          },
+        },
+        name: "Intruder Automation",
+      },
+    }),
+  "GET /api/organizations/:organizationId/automations/:automationId": (
+    client: Client,
+    { automationId, organizationId }: Target
+  ) => client.automations.get({ params: { automationId, organizationId } }),
+  "PUT /api/organizations/:organizationId/automations/:automationId": (
+    client: Client,
+    { automationId, listId, organizationId }: Target
+  ) =>
+    client.automations.update({
+      params: { automationId, organizationId },
+      payload: {
+        definition: {
+          entryStepId: "step_exit",
+          steps: [{ id: "step_exit", kind: "exit" }],
+          trigger: {
+            kind: "list_joined",
+            listId,
+            reEntry: "once",
+          },
+        },
+        name: "Intruder Updated Automation",
+      },
+    }),
+  "DELETE /api/organizations/:organizationId/automations/:automationId": (
+    client: Client,
+    { automationId, organizationId }: Target
+  ) => client.automations.remove({ params: { automationId, organizationId } }),
+  "POST /api/organizations/:organizationId/automations/:automationId/publish": (
+    client: Client,
+    { automationId, organizationId }: Target
+  ) => client.automations.publish({ params: { automationId, organizationId } }),
+  "POST /api/organizations/:organizationId/automations/:automationId/pause": (
+    client: Client,
+    { automationId, organizationId }: Target
+  ) => client.automations.pause({ params: { automationId, organizationId } }),
+  "POST /api/organizations/:organizationId/automations/:automationId/resume": (
+    client: Client,
+    { automationId, organizationId }: Target
+  ) => client.automations.resume({ params: { automationId, organizationId } }),
+  "POST /api/organizations/:organizationId/automations/:automationId/archive": (
+    client: Client,
+    { automationId, organizationId }: Target
+  ) => client.automations.archive({ params: { automationId, organizationId } }),
+  "GET /api/organizations/:organizationId/automations/:automationId/runs": (
+    client: Client,
+    { automationId, organizationId }: Target
+  ) =>
+    client.automations.listRuns({
+      params: { automationId, organizationId },
+      query: {},
+    }),
+  "GET /api/organizations/:organizationId/automations/:automationId/runs/:runId/steps":
+    (
+      client: Client,
+      { automationId, automationRunId, organizationId }: Target
+    ) =>
+      client.automations.getRunSteps({
+        params: { automationId, organizationId, runId: automationRunId },
+      }),
+  "GET /api/organizations/:organizationId/automations/:automationId/step-counts":
+    (client: Client, { automationId, organizationId }: Target) =>
+      client.automations.getStepCounts({
+        params: { automationId, organizationId },
+        query: {},
+      }),
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
     (client: Client, { organizationId, providerConnectionId }: Target) =>
       client.providerConnections.sesNotificationsUrl({
@@ -1070,8 +1163,28 @@ const ownedData = (owner: Client) =>
       },
     });
 
+    const automation = yield* owner.automations.create({
+      params,
+      payload: {
+        definition: {
+          entryStepId: "step_exit",
+          steps: [{ id: "step_exit", kind: "exit" }],
+          trigger: {
+            kind: "list_joined",
+            listId: list.id,
+            reEntry: "once",
+          },
+        },
+        name: "Acme Welcome",
+      },
+    });
+
     return {
       apiKeyId: createdApiKey.apiKey.id,
+      automationId: automation.id,
+      automationRunId: AutomationRunIdSchema.make(
+        "aur_01h455vb4pex5vsknk084sn02q"
+      ),
       campaignId: campaign.id,
       contactEmail: contact.email,
       contactFieldId: contactField.id,
@@ -1476,6 +1589,119 @@ layer(TestApp, { timeout: "2 minutes" })(
             "ProviderConnectionNotFound"
           );
           assert.strictEqual(foreignTemplateSend._tag, "TemplateNotFound");
+        })
+    );
+
+    test.effect(
+      "never reaches another Organization's Automations or references foreign Lists, Tags, or Provider Connections in Automation drafts",
+      () =>
+        Effect.gen(function* automationForeignIds() {
+          const owner = yield* signedInClient;
+          const outsider = yield* signedInClient;
+          const target = yield* ownedData(owner);
+          const own = yield* ownedData(outsider);
+          const ownParams = { organizationId: own.organizationId };
+
+          const foreignRead = yield* outsider.automations
+            .get({
+              params: {
+                ...ownParams,
+                automationId: target.automationId,
+              },
+            })
+            .pipe(Effect.flip);
+
+          const foreignUpdate = yield* outsider.automations
+            .update({
+              params: {
+                ...ownParams,
+                automationId: target.automationId,
+              },
+              payload: {
+                definition: {
+                  entryStepId: "step_exit",
+                  steps: [{ id: "step_exit", kind: "exit" }],
+                  trigger: {
+                    kind: "list_joined",
+                    listId: own.listId,
+                    reEntry: "once",
+                  },
+                },
+                name: "Hijack",
+              },
+            })
+            .pipe(Effect.flip);
+
+          const foreignListTrigger = yield* outsider.automations
+            .create({
+              params: ownParams,
+              payload: {
+                definition: {
+                  entryStepId: "step_exit",
+                  steps: [{ id: "step_exit", kind: "exit" }],
+                  trigger: {
+                    kind: "list_joined",
+                    listId: target.listId,
+                    reEntry: "once",
+                  },
+                },
+                name: "Foreign List Trigger",
+              },
+            })
+            .pipe(Effect.flip);
+
+          const foreignTagStep = yield* outsider.automations
+            .create({
+              params: ownParams,
+              payload: {
+                definition: {
+                  entryStepId: "step_tag",
+                  steps: [
+                    {
+                      id: "step_tag",
+                      kind: "add_tag",
+                      nextStepId: null,
+                      tagId: target.tagId,
+                    },
+                  ],
+                  trigger: {
+                    kind: "list_joined",
+                    listId: own.listId,
+                    reEntry: "once",
+                  },
+                },
+                name: "Foreign Tag Step",
+              },
+            })
+            .pipe(Effect.flip);
+
+          const foreignConnection = yield* outsider.automations
+            .create({
+              params: ownParams,
+              payload: {
+                definition: {
+                  entryStepId: "step_exit",
+                  steps: [{ id: "step_exit", kind: "exit" }],
+                  trigger: {
+                    kind: "list_joined",
+                    listId: own.listId,
+                    reEntry: "once",
+                  },
+                },
+                name: "Foreign Connection",
+                providerConnectionId: target.providerConnectionId,
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(foreignRead._tag, "AutomationNotFound");
+          assert.strictEqual(foreignUpdate._tag, "AutomationNotFound");
+          assert.strictEqual(foreignListTrigger._tag, "ListNotFound");
+          assert.strictEqual(foreignTagStep._tag, "TagNotFound");
+          assert.strictEqual(
+            foreignConnection._tag,
+            "ProviderConnectionNotFound"
+          );
         })
     );
 

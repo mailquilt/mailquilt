@@ -314,6 +314,59 @@ const seedTenantTables = (
       insert into incoming_webhook_samples (id, organization_id, webhook_id, payload, size_bytes, expires_at)
       values (${`whs_${prefix}_1`}, ${organizationId}, ${`whk_${prefix}_1`}, '{"email":"a@example.com"}'::jsonb, 25, now() + interval '24 hours')
     `;
+    const automationId = `aut_${prefix}_1`;
+    const versionId = `auv_${prefix}_1`;
+
+    yield* sql`
+      insert into automations (id, organization_id, name, status, draft_definition, provider_connection_id)
+      values (${automationId}, ${organizationId}, 'Welcome', 'draft', '{"entryStepId":"step_1","steps":[],"trigger":{"kind":"list_joined","listId":"lst_1","reEntry":"once"}}'::jsonb, ${connectionId})
+    `;
+    yield* sql`
+      insert into automation_versions (id, organization_id, automation_id, version_number, trigger, entry_step_id, steps)
+      values (${versionId}, ${organizationId}, ${automationId}, 1, '{"kind":"list_joined","listId":"lst_1","reEntry":"once"}'::jsonb, 'step_1', '[]'::jsonb)
+    `;
+    yield* sql`
+      update automations
+      set status = 'active', published_version_id = ${versionId}
+      where organization_id = ${organizationId} and id = ${automationId}
+    `;
+    yield* sql`
+      insert into automation_step_counts (organization_id, automation_id, version_id, step_id, entered, sent)
+      values (${organizationId}, ${automationId}, ${versionId}, 'step_1', ${highVolumeCount}, ${highVolumeCount})
+    `;
+    yield* sql`
+      insert into automation_runs (id, organization_id, automation_id, version_id, contact_id, status, current_step_id, completed_at)
+      select
+        ${`aur_${prefix}_`} || lpad(g::text, 5, '0'),
+        ${organizationId},
+        ${automationId},
+        ${versionId},
+        ${`cnt_${prefix}_`} || lpad(g::text, 5, '0'),
+        'completed',
+        null,
+        now()
+      from generate_series(1, ${highVolumeCount}) as g
+    `;
+    yield* sql`
+      insert into automation_run_steps (organization_id, run_id, step_id, status)
+      select
+        ${organizationId},
+        ${`aur_${prefix}_`} || lpad(g::text, 5, '0'),
+        'step_1',
+        'completed'
+      from generate_series(1, ${highVolumeCount}) as g
+    `;
+    yield* sql`
+      insert into automation_deliveries (organization_id, run_id, step_id, contact_id, email, provider_message_id)
+      select
+        ${organizationId},
+        ${`aur_${prefix}_`} || lpad(g::text, 5, '0'),
+        'step_1',
+        ${`cnt_${prefix}_`} || lpad(g::text, 5, '0'),
+        ${`${prefix}_`} || g || '@example.com',
+        ${`aut_msg_${prefix}_`} || g
+      from generate_series(1, ${highVolumeCount}) as g
+    `;
   });
 
 const installBatchRecorder = (tables: readonly string[]) =>
@@ -411,6 +464,9 @@ layer(PostgresLive, { timeout: "2 minutes" })(
           const { pg, repos } = yield* setupDatabase;
 
           const trackedTables = [
+            "automation_deliveries",
+            "automation_run_steps",
+            "automation_runs",
             "contacts",
             "contact_field_values",
             "subscriptions",
@@ -493,6 +549,12 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 readonly lists: number;
                 readonly contact_fields: number;
                 readonly api_keys: number;
+                readonly automation_deliveries: number;
+                readonly automation_run_steps: number;
+                readonly automation_runs: number;
+                readonly automation_step_counts: number;
+                readonly automation_versions: number;
+                readonly automations: number;
                 readonly images: number;
                 readonly templates: number;
                 readonly transactional_messages: number;
@@ -530,6 +592,12 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 (select count(*)::int from lists where organization_id = ${ORG_ID}) as lists,
                 (select count(*)::int from contact_fields where organization_id = ${ORG_ID}) as contact_fields,
                 (select count(*)::int from api_keys where organization_id = ${ORG_ID}) as api_keys,
+                (select count(*)::int from automation_deliveries where organization_id = ${ORG_ID}) as automation_deliveries,
+                (select count(*)::int from automation_run_steps where organization_id = ${ORG_ID}) as automation_run_steps,
+                (select count(*)::int from automation_runs where organization_id = ${ORG_ID}) as automation_runs,
+                (select count(*)::int from automation_step_counts where organization_id = ${ORG_ID}) as automation_step_counts,
+                (select count(*)::int from automation_versions where organization_id = ${ORG_ID}) as automation_versions,
+                (select count(*)::int from automations where organization_id = ${ORG_ID}) as automations,
                 (select count(*)::int from images where organization_id = ${ORG_ID}) as images,
                 (select count(*)::int from templates where organization_id = ${ORG_ID}) as templates,
                 (select count(*)::int from transactional_messages where organization_id = ${ORG_ID}) as transactional_messages,
@@ -539,6 +607,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
               const [orgBCounts] = yield* sql<{
                 readonly organizations: number;
+                readonly automations: number;
+                readonly automation_runs: number;
                 readonly contacts: number;
                 readonly campaign_link_clicks: number;
                 readonly campaign_recipient_link_clicks: number;
@@ -554,6 +624,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               }>`
               select
                 (select count(*)::int from organizations where id = ${OTHER_ORG_ID}) as organizations,
+                (select count(*)::int from automations where organization_id = ${OTHER_ORG_ID}) as automations,
+                (select count(*)::int from automation_runs where organization_id = ${OTHER_ORG_ID}) as automation_runs,
                 (select count(*)::int from contacts where organization_id = ${OTHER_ORG_ID}) as contacts,
                 (select count(*)::int from campaign_link_clicks where organization_id = ${OTHER_ORG_ID}) as campaign_link_clicks,
                 (select count(*)::int from campaign_recipient_link_clicks where organization_id = ${OTHER_ORG_ID}) as campaign_recipient_link_clicks,
@@ -594,6 +666,12 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
           assert.deepStrictEqual(verification.orgACounts, {
             api_keys: 0,
+            automation_deliveries: 0,
+            automation_run_steps: 0,
+            automation_runs: 0,
+            automation_step_counts: 0,
+            automation_versions: 0,
+            automations: 0,
             campaign_link_clicks: 0,
             campaign_lists: 0,
             campaign_recipient_link_clicks: 0,
@@ -631,6 +709,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
           });
 
           assert.deepStrictEqual(verification.orgBCounts, {
+            automation_runs: 3,
+            automations: 1,
             campaign_link_clicks: 3,
             campaign_recipient_link_clicks: 3,
             campaign_recipients: 3,
