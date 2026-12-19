@@ -537,7 +537,7 @@ const EventRuleRefinements = ({
           onSelect={handleWindowChange}
           options={EVENT_TIME_WINDOW_OPTIONS}
           searchPlaceholder="Search…"
-          triggerClassName="h-9 min-w-[8.25rem] max-sm:min-w-0 max-sm:flex-1 text-sm"
+          triggerClassName="h-9 min-w-[8.25rem] max-sm:flex-1 text-sm"
           triggerValue={
             windowMode === "within_last" ? "Within last" : "Any time"
           }
