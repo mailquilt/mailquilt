@@ -22,7 +22,6 @@ import { MAX_TAG_NAME_LENGTH } from "./tag.ts";
 
 const EMAIL_HEADER_PATTERN = /^e[-_ ]?mail(?:[-_ ]?address)?$/iu;
 const HEADER_SEPARATOR_PATTERN = /[^a-z0-9]+/gu;
-const EDGE_UNDERSCORE_PATTERN = /^_+|_+$/gu;
 
 const ISO_TIMESTAMP_PREFIX_PATTERN =
   /^(?<date>\d{4}-\d{2}-\d{2})[T ]\d{2}:\d{2}/u;
@@ -68,12 +67,25 @@ export const mergeRowDisposition = (
   right: ContactImportRowDisposition
 ) => (DISPOSITION_RANK[right] > DISPOSITION_RANK[left] ? right : left);
 
+const trimEdgeUnderscores = (value: string) => {
+  let start = 0;
+  let end = value.length;
+
+  while (start < end && value[start] === "_") {
+    start += 1;
+  }
+
+  while (end > start && value[end - 1] === "_") {
+    end -= 1;
+  }
+
+  return value.slice(start, end);
+};
+
 const normalizeImportHeader = (header: string) =>
-  header
-    .trim()
-    .toLowerCase()
-    .replaceAll(HEADER_SEPARATOR_PATTERN, "_")
-    .replaceAll(EDGE_UNDERSCORE_PATTERN, "");
+  trimEdgeUnderscores(
+    header.trim().toLowerCase().replaceAll(HEADER_SEPARATOR_PATTERN, "_")
+  );
 
 /**
  * Classifies a Mailchimp audience export CSV filename into its row disposition,
