@@ -144,6 +144,13 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "apiKeys.revoke",
   "campaigns.testSend",
   "contacts.export",
+  "incomingWebhooks.create",
+  "incomingWebhooks.get",
+  "incomingWebhooks.list",
+  "incomingWebhooks.listSamples",
+  "incomingWebhooks.remove",
+  "incomingWebhooks.rotateSecret",
+  "incomingWebhooks.update",
   "instance.listOrganizations",
   "instance.settings",
   "instance.suspendOrganization",
@@ -204,6 +211,62 @@ interface OperationMetadata {
 }
 
 const OPERATION_METADATA = new Map<string, OperationMetadata>([
+  [
+    "incomingWebhooks.list",
+    {
+      description:
+        "Returns all Incoming Webhooks configured for the Organization (newest first). Signing secrets are never returned.",
+      summary: "List Incoming Webhooks",
+    },
+  ],
+  [
+    "incomingWebhooks.get",
+    {
+      description:
+        "Returns one Incoming Webhook's configuration, signed ingestion URL, and JSON-path mapping (never its signing secret).",
+      summary: "Get an Incoming Webhook",
+    },
+  ],
+  [
+    "incomingWebhooks.create",
+    {
+      description:
+        "Creates a new Incoming Webhook, seals its write-only signing secret under ADR 0009, and records an incoming_webhook_created security event.",
+      summary: "Create an Incoming Webhook",
+    },
+  ],
+  [
+    "incomingWebhooks.update",
+    {
+      description:
+        "Updates an Incoming Webhook's name, verification mode, header, enabled state, capture toggle, or JSON-path mapping.",
+      summary: "Update an Incoming Webhook",
+    },
+  ],
+  [
+    "incomingWebhooks.rotateSecret",
+    {
+      description:
+        "Replaces an Incoming Webhook's sealed write-only signing secret and records an incoming_webhook_secret_rotated security event.",
+      summary: "Rotate an Incoming Webhook signing secret",
+    },
+  ],
+  [
+    "incomingWebhooks.remove",
+    {
+      description:
+        "Deletes an Incoming Webhook and its captured sample payloads, recording an incoming_webhook_deleted security event.",
+      summary: "Delete an Incoming Webhook",
+    },
+  ],
+  [
+    "incomingWebhooks.listSamples",
+    {
+      description:
+        "Returns up to the 5 most recent non-expired captured sample payloads (24-hour TTL, auth headers scrubbed) for visual JSON-path mapping.",
+      summary: "List Incoming Webhook captured samples",
+    },
+  ],
   [
     "organizations.list",
     {
@@ -1369,6 +1432,10 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   [
     "integrations",
     "Optional customer-owned third-party integrations (such as ZeroBounce address verification) with sealed write-only credentials.",
+  ],
+  [
+    "incomingWebhooks",
+    "Signed Organization endpoints (`whk_…`) with HMAC presets, visual JSON-path mapping, and rolling 5-sample capture buffers.",
   ],
   ["system", "Process and database health endpoints."],
 ]);

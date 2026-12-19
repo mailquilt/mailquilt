@@ -308,6 +308,7 @@ export {
   EventIdempotencyKey,
   EventName,
   EventProperties,
+  EventPropertyKey,
   MAX_EVENT_PROPERTIES_BYTES,
   MAX_EVENT_PROPERTY_KEYS,
 } from "./contact-event.ts";
@@ -376,6 +377,7 @@ export {
   ContactImportIdSchema,
   EventIdSchema,
   ImageIdSchema,
+  IncomingWebhookIdSchema,
   IntegrationIdSchema,
   InvitationIdSchema,
   ListIdSchema,
@@ -387,6 +389,8 @@ export {
   newContactImportId,
   newEventId,
   newImageId,
+  newIncomingWebhookId,
+  newIncomingWebhookSampleId,
   newIntegrationId,
   newInvitationId,
   newListId,
@@ -423,6 +427,7 @@ export type {
   ContactImportId,
   EventId,
   ImageId,
+  IncomingWebhookId,
   IntegrationId,
   InvitationId,
   ListId,
@@ -439,6 +444,46 @@ export type {
   TransactionalMessageId,
   UserId,
 } from "./ids.ts";
+
+export {
+  CreateIncomingWebhookInput,
+  EMPTY_INCOMING_WEBHOOK_MAPPING,
+  INCOMING_WEBHOOK_AUTH_MODES,
+  INCOMING_WEBHOOK_CALENDLY_REPLAY_WINDOW_SECONDS,
+  INCOMING_WEBHOOK_RATE_LIMIT,
+  INCOMING_WEBHOOK_SAMPLE_TTL_HOURS,
+  IncomingWebhook,
+  IncomingWebhookAuthHeader,
+  IncomingWebhookAuthModeSchema,
+  IncomingWebhookMappingSchema,
+  IncomingWebhookName,
+  MAX_INCOMING_WEBHOOK_BODY_BYTES,
+  MAX_INCOMING_WEBHOOK_CUSTOM_FIELDS,
+  MAX_INCOMING_WEBHOOK_SAMPLES,
+  MAX_INCOMING_WEBHOOK_SECRET_LENGTH,
+  MAX_INCOMING_WEBHOOK_TAGS,
+  RotateIncomingWebhookSecretInput,
+  UpdateIncomingWebhookInput,
+} from "./incoming-webhook.ts";
+
+export type {
+  IncomingWebhookAuthMode,
+  IncomingWebhookMapping,
+} from "./incoming-webhook.ts";
+
+export { IncomingWebhookMappingRequired } from "./incoming-webhook-mapping-required.ts";
+
+export { IncomingWebhookNotFound } from "./incoming-webhook-not-found.ts";
+
+export { IncomingWebhookSample } from "./incoming-webhook-sample.ts";
+
+export {
+  evaluateJsonPath,
+  extractJsonPathEntries,
+  parseJsonPath,
+} from "./json-path.ts";
+
+export type { ExtractedJsonPathEntry, JsonValue } from "./json-path.ts";
 
 export { SignUpPolicySchema } from "./instance.ts";
 

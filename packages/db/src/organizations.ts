@@ -590,6 +590,42 @@ export const OrganizationsLive = Layer.effect(
           executeBatchDelete(sql`
             with doomed as (
               select id
+              from incoming_webhook_samples
+              where organization_id = ${organizationId}
+              order by id asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from incoming_webhook_samples
+              where id in (select id from doomed)
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select id
+              from incoming_webhooks
+              where organization_id = ${organizationId}
+              order by id asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from incoming_webhooks
+              where id in (select id from doomed)
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select id
               from templates
               where organization_id = ${organizationId}
               order by id asc

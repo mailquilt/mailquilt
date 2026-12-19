@@ -13,6 +13,7 @@ import { DatabaseHealthLive, DatabaseLive } from "./database.ts";
 import { DeliveryEventPartitionsLive } from "./delivery-event-partitions.ts";
 import { DeliveryFeedbackLive } from "./delivery-feedback.ts";
 import { ImagesLive } from "./images.ts";
+import { IncomingWebhooksLive } from "./incoming-webhooks.ts";
 import { InstanceLive } from "./instance.ts";
 import { IntegrationsLive } from "./integrations.ts";
 import { InvitationsLive } from "./invitations.ts";
@@ -54,6 +55,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   DeliveryEventPartitionsLive,
   DeliveryFeedbackLive,
   ImagesLive,
+  IncomingWebhooksLive,
   InstanceLive,
   IntegrationsLive,
   InvitationsLive,

@@ -19,6 +19,8 @@ import {
   DatabaseUnreachable,
   DnsLookupFailed,
   ImageNotFound,
+  IncomingWebhookMappingRequired,
+  IncomingWebhookNotFound,
   InstanceAdminRequired,
   InsufficientRole,
   InsufficientScope,
@@ -402,3 +404,12 @@ export const RecipientSuppressedError = RecipientSuppressed.pipe(
 /** No Transactional Message with this ID exists in the Organization. */
 export const TransactionalMessageNotFoundError =
   TransactionalMessageNotFound.pipe(HttpApiSchema.status(404));
+
+/** No Incoming Webhook with this ID exists in the Organization. */
+export const IncomingWebhookNotFoundError = IncomingWebhookNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** An Incoming Webhook cannot be enabled until its email JSON path is configured. */
+export const IncomingWebhookMappingRequiredError =
+  IncomingWebhookMappingRequired.pipe(HttpApiSchema.status(409));

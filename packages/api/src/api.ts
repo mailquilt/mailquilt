@@ -19,6 +19,7 @@ import { ContactImportsHandlers } from "./contact-imports.ts";
 import { ContactsHandlers } from "./contacts.ts";
 import { EventsHandlers } from "./events.ts";
 import { ImageServeRoutes, ImagesHandlers } from "./images.ts";
+import { IncomingWebhooksHandlers } from "./incoming-webhooks.ts";
 import { InstanceHandlers } from "./instance.ts";
 import { IntegrationsHandlers } from "./integrations.ts";
 import { InvitationsHandlers } from "./invitations.ts";
@@ -50,6 +51,7 @@ import { TrackingRoutes } from "./tracking/routes.ts";
 import { TlsAllowRoutes } from "./tracking/tls-allow.ts";
 import { TransactionalHandlers } from "./transactional.ts";
 import { UnsubscribeRoutes } from "./unsubscribe/routes.ts";
+import { IncomingWebhookIngestionRoutes } from "./webhooks/incoming.ts";
 import { SesWebhookRoutes } from "./webhooks/ses.ts";
 
 const MAX_API_BODY_SIZE = ByteSize.kibibytes(64);
@@ -61,6 +63,7 @@ const MAX_API_BODY_SIZE = ByteSize.kibibytes(64);
  */
 export const API_ROUTER_CONFIG = {
   caseSensitive: true,
+  maxParamLength: 256,
 } as const;
 
 const PUBLIC_PAGES_ONLY_PREFIXES = [
@@ -254,6 +257,7 @@ export const ApiLive = Layer.mergeAll(
           ContactsHandlers,
           EventsHandlers,
           ImagesHandlers,
+          IncomingWebhooksHandlers,
           InstanceHandlers,
           IntegrationsHandlers,
           InvitationsHandlers,
@@ -281,6 +285,7 @@ export const ApiLive = Layer.mergeAll(
     LegalRoutes,
     OpenApiRoutes,
     PreferencesRoutes,
+    IncomingWebhookIngestionRoutes,
     SesWebhookRoutes,
     SignupRoutes,
     TlsAllowRoutes,

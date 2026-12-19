@@ -1,3 +1,4 @@
+import type { IncomingWebhookMapping, JsonValue } from "@repo/domain";
 import { sql } from "drizzle-orm";
 import {
   bigserial,
@@ -620,7 +621,7 @@ export const subscriptions = pgTable(
     ),
     check(
       "subscriptions_consent_source_check",
-      sql`${table.consentSource} in ('api', 'double-opt-in', 'import', 'member', 'preferences', 'signup-form')`
+      sql`${table.consentSource} in ('api', 'double-opt-in', 'import', 'incoming-webhook', 'member', 'preferences', 'signup-form')`
     ),
     check(
       "subscriptions_consent_pair_check",
@@ -1642,7 +1643,7 @@ export const securityEvents = pgTable(
     index("security_events_actor_user_id_idx").on(table.actorUserId),
     check(
       "security_events_kind_check",
-      sql`${table.kind} in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'sending_domain_dns_published', 'tracking_domain_dns_published', 'api_key_created', 'api_key_revoked', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_unsuspended')`
+      sql`${table.kind} in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'sending_domain_dns_published', 'tracking_domain_dns_published', 'api_key_created', 'api_key_revoked', 'incoming_webhook_created', 'incoming_webhook_secret_rotated', 'incoming_webhook_deleted', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_unsuspended')`
     ),
   ]
 );
@@ -2078,6 +2079,89 @@ export const contactEventIdempotency = pgTable(
     check(
       "contact_event_idempotency_key_length_check",
       sql`char_length(${table.idempotencyKey}) between 1 and 255`
+    ),
+  ]
+);
+
+/**
+ * An Organization's signed Incoming Webhook (`whk_…`) that verifies external
+ * JSON webhooks and maps them onto Contacts, Lists, Tags, and Events. Signing
+ * secrets are sealed under `CredentialCipher` bound to
+ * `incoming_webhooks:<organization>:<id>` (ADR 0009).
+ */
+export const incomingWebhooks = pgTable(
+  "incoming_webhooks",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    enabled: boolean("enabled").notNull().default(false),
+    authMode: text("auth_mode").notNull(),
+    authHeader: text("auth_header"),
+    secretSealed: text("secret_sealed").notNull(),
+    secretKeyVersion: integer("secret_key_version").notNull(),
+    mapping: jsonb("mapping").$type<IncomingWebhookMapping>().notNull(),
+    captureMode: boolean("capture_mode").notNull().default(true),
+    lastReceivedAt: timestamp("last_received_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    unique("incoming_webhooks_organization_id_id_key").on(
+      table.organizationId,
+      table.id
+    ),
+    index("incoming_webhooks_organization_id_idx").on(table.organizationId),
+    check(
+      "incoming_webhooks_auth_mode_check",
+      sql`${table.authMode} in ('hmac-typeform', 'hmac-tally', 'hmac-calcom', 'hmac-calendly', 'hmac-custom', 'shared-secret')`
+    ),
+    check(
+      "incoming_webhooks_secret_key_version_check",
+      sql`${table.secretKeyVersion} >= 1`
+    ),
+  ]
+);
+
+/**
+ * Scrubbed sample payloads (`whs_…`) captured for an Incoming Webhook (rolling
+ * max 5 per webhook, 24-hour TTL pruned daily) to power visual JSON-path
+ * mapping in the dashboard.
+ */
+export const incomingWebhookSamples = pgTable(
+  "incoming_webhook_samples",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    webhookId: text("webhook_id").notNull(),
+    payload: jsonb("payload").$type<JsonValue>().notNull(),
+    headersScrubbed: jsonb("headers_scrubbed")
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
+    sizeBytes: integer("size_bytes").notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.organizationId, table.webhookId],
+      foreignColumns: [incomingWebhooks.organizationId, incomingWebhooks.id],
+      name: "incoming_webhook_samples_webhook_fkey",
+    }).onDelete("cascade"),
+    index("incoming_webhook_samples_org_webhook_received_idx").on(
+      table.organizationId,
+      table.webhookId,
+      table.receivedAt
+    ),
+    index("incoming_webhook_samples_expires_at_idx").on(table.expiresAt),
+    check(
+      "incoming_webhook_samples_size_bytes_check",
+      sql`${table.sizeBytes} between 0 and 65536`
     ),
   ]
 );

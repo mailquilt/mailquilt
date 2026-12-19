@@ -50,6 +50,9 @@ actions:
   - target: $.tags[?@.name=='integrations']
     update:
       x-displayName: Integrations
+  - target: $.tags[?@.name=='incomingWebhooks']
+    update:
+      x-displayName: Incoming Webhooks
   - target: $.tags[?@.name=='securityEvents']
     update:
       x-displayName: Security Events

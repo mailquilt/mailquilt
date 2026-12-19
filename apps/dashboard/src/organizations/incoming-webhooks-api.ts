@@ -1,0 +1,224 @@
+import type {
+  IncomingWebhook,
+  IncomingWebhookAuthMode,
+  IncomingWebhookId,
+  IncomingWebhookMapping,
+  OrganizationId,
+} from "@repo/domain";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Effect, Redacted } from "effect";
+
+import { callApi, isTerminalClientError, updateQueryData } from "../api.ts";
+
+const incomingWebhooksKey = (organizationId: OrganizationId) =>
+  ["organizations", organizationId, "incoming-webhooks"] as const;
+
+const incomingWebhookKey = (
+  organizationId: OrganizationId,
+  webhookId: IncomingWebhookId
+) => [...incomingWebhooksKey(organizationId), webhookId] as const;
+
+const incomingWebhookSamplesKey = (
+  organizationId: OrganizationId,
+  webhookId: IncomingWebhookId
+) => [...incomingWebhookKey(organizationId, webhookId), "samples"] as const;
+
+/** Lists all Incoming Webhooks in an Organization. */
+export const useIncomingWebhooks = (
+  organizationId: OrganizationId,
+  enabled = true
+) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.incomingWebhooks.list({ params: { organizationId } }),
+        signal
+      ),
+    queryKey: incomingWebhooksKey(organizationId),
+  });
+
+/** Loads one Incoming Webhook (`null` if not found). */
+export const useIncomingWebhook = (
+  organizationId: OrganizationId,
+  webhookId: IncomingWebhookId,
+  enabled = true
+) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.incomingWebhooks
+            .get({ params: { organizationId, webhookId } })
+            .pipe(
+              Effect.catchTag("IncomingWebhookNotFound", () =>
+                Effect.succeed(null)
+              )
+            ),
+        signal
+      ),
+    queryKey: incomingWebhookKey(organizationId, webhookId),
+    retry: (count, error) => !isTerminalClientError(error) && count < 2,
+  });
+
+/** Lists up to 5 non-expired captured sample payloads for one Incoming Webhook. */
+export const useIncomingWebhookSamples = (
+  organizationId: OrganizationId,
+  webhookId: IncomingWebhookId,
+  enabled = true
+) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.incomingWebhooks
+            .listSamples({ params: { organizationId, webhookId } })
+            .pipe(
+              Effect.catchTag("IncomingWebhookNotFound", () =>
+                Effect.succeed([])
+              )
+            ),
+        signal
+      ),
+    queryKey: incomingWebhookSamplesKey(organizationId, webhookId),
+  });
+
+const syncWebhookCaches = async (
+  queryClient: ReturnType<typeof useQueryClient>,
+  organizationId: OrganizationId,
+  webhook: IncomingWebhook
+) => {
+  await Promise.all([
+    updateQueryData<IncomingWebhook | null>(
+      queryClient,
+      incomingWebhookKey(organizationId, webhook.id),
+      webhook
+    ),
+    updateQueryData<readonly IncomingWebhook[]>(
+      queryClient,
+      incomingWebhooksKey(organizationId),
+      (existing) => {
+        if (existing === undefined) {
+          return existing;
+        }
+
+        const found = existing.some((item) => item.id === webhook.id);
+
+        return found
+          ? existing.map((item) => (item.id === webhook.id ? webhook : item))
+          : [webhook, ...existing];
+      }
+    ),
+  ]);
+};
+
+/** Creates a new Incoming Webhook and updates the cache. */
+export const useCreateIncomingWebhook = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: {
+      readonly authHeader?: string | null;
+      readonly authMode: IncomingWebhookAuthMode;
+      readonly name: string;
+      readonly secret: string;
+    }) =>
+      callApi((client) =>
+        client.incomingWebhooks.create({
+          params: { organizationId },
+          payload: {
+            authHeader: input.authHeader,
+            authMode: input.authMode,
+            name: input.name,
+            secret: Redacted.make(input.secret),
+          },
+        })
+      ),
+    onSuccess: async (created) => {
+      await syncWebhookCaches(queryClient, organizationId, created);
+      void queryClient.invalidateQueries({
+        queryKey: incomingWebhooksKey(organizationId),
+      });
+    },
+  });
+};
+
+/** Updates an Incoming Webhook's settings, mapping, enabled state, or capture toggle. */
+export const useUpdateIncomingWebhook = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: {
+      readonly authHeader?: string | null;
+      readonly authMode?: IncomingWebhookAuthMode;
+      readonly captureMode?: boolean;
+      readonly enabled?: boolean;
+      readonly mapping?: IncomingWebhookMapping;
+      readonly name?: string;
+      readonly webhookId: IncomingWebhookId;
+    }) => {
+      const { webhookId, ...payload } = input;
+
+      return callApi((client) =>
+        client.incomingWebhooks.update({
+          params: { organizationId, webhookId },
+          payload,
+        })
+      );
+    },
+    onSuccess: async (updated) => {
+      await syncWebhookCaches(queryClient, organizationId, updated);
+      void queryClient.invalidateQueries({
+        queryKey: incomingWebhooksKey(organizationId),
+      });
+    },
+  });
+};
+
+/** Rotates an Incoming Webhook's write-only signing secret. */
+export const useRotateIncomingWebhookSecret = (
+  organizationId: OrganizationId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: {
+      readonly secret: string;
+      readonly webhookId: IncomingWebhookId;
+    }) =>
+      callApi((client) =>
+        client.incomingWebhooks.rotateSecret({
+          params: { organizationId, webhookId: input.webhookId },
+          payload: { secret: Redacted.make(input.secret) },
+        })
+      ),
+    onSuccess: async (updated) => {
+      await syncWebhookCaches(queryClient, organizationId, updated);
+    },
+  });
+};
+
+/** Deletes an Incoming Webhook and its captured samples. */
+export const useDeleteIncomingWebhook = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (webhookId: IncomingWebhookId) =>
+      callApi((client) =>
+        client.incomingWebhooks
+          .remove({ params: { organizationId, webhookId } })
+          .pipe(Effect.catchTag("IncomingWebhookNotFound", () => Effect.void))
+      ),
+    onSuccess: (_data, webhookId) => {
+      queryClient.removeQueries({
+        queryKey: incomingWebhookKey(organizationId, webhookId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: incomingWebhooksKey(organizationId),
+      });
+    },
+  });
+};

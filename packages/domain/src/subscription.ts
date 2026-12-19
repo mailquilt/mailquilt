@@ -19,6 +19,7 @@ const ConsentSourceSchema = Schema.Literals([
   "api",
   "double-opt-in",
   "import",
+  "incoming-webhook",
   "member",
   "preferences",
   "signup-form",

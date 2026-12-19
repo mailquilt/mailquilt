@@ -529,6 +529,25 @@ export type { PublicSignupForm, SavedSignupForm } from "./signup-forms.ts";
 export { withUploadTimeouts } from "./upload-stream.ts";
 
 export {
+  createIncomingWebhook,
+  deleteIncomingWebhook,
+  getIncomingWebhook,
+  IncomingWebhooks,
+  listIncomingWebhooks,
+  listIncomingWebhookSamples,
+  pruneExpiredIncomingWebhookSamples,
+  receiveIncomingWebhook,
+  rotateIncomingWebhookSecret,
+  updateIncomingWebhook,
+  verifyIncomingWebhookToken,
+} from "./incoming-webhooks.ts";
+
+export type {
+  IncomingWebhookWithSecret,
+  StoredIncomingWebhook,
+} from "./incoming-webhooks.ts";
+
+export {
   deleteImage,
   getPublicImage,
   Images,

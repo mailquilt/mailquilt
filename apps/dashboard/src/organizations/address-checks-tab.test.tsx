@@ -44,7 +44,7 @@ const DEFAULT_SETTINGS = {
 };
 
 describe("Organization settings: Address checks tab", () => {
-  it("lists all 5 settings tabs in order and lets an admin edit and save policies", async () => {
+  it("lists all 6 settings tabs in order and lets an admin edit and save policies", async () => {
     let savedPayload: AddressCheckSettings | undefined;
 
     server.use(
@@ -89,6 +89,7 @@ describe("Organization settings: Address checks tab", () => {
         "General",
         "Members",
         "API keys",
+        "Incoming webhooks",
         "Address checks",
         "Security log",
       ],

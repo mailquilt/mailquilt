@@ -24,6 +24,7 @@ export type TokenPurpose =
   | "confirmation"
   | "invitation"
   | "ses-notifications"
+  | "incoming-webhook"
   | "track-open"
   | "track-click";
 

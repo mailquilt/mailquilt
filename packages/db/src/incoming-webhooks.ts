@@ -1,0 +1,1324 @@
+import {
+  CredentialCipher,
+  currentOrganizationId,
+  currentUserId,
+  IncomingWebhooks,
+} from "@repo/core";
+import type {
+  IncomingWebhookWithSecret,
+  StoredIncomingWebhook,
+} from "@repo/core";
+import {
+  ContactFieldTypeSchema,
+  ContactIdSchema,
+  INCOMING_WEBHOOK_SAMPLE_TTL_HOURS,
+  IncomingWebhookAuthModeSchema,
+  IncomingWebhookIdSchema,
+  IncomingWebhookMappingRequired,
+  IncomingWebhookMappingSchema,
+  IncomingWebhookNotFound,
+  IncomingWebhookSample,
+  isValidIsoDate,
+  ListNotFound,
+  MAX_INCOMING_WEBHOOK_SAMPLES,
+  MAX_TAGS_PER_CONTACT,
+  MAX_TAGS_PER_ORGANIZATION,
+  newContactId,
+  newEventId,
+  newIncomingWebhookId,
+  newIncomingWebhookSampleId,
+  newSubscriptionId,
+  newTagId,
+  TagName,
+  TagNotFound,
+  validateContactFieldValue,
+} from "@repo/domain";
+import type {
+  ContactFieldType,
+  IncomingWebhookMapping,
+  JsonValue,
+  OrganizationId,
+  TypedContactFieldValue,
+} from "@repo/domain";
+import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import type { Redacted } from "effect";
+import {
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  pipe,
+  Predicate,
+  Schema,
+} from "effect";
+import { SecureRandom } from "effect/crypto";
+
+import { toContactFieldValueRow } from "./contact-field-values.ts";
+import { Database } from "./database.ts";
+import { requireActingRole } from "./require-acting-role.ts";
+import {
+  contactConsentEvents,
+  contactEvents,
+  contactFields,
+  contactFieldValues,
+  contacts,
+  contactTags,
+  incomingWebhooks,
+  incomingWebhookSamples,
+  lists,
+  organizations,
+  subscriptions,
+  suppressions,
+  tags,
+} from "./schema.ts";
+
+const PRUNE_BATCH_SIZE = 5000;
+
+const decodeAuthMode = Schema.decodeUnknownEffect(
+  IncomingWebhookAuthModeSchema
+);
+
+const decodeMapping = Schema.decodeUnknownEffect(IncomingWebhookMappingSchema);
+
+const decodeSample = Schema.decodeUnknownEffect(IncomingWebhookSample);
+
+const decodeFieldType = Schema.decodeUnknownSync(ContactFieldTypeSchema);
+
+const decodeTagName = Schema.decodeUnknownOption(TagName);
+
+const sealedFor = (organization: OrganizationId, id: string) =>
+  `incoming_webhooks:${organization}:${id}`;
+
+const optionalUtc = (date: Date | null) =>
+  date === null ? null : DateTime.fromDateUnsafe(date);
+
+const coerceTextFieldValue = (raw: JsonValue) => {
+  if (
+    !Predicate.isString(raw) &&
+    !Predicate.isNumber(raw) &&
+    !Predicate.isBoolean(raw)
+  ) {
+    return null;
+  }
+
+  const checked = validateContactFieldValue("text", String(raw));
+
+  return checked.ok ? checked.value : null;
+};
+
+const coerceNumberFieldValue = (raw: JsonValue) => {
+  let candidate: number | null = null;
+
+  if (Predicate.isNumber(raw)) {
+    candidate = raw;
+  } else if (Predicate.isString(raw) && raw.trim().length > 0) {
+    candidate = Number(raw.trim());
+  }
+
+  if (candidate === null) {
+    return null;
+  }
+
+  const checked = validateContactFieldValue("number", candidate);
+
+  return checked.ok ? checked.value : null;
+};
+
+const coerceDateFieldValue = (raw: JsonValue) => {
+  if (!Predicate.isString(raw)) {
+    return null;
+  }
+
+  const trimmed = raw.trim();
+  let candidate: string | null = null;
+
+  if (isValidIsoDate(trimmed)) {
+    candidate = trimmed;
+  } else if (trimmed.length >= 10 && isValidIsoDate(trimmed.slice(0, 10))) {
+    candidate = trimmed.slice(0, 10);
+  }
+
+  if (candidate === null) {
+    return null;
+  }
+
+  const checked = validateContactFieldValue("date", candidate);
+
+  return checked.ok ? checked.value : null;
+};
+
+const coerceBooleanFieldValue = (raw: JsonValue) => {
+  if (Predicate.isBoolean(raw)) {
+    return { type: "boolean", value: raw } satisfies TypedContactFieldValue;
+  }
+
+  if (!Predicate.isString(raw)) {
+    return null;
+  }
+
+  const normalized = raw.trim().toLowerCase();
+
+  if (normalized === "true") {
+    return { type: "boolean", value: true } satisfies TypedContactFieldValue;
+  }
+
+  if (normalized === "false") {
+    return { type: "boolean", value: false } satisfies TypedContactFieldValue;
+  }
+
+  return null;
+};
+
+const FIELD_COERCERS: Record<
+  ContactFieldType,
+  (raw: JsonValue) => TypedContactFieldValue | null
+> = {
+  boolean: coerceBooleanFieldValue,
+  date: coerceDateFieldValue,
+  number: coerceNumberFieldValue,
+  text: coerceTextFieldValue,
+};
+
+const coerceWebhookFieldValue = (type: ContactFieldType, raw: JsonValue) => {
+  if (raw === null) {
+    return null;
+  }
+
+  return FIELD_COERCERS[type](raw);
+};
+
+const resolveNextEnabled = (
+  requestedEnabled: boolean | undefined,
+  existingEnabled: boolean,
+  nextMapping: IncomingWebhookMapping
+) => {
+  if (requestedEnabled !== undefined) {
+    return requestedEnabled;
+  }
+
+  return nextMapping.emailPath === null ? false : existingEnabled;
+};
+
+const resolveNextCaptureMode = (
+  requestedCaptureMode: boolean | undefined,
+  requestedEnabled: boolean | undefined,
+  existingCaptureMode: boolean
+) => {
+  if (requestedCaptureMode !== undefined) {
+    return requestedCaptureMode;
+  }
+
+  return requestedEnabled === false ? false : existingCaptureMode;
+};
+
+const resolveNextAuthHeader = (
+  nextAuthMode: string,
+  requestedAuthHeader: string | null | undefined,
+  existingAuthHeader: string | null
+) => {
+  if (nextAuthMode !== "hmac-custom" && nextAuthMode !== "shared-secret") {
+    return null;
+  }
+
+  return requestedAuthHeader === undefined
+    ? existingAuthHeader
+    : requestedAuthHeader;
+};
+
+interface WebhookRow {
+  readonly authHeader: string | null;
+  readonly authMode: string;
+  readonly captureMode: boolean;
+  readonly createdAt: Date;
+  readonly enabled: boolean;
+  readonly id: string;
+  readonly lastReceivedAt: Date | null;
+  readonly mapping: unknown;
+  readonly name: string;
+  readonly updatedAt: Date;
+}
+
+const toStoredWebhook = (row: WebhookRow, sampleCount: number) =>
+  Effect.gen(function* decodeStoredWebhook() {
+    const authMode = yield* decodeAuthMode(row.authMode).pipe(Effect.orDie);
+    const mapping = yield* decodeMapping(row.mapping).pipe(Effect.orDie);
+
+    return {
+      authHeader: row.authHeader,
+      authMode,
+      captureMode: row.captureMode,
+      createdAt: DateTime.fromDateUnsafe(row.createdAt),
+      enabled: row.enabled,
+      id: IncomingWebhookIdSchema.make(row.id),
+      lastReceivedAt: optionalUtc(row.lastReceivedAt),
+      mapping,
+      name: row.name,
+      sampleCount,
+      updatedAt: DateTime.fromDateUnsafe(row.updatedAt),
+    } satisfies StoredIncomingWebhook;
+  });
+
+const webhookPublicColumns = {
+  authHeader: incomingWebhooks.authHeader,
+  authMode: incomingWebhooks.authMode,
+  captureMode: incomingWebhooks.captureMode,
+  createdAt: incomingWebhooks.createdAt,
+  enabled: incomingWebhooks.enabled,
+  id: incomingWebhooks.id,
+  lastReceivedAt: incomingWebhooks.lastReceivedAt,
+  mapping: incomingWebhooks.mapping,
+  name: incomingWebhooks.name,
+  updatedAt: incomingWebhooks.updatedAt,
+};
+
+/**
+ * Organization-scoped Incoming Webhooks and rolling 5-sample capture buffer
+ * in Postgres. Signing secrets are sealed under `CredentialCipher` bound to
+ * `incoming_webhooks:<organization>:<id>` (ADR 0009).
+ */
+export const IncomingWebhooksLive = Layer.effect(
+  IncomingWebhooks,
+  Effect.gen(function* incomingWebhooksRepository() {
+    const db = yield* Database;
+    const cipher = yield* CredentialCipher;
+    const random = yield* SecureRandom.SecureRandom;
+
+    const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
+
+    const verifyMappingReferences = (
+      organization: OrganizationId,
+      listId: string | null,
+      tagIds: readonly string[]
+    ) =>
+      Effect.gen(function* checkReferences() {
+        if (listId !== null) {
+          const [foundList] = yield* db
+            .select({ id: lists.id })
+            .from(lists)
+            .where(
+              and(eq(lists.organizationId, organization), eq(lists.id, listId))
+            )
+            .pipe(Effect.orDie);
+
+          if (foundList === undefined) {
+            return yield* new ListNotFound();
+          }
+        }
+
+        if (tagIds.length > 0) {
+          const foundTags = yield* db
+            .select({ id: tags.id })
+            .from(tags)
+            .where(
+              and(
+                eq(tags.organizationId, organization),
+                inArray(tags.id, [...tagIds])
+              )
+            )
+            .pipe(Effect.orDie);
+
+          if (foundTags.length !== tagIds.length) {
+            return yield* new TagNotFound();
+          }
+        }
+      });
+
+    const loadSampleCounts = (
+      organization: OrganizationId,
+      webhookIds: readonly string[]
+    ) =>
+      Effect.gen(function* countActiveSamples() {
+        const counts = new Map<string, number>();
+
+        if (webhookIds.length === 0) {
+          return counts;
+        }
+
+        const rows = yield* db
+          .select({
+            count: sql<number>`count(*)::int`,
+            webhookId: incomingWebhookSamples.webhookId,
+          })
+          .from(incomingWebhookSamples)
+          .where(
+            and(
+              eq(incomingWebhookSamples.organizationId, organization),
+              inArray(incomingWebhookSamples.webhookId, [...webhookIds]),
+              gt(incomingWebhookSamples.expiresAt, sql`now()`)
+            )
+          )
+          .groupBy(incomingWebhookSamples.webhookId)
+          .pipe(Effect.orDie);
+
+        for (const row of rows) {
+          counts.set(row.webhookId, row.count);
+        }
+
+        return counts;
+      });
+
+    const upsertContactFields = (
+      organization: OrganizationId,
+      contactId: string,
+      customFields: Readonly<Record<string, JsonValue>>
+    ) =>
+      Effect.gen(function* upsertMappedFields() {
+        const customFieldEntries = Object.entries(customFields);
+
+        if (customFieldEntries.length === 0) {
+          return;
+        }
+
+        const fieldKeys = customFieldEntries.map(([key]) => key);
+
+        const definedFields = yield* db
+          .select({
+            id: contactFields.id,
+            key: contactFields.key,
+            type: contactFields.type,
+          })
+          .from(contactFields)
+          .where(
+            and(
+              eq(contactFields.organizationId, organization),
+              inArray(contactFields.key, fieldKeys)
+            )
+          )
+          .pipe(Effect.orDie);
+
+        const byKey = new Map(definedFields.map((field) => [field.key, field]));
+        const valueRows = [];
+
+        for (const [key, rawValue] of customFieldEntries) {
+          const definition = byKey.get(key);
+
+          if (definition === undefined) {
+            continue;
+          }
+
+          const coerced = coerceWebhookFieldValue(
+            decodeFieldType(definition.type),
+            rawValue
+          );
+
+          if (coerced === null) {
+            continue;
+          }
+
+          valueRows.push(
+            toContactFieldValueRow(
+              organization,
+              contactId,
+              definition.id,
+              coerced
+            )
+          );
+        }
+
+        if (valueRows.length > 0) {
+          yield* db
+            .insert(contactFieldValues)
+            .values(valueRows)
+            .onConflictDoUpdate({
+              set: {
+                updatedAt: sql`now()`,
+                valueBoolean: sql`excluded.value_boolean`,
+                valueDate: sql`excluded.value_date`,
+                valueNumber: sql`excluded.value_number`,
+                valueText: sql`excluded.value_text`,
+              },
+              target: [
+                contactFieldValues.contactId,
+                contactFieldValues.fieldId,
+              ],
+            })
+            .pipe(Effect.orDie);
+        }
+      });
+
+    const subscribeContactToMappedList = (input: {
+      readonly contactId: string;
+      readonly email: string;
+      readonly listId: IncomingWebhookMapping["listId"];
+      readonly onPending: (pending: {
+        readonly contactId: ReturnType<typeof ContactIdSchema.make>;
+        readonly listId: NonNullable<IncomingWebhookMapping["listId"]>;
+        readonly organizationId: OrganizationId;
+      }) => Effect.Effect<void>;
+      readonly optedOutAt: Date | null;
+      readonly organization: OrganizationId;
+    }) =>
+      Effect.gen(function* subscribeMappedContact() {
+        if (input.listId === null || input.optedOutAt !== null) {
+          return;
+        }
+
+        const [targetList] = yield* db
+          .select({
+            doubleOptIn: lists.doubleOptIn,
+            id: lists.id,
+          })
+          .from(lists)
+          .where(
+            and(
+              eq(lists.organizationId, input.organization),
+              eq(lists.id, input.listId)
+            )
+          )
+          .for("key share")
+          .pipe(Effect.orDie);
+
+        if (targetList === undefined) {
+          return;
+        }
+
+        const [suppressed] = yield* db
+          .select({ id: suppressions.id })
+          .from(suppressions)
+          .where(
+            and(
+              eq(suppressions.organizationId, input.organization),
+              sql`lower(${suppressions.email}) = lower(${input.email})`
+            )
+          )
+          .pipe(Effect.orDie);
+
+        if (suppressed !== undefined) {
+          return;
+        }
+
+        const subscriptionId = yield* withRandom(newSubscriptionId);
+
+        const [insertedSub] = yield* db
+          .insert(subscriptions)
+          .values({
+            consentSource: targetList.doubleOptIn ? null : "incoming-webhook",
+            consentedAt: targetList.doubleOptIn ? null : sql`now()`,
+            contactId: input.contactId,
+            id: subscriptionId,
+            listId: input.listId,
+            organizationId: input.organization,
+            status: targetList.doubleOptIn ? "pending" : "subscribed",
+          })
+          .onConflictDoNothing({
+            target: [subscriptions.listId, subscriptions.contactId],
+          })
+          .returning({ contactId: subscriptions.contactId })
+          .pipe(Effect.orDie);
+
+        if (insertedSub === undefined) {
+          return;
+        }
+
+        yield* db
+          .insert(contactConsentEvents)
+          .values({
+            action: "subscribed",
+            contactId: insertedSub.contactId,
+            ipAddress: null,
+            listId: input.listId,
+            organizationId: input.organization,
+            source: "incoming-webhook",
+            userAgent: null,
+          })
+          .pipe(Effect.orDie);
+
+        if (targetList.doubleOptIn) {
+          yield* input.onPending({
+            contactId: ContactIdSchema.make(insertedSub.contactId),
+            listId: input.listId,
+            organizationId: input.organization,
+          });
+        }
+      });
+
+    const resolveDynamicTagId = (
+      organization: OrganizationId,
+      dynamicTagName: string | null
+    ) =>
+      Effect.gen(function* findOrCreateDynamicTag() {
+        if (dynamicTagName === null) {
+          return null;
+        }
+
+        const validTagName = decodeTagName(dynamicTagName);
+
+        if (Option.isNone(validTagName)) {
+          return null;
+        }
+
+        const [existingDynamic] = yield* db
+          .select({ id: tags.id })
+          .from(tags)
+          .where(
+            and(
+              eq(tags.organizationId, organization),
+              sql`lower(${tags.name}) = lower(${validTagName.value})`
+            )
+          )
+          .pipe(Effect.orDie);
+
+        if (existingDynamic !== undefined) {
+          return existingDynamic.id;
+        }
+
+        const [orgTagCount] = yield* db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(tags)
+          .where(eq(tags.organizationId, organization))
+          .pipe(Effect.orDie);
+
+        if ((orgTagCount?.count ?? 0) >= MAX_TAGS_PER_ORGANIZATION) {
+          return null;
+        }
+
+        const candidateTagId = yield* withRandom(newTagId);
+
+        const { rows: insertedTag } = yield* db
+          .execute<{ readonly id: string }>(sql`
+            insert into tags (id, organization_id, name)
+            values (${candidateTagId}, ${organization}, ${validTagName.value})
+            on conflict (organization_id, lower(name)) do nothing
+            returning id
+          `)
+          .pipe(Effect.orDie);
+
+        if (insertedTag[0] !== undefined) {
+          return insertedTag[0].id;
+        }
+
+        const [raced] = yield* db
+          .select({ id: tags.id })
+          .from(tags)
+          .where(
+            and(
+              eq(tags.organizationId, organization),
+              sql`lower(${tags.name}) = lower(${validTagName.value})`
+            )
+          )
+          .pipe(Effect.orDie);
+
+        return raced?.id ?? null;
+      });
+
+    const attachMappedTags = (
+      organization: OrganizationId,
+      contactId: string,
+      tagIds: readonly string[],
+      dynamicTagName: string | null
+    ) =>
+      Effect.gen(function* attachTagsToContact() {
+        const tagsToAttach = new Set<string>();
+
+        if (tagIds.length > 0) {
+          const existingFixed = yield* db
+            .select({ id: tags.id })
+            .from(tags)
+            .where(
+              and(
+                eq(tags.organizationId, organization),
+                inArray(tags.id, [...tagIds])
+              )
+            )
+            .pipe(Effect.orDie);
+
+          for (const row of existingFixed) {
+            tagsToAttach.add(row.id);
+          }
+        }
+
+        const dynamicTagId = yield* resolveDynamicTagId(
+          organization,
+          dynamicTagName
+        );
+
+        if (dynamicTagId !== null) {
+          tagsToAttach.add(dynamicTagId);
+        }
+
+        if (tagsToAttach.size === 0) {
+          return;
+        }
+
+        const existingContactTags = yield* db
+          .select({ tagId: contactTags.tagId })
+          .from(contactTags)
+          .where(
+            and(
+              eq(contactTags.organizationId, organization),
+              eq(contactTags.contactId, contactId)
+            )
+          )
+          .pipe(Effect.orDie);
+
+        const alreadyAttached = new Set(
+          existingContactTags.map((row) => row.tagId)
+        );
+
+        const remainingSlots = Math.max(
+          0,
+          MAX_TAGS_PER_CONTACT - alreadyAttached.size
+        );
+
+        const newTagRows = [...tagsToAttach]
+          .filter((tagId) => !alreadyAttached.has(tagId))
+          .slice(0, remainingSlots)
+          .map((tagId) => ({
+            contactId,
+            organizationId: organization,
+            tagId,
+          }));
+
+        if (newTagRows.length > 0) {
+          yield* db
+            .insert(contactTags)
+            .values(newTagRows)
+            .onConflictDoNothing()
+            .pipe(Effect.orDie);
+        }
+      });
+
+    return {
+      applyMapping: (input) =>
+        Effect.gen(function* applyWebhookMapping() {
+          const organization = yield* currentOrganizationId;
+
+          yield* db
+            .transaction(() =>
+              Effect.gen(function* applyInsideTransaction() {
+                yield* db
+                  .update(incomingWebhooks)
+                  .set({ lastReceivedAt: sql`now()` })
+                  .where(
+                    and(
+                      eq(incomingWebhooks.organizationId, organization),
+                      eq(incomingWebhooks.id, input.webhookId)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                const candidateContactId = yield* withRandom(newContactId);
+
+                yield* db
+                  .insert(contacts)
+                  .values({
+                    email: input.email,
+                    id: candidateContactId,
+                    organizationId: organization,
+                  })
+                  .onConflictDoNothing()
+                  .pipe(Effect.orDie);
+
+                const [contact] = yield* db
+                  .select({
+                    id: contacts.id,
+                    optedOutAt: contacts.optedOutAt,
+                  })
+                  .from(contacts)
+                  .where(
+                    and(
+                      eq(contacts.organizationId, organization),
+                      sql`lower(${contacts.email}) = lower(${input.email})`
+                    )
+                  )
+                  .for("no key update")
+                  .pipe(Effect.orDie);
+
+                if (contact === undefined) {
+                  return;
+                }
+
+                yield* upsertContactFields(
+                  organization,
+                  contact.id,
+                  input.customFields
+                );
+
+                yield* subscribeContactToMappedList({
+                  contactId: contact.id,
+                  email: input.email,
+                  listId: input.listId,
+                  onPending: input.onPending,
+                  optedOutAt: contact.optedOutAt,
+                  organization,
+                });
+
+                yield* attachMappedTags(
+                  organization,
+                  contact.id,
+                  input.tagIds,
+                  input.dynamicTagName
+                );
+
+                if (input.event !== null) {
+                  const eventId = yield* withRandom(newEventId);
+
+                  yield* db
+                    .insert(contactEvents)
+                    .values({
+                      contactId: contact.id,
+                      id: eventId,
+                      name: input.event.name,
+                      organizationId: organization,
+                      properties: input.event.properties,
+                      source: "incoming-webhook",
+                    })
+                    .pipe(Effect.orDie);
+                }
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      create: (input) =>
+        Effect.gen(function* createWebhook() {
+          const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* createInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                yield* verifyMappingReferences(
+                  organization,
+                  input.mapping.listId,
+                  input.mapping.tagIds
+                );
+
+                const id = yield* withRandom(newIncomingWebhookId);
+
+                const sealed = yield* cipher.seal(
+                  input.secret,
+                  sealedFor(organization, id)
+                );
+
+                const [created] = yield* db
+                  .insert(incomingWebhooks)
+                  .values({
+                    authHeader: input.authHeader,
+                    authMode: input.authMode,
+                    captureMode: input.captureMode,
+                    enabled: input.enabled,
+                    id,
+                    mapping: input.mapping,
+                    name: input.name,
+                    organizationId: organization,
+                    secretKeyVersion: sealed.keyVersion,
+                    secretSealed: sealed.value,
+                  })
+                  .returning(webhookPublicColumns)
+                  .pipe(Effect.orDie);
+
+                if (created === undefined) {
+                  return yield* Effect.die(
+                    new Error("Inserting incoming webhook returned no row")
+                  );
+                }
+
+                return yield* toStoredWebhook(created, 0);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      get: (id) =>
+        Effect.gen(function* getWebhook() {
+          const organization = yield* currentOrganizationId;
+
+          const [row] = yield* db
+            .select(webhookPublicColumns)
+            .from(incomingWebhooks)
+            .where(
+              and(
+                eq(incomingWebhooks.organizationId, organization),
+                eq(incomingWebhooks.id, id)
+              )
+            )
+            .pipe(Effect.orDie);
+
+          if (row === undefined) {
+            return yield* new IncomingWebhookNotFound();
+          }
+
+          const counts = yield* loadSampleCounts(organization, [row.id]);
+
+          return yield* toStoredWebhook(row, counts.get(row.id) ?? 0);
+        }),
+
+      list: Effect.gen(function* listWebhooks() {
+        const organization = yield* currentOrganizationId;
+
+        const rows = yield* db
+          .select(webhookPublicColumns)
+          .from(incomingWebhooks)
+          .where(eq(incomingWebhooks.organizationId, organization))
+          .orderBy(desc(incomingWebhooks.id))
+          .pipe(Effect.orDie);
+
+        const counts = yield* loadSampleCounts(
+          organization,
+          rows.map((row) => row.id)
+        );
+
+        return yield* pipe(
+          rows,
+          Effect.forEach((row) => toStoredWebhook(row, counts.get(row.id) ?? 0))
+        );
+      }),
+
+      listSamples: (id) =>
+        Effect.gen(function* listWebhookSamples() {
+          const organization = yield* currentOrganizationId;
+
+          const [found] = yield* db
+            .select({ id: incomingWebhooks.id })
+            .from(incomingWebhooks)
+            .where(
+              and(
+                eq(incomingWebhooks.organizationId, organization),
+                eq(incomingWebhooks.id, id)
+              )
+            )
+            .pipe(Effect.orDie);
+
+          if (found === undefined) {
+            return yield* new IncomingWebhookNotFound();
+          }
+
+          const rows = yield* db
+            .select({
+              expiresAt: incomingWebhookSamples.expiresAt,
+              id: incomingWebhookSamples.id,
+              payload: incomingWebhookSamples.payload,
+              receivedAt: incomingWebhookSamples.receivedAt,
+              sizeBytes: incomingWebhookSamples.sizeBytes,
+              webhookId: incomingWebhookSamples.webhookId,
+            })
+            .from(incomingWebhookSamples)
+            .where(
+              and(
+                eq(incomingWebhookSamples.organizationId, organization),
+                eq(incomingWebhookSamples.webhookId, id),
+                gt(incomingWebhookSamples.expiresAt, sql`now()`)
+              )
+            )
+            .orderBy(
+              desc(incomingWebhookSamples.receivedAt),
+              desc(incomingWebhookSamples.id)
+            )
+            .limit(MAX_INCOMING_WEBHOOK_SAMPLES)
+            .pipe(Effect.orDie);
+
+          return yield* pipe(
+            rows,
+            Effect.forEach((row) =>
+              decodeSample({
+                expiresAt: DateTime.fromDateUnsafe(row.expiresAt),
+                id: row.id,
+                payload: row.payload,
+                receivedAt: DateTime.fromDateUnsafe(row.receivedAt),
+                sizeBytes: row.sizeBytes,
+                webhookId: row.webhookId,
+              }).pipe(Effect.orDie)
+            )
+          );
+        }),
+
+      loadForIngestion: (id) =>
+        Effect.gen(function* loadWebhookForIngestion() {
+          const organization = yield* currentOrganizationId;
+
+          const [row] = yield* db
+            .select({
+              authHeader: incomingWebhooks.authHeader,
+              authMode: incomingWebhooks.authMode,
+              captureMode: incomingWebhooks.captureMode,
+              enabled: incomingWebhooks.enabled,
+              id: incomingWebhooks.id,
+              mapping: incomingWebhooks.mapping,
+              secretKeyVersion: incomingWebhooks.secretKeyVersion,
+              secretSealed: incomingWebhooks.secretSealed,
+            })
+            .from(incomingWebhooks)
+            .innerJoin(
+              organizations,
+              eq(organizations.id, incomingWebhooks.organizationId)
+            )
+            .where(
+              and(
+                eq(incomingWebhooks.organizationId, organization),
+                eq(incomingWebhooks.id, id),
+                isNull(organizations.suspendedAt)
+              )
+            )
+            .pipe(Effect.orDie);
+
+          if (row === undefined) {
+            return Option.none<IncomingWebhookWithSecret>();
+          }
+
+          const opened = yield* cipher
+            .open(
+              {
+                keyVersion: row.secretKeyVersion,
+                value: row.secretSealed,
+              },
+              sealedFor(organization, row.id)
+            )
+            .pipe(
+              Effect.map(Option.some),
+              Effect.catchTag("CredentialsUnreadable", () =>
+                Effect.logWarning(
+                  "An incoming webhook signing secret could not be opened"
+                ).pipe(Effect.as(Option.none<Redacted.Redacted<string>>()))
+              )
+            );
+
+          if (Option.isNone(opened)) {
+            return Option.none<IncomingWebhookWithSecret>();
+          }
+
+          const authMode = yield* decodeAuthMode(row.authMode).pipe(
+            Effect.orDie
+          );
+
+          const mapping = yield* decodeMapping(row.mapping).pipe(Effect.orDie);
+
+          return Option.some<IncomingWebhookWithSecret>({
+            authHeader: row.authHeader,
+            authMode,
+            captureMode: row.captureMode,
+            enabled: row.enabled,
+            id: IncomingWebhookIdSchema.make(row.id),
+            mapping,
+            secret: opened.value,
+          });
+        }),
+
+      pruneExpiredSamples: (now) =>
+        Effect.gen(function* pruneSamples() {
+          const cutoffDate = DateTime.toDateUtc(now);
+          let totalDeleted = 0;
+
+          for (;;) {
+            const { rows } = yield* db
+              .execute<{ readonly deleted: number }>(sql`
+                with doomed as (
+                  select id
+                  from incoming_webhook_samples
+                  where expires_at <= ${cutoffDate}
+                  order by expires_at asc, id asc
+                  limit ${PRUNE_BATCH_SIZE}
+                  for update skip locked
+                ),
+                removed as (
+                  delete from incoming_webhook_samples as s
+                  using doomed as d
+                  where s.id = d.id
+                  returning 1
+                )
+                select count(*)::int as deleted from removed
+              `)
+              .pipe(Effect.orDie);
+
+            const deleted = rows[0]?.deleted ?? 0;
+            totalDeleted += deleted;
+
+            if (deleted < PRUNE_BATCH_SIZE) {
+              return totalDeleted;
+            }
+          }
+        }),
+
+      recordSample: (input) =>
+        Effect.gen(function* recordWebhookSample() {
+          const organization = yield* currentOrganizationId;
+          const sampleId = yield* withRandom(newIncomingWebhookSampleId);
+
+          yield* db
+            .transaction(() =>
+              Effect.gen(function* insertAndCapInsideTransaction() {
+                yield* db
+                  .update(incomingWebhooks)
+                  .set({ lastReceivedAt: sql`now()` })
+                  .where(
+                    and(
+                      eq(incomingWebhooks.organizationId, organization),
+                      eq(incomingWebhooks.id, input.webhookId)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                yield* db
+                  .insert(incomingWebhookSamples)
+                  .values({
+                    expiresAt: sql`now() + make_interval(hours => ${INCOMING_WEBHOOK_SAMPLE_TTL_HOURS})`,
+                    headersScrubbed: { ...input.headersScrubbed },
+                    id: sampleId,
+                    organizationId: organization,
+                    payload: input.payload,
+                    sizeBytes: input.sizeBytes,
+                    webhookId: input.webhookId,
+                  })
+                  .pipe(Effect.orDie);
+
+                yield* db
+                  .execute(sql`
+                    with overflow as (
+                      select id
+                      from incoming_webhook_samples
+                      where organization_id = ${organization}
+                        and webhook_id = ${input.webhookId}
+                      order by received_at desc, id desc
+                      offset ${MAX_INCOMING_WEBHOOK_SAMPLES}
+                    )
+                    delete from incoming_webhook_samples
+                    where id in (select id from overflow)
+                  `)
+                  .pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      remove: (id) =>
+        Effect.gen(function* removeWebhook() {
+          const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* removeInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [deleted] = yield* db
+                  .delete(incomingWebhooks)
+                  .where(
+                    and(
+                      eq(incomingWebhooks.organizationId, organization),
+                      eq(incomingWebhooks.id, id)
+                    )
+                  )
+                  .returning(webhookPublicColumns)
+                  .pipe(Effect.orDie);
+
+                if (deleted === undefined) {
+                  return yield* new IncomingWebhookNotFound();
+                }
+
+                return yield* toStoredWebhook(deleted, 0);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      rotateSecret: (id, secret) =>
+        Effect.gen(function* rotateWebhookSecret() {
+          const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* rotateInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [existing] = yield* db
+                  .select({ id: incomingWebhooks.id })
+                  .from(incomingWebhooks)
+                  .where(
+                    and(
+                      eq(incomingWebhooks.organizationId, organization),
+                      eq(incomingWebhooks.id, id)
+                    )
+                  )
+                  .for("no key update")
+                  .pipe(Effect.orDie);
+
+                if (existing === undefined) {
+                  return yield* new IncomingWebhookNotFound();
+                }
+
+                const sealed = yield* cipher.seal(
+                  secret,
+                  sealedFor(organization, id)
+                );
+
+                const [updated] = yield* db
+                  .update(incomingWebhooks)
+                  .set({
+                    secretKeyVersion: sealed.keyVersion,
+                    secretSealed: sealed.value,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(
+                    and(
+                      eq(incomingWebhooks.organizationId, organization),
+                      eq(incomingWebhooks.id, id)
+                    )
+                  )
+                  .returning(webhookPublicColumns)
+                  .pipe(Effect.orDie);
+
+                if (updated === undefined) {
+                  return yield* new IncomingWebhookNotFound();
+                }
+
+                const counts = yield* loadSampleCounts(organization, [
+                  updated.id,
+                ]);
+
+                return yield* toStoredWebhook(
+                  updated,
+                  counts.get(updated.id) ?? 0
+                );
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      touchLastReceived: (id) =>
+        Effect.gen(function* touchWebhookLastReceived() {
+          const organization = yield* currentOrganizationId;
+
+          yield* db
+            .update(incomingWebhooks)
+            .set({ lastReceivedAt: sql`now()` })
+            .where(
+              and(
+                eq(incomingWebhooks.organizationId, organization),
+                eq(incomingWebhooks.id, id)
+              )
+            )
+            .pipe(Effect.orDie);
+        }),
+
+      update: (id, changes) =>
+        Effect.gen(function* updateWebhook() {
+          const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [existing] = yield* db
+                  .select(webhookPublicColumns)
+                  .from(incomingWebhooks)
+                  .where(
+                    and(
+                      eq(incomingWebhooks.organizationId, organization),
+                      eq(incomingWebhooks.id, id)
+                    )
+                  )
+                  .for("no key update")
+                  .pipe(Effect.orDie);
+
+                if (existing === undefined) {
+                  return yield* new IncomingWebhookNotFound();
+                }
+
+                const existingMapping = yield* decodeMapping(
+                  existing.mapping
+                ).pipe(Effect.orDie);
+
+                const nextMapping = changes.mapping ?? existingMapping;
+
+                const nextAuthMode =
+                  changes.authMode ??
+                  (yield* decodeAuthMode(existing.authMode).pipe(Effect.orDie));
+
+                const nextEnabled = resolveNextEnabled(
+                  changes.enabled,
+                  existing.enabled,
+                  nextMapping
+                );
+
+                if (nextEnabled && nextMapping.emailPath === null) {
+                  return yield* new IncomingWebhookMappingRequired();
+                }
+
+                const nextCaptureMode = resolveNextCaptureMode(
+                  changes.captureMode,
+                  changes.enabled,
+                  existing.captureMode
+                );
+
+                const nextAuthHeader = resolveNextAuthHeader(
+                  nextAuthMode,
+                  changes.authHeader,
+                  existing.authHeader
+                );
+
+                if (changes.mapping !== undefined) {
+                  yield* verifyMappingReferences(
+                    organization,
+                    nextMapping.listId,
+                    nextMapping.tagIds
+                  );
+                }
+
+                const [updated] = yield* db
+                  .update(incomingWebhooks)
+                  .set({
+                    authHeader: nextAuthHeader,
+                    authMode: nextAuthMode,
+                    captureMode: nextCaptureMode,
+                    enabled: nextEnabled,
+                    mapping: nextMapping,
+                    name: changes.name ?? existing.name,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(
+                    and(
+                      eq(incomingWebhooks.organizationId, organization),
+                      eq(incomingWebhooks.id, id)
+                    )
+                  )
+                  .returning(webhookPublicColumns)
+                  .pipe(Effect.orDie);
+
+                if (updated === undefined) {
+                  return yield* new IncomingWebhookNotFound();
+                }
+
+                const counts = yield* loadSampleCounts(organization, [
+                  updated.id,
+                ]);
+
+                return yield* toStoredWebhook(
+                  updated,
+                  counts.get(updated.id) ?? 0
+                );
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+    };
+  })
+);

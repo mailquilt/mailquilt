@@ -32,7 +32,7 @@ Every Mailquilt deployment serves its machine-readable OpenAPI 3.1 schema at:
 GET /api/openapi.json
 ```
 
-Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types, or browse all 136 operations directly in the [API Endpoints Reference](/reference).
+Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types, or browse all 143 operations directly in the [API Endpoints Reference](/reference).
 
 ## Authentication
 
@@ -83,6 +83,7 @@ The following endpoints require a signed-in browser session and reject API keys 
 - **Organizations**: Listing, creating, and reading Organizations, updating postal address or tracking domain, reading or updating built-in address check settings, and deleting an Organization.
 - **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, inspecting connection credentials (`POST /api/organizations/:organizationId/provider-connections/inspect`), setting the Campaign or Transactional default, fetching the SES notifications URL, creating SES domain identities, creating and reading SES setup sessions, and sending provider test emails.
 - **Integrations**: Reading, connecting, updating, rotating API keys for, and disconnecting optional customer-owned third-party integrations (such as ZeroBounce address verification).
+- **Incoming Webhooks**: Listing, reading, creating, updating, rotating signing secrets for, deleting, and listing captured samples for Incoming Webhooks.
 - **Sending Domains**: Listing, reading, adding, updating DKIM selectors or return path, checking, previewing or applying Cloudflare DNS records, and removing Sending Domains.
 - **Members and Invitations**: Listing Members, changing roles, removing Members, and listing, creating, resending, revoking, or accepting invitations.
 - **API Keys and Security Events**: Listing, creating, and revoking API keys, and viewing Organization security events.
@@ -108,7 +109,8 @@ Every Organization-scoped endpoint names the Organization in its path (`/api/org
 | `lst_` | List                 | `sec_` | Security Event         |
 | `seg_` | Segment              | `tag_` | Tag                    |
 | `int_` | Integration          | `trx_` | Transactional Message  |
-| `evt_` | Contact Event        |        |                        |
+| `evt_` | Contact Event        | `whk_` | Incoming Webhook       |
+| `whs_` | Webhook Sample       |        |                        |
 
 ### Cursor pagination
 
