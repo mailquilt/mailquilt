@@ -360,12 +360,12 @@ describe("Contact CSV import page", () => {
       target: { files: [csvFile] },
     });
 
-    const emailTrigger = await screen.findByRole("combobox", {
+    const emailTrigger = await screen.findByRole("button", {
       name: "Map email_address",
     });
 
-    const planTrigger = screen.getByRole("combobox", { name: "Map plan" });
-    const notesTrigger = screen.getByRole("combobox", { name: "Map notes" });
+    const planTrigger = screen.getByRole("button", { name: "Map plan" });
+    const notesTrigger = screen.getByRole("button", { name: "Map notes" });
 
     expect(emailTrigger.textContent).toContain("Email (required)");
     expect(emailTrigger.textContent).not.toContain("__email__");
@@ -543,14 +543,24 @@ describe("Contact CSV import page", () => {
 
     await expect(screen.findByText("Map CSV columns")).resolves.toBeTruthy();
 
+    const listSearch = screen.getByRole("combobox", { name: "Search lists" });
+
     for (let index = 1; index <= 20; index += 1) {
-      fireEvent.click(screen.getByRole("checkbox", { name: `List ${index}` }));
+      fireEvent.change(listSearch, { target: { value: `List ${index}` } });
+      fireEvent.click(
+        screen.getByRole("option", {
+          name: new RegExp(`^List ${index}\\b`, "u"),
+        })
+      );
     }
 
-    const twentyFirst = screen.getByRole("checkbox", { name: "List 21" });
+    fireEvent.change(listSearch, { target: { value: "List 21" } });
+
+    const twentyFirst = screen.getByRole("option", { name: /List 21/u });
 
     fireEvent.click(twentyFirst);
-    expect(twentyFirst.getAttribute("aria-checked")).not.toBe("true");
+    expect(twentyFirst.getAttribute("aria-disabled")).toBe("true");
+    expect(twentyFirst.getAttribute("aria-selected")).not.toBe("true");
 
     fireEvent.click(
       screen.getByRole("button", { name: "Start import (3 rows)" })
@@ -741,5 +751,75 @@ describe("Contact CSV import page", () => {
     await expect(screen.findByText("Row 3: bad-2")).resolves.toBeTruthy();
     expect(getJobCalls).toBeGreaterThanOrEqual(1);
     expect(skippedCalls).toBeGreaterThanOrEqual(2);
+  });
+
+  it("virtualizes 100 custom fields in column mapping and 200 lists in StepMapping", async () => {
+    const hundredFields = Array.from({ length: 100 }, (_, index) => ({
+      ...PLAN_FIELD,
+      id: `fld_01h455vb4pex5vsknk084s${String(index).padStart(4, "0")}`,
+      key: `field_${String(index + 1).padStart(3, "0")}`,
+      name: `Custom field ${String(index + 1).padStart(3, "0")}`,
+    }));
+
+    const twoHundredLists = Array.from({ length: 200 }, (_, index) => ({
+      ...NEWS,
+      id: `lst_01h455vb4pex5vsknk084s${String(index).padStart(4, "0")}`,
+      name: `Audience list ${String(index + 1).padStart(3, "0")}`,
+    }));
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json(twoHundredLists)
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json(hundredFields)
+      ),
+      http.post("*/api/organizations/:organizationId/contact-imports", () =>
+        HttpResponse.json(UPLOADED_JOB, { status: 201 })
+      )
+    );
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    const csvFile = new File(
+      ["email_address,plan\npriya@example.com,pro\n"],
+      "subscribers.csv",
+      { type: "text/csv" }
+    );
+
+    fireEvent.change(await screen.findByLabelText("CSV file"), {
+      target: { files: [csvFile] },
+    });
+
+    await screen.findByText("Map CSV columns");
+
+    const mountedListOptions = screen.getAllByRole("option");
+
+    expect(mountedListOptions.length).toBeGreaterThan(0);
+    expect(mountedListOptions.length).toBeLessThan(35);
+
+    fireEvent.click(screen.getByRole("button", { name: "Map plan" }));
+
+    const fieldSearch = await screen.findByRole("combobox", {
+      name: "Search map plan",
+    });
+
+    const fieldListbox = screen.getByRole("listbox", { name: "Map plan" });
+
+    const mountedFieldOptions =
+      fieldListbox.querySelectorAll('[role="option"]');
+
+    expect(mountedFieldOptions.length).toBeGreaterThan(0);
+    expect(mountedFieldOptions.length).toBeLessThan(35);
+
+    fireEvent.change(fieldSearch, { target: { value: "094" } });
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Custom field 094/u })
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Map plan" }).textContent
+    ).toContain("Custom field 094 (text)");
   });
 });

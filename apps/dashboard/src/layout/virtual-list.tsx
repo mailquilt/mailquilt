@@ -7,7 +7,33 @@ import type {
   ScrollToOptions,
   Virtualizer,
 } from "@tanstack/react-virtual";
-import { useCallback, useEffect, useImperativeHandle, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useSyncExternalStore,
+} from "react";
+
+/** Subscribes to a CSS media query for responsive virtual row sizing. */
+export const useMediaQuery = (query: string, serverFallback = true) => {
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      const media = window.matchMedia(query);
+      media.addEventListener("change", onChange);
+
+      return () => media.removeEventListener("change", onChange);
+    },
+    [query]
+  );
+
+  const getSnapshot = useCallback(
+    () => window.matchMedia(query).matches,
+    [query]
+  );
+
+  return useSyncExternalStore(subscribe, getSnapshot, () => serverFallback);
+};
 
 const DEFAULT_FALLBACK_WIDTH = 320;
 const DEFAULT_FALLBACK_HEIGHT = 480;
@@ -105,6 +131,13 @@ export const VirtualList = <T,>({
           },
     getScrollElement: () => scrollRef.current,
     initialRect: { height: fallbackHeight, width: DEFAULT_FALLBACK_WIDTH },
+    measureElement: measureRows
+      ? (element) => {
+          const { height } = element.getBoundingClientRect();
+
+          return height > 0 ? height : estimateSize;
+        }
+      : undefined,
     observeElementRect,
     overscan,
   });

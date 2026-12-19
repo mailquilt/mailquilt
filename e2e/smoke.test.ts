@@ -81,7 +81,7 @@ const addContact = async (page: Page, email: string) => {
   const dialog = page.getByRole("dialog", { name: "Add a contact" });
 
   await dialog.getByLabel("Email address").fill(email);
-  await dialog.getByRole("checkbox", { name: LIST }).check();
+  await dialog.getByRole("option", { name: LIST }).click();
   await dialog.getByRole("button", { name: "Add contact" }).click();
   await expect(dialog).toBeHidden();
 };

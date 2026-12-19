@@ -257,7 +257,7 @@ describe("List double opt-in and signup form pages", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
-    const connectionTrigger = await screen.findByRole("combobox", {
+    const connectionTrigger = await screen.findByRole("button", {
       name: "Send confirmation through",
     });
 
@@ -417,7 +417,7 @@ describe("List double opt-in and signup form pages", () => {
     retryButton.focus();
     fireEvent.click(retryButton);
 
-    const connectionTrigger = await screen.findByRole("combobox", {
+    const connectionTrigger = await screen.findByRole("button", {
       name: "Send confirmation through",
     });
 

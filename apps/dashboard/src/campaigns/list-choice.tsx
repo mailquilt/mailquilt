@@ -1,13 +1,22 @@
-import { Button, Checkbox } from "@cloudflare/kumo";
+import { Button } from "@cloudflare/kumo";
 import { MAX_CAMPAIGN_LISTS } from "@repo/domain";
 import type { List, ListId, OrganizationId } from "@repo/domain";
 import type { AnyFieldApi } from "@tanstack/react-form";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { failedWithoutRealData } from "../api.ts";
 import { formatCount } from "../audience/format.ts";
 import { useFieldError } from "../forms/field-error.tsx";
 import { MinusIcon } from "../icons/icons.tsx";
+import { SearchablePickerList } from "../layout/searchable-picker.tsx";
+import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { CampaignBlock } from "./campaign-status.tsx";
 import { useRecipientCount } from "./campaigns-api.ts";
 
@@ -17,42 +26,27 @@ const subscribed = (count: number) =>
 const inListOrder = (lists: readonly List[], chosen: ReadonlySet<string>) =>
   lists.flatMap((list) => (chosen.has(list.id) ? [list.id] : []));
 
-const ListRow = ({
-  checked,
-  list,
-  name,
-  note,
-  onChange,
+const SelectionSummary = ({
+  count,
+  onClear,
 }: {
-  checked: boolean;
-  list: List;
-  name: string;
-  note?: string;
-  onChange: (checked: boolean) => void;
-}) => {
-  const nameId = useId();
-  const countId = useId();
-
-  return (
-    <label className="mq-pick-row">
-      <Checkbox
-        aria-labelledby={`${nameId} ${countId}`}
-        checked={checked}
-        name={name}
-        onCheckedChange={(next) => onChange(next === true)}
-      />
-      <span
-        className="min-w-0 flex-1 text-base wrap-anywhere text-kumo-default"
-        id={nameId}
+  count: number;
+  onClear: () => void;
+}) =>
+  count === 0 ? null : (
+    <div className="flex items-center justify-between text-xs text-kumo-subtle">
+      <span className="tabular-nums">
+        {formatCount(count)} {count === 1 ? "list" : "lists"} selected
+      </span>
+      <button
+        className="cursor-pointer font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+        onClick={onClear}
+        type="button"
       >
-        {list.name}
-      </span>
-      <span className="mq-pick-count" id={countId}>
-        {note ?? subscribed(list.subscriptions.subscribed)}
-      </span>
-    </label>
+        Clear selection
+      </button>
+    </div>
   );
-};
 
 const GroupError = ({
   id,
@@ -99,7 +93,33 @@ export const ListChecklists = ({
   const leaveOutError = useFieldError(leaveOut);
   const sendToErrorId = useId();
   const leaveOutErrorId = useId();
-  const others = lists.filter((list) => !sendToIds.includes(list.id));
+
+  const others = useMemo(
+    () => lists.filter((list) => !sendToIds.includes(list.id)),
+    [lists, sendToIds]
+  );
+
+  const sendToOptions = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      lists.map((list) => ({
+        detail: leaveOutIds.includes(list.id)
+          ? "Left out below"
+          : subscribed(list.subscriptions.subscribed),
+        id: list.id,
+        label: list.name,
+      })),
+    [leaveOutIds, lists]
+  );
+
+  const leaveOutOptions = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      others.map((list) => ({
+        detail: subscribed(list.subscriptions.subscribed),
+        id: list.id,
+        label: list.name,
+      })),
+    [others]
+  );
 
   // WARNING: "Leave out a list" leaves the page as it opens, so focus moves on purpose to what it opened; otherwise it drops to the page.
   useEffect(() => {
@@ -112,15 +132,16 @@ export const ListChecklists = ({
     const group = leaveOutGroup.current;
 
     (
-      group?.querySelector<HTMLElement>('[role="checkbox"]') ??
+      group?.querySelector<HTMLElement>('[role="combobox"]') ??
       group?.querySelector<HTMLElement>("legend")
     )?.focus();
   }, [open]);
 
-  const chooseToSend = (id: string, on: boolean) => {
+  const toggleSendTo = (id: string) => {
     const chosen = new Set(sendToIds);
+    const adding = !chosen.has(id);
 
-    if (on) {
+    if (adding) {
       chosen.add(id);
     } else {
       chosen.delete(id);
@@ -128,18 +149,18 @@ export const ListChecklists = ({
 
     sendTo.handleChange(inListOrder(lists, chosen));
 
-    if (on && leaveOutIds.includes(id)) {
+    if (adding && leaveOutIds.includes(id)) {
       leaveOut.handleChange(leaveOutIds.filter((other) => other !== id));
     }
   };
 
-  const chooseToLeaveOut = (id: string, on: boolean) => {
+  const toggleLeaveOut = (id: string) => {
     const chosen = new Set(leaveOutIds);
 
-    if (on) {
-      chosen.add(id);
-    } else {
+    if (chosen.has(id)) {
       chosen.delete(id);
+    } else {
+      chosen.add(id);
     }
 
     leaveOut.handleChange(inListOrder(lists, chosen));
@@ -187,18 +208,27 @@ export const ListChecklists = ({
           </p>
         ) : (
           <div
-            className="mq-pick"
+            className="mq-pick gap-2 p-3"
             data-invalid={leaveOutError.message === undefined ? undefined : ""}
           >
-            {others.map((list) => (
-              <ListRow
-                checked={leaveOutIds.includes(list.id)}
-                key={list.id}
-                list={list}
-                name={leaveOut.name}
-                onChange={(on) => chooseToLeaveOut(list.id, on)}
-              />
-            ))}
+            <SearchablePickerList
+              emptyMessage="No matching lists"
+              inputName={leaveOut.name}
+              invalid={leaveOutError.message !== undefined}
+              itemPlural="lists"
+              itemSingular="list"
+              label="Leave out lists"
+              maxHeight={240}
+              mode="multiple"
+              onSelect={toggleLeaveOut}
+              options={leaveOutOptions}
+              searchPlaceholder="Search lists"
+              values={leaveOutIds}
+            />
+            <SelectionSummary
+              count={leaveOutIds.length}
+              onClear={() => leaveOut.handleChange([])}
+            />
           </div>
         )}
         <GroupError
@@ -222,21 +252,27 @@ export const ListChecklists = ({
           Send to
         </legend>
         <div
-          className="mq-pick"
+          className="mq-pick gap-2 p-3"
           data-invalid={sendToError.message === undefined ? undefined : ""}
         >
-          {lists.map((list) => (
-            <ListRow
-              checked={sendToIds.includes(list.id)}
-              key={list.id}
-              list={list}
-              name={sendTo.name}
-              note={
-                leaveOutIds.includes(list.id) ? "Left out below" : undefined
-              }
-              onChange={(on) => chooseToSend(list.id, on)}
-            />
-          ))}
+          <SearchablePickerList
+            emptyMessage="No matching lists"
+            inputName={sendTo.name}
+            invalid={sendToError.message !== undefined}
+            itemPlural="lists"
+            itemSingular="list"
+            label="Send to lists"
+            maxHeight={240}
+            mode="multiple"
+            onSelect={toggleSendTo}
+            options={sendToOptions}
+            searchPlaceholder="Search lists"
+            values={sendToIds}
+          />
+          <SelectionSummary
+            count={sendToIds.length}
+            onClear={() => sendTo.handleChange([])}
+          />
         </div>
         <GroupError
           id={sendToErrorId}

@@ -1,4 +1,5 @@
-import { Badge, Banner, Button, DropdownMenu } from "@cloudflare/kumo";
+/* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: virtualized rows use CSS grid positioning inside VirtualList, so ARIA table, rowgroup, row, columnheader, and cell roles preserve table semantics. */
+import { Badge, Banner, Button, DropdownMenu, Input } from "@cloudflare/kumo";
 import {
   ContactFieldKey,
   ContactFieldName,
@@ -12,13 +13,8 @@ import type {
   Organization,
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
-import {
-  createColumnHelper,
-  tableFeatures,
-  useTable,
-} from "@tanstack/react-table";
 import { Schema } from "effect";
-import { useId, useRef, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
@@ -26,27 +22,33 @@ import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import {
   DotsThreeIcon,
+  MagnifyingGlassIcon,
   PencilSimpleIcon,
   PlusIcon,
   TrashIcon,
+  XIcon,
 } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
-import { TableRegion } from "../layout/table-region.tsx";
+import { TableRegion, Toolbar } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { useMediaQuery, VirtualList } from "../layout/virtual-list.tsx";
 import {
   useContactFields,
   useCreateContactField,
   useDeleteContactField,
   useUpdateContactField,
 } from "./audience-api.ts";
-import { DataTable } from "./data-table.tsx";
-import type { StackedArea } from "./data-table.tsx";
 import { formatCount } from "./format.ts";
 import { LabeledSelect } from "./labeled-select.tsx";
+
+const DESKTOP = "(min-width: 640px)";
+const DESKTOP_ROW_HEIGHT = 48;
+const PHONE_ROW_HEIGHT = 68;
+const FIELDS_MAX_HEIGHT = 560;
 
 const FIELD_TYPES: readonly ContactFieldType[] = [
   "text",
@@ -500,20 +502,15 @@ const DeleteFieldDialog = ({
   );
 };
 
-interface FieldRow {
-  readonly field: ContactField;
-  readonly onDelete: (field: ContactField, trigger: HTMLButtonElement) => void;
-  readonly onEdit: (field: ContactField, trigger: HTMLButtonElement) => void;
-}
-
-const fieldTableFeatures = tableFeatures({});
-
-const fieldColumnHelper = createColumnHelper<
-  typeof fieldTableFeatures,
-  FieldRow
->();
-
-const FieldActions = ({ field, onDelete, onEdit }: FieldRow) => {
+const FieldActions = ({
+  field,
+  onDelete,
+  onEdit,
+}: {
+  field: ContactField;
+  onDelete: (field: ContactField, trigger: HTMLButtonElement) => void;
+  onEdit: (field: ContactField, trigger: HTMLButtonElement) => void;
+}) => {
   const menuButton = useRef<HTMLButtonElement>(null);
 
   return (
@@ -556,66 +553,97 @@ const FieldActions = ({ field, onDelete, onEdit }: FieldRow) => {
   );
 };
 
-const FIELD_COLUMNS = fieldColumnHelper.columns([
-  fieldColumnHelper.accessor((row) => row.field.name, {
-    cell: ({ getValue }) => (
-      <span className="font-medium break-words text-kumo-strong">
-        {getValue()}
+const FieldVirtualRow = ({
+  field,
+  isLast,
+  onDelete,
+  onEdit,
+}: {
+  field: ContactField;
+  isLast: boolean;
+  onDelete: (field: ContactField, trigger: HTMLButtonElement) => void;
+  onEdit: (field: ContactField, trigger: HTMLButtonElement) => void;
+}) => (
+  <div
+    className={[
+      "relative grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-0.5 bg-kumo-base px-4 hover:bg-kumo-elevated max-sm:min-h-[68px] max-sm:py-3 sm:h-12 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_7rem_3.5rem] sm:gap-x-4 sm:gap-y-0",
+      isLast ? "" : "border-b border-kumo-hairline",
+    ].join(" ")}
+    role="row"
+  >
+    <div className="min-w-0 max-sm:col-start-1 max-sm:row-start-1" role="cell">
+      <span className="block truncate font-medium text-kumo-strong">
+        {field.name}
       </span>
-    ),
-    header: "Field",
-    id: "name",
-  }),
-  fieldColumnHelper.accessor((row) => row.field.key, {
-    cell: ({ getValue }) => (
-      <span className="font-mono text-xs text-kumo-subtle">{`{{ ${getValue()} }}`}</span>
-    ),
-    header: "Merge tag",
-    id: "key",
-  }),
-  fieldColumnHelper.accessor((row) => row.field.type, {
-    cell: ({ getValue }) => (
-      <Badge variant="outline">{FIELD_TYPE_LABELS[getValue()]}</Badge>
-    ),
-    header: "Type",
-    id: "type",
-  }),
-  fieldColumnHelper.display({
-    cell: ({ row }) => <FieldActions {...row.original} />,
-    header: () => <span className="sr-only">Actions</span>,
-    id: "actions",
-  }),
-]);
+    </div>
 
-const FIELD_COLUMN_CLASSES = {
-  actions: "w-12 text-right",
-  key: "whitespace-nowrap",
-  name: "sm:min-w-[12rem]",
-  type: "whitespace-nowrap",
-};
+    <div
+      className="min-w-0 truncate font-mono text-xs text-kumo-subtle max-sm:col-span-2 max-sm:col-start-1 max-sm:row-start-2"
+      role="cell"
+    >
+      {`{{ ${field.key} }}`}
+    </div>
 
-const FIELD_AREAS = {
-  actions: "action",
-  key: "sub",
-  name: "main",
-  type: "side",
-} satisfies Record<string, StackedArea>;
+    <div className="max-sm:col-start-2 max-sm:row-start-1" role="cell">
+      <Badge variant="outline">{FIELD_TYPE_LABELS[field.type]}</Badge>
+    </div>
 
-const FieldsTable = ({ rows }: { rows: readonly FieldRow[] }) => {
-  const table = useTable({
-    columns: FIELD_COLUMNS,
-    data: rows,
-    features: fieldTableFeatures,
-    getRowId: (row) => row.field.id,
-  });
+    <div
+      className="flex justify-end max-sm:col-start-3 max-sm:row-span-2 max-sm:row-start-1"
+      role="cell"
+    >
+      <FieldActions field={field} onDelete={onDelete} onEdit={onEdit} />
+    </div>
+  </div>
+);
+
+const FieldsTable = ({
+  fields,
+  onDelete,
+  onEdit,
+}: {
+  fields: readonly ContactField[];
+  onDelete: (field: ContactField, trigger: HTMLButtonElement) => void;
+  onEdit: (field: ContactField, trigger: HTMLButtonElement) => void;
+}) => {
+  const isDesktop = useMediaQuery(DESKTOP);
 
   return (
-    <DataTable
-      areas={FIELD_AREAS}
-      columnClassNames={FIELD_COLUMN_CLASSES}
-      label="Custom fields"
-      table={table}
-    />
+    <div
+      aria-label="Custom fields"
+      aria-rowcount={fields.length + 1}
+      role="table"
+    >
+      <div
+        className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_7rem_3.5rem] items-center gap-x-4 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid"
+        role="rowgroup"
+      >
+        <div className="contents" role="row">
+          <div role="columnheader">Field</div>
+          <div role="columnheader">Merge tag</div>
+          <div role="columnheader">Type</div>
+          <div role="columnheader">
+            <span className="sr-only">Actions</span>
+          </div>
+        </div>
+      </div>
+      <VirtualList
+        estimateSize={isDesktop ? DESKTOP_ROW_HEIGHT : PHONE_ROW_HEIGHT}
+        getItemKey={(field) => field.id}
+        items={fields}
+        maxHeight={FIELDS_MAX_HEIGHT}
+        measureRows={!isDesktop}
+        renderItem={(field, index) => (
+          <FieldVirtualRow
+            field={field}
+            isLast={index === fields.length - 1}
+            onDelete={onDelete}
+            onEdit={onEdit}
+          />
+        )}
+        role="rowgroup"
+      />
+    </div>
   );
 };
 
@@ -633,6 +661,8 @@ export const CustomFieldsPage = ({
   const adding = useDialog();
   const editing = useDialog();
   const deleting = useDialog();
+  const { setOpen: setEditingOpen } = editing;
+  const { setOpen: setDeletingOpen } = deleting;
   const [editingField, setEditingField] = useState<ContactField | undefined>();
 
   const [deletingField, setDeletingField] = useState<
@@ -640,27 +670,49 @@ export const CustomFieldsPage = ({
   >();
 
   const [deletedField, setDeletedField] = useState(false);
+  const [search, setSearch] = useState("");
 
   const addButton = useRef<HTMLButtonElement>(null);
   const editTriggerRef = useRef<HTMLButtonElement | null>(null);
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const fields = fieldsQuery.data;
+  const normalizedSearch = search.trim().toLowerCase();
 
-  const fieldRows = (fields ?? []).map((field) => ({
-    field,
-    onDelete: (target: ContactField, trigger: HTMLButtonElement) => {
+  const filteredFields = useMemo(() => {
+    const all = fields ?? [];
+
+    if (normalizedSearch === "") {
+      return all;
+    }
+
+    return all.filter(
+      (field) =>
+        field.name.toLowerCase().includes(normalizedSearch) ||
+        field.key.toLowerCase().includes(normalizedSearch) ||
+        FIELD_TYPE_LABELS[field.type].toLowerCase().includes(normalizedSearch)
+    );
+  }, [fields, normalizedSearch]);
+
+  const startEditing = useCallback(
+    (target: ContactField, trigger: HTMLButtonElement) => {
+      editTriggerRef.current = trigger;
+      setEditingField(target);
+      setEditingOpen(true);
+    },
+    [setEditingOpen]
+  );
+
+  const startDeleting = useCallback(
+    (target: ContactField, trigger: HTMLButtonElement) => {
       deleteTriggerRef.current = trigger;
       setDeletedField(false);
       setDeletingField(target);
-      deleting.setOpen(true);
+      setDeletingOpen(true);
     },
-    onEdit: (target: ContactField, trigger: HTMLButtonElement) => {
-      editTriggerRef.current = trigger;
-      setEditingField(target);
-      editing.setOpen(true);
-    },
-  }));
+    [setDeletingOpen]
+  );
 
   if (loadingFirstTime(fieldsQuery)) {
     return <PageAreaLoading label="Loading custom fields" />;
@@ -704,9 +756,65 @@ export const CustomFieldsPage = ({
     }
 
     return (
-      <TableRegion bordered label="Custom fields">
-        <FieldsTable rows={fieldRows} />
-      </TableRegion>
+      <>
+        <Toolbar>
+          <search className="min-w-56 flex-1 max-sm:w-full sm:max-w-xs">
+            <div className="relative w-full">
+              <MagnifyingGlassIcon
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
+              />
+              <Input
+                aria-label="Search custom fields"
+                className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search custom fields"
+                ref={searchInputRef}
+                type="search"
+                value={search}
+              />
+              {search === "" ? null : (
+                <button
+                  aria-label="Clear custom field search"
+                  className="mq-press absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                  onClick={() => {
+                    setSearch("");
+                    searchInputRef.current?.focus();
+                  }}
+                  type="button"
+                >
+                  <XIcon aria-hidden="true" className="size-3.5" />
+                </button>
+              )}
+            </div>
+          </search>
+        </Toolbar>
+        <TableRegion bordered label="Custom fields">
+          {filteredFields.length === 0 ? (
+            <EmptyState
+              actions={
+                <Button
+                  onClick={() => {
+                    setSearch("");
+                    searchInputRef.current?.focus();
+                  }}
+                  variant="secondary"
+                >
+                  Clear search
+                </Button>
+              }
+              description="Try a different search term or clear the filter."
+              title="No matching custom fields"
+            />
+          ) : (
+            <FieldsTable
+              fields={filteredFields}
+              onDelete={startDeleting}
+              onEdit={startEditing}
+            />
+          )}
+        </TableRegion>
+      </>
     );
   };
 

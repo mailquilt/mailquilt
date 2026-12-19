@@ -409,4 +409,37 @@ describe("Custom fields page", () => {
       Deferred.doneUnsafe(releaseRefetch, Effect.succeed(true));
     }
   });
+
+  it("virtualizes 100 custom fields into a windowed DOM subset and narrows via search", async () => {
+    const hundredFields = Array.from({ length: 100 }, (_, index) => ({
+      ...FIRST_NAME,
+      id: `fld_01h455vb4pex5vsknk084s${String(index).padStart(4, "0")}`,
+      key: `field_${String(index + 1).padStart(3, "0")}`,
+      name: `Attribute ${String(index + 1).padStart(3, "0")}`,
+    }));
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json(hundredFields)
+      )
+    );
+
+    renderWithOrganizations(<CustomFieldsPage organization={organization} />);
+
+    const table = await screen.findByRole("table", { name: "Custom fields" });
+    const mountedRows = table.querySelectorAll('[role="row"]');
+
+    expect(mountedRows.length).toBeGreaterThan(1);
+    expect(mountedRows.length).toBeLessThan(40);
+
+    fireEvent.change(screen.getByLabelText("Search custom fields"), {
+      target: { value: "field_087" },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Attribute 087")).toBeTruthy();
+      expect(table.querySelectorAll('[role="row"]')).toHaveLength(2);
+    });
+  });
 });

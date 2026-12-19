@@ -1,9 +1,11 @@
 import { Input } from "@cloudflare/kumo";
 import { parseContactFieldFilterValue } from "@repo/domain";
 import type { ContactField, ContactFieldFilterOperator } from "@repo/domain";
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 
 import { ActionDialog } from "../layout/action-dialog.tsx";
+import { SearchablePicker } from "../layout/searchable-picker.tsx";
+import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { LabeledSelect } from "./labeled-select.tsx";
 
 const BAD_INPUT_SENTINEL = "__bad_input__";
@@ -235,7 +237,20 @@ export const FieldFilterDialog = ({
   open: boolean;
 }) => {
   const formId = useId();
+  const fieldLabelId = useId();
+  const fieldTriggerId = useId();
   const valueInputRef = useRef<HTMLInputElement>(null);
+
+  const fieldOptions = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      fields.map((field) => ({
+        detail: field.type,
+        id: field.key,
+        label: field.name,
+        searchText: `${field.name} ${field.key} ${field.type}`,
+      })),
+    [fields]
+  );
 
   const initial = initialFilterState(
     fields,
@@ -357,16 +372,30 @@ export const FieldFilterDialog = ({
         noValidate
         onSubmit={handleSubmit}
       >
-        <LabeledSelect
-          className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-          items={fields.map((field) => ({
-            label: field.name,
-            value: field.key,
-          }))}
-          label="Custom field"
-          onValueChange={(next) => handleFieldChange(String(next))}
-          value={selectedField?.key ?? ""}
-        />
+        <div className="flex flex-col gap-1">
+          <label
+            className="text-sm font-medium text-kumo-strong"
+            htmlFor={fieldTriggerId}
+            id={fieldLabelId}
+          >
+            Custom field
+          </label>
+          <SearchablePicker
+            aria-labelledby={fieldLabelId}
+            emptyMessage="No matching custom fields"
+            id={fieldTriggerId}
+            itemPlural="custom fields"
+            itemSingular="custom field"
+            label="Custom field"
+            mode="single"
+            onSelect={handleFieldChange}
+            options={fieldOptions}
+            searchPlaceholder="Search custom fields"
+            triggerClassName="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+            triggerValue={selectedField?.name ?? "Choose a field"}
+            value={selectedField?.key}
+          />
+        </div>
 
         <LabeledSelect
           className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"

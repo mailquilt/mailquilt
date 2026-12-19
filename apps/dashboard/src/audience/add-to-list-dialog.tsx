@@ -1,4 +1,4 @@
-import { Banner, Radio } from "@cloudflare/kumo";
+import { Banner } from "@cloudflare/kumo";
 import type {
   AddedToList,
   ContactId,
@@ -7,10 +7,12 @@ import type {
   Organization,
 } from "@repo/domain";
 import { Array as Arr } from "effect";
-import { useId, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
+import { SearchablePickerList } from "../layout/searchable-picker.tsx";
+import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useAddToList } from "./audience-api.ts";
 import { formatCount } from "./format.ts";
@@ -87,12 +89,23 @@ export const AddToListDialog = ({
   const add = useAddToList(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [chosen, setChosen] = useState<ListId | undefined>(lists[0]?.id);
   const [displayCount, setDisplayCount] = useState(contactIds.length);
 
   if (contactIds.length > 0 && contactIds.length !== displayCount) {
     setDisplayCount(contactIds.length);
   }
+
+  const options = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      lists.map((candidate) => ({
+        detail: `${formatCount(candidate.subscriptions.subscribed)} subscribed`,
+        id: candidate.id,
+        label: candidate.name,
+      })),
+    [lists]
+  );
 
   const list = lists.find((candidate) => candidate.id === chosen) ?? lists[0];
   const selectedId = list?.id;
@@ -104,6 +117,7 @@ export const AddToListDialog = ({
       description={addToListDescription(list)}
       finalFocus={finalFocus}
       formId={formId}
+      initialFocus={searchInputRef}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
@@ -141,8 +155,17 @@ export const AddToListDialog = ({
             variant="error"
           />
         ) : null}
-        <Radio.Group
-          onValueChange={(value) => {
+        <SearchablePickerList
+          emptyMessage={
+            lists.length === 0 ? "No lists yet" : "No matching lists"
+          }
+          inputRef={searchInputRef}
+          itemPlural="lists"
+          itemSingular="list"
+          label="Lists"
+          maxHeight={240}
+          mode="single"
+          onSelect={(value) => {
             const matched = lists.find((candidate) => candidate.id === value);
             setChosen(matched?.id);
 
@@ -150,23 +173,10 @@ export const AddToListDialog = ({
               add.reset();
             }
           }}
-          value={selectedId ?? ""}
-        >
-          <Radio.Legend className="sr-only">List</Radio.Legend>
-          <ul className="-mx-1 flex max-h-64 flex-col overflow-y-auto px-1 wrap-anywhere">
-            {lists.map((candidate) => (
-              <li
-                className="flex min-h-11 shrink-0 items-center gap-3 border-b border-kumo-hairline py-2 first:border-t"
-                key={candidate.id}
-              >
-                <Radio.Item label={candidate.name} value={candidate.id} />
-                <span className="ml-auto shrink-0 text-sm text-kumo-subtle tabular-nums">
-                  {formatCount(candidate.subscriptions.subscribed)} subscribed
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Radio.Group>
+          options={options}
+          searchPlaceholder="Search lists"
+          value={selectedId}
+        />
       </form>
     </ActionDialog>
   );

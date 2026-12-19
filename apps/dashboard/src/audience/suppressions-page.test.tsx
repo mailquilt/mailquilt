@@ -431,7 +431,7 @@ describe("suppressions page", () => {
       csvFile(["Billing contact,Email", "billing@example.com,ada@example.com"])
     );
     fireEvent.click(
-      await screen.findByRole("combobox", { name: "Addresses from column" })
+      await screen.findByRole("button", { name: "Addresses from column" })
     );
 
     const billing = await screen.findByRole("option", {
