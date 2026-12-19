@@ -25,6 +25,7 @@ import type {
 } from "@repo/domain";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Predicate, Schema } from "effect";
+import type { RefObject } from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
@@ -362,6 +363,7 @@ const EventPropertyFilterRow = ({
   onRemove,
   propertyKeyError,
   propertyKeyErrorId,
+  propertyKeyRef,
   propertyValueError,
   propertyValueErrorId,
   rule,
@@ -371,6 +373,7 @@ const EventPropertyFilterRow = ({
   onRemove: () => void;
   propertyKeyError?: string;
   propertyKeyErrorId: string;
+  propertyKeyRef: RefObject<HTMLInputElement | null>;
   propertyValueError?: string;
   propertyValueErrorId: string;
   rule: DraftRule;
@@ -382,7 +385,7 @@ const EventPropertyFilterRow = ({
           Property
         </span>
         <button
-          className="mq-press inline-flex min-h-7 cursor-pointer items-center rounded-md px-1.5 text-xs font-medium whitespace-nowrap text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus sm:order-10 sm:ml-auto sm:min-h-8 sm:px-2"
+          className="mq-press inline-flex min-h-7 cursor-pointer items-center rounded-md px-1.5 text-sm font-medium whitespace-nowrap text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus sm:order-10 sm:ml-auto sm:min-h-8 sm:px-2"
           onClick={onRemove}
           type="button"
         >
@@ -397,16 +400,16 @@ const EventPropertyFilterRow = ({
         aria-label="Property name"
         autoCapitalize="none"
         autoCorrect="off"
-        className="h-9 w-full text-sm max-sm:text-lg sm:w-[10.5rem] pointer-coarse:text-lg"
+        className={`h-9 w-full text-sm max-sm:text-lg sm:w-[10.5rem] pointer-coarse:text-lg${propertyKeyError === undefined ? "" : " !ring-kumo-danger"}`}
         onBlur={() => onBlurField("propertyKey")}
         onChange={(event) =>
           onChange({ ...rule, eventPropertyKey: event.target.value })
         }
         placeholder="Property name"
+        ref={propertyKeyRef}
         spellCheck={false}
         type="text"
         value={rule.eventPropertyKey ?? ""}
-        variant={propertyKeyError === undefined ? "default" : "error"}
       />
       <span className="text-sm text-kumo-subtle">equals</span>
       <Input
@@ -415,7 +418,7 @@ const EventPropertyFilterRow = ({
         }
         aria-invalid={propertyValueError !== undefined || undefined}
         aria-label="Property value"
-        className="h-9 w-full text-sm max-sm:text-lg sm:w-[11.5rem] pointer-coarse:text-lg"
+        className={`h-9 w-full text-sm max-sm:text-lg sm:w-[11.5rem] pointer-coarse:text-lg${propertyValueError === undefined ? "" : " !ring-kumo-danger"}`}
         onBlur={() => onBlurField("propertyValue")}
         onChange={(event) =>
           onChange({ ...rule, eventPropertyValue: event.target.value })
@@ -423,7 +426,6 @@ const EventPropertyFilterRow = ({
         placeholder="Value"
         type="text"
         value={rule.eventPropertyValue ?? ""}
-        variant={propertyValueError === undefined ? "default" : "error"}
       />
     </div>
     {propertyKeyError === undefined ? null : (
@@ -474,6 +476,34 @@ const EventRuleRefinements = ({
     rule.eventWindow === "within_last" ? "within_last" : "any_time";
 
   const propertyEnabled = rule.eventPropertyEnabled === true;
+  const addPropertyRef = useRef<HTMLButtonElement>(null);
+  const propertyKeyRef = useRef<HTMLInputElement>(null);
+  const pendingFocusRef = useRef<"add" | "key" | null>(null);
+
+  useEffect(() => {
+    if (pendingFocusRef.current === "key" && propertyEnabled) {
+      pendingFocusRef.current = null;
+      propertyKeyRef.current?.focus();
+    } else if (pendingFocusRef.current === "add" && !propertyEnabled) {
+      pendingFocusRef.current = null;
+      addPropertyRef.current?.focus();
+    }
+  }, [propertyEnabled]);
+
+  const handleEnableProperty = () => {
+    pendingFocusRef.current = "key";
+    onChange({
+      ...rule,
+      eventPropertyEnabled: true,
+      eventPropertyKey: rule.eventPropertyKey ?? "",
+      eventPropertyValue: rule.eventPropertyValue ?? "",
+    });
+  };
+
+  const handleRemoveProperty = () => {
+    pendingFocusRef.current = "add";
+    onRemoveProperty();
+  };
 
   const handleWindowChange = (nextWindow: string) => {
     if (nextWindow === "within_last") {
@@ -522,7 +552,7 @@ const EventRuleRefinements = ({
               }
               aria-invalid={daysError !== undefined || undefined}
               aria-label="Days"
-              className="h-9 w-20 text-sm tabular-nums max-sm:w-[4.5rem] max-sm:text-lg pointer-coarse:text-lg"
+              className={`h-9 w-20 text-sm tabular-nums max-sm:w-[4.5rem] max-sm:text-lg pointer-coarse:text-lg${daysError === undefined ? "" : " !ring-kumo-danger"}`}
               max={MAX_SEGMENT_RELATIVE_DAYS}
               min={1}
               onBlur={() => onBlurField("days")}
@@ -532,7 +562,6 @@ const EventRuleRefinements = ({
               placeholder="30"
               type="number"
               value={rule.eventDays ?? "30"}
-              variant={daysError === undefined ? "default" : "error"}
             />
             <span className="text-sm text-kumo-subtle">days</span>
           </div>
@@ -541,14 +570,8 @@ const EventRuleRefinements = ({
         {propertyEnabled ? null : (
           <button
             className="mq-press inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 text-sm font-medium text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:pl-0"
-            onClick={() =>
-              onChange({
-                ...rule,
-                eventPropertyEnabled: true,
-                eventPropertyKey: rule.eventPropertyKey ?? "",
-                eventPropertyValue: rule.eventPropertyValue ?? "",
-              })
-            }
+            onClick={handleEnableProperty}
+            ref={addPropertyRef}
             type="button"
           >
             <PlusIcon aria-hidden="true" className="size-3.5" />
@@ -567,9 +590,10 @@ const EventRuleRefinements = ({
         <EventPropertyFilterRow
           onBlurField={onBlurField}
           onChange={onChange}
-          onRemove={onRemoveProperty}
+          onRemove={handleRemoveProperty}
           propertyKeyError={propertyKeyError}
           propertyKeyErrorId={propertyKeyErrorId}
+          propertyKeyRef={propertyKeyRef}
           propertyValueError={propertyValueError}
           propertyValueErrorId={propertyValueErrorId}
           rule={rule}
@@ -695,7 +719,7 @@ const EventRuleRow = ({
             aria-label="Event name"
             autoCapitalize="none"
             autoCorrect="off"
-            className="h-9 text-sm max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg"
+            className={`h-9 text-sm max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg${visibleEventNameError === undefined ? "" : " !ring-kumo-danger"}`}
             maxLength={64}
             onBlur={() => handleBlurField("eventName")}
             onChange={(event) =>
@@ -705,7 +729,6 @@ const EventRuleRow = ({
             spellCheck={false}
             type="text"
             value={rule.value}
-            variant={visibleEventNameError === undefined ? "default" : "error"}
           />
 
           <button

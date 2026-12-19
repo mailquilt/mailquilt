@@ -717,4 +717,75 @@ layer(TestApp, { timeout: "2 minutes" })("Events API", (test) => {
         );
       })
   );
+
+  test.effect(
+    "deduplicates concurrent replays cleanly when an unexpired idempotency entry was orphaned by Contact deletion",
+    () =>
+      Effect.gen(function* concurrentOrphanedIdempotencyReplay() {
+        const { client, params } = yield* ownOrganization;
+        const email = uniqueEmail();
+        const idempotencyKey = `orphan-race-${uniqueEmail()}`;
+
+        const originalContact = yield* client.contacts.create({
+          params,
+          payload: { email },
+        });
+
+        const first = yield* client.events.create({
+          params,
+          payload: {
+            contactId: originalContact.id,
+            idempotencyKey,
+            name: "order_placed",
+          },
+        });
+
+        yield* client.contacts.remove({
+          params: { ...params, contactId: originalContact.id },
+        });
+
+        const replacementContact = yield* client.contacts.create({
+          params,
+          payload: { email },
+        });
+
+        const concurrentReplays = yield* Effect.all(
+          Array.from({ length: 8 }, () =>
+            client.events.create({
+              params,
+              payload: {
+                contactId: replacementContact.id,
+                idempotencyKey,
+                name: "order_placed",
+              },
+            })
+          ),
+          { concurrency: "unbounded" }
+        );
+
+        const uniqueIds = new Set(concurrentReplays.map((event) => event.id));
+
+        assert.strictEqual(uniqueIds.size, 1);
+        assert.notStrictEqual(concurrentReplays[0]?.id, first.id);
+
+        const followUp = yield* client.events.create({
+          params,
+          payload: {
+            contactId: replacementContact.id,
+            idempotencyKey,
+            name: "order_placed",
+          },
+        });
+
+        assert.strictEqual(followUp.id, concurrentReplays[0]?.id);
+
+        const listed = yield* client.events.listForContact({
+          params: { ...params, contactId: replacementContact.id },
+          query: {},
+        });
+
+        assert.strictEqual(listed.total, 1);
+        assert.strictEqual(listed.events[0]?.id, concurrentReplays[0]?.id);
+      })
+  );
 });

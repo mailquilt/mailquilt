@@ -632,4 +632,45 @@ describe("Segment builder pages", () => {
       name: "Active wholesale buyers",
     });
   });
+
+  it("transfers focus cleanly when toggling Filter by property and Remove property", async () => {
+    server.use(...mockBuilderEndpoints());
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await screen.findByText("ada@lovelace.example");
+
+    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Search attribute" }),
+      {
+        target: { value: "Event" },
+      }
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Event" }));
+
+    const addPropertyButton = await screen.findByRole("button", {
+      name: "Filter by property",
+    });
+
+    addPropertyButton.focus();
+    fireEvent.click(addPropertyButton);
+
+    const propertyNameInput = await screen.findByLabelText("Property name");
+
+    expect(document.activeElement).toBe(propertyNameInput);
+
+    const removePropertyButton = screen.getByRole("button", {
+      name: "Remove property",
+    });
+
+    removePropertyButton.focus();
+    fireEvent.click(removePropertyButton);
+
+    const restoredAddButton = await screen.findByRole("button", {
+      name: "Filter by property",
+    });
+
+    expect(document.activeElement).toBe(restoredAddButton);
+  });
 });

@@ -152,4 +152,57 @@ describe("segment-summary event predicates", () => {
       propertyValue: undefined,
     });
   });
+
+  it("round-trips empty strings and scientific-notation numbers and flags escaped NUL bytes inline", () => {
+    const definition = decodeDefinition({
+      match: "all",
+      rules: [
+        {
+          eventName: "form_submitted",
+          kind: "event",
+          operator: "occurred",
+          property: { key: "referrer", value: "" },
+        },
+        {
+          eventName: "metric_recorded",
+          kind: "event",
+          operator: "occurred",
+          property: { key: "delta", value: 1e-7 },
+        },
+        {
+          eventName: "metric_recorded",
+          kind: "event",
+          operator: "occurred",
+          property: { key: "scale", value: 1e21 },
+        },
+        {
+          eventName: "code_entered",
+          kind: "event",
+          operator: "occurred",
+          property: { key: "raw", value: "1e-7" },
+        },
+      ],
+    });
+
+    const draft = definitionToDraft(definition);
+
+    expect(hasInvalidEventRule(draft)).toBeFalsy();
+    expect(compileDraftDefinition(draft, CONTEXT)).toStrictEqual({
+      definition,
+      ok: true,
+    });
+
+    expect(
+      validateEventRule({
+        attribute: "event",
+        eventPropertyEnabled: true,
+        eventPropertyKey: "note",
+        eventPropertyValue: String.raw`"x\u0000y"`,
+        eventWindow: "any_time",
+        id: "rule_nul",
+        operator: "occurred",
+        value: "order_placed",
+      }).propertyValue
+    ).toBe("Property values cannot contain null characters.");
+  });
 });

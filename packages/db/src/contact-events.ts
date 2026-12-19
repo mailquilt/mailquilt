@@ -73,7 +73,7 @@ export const ContactEventsLive = Layer.effect(
             ${organization},
             ${idempotencyKey},
             ${candidateEventId},
-            now(),
+            date_trunc('milliseconds', now()),
             now() + make_interval(hours => ${EVENT_IDEMPOTENCY_TTL_HOURS})
           )
           on conflict (organization_id, idempotency_key) do update
@@ -130,7 +130,7 @@ export const ContactEventsLive = Layer.effect(
           )
           .pipe(Effect.orDie);
 
-        return eventRow;
+        return { event: eventRow, ledgerEventId: ledger.eventId };
       });
 
     const resolveOrCreateContact = (
@@ -317,21 +317,30 @@ export const ContactEventsLive = Layer.effect(
                 let occurredAt: Date | undefined;
 
                 if (input.idempotencyKey !== undefined) {
-                  let claimed = yield* claimIdempotencyKey(
-                    organization,
-                    input.idempotencyKey,
-                    candidateEventId
-                  );
+                  for (;;) {
+                    const claimed = yield* claimIdempotencyKey(
+                      organization,
+                      input.idempotencyKey,
+                      candidateEventId
+                    );
 
-                  if (claimed === undefined) {
-                    const replayed = yield* loadReplayedEvent(
+                    if (claimed !== undefined) {
+                      occurredAt = claimed.event_occurred_at;
+                      break;
+                    }
+
+                    const existing = yield* loadReplayedEvent(
                       organization,
                       input.idempotencyKey
                     );
 
-                    if (replayed !== undefined) {
+                    if (existing === undefined) {
+                      continue;
+                    }
+
+                    if (existing.event !== undefined) {
                       const event = yield* decodeContactEvent(
-                        toContactEventValue(replayed)
+                        toContactEventValue(existing.event)
                       ).pipe(Effect.orDie);
 
                       return { deduplicated: true, event } as const;
@@ -348,19 +357,15 @@ export const ContactEventsLive = Layer.effect(
                           eq(
                             contactEventIdempotency.idempotencyKey,
                             input.idempotencyKey
+                          ),
+                          eq(
+                            contactEventIdempotency.eventId,
+                            existing.ledgerEventId
                           )
                         )
                       )
                       .pipe(Effect.orDie);
-
-                    claimed = yield* claimIdempotencyKey(
-                      organization,
-                      input.idempotencyKey,
-                      candidateEventId
-                    );
                   }
-
-                  occurredAt = claimed?.event_occurred_at;
                 }
 
                 const contactId = yield* resolveOrCreateContact(

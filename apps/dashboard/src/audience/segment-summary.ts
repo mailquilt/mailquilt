@@ -80,7 +80,8 @@ const MAX_EVENT_NAME_LENGTH = 64;
 
 const MAX_EVENT_PROPERTY_KEY_LENGTH = 128;
 
-const NUMERIC_LITERAL_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u;
+const NUMERIC_LITERAL_PATTERN =
+  /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/u;
 
 const RESERVED_EVENT_PROPERTY_KEYS = new Set([
   "__proto__",
@@ -552,6 +553,7 @@ const formatEventPropertyValue = (value: string | number | boolean | null) => {
   }
 
   if (
+    value === "" ||
     value === "true" ||
     value === "false" ||
     value === "null" ||
@@ -1064,7 +1066,9 @@ const validateEventPropertyValueField = (rule: DraftRule) => {
     return "Enter a value for the property filter, or remove the property filter.";
   }
 
-  if (trimmed.includes("\0")) {
+  const parsed = parseEventPropertyValue(trimmed);
+
+  if (Predicate.isString(parsed) && parsed.includes("\0")) {
     return "Property values cannot contain null characters.";
   }
 };
