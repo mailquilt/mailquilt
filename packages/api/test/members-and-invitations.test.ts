@@ -1934,143 +1934,148 @@ layer(TestApp, { timeout: "2 minutes" })(
           const organizationId = organization.id;
           const params = { organizationId };
 
-          const list = yield* owner.lists.create({
-            params,
-            payload: { name: "News" },
-          });
-
-          const tag = yield* owner.tags.create({
-            params,
-            payload: { name: "Role Tag" },
-          });
-
-          const segment = yield* owner.segments.create({
-            params,
-            payload: {
-              definition: {
-                match: "all",
-                rules: [{ kind: "opted_out", operator: "eq", value: false }],
-              },
-              name: "Role Segment",
-            },
-          });
-
-          const contactField = yield* owner.contactFields.create({
-            params,
-            payload: { key: "company", name: "Company", type: "text" },
-          });
-
-          const contactImport = yield* owner.contactImports.upload({
-            params,
-            payload: Stream.make(
-              new TextEncoder().encode(`email\n${uniqueEmail()}\n`)
-            ),
-            query: { filename: "members.csv" },
-          });
-
-          const contact = yield* owner.contacts.create({
-            params,
-            payload: { email: uniqueEmail(), listIds: [list.id] },
-          });
-
-          const connection = yield* owner.providerConnections.create({
-            params,
-            payload: sampleSmtp,
-          });
-
-          const campaign = yield* owner.campaigns.create({
-            params,
-            payload: {
-              ...sampleCampaign,
-              excludedListIds: [],
-              listIds: [list.id],
-              providerConnectionId: connection.id,
-            },
-          });
-
-          const sendingDomain = yield* owner.sendingDomains.create({
-            params,
-            payload: { dkimSelectors: ["s1"], domain: "acme.example" },
-          });
-
-          const setupSession =
-            yield* owner.providerConnections.createSesSetupSession({
-              params,
-              payload: { region: "eu-west-1" },
-            });
-
-          yield* owner.suppressions.add({
-            params,
-            payload: { emails: [uniqueEmail()] },
-          });
-
-          const [suppression] = (yield* owner.suppressions.list({
-            params,
-            query: {},
-          })).suppressions;
-
-          const adminUser = yield* inviteAndAccept(
-            owner,
-            organizationId,
-            "admin"
-          );
-
-          const memberUser = yield* inviteAndAccept(
-            owner,
-            organizationId,
-            "member"
-          );
-
-          const pendingInvite = yield* owner.invitations.create({
-            params,
-            payload: { email: uniqueEmail(), role: "member" },
-          });
-
-          const createdApiKey = yield* owner.apiKeys.create({
-            params,
-            payload: { name: "Role test key", scopes: ["contacts:read"] },
-          });
-
-          const image = yield* owner.images.upload({
-            params,
-            payload: Stream.make(samplePng),
-            query: { filename: "banner.png" },
-          });
-
-          const template = yield* owner.templates.create({
-            params,
-            payload: {
-              format: "html",
-              html: "<p>Role test</p>",
-              name: "Role test",
-              subject: "Role test",
-            },
-          });
-
-          const incomingWebhook = yield* owner.incomingWebhooks.create({
-            params,
-            payload: {
-              authMode: "hmac-typeform",
-              name: "Role Setup Hook",
-              secret: Redacted.make("role_setup_secret"),
-            },
-          });
-
-          const automation = yield* owner.automations.create({
-            params,
-            payload: {
-              definition: {
-                entryStepId: "step_exit",
-                steps: [{ id: "step_exit", kind: "exit" }],
-                trigger: {
-                  kind: "list_joined",
-                  listId: list.id,
-                  reEntry: "once",
+          const [
+            list,
+            tag,
+            segment,
+            contactField,
+            contactImport,
+            connection,
+            sendingDomain,
+            setupSession,
+            _addedSuppression,
+            adminUser,
+            memberUser,
+            pendingInvite,
+            createdApiKey,
+            image,
+            template,
+            incomingWebhook,
+          ] = yield* Effect.all(
+            [
+              owner.lists.create({
+                params,
+                payload: { name: "News" },
+              }),
+              owner.tags.create({
+                params,
+                payload: { name: "Role Tag" },
+              }),
+              owner.segments.create({
+                params,
+                payload: {
+                  definition: {
+                    match: "all",
+                    rules: [
+                      { kind: "opted_out", operator: "eq", value: false },
+                    ],
+                  },
+                  name: "Role Segment",
                 },
-              },
-              name: "Role Setup Automation",
-            },
-          });
+              }),
+              owner.contactFields.create({
+                params,
+                payload: { key: "company", name: "Company", type: "text" },
+              }),
+              owner.contactImports.upload({
+                params,
+                payload: Stream.make(
+                  new TextEncoder().encode(`email\n${uniqueEmail()}\n`)
+                ),
+                query: { filename: "members.csv" },
+              }),
+              owner.providerConnections.create({
+                params,
+                payload: sampleSmtp,
+              }),
+              owner.sendingDomains.create({
+                params,
+                payload: { dkimSelectors: ["s1"], domain: "acme.example" },
+              }),
+              owner.providerConnections.createSesSetupSession({
+                params,
+                payload: { region: "eu-west-1" },
+              }),
+              owner.suppressions.add({
+                params,
+                payload: { emails: [uniqueEmail()] },
+              }),
+              inviteAndAccept(owner, organizationId, "admin"),
+              inviteAndAccept(owner, organizationId, "member"),
+              owner.invitations.create({
+                params,
+                payload: { email: uniqueEmail(), role: "member" },
+              }),
+              owner.apiKeys.create({
+                params,
+                payload: { name: "Role test key", scopes: ["contacts:read"] },
+              }),
+              owner.images.upload({
+                params,
+                payload: Stream.make(samplePng),
+                query: { filename: "banner.png" },
+              }),
+              owner.templates.create({
+                params,
+                payload: {
+                  format: "html",
+                  html: "<p>Role test</p>",
+                  name: "Role test",
+                  subject: "Role test",
+                },
+              }),
+              owner.incomingWebhooks.create({
+                params,
+                payload: {
+                  authMode: "hmac-typeform",
+                  name: "Role Setup Hook",
+                  secret: Redacted.make("role_setup_secret"),
+                },
+              }),
+            ],
+            { concurrency: 8 }
+          );
+
+          const [contact, campaign, suppressionsPage, automation] =
+            yield* Effect.all(
+              [
+                owner.contacts.create({
+                  params,
+                  payload: { email: uniqueEmail(), listIds: [list.id] },
+                }),
+                owner.campaigns.create({
+                  params,
+                  payload: {
+                    ...sampleCampaign,
+                    excludedListIds: [],
+                    listIds: [list.id],
+                    providerConnectionId: connection.id,
+                  },
+                }),
+                owner.suppressions.list({
+                  params,
+                  query: {},
+                }),
+                owner.automations.create({
+                  params,
+                  payload: {
+                    definition: {
+                      entryStepId: "step_exit",
+                      steps: [{ id: "step_exit", kind: "exit" }],
+                      trigger: {
+                        kind: "list_joined",
+                        listId: list.id,
+                        reEntry: "once",
+                      },
+                    },
+                    name: "Role Setup Automation",
+                  },
+                }),
+              ],
+              { concurrency: 4 }
+            );
+
+          const [suppression] = suppressionsPage.suppressions;
 
           const target: RoleTarget = {
             apiKeyId: createdApiKey.apiKey.id,
