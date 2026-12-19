@@ -32,6 +32,7 @@ import { Database } from "./database.ts";
 import {
   campaignLists,
   campaigns,
+  contactConsentEvents,
   contacts,
   lists,
   providerConnections,
@@ -244,7 +245,7 @@ export const ListsLive = Layer.effect(
         .pipe(Effect.orDie);
 
     return {
-      addContacts: (listId, contactIds, onPending) =>
+      addContacts: (listId, contactIds, onPending, source = "member") =>
         db
           .transaction(() =>
             Effect.gen(function* addContacts() {
@@ -313,7 +314,7 @@ export const ListsLive = Layer.effect(
                       .insert(subscriptions)
                       .values(
                         toAdd.map((contactId, index) => ({
-                          consentSource: list.doubleOptIn ? null : "member",
+                          consentSource: list.doubleOptIn ? null : source,
                           consentedAt: list.doubleOptIn ? null : sql`now()`,
                           contactId,
                           id: ids[index] ?? "",
@@ -327,6 +328,23 @@ export const ListsLive = Layer.effect(
                       })
                       .returning({ contactId: subscriptions.contactId })
                       .pipe(Effect.orDie);
+
+              if (added.length > 0) {
+                yield* db
+                  .insert(contactConsentEvents)
+                  .values(
+                    added.map((row) => ({
+                      action: "subscribed",
+                      contactId: row.contactId,
+                      ipAddress: null,
+                      listId,
+                      organizationId: organization,
+                      source,
+                      userAgent: null,
+                    }))
+                  )
+                  .pipe(Effect.orDie);
+              }
 
               if (list.doubleOptIn && added.length > 0) {
                 yield* onPending(

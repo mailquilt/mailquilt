@@ -2,6 +2,7 @@ import { currentOrganizationId, SignupForms } from "@repo/core";
 import type { PublicSignupForm, SavedSignupForm } from "@repo/core";
 import {
   ContactIdSchema,
+  EMPTY_CONSENT_PROOF,
   ListIdSchema,
   ListNotFound,
   newContactId,
@@ -16,6 +17,7 @@ import { SecureRandom } from "effect/crypto";
 import { Database } from "./database.ts";
 import { isUniqueConstraintViolation } from "./pg-errors.ts";
 import {
+  contactConsentEvents,
   contacts,
   lists,
   organizations,
@@ -143,7 +145,7 @@ export const SignupFormsLive = Layer.effect(
           return toSavedSignupForm(row);
         }),
 
-      subscribe: (slug, email, onPending) =>
+      subscribe: (slug, email, onPending, proof = EMPTY_CONSENT_PROOF) =>
         db
           .transaction(() =>
             Effect.gen(function* recordPublicSignup() {
@@ -250,12 +252,27 @@ export const SignupFormsLive = Layer.effect(
                 .returning({ contactId: subscriptions.contactId })
                 .pipe(Effect.orDie);
 
-              if (list.doubleOptIn && inserted !== undefined) {
-                yield* onPending({
-                  contactId: ContactIdSchema.make(inserted.contactId),
-                  listId,
-                  organizationId,
-                });
+              if (inserted !== undefined) {
+                yield* db
+                  .insert(contactConsentEvents)
+                  .values({
+                    action: "subscribed",
+                    contactId: inserted.contactId,
+                    ipAddress: proof.ipAddress,
+                    listId,
+                    organizationId,
+                    source: "signup-form",
+                    userAgent: proof.userAgent,
+                  })
+                  .pipe(Effect.orDie);
+
+                if (list.doubleOptIn) {
+                  yield* onPending({
+                    contactId: ContactIdSchema.make(inserted.contactId),
+                    listId,
+                    organizationId,
+                  });
+                }
               }
 
               return Option.some({

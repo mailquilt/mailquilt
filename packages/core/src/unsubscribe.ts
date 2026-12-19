@@ -1,9 +1,15 @@
 import {
   CampaignIdSchema,
   ContactIdSchema,
+  EMPTY_CONSENT_PROOF,
   OrganizationIdSchema,
 } from "@repo/domain";
-import type { CampaignId, ContactId, OrganizationId } from "@repo/domain";
+import type {
+  CampaignId,
+  ConsentProof,
+  ContactId,
+  OrganizationId,
+} from "@repo/domain";
 import { Context, Effect, Option, Schema } from "effect";
 
 import { CurrentOrganization } from "./current-organization.ts";
@@ -30,6 +36,17 @@ export interface Unsubscription {
   readonly optedOut: boolean;
 }
 
+type UnsubscribeConsentSource =
+  | "one-click"
+  | "preferences"
+  | "unsubscribe-link";
+
+/** Options recorded alongside an unsubscribe or opt-out transition. */
+export interface UnsubscribeWriteOptions {
+  readonly proof?: ConsentProof;
+  readonly source?: UnsubscribeConsentSource;
+}
+
 /**
  * Port: the Subscriptions and Opt-outs an unsubscribe link acts on, in the
  * Organization it names.
@@ -49,12 +66,14 @@ export class Unsubscribes extends Context.Service<
     /** Unsubscribes the Contact from every List the Campaign targeted. */
     readonly unsubscribe: (
       campaignId: CampaignId,
-      contactId: ContactId
+      contactId: ContactId,
+      options?: UnsubscribeWriteOptions
     ) => Effect.Effect<void, never, CurrentOrganizationTag>;
     /** Records the Contact's Opt-out, if they haven't one already, and attributes the unsubscribe to `campaignId` when coming from a Campaign's link. */
     readonly optOut: (
       contactId: ContactId,
-      campaignId?: CampaignId
+      campaignId?: CampaignId,
+      options?: UnsubscribeWriteOptions
     ) => Effect.Effect<void, never, CurrentOrganizationTag>;
   }
 >()("@repo/core/Unsubscribes") {}
@@ -144,25 +163,43 @@ export const unsubscribePage = (token: string) =>
   });
 
 /** Unsubscribes the link's Contact from every List its Campaign targeted. */
-export const unsubscribe = (token: string) =>
+export const unsubscribe = (
+  token: string,
+  options?: {
+    readonly oneClick?: boolean;
+    readonly proof?: ConsentProof;
+  }
+) =>
   Effect.gen(function* unsubscribeFromCampaign() {
     const target = yield* targetOf(token);
     const unsubscribes = yield* Unsubscribes;
 
     yield* foundFor(target);
     yield* unsubscribes
-      .unsubscribe(target.campaignId, target.contactId)
+      .unsubscribe(target.campaignId, target.contactId, {
+        proof: options?.proof ?? EMPTY_CONSENT_PROOF,
+        source: options?.oneClick ? "one-click" : "unsubscribe-link",
+      })
       .pipe(inOrganizationOf(target));
   });
 
 /** Records an Opt-out for the link's Contact: no more Campaigns from the Organization. */
-export const stopAllEmail = (token: string) =>
+export const stopAllEmail = (
+  token: string,
+  options?: {
+    readonly oneClick?: boolean;
+    readonly proof?: ConsentProof;
+  }
+) =>
   Effect.gen(function* optOutOfOrganization() {
     const target = yield* targetOf(token);
     const unsubscribes = yield* Unsubscribes;
 
     yield* foundFor(target);
     yield* unsubscribes
-      .optOut(target.contactId, target.campaignId)
+      .optOut(target.contactId, target.campaignId, {
+        proof: options?.proof ?? EMPTY_CONSENT_PROOF,
+        source: options?.oneClick ? "one-click" : "unsubscribe-link",
+      })
       .pipe(inOrganizationOf(target));
   });

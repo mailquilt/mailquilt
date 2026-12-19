@@ -39,6 +39,11 @@ const contactsKey = (organizationId: OrganizationId) =>
 const contactKey = (organizationId: OrganizationId, contactId: ContactId) =>
   [...contactsKey(organizationId), "detail", contactId] as const;
 
+const contactConsentEventsKey = (
+  organizationId: OrganizationId,
+  contactId: ContactId
+) => [...contactKey(organizationId, contactId), "consent-events"] as const;
+
 const contactFieldsKey = (organizationId: OrganizationId) =>
   [...audienceKey(organizationId), "contact-fields"] as const;
 
@@ -186,6 +191,27 @@ export const useContact = (
         signal
       ),
     queryKey: contactKey(organizationId, contactId),
+  });
+
+/**
+ * Append-only consent audit log for one Contact, newest first. Returns an
+ * empty list on `ContactNotFound` so the parent contact query owns the
+ * missing-contact state.
+ */
+export const useContactConsentEvents = (
+  organizationId: OrganizationId,
+  contactId: ContactId
+) =>
+  useQuery({
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.contacts
+            .consentEvents({ params: { contactId, organizationId } })
+            .pipe(Effect.catchTag("ContactNotFound", () => Effect.succeed([]))),
+        signal
+      ),
+    queryKey: contactConsentEventsKey(organizationId, contactId),
   });
 
 /** Every List in the Organization, oldest first, with its counts. */

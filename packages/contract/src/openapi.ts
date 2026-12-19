@@ -74,6 +74,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["contactImports.upload", requireScope("contacts:write")],
   ["contacts.addTag", requireAnyScope("contacts:write", "tags:write")],
   ["contacts.attachTags", requireAnyScope("contacts:write", "tags:write")],
+  ["contacts.consentEvents", requireScope("contacts:read")],
   [
     "contacts.create",
     requireScope("contacts:write", [
@@ -81,6 +82,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
     ]),
   ],
   ["contacts.detachTags", requireAnyScope("contacts:write", "tags:write")],
+  ["contacts.exportContact", requireScope("contacts:read")],
   ["contacts.get", requireScope("contacts:read")],
   [
     "contacts.list",
@@ -452,6 +454,22 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Returns a single Contact with its custom fields, Subscriptions (with List names and statuses), Tags, Opt-out state, Suppression state, and engagement summary.",
       summary: "Get a Contact",
+    },
+  ],
+  [
+    "contacts.consentEvents",
+    {
+      description:
+        "Returns the append-only consent audit log for a single Contact, newest first, including action, source, List reference, and recorded proof (trusted client IP and scrubbed User-Agent on public recipient actions).",
+      summary: "List Contact consent events",
+    },
+  ],
+  [
+    "contacts.exportContact",
+    {
+      description:
+        "Downloads a single-Contact GDPR JSON export containing the Contact's profile, custom fields, Tags, Subscriptions, Opt-out and Suppression status, engagement summary, full consent history, and retained delivery events. Does not require a recent sign-in.",
+      summary: "Export a Contact's data (JSON)",
     },
   ],
   [

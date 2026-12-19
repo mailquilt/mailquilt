@@ -1,10 +1,11 @@
 import { currentOrganizationId, Unsubscribes } from "@repo/core";
+import { EMPTY_CONSENT_PROOF } from "@repo/domain";
 import type { CampaignId, ContactId, OrganizationId } from "@repo/domain";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 
 import { Database } from "./database.ts";
-import { contacts } from "./schema.ts";
+import { contactConsentEvents, contacts } from "./schema.ts";
 
 interface UnsubscriptionRow {
   readonly organization_name: string;
@@ -134,18 +135,33 @@ export const UnsubscribesLive = Layer.effect(
           }));
         }).pipe(Effect.orDie),
 
-      optOut: (contactId, campaignId) =>
+      optOut: (contactId, campaignId, options) =>
         db
           .transaction(() =>
             Effect.gen(function* optOut() {
               const organization = yield* currentOrganizationId;
+              const proof = options?.proof ?? EMPTY_CONSENT_PROOF;
+              const source = options?.source ?? "unsubscribe-link";
 
-              yield* db.execute(sql`
+              const { rows } = yield* db.execute<{ readonly id: string }>(sql`
                 update contacts set opted_out_at = now(), updated_at = now()
                 where organization_id = ${organization}
                   and id = ${contactId}
                   and opted_out_at is null
+                returning id
               `);
+
+              if (rows.length > 0) {
+                yield* db.insert(contactConsentEvents).values({
+                  action: "opted_out",
+                  contactId,
+                  ipAddress: proof.ipAddress,
+                  listId: null,
+                  organizationId: organization,
+                  source,
+                  userAgent: proof.userAgent,
+                });
+              }
 
               if (campaignId !== undefined) {
                 yield* recordUnsubscribed(organization, campaignId, contactId);
@@ -154,11 +170,13 @@ export const UnsubscribesLive = Layer.effect(
           )
           .pipe(Effect.orDie),
 
-      unsubscribe: (campaignId, contactId) =>
+      unsubscribe: (campaignId, contactId, options) =>
         db
           .transaction(() =>
             Effect.gen(function* unsubscribe() {
               const organization = yield* currentOrganizationId;
+              const proof = options?.proof ?? EMPTY_CONSENT_PROOF;
+              const source = options?.source ?? "unsubscribe-link";
 
               // WARNING: lock the Contact row before touching Subscriptions to match `PreferencesLive.subscribe` and prevent 40P01 deadlocks.
               yield* db
@@ -172,7 +190,8 @@ export const UnsubscribesLive = Layer.effect(
                 )
                 .for("no key update");
 
-              yield* db.execute(sql`
+              const { rows } = yield* db.execute<{ readonly list_id: string }>(
+                sql`
                 update subscriptions set status = 'unsubscribed', updated_at = now()
                 where organization_id = ${organization}
                   and contact_id = ${contactId}
@@ -183,7 +202,25 @@ export const UnsubscribesLive = Layer.effect(
                       and campaign_id = ${campaignId}
                       and not excluded
                   )
-              `);
+                returning list_id
+              `
+              );
+
+              if (rows.length > 0) {
+                const listIds = rows.map((row) => row.list_id).toSorted();
+
+                yield* db.insert(contactConsentEvents).values(
+                  listIds.map((listId) => ({
+                    action: "unsubscribed",
+                    contactId,
+                    ipAddress: proof.ipAddress,
+                    listId,
+                    organizationId: organization,
+                    source,
+                    userAgent: proof.userAgent,
+                  }))
+                );
+              }
 
               yield* recordUnsubscribed(organization, campaignId, contactId);
             })

@@ -1,4 +1,5 @@
 import type {
+  ConsentProof,
   ContactId,
   ListId,
   ListNotFound,
@@ -9,7 +10,9 @@ import type {
 import {
   CaptchaFailed,
   ContactEmail,
+  normalizeConsentIp,
   RateLimited,
+  scrubConsentUserAgent,
   SignupForm,
   signupFormEmbedHtml,
   SignupFormSlugRequired,
@@ -90,6 +93,7 @@ export interface SubmitSignupFormInput {
   readonly captchaToken: string;
   readonly honeypot: string;
   readonly remoteIp: string | null;
+  readonly userAgent?: string | null | undefined;
 }
 
 /**
@@ -127,7 +131,8 @@ export class SignupForms extends Context.Service<
     readonly subscribe: (
       slug: string,
       email: string,
-      onPending: (pending: PendingSignupSubscription) => Effect.Effect<void>
+      onPending: (pending: PendingSignupSubscription) => Effect.Effect<void>,
+      proof?: ConsentProof
     ) => Effect.Effect<Option.Option<SignupSubmissionResult>>;
   }
 >()("@repo/core/SignupForms") {}
@@ -279,14 +284,23 @@ export const submitSignupForm = (input: SubmitSignupFormInput) =>
 
     const queue = yield* Queue;
 
-    const result = yield* signupForms.subscribe(input.slug, email, (pending) =>
-      queue.enqueue([
-        new SendConfirmationEmail({
-          contactId: pending.contactId,
-          listId: pending.listId,
-          organizationId: pending.organizationId,
-        }),
-      ])
+    const proof: ConsentProof = {
+      ipAddress: normalizeConsentIp(input.remoteIp),
+      userAgent: scrubConsentUserAgent(input.userAgent),
+    };
+
+    const result = yield* signupForms.subscribe(
+      input.slug,
+      email,
+      (pending) =>
+        queue.enqueue([
+          new SendConfirmationEmail({
+            contactId: pending.contactId,
+            listId: pending.listId,
+            organizationId: pending.organizationId,
+          }),
+        ]),
+      proof
     );
 
     if (Option.isNone(result)) {

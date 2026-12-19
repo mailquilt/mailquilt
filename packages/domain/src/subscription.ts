@@ -16,6 +16,7 @@ export const SubscriptionStatusSchema = Schema.Literals([
 export type SubscriptionStatus = typeof SubscriptionStatusSchema.Type;
 
 const ConsentSourceSchema = Schema.Literals([
+  "api",
   "double-opt-in",
   "import",
   "member",

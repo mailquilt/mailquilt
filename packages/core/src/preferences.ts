@@ -1,9 +1,10 @@
 import {
   ContactIdSchema,
+  EMPTY_CONSENT_PROOF,
   ListIdSchema,
   OrganizationIdSchema,
 } from "@repo/domain";
-import type { ContactId, ListId } from "@repo/domain";
+import type { ConsentProof, ContactId, ListId } from "@repo/domain";
 import { Context, Effect, Option, Schema } from "effect";
 
 import { CurrentOrganization } from "./current-organization.ts";
@@ -52,12 +53,14 @@ export class Preferences extends Context.Service<
      */
     readonly subscribe: (
       contactId: ContactId,
-      listId: ListId
+      listId: ListId,
+      proof?: ConsentProof
     ) => Effect.Effect<void, never, CurrentOrganizationTag>;
     /** Unsubscribes the Contact from one of their Lists. */
     readonly unsubscribe: (
       contactId: ContactId,
-      listId: ListId
+      listId: ListId,
+      proof?: ConsentProof
     ) => Effect.Effect<void, never, CurrentOrganizationTag>;
   }
 >()("@repo/core/Preferences") {}
@@ -110,7 +113,8 @@ export const preferencesPage = (token: string) =>
   });
 
 const changeList =
-  (change: "subscribe" | "unsubscribe") => (token: string, list: string) =>
+  (change: "subscribe" | "unsubscribe") =>
+  (token: string, list: string, proof: ConsentProof = EMPTY_CONSENT_PROOF) =>
     Effect.gen(function* changeSubscription() {
       const target = yield* targetOf(token);
 
@@ -121,7 +125,7 @@ const changeList =
       const preferences = yield* Preferences;
 
       yield* foundFor(target);
-      yield* preferences[change](target.contactId, listId).pipe(
+      yield* preferences[change](target.contactId, listId, proof).pipe(
         inOrganizationOf(target)
       );
     });
@@ -133,11 +137,16 @@ export const subscribeToList = changeList("subscribe");
 export const unsubscribeFromList = changeList("unsubscribe");
 
 /** Records an Opt-out for the link's Contact, from their preferences page. */
-export const stopAllFromPreferences = (token: string) =>
+export const stopAllFromPreferences = (
+  token: string,
+  proof: ConsentProof = EMPTY_CONSENT_PROOF
+) =>
   Effect.gen(function* optOutFromPreferences() {
     const target = yield* targetOf(token);
     const unsubscribes = yield* Unsubscribes;
 
     yield* foundFor(target);
-    yield* unsubscribes.optOut(target.contactId).pipe(inOrganizationOf(target));
+    yield* unsubscribes
+      .optOut(target.contactId, undefined, { proof, source: "preferences" })
+      .pipe(inOrganizationOf(target));
   });

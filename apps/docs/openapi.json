@@ -3618,6 +3618,207 @@
         "description": "Permanently deletes a Contact, cascading Subscriptions, Tags, custom field values, engagement summary, and confirmation deliveries. Anonymizes `campaign_recipients.email` to `NULL` while preserving Campaign totals and delivery events, and atomically records a non-removable `unsubscribed` Suppression if the Contact had an Opt-out or any unsubscribed Subscription.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope."
       }
     },
+    "/api/organizations/{organizationId}/contacts/{contactId}/consent-events": {
+      "get": {
+        "tags": ["contacts"],
+        "operationId": "contacts.consentEvents",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "contactId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConsentEventEncoded"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContactNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List Contact consent events",
+        "description": "Returns the append-only consent audit log for a single Contact, newest first, including action, source, List reference, and recorded proof (trusted client IP and scrubbed User-Agent on public recipient actions).\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/contacts/{contactId}/export": {
+      "get": {
+        "tags": ["contacts"],
+        "operationId": "contacts.exportContact",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "contactId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ContactGdprExport",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactGdprExportEncoded"
+                }
+              }
+            },
+            "headers": {
+              "cache-control": {
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              },
+              "content-disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContactNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Export a Contact's data (JSON)",
+        "description": "Downloads a single-Contact GDPR JSON export containing the Contact's profile, custom fields, Tags, Subscriptions, Opt-out and Suppression status, engagement summary, full consent history, and retained delivery events. Does not require a recent sign-in.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
+      }
+    },
     "/api/organizations/{organizationId}/contacts/{contactId}/subscriptions/{listId}/unsubscribe": {
       "post": {
         "tags": ["contacts"],
@@ -16118,6 +16319,7 @@
               {
                 "type": "string",
                 "enum": [
+                  "api",
                   "double-opt-in",
                   "import",
                   "member",
@@ -16208,6 +16410,192 @@
           }
         },
         "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "ContactGdprExportEncoded": {
+        "type": "object",
+        "properties": {
+          "consentEvents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConsentEventEncoded"
+            }
+          },
+          "contact": {
+            "$ref": "#/components/schemas/ContactEncoded"
+          },
+          "deliveryEvents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContactDeliveryEventEncoded"
+            }
+          },
+          "exportedAt": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string",
+            "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          }
+        },
+        "required": [
+          "consentEvents",
+          "contact",
+          "deliveryEvents",
+          "exportedAt",
+          "organizationId"
+        ],
+        "additionalProperties": false
+      },
+      "ContactDeliveryEventEncoded": {
+        "type": "object",
+        "properties": {
+          "campaignId": {
+            "type": "string",
+            "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "campaignSubject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "sent",
+              "bounced",
+              "soft-bounced",
+              "complained",
+              "unsubscribed",
+              "opened",
+              "clicked"
+            ]
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "providerMessageId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "campaignId",
+          "campaignSubject",
+          "id",
+          "kind",
+          "occurredAt",
+          "providerMessageId"
+        ],
+        "additionalProperties": false
+      },
+      "ConsentEventEncoded": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "subscribed",
+              "confirmed",
+              "unsubscribed",
+              "opted_out",
+              "opt_out_lifted"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "ipAddress": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "listId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "listName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "signup-form",
+              "double-opt-in",
+              "import",
+              "member",
+              "preferences",
+              "unsubscribe-link",
+              "one-click",
+              "api",
+              "incoming-webhook"
+            ]
+          },
+          "userAgent": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "action",
+          "id",
+          "ipAddress",
+          "listId",
+          "listName",
+          "occurredAt",
+          "source",
+          "userAgent"
+        ],
         "additionalProperties": false
       },
       "ContactFieldNotFoundEncoded": {

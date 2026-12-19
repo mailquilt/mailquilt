@@ -2,7 +2,7 @@ import { ContactIdSchema, Organization } from "@repo/domain";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
@@ -168,12 +168,77 @@ const BLOCKED_CONTACT = {
   },
 };
 
+const CONSENT_EVENTS = [
+  {
+    action: "confirmed",
+    id: 6,
+    ipAddress: "203.0.113.42",
+    listId: WEEKLY_LIST.id,
+    listName: WEEKLY_LIST.name,
+    occurredAt: "2026-12-14T09:18:00.000Z",
+    source: "double-opt-in",
+    userAgent: "Safari on macOS",
+  },
+  {
+    action: "subscribed",
+    id: 5,
+    ipAddress: "203.0.113.42",
+    listId: WHOLESALE_LIST.id,
+    listName: WHOLESALE_LIST.name,
+    occurredAt: "2026-12-14T09:14:00.000Z",
+    source: "signup-form",
+    userAgent: "Safari on macOS",
+  },
+  {
+    action: "subscribed",
+    id: 4,
+    ipAddress: null,
+    listId: WEEKLY_LIST.id,
+    listName: WEEKLY_LIST.name,
+    occurredAt: "2026-11-03T15:40:00.000Z",
+    source: "member",
+    userAgent: null,
+  },
+  {
+    action: "unsubscribed",
+    id: 3,
+    ipAddress: "198.51.100.14",
+    listId: FLASH_LIST.id,
+    listName: FLASH_LIST.name,
+    occurredAt: "2026-10-19T11:02:00.000Z",
+    source: "one-click",
+    userAgent: "Apple Mail on iOS",
+  },
+  {
+    action: "opt_out_lifted",
+    id: 2,
+    ipAddress: "203.0.113.42",
+    listId: null,
+    listName: null,
+    occurredAt: "2026-10-01T08:22:00.000Z",
+    source: "preferences",
+    userAgent: "Safari on macOS",
+  },
+  {
+    action: "opted_out",
+    id: 1,
+    ipAddress: "198.51.100.14",
+    listId: null,
+    listName: null,
+    occurredAt: "2026-09-12T18:05:00.000Z",
+    source: "unsubscribe-link",
+    userAgent: "Apple Mail on iOS",
+  },
+];
+
 const setupHandlers = ({
+  consentEvents = CONSENT_EVENTS,
   contact = ACTIVE_CONTACT,
   fields = [FIRST_NAME_FIELD, CITY_FIELD],
   lists = [WEEKLY_LIST, WHOLESALE_LIST, FLASH_LIST],
   tags = [VIP_TAG, WHOLESALE_TAG],
 }: {
+  readonly consentEvents?: readonly object[];
   readonly contact?: object;
   readonly fields?: readonly object[];
   readonly lists?: readonly object[];
@@ -192,6 +257,10 @@ const setupHandlers = ({
     ),
     http.get("*/api/organizations/:organizationId/contacts/:contactId", () =>
       HttpResponse.json(contact)
+    ),
+    http.get(
+      "*/api/organizations/:organizationId/contacts/:contactId/consent-events",
+      () => HttpResponse.json(consentEvents)
     )
   );
 };
@@ -204,7 +273,7 @@ const renderPage = () =>
   );
 
 describe("Contact detail page", () => {
-  it("renders profile header, 4-cell summary band, Overview + Custom fields tabs only, subscriptions, and lifetime engagement", async () => {
+  it("renders profile header, 4-cell summary band, Overview + Custom fields + Consent tabs, subscriptions, and lifetime engagement", async () => {
     setupHandlers();
 
     renderPage();
@@ -228,7 +297,7 @@ describe("Contact detail page", () => {
       hasContactId: false,
       hasEngagementTab: false,
       heading: "maya.lin@fernhillcoffee.com",
-      tabs: ["Overview", "Custom fields2"],
+      tabs: ["Overview", "Custom fields2", "Consent6"],
     });
 
     expect({
@@ -621,5 +690,167 @@ describe("Contact detail page", () => {
     await waitFor(() => {
       expect(attachedTagId).toBe(WHOLESALE_TAG.id);
     });
+  });
+
+  it("displays consent history ledger with proof, segmented filters, and empty state", async () => {
+    setupHandlers();
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+
+    fireEvent.click(screen.getByRole("tab", { name: /Consent/u }));
+
+    const table = await screen.findByRole("table", { name: "Consent history" });
+    const fullText = table.textContent ?? "";
+
+    expect({
+      allMarketing: fullText.includes("All marketing"),
+      confirmed: fullText.includes("Confirmed subscription"),
+      internal: fullText.includes("Recorded internally"),
+      ip: fullText.includes("203.0.113.42"),
+      pending: fullText.includes("Subscribed (pending)"),
+      userAgent: fullText.includes("Safari on macOS"),
+    }).toStrictEqual({
+      allMarketing: true,
+      confirmed: true,
+      internal: true,
+      ip: true,
+      pending: true,
+      userAgent: true,
+    });
+
+    const filterGroup = screen.getByRole("group", {
+      name: "Filter consent events",
+    });
+
+    fireEvent.click(
+      within(filterGroup).getByRole("button", { name: "Opt-out" })
+    );
+
+    const optOutRows = within(table).getAllByRole("row");
+    const filteredText = table.textContent ?? "";
+
+    expect({
+      hasConfirmed: filteredText.includes("Confirmed subscription"),
+      hasOptOutLifted: filteredText.includes("Opt-out lifted"),
+      hasOptedOut: filteredText.includes("Opted out"),
+      rowCount: optOutRows.length,
+    }).toStrictEqual({
+      hasConfirmed: false,
+      hasOptOutLifted: true,
+      hasOptedOut: true,
+      rowCount: 3,
+    });
+  });
+
+  it("renders the pre-audit empty state in the Consent tab without showing event filter controls", async () => {
+    setupHandlers({ consentEvents: [] });
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+
+    fireEvent.click(screen.getByRole("tab", { name: /Consent/u }));
+
+    await expect(
+      screen.findByText("No consent events recorded yet")
+    ).resolves.toBeTruthy();
+
+    expect({
+      hasExportButton:
+        screen.queryByRole("button", { name: "Export JSON" }) !== null,
+      hasFilterGroup:
+        screen.queryByRole("group", { name: "Filter consent events" }) !== null,
+    }).toStrictEqual({
+      hasExportButton: true,
+      hasFilterGroup: false,
+    });
+  });
+
+  it("downloads GDPR JSON from the header menu and surfaces an error banner when export fails", async () => {
+    let failExport = true;
+    let exportRequests = 0;
+
+    setupHandlers();
+
+    server.use(
+      http.get(
+        "*/api/organizations/:organizationId/contacts/:contactId/export",
+        () => {
+          exportRequests += 1;
+
+          if (failExport) {
+            return HttpResponse.json(
+              { _tag: "InternalServerError" },
+              { status: 500 }
+            );
+          }
+
+          return HttpResponse.json(
+            {
+              consentEvents: CONSENT_EVENTS,
+              contact: ACTIVE_CONTACT,
+              deliveryEvents: [],
+              exportedAt: "2026-12-19T10:00:00.000Z",
+              organizationId: ACME.id,
+            },
+            {
+              headers: {
+                "cache-control": "no-store",
+                "content-disposition": `attachment; filename="contact-${CONTACT_ID}.json"`,
+              },
+            }
+          );
+        }
+      )
+    );
+
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL");
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL");
+
+    try {
+      renderPage();
+
+      await screen.findByRole("heading", { level: 1 });
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "More contact actions" })
+      );
+
+      const exportMenuItem = await screen.findByRole("menuitem", {
+        name: "Export data (JSON)",
+      });
+
+      fireEvent.click(exportMenuItem);
+
+      await expect(
+        screen.findByText("Couldn’t export contact data")
+      ).resolves.toBeTruthy();
+
+      failExport = false;
+      fireEvent.click(screen.getByRole("tab", { name: /Consent/u }));
+      fireEvent.click(screen.getByRole("button", { name: "Export JSON" }));
+
+      await waitFor(() => {
+        expect(createObjectUrl).toHaveBeenCalledOnce();
+      });
+
+      await waitFor(() => {
+        expect({
+          errorBannerVisible:
+            screen.queryByText("Couldn’t export contact data") !== null,
+          exportRequests,
+          revoked: revokeObjectUrl.mock.calls.length,
+        }).toStrictEqual({
+          errorBannerVisible: false,
+          exportRequests: 2,
+          revoked: 1,
+        });
+      });
+    } finally {
+      createObjectUrl.mockRestore();
+      revokeObjectUrl.mockRestore();
+    }
   });
 });

@@ -362,6 +362,14 @@ const TENANT_ENDPOINTS = {
     client: Client,
     { contactId, organizationId }: Target
   ) => client.contacts.get({ params: { contactId, organizationId } }),
+  "GET /api/organizations/:organizationId/contacts/:contactId/consent-events": (
+    client: Client,
+    { contactId, organizationId }: Target
+  ) => client.contacts.consentEvents({ params: { contactId, organizationId } }),
+  "GET /api/organizations/:organizationId/contacts/:contactId/export": (
+    client: Client,
+    { contactId, organizationId }: Target
+  ) => client.contacts.exportContact({ params: { contactId, organizationId } }),
   "PUT /api/organizations/:organizationId/contacts/:contactId": (
     client: Client,
     { contactId, organizationId }: Target
@@ -1987,6 +1995,18 @@ layer(TestApp, { timeout: "2 minutes" })(
             })
             .pipe(Effect.flip);
 
+          const consentEventsForeignContact = yield* outsider.contacts
+            .consentEvents({
+              params: { ...params, contactId: target.contactId },
+            })
+            .pipe(Effect.flip);
+
+          const exportForeignContact = yield* outsider.contacts
+            .exportContact({
+              params: { ...params, contactId: target.contactId },
+            })
+            .pipe(Effect.flip);
+
           const getForeignField = yield* outsider.contactFields
             .get({
               params: { ...params, contactFieldId: target.contactFieldId },
@@ -2030,6 +2050,11 @@ layer(TestApp, { timeout: "2 minutes" })(
           );
           assert.strictEqual(unsubscribeForeignPair._tag, "ContactNotFound");
           assert.strictEqual(removeForeignContact._tag, "ContactNotFound");
+          assert.strictEqual(
+            consentEventsForeignContact._tag,
+            "ContactNotFound"
+          );
+          assert.strictEqual(exportForeignContact._tag, "ContactNotFound");
           assert.strictEqual(getForeignField._tag, "ContactFieldNotFound");
           assert.strictEqual(updateForeignField._tag, "ContactFieldNotFound");
           assert.strictEqual(removeForeignField._tag, "ContactFieldNotFound");

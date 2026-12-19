@@ -13,6 +13,8 @@ import { List } from "@repo/domain";
 import { Context, Effect } from "effect";
 import type { DateTime } from "effect";
 
+import { currentConsentActor } from "./current-membership.ts";
+import type { MembershipActor } from "./current-membership.ts";
 import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
@@ -105,7 +107,8 @@ export class Lists extends Context.Service<
     readonly addContacts: (
       list: ListId,
       contacts: readonly ContactId[],
-      onPending: (contactIds: readonly ContactId[]) => Effect.Effect<void>
+      onPending: (contactIds: readonly ContactId[]) => Effect.Effect<void>,
+      source?: MembershipActor
     ) => Effect.Effect<
       AddedToList,
       ListNotFound | ContactNotFound,
@@ -204,19 +207,24 @@ export const addToList = (list: ListId, contacts: readonly ContactId[]) =>
     const lists = yield* Lists;
     const queue = yield* Queue;
     const organizationId = yield* currentOrganizationId;
+    const source = yield* currentConsentActor;
 
-    return yield* lists.addContacts(list, contacts, (pendingContactIds) =>
-      pendingContactIds.length === 0
-        ? Effect.void
-        : queue.enqueue(
-            pendingContactIds.map(
-              (contactId) =>
-                new SendConfirmationEmail({
-                  contactId,
-                  listId: list,
-                  organizationId,
-                })
-            )
-          )
+    return yield* lists.addContacts(
+      list,
+      contacts,
+      (pendingContactIds) =>
+        pendingContactIds.length === 0
+          ? Effect.void
+          : queue.enqueue(
+              pendingContactIds.map(
+                (contactId) =>
+                  new SendConfirmationEmail({
+                    contactId,
+                    listId: list,
+                    organizationId,
+                  })
+              )
+            ),
+      source
     );
   });

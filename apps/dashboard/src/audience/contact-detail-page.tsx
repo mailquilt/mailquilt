@@ -9,6 +9,7 @@ import {
   Tabs,
 } from "@cloudflare/kumo";
 import type {
+  ConsentEvent,
   Contact,
   ContactField,
   ContactFieldValue,
@@ -26,7 +27,12 @@ import { useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
-import { DotsThreeIcon, PlusIcon, TrashIcon } from "../icons/icons.tsx";
+import {
+  DotsThreeIcon,
+  DownloadSimpleIcon,
+  PlusIcon,
+  TrashIcon,
+} from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -37,11 +43,16 @@ import { useConfirmationToast } from "../layout/toast.tsx";
 import { AddToListDialog } from "./add-to-list-dialog.tsx";
 import {
   useContact,
+  useContactConsentEvents,
   useContactFields,
   useLists,
   useTags,
   useUpdateContact,
 } from "./audience-api.ts";
+import {
+  ContactConsentCard,
+  useExportContactJson,
+} from "./contact-consent-card.tsx";
 import {
   CustomFieldInputs,
   draftsFromFields,
@@ -61,10 +72,10 @@ import { UnsubscribeContactDialog } from "./unsubscribe-contact-dialog.tsx";
 
 const ONE_HUNDRED = 100;
 
-type ContactDetailTab = "fields" | "overview";
+type ContactDetailTab = "consent" | "fields" | "overview";
 
 const isContactDetailTab = (value: string): value is ContactDetailTab =>
-  value === "overview" || value === "fields";
+  value === "overview" || value === "fields" || value === "consent";
 
 const SUPPRESSION_REASON_LABEL: Record<SuppressionReason, string> = {
   complaint: "Spam complaint",
@@ -710,12 +721,14 @@ const CustomFieldsTabPanel = ({
 };
 
 const ContactDetailContent = ({
+  consentEvents,
   contact,
   customFields,
   lists,
   organization,
   tags,
 }: {
+  consentEvents: readonly ConsentEvent[];
   contact: Contact;
   customFields: readonly ContactField[];
   lists: readonly List[];
@@ -725,6 +738,7 @@ const ContactDetailContent = ({
   const navigate = useNavigate();
   const tabsId = useId();
   const [activeTab, setActiveTab] = useState<ContactDetailTab>("overview");
+  const contactExport = useExportContactJson(organization.id, contact.id);
 
   const [unsubscribingSub, setUnsubscribingSub] = useState<
     Subscription | undefined
@@ -795,7 +809,69 @@ const ContactDetailContent = ({
       ),
       value: "fields",
     },
+    {
+      label: (
+        <span className="inline-flex items-center gap-1.5">
+          Consent
+          <span className="text-kumo-subtle tabular-nums">
+            {formatCount(consentEvents.length)}
+          </span>
+        </span>
+      ),
+      render: (props: React.ComponentPropsWithoutRef<"button">) => (
+        <button
+          {...props}
+          aria-controls={
+            activeTab === "consent" ? `${tabsId}-panel-consent` : undefined
+          }
+          id={`${tabsId}-tab-consent`}
+          type="button"
+        />
+      ),
+      value: "consent",
+    },
   ];
+
+  let tabPanel: React.ReactNode;
+
+  if (activeTab === "overview") {
+    tabPanel = (
+      <div className="flex flex-col gap-4">
+        <SubscriptionsCard
+          contact={contact}
+          emptyAddButton={emptyAddToListButton}
+          hasLists={hasLists}
+          onAddToList={() => openAddToList(emptyAddToListButton.current)}
+          onUnsubscribe={openUnsubscribe}
+        />
+        <ContactTagsCard
+          contact={contact}
+          organization={organization}
+          tags={tags}
+        />
+        <LifetimeEngagementCard contact={contact} />
+      </div>
+    );
+  } else if (activeTab === "fields") {
+    tabPanel = (
+      <CustomFieldsTabPanel
+        contact={contact}
+        customFields={customFields}
+        organization={organization}
+      />
+    );
+  } else {
+    tabPanel = (
+      <ContactConsentCard
+        contact={contact}
+        events={consentEvents}
+        exporting={contactExport.busy}
+        onExportJson={() => {
+          void contactExport.exportJson();
+        }}
+      />
+    );
+  }
 
   return (
     <PageFrame>
@@ -861,7 +937,16 @@ const ContactDetailContent = ({
                   weight="bold"
                 />
               </DropdownMenu.Trigger>
-              <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
+              <DropdownMenu.Content align="end" className="min-w-48 rounded-xl">
+                <DropdownMenu.Item
+                  icon={DownloadSimpleIcon}
+                  onClick={() => {
+                    void contactExport.exportJson();
+                  }}
+                >
+                  Export data (JSON)
+                </DropdownMenu.Item>
+                <DropdownMenu.Separator />
                 <DropdownMenu.Item
                   icon={TrashIcon}
                   onClick={() => deleting.setOpen(true)}
@@ -873,6 +958,17 @@ const ContactDetailContent = ({
             </DropdownMenu>
           </div>
         </header>
+
+        {contactExport.error === undefined ? null : (
+          <div className="mb-4">
+            <Banner
+              description={contactExport.error}
+              role="alert"
+              title="Couldn’t export contact data"
+              variant="error"
+            />
+          </div>
+        )}
 
         {contact.optedOutAt !== null || contact.suppression !== null ? (
           <div className="mb-4 flex flex-col gap-3">
@@ -951,29 +1047,7 @@ const ContactDetailContent = ({
           id={`${tabsId}-panel-${activeTab}`}
           role="tabpanel"
         >
-          {activeTab === "overview" ? (
-            <div className="flex flex-col gap-4">
-              <SubscriptionsCard
-                contact={contact}
-                emptyAddButton={emptyAddToListButton}
-                hasLists={hasLists}
-                onAddToList={() => openAddToList(emptyAddToListButton.current)}
-                onUnsubscribe={openUnsubscribe}
-              />
-              <ContactTagsCard
-                contact={contact}
-                organization={organization}
-                tags={tags}
-              />
-              <LifetimeEngagementCard contact={contact} />
-            </div>
-          ) : (
-            <CustomFieldsTabPanel
-              contact={contact}
-              customFields={customFields}
-              organization={organization}
-            />
-          )}
+          {tabPanel}
         </div>
       </div>
 
@@ -1046,11 +1120,18 @@ export const ContactDetailPage = ({
   organization: Organization;
 }) => {
   const contactQuery = useContact(organization.id, contactId);
+  const consentQuery = useContactConsentEvents(organization.id, contactId);
   const listsQuery = useLists(organization.id);
   const fieldsQuery = useContactFields(organization.id);
   const tagsQuery = useTags(organization.id);
 
-  const queries = [contactQuery, listsQuery, fieldsQuery, tagsQuery] as const;
+  const queries = [
+    contactQuery,
+    consentQuery,
+    listsQuery,
+    fieldsQuery,
+    tagsQuery,
+  ] as const;
 
   if (queries.some(loadingFirstTime)) {
     return (
@@ -1098,6 +1179,7 @@ export const ContactDetailPage = ({
   }
 
   if (
+    consentQuery.data === undefined ||
     listsQuery.data === undefined ||
     fieldsQuery.data === undefined ||
     tagsQuery.data === undefined
@@ -1122,6 +1204,7 @@ export const ContactDetailPage = ({
 
   return (
     <ContactDetailContent
+      consentEvents={consentQuery.data}
       contact={contactQuery.data}
       customFields={fieldsQuery.data}
       lists={listsQuery.data}

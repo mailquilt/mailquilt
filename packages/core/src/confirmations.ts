@@ -5,8 +5,10 @@ import {
   ListIdSchema,
   OrganizationIdSchema,
   postalAddressLine,
+  EMPTY_CONSENT_PROOF,
 } from "@repo/domain";
 import type {
+  ConsentProof,
   ContactId,
   ListId,
   OrganizationId,
@@ -96,7 +98,8 @@ export class Confirmations extends Context.Service<
      */
     readonly confirm: (
       listId: ListId,
-      contactId: ContactId
+      contactId: ContactId,
+      proof?: ConsentProof
     ) => Effect.Effect<void, never, CurrentOrganizationTag>;
     /**
      * Loads what's needed to send a confirmation email, or none when the
@@ -201,14 +204,17 @@ export const confirmationPage = (token: string) =>
   });
 
 /** Confirms a pending Subscription through its signed link. */
-export const confirmSubscription = (token: string) =>
+export const confirmSubscription = (
+  token: string,
+  proof: ConsentProof = EMPTY_CONSENT_PROOF
+) =>
   Effect.gen(function* confirmPendingSubscription() {
     const target = yield* targetOf(token);
     const confirmations = yield* Confirmations;
 
     yield* foundFor(target);
     yield* confirmations
-      .confirm(target.listId, target.contactId)
+      .confirm(target.listId, target.contactId, proof)
       .pipe(inOrganizationOf(target));
   });
 

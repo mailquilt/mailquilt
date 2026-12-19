@@ -292,6 +292,24 @@ export const OrganizationsLive = Layer.effect(
           executeBatchDelete(sql`
             with doomed as (
               select id
+              from contact_consent_events
+              where organization_id = ${organizationId}
+              order by id asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from contact_consent_events
+              where id in (select id from doomed)
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select id
               from subscriptions
               where organization_id = ${organizationId}
               order by contact_id asc, id asc

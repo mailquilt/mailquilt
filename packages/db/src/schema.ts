@@ -573,11 +573,66 @@ export const subscriptions = pgTable(
     ),
     check(
       "subscriptions_consent_source_check",
-      sql`${table.consentSource} in ('double-opt-in', 'import', 'member', 'preferences', 'signup-form')`
+      sql`${table.consentSource} in ('api', 'double-opt-in', 'import', 'member', 'preferences', 'signup-form')`
     ),
     check(
       "subscriptions_consent_pair_check",
       sql`(${table.consentSource} is null) = (${table.consentedAt} is null)`
+    ),
+  ]
+);
+
+/**
+ * Append-only consent audit log per Contact. Each Subscription creation,
+ * double opt-in confirmation, unsubscribe, and Opt-out set/lift writes one row
+ * in the same transaction. Deleting a Contact cascades its consent events;
+ * deleting a List clears only `list_id` so the historical consent record
+ * survives.
+ */
+export const contactConsentEvents = pgTable(
+  "contact_consent_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    contactId: text("contact_id").notNull(),
+    listId: text("list_id"),
+    action: text("action").notNull(),
+    source: text("source").notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    occurredAt: timestamp("occurred_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("contact_consent_events_organization_id_contact_id_idx").on(
+      table.organizationId,
+      table.contactId,
+      table.occurredAt,
+      table.id
+    ),
+    index("contact_consent_events_organization_id_list_id_idx").on(
+      table.organizationId,
+      table.listId
+    ),
+    foreignKey({
+      columns: [table.organizationId, table.contactId],
+      foreignColumns: [contacts.organizationId, contacts.id],
+      name: "contact_consent_events_contact_fkey",
+    }).onDelete("cascade"),
+    // WARNING: the migration narrows this to `on delete set null (list_id)`, which Drizzle can't declare; a regenerated migration would null `organization_id` too.
+    foreignKey({
+      columns: [table.organizationId, table.listId],
+      foreignColumns: [lists.organizationId, lists.id],
+      name: "contact_consent_events_list_fkey",
+    }).onDelete("set null"),
+    check(
+      "contact_consent_events_action_check",
+      sql`${table.action} in ('subscribed', 'confirmed', 'unsubscribed', 'opted_out', 'opt_out_lifted')`
+    ),
+    check(
+      "contact_consent_events_source_check",
+      sql`${table.source} in ('signup-form', 'double-opt-in', 'import', 'member', 'preferences', 'unsubscribe-link', 'one-click', 'api', 'incoming-webhook')`
     ),
   ]
 );
@@ -1111,6 +1166,11 @@ export const deliveryEvents = pgTable(
       table.organizationId,
       table.campaignId,
       table.contactId
+    ),
+    index("delivery_events_organization_id_contact_id_idx").on(
+      table.organizationId,
+      table.contactId,
+      table.occurredAt
     ),
     foreignKey({
       columns: [table.organizationId, table.campaignId],

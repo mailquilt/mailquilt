@@ -11,10 +11,12 @@ import type {
   TypedContactFieldValue,
 } from "@repo/domain";
 import {
+  ConsentEvent,
   Contact,
   ContactAlreadyExists,
   ContactFieldNotFound,
   ContactFieldTypeSchema,
+  ContactGdprExport,
   ContactIdSchema,
   ContactNotFound,
   ContactPage,
@@ -44,11 +46,14 @@ import { newestFirstPage } from "./newest-first-page.ts";
 import { isUniqueConstraintViolation } from "./pg-errors.ts";
 import { requireLists } from "./require-lists.ts";
 import {
+  campaigns,
+  contactConsentEvents,
   contactEngagement,
   contactFields,
   contactFieldValues,
   contacts,
   contactTags,
+  deliveryEvents,
   lists,
   subscriptions,
   suppressions,
@@ -56,6 +61,12 @@ import {
 } from "./schema.ts";
 
 const decodeContact = Schema.decodeUnknownEffect(Contact);
+
+const decodeConsentEvents = Schema.decodeUnknownEffect(
+  Schema.Array(ConsentEvent)
+);
+
+const decodeContactGdprExport = Schema.decodeUnknownEffect(ContactGdprExport);
 
 const decodePage = Schema.decodeUnknownEffect(ContactPage);
 
@@ -435,6 +446,99 @@ const tagsForContacts = (
           })
         );
 
+const loadConsentEventsForContact = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  contactId: string
+) =>
+  db
+    .select({
+      action: contactConsentEvents.action,
+      id: contactConsentEvents.id,
+      ipAddress: contactConsentEvents.ipAddress,
+      listId: contactConsentEvents.listId,
+      listName: lists.name,
+      occurredAt: contactConsentEvents.occurredAt,
+      source: contactConsentEvents.source,
+      userAgent: contactConsentEvents.userAgent,
+    })
+    .from(contactConsentEvents)
+    .leftJoin(
+      lists,
+      and(
+        eq(lists.organizationId, contactConsentEvents.organizationId),
+        eq(lists.id, contactConsentEvents.listId)
+      )
+    )
+    .where(
+      and(
+        eq(contactConsentEvents.organizationId, organization),
+        eq(contactConsentEvents.contactId, contactId)
+      )
+    )
+    .orderBy(
+      desc(contactConsentEvents.occurredAt),
+      desc(contactConsentEvents.id)
+    )
+    .pipe(
+      Effect.orDie,
+      Effect.map((rows) =>
+        rows.map((row) => ({
+          action: row.action,
+          id: row.id,
+          ipAddress: row.ipAddress,
+          listId: row.listId,
+          listName: row.listName,
+          occurredAt: DateTime.fromDateUnsafe(row.occurredAt),
+          source: row.source,
+          userAgent: row.userAgent,
+        }))
+      )
+    );
+
+const loadDeliveryEventsForContact = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  contactId: string
+) =>
+  db
+    .select({
+      campaignId: deliveryEvents.campaignId,
+      campaignSubject: campaigns.subject,
+      id: deliveryEvents.id,
+      kind: deliveryEvents.kind,
+      occurredAt: deliveryEvents.occurredAt,
+      providerMessageId: deliveryEvents.providerMessageId,
+    })
+    .from(deliveryEvents)
+    .leftJoin(
+      campaigns,
+      and(
+        eq(campaigns.organizationId, deliveryEvents.organizationId),
+        eq(campaigns.id, deliveryEvents.campaignId)
+      )
+    )
+    .where(
+      and(
+        eq(deliveryEvents.organizationId, organization),
+        eq(deliveryEvents.contactId, contactId)
+      )
+    )
+    .orderBy(desc(deliveryEvents.occurredAt), desc(deliveryEvents.id))
+    .pipe(
+      Effect.orDie,
+      Effect.map((rows) =>
+        rows.map((row) => ({
+          campaignId: row.campaignId,
+          campaignSubject: row.campaignSubject,
+          id: row.id,
+          kind: row.kind,
+          occurredAt: DateTime.fromDateUnsafe(row.occurredAt),
+          providerMessageId: row.providerMessageId,
+        }))
+      )
+    );
+
 /** Loads one Contact with its Subscriptions, Tags, Suppression, engagement, and custom fields. */
 export const loadContactById = (
   db: EffectPgDatabase,
@@ -735,7 +839,41 @@ export const ContactsLive = Layer.effect(
       });
 
     return {
-      create: (email, listIds, fields, onPending) =>
+      consentEvents: (id) =>
+        db
+          .transaction(
+            () =>
+              Effect.gen(function* readContactConsentEvents() {
+                const organization = yield* currentOrganizationId;
+
+                const [found] = yield* db
+                  .select({ id: contacts.id })
+                  .from(contacts)
+                  .where(
+                    and(
+                      eq(contacts.organizationId, organization),
+                      eq(contacts.id, id)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                if (found === undefined) {
+                  return yield* new ContactNotFound();
+                }
+
+                const events = yield* loadConsentEventsForContact(
+                  db,
+                  organization,
+                  id
+                );
+
+                return yield* decodeConsentEvents(events).pipe(Effect.orDie);
+              }),
+            { accessMode: "read only", isolationLevel: "repeatable read" }
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      create: (email, listIds, fields, onPending, source = "member") =>
         Effect.gen(function* createContact() {
           const organization = yield* currentOrganizationId;
           const uniqueListIds = [...new Set<ListId>(listIds)].toSorted();
@@ -817,7 +955,7 @@ export const ContactsLive = Layer.effect(
                               listById.get(listId)?.doubleOptIn ?? false;
 
                             return {
-                              consentSource: doubleOptIn ? null : "member",
+                              consentSource: doubleOptIn ? null : source,
                               consentedAt: doubleOptIn ? null : sql`now()`,
                               contactId: id,
                               id: subscriptionIds[index] ?? "",
@@ -838,6 +976,23 @@ export const ContactsLive = Layer.effect(
                           updatedAt: subscriptions.updatedAt,
                         })
                         .pipe(Effect.orDie);
+
+                if (rows.length > 0) {
+                  yield* db
+                    .insert(contactConsentEvents)
+                    .values(
+                      rows.map((row) => ({
+                        action: "subscribed",
+                        contactId: id,
+                        ipAddress: null,
+                        listId: row.listId,
+                        organizationId: organization,
+                        source,
+                        userAgent: null,
+                      }))
+                    )
+                    .pipe(Effect.orDie);
+                }
 
                 const pending = uniqueListIds.flatMap((listId) =>
                   listById.get(listId)?.doubleOptIn === true
@@ -898,6 +1053,33 @@ export const ContactsLive = Layer.effect(
             )
           ).pipe(Effect.orDie);
         }),
+
+      exportContact: (id) =>
+        db
+          .transaction(
+            () =>
+              Effect.gen(function* readContactGdprExport() {
+                const organization = yield* currentOrganizationId;
+                const contact = yield* loadOneContact(organization, id);
+
+                const [consentEvents, deliveryEventsRows, exportedAt] =
+                  yield* Effect.all([
+                    loadConsentEventsForContact(db, organization, id),
+                    loadDeliveryEventsForContact(db, organization, id),
+                    DateTime.now,
+                  ]);
+
+                return yield* decodeContactGdprExport({
+                  consentEvents,
+                  contact,
+                  deliveryEvents: deliveryEventsRows,
+                  exportedAt,
+                  organizationId: organization,
+                }).pipe(Effect.orDie);
+              }),
+            { accessMode: "read only", isolationLevel: "repeatable read" }
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       get: (id) =>
         db
@@ -1154,7 +1336,7 @@ export const ContactsLive = Layer.effect(
             .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
-      unsubscribeFromList: (id, listId) =>
+      unsubscribeFromList: (id, listId, source = "member") =>
         db
           .transaction(() =>
             Effect.gen(function* unsubscribeContactFromList() {
@@ -1193,7 +1375,7 @@ export const ContactsLive = Layer.effect(
                 return yield* new ListNotFound();
               }
 
-              yield* db
+              const updated = yield* db
                 .update(subscriptions)
                 .set({ status: "unsubscribed", updatedAt: sql`now()` })
                 .where(
@@ -1204,7 +1386,23 @@ export const ContactsLive = Layer.effect(
                     ne(subscriptions.status, "unsubscribed")
                   )
                 )
+                .returning({ listId: subscriptions.listId })
                 .pipe(Effect.orDie);
+
+              if (updated.length > 0) {
+                yield* db
+                  .insert(contactConsentEvents)
+                  .values({
+                    action: "unsubscribed",
+                    contactId: id,
+                    ipAddress: null,
+                    listId,
+                    organizationId: organization,
+                    source,
+                    userAgent: null,
+                  })
+                  .pipe(Effect.orDie);
+              }
 
               return yield* loadOneContact(organization, id);
             })
