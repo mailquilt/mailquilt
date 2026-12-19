@@ -1,3 +1,4 @@
+/* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: LinkClicksLedger uses CSS Grid rows to align columns on desktop and restack on phones, which drops native <table> semantics in Safari, so each element keeps its ARIA table role explicitly. */
 import { Button } from "@cloudflare/kumo";
 import {
   exceedsComplaintRateLimit,
@@ -292,27 +293,28 @@ const LinkClicksLedger = ({
       </div>
 
       {hasLinks ? (
-        <table
-          aria-label="Link clicks"
-          className="block w-full border-collapse sm:table sm:table-fixed"
-        >
-          <thead className="sr-only">
-            <tr>
-              <th scope="col">Link</th>
-              <th scope="col">Unique</th>
-              <th scope="col">Total</th>
-            </tr>
-          </thead>
-          <tbody className="block border-t border-kumo-hairline sm:table-row-group">
+        <div aria-label="Link clicks" className="w-full" role="table">
+          <div className="sr-only" role="rowgroup">
+            <div role="row">
+              <div role="columnheader">Link</div>
+              <div role="columnheader">Unique</div>
+              <div role="columnheader">Total</div>
+            </div>
+          </div>
+          <div className="border-t border-kumo-hairline" role="rowgroup">
             {links.map((link) => (
-              <tr
-                className="border-b border-kumo-hairline text-sm leading-5.5 last:border-b-0 max-sm:grid max-sm:grid-cols-2 max-sm:items-baseline max-sm:gap-x-3 max-sm:gap-y-1.5 max-sm:py-3"
+              <div
+                className="grid grid-cols-2 items-baseline gap-x-3 gap-y-1.5 border-b border-kumo-hairline py-3 text-sm leading-5.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_4.75rem_4.75rem] sm:gap-4 sm:py-2.5"
                 key={link.url}
+                role="row"
               >
-                <td className="min-w-0 p-0 align-baseline max-sm:col-span-full sm:py-2.5">
+                <div className="min-w-0 max-sm:col-span-full" role="cell">
                   <TrackedLinkDestination url={link.url} />
-                </td>
-                <td className="p-0 align-baseline font-medium whitespace-nowrap text-kumo-strong tabular-nums max-sm:flex max-sm:items-baseline max-sm:gap-2 max-sm:text-left sm:w-23 sm:py-2.5 sm:pl-4 sm:text-right">
+                </div>
+                <div
+                  className="font-medium whitespace-nowrap text-kumo-strong tabular-nums max-sm:flex max-sm:items-baseline max-sm:gap-2 max-sm:text-left sm:text-right"
+                  role="cell"
+                >
                   <span
                     aria-hidden="true"
                     className="text-xs font-normal text-kumo-subtle sm:hidden"
@@ -320,8 +322,11 @@ const LinkClicksLedger = ({
                     Unique
                   </span>
                   <span>{formatCount(link.uniqueClicks)}</span>
-                </td>
-                <td className="p-0 align-baseline whitespace-nowrap text-kumo-subtle tabular-nums max-sm:flex max-sm:items-baseline max-sm:gap-2 max-sm:text-left sm:w-23 sm:py-2.5 sm:pl-4 sm:text-right">
+                </div>
+                <div
+                  className="whitespace-nowrap text-kumo-subtle tabular-nums max-sm:flex max-sm:items-baseline max-sm:gap-2 max-sm:text-left sm:text-right"
+                  role="cell"
+                >
                   <span
                     aria-hidden="true"
                     className="text-xs font-normal text-kumo-subtle sm:hidden"
@@ -329,11 +334,11 @@ const LinkClicksLedger = ({
                     Total
                   </span>
                   <span>{formatCount(link.totalClicks)}</span>
-                </td>
-              </tr>
+                </div>
+              </div>
             ))}
-          </tbody>
-        </table>
+          </div>
+        </div>
       ) : (
         <div className="flex flex-col gap-1.5 border-t border-kumo-hairline py-5">
           <div className="flex items-start gap-2">
