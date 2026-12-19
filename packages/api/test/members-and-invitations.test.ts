@@ -684,6 +684,11 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "member",
   },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/duplicate": {
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.duplicate({ params: { campaignId, organizationId } }),
+    role: "member",
+  },
   "POST /api/organizations/:organizationId/campaigns/:campaignId/send": {
     call: (client, { campaignId, organizationId }) =>
       client.campaigns.send({ params: { campaignId, organizationId } }),

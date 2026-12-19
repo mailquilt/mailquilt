@@ -50,6 +50,7 @@ export {
   CampaignLists,
   campaignHtmlBytes,
   CampaignSubject,
+  duplicateCampaignSubject,
   ExcludedListIds,
   MAX_CAMPAIGN_HTML_BYTES,
   MAX_CAMPAIGN_LISTS,

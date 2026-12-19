@@ -1,5 +1,6 @@
-import { LinkButton } from "@cloudflare/kumo";
+import { DropdownMenu, LinkButton } from "@cloudflare/kumo";
 import type {
+  CampaignId,
   CampaignSummary,
   List,
   Organization,
@@ -11,13 +12,14 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
+import { useRef } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { useLists } from "../audience/audience-api.ts";
 import { DataTable } from "../audience/data-table.tsx";
 import type { StackedArea } from "../audience/data-table.tsx";
 import { formatCount, formatDay } from "../audience/format.ts";
-import { PlusIcon } from "../icons/icons.tsx";
+import { CopyIcon, DotsThreeIcon, PlusIcon } from "../icons/icons.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
@@ -30,6 +32,7 @@ import type { CampaignSearch } from "./campaign-search.ts";
 import { CampaignSetupNeeded, isReadyToWrite } from "./campaign-setup.tsx";
 import { CampaignStatusLabel } from "./campaign-status.tsx";
 import { useCampaignPage } from "./campaigns-api.ts";
+import { useDuplicateCampaignAction } from "./use-duplicate-campaign.ts";
 
 const DESCRIPTION =
   "Email you send once to the lists you choose, through your own provider.";
@@ -42,8 +45,46 @@ const NewCampaignButton = () => (
 
 interface CampaignRow {
   readonly campaign: CampaignSummary;
+  readonly duplicating: boolean;
   readonly listNames: readonly string[];
+  readonly onDuplicate: (
+    campaignId: CampaignId,
+    trigger: HTMLButtonElement | null
+  ) => void;
 }
+
+const CampaignRowActions = ({
+  campaign,
+  duplicating,
+  onDuplicate,
+}: CampaignRow) => {
+  const menuButton = useRef<HTMLButtonElement>(null);
+
+  return (
+    <span className="relative z-10 flex items-center justify-end">
+      <DropdownMenu>
+        <DropdownMenu.Trigger
+          aria-busy={duplicating || undefined}
+          className="mq-press flex size-9 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+          ref={menuButton}
+          render={
+            <button aria-label={`More for ${campaign.subject}`} type="button" />
+          }
+        >
+          <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="end" className="min-w-40 rounded-xl">
+          <DropdownMenu.Item
+            icon={CopyIcon}
+            onClick={() => onDuplicate(campaign.id, menuButton.current)}
+          >
+            {duplicating ? "Duplicating…" : "Duplicate"}
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu>
+    </span>
+  );
+};
 
 const ListsCell = ({ names }: { names: readonly string[] }) => {
   const [first, ...rest] = names;
@@ -216,9 +257,15 @@ const COLUMNS = helper.columns([
     header: () => <span className="sr-only">Summary</span>,
     id: "summary",
   }),
+  helper.display({
+    cell: ({ row }) => <CampaignRowActions {...row.original} />,
+    header: () => <span className="sr-only">Actions</span>,
+    id: "actions",
+  }),
 ]);
 
 const COLUMN_CLASSES = {
+  actions: "w-px whitespace-nowrap",
   date: "w-40 whitespace-nowrap max-sm:hidden",
   list: "w-64 max-w-64 whitespace-nowrap text-kumo-default max-lg:hidden",
   sentTo: "text-right whitespace-nowrap tabular-nums max-xl:hidden",
@@ -229,6 +276,7 @@ const COLUMN_CLASSES = {
 };
 
 const AREAS = {
+  actions: "action",
   date: "hide",
   list: "hide",
   sentTo: "hide",
@@ -297,6 +345,7 @@ export const CampaignsPage = ({
   const page = useCampaignPage(organization.id, search, true, { poll: true });
   const lists = useLists(organization.id);
   const connections = useProviderConnections(organization.id);
+  const duplicating = useDuplicateCampaignAction(organization.id);
 
   const loading = [page, lists, connections].some(loadingFirstTime);
 
@@ -364,7 +413,9 @@ export const CampaignsPage = ({
         <CampaignsTable
           rows={shown.campaigns.map((campaign) => ({
             campaign,
+            duplicating: duplicating.duplicatingId === campaign.id,
             listNames: namesOf(campaign.listIds, lists.data),
+            onDuplicate: duplicating.duplicate,
           }))}
         />
       </TableRegion>

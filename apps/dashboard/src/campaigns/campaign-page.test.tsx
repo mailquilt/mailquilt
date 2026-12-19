@@ -923,4 +923,122 @@ describe("one campaign's page", () => {
     expect(result.startsWith(body)).toBeTruthy();
     expect(result).toContain(">Your postal address goes here</span></p>");
   });
+
+  it("duplicates a sent campaign from its header button, guards double-clicks while busy, and opens the new draft editor", async () => {
+    const COPY_ID = "cmp_01h455vb4pex5vsknk084sn02z";
+    const releaseDuplicate = Effect.runSync(Deferred.make<undefined>());
+    let calls = 0;
+
+    const copy = {
+      ...DRAFT,
+      id: COPY_ID,
+      subject: `${SENT.subject} (copy)`,
+    };
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(SENT)),
+      http.post(`${CAMPAIGN}/duplicate`, async () => {
+        calls += 1;
+        await Effect.runPromise(Deferred.await(releaseDuplicate));
+
+        return HttpResponse.json(copy, { status: 201 });
+      })
+    );
+
+    const router = renderPage();
+
+    const button = await screen.findByRole("button", { name: "Duplicate" });
+
+    button.focus();
+    fireEvent.click(button);
+
+    await expect
+      .poll(() => ({
+        active: document.activeElement === button,
+        busy: button.getAttribute("aria-busy"),
+        label: button.textContent,
+      }))
+      .toStrictEqual({
+        active: true,
+        busy: "true",
+        label: "Duplicating…",
+      });
+
+    fireEvent.click(button);
+    expect(calls).toBe(1);
+
+    Effect.runSync(Deferred.succeed(releaseDuplicate, undefined));
+
+    await expect
+      .poll(() => router.state.location.pathname)
+      .toBe(`/campaigns/${COPY_ID}/edit`);
+
+    const notifications = within(
+      screen.getByRole("region", { name: "Notifications" })
+    );
+
+    await expect(
+      notifications.findByText("Campaign duplicated")
+    ).resolves.toBeDefined();
+  });
+
+  it("duplicates a draft campaign from the More campaign actions menu and navigates to the new draft editor", async () => {
+    const COPY_ID = "cmp_01h455vb4pex5vsknk084sn02y";
+
+    const copy = {
+      ...DRAFT,
+      id: COPY_ID,
+      subject: `${DRAFT.subject} (copy)`,
+    };
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.post(`${CAMPAIGN}/duplicate`, () =>
+        HttpResponse.json(copy, { status: 201 })
+      )
+    );
+
+    const router = renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More campaign actions" })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
+
+    await expect
+      .poll(() => router.state.location.pathname)
+      .toBe(`/campaigns/${COPY_ID}/edit`);
+  });
+
+  it("shows a problem toast when duplicating a campaign fails from its detail view", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(SENT)),
+      http.post(`${CAMPAIGN}/duplicate`, () =>
+        HttpResponse.json({ _tag: "CampaignNotFound" }, { status: 404 })
+      )
+    );
+
+    const router = renderPage();
+
+    const button = await screen.findByRole("button", { name: "Duplicate" });
+
+    fireEvent.click(button);
+
+    const notifications = within(
+      screen.getByRole("region", { name: "Notifications" })
+    );
+
+    await expect(
+      notifications.findByText("Couldn’t duplicate campaign")
+    ).resolves.toBeDefined();
+    expect(
+      notifications.getByText(
+        "This campaign isn’t here any more. Reload to see the latest list."
+      )
+    ).toBeDefined();
+    expect(router.state.location.pathname).toBe("/");
+  });
 });

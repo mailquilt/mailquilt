@@ -155,6 +155,10 @@ const TENANT_ENDPOINTS = {
         providerConnectionId,
       },
     }),
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/duplicate": (
+    client: Client,
+    { campaignId, organizationId }: Target
+  ) => client.campaigns.duplicate({ params: { campaignId, organizationId } }),
   "POST /api/organizations/:organizationId/campaigns/:campaignId/send": (
     client: Client,
     { campaignId, organizationId }: Target
@@ -1540,6 +1544,10 @@ layer(TestApp, { timeout: "2 minutes" })(
             .update({ params: foreign, payload: draft })
             .pipe(Effect.flip);
 
+          const duplicated = yield* outsider.campaigns
+            .duplicate({ params: foreign })
+            .pipe(Effect.flip);
+
           const sent = yield* outsider.campaigns
             .send({ params: foreign })
             .pipe(Effect.flip);
@@ -1594,6 +1602,7 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(read._tag, "CampaignNotFound");
           assert.strictEqual(report._tag, "CampaignNotFound");
           assert.strictEqual(edit._tag, "CampaignNotFound");
+          assert.strictEqual(duplicated._tag, "CampaignNotFound");
           assert.strictEqual(sent._tag, "CampaignNotFound");
           assert.strictEqual(scheduled._tag, "CampaignNotFound");
           assert.strictEqual(cancelled._tag, "CampaignNotFound");

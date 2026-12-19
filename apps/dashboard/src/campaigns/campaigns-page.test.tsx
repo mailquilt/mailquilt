@@ -428,4 +428,77 @@ describe("campaigns page", () => {
 
     await expect(screen.findByText(NOVEMBER.subject)).resolves.toBeDefined();
   });
+
+  it("duplicates a campaign from its row menu and navigates directly to the new draft editor", async () => {
+    const COPY_ID = "cmp_01h455vb4pex5vsknk084sn02z";
+    const duplicatedIds: string[] = [];
+
+    const copy = {
+      ...DRAFT,
+      id: COPY_ID,
+      subject: `${NOVEMBER.subject} (copy)`,
+    };
+
+    server.use(
+      ...ready({ lists: [ROAST, OFFERS] }),
+      withCampaigns(page([DRAFT, NOVEMBER])),
+      http.post(`${CAMPAIGNS}/:campaignId/duplicate`, ({ params }) => {
+        duplicatedIds.push(String(params.campaignId));
+
+        return HttpResponse.json(copy, { status: 201 });
+      })
+    );
+
+    const router = renderPage();
+
+    const trigger = await screen.findByRole("button", {
+      name: `More for ${NOVEMBER.subject}`,
+    });
+
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
+
+    await expect
+      .poll(() => router.state.location.pathname)
+      .toBe(`/campaigns/${COPY_ID}/edit`);
+
+    expect(duplicatedIds).toStrictEqual([NOVEMBER.id]);
+
+    const notifications = within(
+      screen.getByRole("region", { name: "Notifications" })
+    );
+
+    await expect(
+      notifications.findByText("Campaign duplicated")
+    ).resolves.toBeDefined();
+  });
+
+  it("shows a problem toast and stays on the list when duplicating from a row fails", async () => {
+    server.use(
+      ...ready(),
+      withCampaigns(page([DRAFT])),
+      http.post(
+        `${CAMPAIGNS}/:campaignId/duplicate`,
+        () => new HttpResponse(null, { status: 503 })
+      )
+    );
+
+    const router = renderPage();
+
+    const trigger = await screen.findByRole("button", {
+      name: `More for ${DRAFT.subject}`,
+    });
+
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
+
+    const notifications = within(
+      screen.getByRole("region", { name: "Notifications" })
+    );
+
+    await expect(
+      notifications.findByText("Couldn’t duplicate campaign")
+    ).resolves.toBeDefined();
+    expect(router.state.location.pathname).toBe("/");
+  });
 });

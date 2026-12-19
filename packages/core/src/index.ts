@@ -17,6 +17,7 @@ export {
   cancelCampaignSchedule,
   countRecipients,
   createCampaign,
+  duplicateCampaign,
   getCampaign,
   getCampaignOverview,
   getCampaignReport,
