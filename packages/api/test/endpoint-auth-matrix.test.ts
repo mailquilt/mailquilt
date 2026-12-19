@@ -141,6 +141,13 @@ const ENDPOINT_AUTH_MATRIX = {
     destructive: true,
     scopes: ["contacts:write"],
   },
+  "DELETE /api/organizations/:organizationId/contacts/:contactId": {
+    access: "api-key",
+    call: (client, { contactId, organizationId }) =>
+      client.contacts.remove({ params: { contactId, organizationId } }),
+    destructive: true,
+    scopes: ["contacts:write"],
+  },
   "DELETE /api/organizations/:organizationId/images/:imageId": {
     access: "api-key",
     call: (client, { imageId, organizationId }) =>
@@ -599,6 +606,15 @@ const ENDPOINT_AUTH_MATRIX = {
     ],
     scopes: ["contacts:write"],
   },
+  "POST /api/organizations/:organizationId/contacts/:contactId/subscriptions/:listId/unsubscribe":
+    {
+      access: "api-key",
+      call: (client, { contactId, listId, organizationId }) =>
+        client.contacts.unsubscribe({
+          params: { contactId, listId, organizationId },
+        }),
+      scopes: ["contacts:write"],
+    },
   "POST /api/organizations/:organizationId/images": {
     access: "api-key",
     call: (client, { organizationId }) =>

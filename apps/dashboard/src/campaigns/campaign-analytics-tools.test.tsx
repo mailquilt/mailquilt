@@ -47,7 +47,9 @@ const PRIYA = {
   },
   fields: { first_name: "Priya" },
   id: "cnt_01h455vb4pex5vsknk084sn02q",
+  optedOutAt: null,
   subscriptions: [],
+  suppression: null,
 };
 
 const CONTACT_PAGE = {

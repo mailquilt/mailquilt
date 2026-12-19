@@ -22,11 +22,12 @@ import {
   ListNotFound,
   newContactId,
   newSubscriptionId,
+  newSuppressionId,
   parseContactFieldFilterValue,
   SubscriptionStatusSchema,
   validateContactFieldValue,
 } from "@repo/domain";
-import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -37,6 +38,7 @@ import {
 } from "./contact-field-values.ts";
 import { Database } from "./database.ts";
 import { newestFirstPage } from "./newest-first-page.ts";
+import { isUniqueConstraintViolation } from "./pg-errors.ts";
 import { requireLists } from "./require-lists.ts";
 import {
   contactEngagement,
@@ -45,6 +47,7 @@ import {
   contacts,
   lists,
   subscriptions,
+  suppressions,
 } from "./schema.ts";
 
 const decodeContact = Schema.decodeUnknownEffect(Contact);
@@ -65,10 +68,12 @@ const escapeLikePattern = (value: string) =>
 interface SubscriptionRow {
   readonly contactId: string;
   readonly listId: string;
+  readonly listName: string;
   readonly status: string;
   readonly consentSource: string | null;
   readonly consentedAt: Date | null;
   readonly createdAt: Date;
+  readonly updatedAt: Date;
 }
 
 interface EngagementRow {
@@ -83,9 +88,16 @@ interface EngagementRow {
   readonly lastClickedAt: Date | null;
 }
 
+interface SuppressionColumnsRow {
+  readonly suppressionId: string | null;
+  readonly suppressionReason: string | null;
+  readonly suppressionCreatedAt: Date | null;
+}
+
 interface ContactRow {
   readonly id: string;
   readonly email: string;
+  readonly optedOutAt: Date | null;
   readonly createdAt: Date;
 }
 
@@ -116,6 +128,7 @@ const contactColumns = {
   createdAt: contacts.createdAt,
   email: contacts.email,
   id: contacts.id,
+  optedOutAt: contacts.optedOutAt,
 };
 
 const contactPageColumns = {
@@ -128,6 +141,9 @@ const contactPageColumns = {
   lastSentAt: contactEngagement.lastSentAt,
   openedCount: contactEngagement.openedCount,
   sentCount: contactEngagement.sentCount,
+  suppressionCreatedAt: suppressions.createdAt,
+  suppressionId: suppressions.id,
+  suppressionReason: suppressions.reason,
   unsubscribedCount: contactEngagement.unsubscribedCount,
 };
 
@@ -137,7 +153,9 @@ const subscriptionColumns = {
   contactId: subscriptions.contactId,
   createdAt: subscriptions.createdAt,
   listId: subscriptions.listId,
+  listName: lists.name,
   status: subscriptions.status,
+  updatedAt: subscriptions.updatedAt,
 };
 
 const fieldValueColumns = {
@@ -154,7 +172,7 @@ const optionalDate = (date: Date | null) =>
   date === null ? null : DateTime.fromDateUnsafe(date);
 
 const toContact = (
-  row: ContactRow & EngagementRow,
+  row: ContactRow & EngagementRow & SuppressionColumnsRow,
   subscriptionRows: readonly SubscriptionRow[],
   fields: Record<string, ContactFieldValue>
 ) => ({
@@ -173,6 +191,7 @@ const toContact = (
   },
   fields,
   id: row.id,
+  optedOutAt: optionalDate(row.optedOutAt),
   subscriptions: subscriptionRows.map((subscription) => ({
     consentSource: subscription.consentSource,
     consentedAt:
@@ -181,8 +200,20 @@ const toContact = (
         : DateTime.fromDateUnsafe(subscription.consentedAt),
     createdAt: DateTime.fromDateUnsafe(subscription.createdAt),
     listId: subscription.listId,
+    listName: subscription.listName,
     status: subscription.status,
+    updatedAt: DateTime.fromDateUnsafe(subscription.updatedAt),
   })),
+  suppression:
+    row.suppressionId !== null &&
+    row.suppressionReason !== null &&
+    row.suppressionCreatedAt !== null
+      ? {
+          createdAt: DateTime.fromDateUnsafe(row.suppressionCreatedAt),
+          id: row.suppressionId,
+          reason: row.suppressionReason,
+        }
+      : null,
 });
 
 const comparisonOperator = (operator: ContactFieldFilterOperator) => {
@@ -289,6 +320,13 @@ export const ContactsLive = Layer.effect(
         : db
             .select(subscriptionColumns)
             .from(subscriptions)
+            .innerJoin(
+              lists,
+              and(
+                eq(lists.organizationId, subscriptions.organizationId),
+                eq(lists.id, subscriptions.listId)
+              )
+            )
             .where(
               and(
                 eq(subscriptions.organizationId, organization),
@@ -310,6 +348,49 @@ export const ContactsLive = Layer.effect(
                 return byContact;
               })
             );
+
+    const loadOneContact = (organization: OrganizationId, id: string) =>
+      Effect.gen(function* readOneContact() {
+        const [row] = yield* db
+          .select(contactPageColumns)
+          .from(contacts)
+          .leftJoin(
+            contactEngagement,
+            and(
+              eq(contactEngagement.organizationId, contacts.organizationId),
+              eq(contactEngagement.contactId, contacts.id)
+            )
+          )
+          .leftJoin(
+            suppressions,
+            and(
+              eq(suppressions.organizationId, contacts.organizationId),
+              sql`lower(${suppressions.email}) = lower(${contacts.email})`
+            )
+          )
+          .where(
+            and(eq(contacts.organizationId, organization), eq(contacts.id, id))
+          )
+          .pipe(Effect.orDie);
+
+        if (row === undefined) {
+          return yield* new ContactNotFound();
+        }
+
+        const subscriptionsByContact = yield* subscriptionsOf(organization, [
+          id,
+        ]);
+
+        const fieldsByContact = yield* fieldValuesOf(organization, [id]);
+
+        return yield* decodeContact(
+          toContact(
+            row,
+            subscriptionsByContact.get(id) ?? [],
+            fieldsByContact.get(id) ?? {}
+          )
+        ).pipe(Effect.orDie);
+      });
 
     const fieldValuesOf = (
       organization: OrganizationId,
@@ -548,7 +629,7 @@ export const ContactsLive = Layer.effect(
             uniqueListIds.map(() => withRandom(newSubscriptionId))
           );
 
-          const { contact, savedFields, subscribed } = yield* db
+          const { contact, savedFields, subscribed, suppression } = yield* db
             .transaction(() =>
               Effect.gen(function* insertContact() {
                 const writes = yield* resolveFieldWrites(organization, fields);
@@ -560,6 +641,7 @@ export const ContactsLive = Layer.effect(
                         .select({
                           doubleOptIn: lists.doubleOptIn,
                           id: lists.id,
+                          name: lists.name,
                         })
                         .from(lists)
                         .where(
@@ -576,8 +658,8 @@ export const ContactsLive = Layer.effect(
                   return yield* new ListNotFound();
                 }
 
-                const doubleOptInById = new Map(
-                  chosenLists.map((list) => [list.id, list.doubleOptIn])
+                const listById = new Map(
+                  chosenLists.map((list) => [list.id, list])
                 );
 
                 const [created] = yield* db
@@ -615,7 +697,7 @@ export const ContactsLive = Layer.effect(
                         .values(
                           uniqueListIds.map((listId, index) => {
                             const doubleOptIn =
-                              doubleOptInById.get(listId) ?? false;
+                              listById.get(listId)?.doubleOptIn ?? false;
 
                             return {
                               consentSource: doubleOptIn ? null : "member",
@@ -629,13 +711,19 @@ export const ContactsLive = Layer.effect(
                           })
                         )
                         .returning({
-                          ...subscriptionColumns,
+                          consentSource: subscriptions.consentSource,
+                          consentedAt: subscriptions.consentedAt,
+                          contactId: subscriptions.contactId,
+                          createdAt: subscriptions.createdAt,
                           id: subscriptions.id,
+                          listId: subscriptions.listId,
+                          status: subscriptions.status,
+                          updatedAt: subscriptions.updatedAt,
                         })
                         .pipe(Effect.orDie);
 
                 const pending = uniqueListIds.flatMap((listId) =>
-                  doubleOptInById.get(listId) === true
+                  listById.get(listId)?.doubleOptIn === true
                     ? [{ contactId: id, listId }]
                     : []
                 );
@@ -643,6 +731,21 @@ export const ContactsLive = Layer.effect(
                 if (pending.length > 0) {
                   yield* onPending(pending);
                 }
+
+                const [existingSuppression] = yield* db
+                  .select({
+                    suppressionCreatedAt: suppressions.createdAt,
+                    suppressionId: suppressions.id,
+                    suppressionReason: suppressions.reason,
+                  })
+                  .from(suppressions)
+                  .where(
+                    and(
+                      eq(suppressions.organizationId, organization),
+                      sql`lower(${suppressions.email}) = lower(${created.email})`
+                    )
+                  )
+                  .pipe(Effect.orDie);
 
                 const valuesMap: Record<string, ContactFieldValue> = {};
 
@@ -653,14 +756,28 @@ export const ContactsLive = Layer.effect(
                 return {
                   contact: created,
                   savedFields: valuesMap,
-                  subscribed: rows.toSorted((a, b) => (a.id < b.id ? -1 : 1)),
+                  subscribed: rows
+                    .toSorted((a, b) => (a.id < b.id ? -1 : 1))
+                    .map((row) => ({
+                      ...row,
+                      listName: listById.get(row.listId)?.name ?? "",
+                    })),
+                  suppression: existingSuppression ?? {
+                    suppressionCreatedAt: null,
+                    suppressionId: null,
+                    suppressionReason: null,
+                  },
                 };
               })
             )
             .pipe(Effect.catchTag("SqlError", (error) => Effect.die(error)));
 
           return yield* decodeContact(
-            toContact({ ...contact, ...NO_ENGAGEMENT }, subscribed, savedFields)
+            toContact(
+              { ...contact, ...NO_ENGAGEMENT, ...suppression },
+              subscribed,
+              savedFields
+            )
           ).pipe(Effect.orDie);
         }),
 
@@ -671,47 +788,7 @@ export const ContactsLive = Layer.effect(
               Effect.gen(function* getContact() {
                 const organization = yield* currentOrganizationId;
 
-                const [row] = yield* db
-                  .select(contactPageColumns)
-                  .from(contacts)
-                  .leftJoin(
-                    contactEngagement,
-                    and(
-                      eq(
-                        contactEngagement.organizationId,
-                        contacts.organizationId
-                      ),
-                      eq(contactEngagement.contactId, contacts.id)
-                    )
-                  )
-                  .where(
-                    and(
-                      eq(contacts.organizationId, organization),
-                      eq(contacts.id, id)
-                    )
-                  )
-                  .pipe(Effect.orDie);
-
-                if (row === undefined) {
-                  return yield* new ContactNotFound();
-                }
-
-                const subscriptionsByContact = yield* subscriptionsOf(
-                  organization,
-                  [id]
-                );
-
-                const fieldsByContact = yield* fieldValuesOf(organization, [
-                  id,
-                ]);
-
-                return yield* decodeContact(
-                  toContact(
-                    row,
-                    subscriptionsByContact.get(id) ?? [],
-                    fieldsByContact.get(id) ?? {}
-                  )
-                ).pipe(Effect.orDie);
+                return yield* loadOneContact(organization, id);
               }),
             { accessMode: "read only", isolationLevel: "repeatable read" }
           )
@@ -829,6 +906,16 @@ export const ContactsLive = Layer.effect(
                             eq(contactEngagement.contactId, contacts.id)
                           )
                         )
+                        .leftJoin(
+                          suppressions,
+                          and(
+                            eq(
+                              suppressions.organizationId,
+                              contacts.organizationId
+                            ),
+                            sql`lower(${suppressions.email}) = lower(${contacts.email})`
+                          )
+                        )
                         .where(where)
                         .orderBy(order)
                         .limit(limit),
@@ -862,12 +949,98 @@ export const ContactsLive = Layer.effect(
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),
 
-      update: (id, fields) =>
+      remove: (id) =>
+        Effect.gen(function* removeContact() {
+          const organization = yield* currentOrganizationId;
+          const suppressionId = yield* withRandom(newSuppressionId);
+
+          yield* db
+            .transaction(() =>
+              Effect.gen(function* deleteContactInTransaction() {
+                // WARNING: lock the Contact row first to match UnsubscribesLive and PreferencesLive and prevent 40P01 deadlocks.
+                const [locked] = yield* db
+                  .select({
+                    email: contacts.email,
+                    id: contacts.id,
+                    optedOutAt: contacts.optedOutAt,
+                  })
+                  .from(contacts)
+                  .where(
+                    and(
+                      eq(contacts.organizationId, organization),
+                      eq(contacts.id, id)
+                    )
+                  )
+                  .for("update")
+                  .pipe(Effect.orDie);
+
+                if (locked === undefined) {
+                  return yield* new ContactNotFound();
+                }
+
+                let preserveSuppression = locked.optedOutAt !== null;
+
+                if (!preserveSuppression) {
+                  const [unsubscribedRow] = yield* db
+                    .select({ id: subscriptions.id })
+                    .from(subscriptions)
+                    .where(
+                      and(
+                        eq(subscriptions.organizationId, organization),
+                        eq(subscriptions.contactId, id),
+                        eq(subscriptions.status, "unsubscribed")
+                      )
+                    )
+                    .limit(1)
+                    .pipe(Effect.orDie);
+
+                  preserveSuppression = unsubscribedRow !== undefined;
+                }
+
+                if (preserveSuppression) {
+                  // WARNING: upgrade a removable `manual` Suppression to non-removable `unsubscribed` so opt-out/unsubscribe consent cannot be undone after deletion, while leaving existing bounce/complaint Suppressions untouched.
+                  yield* db
+                    .execute(sql`
+                      insert into suppressions (id, organization_id, email, reason)
+                      values (${suppressionId}, ${organization}, ${locked.email}, 'unsubscribed')
+                      on conflict (organization_id, lower(email)) do update
+                        set reason = 'unsubscribed'
+                        where suppressions.reason = 'manual'
+                    `)
+                    .pipe(Effect.orDie);
+                }
+
+                yield* db
+                  .execute(sql`
+                    update campaign_recipients
+                    set email = null
+                    where organization_id = ${organization}
+                      and contact_id = ${id}
+                      and email is not null
+                  `)
+                  .pipe(Effect.orDie);
+
+                yield* db
+                  .delete(contacts)
+                  .where(
+                    and(
+                      eq(contacts.organizationId, organization),
+                      eq(contacts.id, id)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      unsubscribeFromList: (id, listId) =>
         db
           .transaction(() =>
-            Effect.gen(function* updateContact() {
+            Effect.gen(function* unsubscribeContactFromList() {
               const organization = yield* currentOrganizationId;
 
+              // WARNING: lock the Contact row before touching Subscriptions to match UnsubscribesLive and PreferencesLive and prevent 40P01 deadlocks.
               const [locked] = yield* db
                 .select({ id: contacts.id })
                 .from(contacts)
@@ -884,65 +1057,114 @@ export const ContactsLive = Layer.effect(
                 return yield* new ContactNotFound();
               }
 
-              const [row] = yield* db
-                .select(contactPageColumns)
-                .from(contacts)
-                .leftJoin(
-                  contactEngagement,
+              const [list] = yield* db
+                .select({ id: lists.id })
+                .from(lists)
+                .where(
                   and(
-                    eq(
-                      contactEngagement.organizationId,
-                      contacts.organizationId
-                    ),
-                    eq(contactEngagement.contactId, contacts.id)
+                    eq(lists.organizationId, organization),
+                    eq(lists.id, listId)
                   )
                 )
+                .for("key share")
+                .pipe(Effect.orDie);
+
+              if (list === undefined) {
+                return yield* new ListNotFound();
+              }
+
+              yield* db
+                .update(subscriptions)
+                .set({ status: "unsubscribed", updatedAt: sql`now()` })
+                .where(
+                  and(
+                    eq(subscriptions.organizationId, organization),
+                    eq(subscriptions.contactId, id),
+                    eq(subscriptions.listId, listId),
+                    ne(subscriptions.status, "unsubscribed")
+                  )
+                )
+                .pipe(Effect.orDie);
+
+              return yield* loadOneContact(organization, id);
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      update: (id, changes) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* updateContact() {
+              const organization = yield* currentOrganizationId;
+
+              const [locked] = yield* db
+                .select({ email: contacts.email, id: contacts.id })
+                .from(contacts)
                 .where(
                   and(
                     eq(contacts.organizationId, organization),
                     eq(contacts.id, id)
                   )
                 )
+                .for("no key update")
                 .pipe(Effect.orDie);
 
-              if (row === undefined) {
+              if (locked === undefined) {
                 return yield* new ContactNotFound();
               }
 
-              const writes = yield* resolveFieldWrites(organization, fields);
+              const writes =
+                changes.fields === undefined
+                  ? { toDeleteFieldIds: [], toUpsert: [] }
+                  : yield* resolveFieldWrites(organization, changes.fields);
 
-              yield* applyFieldWrites(organization, id, writes);
+              const emailChanged =
+                changes.email !== undefined && changes.email !== locked.email;
 
-              if (
+              const fieldsChanged =
                 writes.toDeleteFieldIds.length > 0 ||
-                writes.toUpsert.length > 0
-              ) {
+                writes.toUpsert.length > 0;
+
+              if (emailChanged) {
                 yield* db
                   .update(contacts)
-                  .set({ updatedAt: sql`now()` })
+                  .set({ email: changes.email, updatedAt: sql`now()` })
                   .where(
                     and(
                       eq(contacts.organizationId, organization),
                       eq(contacts.id, id)
                     )
                   )
-                  .pipe(Effect.orDie);
+                  .pipe(
+                    Effect.catch((error) =>
+                      isUniqueConstraintViolation(
+                        error,
+                        "contacts_organization_id_email_key"
+                      )
+                        ? Effect.fail(new ContactAlreadyExists())
+                        : Effect.die(error)
+                    )
+                  );
               }
 
-              const subscriptionsByContact = yield* subscriptionsOf(
-                organization,
-                [id]
-              );
+              if (fieldsChanged) {
+                yield* applyFieldWrites(organization, id, writes);
 
-              const fieldsByContact = yield* fieldValuesOf(organization, [id]);
+                if (!emailChanged) {
+                  yield* db
+                    .update(contacts)
+                    .set({ updatedAt: sql`now()` })
+                    .where(
+                      and(
+                        eq(contacts.organizationId, organization),
+                        eq(contacts.id, id)
+                      )
+                    )
+                    .pipe(Effect.orDie);
+                }
+              }
 
-              return yield* decodeContact(
-                toContact(
-                  row,
-                  subscriptionsByContact.get(id) ?? [],
-                  fieldsByContact.get(id) ?? {}
-                )
-              ).pipe(Effect.orDie);
+              return yield* loadOneContact(organization, id);
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),

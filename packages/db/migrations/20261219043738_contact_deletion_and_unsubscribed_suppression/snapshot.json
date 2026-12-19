@@ -1,0 +1,99 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "efd042e9-c963-49d5-92a7-bf853b54451e",
+  "prevIds": ["44695b1b-8f4f-4839-9f99-ebe7d128f798"],
+  "footprints": [
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "campaign_recipients", "email"],
+      "writes": ["s|colprop|public.campaign_recipients.email.notNull"],
+      "reads": [
+        "n|tbl|public.campaign_recipients",
+        "n|sch|public",
+        "n|col|public.campaign_recipients.email"
+      ],
+      "sqlHash": "de8a1b97999c4248"
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "campaign_recipients",
+        "campaign_recipients_organization_id_contact_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.campaign_recipients_organization_id_contact_id_idx",
+        "n|idx|public.campaign_recipients_organization_id_contact_id_idx",
+        "e|idx|public.campaign_recipients_organization_id_contact_id_idx",
+        "n|rel|public.campaign_recipients_organization_id_contact_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_recipients",
+        "n|sch|public",
+        "n|col|public.campaign_recipients.organization_id",
+        "n|col|public.campaign_recipients.contact_id"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "suppressions"],
+      "writes": ["s|ck|public.suppressions.suppressions_reason_check"],
+      "reads": [
+        "n|tbl|public.suppressions",
+        "n|sch|public",
+        "n|col|public.suppressions.reason",
+        "e|col|public.suppressions.reason"
+      ],
+      "sqlHash": "f4f64286a68df241"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "campaign_recipients_organization_id_contact_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"campaign_recipients\",\"email\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"suppressions\",\"suppressions_reason_check\"]",
+      "set": {
+        "value": "\"reason\" in ('hard-bounce', 'soft-bounce', 'complaint', 'unsubscribed', 'manual')"
+      }
+    }
+  ]
+}

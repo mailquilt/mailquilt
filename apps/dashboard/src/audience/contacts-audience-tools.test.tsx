@@ -55,15 +55,19 @@ const ADA = {
   engagement: NO_ENGAGEMENT,
   fields: { plan: "pro" },
   id: "cnt_01h455vb4pex5vsknk084sn02q",
+  optedOutAt: null,
   subscriptions: [
     {
       consentSource: "member",
       consentedAt: "2026-11-20T09:00:00.000Z",
       createdAt: "2026-11-20T09:00:00.000Z",
       listId: NEWS.id,
+      listName: NEWS.name,
       status: "subscribed",
+      updatedAt: "2026-11-20T09:00:00.000Z",
     },
   ],
+  suppression: null,
 };
 
 const contactsPage = (contacts: readonly object[] = [ADA]) => ({

@@ -34,6 +34,7 @@ const REASON_LABELS: Record<SuppressionReason, string> = {
   "hard-bounce": "Hard bounce",
   manual: "Added by hand",
   "soft-bounce": "Soft bounces",
+  unsubscribed: "Unsubscribed",
 };
 
 const REASON_FILLS: Record<SuppressionReason, string> = {
@@ -41,6 +42,7 @@ const REASON_FILLS: Record<SuppressionReason, string> = {
   "hard-bounce": "bg-(--mq-patch-grey)",
   manual: "bg-(--mq-block-ink)",
   "soft-bounce": "bg-(--mq-patch-grey)",
+  unsubscribed: "bg-(--mq-patch-pale)",
 };
 
 const ReasonLabel = ({

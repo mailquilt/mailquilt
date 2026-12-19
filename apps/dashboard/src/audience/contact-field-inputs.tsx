@@ -184,6 +184,7 @@ export const CustomFieldInputs = ({
   errors,
   onChange,
   ref,
+  showLegend = true,
   submissionAttempt = 0,
 }: {
   definitions: readonly ContactField[];
@@ -191,6 +192,7 @@ export const CustomFieldInputs = ({
   errors: Readonly<Record<string, string>>;
   onChange: (key: string, value: string) => void;
   ref?: React.Ref<CustomFieldInputsHandle>;
+  showLegend?: boolean;
   submissionAttempt?: number;
 }) => {
   const prefix = useId();
@@ -222,7 +224,11 @@ export const CustomFieldInputs = ({
 
   return (
     <fieldset className="flex flex-col">
-      <legend className="mb-3 text-base font-medium text-kumo-strong">
+      <legend
+        className={
+          showLegend ? "mb-3 text-base font-medium text-kumo-strong" : "sr-only"
+        }
+      >
         Custom fields
       </legend>
       <div

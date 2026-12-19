@@ -29,7 +29,7 @@ interface FeedbackTimestamps {
 interface RecipientRow extends FeedbackTimestamps {
   readonly campaign_id: string;
   readonly contact_id: string;
-  readonly email: string;
+  readonly email: string | null;
   readonly provider_message_id: string | null;
 }
 
@@ -271,7 +271,9 @@ export const DeliveryFeedbackLive = Layer.effect(
           `);
         }
 
-        yield* suppressIfNeeded(organization, recipient.email, kind);
+        if (recipient.email !== null) {
+          yield* suppressIfNeeded(organization, recipient.email, kind);
+        }
       });
 
     const pruneAndClaimSnsMessage = (

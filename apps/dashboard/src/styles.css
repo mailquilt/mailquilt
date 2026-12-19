@@ -2265,6 +2265,90 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   font-size: 0.9em;
 }
 
+/* ---------- Contact detail summary & engagement ---------- */
+
+.mq-contact-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-radius: 0.625rem;
+  background: var(--color-kumo-base);
+  box-shadow: 0 0 0 1px var(--color-kumo-hairline);
+  overflow: hidden;
+}
+
+.mq-contact-summary-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0.8125rem 1rem;
+  border-right: 1px solid var(--color-kumo-hairline);
+}
+
+.mq-contact-summary-cell:last-child {
+  border-right: 0;
+}
+
+.mq-contact-engagement {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin-top: 0.875rem;
+  border-top: 1px solid var(--color-kumo-hairline);
+}
+
+.mq-contact-engagement-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1875rem;
+  min-width: 0;
+  padding: 0.75rem 0.875rem 0.25rem 0;
+}
+
+.mq-contact-engagement-cell:not(:first-child) {
+  padding-left: 0.875rem;
+  border-left: 1px solid var(--color-kumo-hairline);
+}
+
+@media (max-width: 639px) {
+  .mq-contact-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mq-contact-summary-cell {
+    border-right: 0;
+    border-bottom: 1px solid var(--color-kumo-hairline);
+  }
+
+  .mq-contact-summary-cell:nth-child(odd) {
+    border-right: 1px solid var(--color-kumo-hairline);
+  }
+
+  .mq-contact-summary-cell:nth-last-child(-n + 2) {
+    border-bottom: 0;
+  }
+
+  .mq-contact-engagement {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mq-contact-engagement-cell {
+    padding: 0.625rem 0.5rem 0.625rem 0;
+    border-left: 0;
+    border-bottom: 1px solid var(--color-kumo-hairline);
+  }
+
+  .mq-contact-engagement-cell:nth-child(even) {
+    padding-left: 0.75rem;
+    border-left: 1px solid var(--color-kumo-hairline);
+  }
+
+  .mq-contact-engagement-cell:last-child {
+    border-bottom: 0;
+    padding-bottom: 0.125rem;
+  }
+}
+
 /* ---------- Sandboxed email preview card ---------- */
 
 .mq-preview-card {

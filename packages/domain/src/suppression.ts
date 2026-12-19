@@ -2,15 +2,7 @@ import { Schema } from "effect";
 
 import { ContactEmail } from "./contact.ts";
 import { SuppressionIdSchema } from "./ids.ts";
-
-const SuppressionReasonSchema = Schema.Literals([
-  "hard-bounce",
-  "soft-bounce",
-  "complaint",
-  "manual",
-]);
-
-export type SuppressionReason = typeof SuppressionReasonSchema.Type;
+import { SuppressionReasonSchema } from "./suppression-reason.ts";
 
 /**
  * An Organization-wide block on one email address, compared without regard

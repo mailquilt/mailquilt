@@ -627,8 +627,9 @@ export const confirmationDeliveries = pgTable(
  * goes to it, whatever its Subscriptions. The address is kept as entered and
  * unique per Organization regardless of case, and needn't belong to a
  * Contact. `reason` says where it came from: a hard bounce, a third soft
- * bounce within 7 days, a complaint, or a member (`manual`); only a manual
- * one can be removed.
+ * bounce within 7 days, a complaint, a deleted unsubscribed or opted-out
+ * Contact (`unsubscribed`), or a member (`manual`); only a manual one can be
+ * removed.
  */
 export const suppressions = pgTable(
   "suppressions",
@@ -652,7 +653,7 @@ export const suppressions = pgTable(
     ),
     check(
       "suppressions_reason_check",
-      sql`${table.reason} in ('hard-bounce', 'soft-bounce', 'complaint', 'manual')`
+      sql`${table.reason} in ('hard-bounce', 'soft-bounce', 'complaint', 'unsubscribed', 'manual')`
     ),
   ]
 );
@@ -948,7 +949,9 @@ export const campaignLists = pgTable(
 
 /**
  * The Contacts a Campaign goes to, fixed in one query when it starts sending,
- * with the address each had then. `batch` groups them into the queue messages
+ * with the address each had then (`email` is nulled when the Contact is
+ * deleted so send history is anonymized while `campaign_totals` and ID-only
+ * `delivery_events` stay intact). `batch` groups them into the queue messages
  * that send them. Each starts `queued`. A delivery of its batch claims it
  * (`sending`, at `claimed_at`) before handing its email to the Provider, so
  * only that delivery sends it, and then records it `sent`, with the
@@ -961,7 +964,7 @@ export const campaignRecipients = pgTable(
     organizationId: text("organization_id").notNull(),
     campaignId: text("campaign_id").notNull(),
     contactId: text("contact_id").notNull(),
-    email: text("email").notNull(),
+    email: text("email"),
     batch: integer("batch").notNull(),
     status: text("status").notNull().default("queued"),
     providerMessageId: text("provider_message_id"),
@@ -981,6 +984,10 @@ export const campaignRecipients = pgTable(
     index("campaign_recipients_campaign_id_batch_idx").on(
       table.campaignId,
       table.batch
+    ),
+    index("campaign_recipients_organization_id_contact_id_idx").on(
+      table.organizationId,
+      table.contactId
     ),
     index("campaign_recipients_provider_message_id_idx")
       .on(table.organizationId, table.providerMessageId)

@@ -1,5 +1,6 @@
 import type {
   ConfirmationEmailInput,
+  Contact,
   ContactField,
   ContactFieldId,
   ContactFieldsPatch,
@@ -32,6 +33,9 @@ const audienceKey = (organizationId: OrganizationId) =>
 
 const contactsKey = (organizationId: OrganizationId) =>
   [...audienceKey(organizationId), "contacts"] as const;
+
+const contactKey = (organizationId: OrganizationId, contactId: ContactId) =>
+  [...contactsKey(organizationId), "detail", contactId] as const;
 
 const contactFieldsKey = (organizationId: OrganizationId) =>
   [...audienceKey(organizationId), "contact-fields"] as const;
@@ -132,6 +136,25 @@ export const useContactPage = (
     queryKey: [...contactsKey(organizationId), search],
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
     staleTime: options?.staleTime ?? 0,
+  });
+
+/** One Contact in the Organization, or `null` when it doesn't exist. */
+export const useContact = (
+  organizationId: OrganizationId,
+  contactId: ContactId
+) =>
+  useQuery({
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.contacts
+            .get({ params: { contactId, organizationId } })
+            .pipe(
+              Effect.catchTag("ContactNotFound", () => Effect.succeed(null))
+            ),
+        signal
+      ),
+    queryKey: contactKey(organizationId, contactId),
   });
 
 /** Every List in the Organization, oldest first, with its counts. */
@@ -365,25 +388,112 @@ export const useCreateContact = (organizationId: OrganizationId) => {
   });
 };
 
-/** Updates a Contact's custom field values. */
+/** Updates a Contact's email address and/or custom field values. */
 export const useUpdateContact = (organizationId: OrganizationId) => {
-  const refresh = useRefreshAudience(organizationId);
+  const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: ({
       contactId,
+      email,
       fields,
     }: {
       readonly contactId: ContactId;
-      readonly fields: ContactFieldsPatch;
+      readonly email?: string;
+      readonly fields?: ContactFieldsPatch;
+    }) =>
+      callApi((client) => {
+        if (email !== undefined && fields !== undefined) {
+          return client.contacts.update({
+            params: { contactId, organizationId },
+            payload: { email, fields },
+          });
+        }
+
+        if (email !== undefined) {
+          return client.contacts.update({
+            params: { contactId, organizationId },
+            payload: { email },
+          });
+        }
+
+        if (fields !== undefined) {
+          return client.contacts.update({
+            params: { contactId, organizationId },
+            payload: { fields },
+          });
+        }
+
+        return client.contacts.update({
+          params: { contactId, organizationId },
+          payload: {},
+        });
+      }),
+    onSuccess: async (updated) => {
+      await updateQueryData<Contact | null>(
+        queryClient,
+        contactKey(organizationId, updated.id),
+        updated
+      );
+
+      void queryClient.invalidateQueries({
+        queryKey: audienceKey(organizationId),
+      });
+    },
+  });
+};
+
+/** Manually unsubscribes a Contact from one List. */
+export const useUnsubscribeContact = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      contactId,
+      listId,
+    }: {
+      readonly contactId: ContactId;
+      readonly listId: ListId;
     }) =>
       callApi((client) =>
-        client.contacts.update({
-          params: { contactId, organizationId },
-          payload: { fields },
+        client.contacts.unsubscribe({
+          params: { contactId, listId, organizationId },
         })
       ),
-    onSuccess: refresh,
+    onSuccess: async (updated) => {
+      await updateQueryData<Contact | null>(
+        queryClient,
+        contactKey(organizationId, updated.id),
+        updated
+      );
+
+      void queryClient.invalidateQueries({
+        queryKey: audienceKey(organizationId),
+      });
+    },
+  });
+};
+
+/** Permanently deletes a Contact, preserving consent Suppression when applicable. */
+export const useDeleteContact = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (contactId: ContactId) =>
+      callApi((client) =>
+        client.contacts
+          .remove({ params: { contactId, organizationId } })
+          .pipe(Effect.catchTag("ContactNotFound", () => Effect.void))
+      ),
+    onSuccess: async (_data, contactId) => {
+      queryClient.removeQueries({
+        queryKey: contactKey(organizationId, contactId),
+      });
+
+      await queryClient.invalidateQueries({
+        queryKey: audienceKey(organizationId),
+      });
+    },
   });
 };
 

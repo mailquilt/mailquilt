@@ -364,6 +364,15 @@ const TENANT_ENDPOINTS = {
       params: { contactId, organizationId },
       payload: { fields: {} },
     }),
+  "POST /api/organizations/:organizationId/contacts/:contactId/subscriptions/:listId/unsubscribe":
+    (client: Client, { contactId, listId, organizationId }: Target) =>
+      client.contacts.unsubscribe({
+        params: { contactId, listId, organizationId },
+      }),
+  "DELETE /api/organizations/:organizationId/contacts/:contactId": (
+    client: Client,
+    { contactId, organizationId }: Target
+  ) => client.contacts.remove({ params: { contactId, organizationId } }),
   "GET /api/organizations/:organizationId/lists": (
     client: Client,
     { organizationId }: Target
@@ -1705,7 +1714,46 @@ layer(TestApp, { timeout: "2 minutes" })(
           const updateForeignContact = yield* outsider.contacts
             .update({
               params: { ...params, contactId: target.contactId },
-              payload: { fields: { company: "Tampered" } },
+              payload: {
+                email: "tampered@example.com",
+                fields: { company: "Tampered" },
+              },
+            })
+            .pipe(Effect.flip);
+
+          const unsubscribeForeignContactOwnList = yield* outsider.contacts
+            .unsubscribe({
+              params: {
+                ...params,
+                contactId: target.contactId,
+                listId: own.listId,
+              },
+            })
+            .pipe(Effect.flip);
+
+          const unsubscribeOwnContactForeignList = yield* outsider.contacts
+            .unsubscribe({
+              params: {
+                ...params,
+                contactId: own.contactId,
+                listId: target.listId,
+              },
+            })
+            .pipe(Effect.flip);
+
+          const unsubscribeForeignPair = yield* outsider.contacts
+            .unsubscribe({
+              params: {
+                ...params,
+                contactId: target.contactId,
+                listId: target.listId,
+              },
+            })
+            .pipe(Effect.flip);
+
+          const removeForeignContact = yield* outsider.contacts
+            .remove({
+              params: { ...params, contactId: target.contactId },
             })
             .pipe(Effect.flip);
 
@@ -1742,6 +1790,16 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(getForeignContact._tag, "ContactNotFound");
           assert.strictEqual(updateForeignContact._tag, "ContactNotFound");
+          assert.strictEqual(
+            unsubscribeForeignContactOwnList._tag,
+            "ContactNotFound"
+          );
+          assert.strictEqual(
+            unsubscribeOwnContactForeignList._tag,
+            "ListNotFound"
+          );
+          assert.strictEqual(unsubscribeForeignPair._tag, "ContactNotFound");
+          assert.strictEqual(removeForeignContact._tag, "ContactNotFound");
           assert.strictEqual(getForeignField._tag, "ContactFieldNotFound");
           assert.strictEqual(updateForeignField._tag, "ContactFieldNotFound");
           assert.strictEqual(removeForeignField._tag, "ContactFieldNotFound");
@@ -1758,7 +1816,14 @@ layer(TestApp, { timeout: "2 minutes" })(
             },
           });
 
+          assert.strictEqual(ownerContact.email, target.contactEmail);
           assert.deepStrictEqual(ownerContact.fields, { company: "Acme" });
+          assert.strictEqual(
+            ownerContact.subscriptions.find(
+              (sub) => sub.listId === target.listId
+            )?.status,
+            "subscribed"
+          );
         })
     );
 

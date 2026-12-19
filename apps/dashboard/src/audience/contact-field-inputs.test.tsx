@@ -84,7 +84,9 @@ const ADA = Schema.decodeUnknownSync(Contact)({
   },
   fields: { plan: "pro", renewal: "2026-12-01", seats: 5 },
   id: "cnt_01h455vb4pex5vsknk084sn02q",
+  optedOutAt: null,
   subscriptions: [],
+  suppression: null,
 });
 
 const setBadInput = (input: HTMLElement, badInput: boolean) => {

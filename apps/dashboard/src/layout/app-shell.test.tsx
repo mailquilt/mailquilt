@@ -34,7 +34,9 @@ const ADA = {
   },
   fields: {},
   id: "cnt_01h455vb4pex5vsknk084sn02q",
+  optedOutAt: null,
   subscriptions: [],
+  suppression: null,
 };
 
 const ORGANIZATION = "*/api/organizations/:organizationId";

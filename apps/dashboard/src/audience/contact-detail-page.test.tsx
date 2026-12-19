@@ -1,0 +1,557 @@
+import { ContactIdSchema, Organization } from "@repo/domain";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Schema } from "effect";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+
+import {
+  ACME,
+  renderWithOrganizations,
+} from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
+import { ContactDetailPage } from "./contact-detail-page.tsx";
+
+const organization = Schema.decodeUnknownSync(Organization)(ACME);
+
+const ContactUpdatePayload = Schema.Struct({
+  email: Schema.optionalKey(Schema.String),
+  fields: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.NullOr(Schema.String))
+  ),
+});
+
+const decodeContactUpdate = Schema.decodeUnknownSync(ContactUpdatePayload);
+
+const CONTACT_ID = ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn02q");
+
+const WEEKLY_LIST = {
+  confirmationEmail: {
+    body: "Confirm your subscription.",
+    buttonLabel: "Confirm subscription",
+    providerConnectionId: null,
+    subject: "Confirm your subscription",
+  },
+  createdAt: "2026-03-01T09:00:00.000Z",
+  doubleOptIn: false,
+  id: "lst_01h455vb4pex5vsknk084sn02q",
+  name: "Weekly roast notes",
+  subscriptions: { pending: 0, subscribed: 12, unsubscribed: 1 },
+};
+
+const WHOLESALE_LIST = {
+  ...WEEKLY_LIST,
+  doubleOptIn: true,
+  id: "lst_01h455vb4pex5vsknk084sn02r",
+  name: "Wholesale buyers",
+};
+
+const FLASH_LIST = {
+  ...WEEKLY_LIST,
+  id: "lst_01h455vb4pex5vsknk084sn02s",
+  name: "Flash sales",
+};
+
+const FIRST_NAME_FIELD = {
+  createdAt: "2026-03-01T09:00:00.000Z",
+  id: "fld_01h455vb4pex5vsknk084sn02q",
+  key: "first_name",
+  name: "First name",
+  type: "text",
+};
+
+const CITY_FIELD = {
+  createdAt: "2026-03-02T09:00:00.000Z",
+  id: "fld_01h455vb4pex5vsknk084sn02r",
+  key: "city",
+  name: "City",
+  type: "text",
+};
+
+const ACTIVE_CONTACT = {
+  createdAt: "2026-03-18T09:00:00.000Z",
+  email: "maya.lin@fernhillcoffee.com",
+  engagement: {
+    bounced: 0,
+    clicked: 6,
+    complained: 0,
+    lastClickedAt: "2026-11-09T09:00:00.000Z",
+    lastOpenedAt: "2026-11-14T09:00:00.000Z",
+    lastSentAt: "2026-11-14T09:00:00.000Z",
+    opened: 14,
+    sent: 18,
+    unsubscribed: 1,
+  },
+  fields: { city: "Portland", first_name: "Maya" },
+  id: CONTACT_ID,
+  optedOutAt: null,
+  subscriptions: [
+    {
+      consentSource: "member",
+      consentedAt: "2026-03-18T09:00:00.000Z",
+      createdAt: "2026-03-18T09:00:00.000Z",
+      listId: WEEKLY_LIST.id,
+      listName: WEEKLY_LIST.name,
+      status: "subscribed",
+      updatedAt: "2026-03-18T09:00:00.000Z",
+    },
+    {
+      consentSource: null,
+      consentedAt: null,
+      createdAt: "2026-11-12T09:00:00.000Z",
+      listId: WHOLESALE_LIST.id,
+      listName: WHOLESALE_LIST.name,
+      status: "pending",
+      updatedAt: "2026-11-12T09:00:00.000Z",
+    },
+    {
+      consentSource: "member",
+      consentedAt: "2026-05-01T09:00:00.000Z",
+      createdAt: "2026-05-01T09:00:00.000Z",
+      listId: FLASH_LIST.id,
+      listName: FLASH_LIST.name,
+      status: "unsubscribed",
+      updatedAt: "2026-10-14T09:00:00.000Z",
+    },
+  ],
+  suppression: null,
+};
+
+const EMPTY_CONTACT = {
+  createdAt: "2026-11-20T09:00:00.000Z",
+  email: "new@fernhillcoffee.com",
+  engagement: {
+    bounced: 0,
+    clicked: 0,
+    complained: 0,
+    lastClickedAt: null,
+    lastOpenedAt: null,
+    lastSentAt: null,
+    opened: 0,
+    sent: 0,
+    unsubscribed: 0,
+  },
+  fields: {},
+  id: CONTACT_ID,
+  optedOutAt: null,
+  subscriptions: [],
+  suppression: null,
+};
+
+const BLOCKED_CONTACT = {
+  ...ACTIVE_CONTACT,
+  engagement: {
+    ...ACTIVE_CONTACT.engagement,
+    bounced: 1,
+  },
+  optedOutAt: "2026-10-14T09:00:00.000Z",
+  suppression: {
+    createdAt: "2026-11-02T09:00:00.000Z",
+    id: "sup_01h455vb4pex5vsknk084sn02q",
+    reason: "hard-bounce",
+  },
+};
+
+const setupHandlers = ({
+  contact = ACTIVE_CONTACT,
+  fields = [FIRST_NAME_FIELD, CITY_FIELD],
+  lists = [WEEKLY_LIST, WHOLESALE_LIST, FLASH_LIST],
+}: {
+  readonly contact?: object;
+  readonly fields?: readonly object[];
+  readonly lists?: readonly object[];
+} = {}) => {
+  server.use(
+    http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+    http.get("*/api/organizations/:organizationId/lists", () =>
+      HttpResponse.json(lists)
+    ),
+    http.get("*/api/organizations/:organizationId/contact-fields", () =>
+      HttpResponse.json(fields)
+    ),
+    http.get("*/api/organizations/:organizationId/contacts/:contactId", () =>
+      HttpResponse.json(contact)
+    )
+  );
+};
+
+const renderPage = () =>
+  renderWithOrganizations(
+    <main id="main" tabIndex={-1}>
+      <ContactDetailPage contactId={CONTACT_ID} organization={organization} />
+    </main>
+  );
+
+describe("Contact detail page", () => {
+  it("renders profile header, 4-cell summary band, Overview + Custom fields tabs only, subscriptions, and lifetime engagement", async () => {
+    setupHandlers();
+
+    renderPage();
+
+    const heading = await screen.findByRole("heading", { level: 1 });
+    const tabs = screen.getAllByRole("tab");
+
+    expect({
+      addButtons: screen.getAllByRole("button", { name: "Add to list" }).length,
+      breadcrumbsHref: screen
+        .getAllByRole("link", { name: "Contacts" })[0]
+        ?.getAttribute("href"),
+      hasContactId: document.body.textContent?.includes(CONTACT_ID),
+      hasEngagementTab:
+        screen.queryByRole("tab", { name: /engagement/iu }) !== null,
+      heading: heading.textContent,
+      tabs: tabs.map((tab) => tab.textContent?.trim()),
+    }).toStrictEqual({
+      addButtons: 1,
+      breadcrumbsHref: "/contacts",
+      hasContactId: false,
+      hasEngagementTab: false,
+      heading: "maya.lin@fernhillcoffee.com",
+      tabs: ["Overview", "Custom fields2"],
+    });
+
+    expect({
+      clickRate: screen.getByText("33.3%").textContent,
+      deliverability: screen.getByText("Eligible").textContent,
+      engagementHeading: screen.getByText("Lifetime engagement").textContent,
+      lifetimeSends: screen.getByText("18 sent (78% opened)").textContent,
+      openRate: screen.getByText("77.8%").textContent,
+      subscriptions: screen.getByText("1 subscribed, 1 pending").textContent,
+      suppression:
+        screen.getByText("Suppression").parentElement?.textContent ?? "",
+    }).toStrictEqual({
+      clickRate: "33.3%",
+      deliverability: "Eligible",
+      engagementHeading: "Lifetime engagement",
+      lifetimeSends: "18 sent (78% opened)",
+      openRate: "77.8%",
+      subscriptions: "1 subscribed, 1 pending",
+      suppression: "SuppressionNone",
+    });
+
+    expect({
+      flashUnsub: screen.queryByRole("button", { name: /Flash sales/iu }),
+      resubscribe: screen.queryByRole("button", { name: /re-?subscribe/iu }),
+      weeklyUnsub:
+        screen.queryByRole("button", {
+          name: "Unsubscribe from Weekly roast notes",
+        }) !== null,
+      wholesaleUnsub:
+        screen.queryByRole("button", {
+          name: "Unsubscribe from Wholesale buyers",
+        }) !== null,
+    }).toStrictEqual({
+      flashUnsub: null,
+      resubscribe: null,
+      weeklyUnsub: true,
+      wholesaleUnsub: true,
+    });
+  });
+
+  it("hides header Add to list when the contact has zero subscriptions so only the empty state owns it", async () => {
+    setupHandlers({ contact: EMPTY_CONTACT });
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+
+    expect({
+      addButtons: screen.getAllByRole("button", { name: "Add to list" }).length,
+      deliverability: screen.getByText("No lists").textContent,
+      emptyTitle: screen.getByText("Not on any lists yet").textContent,
+      sends: screen.getByText("0 sent").textContent,
+      subscriptions: screen.getByText("0 lists").textContent,
+    }).toStrictEqual({
+      addButtons: 1,
+      deliverability: "No lists",
+      emptyTitle: "Not on any lists yet",
+      sends: "0 sent",
+      subscriptions: "0 lists",
+    });
+  });
+
+  it("shows opt-out and suppression banners without offering to lift opt-out", async () => {
+    setupHandlers({ contact: BLOCKED_CONTACT });
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+
+    expect({
+      deliverability: screen.getByText("Blocked").textContent,
+      hasOptOutBanner:
+        screen.queryByText(/Opted out of all marketing email on/u) !== null,
+      hasSuppressionBanner:
+        screen.queryByText(/Address suppressed after a hard bounce on/u) !==
+        null,
+      liftButton: screen.queryByRole("button", { name: /lift/iu }),
+      suppressionLabel: screen.getByText("Hard bounce").textContent,
+      suppressionsHref: screen
+        .getByRole("link", { name: "View in Suppressions" })
+        .getAttribute("href"),
+    }).toStrictEqual({
+      deliverability: "Blocked",
+      hasOptOutBanner: true,
+      hasSuppressionBanner: true,
+      liftButton: null,
+      suppressionLabel: "Hard bounce",
+      suppressionsHref: "/suppressions",
+    });
+  });
+
+  it("edits the email address and shows an inline field error on 409 ContactAlreadyExists", async () => {
+    let currentContact = ACTIVE_CONTACT;
+
+    setupHandlers();
+
+    server.use(
+      http.get("*/api/organizations/:organizationId/contacts/:contactId", () =>
+        HttpResponse.json(currentContact)
+      ),
+      http.put(
+        "*/api/organizations/:organizationId/contacts/:contactId",
+        async ({ request }) => {
+          const body = decodeContactUpdate(await request.json());
+
+          if (body.email?.toLowerCase() === "alex@fernhillcoffee.com") {
+            return HttpResponse.json(
+              {
+                _tag: "ContactAlreadyExists",
+                email: body.email,
+              },
+              { status: 409 }
+            );
+          }
+
+          currentContact = {
+            ...currentContact,
+            email: body.email ?? currentContact.email,
+          };
+
+          return HttpResponse.json(currentContact);
+        }
+      )
+    );
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit email" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Edit email address",
+    });
+
+    const input = within(dialog).getByLabelText("Email address");
+
+    fireEvent.change(input, { target: { value: "alex@fernhillcoffee.com" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save email" }));
+
+    await expect(
+      within(dialog).findByText(
+        "Another contact already uses this email address. Mailquilt doesn’t merge contacts."
+      )
+    ).resolves.toBeTruthy();
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+
+    fireEvent.change(input, {
+      target: { value: "maya.updated@fernhillcoffee.com" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save email" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Edit email address" })
+      ).toBeNull();
+    });
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+      "maya.updated@fernhillcoffee.com"
+    );
+  });
+
+  it("manually unsubscribes a contact from a list via a non-destructive confirmation dialog", async () => {
+    let currentContact = ACTIVE_CONTACT;
+
+    setupHandlers();
+
+    server.use(
+      http.get("*/api/organizations/:organizationId/contacts/:contactId", () =>
+        HttpResponse.json(currentContact)
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contacts/:contactId/subscriptions/:listId/unsubscribe",
+        ({ params }) => {
+          currentContact = {
+            ...currentContact,
+            subscriptions: currentContact.subscriptions.map((sub) =>
+              sub.listId === params.listId
+                ? { ...sub, status: "unsubscribed" }
+                : sub
+            ),
+          };
+
+          return HttpResponse.json(currentContact);
+        }
+      )
+    );
+
+    renderPage();
+
+    const unsubButton = await screen.findByRole("button", {
+      name: "Unsubscribe from Weekly roast notes",
+    });
+
+    fireEvent.click(unsubButton);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Unsubscribe from Weekly roast notes?",
+    });
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Unsubscribe" })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", {
+          name: "Unsubscribe from Weekly roast notes?",
+        })
+      ).toBeNull();
+    });
+
+    expect(
+      screen.queryByRole("button", {
+        name: "Unsubscribe from Weekly roast notes",
+      })
+    ).toBeNull();
+  });
+
+  it("edits custom fields in the Custom fields tab and saves changes", async () => {
+    let currentCity = ACTIVE_CONTACT.fields.city;
+    let receivedBody: unknown;
+
+    setupHandlers();
+
+    server.use(
+      http.get("*/api/organizations/:organizationId/contacts/:contactId", () =>
+        HttpResponse.json({
+          ...ACTIVE_CONTACT,
+          fields: { ...ACTIVE_CONTACT.fields, city: currentCity },
+        })
+      ),
+      http.put(
+        "*/api/organizations/:organizationId/contacts/:contactId",
+        async ({ request }) => {
+          const body = decodeContactUpdate(await request.json());
+
+          receivedBody = body;
+
+          const nextCity = body.fields?.city;
+
+          if (nextCity !== undefined && nextCity !== null) {
+            currentCity = nextCity;
+          }
+
+          return HttpResponse.json({
+            ...ACTIVE_CONTACT,
+            fields: { ...ACTIVE_CONTACT.fields, city: currentCity },
+          });
+        }
+      )
+    );
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+
+    fireEvent.click(screen.getByRole("tab", { name: /Custom fields/u }));
+
+    const cityInput = await screen.findByLabelText("City");
+
+    fireEvent.change(cityInput, { target: { value: "Seattle" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(receivedBody).toStrictEqual({ fields: { city: "Seattle" } });
+    });
+  });
+
+  it("deletes a contact via a destructive dialog explaining suppression preservation and navigates back to /contacts", async () => {
+    let deletedId: string | undefined;
+
+    setupHandlers();
+
+    server.use(
+      http.delete(
+        "*/api/organizations/:organizationId/contacts/:contactId",
+        ({ params }) => {
+          deletedId = String(params.contactId);
+
+          return new HttpResponse(null, { status: 204 });
+        }
+      )
+    );
+
+    const router = renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "More contact actions" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete contact" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete maya.lin@fernhillcoffee.com?",
+    });
+
+    expect(dialog.textContent).toContain(
+      "Because this contact unsubscribed or opted out, Mailquilt keeps a permanent suppression for this address."
+    );
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete contact" })
+    );
+
+    await waitFor(() => {
+      expect(deletedId).toBe(CONTACT_ID);
+    });
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/contacts");
+    });
+  });
+
+  it("renders a missing-contact empty state on 404 ContactNotFound", async () => {
+    setupHandlers();
+
+    server.use(
+      http.get("*/api/organizations/:organizationId/contacts/:contactId", () =>
+        HttpResponse.json(
+          { _tag: "ContactNotFound", contactId: CONTACT_ID },
+          { status: 404 }
+        )
+      )
+    );
+
+    renderPage();
+
+    await expect(
+      screen.findByRole("heading", {
+        level: 1,
+        name: "That contact doesn’t exist",
+      })
+    ).resolves.toBeTruthy();
+
+    expect(
+      screen
+        .getByRole("link", { name: "Back to contacts" })
+        .getAttribute("href")
+    ).toBe("/contacts");
+  });
+});

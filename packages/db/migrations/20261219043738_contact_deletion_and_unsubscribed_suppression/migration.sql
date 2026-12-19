@@ -1,0 +1,3 @@
+ALTER TABLE "campaign_recipients" ALTER COLUMN "email" DROP NOT NULL;--> statement-breakpoint
+CREATE INDEX "campaign_recipients_organization_id_contact_id_idx" ON "campaign_recipients" ("organization_id","contact_id");--> statement-breakpoint
+ALTER TABLE "suppressions" DROP CONSTRAINT "suppressions_reason_check", ADD CONSTRAINT "suppressions_reason_check" CHECK ("reason" in ('hard-bounce', 'soft-bounce', 'complaint', 'unsubscribed', 'manual'));

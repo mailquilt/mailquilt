@@ -27,6 +27,7 @@ import { Route as InvitationsAcceptRouteImport } from './routes/invitations.acce
 import { Route as AppCampaignsIndexRouteImport } from './routes/_app/campaigns/index'
 import { Route as AppCampaignsNewRouteImport } from './routes/_app/campaigns/new'
 import { Route as AppContactsIndexRouteImport } from './routes/_app/contacts/index'
+import { Route as AppContactsContactIdRouteImport } from './routes/_app/contacts/$contactId'
 import { Route as AppContactsFieldsRouteImport } from './routes/_app/contacts/fields'
 import { Route as AppContactsImportRouteImport } from './routes/_app/contacts/import'
 import { Route as AppDomainsIndexRouteImport } from './routes/_app/domains/index'
@@ -131,6 +132,11 @@ const AppCampaignsNewRoute = AppCampaignsNewRouteImport.update({
 const AppContactsIndexRoute = AppContactsIndexRouteImport.update({
   id: '/contacts/',
   path: '/contacts/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppContactsContactIdRoute = AppContactsContactIdRouteImport.update({
+  id: '/contacts/$contactId',
+  path: '/contacts/$contactId',
   getParentRoute: () => AppRoute,
 } as any)
 const AppContactsFieldsRoute = AppContactsFieldsRouteImport.update({
@@ -240,6 +246,7 @@ export interface FileRoutesByFullPath {
   '/sign-up': typeof AuthSignUpRoute
   '/invitations/accept': typeof InvitationsAcceptRoute
   '/campaigns/new': typeof AppCampaignsNewRoute
+  '/contacts/$contactId': typeof AppContactsContactIdRoute
   '/contacts/fields': typeof AppContactsFieldsRoute
   '/contacts/import': typeof AppContactsImportRoute
   '/domains/$sendingDomainId': typeof AppDomainsSendingDomainIdRoute
@@ -275,6 +282,7 @@ export interface FileRoutesByTo {
   '/sign-up': typeof AuthSignUpRoute
   '/invitations/accept': typeof InvitationsAcceptRoute
   '/campaigns/new': typeof AppCampaignsNewRoute
+  '/contacts/$contactId': typeof AppContactsContactIdRoute
   '/contacts/fields': typeof AppContactsFieldsRoute
   '/contacts/import': typeof AppContactsImportRoute
   '/domains/$sendingDomainId': typeof AppDomainsSendingDomainIdRoute
@@ -313,6 +321,7 @@ export interface FileRoutesById {
   '/invitations/accept': typeof InvitationsAcceptRoute
   '/_app/': typeof AppIndexRoute
   '/_app/campaigns/new': typeof AppCampaignsNewRoute
+  '/_app/contacts/$contactId': typeof AppContactsContactIdRoute
   '/_app/contacts/fields': typeof AppContactsFieldsRoute
   '/_app/contacts/import': typeof AppContactsImportRoute
   '/_app/domains/$sendingDomainId': typeof AppDomainsSendingDomainIdRoute
@@ -350,6 +359,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/invitations/accept'
     | '/campaigns/new'
+    | '/contacts/$contactId'
     | '/contacts/fields'
     | '/contacts/import'
     | '/domains/$sendingDomainId'
@@ -385,6 +395,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/invitations/accept'
     | '/campaigns/new'
+    | '/contacts/$contactId'
     | '/contacts/fields'
     | '/contacts/import'
     | '/domains/$sendingDomainId'
@@ -422,6 +433,7 @@ export interface FileRouteTypes {
     | '/invitations/accept'
     | '/_app/'
     | '/_app/campaigns/new'
+    | '/_app/contacts/$contactId'
     | '/_app/contacts/fields'
     | '/_app/contacts/import'
     | '/_app/domains/$sendingDomainId'
@@ -577,6 +589,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppContactsIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/contacts/$contactId': {
+      id: '/_app/contacts/$contactId'
+      path: '/contacts/$contactId'
+      fullPath: '/contacts/$contactId'
+      preLoaderRoute: typeof AppContactsContactIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/contacts/fields': {
       id: '/_app/contacts/fields'
       path: '/contacts/fields'
@@ -706,6 +725,7 @@ interface AppRouteChildren {
   AppSuppressionsRoute: typeof AppSuppressionsRoute
   AppIndexRoute: typeof AppIndexRoute
   AppCampaignsNewRoute: typeof AppCampaignsNewRoute
+  AppContactsContactIdRoute: typeof AppContactsContactIdRoute
   AppContactsFieldsRoute: typeof AppContactsFieldsRoute
   AppContactsImportRoute: typeof AppContactsImportRoute
   AppDomainsSendingDomainIdRoute: typeof AppDomainsSendingDomainIdRoute
@@ -734,6 +754,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSuppressionsRoute: AppSuppressionsRoute,
   AppIndexRoute: AppIndexRoute,
   AppCampaignsNewRoute: AppCampaignsNewRoute,
+  AppContactsContactIdRoute: AppContactsContactIdRoute,
   AppContactsFieldsRoute: AppContactsFieldsRoute,
   AppContactsImportRoute: AppContactsImportRoute,
   AppDomainsSendingDomainIdRoute: AppDomainsSendingDomainIdRoute,
