@@ -29,6 +29,9 @@ actions:
   - target: $.tags[?@.name=='contacts']
     update:
       x-displayName: Contacts
+  - target: $.tags[?@.name=='events']
+    update:
+      x-displayName: Events
   - target: $.tags[?@.name=='suppressions']
     update:
       x-displayName: Suppressions

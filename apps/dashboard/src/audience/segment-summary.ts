@@ -549,6 +549,15 @@ const predicateToDraftRule = (predicate: SegmentPredicate) => {
     } satisfies DraftRule;
   }
 
+  if (predicate.kind === "event") {
+    return {
+      attribute: "email",
+      id,
+      operator: "contains",
+      value: predicate.eventName,
+    } satisfies DraftRule;
+  }
+
   const attribute: AttributeId = `engagement:${predicate.metric}`;
 
   if ("value" in predicate) {
@@ -1065,6 +1074,42 @@ const summarizeEngagementPredicate = (
     : `Never ${metricLabel.replace(/^Last /u, "").toLowerCase()}`;
 };
 
+const summarizeAddressFlagPredicate = (
+  predicate: Extract<SegmentPredicate, { readonly kind: "address_flag" }>
+) => {
+  if (!("flag" in predicate)) {
+    return predicate.operator === "clean"
+      ? "Address flag has no flags"
+      : "Address flag has any flag";
+  }
+
+  const flagLabel = (
+    ADDRESS_FLAG_LABELS.get(predicate.flag) ?? predicate.flag
+  ).toLowerCase();
+
+  return predicate.operator === "has"
+    ? `Address flag has ${flagLabel}`
+    : `Without ${flagLabel} flag`;
+};
+
+const summarizeEventPredicate = (
+  predicate: Extract<SegmentPredicate, { readonly kind: "event" }>
+) => {
+  const verb = predicate.operator === "occurred" ? "occurred" : "did not occur";
+
+  const windowPart =
+    predicate.withinDays === undefined
+      ? ""
+      : ` within last ${predicate.withinDays}d`;
+
+  const propertyPart =
+    predicate.property === undefined
+      ? ""
+      : ` (${predicate.property.key} = ${String(predicate.property.value)})`;
+
+  return `Event ${predicate.eventName} ${verb}${windowPart}${propertyPart}`;
+};
+
 const summarizePredicate = (
   predicate: SegmentPredicate,
   context: SegmentContextData
@@ -1092,19 +1137,7 @@ const summarizePredicate = (
   }
 
   if (predicate.kind === "address_flag") {
-    if (!("flag" in predicate)) {
-      return predicate.operator === "clean"
-        ? "Address flag has no flags"
-        : "Address flag has any flag";
-    }
-
-    const flagLabel = (
-      ADDRESS_FLAG_LABELS.get(predicate.flag) ?? predicate.flag
-    ).toLowerCase();
-
-    return predicate.operator === "has"
-      ? `Address flag has ${flagLabel}`
-      : `Without ${flagLabel} flag`;
+    return summarizeAddressFlagPredicate(predicate);
   }
 
   if (predicate.kind === "field") {
@@ -1118,6 +1151,10 @@ const summarizePredicate = (
     return "value" in predicate
       ? `${fieldName} ${op} ${String(predicate.value)}`
       : `${fieldName} ${op}`;
+  }
+
+  if (predicate.kind === "event") {
+    return summarizeEventPredicate(predicate);
   }
 
   return summarizeEngagementPredicate(predicate);

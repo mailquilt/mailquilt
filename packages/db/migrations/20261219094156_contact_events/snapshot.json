@@ -1,0 +1,620 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "f5758532-9a89-4e9f-8ec8-c8e9b4a4c19b",
+  "prevIds": ["6f1923f0-5f60-4808-b34d-25a6cacd9ce9"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "contact_event_idempotency"],
+      "writes": [
+        "s|tbl|public.contact_event_idempotency",
+        "n|tbl|public.contact_event_idempotency",
+        "e|tbl|public.contact_event_idempotency",
+        "n|rel|public.contact_event_idempotency",
+        "n|type|public.contact_event_idempotency",
+        "n|rel|public.contact_event_idempotency_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "contact_events"],
+      "writes": [
+        "s|tbl|public.contact_events",
+        "n|tbl|public.contact_events",
+        "e|tbl|public.contact_events",
+        "n|rel|public.contact_events",
+        "n|type|public.contact_events",
+        "n|rel|public.contact_events_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_event_idempotency",
+        "contact_event_idempotency_expires_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_event_idempotency_expires_at_idx",
+        "n|idx|public.contact_event_idempotency_expires_at_idx",
+        "e|idx|public.contact_event_idempotency_expires_at_idx",
+        "n|rel|public.contact_event_idempotency_expires_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_event_idempotency",
+        "n|sch|public",
+        "n|col|public.contact_event_idempotency.expires_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_events",
+        "contact_events_organization_id_contact_id_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_events_organization_id_contact_id_id_idx",
+        "n|idx|public.contact_events_organization_id_contact_id_id_idx",
+        "e|idx|public.contact_events_organization_id_contact_id_id_idx",
+        "n|rel|public.contact_events_organization_id_contact_id_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_events",
+        "n|sch|public",
+        "n|col|public.contact_events.organization_id",
+        "n|col|public.contact_events.contact_id",
+        "n|col|public.contact_events.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_events",
+        "contact_events_organization_id_contact_id_name_occurred_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_events_organization_id_contact_id_name_occurred_at_idx",
+        "n|idx|public.contact_events_organization_id_contact_id_name_occurred_at_idx",
+        "e|idx|public.contact_events_organization_id_contact_id_name_occurred_at_idx",
+        "n|rel|public.contact_events_organization_id_contact_id_name_occurred_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_events",
+        "n|sch|public",
+        "n|col|public.contact_events.organization_id",
+        "n|col|public.contact_events.contact_id",
+        "n|col|public.contact_events.name",
+        "n|col|public.contact_events.occurred_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_events",
+        "contact_events_organization_id_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_events_organization_id_id_idx",
+        "n|idx|public.contact_events_organization_id_id_idx",
+        "e|idx|public.contact_events_organization_id_id_idx",
+        "n|rel|public.contact_events_organization_id_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_events",
+        "n|sch|public",
+        "n|col|public.contact_events.organization_id",
+        "n|col|public.contact_events.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "contact_event_idempotency"],
+      "writes": [
+        "s|fk|public.contact_event_idempotency.contact_event_idempotency_organization_id_organizations_id_fkey",
+        "n|fk|public.contact_event_idempotency.contact_event_idempotency_organization_id_organizations_id_fkey",
+        "e|fk|public.contact_event_idempotency.contact_event_idempotency_organization_id_organizations_id_fkey",
+        "n|con|public.contact_event_idempotency.contact_event_idempotency_organization_id_organizations_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.contact_event_idempotency",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.contact_event_idempotency.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "contact_events"],
+      "writes": [
+        "s|fk|public.contact_events.contact_events_contact_fkey",
+        "n|fk|public.contact_events.contact_events_contact_fkey",
+        "e|fk|public.contact_events.contact_events_contact_fkey",
+        "n|con|public.contact_events.contact_events_contact_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.contact_events",
+        "n|sch|public",
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.contact_events.organization_id",
+        "n|col|public.contact_events.contact_id",
+        "n|col|public.contacts.organization_id",
+        "n|col|public.contacts.id",
+        "e|uniqueness|public.contacts.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "api_keys"],
+      "writes": ["s|ck|public.api_keys.api_keys_scopes_valid_check"],
+      "reads": [
+        "n|tbl|public.api_keys",
+        "n|sch|public",
+        "n|col|public.api_keys.scopes",
+        "e|col|public.api_keys.scopes"
+      ],
+      "sqlHash": "efbbdd2ee7ff46e9"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "contact_event_idempotency",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "contact_events",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_event_idempotency",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_event_idempotency",
+        "name": "idempotency_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_event_idempotency",
+        "name": "event_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_event_idempotency",
+        "name": "event_occurred_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_event_idempotency",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_events",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_events",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_events",
+        "name": "contact_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_events",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_events",
+        "name": "properties",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_events",
+        "name": "source",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_events",
+        "name": "occurred_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_event_idempotency",
+        "name": "contact_event_idempotency_expires_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_events",
+        "name": "contact_events_organization_id_contact_id_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_events",
+        "name": "contact_events_organization_id_contact_id_name_occurred_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "name",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "occurred_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_events",
+        "name": "contact_events_organization_id_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_event_idempotency",
+        "name": "contact_event_idempotency_organization_id_organizations_id_fkey",
+        "nameExplicit": false,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_events",
+        "name": "contact_events_contact_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "contact_id"],
+        "schemaTo": "public",
+        "tableTo": "contacts",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_event_idempotency",
+        "name": "contact_event_idempotency_pkey",
+        "columns": ["organization_id", "idempotency_key"],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_events",
+        "name": "contact_events_pkey",
+        "columns": ["occurred_at", "id"],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_event_idempotency",
+        "name": "contact_event_idempotency_key_length_check",
+        "value": "char_length(\"idempotency_key\") between 1 and 255",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_events",
+        "name": "contact_events_name_check",
+        "value": "\"name\" ~ '^[a-z0-9._-]{1,64}$'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_events",
+        "name": "contact_events_source_check",
+        "value": "\"source\" in ('api', 'incoming-webhook')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_events",
+        "name": "contact_events_properties_object_check",
+        "value": "jsonb_typeof(\"properties\") = 'object'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"api_keys\",\"api_keys_scopes_valid_check\"]",
+      "set": {
+        "value": "\"scopes\" <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'events:read', 'events:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write']::text[]"
+      }
+    }
+  ]
+}

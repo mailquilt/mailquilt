@@ -1667,7 +1667,7 @@ export const apiKeys = pgTable(
     ),
     check(
       "api_keys_scopes_valid_check",
-      sql`${table.scopes} <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write', 'transactional:send', 'transactional:read']::text[]`
+      sql`${table.scopes} <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'events:read', 'events:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write', 'transactional:send', 'transactional:read']::text[]`
     ),
   ]
 );
@@ -1970,6 +1970,100 @@ export const transactionalMessages = pgTable(
     check(
       "transactional_messages_idempotency_pair_check",
       sql`(${table.idempotencyKey} is null) = (${table.idempotencyExpiresAt} is null)`
+    ),
+  ]
+);
+
+/**
+ * Named Contact Events (`evt_…`) reported through the Events API or Incoming
+ * Webhooks, distinct from internal Campaign delivery events. Partitioned by
+ * month of `occurred_at` in its hand-written migration, which Drizzle can't
+ * declare; `create_contact_event_partitions` makes upcoming months' partitions
+ * and `drop_contact_event_partitions` drops partitions older than
+ * `EVENT_RETENTION_MONTHS`, called by the daily maintenance job.
+ */
+export const contactEvents = pgTable(
+  "contact_events",
+  {
+    id: text("id").notNull(),
+    organizationId: text("organization_id").notNull(),
+    contactId: text("contact_id").notNull(),
+    name: text("name").notNull(),
+    properties: jsonb("properties")
+      .$type<Readonly<Record<string, string | number | boolean | null>>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    source: text("source").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.occurredAt, table.id],
+      name: "contact_events_pkey",
+    }),
+    index("contact_events_organization_id_contact_id_id_idx").on(
+      table.organizationId,
+      table.contactId,
+      table.id
+    ),
+    index("contact_events_organization_id_contact_id_name_occurred_at_idx").on(
+      table.organizationId,
+      table.contactId,
+      table.name,
+      table.occurredAt
+    ),
+    index("contact_events_organization_id_id_idx").on(
+      table.organizationId,
+      table.id
+    ),
+    foreignKey({
+      columns: [table.organizationId, table.contactId],
+      foreignColumns: [contacts.organizationId, contacts.id],
+      name: "contact_events_contact_fkey",
+    }).onDelete("cascade"),
+    check(
+      "contact_events_name_check",
+      sql`${table.name} ~ '^[a-z0-9._-]{1,64}$'`
+    ),
+    check(
+      "contact_events_source_check",
+      sql`${table.source} in ('api', 'incoming-webhook')`
+    ),
+    check(
+      "contact_events_properties_object_check",
+      sql`jsonb_typeof(${table.properties}) = 'object'`
+    ),
+  ]
+);
+
+/**
+ * 24-hour per-Organization replay deduplication ledger for Contact Events.
+ * Rows expire after 24 hours and are pruned daily by the maintenance job.
+ */
+export const contactEventIdempotency = pgTable(
+  "contact_event_idempotency",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    idempotencyKey: text("idempotency_key").notNull(),
+    eventId: text("event_id").notNull(),
+    eventOccurredAt: timestamp("event_occurred_at", {
+      withTimezone: true,
+    }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.organizationId, table.idempotencyKey],
+      name: "contact_event_idempotency_pkey",
+    }),
+    index("contact_event_idempotency_expires_at_idx").on(table.expiresAt),
+    check(
+      "contact_event_idempotency_key_length_check",
+      sql`char_length(${table.idempotencyKey}) between 1 and 255`
     ),
   ]
 );

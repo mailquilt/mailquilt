@@ -5,6 +5,8 @@ import { TestClock } from "effect/testing";
 
 import {
   encodeTypeId,
+  EventIdSchema,
+  newEventId,
   newOrganizationId,
   newSegmentId,
   newTagId,
@@ -15,6 +17,7 @@ import {
   TransactionalMessageIdSchema,
 } from "./ids.ts";
 
+const isEventId = Schema.is(EventIdSchema);
 const isOrganizationId = Schema.is(OrganizationIdSchema);
 const isSegmentId = Schema.is(SegmentIdSchema);
 const isTagId = Schema.is(TagIdSchema);
@@ -88,5 +91,19 @@ describe("prefixed IDs", () => {
           isTransactionalMessageId("cmp_01h455vb4pex5vsknk084sn02q")
         );
       }).pipe(Effect.provide(SecureRandom.layerWebCrypto))
+  );
+
+  it.effect("generates and validates Event IDs with the evt_ prefix", () =>
+    Effect.gen(function* eventIds() {
+      const earlier = yield* newEventId;
+      yield* TestClock.adjust("1 millis");
+      const later = yield* newEventId;
+
+      assert.isTrue(isEventId(earlier));
+      assert.isTrue(isEventId(later));
+      assert.isTrue(earlier.startsWith("evt_"));
+      assert.isTrue(earlier < later);
+      assert.isFalse(isEventId("cnt_01h455vb4pex5vsknk084sn02q"));
+    }).pipe(Effect.provide(SecureRandom.layerWebCrypto))
   );
 });

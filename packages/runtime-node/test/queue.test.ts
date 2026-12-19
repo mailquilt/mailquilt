@@ -5,6 +5,8 @@ import {
   Campaigns,
   CloudflareEmailProvider,
   Confirmations,
+  ContactEventPartitions,
+  ContactEvents,
   ContactImports,
   DeliveryEventPartitions,
   deploymentModeLayer,
@@ -840,6 +842,8 @@ const makeJob = <T>(id: string, data: T, signal: AbortSignal, retryCount = 0) =>
 
 const workerPorts = (overrides?: {
   readonly campaigns?: Layer.Layer<Campaigns>;
+  readonly contactEventPartitions?: Layer.Layer<ContactEventPartitions>;
+  readonly contactEvents?: Layer.Layer<ContactEvents>;
   readonly contactImports?: Layer.Layer<ContactImports>;
   readonly partitions?: Layer.Layer<DeliveryEventPartitions>;
   readonly securityEvents?: Layer.Layer<SecurityEvents>;
@@ -853,6 +857,15 @@ const workerPorts = (overrides?: {
       Layer.mock(DeliveryEventPartitions, {
         createAhead: () => Effect.void,
         dropOlderThan: () => Effect.succeed(0),
+      }),
+    overrides?.contactEventPartitions ??
+      Layer.mock(ContactEventPartitions, {
+        createAhead: () => Effect.void,
+        dropOlderThan: () => Effect.succeed(0),
+      }),
+    overrides?.contactEvents ??
+      Layer.mock(ContactEvents, {
+        pruneExpiredIdempotencyKeys: () => Effect.succeed(0),
       }),
     Layer.succeed(EventRetention, { window: 13 }),
     overrides?.securityEvents ??
@@ -933,13 +946,27 @@ describe("QueueWorkersLive and maintenance", () => {
           dropOlderThan: () => Effect.succeed(0),
         });
 
+        const contactEventPartitions = Layer.mock(ContactEventPartitions, {
+          createAhead: () =>
+            Effect.sync(() => {
+              events.push("contactEventPartitions:createAhead");
+            }),
+          dropOlderThan: () => Effect.succeed(0),
+        });
+
         yield* Layer.build(QueueWorkersLive).pipe(
           Effect.scoped,
-          Effect.provide(Layer.mergeAll(fakeBoss, workerPorts({ partitions })))
+          Effect.provide(
+            Layer.mergeAll(
+              fakeBoss,
+              workerPorts({ contactEventPartitions, partitions })
+            )
+          )
         );
 
         assert.deepStrictEqual(events, [
           "partitions:createAhead",
+          "contactEventPartitions:createAhead",
           `work:${TRANSACTIONAL_QUEUE}`,
           `work:${MESSAGES_QUEUE}`,
           `work:${MAINTENANCE_QUEUE}`,
@@ -1093,6 +1120,8 @@ describe("QueueWorkersLive and maintenance", () => {
     () =>
       Effect.gen(function* independentMaintenance() {
         const { layer: loggerLayer, lines } = recordingLogger();
+        const maintainedContactEvents = yield* Ref.make(false);
+        const prunedIdempotency = yield* Ref.make(false);
         const prunedSecurity = yield* Ref.make(false);
         const prunedImports = yield* Ref.make(false);
 
@@ -1104,6 +1133,20 @@ describe("QueueWorkersLive and maintenance", () => {
               )
             ),
           dropOlderThan: () => Effect.succeed(0),
+        });
+
+        const workingContactEventPartitions = Layer.mock(
+          ContactEventPartitions,
+          {
+            createAhead: () =>
+              Ref.set(maintainedContactEvents, true).pipe(Effect.asVoid),
+            dropOlderThan: () => Effect.succeed(0),
+          }
+        );
+
+        const workingContactEvents = Layer.mock(ContactEvents, {
+          pruneExpiredIdempotencyKeys: () =>
+            Ref.set(prunedIdempotency, true).pipe(Effect.as(0)),
         });
 
         const workingSecurity = Layer.mock(SecurityEvents, {
@@ -1119,6 +1162,8 @@ describe("QueueWorkersLive and maintenance", () => {
         const exit = yield* runMaintenanceJob("maint-1").pipe(
           Effect.provide(
             workerPorts({
+              contactEventPartitions: workingContactEventPartitions,
+              contactEvents: workingContactEvents,
               contactImports: workingImports,
               partitions: failingPartitions,
               securityEvents: workingSecurity,
@@ -1129,6 +1174,8 @@ describe("QueueWorkersLive and maintenance", () => {
         );
 
         assert.isTrue(Exit.isFailure(exit));
+        assert.isTrue(yield* Ref.get(maintainedContactEvents));
+        assert.isTrue(yield* Ref.get(prunedIdempotency));
         assert.isTrue(yield* Ref.get(prunedSecurity));
         assert.isTrue(yield* Ref.get(prunedImports));
         assert.strictEqual(lines.length, 1);

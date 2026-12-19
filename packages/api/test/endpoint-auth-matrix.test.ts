@@ -394,6 +394,15 @@ const ENDPOINT_AUTH_MATRIX = {
       client.contacts.consentEvents({ params: { contactId, organizationId } }),
     scopes: ["contacts:read"],
   },
+  "GET /api/organizations/:organizationId/contacts/:contactId/events": {
+    access: "api-key",
+    call: (client, { contactId, organizationId }) =>
+      client.events.listForContact({
+        params: { contactId, organizationId },
+        query: {},
+      }),
+    scopes: ["events:read"],
+  },
   "GET /api/organizations/:organizationId/contacts/:contactId/export": {
     access: "api-key",
     call: (client, { contactId, organizationId }) =>
@@ -895,6 +904,15 @@ const ENDPOINT_AUTH_MATRIX = {
         payload: { emails: [uniqueEmail()] },
       }),
     scopes: ["suppressions:write"],
+  },
+  "POST /api/organizations/:organizationId/events": {
+    access: "api-key",
+    call: (client, { contactId, organizationId }) =>
+      client.events.create({
+        params: { organizationId },
+        payload: { contactId, name: "matrix_checked" },
+      }),
+    scopes: ["events:write"],
   },
   "POST /api/organizations/:organizationId/segments": {
     access: "api-key",

@@ -369,10 +369,43 @@ const compileAddressFlagPredicate: PredicateCompiler<"address_flag"> = (
   return sql`cardinality(${contactAlias}.address_flags) = 0`;
 };
 
+const compileEventPredicate: PredicateCompiler<"event"> = (
+  predicate,
+  { contactAlias, organizationId }
+) => {
+  const conditions: SQL[] = [
+    sql`ce.organization_id = ${organizationId}`,
+    sql`ce.contact_id = ${contactAlias}.id`,
+    sql`ce.name = ${predicate.eventName}`,
+  ];
+
+  if (predicate.withinDays !== undefined) {
+    conditions.push(
+      sql`ce.occurred_at >= now() - make_interval(days => ${predicate.withinDays})`
+    );
+  }
+
+  if (predicate.property !== undefined) {
+    conditions.push(
+      sql`ce.properties @> jsonb_build_object(${predicate.property.key}::text, ${JSON.stringify(predicate.property.value)}::jsonb)`
+    );
+  }
+
+  const subquery = sql`(
+    select 1 from contact_events ce
+    where ${sql.join(conditions, sql` and `)}
+  )`;
+
+  return predicate.operator === "occurred"
+    ? sql`exists ${subquery}`
+    : sql`not exists ${subquery}`;
+};
+
 const PREDICATE_COMPILERS: PredicateCompilerRegistry = {
   address_flag: compileAddressFlagPredicate,
   email: compileEmailPredicate,
   engagement: compileEngagementPredicate,
+  event: compileEventPredicate,
   field: compileFieldPredicate,
   list_subscription: compileListSubscriptionPredicate,
   opted_out: compileOptedOutPredicate,

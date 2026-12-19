@@ -100,6 +100,8 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["contacts.removeTag", requireAnyScope("contacts:write", "tags:write")],
   ["contacts.unsubscribe", requireScope("contacts:write")],
   ["contacts.update", requireScope("contacts:write")],
+  ["events.create", requireScope("events:write")],
+  ["events.listForContact", requireScope("events:read")],
   ["images.list", requireScope("campaigns:read")],
   ["images.remove", requireScope("campaigns:write")],
   ["images.upload", requireScope("campaigns:write")],
@@ -545,7 +547,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "contacts.exportContact",
     {
       description:
-        "Downloads a single-Contact GDPR JSON export containing the Contact's profile, custom fields, Tags, Subscriptions, Opt-out and Suppression status, engagement summary, full consent history, and retained delivery events. Does not require a recent sign-in.",
+        "Downloads a single-Contact GDPR JSON export containing the Contact's profile, custom fields, Tags, Subscriptions, Opt-out and Suppression status, engagement summary, full consent history, retained delivery events, and retained Contact Events. Does not require a recent sign-in.",
       summary: "Export a Contact's data (JSON)",
     },
   ],
@@ -603,6 +605,22 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Detaches one or more existing Tags from up to 50 Contacts in one atomic set-based operation.",
       summary: "Bulk detach Tags from Contacts",
+    },
+  ],
+  [
+    "events.create",
+    {
+      description:
+        "Records a named Contact Event (`evt_…`) with optional shallow JSON properties (up to 32 keys, primitive values, max 4 KiB). Identifies the Contact by `contactId` or `email` (atomically auto-creating an unknown `email` with zero List Subscriptions), and deduplicates replays for 24 hours per Organization when `idempotencyKey` is provided.",
+      summary: "Record a Contact Event",
+    },
+  ],
+  [
+    "events.listForContact",
+    {
+      description:
+        "Returns a cursor-paged list of retained Events for one Contact (50 per page, newest first).",
+      summary: "List Contact Events",
     },
   ],
   [
@@ -1279,6 +1297,10 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
     "Individual people identified by unique case-insensitive email addresses within an Organization.",
   ],
   [
+    "events",
+    "Named Contact facts (`evt_…`) reported via the API or Incoming Webhooks with shallow JSON properties, 24-hour idempotency deduplication, and monthly retention partitioning.",
+  ],
+  [
     "suppressions",
     "Organization-wide sending blocks from hard bounces, repeated soft bounces, complaints, or manual additions.",
   ],
@@ -1288,7 +1310,7 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "segments",
-    "Saved two-level rule trees over Contacts (email, custom fields, Tags, List Subscriptions, Opt-outs, engagement) evaluated live in SQL.",
+    "Saved two-level rule trees over Contacts (email, custom fields, Tags, List Subscriptions, Opt-outs, engagement, address flags, and Events) evaluated live in SQL.",
   ],
   [
     "tags",

@@ -748,6 +748,8 @@
                           "segments:write",
                           "tags:read",
                           "tags:write",
+                          "events:read",
+                          "events:write",
                           "campaigns:read",
                           "campaigns:write",
                           "suppressions:read",
@@ -769,6 +771,8 @@
                         "segments:write",
                         "tags:read",
                         "tags:write",
+                        "events:read",
+                        "events:write",
                         "campaigns:read",
                         "campaigns:write",
                         "suppressions:read",
@@ -4154,7 +4158,7 @@
           }
         },
         "summary": "Export a Contact's data (JSON)",
-        "description": "Downloads a single-Contact GDPR JSON export containing the Contact's profile, custom fields, Tags, Subscriptions, Opt-out and Suppression status, engagement summary, full consent history, and retained delivery events. Does not require a recent sign-in.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
+        "description": "Downloads a single-Contact GDPR JSON export containing the Contact's profile, custom fields, Tags, Subscriptions, Opt-out and Suppression status, engagement summary, full consent history, retained delivery events, and retained Contact Events. Does not require a recent sign-in.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
       }
     },
     "/api/organizations/{organizationId}/contacts/{contactId}/subscriptions/{listId}/unsubscribe": {
@@ -4745,6 +4749,209 @@
         },
         "summary": "Bulk detach Tags from Contacts",
         "description": "Detaches one or more existing Tags from up to 50 Contacts in one atomic set-based operation.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` or `tags:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/events": {
+      "post": {
+        "tags": ["events"],
+        "operationId": "events.create",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "ContactEvent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactEventEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContactNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordEventPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Record a Contact Event",
+        "description": "Records a named Contact Event (`evt_…`) with optional shallow JSON properties (up to 32 keys, primitive values, max 4 KiB). Identifies the Contact by `contactId` or `email` (atomically auto-creating an unknown `email` with zero List Subscriptions), and deduplicates replays for 24 hours per Organization when `idempotencyKey` is provided.\n\nRequires a signed-in session or an Organization API key with the `events:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/contacts/{contactId}/events": {
+      "get": {
+        "tags": ["events"],
+        "operationId": "events.listForContact",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "contactId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^evt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^evt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ContactEventPage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactEventPageEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContactNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List Contact Events",
+        "description": "Returns a cursor-paged list of retained Events for one Contact (50 per page, newest first).\n\nRequires a signed-in session or an Organization API key with the `events:read` scope."
       }
     },
     "/api/organizations/{organizationId}/suppressions": {
@@ -15726,6 +15933,8 @@
               "segments:write",
               "tags:read",
               "tags:write",
+              "events:read",
+              "events:write",
               "campaigns:read",
               "campaigns:write",
               "suppressions:read",
@@ -18785,6 +18994,9 @@
             "$ref": "#/components/schemas/EmailSegmentPredicate"
           },
           {
+            "$ref": "#/components/schemas/EventSegmentPredicate"
+          },
+          {
             "$ref": "#/components/schemas/FieldSegmentPredicate"
           },
           {
@@ -19021,6 +19233,63 @@
           }
         },
         "required": ["fieldKey", "kind", "operator"],
+        "additionalProperties": false
+      },
+      "EventSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "eventName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9._-]{1,64}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["event"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["occurred", "not_occurred"]
+          },
+          "property": {
+            "$ref": "#/components/schemas/EventPropertyMatch"
+          },
+          "withinDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650
+          }
+        },
+        "required": ["eventName", "kind", "operator"],
+        "additionalProperties": false
+      },
+      "EventPropertyMatch": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["key", "value"],
         "additionalProperties": false
       },
       "EmailSegmentPredicate": {
@@ -19521,6 +19790,147 @@
         "required": ["id", "email", "reason", "createdAt"],
         "additionalProperties": false
       },
+      "ContactEventPageEncoded": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContactEventEncoded"
+            }
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^evt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^evt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["events", "next", "previous", "start", "total"],
+        "additionalProperties": false
+      },
+      "ContactEventEncoded": {
+        "type": "object",
+        "properties": {
+          "contactId": {
+            "type": "string",
+            "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^evt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9._-]{1,64}$"
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "properties": {
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "source": {
+            "type": "string",
+            "enum": ["api", "incoming-webhook"]
+          }
+        },
+        "required": [
+          "contactId",
+          "id",
+          "name",
+          "occurredAt",
+          "properties",
+          "source"
+        ],
+        "additionalProperties": false
+      },
+      "RecordEventPayload": {
+        "type": "object",
+        "properties": {
+          "contactId": {
+            "type": "string",
+            "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "email": {
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9._-]{1,64}$"
+          },
+          "properties": {
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      },
       "ContactsUntaggedEncoded": {
         "type": "object",
         "properties": {
@@ -19637,6 +20047,12 @@
               "$ref": "#/components/schemas/ContactDeliveryEventEncoded"
             }
           },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContactEventEncoded"
+            }
+          },
           "exportedAt": {
             "type": "string"
           },
@@ -19649,6 +20065,7 @@
           "consentEvents",
           "contact",
           "deliveryEvents",
+          "events",
           "exportedAt",
           "organizationId"
         ],
@@ -20970,6 +21387,8 @@
                   "segments:write",
                   "tags:read",
                   "tags:write",
+                  "events:read",
+                  "events:write",
                   "campaigns:read",
                   "campaigns:write",
                   "suppressions:read",
@@ -20991,6 +21410,8 @@
                 "segments:write",
                 "tags:read",
                 "tags:write",
+                "events:read",
+                "events:write",
                 "campaigns:read",
                 "campaigns:write",
                 "suppressions:read",
@@ -21087,6 +21508,10 @@
       "description": "Individual people identified by unique case-insensitive email addresses within an Organization."
     },
     {
+      "name": "events",
+      "description": "Named Contact facts (`evt_…`) reported via the API or Incoming Webhooks with shallow JSON properties, 24-hour idempotency deduplication, and monthly retention partitioning."
+    },
+    {
       "name": "suppressions",
       "description": "Organization-wide sending blocks from hard bounces, repeated soft bounces, complaints, or manual additions."
     },
@@ -21096,7 +21521,7 @@
     },
     {
       "name": "segments",
-      "description": "Saved two-level rule trees over Contacts (email, custom fields, Tags, List Subscriptions, Opt-outs, engagement) evaluated live in SQL."
+      "description": "Saved two-level rule trees over Contacts (email, custom fields, Tags, List Subscriptions, Opt-outs, engagement, address flags, and Events) evaluated live in SQL."
     },
     {
       "name": "tags",

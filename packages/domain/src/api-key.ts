@@ -27,6 +27,8 @@ export const API_KEY_SCOPES = [
   "segments:write",
   "tags:read",
   "tags:write",
+  "events:read",
+  "events:write",
   "campaigns:read",
   "campaigns:write",
   "suppressions:read",

@@ -375,6 +375,8 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
             where n.nspname = 'public'
               and p.proname in (
                 'ensure_organization_has_owner',
+                'create_contact_event_partitions',
+                'drop_contact_event_partitions',
                 'create_delivery_event_partitions',
                 'drop_delivery_event_partitions'
               )
@@ -413,7 +415,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
           data_type: "timestamp with time zone",
           is_nullable: "YES",
         });
-        assert.strictEqual(inspection.functions.length, 3);
+        assert.strictEqual(inspection.functions.length, 5);
 
         for (const fn of inspection.functions) {
           assert.isNotNull(fn.proconfig);

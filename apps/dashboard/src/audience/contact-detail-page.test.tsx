@@ -806,6 +806,7 @@ describe("Contact detail page", () => {
               consentEvents: CONSENT_EVENTS,
               contact: ACTIVE_CONTACT,
               deliveryEvents: [],
+              events: [],
               exportedAt: "2026-12-19T10:00:00.000Z",
               organizationId: ACME.id,
             },

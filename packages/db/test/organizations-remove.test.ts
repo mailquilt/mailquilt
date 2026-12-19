@@ -213,6 +213,22 @@ const seedTenantTables = (
       from generate_series(1, ${highVolumeCount}) as g
     `;
     yield* sql`
+      insert into contact_events (id, organization_id, contact_id, name, properties, source, occurred_at)
+      select
+        ${`evt_${prefix}_`} || lpad(g::text, 5, '0'),
+        ${organizationId},
+        ${`cnt_${prefix}_`} || lpad(g::text, 5, '0'),
+        'order_placed',
+        '{"plan":"pro"}'::jsonb,
+        'api',
+        now()
+      from generate_series(1, ${highVolumeCount}) as g
+    `;
+    yield* sql`
+      insert into contact_event_idempotency (organization_id, idempotency_key, event_id, event_occurred_at, expires_at)
+      values (${organizationId}, ${`idem_${prefix}_1`}, ${`evt_${prefix}_00001`}, now(), now() + interval '24 hours')
+    `;
+    yield* sql`
       insert into suppressions (id, organization_id, email, reason)
       select
         ${`sup_${prefix}_`} || lpad(g::text, 5, '0'),
@@ -443,6 +459,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 readonly members: number;
                 readonly contacts: number;
                 readonly contact_engagement: number;
+                readonly contact_event_idempotency: number;
+                readonly contact_events: number;
                 readonly contact_field_values: number;
                 readonly subscriptions: number;
                 readonly confirmation_deliveries: number;
@@ -476,6 +494,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 (select count(*)::int from members where organization_id = ${ORG_ID}) as members,
                 (select count(*)::int from contacts where organization_id = ${ORG_ID}) as contacts,
                 (select count(*)::int from contact_engagement where organization_id = ${ORG_ID}) as contact_engagement,
+                (select count(*)::int from contact_event_idempotency where organization_id = ${ORG_ID}) as contact_event_idempotency,
+                (select count(*)::int from contact_events where organization_id = ${ORG_ID}) as contact_events,
                 (select count(*)::int from contact_field_values where organization_id = ${ORG_ID}) as contact_field_values,
                 (select count(*)::int from subscriptions where organization_id = ${ORG_ID}) as subscriptions,
                 (select count(*)::int from confirmation_deliveries where organization_id = ${ORG_ID}) as confirmation_deliveries,
@@ -510,6 +530,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 readonly contacts: number;
                 readonly campaign_link_clicks: number;
                 readonly campaign_recipient_link_clicks: number;
+                readonly contact_events: number;
+                readonly contact_event_idempotency: number;
                 readonly campaign_recipients: number;
                 readonly delivery_events: number;
                 readonly images: number;
@@ -521,6 +543,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 (select count(*)::int from contacts where organization_id = ${OTHER_ORG_ID}) as contacts,
                 (select count(*)::int from campaign_link_clicks where organization_id = ${OTHER_ORG_ID}) as campaign_link_clicks,
                 (select count(*)::int from campaign_recipient_link_clicks where organization_id = ${OTHER_ORG_ID}) as campaign_recipient_link_clicks,
+                (select count(*)::int from contact_events where organization_id = ${OTHER_ORG_ID}) as contact_events,
+                (select count(*)::int from contact_event_idempotency where organization_id = ${OTHER_ORG_ID}) as contact_event_idempotency,
                 (select count(*)::int from campaign_recipients where organization_id = ${OTHER_ORG_ID}) as campaign_recipients,
                 (select count(*)::int from delivery_events where organization_id = ${OTHER_ORG_ID}) as delivery_events,
                 (select count(*)::int from images where organization_id = ${OTHER_ORG_ID}) as images,
@@ -562,6 +586,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             campaigns: 0,
             confirmation_deliveries: 0,
             contact_engagement: 0,
+            contact_event_idempotency: 0,
+            contact_events: 0,
             contact_field_values: 0,
             contact_fields: 0,
             contact_import_rows: 0,
@@ -590,6 +616,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             campaign_link_clicks: 3,
             campaign_recipient_link_clicks: 3,
             campaign_recipients: 3,
+            contact_event_idempotency: 1,
+            contact_events: 3,
             contact_import_rows: 3,
             contacts: 3,
             delivery_events: 3,

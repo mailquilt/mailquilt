@@ -429,6 +429,22 @@ const TENANT_ENDPOINTS = {
     client: Client,
     { contactId, organizationId }: Target
   ) => client.contacts.consentEvents({ params: { contactId, organizationId } }),
+  "GET /api/organizations/:organizationId/contacts/:contactId/events": (
+    client: Client,
+    { contactId, organizationId }: Target
+  ) =>
+    client.events.listForContact({
+      params: { contactId, organizationId },
+      query: {},
+    }),
+  "POST /api/organizations/:organizationId/events": (
+    client: Client,
+    { contactId, organizationId }: Target
+  ) =>
+    client.events.create({
+      params: { organizationId },
+      payload: { contactId, name: "intruder_event" },
+    }),
   "GET /api/organizations/:organizationId/contacts/:contactId/export": (
     client: Client,
     { contactId, organizationId }: Target
@@ -1631,6 +1647,23 @@ layer(TestApp, { timeout: "2 minutes" })(
             })
             .pipe(Effect.flip);
 
+          const recordEventForForeignContact = yield* outsider.events
+            .create({
+              params,
+              payload: {
+                contactId: target.contactId,
+                name: "cross_org_probe",
+              },
+            })
+            .pipe(Effect.flip);
+
+          const listEventsForForeignContact = yield* outsider.events
+            .listForContact({
+              params: { ...params, contactId: target.contactId },
+              query: {},
+            })
+            .pipe(Effect.flip);
+
           assert.strictEqual(getForeignTag._tag, "TagNotFound");
           assert.strictEqual(updateForeignTag._tag, "TagNotFound");
           assert.strictEqual(removeForeignTag._tag, "TagNotFound");
@@ -1650,6 +1683,24 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(bulkAttachForeignContact._tag, "ContactNotFound");
           assert.strictEqual(bulkDetachForeignTag._tag, "TagNotFound");
           assert.strictEqual(bulkDetachForeignContact._tag, "ContactNotFound");
+          assert.strictEqual(
+            recordEventForForeignContact._tag,
+            "ContactNotFound"
+          );
+          assert.strictEqual(
+            listEventsForForeignContact._tag,
+            "ContactNotFound"
+          );
+
+          const ownerContactEvents = yield* owner.events.listForContact({
+            params: {
+              contactId: target.contactId,
+              organizationId: target.organizationId,
+            },
+            query: {},
+          });
+
+          assert.strictEqual(ownerContactEvents.total, 0);
 
           const ownTags = yield* outsider.tags.list({ params });
           assert.deepStrictEqual(
