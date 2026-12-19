@@ -94,7 +94,19 @@ const TRIGGER_KINDS: readonly TriggerKind[] = [
   "email_opened",
 ];
 
-const HTTP_URL_PREFIX = /^https?:\/\//iu;
+const isValidHttpUrl = (value: string) => {
+  try {
+    const parsed = new URL(value);
+
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.hostname !== ""
+    );
+  } catch {
+    return false;
+  }
+};
+
 const decodeEventName = Schema.decodeUnknownOption(EventName);
 const decodeListId = Schema.decodeUnknownOption(ListIdSchema);
 const decodeTagId = Schema.decodeUnknownOption(TagIdSchema);
@@ -216,7 +228,7 @@ const buildStarterTrigger = ({
   if (triggerKind === "link_clicked") {
     const trimmedUrl = linkUrl.trim();
 
-    if (trimmedUrl !== "" && !HTTP_URL_PREFIX.test(trimmedUrl)) {
+    if (trimmedUrl !== "" && !isValidHttpUrl(trimmedUrl)) {
       return {
         error: "Enter a valid http:// or https:// URL, or leave it blank.",
         ok: false as const,
@@ -899,7 +911,7 @@ const AutomationRow = ({
 
   return (
     <div
-      className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 border-b border-kumo-hairline px-4 py-3.5 last:border-b-0 sm:grid-cols-[minmax(0,1.4fr)_8.5rem_minmax(0,1fr)_6.5rem_auto] sm:items-center sm:gap-4"
+      className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 border-b border-kumo-hairline px-4 py-3.5 last:border-b-0 sm:grid-cols-[minmax(0,1.4fr)_8.5rem_minmax(0,1fr)_6.5rem_6.75rem] sm:items-center sm:gap-4"
       role="row"
     >
       <div className="min-w-0" role="cell">
@@ -1217,23 +1229,25 @@ export const AutomationsPage = ({
               value={searchText}
             />
 
-            <div
-              aria-label="Status filter"
-              className="mq-auto-tabs hidden sm:inline-flex"
-              role="tablist"
-            >
-              {STATUS_TABS.map((tab) => (
-                <button
-                  aria-selected={statusFilter === tab.value}
-                  className="mq-auto-tab"
-                  key={tab.value}
-                  onClick={() => setStatusFilter(tab.value)}
-                  role="tab"
-                  type="button"
-                >
-                  {tab.label}
-                </button>
-              ))}
+            <div className="hidden sm:block">
+              <div
+                aria-label="Status filter"
+                className="mq-auto-tabs"
+                role="tablist"
+              >
+                {STATUS_TABS.map((tab) => (
+                  <button
+                    aria-selected={statusFilter === tab.value}
+                    className="mq-auto-tab"
+                    key={tab.value}
+                    onClick={() => setStatusFilter(tab.value)}
+                    role="tab"
+                    type="button"
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="sm:hidden">
@@ -1284,7 +1298,7 @@ export const AutomationsPage = ({
                 role="rowgroup"
               >
                 <div
-                  className="grid grid-cols-[minmax(0,1.4fr)_8.5rem_minmax(0,1fr)_6.5rem_auto] items-center gap-4 px-4 py-2.5 text-xs font-medium text-kumo-subtle"
+                  className="grid grid-cols-[minmax(0,1.4fr)_8.5rem_minmax(0,1fr)_6.5rem_6.75rem] items-center gap-4 px-4 py-2.5 text-xs font-medium text-kumo-subtle"
                   role="row"
                 >
                   <div role="columnheader">Automation</div>

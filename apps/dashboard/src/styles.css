@@ -1103,8 +1103,11 @@ aside.mq-frame {
   z-index: 50;
 }
 
-/* A popup opened from inside a dialog, such as a Select's list, sits above the dialog's window (61); none of them has a z-index of its own. */
-[data-theme="mailquilt"]:has([role="dialog"] [data-popup-open])
+/* A popup opened from inside a dialog or inspector sheet, such as a Select's list, sits above the dialog/sheet window (61); none of them has a z-index of its own. */
+[data-theme="mailquilt"]:has(
+    [role="dialog"] [data-popup-open],
+    .mq-auto-inspector [data-popup-open]
+  )
   [data-base-ui-portal]
   > [data-side][data-align] {
   z-index: 62;

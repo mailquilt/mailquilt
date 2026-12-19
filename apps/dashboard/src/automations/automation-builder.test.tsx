@@ -601,7 +601,18 @@ describe("automation flowchart builder", () => {
     server.use(
       http.get(
         `*/api/organizations/:organizationId/automations/${AUT_ID}`,
-        () => HttpResponse.json(ACTIVE_AUTOMATION)
+        () =>
+          HttpResponse.json({
+            ...ACTIVE_AUTOMATION,
+            draftDefinition: {
+              ...ACTIVE_AUTOMATION.draftDefinition,
+              steps: ACTIVE_AUTOMATION.draftDefinition.steps.map((step) =>
+                step.id === "send_1"
+                  ? { ...step, subject: "Updated welcome email" }
+                  : step
+              ),
+            },
+          })
       ),
       http.post(
         `*/api/organizations/:organizationId/automations/${AUT_ID}/publish`,
@@ -845,6 +856,61 @@ describe("automation flowchart builder", () => {
 
     await expect(
       screen.findByText(/This automation is archived and read-only/u)
+    ).resolves.toBeTruthy();
+  });
+
+  it("keeps focus while typing Subject and spaces in From name, and handles clearing Wait until date without crashing", async () => {
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+
+    const subjectInput = await screen.findByLabelText("Subject");
+    subjectInput.focus();
+    fireEvent.change(subjectInput, { target: { value: "Welcome v2" } });
+    expect(document.activeElement).toBe(subjectInput);
+    expect(
+      subjectInput instanceof HTMLInputElement ? subjectInput.value : ""
+    ).toBe("Welcome v2");
+
+    const fromNameInput = screen.getByLabelText("From name");
+    fireEvent.change(fromNameInput, { target: { value: "Fernhill " } });
+    expect(
+      fromNameInput instanceof HTMLInputElement ? fromNameInput.value : ""
+    ).toBe("Fernhill ");
+    fireEvent.change(fromNameInput, { target: { value: "Fernhill Coffee" } });
+    expect(
+      fromNameInput instanceof HTMLInputElement ? fromNameInput.value : ""
+    ).toBe("Fernhill Coffee");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Wait.*Wait 3 days/u })
+    );
+    fireEvent.click(await screen.findByLabelText(/Until a date and time/u));
+
+    const dateInput = await screen.findByLabelText("Date");
+    fireEvent.change(dateInput, { target: { value: "" } });
+
+    await expect(
+      screen.findByText(/Enter a valid date as YYYY-MM-DD/u)
     ).resolves.toBeTruthy();
   });
 });

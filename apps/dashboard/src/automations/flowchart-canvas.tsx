@@ -115,37 +115,83 @@ const slotKeyOf = (slot: InsertionSlot) =>
   slot.kind === "entry" ? "entry" : `${slot.kind}:${slot.stepId}`;
 
 const StepPickerList = ({
+  autoFocusFirst = false,
   onPick,
 }: {
+  readonly autoFocusFirst?: boolean;
   readonly onPick: (kind: StepKind) => void;
-}) => (
-  <div className="flex flex-col gap-0.5">
-    {STEP_PICKER_OPTIONS.map((option) => (
-      <button
-        className="flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-kumo-tint focus-visible:bg-kumo-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-focus max-sm:min-h-13 max-sm:py-2.5"
-        key={option.kind}
-        onClick={() => onPick(option.kind)}
-        role="menuitem"
-        type="button"
-      >
-        <span
-          aria-hidden="true"
-          className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border border-kumo-hairline bg-kumo-elevated text-kumo-strong"
+}) => {
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!autoFocusFirst) {
+      return;
+    }
+
+    const firstItem =
+      listRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]');
+
+    firstItem?.focus();
+  }, [autoFocusFirst]);
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    const items = [
+      ...(listRef.current?.querySelectorAll<HTMLButtonElement>(
+        '[role="menuitem"]'
+      ) ?? []),
+    ];
+
+    if (items.length === 0) {
+      return;
+    }
+
+    const activeIndex = items.indexOf(event.currentTarget);
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      items[(activeIndex + 1) % items.length]?.focus();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      items[(activeIndex - 1 + items.length) % items.length]?.focus();
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      items[0]?.focus();
+    } else if (event.key === "End") {
+      event.preventDefault();
+      items.at(-1)?.focus();
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-0.5" ref={listRef}>
+      {STEP_PICKER_OPTIONS.map((option) => (
+        <button
+          className="flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-kumo-tint focus-visible:bg-kumo-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-focus max-sm:min-h-13 max-sm:py-2.5"
+          key={option.kind}
+          onClick={() => onPick(option.kind)}
+          onKeyDown={handleKeyDown}
+          role="menuitem"
+          type="button"
         >
-          <StepIcon kind={option.kind} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium text-kumo-strong">
-            {option.name}
+          <span
+            aria-hidden="true"
+            className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border border-kumo-hairline bg-kumo-elevated text-kumo-strong"
+          >
+            <StepIcon kind={option.kind} />
           </span>
-          <span className="mt-0.5 block text-xs leading-snug text-kumo-subtle">
-            {option.description}
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium text-kumo-strong">
+              {option.name}
+            </span>
+            <span className="mt-0.5 block text-xs leading-snug text-kumo-subtle">
+              {option.description}
+            </span>
           </span>
-        </span>
-      </button>
-    ))}
-  </div>
-);
+        </button>
+      ))}
+    </div>
+  );
+};
 
 const SeamInsertion = ({
   activeSlotKey,
@@ -226,7 +272,10 @@ const SeamInsertion = ({
           <div className="px-2.5 py-1.5 text-xs font-medium text-kumo-subtle">
             Add a step
           </div>
-          <StepPickerList onPick={(kind) => onStepPick(slot, kind)} />
+          <StepPickerList
+            autoFocusFirst
+            onPick={(kind) => onStepPick(slot, kind)}
+          />
         </div>
       ) : null}
 
@@ -314,7 +363,7 @@ const iconBoxClass = (hasError: boolean, isSelected: boolean) => {
   }
 
   if (isSelected) {
-    return "border-kumo-strong bg-kumo-strong text-kumo-inverse";
+    return "border-kumo-brand bg-kumo-brand text-kumo-inverse";
   }
 
   return "border-kumo-hairline bg-kumo-tint text-kumo-subtle";
@@ -491,6 +540,7 @@ const StepNodeCard = ({
       data-branch-child={inBranch ? "true" : undefined}
       data-error={hasError ? "true" : undefined}
       data-selected={isSelected ? "true" : undefined}
+      data-step-id={step.id}
       onClick={(event) =>
         context.handleStepSelect(step.id, event.currentTarget)
       }
@@ -676,6 +726,10 @@ const EmptyFlowSlot = ({
           Choose what happens right after the trigger fires.
         </p>
         <Button
+          aria-expanded={
+            openPicker !== null && openPicker.slot.kind === "entry"
+          }
+          aria-haspopup="menu"
           data-first-step-btn=""
           icon={PlusIcon}
           onClick={(event) => onOpenEntryPicker(event.currentTarget)}
@@ -695,7 +749,7 @@ const EmptyFlowSlot = ({
             <div className="px-2.5 py-1.5 text-xs font-medium text-kumo-subtle">
               Add a step
             </div>
-            <StepPickerList onPick={onPickEntryKind} />
+            <StepPickerList autoFocusFirst onPick={onPickEntryKind} />
           </div>
         ) : null}
       </div>
@@ -742,17 +796,51 @@ export const FlowchartCanvas = ({
 
   const pickerTriggerRef = useRef<HTMLButtonElement | null>(null);
   const mobileCloseRef = useRef<HTMLButtonElement>(null);
+  const mobileSheetRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     if (openPicker === null) {
       return;
     }
 
+    if (window.matchMedia("(max-width: 639px)").matches) {
+      mobileCloseRef.current?.focus();
+    }
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.defaultPrevented) {
         event.preventDefault();
         setOpenPicker(null);
         pickerTriggerRef.current?.focus();
+
+        return;
+      }
+
+      if (
+        event.key === "Tab" &&
+        window.matchMedia("(max-width: 639px)").matches &&
+        mobileSheetRef.current !== null
+      ) {
+        const focusable = [
+          ...mobileSheetRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          ),
+        ];
+
+        if (focusable.length === 0) {
+          return;
+        }
+
+        const [first] = focusable;
+        const last = focusable.at(-1);
+
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
       }
     };
 
@@ -859,6 +947,7 @@ export const FlowchartCanvas = ({
           aria-pressed={isTriggerSelected}
           className="mq-step-node"
           data-selected={isTriggerSelected ? "true" : undefined}
+          data-trigger-node=""
           onClick={(event) =>
             onSelectTarget({ kind: "trigger" }, event.currentTarget)
           }
@@ -869,7 +958,7 @@ export const FlowchartCanvas = ({
               aria-hidden="true"
               className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border ${
                 isTriggerSelected
-                  ? "border-kumo-strong bg-kumo-strong text-kumo-inverse"
+                  ? "border-kumo-brand bg-kumo-brand text-kumo-inverse"
                   : "border-kumo-hairline bg-kumo-tint text-kumo-subtle"
               }`}
             >
@@ -949,9 +1038,11 @@ export const FlowchartCanvas = ({
           />
           <dialog
             aria-label="Add step"
+            aria-modal="true"
             className="fixed inset-x-0 top-auto bottom-0 z-61 m-0 flex max-h-[calc(100dvh-3rem)] w-full max-w-none flex-col rounded-t-2xl border-0 bg-kumo-base p-0 shadow-sheet"
             data-mobile-picker-sheet=""
             open
+            ref={mobileSheetRef}
           >
             <span
               aria-hidden="true"

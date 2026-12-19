@@ -3,8 +3,10 @@ import { Button, Input } from "@cloudflare/kumo";
 import type {
   Automation,
   AutomationRun,
+  AutomationRunId,
   AutomationRunStatus,
   AutomationRunStep,
+  AutomationRunStepStatus,
   AutomationStep,
   AutomationVersionId,
   Organization,
@@ -52,15 +54,27 @@ const RUN_STATUS_ITEMS: Record<RunStatusSelectKey, string> = {
   waiting: "Waiting",
 };
 
+const RUN_STEP_STATUS_LABELS: Record<AutomationRunStepStatus, string> = {
+  completed: "Completed",
+  failed: "Failed",
+  skipped: "Skipped",
+  waiting: "Waiting",
+};
+
 const isRunStatus = (value: string): value is AutomationRunStatus =>
   RUN_STATUSES.some((candidate) => candidate === value);
 
 const stepLabelById = (
   stepId: StepId | null,
   steps: readonly AutomationStep[],
-  lookup: AutomationLookup
+  lookup: AutomationLookup,
+  runStatus?: AutomationRunStatus
 ) => {
   if (stepId === null) {
+    if (runStatus !== undefined) {
+      return RUN_STATUS_ITEMS[runStatus];
+    }
+
     return "Completed";
   }
 
@@ -169,9 +183,18 @@ const RunStepHistoryList = ({
               </div>
 
               <div className="min-w-0">
-                <p className="text-sm leading-snug font-medium break-words text-kumo-strong">
-                  {title}
-                </p>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                  <p className="text-sm leading-snug font-medium break-words text-kumo-strong">
+                    {title}
+                  </p>
+                  <span
+                    className={`shrink-0 text-xs font-medium ${
+                      isFailed ? "text-kumo-danger" : "text-kumo-subtle"
+                    }`}
+                  >
+                    {RUN_STEP_STATUS_LABELS[entry.status]}
+                  </span>
+                </div>
                 <RunStepDetail detail={entry.detail} isFailed={isFailed} />
                 <p className="mt-1 text-xs text-kumo-subtle tabular-nums">
                   {formatDateTime(entry.executedAt)}
@@ -216,7 +239,11 @@ const RunHistoryInspector = ({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        document.querySelector("[data-popup-open]") === null
+      ) {
         event.preventDefault();
         onClose();
         returnFocusRef.current?.focus();
@@ -316,6 +343,258 @@ const RunHistoryInspector = ({
   );
 };
 
+const mergeSeenVersions = (
+  seen: Readonly<Record<string, number>>,
+  runs: readonly AutomationRun[] | undefined
+) => {
+  if (runs === undefined || runs.length === 0) {
+    return seen;
+  }
+
+  let changed = false;
+  const entries = new Map<string, number>(Object.entries(seen));
+
+  for (const run of runs) {
+    if (entries.get(run.versionId) !== run.versionNumber) {
+      entries.set(run.versionId, run.versionNumber);
+      changed = true;
+    }
+  }
+
+  return changed ? Object.fromEntries(entries) : seen;
+};
+
+const collectVersionOptions = (
+  publishedVersion: Automation["publishedVersion"],
+  seenVersions: Readonly<Record<string, number>>,
+  runs: readonly AutomationRun[] | undefined
+) => {
+  const versions = new Map<AutomationVersionId, number>();
+
+  for (const [id, num] of Object.entries(seenVersions)) {
+    // SAFETY: seenVersions keys are recorded exclusively from AutomationRun.versionId values.
+    versions.set(id as AutomationVersionId, num);
+  }
+
+  if (publishedVersion !== null) {
+    versions.set(publishedVersion.id, publishedVersion.versionNumber);
+  }
+
+  for (const run of runs ?? []) {
+    versions.set(run.versionId, run.versionNumber);
+  }
+
+  return Arr.sort(
+    [...versions.entries()],
+    Order.mapInput(
+      Order.Number,
+      (entry: readonly [AutomationVersionId, number]) => -entry[1]
+    )
+  );
+};
+
+const buildVersionSelectItems = (
+  versionOptions: readonly (readonly [AutomationVersionId, number])[],
+  selectedVersionId: AutomationVersionId | undefined,
+  hasUnknownSelectedVersion: boolean
+) => {
+  const entries: (readonly [string, string])[] = [
+    [ALL_VERSIONS, "All versions"],
+    ...versionOptions.map(([id, num]) => [id, `Version ${num}`] as const),
+  ];
+
+  if (hasUnknownSelectedVersion && selectedVersionId !== undefined) {
+    entries.push([selectedVersionId, "Selected version"]);
+  }
+
+  return Object.fromEntries(entries);
+};
+
+const collectAllSteps = (automation: Automation) => {
+  const map = new Map<StepId, AutomationStep>();
+
+  if (automation.publishedVersion !== null) {
+    for (const step of automation.publishedVersion.steps) {
+      map.set(step.id, step);
+    }
+  }
+
+  for (const step of automation.draftDefinition.steps) {
+    if (!map.has(step.id)) {
+      map.set(step.id, step);
+    }
+  }
+
+  return [...map.values()];
+};
+
+const RunsFiltersForm = ({
+  emailInput,
+  hasUnknownSelectedVersion,
+  onEmailInputChange,
+  onSearchChange,
+  onSubmitEmail,
+  search,
+  versionItems,
+  versionOptions,
+}: {
+  readonly emailInput: string;
+  readonly hasUnknownSelectedVersion: boolean;
+  readonly onEmailInputChange: (value: string) => void;
+  readonly onSearchChange: (next: AutomationDetailSearch) => void;
+  readonly onSubmitEmail: () => void;
+  readonly search: AutomationDetailSearch;
+  readonly versionItems: Readonly<Record<string, string>>;
+  readonly versionOptions: readonly (readonly [AutomationVersionId, number])[];
+}) => (
+  <form
+    className="mb-3.5 flex flex-wrap items-center gap-2"
+    onSubmit={(event) => {
+      event.preventDefault();
+      onSubmitEmail();
+    }}
+  >
+    <Input
+      aria-label="Search by contact email"
+      className="w-full max-sm:h-11 max-sm:text-lg sm:w-60 pointer-coarse:h-11 pointer-coarse:text-lg"
+      onChange={(event) => {
+        const nextValue = event.target.value;
+        onEmailInputChange(nextValue);
+
+        if (nextValue === "" && search.email !== undefined) {
+          onSearchChange({
+            ...search,
+            after: undefined,
+            before: undefined,
+            email: undefined,
+          });
+        }
+      }}
+      placeholder="Search by contact email"
+      type="search"
+      value={emailInput}
+    />
+
+    <div className="w-full sm:w-40">
+      <LabeledSelect
+        aria-label="Filter by status"
+        className="w-full"
+        items={RUN_STATUS_ITEMS}
+        onValueChange={(value) => {
+          if (!Predicate.isString(value)) {
+            return;
+          }
+
+          const nextStatus =
+            value !== ALL_STATUS && isRunStatus(value) ? value : undefined;
+
+          onSearchChange({
+            ...search,
+            after: undefined,
+            before: undefined,
+            status: nextStatus,
+          });
+        }}
+        value={search.status ?? ALL_STATUS}
+      >
+        <LabeledSelect.Option value={ALL_STATUS}>
+          All statuses
+        </LabeledSelect.Option>
+        {RUN_STATUSES.map((status) => (
+          <LabeledSelect.Option key={status} value={status}>
+            {RUN_STATUS_ITEMS[status]}
+          </LabeledSelect.Option>
+        ))}
+      </LabeledSelect>
+    </div>
+
+    {versionOptions.length > 0 || hasUnknownSelectedVersion ? (
+      <div className="w-full sm:w-40">
+        <LabeledSelect
+          aria-label="Filter by version"
+          className="w-full"
+          items={versionItems}
+          onValueChange={(value) => {
+            if (!Predicate.isString(value)) {
+              return;
+            }
+
+            if (value === ALL_VERSIONS) {
+              onSearchChange({
+                ...search,
+                after: undefined,
+                before: undefined,
+                versionId: undefined,
+              });
+
+              return;
+            }
+
+            const matched = versionOptions.find(([id]) => id === value);
+
+            onSearchChange({
+              ...search,
+              after: undefined,
+              before: undefined,
+              versionId: matched?.[0] ?? search.versionId,
+            });
+          }}
+          value={search.versionId ?? ALL_VERSIONS}
+        >
+          <LabeledSelect.Option value={ALL_VERSIONS}>
+            All versions
+          </LabeledSelect.Option>
+          {versionOptions.map(([id, num]) => (
+            <LabeledSelect.Option key={id} value={id}>
+              Version {num}
+            </LabeledSelect.Option>
+          ))}
+          {hasUnknownSelectedVersion && search.versionId !== undefined ? (
+            <LabeledSelect.Option value={search.versionId}>
+              Selected version
+            </LabeledSelect.Option>
+          ) : null}
+        </LabeledSelect>
+      </div>
+    ) : null}
+
+    <Button size="sm" type="submit" variant="secondary">
+      Search
+    </Button>
+  </form>
+);
+
+const hasActiveRunFilters = (search: AutomationDetailSearch) =>
+  search.email !== undefined ||
+  search.status !== undefined ||
+  search.versionId !== undefined;
+
+const RunsEmptyView = ({
+  isDraft,
+  onBackToFlow,
+}: {
+  readonly isDraft: boolean;
+  readonly onBackToFlow: () => void;
+}) => (
+  <div className="p-5 sm:p-6">
+    <TableRegion bordered label="Automation runs">
+      <EmptyState
+        actions={
+          <Button onClick={onBackToFlow} type="button" variant="primary">
+            Back to flow
+          </Button>
+        }
+        description={
+          isDraft
+            ? "Publish this automation to start enrolling contacts. Each contact’s progress and step history will appear here."
+            : "No contacts have entered this automation yet. Runs and step history will appear here as soon as the trigger fires."
+        }
+        title="No runs yet"
+      />
+    </TableRegion>
+  </div>
+);
+
 /**
  * Runs tab for `/automations/$automationId?tab=runs`: cursor-paged Runs table
  * with email search, status filter, version filter, and slide-over/bottom-sheet
@@ -337,8 +616,22 @@ export const AutomationRunsView = ({
   readonly search: AutomationDetailSearch;
 }) => {
   const [emailInput, setEmailInput] = useState(search.email ?? "");
-  const [selectedRun, setSelectedRun] = useState<AutomationRun | null>(null);
+  const [prevSearchEmail, setPrevSearchEmail] = useState(search.email);
+
+  const [selectedRunId, setSelectedRunId] = useState<AutomationRunId | null>(
+    null
+  );
+
+  const [seenVersions, setSeenVersions] = useState<
+    Readonly<Record<string, number>>
+  >({});
+
   const selectedRowRef = useRef<HTMLElement | null>(null);
+
+  if (prevSearchEmail !== search.email) {
+    setPrevSearchEmail(search.email);
+    setEmailInput(search.email ?? "");
+  }
 
   const runsQuery = useAutomationRuns(
     organization.id,
@@ -353,60 +646,42 @@ export const AutomationRunsView = ({
     true
   );
 
-  const allSteps = useMemo(() => {
-    const map = new Map<StepId, AutomationStep>();
+  const nextSeenVersions = mergeSeenVersions(
+    seenVersions,
+    runsQuery.data?.runs
+  );
 
-    if (automation.publishedVersion !== null) {
-      for (const step of automation.publishedVersion.steps) {
-        map.set(step.id, step);
-      }
-    }
+  if (nextSeenVersions !== seenVersions) {
+    setSeenVersions(nextSeenVersions);
+  }
 
-    for (const step of automation.draftDefinition.steps) {
-      if (!map.has(step.id)) {
-        map.set(step.id, step);
-      }
-    }
+  const allSteps = useMemo(() => collectAllSteps(automation), [automation]);
 
-    return [...map.values()];
-  }, [automation.draftDefinition.steps, automation.publishedVersion]);
+  const versionOptions = useMemo(
+    () =>
+      collectVersionOptions(
+        automation.publishedVersion,
+        seenVersions,
+        runsQuery.data?.runs
+      ),
+    [automation.publishedVersion, runsQuery.data?.runs, seenVersions]
+  );
 
-  const versionOptions = useMemo(() => {
-    const versions = new Map<AutomationVersionId, number>();
-
-    if (automation.publishedVersion !== null) {
-      versions.set(
-        automation.publishedVersion.id,
-        automation.publishedVersion.versionNumber
-      );
-    }
-
-    for (const run of runsQuery.data?.runs ?? []) {
-      versions.set(run.versionId, run.versionNumber);
-    }
-
-    return Arr.sort(
-      [...versions.entries()],
-      Order.mapInput(
-        Order.Number,
-        (entry: readonly [AutomationVersionId, number]) => -entry[1]
-      )
-    );
-  }, [automation.publishedVersion, runsQuery.data?.runs]);
+  const hasUnknownSelectedVersion =
+    search.versionId !== undefined &&
+    !versionOptions.some(([id]) => id === search.versionId);
 
   const versionItems = useMemo(
     () =>
-      Object.fromEntries([
-        [ALL_VERSIONS, "All versions"],
-        ...versionOptions.map(([id, num]) => [id, `Version ${num}`] as const),
-      ]),
-    [versionOptions]
+      buildVersionSelectItems(
+        versionOptions,
+        search.versionId,
+        hasUnknownSelectedVersion
+      ),
+    [hasUnknownSelectedVersion, search.versionId, versionOptions]
   );
 
-  const hasFilters =
-    search.email !== undefined ||
-    search.status !== undefined ||
-    search.versionId !== undefined;
+  const hasFilters = hasActiveRunFilters(search);
 
   if (loadingFirstTime(runsQuery)) {
     return (
@@ -435,25 +710,17 @@ export const AutomationRunsView = ({
 
   const page = runsQuery.data;
 
+  const activeRun =
+    selectedRunId === null
+      ? null
+      : (page.runs.find((run) => run.id === selectedRunId) ?? null);
+
   if (page.total === 0 && !hasFilters) {
     return (
-      <div className="p-5 sm:p-6">
-        <TableRegion bordered label="Automation runs">
-          <EmptyState
-            actions={
-              <Button onClick={onBackToFlow} type="button" variant="primary">
-                Back to flow
-              </Button>
-            }
-            description={
-              automation.status === "draft"
-                ? "Publish this automation to start enrolling contacts. Each contact’s progress and step history will appear here."
-                : "No contacts have entered this automation yet. Runs and step history will appear here as soon as the trigger fires."
-            }
-            title="No runs yet"
-          />
-        </TableRegion>
-      </div>
+      <RunsEmptyView
+        isDraft={automation.status === "draft"}
+        onBackToFlow={onBackToFlow}
+      />
     );
   }
 
@@ -470,111 +737,19 @@ export const AutomationRunsView = ({
   return (
     <div
       className="mq-runs-workspace"
-      data-inspector={selectedRun === null ? "closed" : "open"}
+      data-inspector={activeRun === null ? "closed" : "open"}
     >
       <div className="min-w-0 p-4 pb-12 sm:px-6 sm:py-5">
-        <form
-          className="mb-3.5 flex flex-wrap items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            applyEmailSearch();
-          }}
-        >
-          <Input
-            aria-label="Search by contact email"
-            className="w-full max-sm:h-11 max-sm:text-lg sm:w-60 pointer-coarse:h-11 pointer-coarse:text-lg"
-            onChange={(event) => {
-              const nextValue = event.target.value;
-              setEmailInput(nextValue);
-
-              if (nextValue === "" && search.email !== undefined) {
-                onSearchChange({
-                  ...search,
-                  after: undefined,
-                  before: undefined,
-                  email: undefined,
-                });
-              }
-            }}
-            placeholder="Search by contact email"
-            type="search"
-            value={emailInput}
-          />
-
-          <div className="w-full sm:w-40">
-            <LabeledSelect
-              aria-label="Filter by status"
-              className="w-full"
-              items={RUN_STATUS_ITEMS}
-              onValueChange={(value) => {
-                if (!Predicate.isString(value)) {
-                  return;
-                }
-
-                const nextStatus =
-                  value !== ALL_STATUS && isRunStatus(value)
-                    ? value
-                    : undefined;
-
-                onSearchChange({
-                  ...search,
-                  after: undefined,
-                  before: undefined,
-                  status: nextStatus,
-                });
-              }}
-              value={search.status ?? ALL_STATUS}
-            >
-              <LabeledSelect.Option value={ALL_STATUS}>
-                All statuses
-              </LabeledSelect.Option>
-              {RUN_STATUSES.map((status) => (
-                <LabeledSelect.Option key={status} value={status}>
-                  {RUN_STATUS_ITEMS[status]}
-                </LabeledSelect.Option>
-              ))}
-            </LabeledSelect>
-          </div>
-
-          {versionOptions.length > 0 ? (
-            <div className="w-full sm:w-40">
-              <LabeledSelect
-                aria-label="Filter by version"
-                className="w-full"
-                items={versionItems}
-                onValueChange={(value) => {
-                  if (!Predicate.isString(value)) {
-                    return;
-                  }
-
-                  const matched = versionOptions.find(([id]) => id === value);
-
-                  onSearchChange({
-                    ...search,
-                    after: undefined,
-                    before: undefined,
-                    versionId:
-                      value === ALL_VERSIONS ? undefined : matched?.[0],
-                  });
-                }}
-                value={search.versionId ?? ALL_VERSIONS}
-              >
-                <LabeledSelect.Option value={ALL_VERSIONS}>
-                  All versions
-                </LabeledSelect.Option>
-                {versionOptions.map(([id, num]) => (
-                  <LabeledSelect.Option key={id} value={id}>
-                    Version {num}
-                  </LabeledSelect.Option>
-                ))}
-              </LabeledSelect>
-            </div>
-          ) : null}
-
-          <Button size="sm" type="submit" variant="secondary">
-            Search
-          </Button>
-        </form>
+        <RunsFiltersForm
+          emailInput={emailInput}
+          hasUnknownSelectedVersion={hasUnknownSelectedVersion}
+          onEmailInputChange={setEmailInput}
+          onSearchChange={onSearchChange}
+          onSubmitEmail={applyEmailSearch}
+          search={search}
+          versionItems={versionItems}
+          versionOptions={versionOptions}
+        />
 
         <TableRegion
           bordered
@@ -635,12 +810,13 @@ export const AutomationRunsView = ({
 
               <div role="rowgroup">
                 {page.runs.map((run) => {
-                  const isSelected = selectedRun?.id === run.id;
+                  const isSelected = activeRun?.id === run.id;
 
                   const currentStepText = stepLabelById(
                     run.currentStepId,
                     allSteps,
-                    lookup
+                    lookup,
+                    run.status
                   );
 
                   const updatedText = formatDay(run.updatedAt);
@@ -659,7 +835,7 @@ export const AutomationRunsView = ({
                           className="block w-full cursor-pointer text-left after:absolute after:inset-0 focus-visible:outline-none"
                           onClick={(event) => {
                             selectedRowRef.current = event.currentTarget;
-                            setSelectedRun(run);
+                            setSelectedRunId(run.id);
                           }}
                           type="button"
                         >
@@ -715,16 +891,16 @@ export const AutomationRunsView = ({
         </TableRegion>
       </div>
 
-      {selectedRun === null ? null : (
+      {activeRun === null ? null : (
         <RunHistoryInspector
           allSteps={allSteps}
           automation={automation}
-          key={selectedRun.id}
+          key={activeRun.id}
           lookup={lookup}
-          onClose={() => setSelectedRun(null)}
+          onClose={() => setSelectedRunId(null)}
           organization={organization}
           returnFocusRef={selectedRowRef}
-          run={selectedRun}
+          run={activeRun}
         />
       )}
     </div>

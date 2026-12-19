@@ -582,6 +582,7 @@ export const SendStepEmailEditorDialog = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editorRef = useRef<MailquiltEditor | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const htmlId = useId();
   const textId = useId();
@@ -595,9 +596,35 @@ export const SendStepEmailEditorDialog = ({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        event.preventDefault();
         event.stopPropagation();
         onClose();
         finalFocus.current?.focus();
+
+        return;
+      }
+
+      if (event.key === "Tab" && dialogRef.current !== null) {
+        const focusable = [
+          ...dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          ),
+        ];
+
+        if (focusable.length === 0) {
+          return;
+        }
+
+        const [first] = focusable;
+        const last = focusable.at(-1);
+
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
       }
     };
 
@@ -700,6 +727,7 @@ export const SendStepEmailEditorDialog = ({
       aria-modal="true"
       className="fixed inset-0 z-70 m-0 flex h-full w-full max-w-none items-center justify-center border-0 bg-(--mq-scrim) p-3 sm:p-6"
       open
+      ref={dialogRef}
     >
       <div className="flex h-[min(90dvh,820px)] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-kumo-line bg-kumo-base shadow-sheet">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-hairline px-4 py-3">

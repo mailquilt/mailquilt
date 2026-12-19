@@ -5,6 +5,7 @@ import {
   CampaignSubject,
   EventName,
   EventPropertyKey,
+  isValidIsoDate,
   ListIdSchema,
   MailAddress,
   SenderNameInput,
@@ -151,13 +152,101 @@ const TAG_ACTION_ITEMS: Record<"add_tag" | "remove_tag", string> = {
 
 const BOOLEAN_VALUE_ITEMS = { false: "No", true: "Yes" } as const;
 
+const OPTIONAL_BOOLEAN_ITEMS = {
+  __any__: "Any value change",
+  false: "No",
+  true: "Yes",
+} as const;
+
+const MAX_WAIT_DURATION_AMOUNT = 365 * 24 * 60;
+
 const decodeSubject = Schema.decodeUnknownOption(CampaignSubject);
 const decodeMail = Schema.decodeUnknownOption(MailAddress);
 const decodeEventName = Schema.decodeUnknownOption(EventName);
 const decodePropertyKey = Schema.decodeUnknownOption(EventPropertyKey);
 const decodeSenderName = Schema.decodeUnknownOption(SenderNameInput);
-const HTTP_URL_PREFIX = /^https?:\/\//iu;
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
+
+const omitRecordKey = <T,>(record: Readonly<Record<string, T>>, key: string) =>
+  Object.fromEntries(
+    Object.entries(record).filter(([entryKey]) => entryKey !== key)
+  );
+
+const trapMobileInspectorTab = (
+  event: KeyboardEvent,
+  container: HTMLElement | null
+) => {
+  if (
+    event.key !== "Tab" ||
+    container === null ||
+    !window.matchMedia("(max-width: 1023px)").matches
+  ) {
+    return;
+  }
+
+  const focusable = [
+    ...container.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    ),
+  ];
+
+  if (focusable.length === 0) {
+    return;
+  }
+
+  const [first] = focusable;
+  const last = focusable.at(-1);
+
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last?.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first?.focus();
+  }
+};
+
+const sendStepValidationMessage = ({
+  fromEmailValid,
+  fromNameValid,
+  replyToValid,
+  subjectValid,
+}: {
+  readonly fromEmailValid: boolean;
+  readonly fromNameValid: boolean;
+  readonly replyToValid: boolean;
+  readonly subjectValid: boolean;
+}) => {
+  if (!subjectValid) {
+    return "Enter a subject line before saving.";
+  }
+
+  if (!fromNameValid) {
+    return "Enter a valid sender name before saving.";
+  }
+
+  if (!fromEmailValid) {
+    return "Enter a valid From address before saving.";
+  }
+
+  if (!replyToValid) {
+    return "Enter a valid Reply-to address before saving.";
+  }
+
+  return null;
+};
+
+const isValidHttpUrl = (value: string) => {
+  try {
+    const parsed = new URL(value);
+
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.hostname !== ""
+    );
+  } catch {
+    return false;
+  }
+};
 
 const isTriggerKind = (value: string): value is TriggerKind =>
   TRIGGER_KINDS.some((kind) => kind === value);
@@ -206,8 +295,8 @@ const parseTypedFieldValue = (field: ContactField | undefined, raw: string) => {
     return { error: "Choose Yes or No.", ok: false as const };
   }
 
-  if (!ISO_DATE_PATTERN.test(trimmed)) {
-    return { error: "Enter a date as YYYY-MM-DD.", ok: false as const };
+  if (!isValidIsoDate(trimmed)) {
+    return { error: "Enter a valid date as YYYY-MM-DD.", ok: false as const };
   }
 
   return { ok: true as const, value: trimmed };
@@ -367,6 +456,17 @@ const FieldChangedTriggerControls = ({
   const fieldValId = useId();
   const fieldValLabelId = useId();
 
+  const [rawValue, setRawValue] = useState(
+    trigger.value === null ? "" : String(trigger.value)
+  );
+
+  const [prevFieldKey, setPrevFieldKey] = useState(trigger.fieldKey);
+
+  if (prevFieldKey !== trigger.fieldKey) {
+    setPrevFieldKey(trigger.fieldKey);
+    setRawValue(trigger.value === null ? "" : String(trigger.value));
+  }
+
   const selectedField = lookup.fields.find(
     (item) => item.key === trigger.fieldKey
   );
@@ -388,6 +488,7 @@ const FieldChangedTriggerControls = ({
 
             if (found !== undefined) {
               onFieldValError(undefined);
+              setRawValue("");
               onChange({ ...trigger, fieldKey: found.key, value: null });
             }
           }}
@@ -401,51 +502,221 @@ const FieldChangedTriggerControls = ({
         </LabeledSelect>
       )}
 
-      <div className="flex flex-col gap-1.5">
-        <label
-          className="text-sm font-medium text-kumo-strong"
-          htmlFor={fieldValId}
-          id={fieldValLabelId}
-        >
-          Match specific value (optional)
-        </label>
-        <Input
-          aria-invalid={fieldValError !== undefined || undefined}
-          aria-labelledby={fieldValLabelId}
-          className={`${INPUT_CLASS} ${fieldValError === undefined ? "" : "!ring-kumo-danger"}`}
+      {selectedField?.type === "boolean" ? (
+        <LabeledSelect
+          className="w-full"
           disabled={readOnly}
-          id={fieldValId}
-          onChange={(event) => {
-            const raw = event.target.value;
-
-            if (raw.trim() === "") {
-              onFieldValError(undefined);
-              onChange({ ...trigger, value: null });
-
-              return;
-            }
-
-            const parsed = parseTypedFieldValue(selectedField, raw);
-
-            if (!parsed.ok) {
-              onFieldValError(parsed.error);
-
-              return;
-            }
-
+          items={OPTIONAL_BOOLEAN_ITEMS}
+          label="Match specific value (optional)"
+          onValueChange={(value) => {
             onFieldValError(undefined);
-            onChange({ ...trigger, value: parsed.value });
+
+            if (value === "true" || value === "false") {
+              onChange({ ...trigger, value: value === "true" });
+            } else {
+              onChange({ ...trigger, value: null });
+            }
           }}
-          placeholder="Leave blank for any value change"
-          value={trigger.value === null ? "" : String(trigger.value)}
-        />
-        {fieldValError === undefined ? null : (
-          <p className="text-xs text-kumo-danger" role="alert">
-            {fieldValError}
-          </p>
-        )}
-      </div>
+          value={trigger.value === null ? "__any__" : String(trigger.value)}
+        >
+          <LabeledSelect.Option value="__any__">
+            Any value change
+          </LabeledSelect.Option>
+          <LabeledSelect.Option value="true">Yes</LabeledSelect.Option>
+          <LabeledSelect.Option value="false">No</LabeledSelect.Option>
+        </LabeledSelect>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          <label
+            className="text-sm font-medium text-kumo-strong"
+            htmlFor={fieldValId}
+            id={fieldValLabelId}
+          >
+            Match specific value (optional)
+          </label>
+          <Input
+            aria-invalid={fieldValError !== undefined || undefined}
+            aria-labelledby={fieldValLabelId}
+            className={`${INPUT_CLASS} ${fieldValError === undefined ? "" : "!ring-kumo-danger"}`}
+            disabled={readOnly}
+            id={fieldValId}
+            onChange={(event) => {
+              const raw = event.target.value;
+              setRawValue(raw);
+
+              if (raw.trim() === "") {
+                onFieldValError(undefined);
+                onChange({ ...trigger, value: null });
+
+                return;
+              }
+
+              const parsed = parseTypedFieldValue(selectedField, raw);
+
+              if (!parsed.ok) {
+                onFieldValError(parsed.error);
+
+                return;
+              }
+
+              onFieldValError(undefined);
+              onChange({ ...trigger, value: parsed.value });
+            }}
+            placeholder={
+              selectedField?.type === "date"
+                ? "YYYY-MM-DD"
+                : "Leave blank for any value change"
+            }
+            type={selectedField?.type === "date" ? "date" : "text"}
+            value={rawValue}
+          />
+          {fieldValError === undefined ? null : (
+            <p className="text-xs text-kumo-danger" role="alert">
+              {fieldValError}
+            </p>
+          )}
+        </div>
+      )}
     </>
+  );
+};
+
+const EventRecordedTriggerControl = ({
+  eventError,
+  onChange,
+  onEventError,
+  readOnly,
+  trigger,
+}: {
+  readonly eventError: string | undefined;
+  readonly onChange: (next: AutomationTrigger) => void;
+  readonly onEventError: (message: string | undefined) => void;
+  readonly readOnly: boolean;
+  readonly trigger: Extract<
+    AutomationTrigger,
+    { readonly kind: "event_recorded" }
+  >;
+}) => {
+  const eventId = useId();
+  const eventLabelId = useId();
+  const [eventText, setEventText] = useState(String(trigger.eventName));
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label
+        className="text-sm font-medium text-kumo-strong"
+        htmlFor={eventId}
+        id={eventLabelId}
+      >
+        Event name
+      </label>
+      <Input
+        aria-invalid={eventError !== undefined || undefined}
+        aria-labelledby={eventLabelId}
+        className={`${INPUT_CLASS} font-mono ${eventError === undefined ? "" : "!ring-kumo-danger"}`}
+        disabled={readOnly}
+        id={eventId}
+        onChange={(event) => {
+          const raw = event.target.value;
+          setEventText(raw);
+          const parsed = decodeEventName(raw);
+
+          if (Option.isNone(parsed)) {
+            onEventError(
+              "Use lowercase letters, numbers, dots, underscores, or hyphens."
+            );
+          } else {
+            onEventError(undefined);
+            onChange({ ...trigger, eventName: parsed.value });
+          }
+        }}
+        placeholder="signed_up"
+        spellCheck={false}
+        value={eventText}
+      />
+      {eventError === undefined ? (
+        <p className="text-xs text-kumo-subtle">
+          Matches events sent via POST /events or an incoming webhook.
+        </p>
+      ) : (
+        <p className="text-xs text-kumo-danger" role="alert">
+          {eventError}
+        </p>
+      )}
+    </div>
+  );
+};
+
+const LinkClickedTriggerControl = ({
+  onChange,
+  onUrlError,
+  readOnly,
+  trigger,
+  urlError,
+}: {
+  readonly onChange: (next: AutomationTrigger) => void;
+  readonly onUrlError: (message: string | undefined) => void;
+  readonly readOnly: boolean;
+  readonly trigger: Extract<
+    AutomationTrigger,
+    { readonly kind: "link_clicked" }
+  >;
+  readonly urlError: string | undefined;
+}) => {
+  const urlId = useId();
+  const urlLabelId = useId();
+  const [urlText, setUrlText] = useState(trigger.url ?? "");
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label
+        className="text-sm font-medium text-kumo-strong"
+        htmlFor={urlId}
+        id={urlLabelId}
+      >
+        Link URL filter (optional)
+      </label>
+      <Input
+        aria-invalid={urlError !== undefined || undefined}
+        aria-labelledby={urlLabelId}
+        className={`${INPUT_CLASS} ${urlError === undefined ? "" : "!ring-kumo-danger"}`}
+        disabled={readOnly}
+        id={urlId}
+        onChange={(event) => {
+          const raw = event.target.value;
+          setUrlText(raw);
+          const trimmed = raw.trim();
+
+          if (trimmed === "") {
+            onUrlError(undefined);
+            onChange({ ...trigger, url: null });
+
+            return;
+          }
+
+          if (!isValidHttpUrl(trimmed)) {
+            onUrlError("Enter a valid http:// or https:// URL.");
+
+            return;
+          }
+
+          onUrlError(undefined);
+          onChange({ ...trigger, url: trimmed });
+        }}
+        placeholder="https://example.com/pricing"
+        type="url"
+        value={urlText}
+      />
+      {urlError === undefined ? (
+        <p className="text-xs text-kumo-subtle">
+          Leave blank to trigger on any tracked link click.
+        </p>
+      ) : (
+        <p className="text-xs text-kumo-danger" role="alert">
+          {urlError}
+        </p>
+      )}
+    </div>
   );
 };
 
@@ -472,11 +743,6 @@ const TriggerTargetControls = ({
   readonly trigger: AutomationTrigger;
   readonly urlError: string | undefined;
 }) => {
-  const eventId = useId();
-  const eventLabelId = useId();
-  const urlId = useId();
-  const urlLabelId = useId();
-
   const listItems = useMemo(
     () =>
       toSelectRecord(lookup.lists.map((item) => [item.id, item.name] as const)),
@@ -582,98 +848,25 @@ const TriggerTargetControls = ({
 
   if (trigger.kind === "event_recorded") {
     return (
-      <div className="flex flex-col gap-1.5">
-        <label
-          className="text-sm font-medium text-kumo-strong"
-          htmlFor={eventId}
-          id={eventLabelId}
-        >
-          Event name
-        </label>
-        <Input
-          aria-invalid={eventError !== undefined || undefined}
-          aria-labelledby={eventLabelId}
-          className={`${INPUT_CLASS} font-mono ${eventError === undefined ? "" : "!ring-kumo-danger"}`}
-          defaultValue={trigger.eventName}
-          disabled={readOnly}
-          id={eventId}
-          onChange={(event) => {
-            const parsed = decodeEventName(event.target.value);
-
-            if (Option.isNone(parsed)) {
-              onEventError(
-                "Use lowercase letters, numbers, dots, underscores, or hyphens."
-              );
-            } else {
-              onEventError(undefined);
-              onChange({ ...trigger, eventName: parsed.value });
-            }
-          }}
-          placeholder="signed_up"
-          spellCheck={false}
-        />
-        {eventError === undefined ? (
-          <p className="text-xs text-kumo-subtle">
-            Matches events sent via POST /events or an incoming webhook.
-          </p>
-        ) : (
-          <p className="text-xs text-kumo-danger" role="alert">
-            {eventError}
-          </p>
-        )}
-      </div>
+      <EventRecordedTriggerControl
+        eventError={eventError}
+        onChange={onChange}
+        onEventError={onEventError}
+        readOnly={readOnly}
+        trigger={trigger}
+      />
     );
   }
 
   if (trigger.kind === "link_clicked") {
     return (
-      <div className="flex flex-col gap-1.5">
-        <label
-          className="text-sm font-medium text-kumo-strong"
-          htmlFor={urlId}
-          id={urlLabelId}
-        >
-          Link URL filter (optional)
-        </label>
-        <Input
-          aria-invalid={urlError !== undefined || undefined}
-          aria-labelledby={urlLabelId}
-          className={`${INPUT_CLASS} ${urlError === undefined ? "" : "!ring-kumo-danger"}`}
-          defaultValue={trigger.url ?? ""}
-          disabled={readOnly}
-          id={urlId}
-          onChange={(event) => {
-            const raw = event.target.value.trim();
-
-            if (raw === "") {
-              onUrlError(undefined);
-              onChange({ ...trigger, url: null });
-
-              return;
-            }
-
-            if (!HTTP_URL_PREFIX.test(raw)) {
-              onUrlError("Enter a valid http:// or https:// URL.");
-
-              return;
-            }
-
-            onUrlError(undefined);
-            onChange({ ...trigger, url: raw });
-          }}
-          placeholder="https://example.com/pricing"
-          type="url"
-        />
-        {urlError === undefined ? (
-          <p className="text-xs text-kumo-subtle">
-            Leave blank to trigger on any tracked link click.
-          </p>
-        ) : (
-          <p className="text-xs text-kumo-danger" role="alert">
-            {urlError}
-          </p>
-        )}
-      </div>
+      <LinkClickedTriggerControl
+        onChange={onChange}
+        onUrlError={onUrlError}
+        readOnly={readOnly}
+        trigger={trigger}
+        urlError={urlError}
+      />
     );
   }
 
@@ -694,11 +887,13 @@ const TriggerTargetControls = ({
 const TriggerInspectorBody = ({
   lookup,
   onChange,
+  onValidationErrorChange,
   readOnly,
   trigger,
 }: {
   readonly lookup: AutomationLookup;
   readonly onChange: (next: AutomationTrigger) => void;
+  readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
   readonly trigger: AutomationTrigger;
 }) => {
@@ -706,6 +901,10 @@ const TriggerInspectorBody = ({
   const [eventError, setEventError] = useState<string | undefined>();
   const [urlError, setUrlError] = useState<string | undefined>();
   const [fieldValError, setFieldValError] = useState<string | undefined>();
+
+  useEffect(() => {
+    onValidationErrorChange(eventError ?? urlError ?? fieldValError ?? null);
+  }, [eventError, fieldValError, onValidationErrorChange, urlError]);
 
   const handleKindChange = (nextKind: TriggerKind) => {
     setEventError(undefined);
@@ -869,6 +1068,101 @@ const SendingDomainHint = ({
   return null;
 };
 
+const SendStepProviderAndTracking = ({
+  lookup,
+  onChange,
+  providerItems,
+  readOnly,
+  step,
+}: {
+  readonly lookup: AutomationLookup;
+  readonly onChange: (next: AutomationSendStep) => void;
+  readonly providerItems: Record<string, string>;
+  readonly readOnly: boolean;
+  readonly step: AutomationSendStep;
+}) => (
+  <>
+    <div className="flex flex-col gap-1.5">
+      <LabeledSelect
+        className="w-full"
+        disabled={readOnly}
+        items={providerItems}
+        label="Provider connection"
+        onValueChange={(value) => {
+          if (!Predicate.isString(value)) {
+            return;
+          }
+
+          if (value === DEFAULT_PROVIDER_SENTINEL) {
+            onChange({ ...step, providerConnectionId: null });
+
+            return;
+          }
+
+          const found = lookup.connections.find((c) => c.id === value);
+
+          if (found !== undefined) {
+            onChange({
+              ...step,
+              providerConnectionId: found.id,
+            });
+          }
+        }}
+        value={step.providerConnectionId ?? DEFAULT_PROVIDER_SENTINEL}
+      >
+        <LabeledSelect.Option value={DEFAULT_PROVIDER_SENTINEL}>
+          {providerItems[DEFAULT_PROVIDER_SENTINEL]}
+        </LabeledSelect.Option>
+        {lookup.connections.map((conn) => (
+          <LabeledSelect.Option key={conn.id} value={conn.id}>
+            {conn.name}
+          </LabeledSelect.Option>
+        ))}
+      </LabeledSelect>
+      <p className="text-xs text-kumo-subtle">
+        Override the organization default for this email only.
+      </p>
+    </div>
+
+    <div className="flex flex-col divide-y divide-kumo-hairline">
+      <div className="flex items-center justify-between gap-3 py-2.5">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-kumo-strong">
+            Track link clicks
+          </p>
+          <p className="text-xs text-kumo-subtle">
+            Required for downstream click branch steps.
+          </p>
+        </div>
+        <Switch
+          aria-label="Track link clicks"
+          checked={step.trackClicks}
+          disabled={readOnly}
+          onCheckedChange={(checked) =>
+            onChange({ ...step, trackClicks: checked })
+          }
+        />
+      </div>
+      <div className="flex items-center justify-between gap-3 py-2.5">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-kumo-strong">Track opens</p>
+          <p className="text-xs text-kumo-subtle">
+            Uses a tracking pixel. Apple Mail may preload it.
+          </p>
+        </div>
+        <Switch
+          aria-label="Track opens"
+          checked={step.trackOpens}
+          disabled={readOnly}
+          onCheckedChange={(checked) =>
+            onChange({ ...step, trackOpens: checked })
+          }
+        />
+      </div>
+    </div>
+  </>
+);
+
 const SendStepInspectorBody = ({
   copiedTemplateName,
   lookup,
@@ -876,6 +1170,7 @@ const SendStepInspectorBody = ({
   onOpenEditor,
   onOpenPreview,
   onOpenTemplatePicker,
+  onValidationErrorChange,
   readOnly,
   step,
 }: {
@@ -885,6 +1180,7 @@ const SendStepInspectorBody = ({
   readonly onOpenEditor: (trigger: HTMLButtonElement | null) => void;
   readonly onOpenPreview: (trigger: HTMLButtonElement | null) => void;
   readonly onOpenTemplatePicker: (trigger: HTMLButtonElement | null) => void;
+  readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
   readonly step: AutomationSendStep;
 }) => {
@@ -902,14 +1198,30 @@ const SendStepInspectorBody = ({
   const previewBtnRef = useRef<HTMLButtonElement>(null);
 
   const [subjectText, setSubjectText] = useState<string>(step.subject);
+  const [fromNameText, setFromNameText] = useState<string>(step.fromName ?? "");
   const [fromEmailText, setFromEmailText] = useState<string>(step.fromEmail);
   const [replyToText, setReplyToText] = useState<string>(step.replyTo ?? "");
 
   const subjectValid = Option.isSome(decodeSubject(subjectText));
+
+  const fromNameValid =
+    fromNameText.trim() === "" || Option.isSome(decodeSenderName(fromNameText));
+
   const fromEmailValid = Option.isSome(decodeMail(fromEmailText));
 
   const replyToValid =
     replyToText.trim() === "" || Option.isSome(decodeMail(replyToText));
+
+  const validationError = sendStepValidationMessage({
+    fromEmailValid,
+    fromNameValid,
+    replyToValid,
+    subjectValid,
+  });
+
+  useEffect(() => {
+    onValidationErrorChange(validationError);
+  }, [onValidationErrorChange, validationError]);
 
   const domainStatus = useMemo(
     () => sendingDomainStatusForEmail(fromEmailText, lookup.domains),
@@ -981,12 +1293,14 @@ const SendStepInspectorBody = ({
           <span className="text-xs text-kumo-subtle">Optional</span>
         </div>
         <Input
+          aria-invalid={!fromNameValid || undefined}
           aria-labelledby={fromNameLabelId}
-          className={INPUT_CLASS}
+          className={`${INPUT_CLASS} ${fromNameValid ? "" : "!ring-kumo-danger"}`}
           disabled={readOnly}
           id={fromNameId}
           onChange={(event) => {
             const raw = event.target.value;
+            setFromNameText(raw);
 
             if (raw.trim() === "") {
               onChange({ ...step, fromName: null });
@@ -1001,7 +1315,7 @@ const SendStepInspectorBody = ({
             }
           }}
           placeholder="Fernhill Coffee"
-          value={step.fromName ?? ""}
+          value={fromNameText}
         />
       </div>
 
@@ -1141,96 +1455,27 @@ const SendStepInspectorBody = ({
         </div>
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <LabeledSelect
-          className="w-full"
-          disabled={readOnly}
-          items={providerItems}
-          label="Provider connection"
-          onValueChange={(value) => {
-            if (!Predicate.isString(value)) {
-              return;
-            }
-
-            if (value === DEFAULT_PROVIDER_SENTINEL) {
-              onChange({ ...step, providerConnectionId: null });
-
-              return;
-            }
-
-            const found = lookup.connections.find((c) => c.id === value);
-
-            if (found !== undefined) {
-              onChange({
-                ...step,
-                providerConnectionId: found.id,
-              });
-            }
-          }}
-          value={step.providerConnectionId ?? DEFAULT_PROVIDER_SENTINEL}
-        >
-          <LabeledSelect.Option value={DEFAULT_PROVIDER_SENTINEL}>
-            {providerItems[DEFAULT_PROVIDER_SENTINEL]}
-          </LabeledSelect.Option>
-          {lookup.connections.map((conn) => (
-            <LabeledSelect.Option key={conn.id} value={conn.id}>
-              {conn.name}
-            </LabeledSelect.Option>
-          ))}
-        </LabeledSelect>
-        <p className="text-xs text-kumo-subtle">
-          Override the organization default for this email only.
-        </p>
-      </div>
-
-      <div className="flex flex-col divide-y divide-kumo-hairline">
-        <div className="flex items-center justify-between gap-3 py-2.5">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-kumo-strong">
-              Track link clicks
-            </p>
-            <p className="text-xs text-kumo-subtle">
-              Required for downstream click branch steps.
-            </p>
-          </div>
-          <Switch
-            aria-label="Track link clicks"
-            checked={step.trackClicks}
-            disabled={readOnly}
-            onCheckedChange={(checked) =>
-              onChange({ ...step, trackClicks: checked })
-            }
-          />
-        </div>
-        <div className="flex items-center justify-between gap-3 py-2.5">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-kumo-strong">Track opens</p>
-            <p className="text-xs text-kumo-subtle">
-              Uses a tracking pixel. Apple Mail may preload it.
-            </p>
-          </div>
-          <Switch
-            aria-label="Track opens"
-            checked={step.trackOpens}
-            disabled={readOnly}
-            onCheckedChange={(checked) =>
-              onChange({ ...step, trackOpens: checked })
-            }
-          />
-        </div>
-      </div>
+      <SendStepProviderAndTracking
+        lookup={lookup}
+        onChange={onChange}
+        providerItems={providerItems}
+        readOnly={readOnly}
+        step={step}
+      />
     </div>
   );
 };
 
 const WaitStepInspectorBody = ({
   onChange,
+  onValidationErrorChange,
   readOnly,
   step,
 }: {
   readonly onChange: (
     next: Extract<AutomationStep, { readonly kind: "wait" }>
   ) => void;
+  readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
   readonly step: Extract<AutomationStep, { readonly kind: "wait" }>;
 }) => {
@@ -1242,6 +1487,13 @@ const WaitStepInspectorBody = ({
   const timeId = useId();
   const timeLabelId = useId();
   const defaultZone = viewerZone();
+
+  const [durationText, setDurationText] = useState(
+    step.schedule.kind === "duration" ? String(step.schedule.amount) : "3"
+  );
+
+  const [durationError, setDurationError] = useState<string | undefined>();
+  const [untilError, setUntilError] = useState<string | undefined>();
 
   const [untilZone, setUntilZone] = useState(defaultZone);
 
@@ -1263,10 +1515,26 @@ const WaitStepInspectorBody = ({
     return clockIn(initial, defaultZone);
   });
 
-  const zones = useMemo(
-    () => zonesOn(new Date(`${untilDay}T12:00:00Z`)),
-    [untilDay]
+  useEffect(() => {
+    if (step.schedule.kind === "duration") {
+      onValidationErrorChange(durationError ?? null);
+    } else {
+      onValidationErrorChange(untilError ?? null);
+    }
+  }, [durationError, onValidationErrorChange, step.schedule.kind, untilError]);
+
+  const fallbackDate = useMemo(
+    () => DateTime.toDateUtc(DateTime.makeUnsafe("2026-01-01T12:00:00Z")),
+    []
   );
+
+  const zones = useMemo(() => {
+    const safeDate = isValidIsoDate(untilDay)
+      ? new Date(`${untilDay}T12:00:00Z`)
+      : fallbackDate;
+
+    return zonesOn(Number.isNaN(safeDate.getTime()) ? fallbackDate : safeDate);
+  }, [fallbackDate, untilDay]);
 
   const zoneItems = useMemo(
     () =>
@@ -1281,23 +1549,36 @@ const WaitStepInspectorBody = ({
     nextTime: string,
     nextZone: string
   ) => {
+    if (!isValidIsoDate(nextDay)) {
+      setUntilError("Enter a valid date as YYYY-MM-DD.");
+
+      return;
+    }
+
     const normalizedTime = typedTime(nextTime);
 
-    if (normalizedTime === undefined || !ISO_DATE_PATTERN.test(nextDay)) {
+    if (normalizedTime === undefined) {
+      setUntilError("Enter a valid 24-hour time such as 09:00.");
+
       return;
     }
 
     const resolved = momentOf(nextDay, normalizedTime, nextZone);
 
-    if (Option.isSome(resolved)) {
-      onChange({
-        ...step,
-        schedule: {
-          kind: "until",
-          until: resolved.value.at,
-        },
-      });
+    if (Option.isNone(resolved)) {
+      setUntilError("Enter a valid date and time for this time zone.");
+
+      return;
     }
+
+    setUntilError(undefined);
+    onChange({
+      ...step,
+      schedule: {
+        kind: "until",
+        until: resolved.value.at,
+      },
+    });
   };
 
   return (
@@ -1313,12 +1594,15 @@ const WaitStepInspectorBody = ({
             disabled={readOnly}
             groupName={modeGroupName}
             label="For a duration"
-            onSelect={() =>
+            onSelect={() => {
+              setDurationText("3");
+              setDurationError(undefined);
+              setUntilError(undefined);
               onChange({
                 ...step,
                 schedule: { amount: 3, kind: "duration", unit: "days" },
-              })
-            }
+              });
+            }}
           />
           <RadioOptionCard
             checked={step.schedule.kind === "until"}
@@ -1332,6 +1616,8 @@ const WaitStepInspectorBody = ({
                 "1 days"
               );
 
+              setDurationError(undefined);
+              setUntilError(undefined);
               setUntilDay(dayIn(target, untilZone));
               setUntilTime(clockIn(target, untilZone));
               onChange({
@@ -1354,30 +1640,48 @@ const WaitStepInspectorBody = ({
           </label>
           <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2">
             <Input
+              aria-invalid={durationError !== undefined || undefined}
               aria-labelledby={amountLabelId}
-              className={`${INPUT_CLASS} tabular-nums`}
+              className={`${INPUT_CLASS} tabular-nums ${durationError === undefined ? "" : "!ring-kumo-danger"}`}
               disabled={readOnly}
               id={amountId}
+              max={MAX_WAIT_DURATION_AMOUNT}
               min={1}
               onChange={(event) => {
-                const parsed = Math.trunc(Number(event.target.value));
+                const raw = event.target.value;
+                setDurationText(raw);
 
-                if (Number.isFinite(parsed) && parsed >= 1) {
-                  onChange({
-                    ...step,
-                    schedule: {
-                      amount: parsed,
-                      kind: "duration",
-                      unit:
-                        step.schedule.kind === "duration"
-                          ? step.schedule.unit
-                          : "days",
-                    },
-                  });
+                const trimmed = raw.trim();
+                const parsed = Number(trimmed);
+
+                if (
+                  trimmed === "" ||
+                  !Number.isInteger(parsed) ||
+                  parsed < 1 ||
+                  parsed > MAX_WAIT_DURATION_AMOUNT
+                ) {
+                  setDurationError(
+                    `Enter a whole number between 1 and ${MAX_WAIT_DURATION_AMOUNT}.`
+                  );
+
+                  return;
                 }
+
+                setDurationError(undefined);
+                onChange({
+                  ...step,
+                  schedule: {
+                    amount: parsed,
+                    kind: "duration",
+                    unit:
+                      step.schedule.kind === "duration"
+                        ? step.schedule.unit
+                        : "days",
+                  },
+                });
               }}
               type="number"
-              value={String(step.schedule.amount)}
+              value={durationText}
             />
             <LabeledSelect
               aria-label="Duration unit"
@@ -1408,9 +1712,15 @@ const WaitStepInspectorBody = ({
               ))}
             </LabeledSelect>
           </div>
-          <p className="text-xs text-kumo-subtle">
-            If the automation is paused, elapsed waits run once resumed.
-          </p>
+          {durationError === undefined ? (
+            <p className="text-xs text-kumo-subtle">
+              If the automation is paused, elapsed waits run once resumed.
+            </p>
+          ) : (
+            <p className="text-xs text-kumo-danger" role="alert">
+              {durationError}
+            </p>
+          )}
         </div>
       ) : (
         <div className="flex flex-col gap-3">
@@ -1424,8 +1734,9 @@ const WaitStepInspectorBody = ({
                 Date
               </label>
               <Input
+                aria-invalid={untilError !== undefined || undefined}
                 aria-labelledby={dateLabelId}
-                className={INPUT_CLASS}
+                className={`${INPUT_CLASS} ${untilError === undefined ? "" : "!ring-kumo-danger"}`}
                 disabled={readOnly}
                 id={dateId}
                 onChange={(event) => {
@@ -1446,8 +1757,9 @@ const WaitStepInspectorBody = ({
                 Time (24-hour)
               </label>
               <Input
+                aria-invalid={untilError !== undefined || undefined}
                 aria-labelledby={timeLabelId}
-                className={INPUT_CLASS}
+                className={`${INPUT_CLASS} ${untilError === undefined ? "" : "!ring-kumo-danger"}`}
                 disabled={readOnly}
                 id={timeId}
                 onChange={(event) => {
@@ -1460,6 +1772,12 @@ const WaitStepInspectorBody = ({
               />
             </div>
           </div>
+
+          {untilError === undefined ? null : (
+            <p className="text-xs text-kumo-danger" role="alert">
+              {untilError}
+            </p>
+          )}
 
           <LabeledSelect
             className="w-full"
@@ -1486,10 +1804,348 @@ const WaitStepInspectorBody = ({
   );
 };
 
+const BranchFieldValueConditionControl = ({
+  condition,
+  fieldItems,
+  lookup,
+  onChange,
+  onErrorChange,
+  readOnly,
+  step,
+}: {
+  readonly condition: Extract<
+    Extract<AutomationStep, { readonly kind: "branch" }>["condition"],
+    { readonly kind: "field_value" }
+  >;
+  readonly fieldItems: Record<string, string>;
+  readonly lookup: AutomationLookup;
+  readonly onChange: (
+    next: Extract<AutomationStep, { readonly kind: "branch" }>
+  ) => void;
+  readonly onErrorChange: (message: string | undefined) => void;
+  readonly readOnly: boolean;
+  readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
+}) => {
+  const fieldValId = useId();
+  const fieldValLabelId = useId();
+
+  const [fieldValText, setFieldValText] = useState(
+    condition.value === null ? "" : String(condition.value)
+  );
+
+  const [fieldValError, setFieldValError] = useState<string | undefined>();
+
+  const selectedField = lookup.fields.find(
+    (item) => item.key === condition.fieldKey
+  );
+
+  if (lookup.fields.length === 0) {
+    return (
+      <p className="text-sm text-kumo-subtle">
+        No custom fields yet. Create a custom field under Contacts first.
+      </p>
+    );
+  }
+
+  const renderValueField = () => {
+    if (!operatorNeedsValue(condition.operator)) {
+      return null;
+    }
+
+    if (selectedField?.type === "boolean") {
+      return (
+        <LabeledSelect
+          className="w-full"
+          disabled={readOnly}
+          items={BOOLEAN_VALUE_ITEMS}
+          label="Value"
+          onValueChange={(value) => {
+            if (value === "true" || value === "false") {
+              setFieldValError(undefined);
+              onErrorChange(undefined);
+              onChange({
+                ...step,
+                condition: { ...condition, value: value === "true" },
+              });
+            }
+          }}
+          value={condition.value === true ? "true" : "false"}
+        >
+          <LabeledSelect.Option value="true">Yes</LabeledSelect.Option>
+          <LabeledSelect.Option value="false">No</LabeledSelect.Option>
+        </LabeledSelect>
+      );
+    }
+
+    return (
+      <div className="flex flex-col gap-1.5">
+        <label
+          className="text-sm font-medium text-kumo-strong"
+          htmlFor={fieldValId}
+          id={fieldValLabelId}
+        >
+          Value
+        </label>
+        <Input
+          aria-invalid={fieldValError !== undefined || undefined}
+          aria-labelledby={fieldValLabelId}
+          className={`${INPUT_CLASS} ${fieldValError === undefined ? "" : "!ring-kumo-danger"}`}
+          disabled={readOnly}
+          id={fieldValId}
+          onChange={(event) => {
+            const raw = event.target.value;
+            setFieldValText(raw);
+            const parsed = parseTypedFieldValue(selectedField, raw);
+
+            if (!parsed.ok) {
+              setFieldValError(parsed.error);
+              onErrorChange(parsed.error);
+
+              return;
+            }
+
+            setFieldValError(undefined);
+            onErrorChange(undefined);
+            onChange({
+              ...step,
+              condition: { ...condition, value: parsed.value },
+            });
+          }}
+          placeholder={
+            selectedField?.type === "date" ? "YYYY-MM-DD" : "Enter value"
+          }
+          type={selectedField?.type === "date" ? "date" : "text"}
+          value={fieldValText}
+        />
+        {fieldValError === undefined ? null : (
+          <p className="text-xs text-kumo-danger" role="alert">
+            {fieldValError}
+          </p>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <>
+      <LabeledSelect
+        className="w-full"
+        disabled={readOnly}
+        items={fieldItems}
+        label="Contact field"
+        onValueChange={(value) => {
+          const found = lookup.fields.find((item) => item.key === value);
+
+          if (found !== undefined) {
+            setFieldValError(undefined);
+            onErrorChange(undefined);
+
+            const nextVal = operatorNeedsValue(condition.operator)
+              ? starterFieldValue(found)
+              : null;
+
+            setFieldValText(nextVal === null ? "" : String(nextVal));
+            onChange({
+              ...step,
+              condition: {
+                ...condition,
+                fieldKey: found.key,
+                value: nextVal,
+              },
+            });
+          }
+        }}
+        value={condition.fieldKey}
+      >
+        {lookup.fields.map((item) => (
+          <LabeledSelect.Option key={item.id} value={item.key}>
+            {item.name}
+          </LabeledSelect.Option>
+        ))}
+      </LabeledSelect>
+
+      <LabeledSelect
+        className="w-full"
+        disabled={readOnly}
+        items={BRANCH_OPERATOR_LABELS}
+        label="Operator"
+        onValueChange={(value) => {
+          if (Predicate.isString(value) && isBranchOperator(value)) {
+            setFieldValError(undefined);
+            onErrorChange(undefined);
+
+            const nextVal = operatorNeedsValue(value)
+              ? (condition.value ?? starterFieldValue(selectedField))
+              : null;
+
+            setFieldValText(nextVal === null ? "" : String(nextVal));
+            onChange({
+              ...step,
+              condition: {
+                ...condition,
+                operator: value,
+                value: nextVal,
+              },
+            });
+          }
+        }}
+        value={condition.operator}
+      >
+        {BRANCH_OPERATORS.map((op) => (
+          <LabeledSelect.Option key={op} value={op}>
+            {BRANCH_OPERATOR_LABELS[op]}
+          </LabeledSelect.Option>
+        ))}
+      </LabeledSelect>
+
+      {renderValueField()}
+    </>
+  );
+};
+
+const BranchEventPropertyConditionControl = ({
+  condition,
+  onChange,
+  onErrorChange,
+  readOnly,
+  step,
+}: {
+  readonly condition: Extract<
+    Extract<AutomationStep, { readonly kind: "branch" }>["condition"],
+    { readonly kind: "event_property" }
+  >;
+  readonly onChange: (
+    next: Extract<AutomationStep, { readonly kind: "branch" }>
+  ) => void;
+  readonly onErrorChange: (message: string | undefined) => void;
+  readonly readOnly: boolean;
+  readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
+}) => {
+  const propKeyId = useId();
+  const propKeyLabelId = useId();
+  const propValId = useId();
+  const propValLabelId = useId();
+
+  const [propKeyText, setPropKeyText] = useState(String(condition.propertyKey));
+  const [propKeyError, setPropKeyError] = useState<string | undefined>();
+
+  const [propValText, setPropValText] = useState(
+    condition.value === null ? "" : String(condition.value)
+  );
+
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <label
+          className="text-sm font-medium text-kumo-strong"
+          htmlFor={propKeyId}
+          id={propKeyLabelId}
+        >
+          Property name
+        </label>
+        <Input
+          aria-invalid={propKeyError !== undefined || undefined}
+          aria-labelledby={propKeyLabelId}
+          className={`${INPUT_CLASS} font-mono ${propKeyError === undefined ? "" : "!ring-kumo-danger"}`}
+          disabled={readOnly}
+          id={propKeyId}
+          onChange={(event) => {
+            const raw = event.target.value;
+            setPropKeyText(raw);
+            const parsed = decodePropertyKey(raw);
+
+            if (Option.isSome(parsed)) {
+              setPropKeyError(undefined);
+              onErrorChange(undefined);
+              onChange({
+                ...step,
+                condition: { ...condition, propertyKey: parsed.value },
+              });
+            } else {
+              const message =
+                "Use letters, numbers, dots, underscores, or hyphens.";
+
+              setPropKeyError(message);
+              onErrorChange(message);
+            }
+          }}
+          placeholder="plan"
+          spellCheck={false}
+          value={propKeyText}
+        />
+        {propKeyError === undefined ? null : (
+          <p className="text-xs text-kumo-danger" role="alert">
+            {propKeyError}
+          </p>
+        )}
+      </div>
+
+      <LabeledSelect
+        className="w-full"
+        disabled={readOnly}
+        items={BRANCH_OPERATOR_LABELS}
+        label="Operator"
+        onValueChange={(value) => {
+          if (Predicate.isString(value) && isBranchOperator(value)) {
+            onChange({
+              ...step,
+              condition: {
+                ...condition,
+                operator: value,
+                value: operatorNeedsValue(value)
+                  ? (condition.value ?? "")
+                  : null,
+              },
+            });
+          }
+        }}
+        value={condition.operator}
+      >
+        {BRANCH_OPERATORS.map((op) => (
+          <LabeledSelect.Option key={op} value={op}>
+            {BRANCH_OPERATOR_LABELS[op]}
+          </LabeledSelect.Option>
+        ))}
+      </LabeledSelect>
+
+      {operatorNeedsValue(condition.operator) ? (
+        <div className="flex flex-col gap-1.5">
+          <label
+            className="text-sm font-medium text-kumo-strong"
+            htmlFor={propValId}
+            id={propValLabelId}
+          >
+            Value
+          </label>
+          <Input
+            aria-labelledby={propValLabelId}
+            className={INPUT_CLASS}
+            disabled={readOnly}
+            id={propValId}
+            onChange={(event) => {
+              const raw = event.target.value;
+              setPropValText(raw);
+              onChange({
+                ...step,
+                condition: {
+                  ...condition,
+                  value: parseEventPropertyScalar(raw),
+                },
+              });
+            }}
+            value={propValText}
+          />
+        </div>
+      ) : null}
+    </>
+  );
+};
+
 const BranchConditionFields = ({
   earlierSends,
   lookup,
   onChange,
+  onValidationErrorChange,
   readOnly,
   step,
 }: {
@@ -1498,17 +2154,32 @@ const BranchConditionFields = ({
   readonly onChange: (
     next: Extract<AutomationStep, { readonly kind: "branch" }>
   ) => void;
+  readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
   readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
 }) => {
   const urlId = useId();
   const urlLabelId = useId();
-  const fieldValId = useId();
-  const fieldValLabelId = useId();
-  const propKeyId = useId();
-  const propKeyLabelId = useId();
-  const propValId = useId();
-  const propValLabelId = useId();
+  const { condition } = step;
+
+  const [clickedUrlText, setClickedUrlText] = useState(
+    condition.kind === "clicked_step" ? (condition.url ?? "") : ""
+  );
+
+  const [activeError, setActiveError] = useState<string | undefined>();
+  const [prevConditionKind, setPrevConditionKind] = useState(condition.kind);
+
+  if (prevConditionKind !== condition.kind) {
+    setPrevConditionKind(condition.kind);
+    setActiveError(undefined);
+    setClickedUrlText(
+      condition.kind === "clicked_step" ? (condition.url ?? "") : ""
+    );
+  }
+
+  useEffect(() => {
+    onValidationErrorChange(activeError ?? null);
+  }, [activeError, onValidationErrorChange]);
 
   const sendItems = useMemo(
     () =>
@@ -1537,8 +2208,6 @@ const BranchConditionFields = ({
       ),
     [lookup.fields]
   );
-
-  const { condition } = step;
 
   if (condition.kind === "clicked_step" || condition.kind === "opened_step") {
     if (earlierSends.length === 0) {
@@ -1585,29 +2254,41 @@ const BranchConditionFields = ({
               Specific link URL (optional)
             </label>
             <Input
+              aria-invalid={activeError !== undefined || undefined}
               aria-labelledby={urlLabelId}
-              className={INPUT_CLASS}
-              defaultValue={condition.url ?? ""}
+              className={`${INPUT_CLASS} ${activeError === undefined ? "" : "!ring-kumo-danger"}`}
               disabled={readOnly}
               id={urlId}
               onChange={(event) => {
-                const raw = event.target.value.trim();
+                const raw = event.target.value;
+                setClickedUrlText(raw);
+                const trimmed = raw.trim();
 
-                if (raw === "") {
+                if (trimmed === "") {
+                  setActiveError(undefined);
                   onChange({
                     ...step,
                     condition: { ...condition, url: null },
                   });
-                } else if (HTTP_URL_PREFIX.test(raw)) {
+                } else if (isValidHttpUrl(trimmed)) {
+                  setActiveError(undefined);
                   onChange({
                     ...step,
-                    condition: { ...condition, url: raw },
+                    condition: { ...condition, url: trimmed },
                   });
+                } else {
+                  setActiveError("Enter a valid http:// or https:// URL.");
                 }
               }}
               placeholder="Any tracked link"
               type="url"
+              value={clickedUrlText}
             />
+            {activeError === undefined ? null : (
+              <p className="text-xs text-kumo-danger" role="alert">
+                {activeError}
+              </p>
+            )}
           </div>
         ) : (
           <OpenDetectionRadioGroup
@@ -1662,190 +2343,27 @@ const BranchConditionFields = ({
   }
 
   if (condition.kind === "field_value") {
-    const selectedField = lookup.fields.find(
-      (item) => item.key === condition.fieldKey
-    );
-
     return (
-      <>
-        <LabeledSelect
-          className="w-full"
-          disabled={readOnly}
-          items={fieldItems}
-          label="Contact field"
-          onValueChange={(value) => {
-            const found = lookup.fields.find((item) => item.key === value);
-
-            if (found !== undefined) {
-              onChange({
-                ...step,
-                condition: {
-                  ...condition,
-                  fieldKey: found.key,
-                  value: operatorNeedsValue(condition.operator) ? "" : null,
-                },
-              });
-            }
-          }}
-          value={condition.fieldKey}
-        >
-          {lookup.fields.map((item) => (
-            <LabeledSelect.Option key={item.id} value={item.key}>
-              {item.name}
-            </LabeledSelect.Option>
-          ))}
-        </LabeledSelect>
-
-        <LabeledSelect
-          className="w-full"
-          disabled={readOnly}
-          items={BRANCH_OPERATOR_LABELS}
-          label="Operator"
-          onValueChange={(value) => {
-            if (Predicate.isString(value) && isBranchOperator(value)) {
-              onChange({
-                ...step,
-                condition: {
-                  ...condition,
-                  operator: value,
-                  value: operatorNeedsValue(value)
-                    ? (condition.value ?? "")
-                    : null,
-                },
-              });
-            }
-          }}
-          value={condition.operator}
-        >
-          {BRANCH_OPERATORS.map((op) => (
-            <LabeledSelect.Option key={op} value={op}>
-              {BRANCH_OPERATOR_LABELS[op]}
-            </LabeledSelect.Option>
-          ))}
-        </LabeledSelect>
-
-        {operatorNeedsValue(condition.operator) ? (
-          <div className="flex flex-col gap-1.5">
-            <label
-              className="text-sm font-medium text-kumo-strong"
-              htmlFor={fieldValId}
-              id={fieldValLabelId}
-            >
-              Value
-            </label>
-            <Input
-              aria-labelledby={fieldValLabelId}
-              className={INPUT_CLASS}
-              disabled={readOnly}
-              id={fieldValId}
-              onChange={(event) => {
-                const parsed = parseTypedFieldValue(
-                  selectedField,
-                  event.target.value
-                );
-
-                if (parsed.ok) {
-                  onChange({
-                    ...step,
-                    condition: { ...condition, value: parsed.value },
-                  });
-                }
-              }}
-              value={condition.value === null ? "" : String(condition.value)}
-            />
-          </div>
-        ) : null}
-      </>
+      <BranchFieldValueConditionControl
+        condition={condition}
+        fieldItems={fieldItems}
+        lookup={lookup}
+        onChange={onChange}
+        onErrorChange={setActiveError}
+        readOnly={readOnly}
+        step={step}
+      />
     );
   }
 
   return (
-    <>
-      <div className="flex flex-col gap-1.5">
-        <label
-          className="text-sm font-medium text-kumo-strong"
-          htmlFor={propKeyId}
-          id={propKeyLabelId}
-        >
-          Property name
-        </label>
-        <Input
-          aria-labelledby={propKeyLabelId}
-          className={`${INPUT_CLASS} font-mono`}
-          defaultValue={condition.propertyKey}
-          disabled={readOnly}
-          id={propKeyId}
-          onChange={(event) => {
-            const parsed = decodePropertyKey(event.target.value);
-
-            if (Option.isSome(parsed)) {
-              onChange({
-                ...step,
-                condition: { ...condition, propertyKey: parsed.value },
-              });
-            }
-          }}
-          placeholder="plan"
-          spellCheck={false}
-        />
-      </div>
-
-      <LabeledSelect
-        className="w-full"
-        disabled={readOnly}
-        items={BRANCH_OPERATOR_LABELS}
-        label="Operator"
-        onValueChange={(value) => {
-          if (Predicate.isString(value) && isBranchOperator(value)) {
-            onChange({
-              ...step,
-              condition: {
-                ...condition,
-                operator: value,
-                value: operatorNeedsValue(value)
-                  ? (condition.value ?? "")
-                  : null,
-              },
-            });
-          }
-        }}
-        value={condition.operator}
-      >
-        {BRANCH_OPERATORS.map((op) => (
-          <LabeledSelect.Option key={op} value={op}>
-            {BRANCH_OPERATOR_LABELS[op]}
-          </LabeledSelect.Option>
-        ))}
-      </LabeledSelect>
-
-      {operatorNeedsValue(condition.operator) ? (
-        <div className="flex flex-col gap-1.5">
-          <label
-            className="text-sm font-medium text-kumo-strong"
-            htmlFor={propValId}
-            id={propValLabelId}
-          >
-            Value
-          </label>
-          <Input
-            aria-labelledby={propValLabelId}
-            className={INPUT_CLASS}
-            disabled={readOnly}
-            id={propValId}
-            onChange={(event) =>
-              onChange({
-                ...step,
-                condition: {
-                  ...condition,
-                  value: parseEventPropertyScalar(event.target.value),
-                },
-              })
-            }
-            value={condition.value === null ? "" : String(condition.value)}
-          />
-        </div>
-      ) : null}
-    </>
+    <BranchEventPropertyConditionControl
+      condition={condition}
+      onChange={onChange}
+      onErrorChange={setActiveError}
+      readOnly={readOnly}
+      step={step}
+    />
   );
 };
 
@@ -1853,6 +2371,7 @@ const BranchStepInspectorBody = ({
   definition,
   lookup,
   onChange,
+  onValidationErrorChange,
   readOnly,
   step,
 }: {
@@ -1861,6 +2380,7 @@ const BranchStepInspectorBody = ({
   readonly onChange: (
     next: Extract<AutomationStep, { readonly kind: "branch" }>
   ) => void;
+  readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
   readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
 }) => {
@@ -1960,6 +2480,7 @@ const BranchStepInspectorBody = ({
         earlierSends={earlierSends}
         lookup={lookup}
         onChange={onChange}
+        onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
         step={step}
       />
@@ -2063,12 +2584,17 @@ const starterFieldValue = (field: ContactField | undefined) => {
     return 0;
   }
 
+  if (field?.type === "date") {
+    return dayIn(DateTime.nowUnsafe(), viewerZone());
+  }
+
   return "";
 };
 
 const UpdateFieldStepInspectorBody = ({
   lookup,
   onChange,
+  onValidationErrorChange,
   readOnly,
   step,
 }: {
@@ -2076,13 +2602,23 @@ const UpdateFieldStepInspectorBody = ({
   readonly onChange: (
     next: Extract<AutomationStep, { readonly kind: "update_field" }>
   ) => void;
+  readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
   readonly step: Extract<AutomationStep, { readonly kind: "update_field" }>;
 }) => {
   const opGroupName = useId();
   const valueId = useId();
   const valueLabelId = useId();
+
+  const [rawValue, setRawValue] = useState(
+    step.value === null ? "" : String(step.value)
+  );
+
   const [valError, setValError] = useState<string | undefined>();
+
+  useEffect(() => {
+    onValidationErrorChange(valError ?? null);
+  }, [onValidationErrorChange, valError]);
 
   const fieldItems = useMemo(
     () =>
@@ -2136,10 +2672,9 @@ const UpdateFieldStepInspectorBody = ({
           disabled={readOnly}
           id={valueId}
           onChange={(event) => {
-            const parsed = parseTypedFieldValue(
-              selectedField,
-              event.target.value
-            );
+            const raw = event.target.value;
+            setRawValue(raw);
+            const parsed = parseTypedFieldValue(selectedField, raw);
 
             if (!parsed.ok) {
               setValError(parsed.error);
@@ -2154,7 +2689,7 @@ const UpdateFieldStepInspectorBody = ({
             selectedField?.type === "date" ? "YYYY-MM-DD" : "Enter value"
           }
           type={selectedField?.type === "date" ? "date" : "text"}
-          value={String(step.value)}
+          value={rawValue}
         />
         {valError === undefined ? null : (
           <p className="text-xs text-kumo-danger" role="alert">
@@ -2182,6 +2717,7 @@ const UpdateFieldStepInspectorBody = ({
 
             if (found !== undefined) {
               setValError(undefined);
+              setRawValue("");
               onChange({ ...step, fieldKey: found.key, value: null });
             }
           }}
@@ -2206,9 +2742,12 @@ const UpdateFieldStepInspectorBody = ({
             disabled={readOnly}
             groupName={opGroupName}
             label="Set value"
-            onSelect={() =>
-              onChange({ ...step, value: starterFieldValue(selectedField) })
-            }
+            onSelect={() => {
+              const starter = starterFieldValue(selectedField);
+              setValError(undefined);
+              setRawValue(String(starter));
+              onChange({ ...step, value: starter });
+            }}
           />
           <RadioOptionCard
             checked={isClearMode}
@@ -2218,6 +2757,7 @@ const UpdateFieldStepInspectorBody = ({
             label="Clear value"
             onSelect={() => {
               setValError(undefined);
+              setRawValue("");
               onChange({ ...step, value: null });
             }}
           />
@@ -2256,8 +2796,10 @@ const InspectorContent = ({
   onOpenTemplatePicker,
   onUpdateStep,
   onUpdateTrigger,
+  onValidationErrorChange,
   readOnly,
   selectedStep,
+  sendRevision,
   target,
 }: {
   readonly copiedTemplateName: string | undefined;
@@ -2268,8 +2810,10 @@ const InspectorContent = ({
   readonly onOpenTemplatePicker: (trigger: HTMLButtonElement | null) => void;
   readonly onUpdateStep: (step: AutomationStep) => void;
   readonly onUpdateTrigger: (trigger: AutomationTrigger) => void;
+  readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
   readonly selectedStep: AutomationStep | undefined;
+  readonly sendRevision: number;
   readonly target: InspectorTarget;
 }) => {
   if (target.kind === "trigger") {
@@ -2278,6 +2822,7 @@ const InspectorContent = ({
         key="trigger"
         lookup={lookup}
         onChange={onUpdateTrigger}
+        onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
         trigger={definition.trigger}
       />
@@ -2288,12 +2833,13 @@ const InspectorContent = ({
     return (
       <SendStepInspectorBody
         copiedTemplateName={copiedTemplateName}
-        key={`${selectedStep.id}:${selectedStep.subject}`}
+        key={`${selectedStep.id}:${sendRevision}`}
         lookup={lookup}
         onChange={onUpdateStep}
         onOpenEditor={onOpenEditor}
         onOpenPreview={onOpenPreview}
         onOpenTemplatePicker={onOpenTemplatePicker}
+        onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
         step={selectedStep}
       />
@@ -2305,6 +2851,7 @@ const InspectorContent = ({
       <WaitStepInspectorBody
         key={selectedStep.id}
         onChange={onUpdateStep}
+        onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
         step={selectedStep}
       />
@@ -2318,6 +2865,7 @@ const InspectorContent = ({
         key={selectedStep.id}
         lookup={lookup}
         onChange={onUpdateStep}
+        onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
         step={selectedStep}
       />
@@ -2342,6 +2890,7 @@ const InspectorContent = ({
         key={selectedStep.id}
         lookup={lookup}
         onChange={onUpdateStep}
+        onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
         step={selectedStep}
       />
@@ -2355,6 +2904,97 @@ const InspectorContent = ({
   );
 };
 
+const inspectorChromeFor = (
+  target: InspectorTarget,
+  definition: AutomationDefinition,
+  selectedStep: AutomationStep | undefined
+) => {
+  const stepLabel = STEP_KIND_LABELS[selectedStep?.kind ?? "exit"];
+
+  return {
+    ariaLabel:
+      target.kind === "trigger"
+        ? "Trigger inspector"
+        : `${stepLabel} step inspector`,
+    heading: inspectorHeadingFor(target, definition, selectedStep),
+    kicker: target.kind === "trigger" ? "Trigger" : `${stepLabel} step`,
+  };
+};
+
+const SendStepModalSuite = ({
+  document,
+  editorOpen,
+  fields,
+  onCloseEditor,
+  onSaveEditor,
+  onTemplatePicked,
+  organization,
+  previewDialog,
+  step,
+  subDialogTriggerRef,
+  templateDialog,
+}: {
+  readonly document: BlocksDocument | null;
+  readonly editorOpen: boolean;
+  readonly fields: readonly ContactField[];
+  readonly onCloseEditor: () => void;
+  readonly onSaveEditor: (next: {
+    readonly document: BlocksDocument | null;
+    readonly html: string;
+    readonly text: string | null;
+  }) => void;
+  readonly onTemplatePicked: (copied: {
+    readonly document: BlocksDocument | null;
+    readonly html: string;
+    readonly subject: string | null;
+    readonly templateName: string;
+    readonly text: string | null;
+  }) => void;
+  readonly organization: Organization;
+  readonly previewDialog: ReturnType<typeof useDialog>;
+  readonly step: AutomationSendStep;
+  readonly subDialogTriggerRef: React.RefObject<HTMLElement | null>;
+  readonly templateDialog: ReturnType<typeof useDialog>;
+}) => (
+  <>
+    {templateDialog.open ? (
+      <SendStepTemplatePickerDialog
+        finalFocus={subDialogTriggerRef}
+        key={templateDialog.key}
+        onExited={templateDialog.handleExited}
+        onOpenChange={templateDialog.handleOpenChange}
+        onPicked={onTemplatePicked}
+        open={templateDialog.open}
+        organization={organization}
+      />
+    ) : null}
+
+    {previewDialog.open ? (
+      <SendStepPreviewDialog
+        finalFocus={subDialogTriggerRef}
+        key={previewDialog.key}
+        onExited={previewDialog.handleExited}
+        onOpenChange={previewDialog.handleOpenChange}
+        open={previewDialog.open}
+        organization={organization}
+        step={step}
+      />
+    ) : null}
+
+    <SendStepEmailEditorDialog
+      fields={fields}
+      finalFocus={subDialogTriggerRef}
+      initialDocument={document}
+      key={`${step.id}:${editorOpen ? "open" : "closed"}`}
+      onClose={onCloseEditor}
+      onSave={onSaveEditor}
+      open={editorOpen}
+      organization={organization}
+      step={step}
+    />
+  </>
+);
+
 /**
  * Slide-over right inspector (desktop >= 1024px) and fixed bottom sheet over
  * `--mq-scrim` (mobile/tablet < 1024px) for configuring the Trigger and all 7
@@ -2367,9 +3007,11 @@ export const StepInspector = ({
   onDeleteStep,
   onUpdateStep,
   onUpdateTrigger,
+  onValidationErrorChange,
   organization,
   readOnly,
   returnFocusRef,
+  suppressEscape = false,
   target,
 }: {
   readonly definition: AutomationDefinition;
@@ -2378,15 +3020,22 @@ export const StepInspector = ({
   readonly onDeleteStep: (stepId: StepId) => void;
   readonly onUpdateStep: (step: AutomationStep) => void;
   readonly onUpdateTrigger: (trigger: AutomationTrigger) => void;
+  readonly onValidationErrorChange?: (message: string | null) => void;
   readonly organization: Organization;
   readonly readOnly: boolean;
   readonly returnFocusRef: React.RefObject<HTMLElement | null>;
+  readonly suppressEscape?: boolean;
   readonly target: InspectorTarget;
 }) => {
+  const asideRef = useRef<HTMLElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
   const [templateNamesByStep, setTemplateNamesByStep] = useState<
     Readonly<Record<string, string>>
+  >({});
+
+  const [sendRevisionByStep, setSendRevisionByStep] = useState<
+    Readonly<Record<string, number>>
   >({});
 
   const [documentsByStep, setDocumentsByStep] = useState<
@@ -2398,6 +3047,13 @@ export const StepInspector = ({
   const [editorOpen, setEditorOpen] = useState(false);
   const subDialogTriggerRef = useRef<HTMLElement | null>(null);
 
+  const reportValidationError = useMemo(
+    () => (message: string | null) => {
+      onValidationErrorChange?.(message);
+    },
+    [onValidationErrorChange]
+  );
+
   const selectedStep =
     target.kind === "step"
       ? definition.steps.find((item) => item.id === target.stepId)
@@ -2407,35 +3063,41 @@ export const StepInspector = ({
     target.kind === "trigger" ? "trigger" : `step:${target.stepId}`;
 
   useEffect(() => {
+    reportValidationError(null);
+
     if (targetKey !== "") {
       closeBtnRef.current?.focus();
     }
-  }, [targetKey]);
+  }, [reportValidationError, targetKey]);
+
+  const anyModalOpen =
+    suppressEscape || templateDialog.open || previewDialog.open || editorOpen;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (anyModalOpen) {
+        return;
+      }
+
       if (
         event.key === "Escape" &&
-        !templateDialog.open &&
-        !previewDialog.open &&
-        !editorOpen
+        !event.defaultPrevented &&
+        document.querySelector("[data-popup-open]") === null
       ) {
         event.preventDefault();
         onClose();
         returnFocusRef.current?.focus();
+
+        return;
       }
+
+      trapMobileInspectorTab(event, asideRef.current);
     };
 
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
-    editorOpen,
-    onClose,
-    previewDialog.open,
-    returnFocusRef,
-    templateDialog.open,
-  ]);
+  }, [anyModalOpen, onClose, returnFocusRef]);
 
   const handleClose = () => {
     onClose();
@@ -2446,17 +3108,22 @@ export const StepInspector = ({
     return null;
   }
 
-  const kicker =
-    target.kind === "trigger"
-      ? "Trigger"
-      : `${STEP_KIND_LABELS[selectedStep?.kind ?? "exit"]} step`;
+  const { ariaLabel, heading, kicker } = inspectorChromeFor(
+    target,
+    definition,
+    selectedStep
+  );
 
-  const heading = inspectorHeadingFor(target, definition, selectedStep);
+  const canDeleteStep =
+    target.kind === "step" && selectedStep !== undefined && !readOnly;
 
-  const ariaLabel =
-    target.kind === "trigger"
-      ? "Trigger inspector"
-      : `${STEP_KIND_LABELS[selectedStep?.kind ?? "exit"]} step inspector`;
+  const copiedTemplateName =
+    selectedStep === undefined
+      ? undefined
+      : templateNamesByStep[selectedStep.id];
+
+  const sendRevision =
+    selectedStep === undefined ? 0 : (sendRevisionByStep[selectedStep.id] ?? 0);
 
   return (
     <>
@@ -2465,7 +3132,11 @@ export const StepInspector = ({
         className="fixed inset-0 z-60 bg-(--mq-scrim) lg:hidden"
         onClick={handleClose}
       />
-      <aside aria-label={ariaLabel} className="mq-auto-inspector">
+      <aside
+        aria-label={ariaLabel}
+        className="mq-auto-inspector"
+        ref={asideRef}
+      >
         <span
           aria-hidden="true"
           className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line lg:hidden"
@@ -2491,11 +3162,7 @@ export const StepInspector = ({
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 max-lg:px-4">
           <InspectorContent
-            copiedTemplateName={
-              selectedStep === undefined
-                ? undefined
-                : templateNamesByStep[selectedStep.id]
-            }
+            copiedTemplateName={copiedTemplateName}
             definition={definition}
             lookup={lookup}
             onOpenEditor={(triggerBtn) => {
@@ -2512,14 +3179,16 @@ export const StepInspector = ({
             }}
             onUpdateStep={onUpdateStep}
             onUpdateTrigger={onUpdateTrigger}
+            onValidationErrorChange={reportValidationError}
             readOnly={readOnly}
             selectedStep={selectedStep}
+            sendRevision={sendRevision}
             target={target}
           />
         </div>
 
         <div className="flex shrink-0 items-center justify-between gap-2 border-t border-kumo-hairline bg-kumo-base px-5 py-3 max-lg:flex-col-reverse max-lg:items-stretch max-lg:px-4 max-lg:pb-sheet-bottom">
-          {target.kind === "step" && selectedStep !== undefined && !readOnly ? (
+          {canDeleteStep ? (
             <Button
               className="border-(--mq-danger-border) text-kumo-danger hover:bg-(--mq-danger-bg) max-lg:h-11 max-lg:w-full max-lg:justify-center"
               onClick={() => onDeleteStep(selectedStep.id)}
@@ -2545,77 +3214,56 @@ export const StepInspector = ({
       </aside>
 
       {selectedStep?.kind === "send" ? (
-        <>
-          <SendStepTemplatePickerDialog
-            finalFocus={subDialogTriggerRef}
-            key={templateDialog.key}
-            onExited={templateDialog.handleExited}
-            onOpenChange={templateDialog.handleOpenChange}
-            onPicked={(copied) => {
-              const nextSubject =
-                copied.subject !== null && copied.subject.trim() !== ""
-                  ? CampaignSubject.make(copied.subject.trim())
-                  : selectedStep.subject;
+        <SendStepModalSuite
+          document={documentsByStep[selectedStep.id] ?? null}
+          editorOpen={editorOpen}
+          fields={lookup.fields}
+          onCloseEditor={() => setEditorOpen(false)}
+          onSaveEditor={(next) => {
+            onUpdateStep({
+              ...selectedStep,
+              html: CampaignHtml.make(next.html),
+              text: next.text,
+            });
 
-              onUpdateStep({
-                ...selectedStep,
-                html: CampaignHtml.make(copied.html),
-                subject: nextSubject,
-                text: copied.text,
-              });
-              setTemplateNamesByStep((prev) => ({
-                ...prev,
-                [selectedStep.id]: copied.templateName,
-              }));
+            setDocumentsByStep((prev) =>
+              next.document === null
+                ? omitRecordKey(prev, selectedStep.id)
+                : { ...prev, [selectedStep.id]: next.document }
+            );
+          }}
+          onTemplatePicked={(copied) => {
+            const nextSubject =
+              copied.subject !== null && copied.subject.trim() !== ""
+                ? CampaignSubject.make(copied.subject.trim())
+                : selectedStep.subject;
 
-              if (copied.document !== null) {
-                const nextDoc = copied.document;
-                setDocumentsByStep((prev) => ({
-                  ...prev,
-                  [selectedStep.id]: nextDoc,
-                }));
-              }
-            }}
-            open={templateDialog.open}
-            organization={organization}
-          />
-
-          <SendStepPreviewDialog
-            finalFocus={subDialogTriggerRef}
-            key={previewDialog.key}
-            onExited={previewDialog.handleExited}
-            onOpenChange={previewDialog.handleOpenChange}
-            open={previewDialog.open}
-            organization={organization}
-            step={selectedStep}
-          />
-
-          <SendStepEmailEditorDialog
-            fields={lookup.fields}
-            finalFocus={subDialogTriggerRef}
-            initialDocument={documentsByStep[selectedStep.id] ?? null}
-            key={`${selectedStep.id}:${editorOpen ? "open" : "closed"}`}
-            onClose={() => setEditorOpen(false)}
-            onSave={(next) => {
-              onUpdateStep({
-                ...selectedStep,
-                html: CampaignHtml.make(next.html),
-                text: next.text,
-              });
-
-              if (next.document !== null) {
-                const nextDoc = next.document;
-                setDocumentsByStep((prev) => ({
-                  ...prev,
-                  [selectedStep.id]: nextDoc,
-                }));
-              }
-            }}
-            open={editorOpen}
-            organization={organization}
-            step={selectedStep}
-          />
-        </>
+            onUpdateStep({
+              ...selectedStep,
+              html: CampaignHtml.make(copied.html),
+              subject: nextSubject,
+              text: copied.text,
+            });
+            setSendRevisionByStep((prev) => ({
+              ...prev,
+              [selectedStep.id]: (prev[selectedStep.id] ?? 0) + 1,
+            }));
+            setTemplateNamesByStep((prev) => ({
+              ...prev,
+              [selectedStep.id]: copied.templateName,
+            }));
+            setDocumentsByStep((prev) =>
+              copied.document === null
+                ? omitRecordKey(prev, selectedStep.id)
+                : { ...prev, [selectedStep.id]: copied.document }
+            );
+          }}
+          organization={organization}
+          previewDialog={previewDialog}
+          step={selectedStep}
+          subDialogTriggerRef={subDialogTriggerRef}
+          templateDialog={templateDialog}
+        />
       ) : null}
     </>
   );

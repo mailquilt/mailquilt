@@ -314,4 +314,60 @@ describe("automation runs tab", () => {
     ).resolves.toBeTruthy();
     expect(screen.getByRole("button", { name: "Back to flow" })).toBeTruthy();
   });
+
+  it("labels exited runs as Exited and displays step status text in step history", async () => {
+    const exitedRun = {
+      ...RUN_FAILED,
+      currentStepId: null,
+      id: "aur_01h455vb4pex5vsknk084sn02z",
+      status: "exited",
+    };
+
+    server.use(
+      ...baseHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            runs: [exitedRun],
+            start: 0,
+            total: 1,
+          })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs/${exitedRun.id}/steps`,
+        () =>
+          HttpResponse.json([
+            {
+              detail: null,
+              executedAt: "2026-11-14T14:23:00.000Z",
+              runId: exitedRun.id,
+              status: "completed",
+              stepId: "send_1",
+            },
+          ])
+      )
+    );
+
+    renderWithOrganizations(<RunsHarness />);
+
+    const runButton = await screen.findByRole("button", {
+      name: /tomasz\.nowak@espresso\.pl, Exited/u,
+    });
+
+    const row = runButton.closest('[role="row"]');
+    expect(row?.textContent).not.toContain("Completed");
+
+    fireEvent.click(runButton);
+
+    const historyPanel = await screen.findByRole("complementary", {
+      name: "Run step history",
+    });
+
+    await expect(
+      within(historyPanel).findByText("Completed")
+    ).resolves.toBeTruthy();
+  });
 });

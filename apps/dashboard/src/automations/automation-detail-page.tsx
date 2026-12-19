@@ -1,10 +1,4 @@
-import {
-  Banner,
-  Breadcrumbs,
-  Button,
-  DropdownMenu,
-  Input,
-} from "@cloudflare/kumo";
+import { Banner, Breadcrumbs, DropdownMenu, Input } from "@cloudflare/kumo";
 import type {
   Automation,
   AutomationDefinition,
@@ -221,6 +215,7 @@ const RenameDialog = ({
 
 const DetailSubbar = ({
   activeTab,
+  discarding,
   hasPublishedVersion,
   hasUnpublishedChanges,
   nextVersionNumber,
@@ -233,6 +228,7 @@ const DetailSubbar = ({
   validationIssues,
 }: {
   readonly activeTab: "flow" | "runs";
+  readonly discarding: boolean;
   readonly hasPublishedVersion: boolean;
   readonly hasUnpublishedChanges: boolean;
   readonly nextVersionNumber: number;
@@ -352,14 +348,16 @@ const DetailSubbar = ({
             starts new contacts on v{nextVersionNumber}.
           </p>
         </div>
-        <Button
+        <BusyButton
+          busy={discarding}
+          busyLabel="Discarding…"
           onClick={onDiscardDraft}
           size="sm"
           type="button"
           variant="secondary"
         >
           Discard draft
-        </Button>
+        </BusyButton>
       </div>
     );
   }
@@ -436,16 +434,18 @@ const DetailHeaderActions = ({
           >
             Pause
           </BusyButton>
-          <BusyButton
-            busy={publishing || saving}
-            busyLabel="Publishing…"
-            onClick={onPublish}
-            size="sm"
-            type="button"
-            variant="primary"
-          >
-            Publish v{nextVersionNumber}
-          </BusyButton>
+          {hasUnpublishedChanges ? (
+            <BusyButton
+              busy={publishing || saving}
+              busyLabel="Publishing…"
+              onClick={onPublish}
+              size="sm"
+              type="button"
+              variant="primary"
+            >
+              Publish v{nextVersionNumber}
+            </BusyButton>
+          ) : null}
         </>
       ) : null}
 
@@ -603,6 +603,9 @@ const AutomationDetailWorkspace = ({
     readonly DraftValidationIssue[]
   >([]);
 
+  const [inspectorError, setInspectorError] = useState<string | null>(null);
+  const [discarding, setDiscarding] = useState(false);
+
   const [serverError, setServerError] = useState<ServerBannerError | null>(
     null
   );
@@ -659,7 +662,18 @@ const AutomationDetailWorkspace = ({
     const newStep = createDefaultStep(kind, draftDefinition, slot, lookup);
     const nextDefinition = insertStepAtSlot(draftDefinition, slot, newStep);
     applyDraftChange(nextDefinition);
+    setInspectorError(null);
     setSelectedTarget({ kind: "step", stepId: newStep.id });
+
+    requestAnimationFrame(() => {
+      const insertedButton = document.querySelector<HTMLElement>(
+        `[data-step-id="${newStep.id}"]`
+      );
+
+      if (insertedButton !== null) {
+        nodeTriggerRef.current = insertedButton;
+      }
+    });
   };
 
   const handleUpdateTrigger = (nextTrigger: AutomationTrigger) => {
@@ -688,7 +702,16 @@ const AutomationDetailWorkspace = ({
 
     const nextDefinition = deleteStepFromDefinition(draftDefinition, stepId);
     applyDraftChange(nextDefinition);
+    setInspectorError(null);
     setSelectedTarget(null);
+
+    requestAnimationFrame(() => {
+      const triggerButton = document.querySelector<HTMLElement>(
+        "[data-trigger-node]"
+      );
+
+      triggerButton?.focus();
+    });
   };
 
   const handleSaveDraft = async () => {
@@ -697,6 +720,12 @@ const AutomationDetailWorkspace = ({
     }
 
     clearErrors();
+
+    if (inspectorError !== null) {
+      setServerError({ message: inspectorError });
+
+      return;
+    }
 
     const issues = validateDraftDefinition(draftDefinition, lookup, {
       forPublish: false,
@@ -737,6 +766,12 @@ const AutomationDetailWorkspace = ({
     }
 
     clearErrors();
+
+    if (inspectorError !== null) {
+      setServerError({ message: inspectorError });
+
+      return;
+    }
 
     const issues = validateDraftDefinition(draftDefinition, lookup, {
       forPublish: true,
@@ -782,6 +817,10 @@ const AutomationDetailWorkspace = ({
   };
 
   const handleDiscardDraft = async () => {
+    if (discarding || update.isPending) {
+      return;
+    }
+
     clearErrors();
 
     if (publishedVersion !== null) {
@@ -791,10 +830,7 @@ const AutomationDetailWorkspace = ({
         trigger: publishedVersion.trigger,
       };
 
-      setDraftDefinition(resetDef);
-      setDraftName(automation.name);
-      setIsDirty(true);
-      setSelectedTarget(null);
+      setDiscarding(true);
 
       try {
         const updated = await update.mutateAsync({
@@ -803,10 +839,16 @@ const AutomationDetailWorkspace = ({
           providerConnectionId: automation.providerConnectionId,
         });
 
+        setDraftName(updated.name);
         setDraftDefinition(updated.draftDefinition);
         setIsDirty(false);
+        setInspectorError(null);
+        setSelectedTarget(null);
+        setDiscarding(false);
         toasts.add({ title: "Discarded draft changes" });
       } catch (error) {
+        setDiscarding(false);
+
         if (error instanceof Error) {
           setServerError({
             message: automationErrorMessage(
@@ -823,6 +865,7 @@ const AutomationDetailWorkspace = ({
     setDraftDefinition(automation.draftDefinition);
     setDraftName(automation.name);
     setIsDirty(false);
+    setInspectorError(null);
   };
 
   const handlePause = () => {
@@ -981,6 +1024,7 @@ const AutomationDetailWorkspace = ({
 
       <DetailSubbar
         activeTab={activeTab}
+        discarding={discarding}
         hasPublishedVersion={hasPublishedVersion}
         hasUnpublishedChanges={hasUnpublishedChanges}
         nextVersionNumber={nextVersionNumber}
@@ -1020,13 +1064,20 @@ const AutomationDetailWorkspace = ({
             <StepInspector
               definition={draftDefinition}
               lookup={lookup}
-              onClose={() => setSelectedTarget(null)}
+              onClose={() => {
+                setInspectorError(null);
+                setSelectedTarget(null);
+              }}
               onDeleteStep={handleDeleteStep}
               onUpdateStep={handleUpdateStep}
               onUpdateTrigger={handleUpdateTrigger}
+              onValidationErrorChange={setInspectorError}
               organization={organization}
               readOnly={readOnly}
               returnFocusRef={nodeTriggerRef}
+              suppressEscape={
+                renameDialog.open || archiveDialog.open || deleteDialog.open
+              }
               target={selectedTarget}
             />
           )}
