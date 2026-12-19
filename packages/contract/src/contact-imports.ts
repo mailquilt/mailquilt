@@ -5,6 +5,7 @@ import {
   ContactImportPage,
   ContactImportRowNumber,
   ContactImportSkippedRowPage,
+  ContactImportSourcePlatformSchema,
   ContactImportStartInput,
   MAX_CSV_IMPORT_BYTES,
 } from "@repo/domain";
@@ -38,10 +39,11 @@ const ContactImportQuery = cursorPageQuery(ContactImportIdSchema);
 const ContactImportSkippedRowQuery = cursorPageQuery(RowNumberFromString);
 
 /**
- * Contact CSV imports for an Organization. Members upload a CSV stream (capped
- * at 10 MiB), map its columns to `email` and Organization-defined Contact
- * custom fields, and start the background import job. Progress, counts, and
- * skipped rows with reasons can be polled until completion.
+ * Contact imports for an Organization. Members upload a CSV or Mailchimp
+ * audience export ZIP (capped at 10 MiB), map columns to `email`, custom
+ * fields, platform tags, or listmonk JSON attributes, and start the background
+ * import job. Progress, consent/suppression counts, and skipped rows with
+ * reasons can be polled until completion.
  */
 export class ContactImportsApi extends HttpApiGroup.make("contactImports")
   .add(
@@ -75,11 +77,18 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         ],
         params: organizationParams,
         payload: HttpApiSchema.StreamUint8Array({
-          contentType: ["text/csv", "text/plain", "application/octet-stream"],
+          contentType: [
+            "text/csv",
+            "text/plain",
+            "application/octet-stream",
+            "application/zip",
+            "application/x-zip-compressed",
+          ],
           maxBytes: ByteSize.bytes(MAX_CSV_IMPORT_BYTES),
         }),
         query: Schema.Struct({
           filename: Schema.optionalKey(ContactImportFilename),
+          sourcePlatform: Schema.optionalKey(ContactImportSourcePlatformSchema),
         }),
         success: ContactImport.pipe(HttpApiSchema.status(201)),
       }

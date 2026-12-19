@@ -425,15 +425,15 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "contactImports.upload",
     {
       description:
-        "Streams a CSV file (up to 10 MiB, 100 columns, 100,000 rows) to stage a Contact import and inspect its sample rows.",
-      summary: "Upload a Contact CSV",
+        "Streams a CSV file or Mailchimp export ZIP archive (up to 10 MiB, 100 columns, 100,000 rows) with optional `sourcePlatform` (`csv`, `mailchimp`, `kit`, `substack`, `sendy`, or `listmonk`) to stage a Contact import and inspect detected files, consent breakdown, and sample rows.",
+      summary: "Upload a Contact import file",
     },
   ],
   [
     "contactImports.get",
     {
       description:
-        "Returns a Contact CSV import job's status, detected headers, sample rows, and processing counts.",
+        "Returns a Contact import job's status, source platform, detected files, consent preview summary, headers, sample rows, and processing counts (`created`, `updated`, `skipped`, `tagged`, `unsubscribed`, `optedOut`, and `suppressed`).",
       summary: "Get a Contact import",
     },
   ],
@@ -441,7 +441,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "contactImports.start",
     {
       description:
-        "Maps CSV columns to `email` and Contact custom fields, optionally selects target Lists, and enqueues the background import job.",
+        "Maps import columns to `email`, Contact custom fields, optional platform `tagsColumn` or listmonk JSON `attributesColumn`, selects target Lists and optional `optOutUnsubscribed`, and enqueues the background import job.",
       summary: "Start a Contact import",
     },
   ],

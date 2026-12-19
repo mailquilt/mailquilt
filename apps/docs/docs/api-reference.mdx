@@ -118,7 +118,7 @@ Pass either `after` or `before`, never both in the same request. **Lists**, **Se
 
 - Standard JSON API requests: **64 KiB** (Campaign HTML and Template content are capped at **60 KiB** UTF-8 JSON)
 - Image uploads (`POST /api/organizations/:organizationId/images`): **5 MiB** (PNG, JPEG, GIF, WebP validated via magic bytes; SVG rejected)
-- Contact CSV imports (`POST /api/organizations/:organizationId/contact-imports`): **10 MiB**, up to 100 columns and 100,000 rows
+- Contact imports (`POST /api/organizations/:organizationId/contact-imports`): **10 MiB** (standard CSV, Mailchimp audience ZIP/CSV, Kit, Substack, Sendy, or listmonk exports), up to 100 columns and 100,000 rows
 
 ## Rate limits
 

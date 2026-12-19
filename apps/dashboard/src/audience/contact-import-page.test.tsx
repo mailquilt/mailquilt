@@ -30,7 +30,7 @@ const NEWS = {
   id: "lst_01h455vb4pex5vsknk084sn02q",
   lastImportedAt: null,
   lastSentAt: null,
-  name: "Roast of the month",
+  name: "Weekly Roast",
   signupFormUrl: null,
   subscriptions: { pending: 0, subscribed: 10, unsubscribed: 0 },
 };
@@ -43,7 +43,26 @@ const PLAN_FIELD = {
   type: "text",
 };
 
-const UPLOADED_JOB = {
+const FIRST_NAME_FIELD = {
+  createdAt: "2026-11-01T09:00:00.000Z",
+  id: "fld_01h455vb4pex5vsknk084sn02r",
+  key: "first_name",
+  name: "First name",
+  type: "text",
+};
+
+const EMPTY_PREVIEW = {
+  complaint: 0,
+  detectedTagCount: 0,
+  hardBounce: 0,
+  nonSubscribed: 0,
+  optedOut: 0,
+  sampleTags: [],
+  subscribed: 3,
+  unsubscribed: 0,
+};
+
+const UPLOADED_CSV_JOB = {
   completedAt: null,
   createdAt: "2026-11-22T09:00:00.000Z",
   createdCount: 0,
@@ -53,24 +72,37 @@ const UPLOADED_JOB = {
   id: IMPORT_ID,
   listIds: [],
   mapping: null,
+  optedOutCount: 0,
+  optOutUnsubscribed: false,
+  previewSummary: EMPTY_PREVIEW,
   processedRows: 0,
   sampleRows: [
     ["priya@example.com", "pro"],
     ["sam@example.com", "starter"],
   ],
   skippedCount: 0,
+  sourceFiles: [],
+  sourcePlatform: "csv",
   startedAt: null,
   status: "pending_mapping",
+  suppressedCount: 0,
+  taggedCount: 0,
   totalRows: 3,
+  unsubscribedCount: 0,
   updatedCount: 0,
 };
 
-const COMPLETED_JOB = {
-  ...UPLOADED_JOB,
+const COMPLETED_CSV_JOB = {
+  ...UPLOADED_CSV_JOB,
   completedAt: "2026-11-22T09:00:10.000Z",
   createdCount: 2,
   listIds: [NEWS.id],
-  mapping: { emailColumn: 0, fields: { plan: 1 } },
+  mapping: {
+    attributesColumn: null,
+    emailColumn: 0,
+    fields: { plan: 1 },
+    tagsColumn: null,
+  },
   processedRows: 3,
   skippedCount: 1,
   startedAt: "2026-11-22T09:00:02.000Z",
@@ -78,8 +110,68 @@ const COMPLETED_JOB = {
   updatedCount: 0,
 };
 
-describe("Contact CSV import page", () => {
-  it("walks through upload, column mapping, and completed progress with skipped rows", async () => {
+const UPLOADED_MAILCHIMP_JOB = {
+  ...UPLOADED_CSV_JOB,
+  filename: "audience-export.zip",
+  headers: ["Email Address", "First Name", "TAGS"],
+  previewSummary: {
+    complaint: 0,
+    detectedTagCount: 4,
+    hardBounce: 2,
+    nonSubscribed: 0,
+    optedOut: 0,
+    sampleTags: ["VIP", "Press", "Founder"],
+    subscribed: 10,
+    unsubscribed: 3,
+  },
+  sampleRows: [["ada@example.com", "Ada", '"VIP","Press"']],
+  sourceFiles: [
+    {
+      disposition: "subscribed",
+      name: "subscribed_members_export.csv",
+      rowCount: 10,
+    },
+    {
+      disposition: "unsubscribed",
+      name: "unsubscribed_members_export.csv",
+      rowCount: 3,
+    },
+    {
+      disposition: "hard_bounce",
+      name: "cleaned_members_export.csv",
+      rowCount: 2,
+    },
+  ],
+  sourcePlatform: "mailchimp",
+  totalRows: 15,
+};
+
+const COMPLETED_MAILCHIMP_JOB = {
+  ...UPLOADED_MAILCHIMP_JOB,
+  completedAt: "2026-11-22T09:00:10.000Z",
+  createdCount: 11,
+  listIds: [NEWS.id],
+  mapping: {
+    attributesColumn: null,
+    emailColumn: 0,
+    fields: { first_name: 1 },
+    tagsColumn: 2,
+  },
+  optedOutCount: 3,
+  optOutUnsubscribed: true,
+  processedRows: 15,
+  skippedCount: 1,
+  startedAt: "2026-11-22T09:00:02.000Z",
+  status: "completed",
+  suppressedCount: 2,
+  taggedCount: 9,
+  unsubscribedCount: 3,
+  updatedCount: 1,
+};
+
+describe("Contact import page", () => {
+  it("guides through Mailchimp ZIP selection, detected files, opt-out toggle, pre-mapped tags, and completed flush summary", async () => {
+    let uploadedPlatform: string | null = null;
     let startPayload: unknown;
 
     server.use(
@@ -88,10 +180,17 @@ describe("Contact CSV import page", () => {
         HttpResponse.json([NEWS])
       ),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
-        HttpResponse.json([PLAN_FIELD])
+        HttpResponse.json([FIRST_NAME_FIELD, PLAN_FIELD])
       ),
-      http.post("*/api/organizations/:organizationId/contact-imports", () =>
-        HttpResponse.json(UPLOADED_JOB, { status: 201 })
+      http.post(
+        "*/api/organizations/:organizationId/contact-imports",
+        ({ request }) => {
+          uploadedPlatform = new URL(request.url).searchParams.get(
+            "sourcePlatform"
+          );
+
+          return HttpResponse.json(UPLOADED_MAILCHIMP_JOB, { status: 201 });
+        }
       ),
       http.post(
         "*/api/organizations/:organizationId/contact-imports/:importId/start",
@@ -99,16 +198,16 @@ describe("Contact CSV import page", () => {
           startPayload = await request.json();
 
           return HttpResponse.json({
-            ...COMPLETED_JOB,
+            ...COMPLETED_MAILCHIMP_JOB,
             completedAt: null,
-            processedRows: 1,
+            processedRows: 5,
             status: "processing",
           });
         }
       ),
       http.get(
         "*/api/organizations/:organizationId/contact-imports/:importId",
-        () => HttpResponse.json(COMPLETED_JOB)
+        () => HttpResponse.json(COMPLETED_MAILCHIMP_JOB)
       ),
       http.get(
         "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
@@ -119,8 +218,8 @@ describe("Contact CSV import page", () => {
             rows: [
               {
                 email: "not-an-email",
-                reason: "Invalid email address",
-                rowNumber: 3,
+                reason: "Invalid email address.",
+                rowNumber: 15,
               },
             ],
             start: 0,
@@ -131,40 +230,93 @@ describe("Contact CSV import page", () => {
 
     renderWithOrganizations(<ContactImportPage organization={organization} />);
 
-    await expect(
-      screen.findByText("Existing opt-outs are always preserved.")
-    ).resolves.toBeTruthy();
+    await screen.findByText("1. Choose export source");
 
-    const csvFile = new File(
-      ["email_address,plan\npriya@example.com,pro\n"],
-      "subscribers.csv",
-      { type: "text/csv" }
-    );
+    const kitTile = screen.getByRole("button", { name: /^Kit\b/u });
+    fireEvent.click(kitTile);
+    const kitPressed = kitTile.getAttribute("aria-pressed");
+    const hasKitHint = screen.queryByText(/Grow > Subscribers/u) !== null;
 
-    const input = screen.getByLabelText("CSV file");
+    const mailchimpTile = screen.getByRole("button", { name: /^Mailchimp\b/u });
+    fireEvent.click(mailchimpTile);
 
-    fireEvent.change(input, { target: { files: [csvFile] } });
-
-    await expect(screen.findByText("subscribers.csv")).resolves.toBeTruthy();
-
-    const listLabel = await screen.findByText("Roast of the month");
-
-    fireEvent.click(listLabel);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Start import (3 rows)" })
-    );
-
-    const finishedHeading = await screen.findByRole("heading", {
-      name: "Finished importing subscribers.csv",
+    const zipFile = new File(["PK\u0003\u0004"], "audience-export.zip", {
+      type: "application/zip",
     });
+
+    fireEvent.change(await screen.findByLabelText("Import file"), {
+      target: { files: [zipFile] },
+    });
+
+    await screen.findByRole("heading", { name: "Detected Mailchimp files" });
+
+    const optOutSwitch = screen.getByRole("switch", {
+      name: "Also mark unsubscribed rows as organization-wide opt-out",
+    });
+
+    expect({
+      detectedFiles: [
+        screen.queryByText("subscribed_members_export.csv") !== null,
+        screen.queryByText("unsubscribed_members_export.csv") !== null,
+        screen.queryByText("cleaned_members_export.csv") !== null,
+      ],
+      hasKitHint,
+      hasTagPreview:
+        screen.queryByText(
+          /4 tags detected \(VIP, Press, Founder, and 1 more\)/u
+        ) !== null,
+      kitPressed,
+      optOutChecked: optOutSwitch.getAttribute("aria-checked"),
+      uploadedPlatform,
+    }).toStrictEqual({
+      detectedFiles: [true, true, true],
+      hasKitHint: true,
+      hasTagPreview: true,
+      kitPressed: "true",
+      optOutChecked: "true",
+      uploadedPlatform: "mailchimp",
+    });
+
+    const listLabel = await screen.findByText("Weekly Roast");
+    fireEvent.click(listLabel);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start import (15 rows)" })
+    );
+
+    const progressHeading = await screen.findByRole("heading", {
+      name: "15 of 15 rows processed",
+    });
+
+    await screen.findByText("Skipped rows (1)");
 
     expect(startPayload).toStrictEqual({
       listIds: [NEWS.id],
-      mapping: { emailColumn: 0, fields: { plan: 1 } },
+      mapping: {
+        emailColumn: 0,
+        fields: { first_name: 1 },
+        tagsColumn: 2,
+      },
+      optOutUnsubscribed: true,
     });
-    expect(finishedHeading.querySelector("[data-done-mark]")).not.toBeNull();
-    await screen.findByText("Skipped rows (1)");
-    expect(screen.getByText("Row 3: not-an-email")).toBeTruthy();
+    expect({
+      completeHeading:
+        screen.queryByRole("heading", {
+          level: 1,
+          name: "Mailchimp import complete",
+        }) !== null,
+      consentSubnote:
+        screen.queryByText("3 unsubscribed, 3 opted out") !== null,
+      doneMark: progressHeading.querySelector("[data-done-mark]") !== null,
+      skippedRow: screen.queryByText("Row 15: not-an-email") !== null,
+      taggedSummary: screen.queryByText("9 contacts tagged") !== null,
+    }).toStrictEqual({
+      completeHeading: true,
+      consentSubnote: true,
+      doneMark: true,
+      skippedRow: true,
+      taggedSummary: true,
+    });
   });
 
   it("validates importId search params and drops invalid IDs", () => {
@@ -190,7 +342,7 @@ describe("Contact CSV import page", () => {
       ),
       http.get(
         "*/api/organizations/:organizationId/contact-imports/:importId",
-        () => HttpResponse.json(COMPLETED_JOB)
+        () => HttpResponse.json(COMPLETED_CSV_JOB)
       ),
       http.get(
         "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
@@ -230,11 +382,11 @@ describe("Contact CSV import page", () => {
 
     renderWithOrganizations(<ControlledImport />);
 
-    const finishedHeading = await screen.findByRole("heading", {
-      name: "Finished importing subscribers.csv",
+    const progressHeading = await screen.findByRole("heading", {
+      name: "3 of 3 rows processed",
     });
 
-    expect(finishedHeading.querySelector("[data-done-mark]")).not.toBeNull();
+    expect(progressHeading.querySelector("[data-done-mark]")).not.toBeNull();
     await expect(screen.findByText("Skipped rows (1)")).resolves.toBeTruthy();
 
     fireEvent.click(
@@ -244,7 +396,7 @@ describe("Contact CSV import page", () => {
     expect(onImportIdChange).toHaveBeenCalledWith(undefined);
 
     const uploadHeading = await screen.findByRole("heading", {
-      name: "Upload a CSV file",
+      name: "1. Choose export source",
     });
 
     await waitFor(() => {
@@ -269,19 +421,19 @@ describe("Contact CSV import page", () => {
         }
       ),
       http.post("*/api/organizations/:organizationId/contact-imports", () =>
-        HttpResponse.json(UPLOADED_JOB, { status: 201 })
+        HttpResponse.json(UPLOADED_CSV_JOB, { status: 201 })
       ),
       http.post(
         "*/api/organizations/:organizationId/contact-imports/:importId/start",
         async ({ request }) => {
           startPayload = await request.json();
 
-          return HttpResponse.json(COMPLETED_JOB);
+          return HttpResponse.json(COMPLETED_CSV_JOB);
         }
       ),
       http.get(
         "*/api/organizations/:organizationId/contact-imports/:importId",
-        () => HttpResponse.json(UPLOADED_JOB)
+        () => HttpResponse.json(UPLOADED_CSV_JOB)
       ),
       http.get(
         "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
@@ -298,18 +450,22 @@ describe("Contact CSV import page", () => {
 
     renderWithOrganizations(<ContactImportPage organization={organization} />);
 
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Standard CSV\b/u })
+    );
+
     const csvFile = new File(
       ["email_address,plan\npriya@example.com,pro\n"],
       "subscribers.csv",
       { type: "text/csv" }
     );
 
-    fireEvent.change(await screen.findByLabelText("CSV file"), {
+    fireEvent.change(await screen.findByLabelText("Import file"), {
       target: { files: [csvFile] },
     });
 
     const mappingHeading = await screen.findByRole("heading", {
-      name: "Map CSV columns",
+      name: "Target list & pre-mapped columns",
     });
 
     await waitFor(() => {
@@ -322,7 +478,7 @@ describe("Contact CSV import page", () => {
 
     await expect(
       screen.findByRole("heading", {
-        name: "Finished importing subscribers.csv",
+        name: "3 of 3 rows processed",
       })
     ).resolves.toBeTruthy();
     expect(startPayload).toStrictEqual({
@@ -330,11 +486,18 @@ describe("Contact CSV import page", () => {
     });
   });
 
-  it("renders human-readable labels in column mapping selects instead of raw sentinel values", async () => {
-    const jobWithUnmapped = {
-      ...UPLOADED_JOB,
-      headers: ["email_address", "plan", "notes"],
-      sampleRows: [["priya@example.com", "pro", "vip"]],
+  it("renders human-readable labels in column mapping selects and supports listmonk JSON attributes", async () => {
+    const listmonkJob = {
+      ...UPLOADED_CSV_JOB,
+      filename: "listmonk.csv",
+      headers: ["email", "attributes", "notes"],
+      previewSummary: {
+        ...EMPTY_PREVIEW,
+        optedOut: 1,
+        subscribed: 2,
+      },
+      sampleRows: [["priya@example.com", '{"plan":"pro"}', "vip"]],
+      sourcePlatform: "listmonk",
     };
 
     server.use(
@@ -346,34 +509,50 @@ describe("Contact CSV import page", () => {
         HttpResponse.json([PLAN_FIELD])
       ),
       http.post("*/api/organizations/:organizationId/contact-imports", () =>
-        HttpResponse.json(jobWithUnmapped, { status: 201 })
+        HttpResponse.json(listmonkJob, { status: 201 })
       )
     );
 
     renderWithOrganizations(<ContactImportPage organization={organization} />);
 
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^listmonk\b/u })
+    );
+
     const csvFile = new File(
-      ["email_address,plan,notes\npriya@example.com,pro,vip\n"],
-      "subscribers.csv",
+      ['email,attributes,notes\npriya@example.com,"{}",vip\n'],
+      "listmonk.csv",
       { type: "text/csv" }
     );
 
-    fireEvent.change(await screen.findByLabelText("CSV file"), {
+    fireEvent.change(await screen.findByLabelText("Import file"), {
       target: { files: [csvFile] },
     });
 
-    const emailTrigger = await screen.findByRole("button", {
-      name: "Map email_address",
+    await screen.findByRole("heading", {
+      name: "listmonk status & consent mapping",
     });
 
-    const planTrigger = screen.getByRole("button", { name: "Map plan" });
+    const emailTrigger = screen.getByRole("button", { name: "Map email" });
+    const attrTrigger = screen.getByRole("button", { name: "Map attributes" });
     const notesTrigger = screen.getByRole("button", { name: "Map notes" });
 
-    expect(emailTrigger.textContent).toContain("Email (required)");
-    expect(emailTrigger.textContent).not.toContain("__email__");
-    expect(planTrigger.textContent).toContain("Plan (text)");
-    expect(notesTrigger.textContent).toContain("Skip column");
-    expect(notesTrigger.textContent).not.toContain("__skip__");
+    expect({
+      attrText: attrTrigger.textContent,
+      emailText: emailTrigger.textContent,
+      hasBlocklisted: screen.queryByText("Blocklisted rows") !== null,
+      notesText: notesTrigger.textContent,
+    }).toStrictEqual({
+      attrText: expect.stringContaining("Map JSON attributes"),
+      emailText: expect.stringContaining("Email (required)"),
+      hasBlocklisted: true,
+      notesText: expect.stringContaining("Skip column"),
+    });
+    expect([
+      emailTrigger.textContent?.includes("__email__"),
+      attrTrigger.textContent?.includes("__attributes__"),
+      notesTrigger.textContent?.includes("__skip__"),
+    ]).toStrictEqual([false, false, false]);
   });
 
   it("shows server detail banners for InvalidCsvFile and InvalidContactImportMapping errors", async () => {
@@ -389,7 +568,8 @@ describe("Contact CSV import page", () => {
         HttpResponse.json(
           {
             _tag: "InvalidCsvFile",
-            detail: "CSV has no data rows.",
+            detail:
+              "No Mailchimp member CSV files were found inside this archive.",
           },
           { status: 422 }
         )
@@ -398,21 +578,23 @@ describe("Contact CSV import page", () => {
 
     renderWithOrganizations(<ContactImportPage organization={organization} />);
 
-    const csvFile = new File(["email\n"], "empty-rows.csv", {
-      type: "text/csv",
+    const zipFile = new File(["PK\u0003\u0004"], "empty-archive.zip", {
+      type: "application/zip",
     });
 
-    fireEvent.change(await screen.findByLabelText("CSV file"), {
-      target: { files: [csvFile] },
+    fireEvent.change(await screen.findByLabelText("Import file"), {
+      target: { files: [zipFile] },
     });
 
     await expect(
-      screen.findByText("CSV has no data rows.")
+      screen.findByText(
+        "No Mailchimp member CSV files were found inside this archive."
+      )
     ).resolves.toBeTruthy();
 
     server.use(
       http.post("*/api/organizations/:organizationId/contact-imports", () =>
-        HttpResponse.json(UPLOADED_JOB, { status: 201 })
+        HttpResponse.json(UPLOADED_CSV_JOB, { status: 201 })
       ),
       http.post(
         "*/api/organizations/:organizationId/contact-imports/:importId/start",
@@ -427,11 +609,17 @@ describe("Contact CSV import page", () => {
       )
     );
 
-    fireEvent.change(screen.getByLabelText("CSV file"), {
+    const csvFile = new File(["email\na@example.com\n"], "valid.csv", {
+      type: "text/csv",
+    });
+
+    fireEvent.change(await screen.findByLabelText("Import file"), {
       target: { files: [csvFile] },
     });
 
-    await expect(screen.findByText("Map CSV columns")).resolves.toBeTruthy();
+    await expect(
+      screen.findByText("Target list & pre-mapped columns")
+    ).resolves.toBeTruthy();
 
     fireEvent.click(
       screen.getByRole("button", { name: "Start import (3 rows)" })
@@ -442,7 +630,7 @@ describe("Contact CSV import page", () => {
     ).resolves.toBeTruthy();
   });
 
-  it("sets tabIndex=-1 on the hidden file input and ignores uploads while one is pending", async () => {
+  it("sets tabIndex=-1 on the hidden file input, rejects ZIP files on non-Mailchimp platforms, and ignores concurrent uploads", async () => {
     let uploadCalls = 0;
 
     server.use(
@@ -459,15 +647,16 @@ describe("Contact CSV import page", () => {
           uploadCalls += 1;
           await delay(80);
 
-          return HttpResponse.json(UPLOADED_JOB, { status: 201 });
+          return HttpResponse.json(UPLOADED_CSV_JOB, { status: 201 });
         }
       )
     );
 
     renderWithOrganizations(<ContactImportPage organization={organization} />);
 
-    const input = await screen.findByLabelText("CSV file");
+    fireEvent.click(await screen.findByRole("button", { name: /^Kit\b/u }));
 
+    const input = screen.getByLabelText("Import file");
     const openFilePicker = vi.spyOn(input, "click");
 
     const dropzoneButton = screen.getByRole("button", {
@@ -476,8 +665,23 @@ describe("Contact CSV import page", () => {
 
     fireEvent.click(dropzoneButton);
 
-    expect(input.getAttribute("tabindex")).toBe("-1");
-    expect(openFilePicker).toHaveBeenCalledOnce();
+    const wrongZip = new File(["PK\u0003\u0004"], "export.zip", {
+      type: "application/zip",
+    });
+
+    fireEvent.change(input, { target: { files: [wrongZip] } });
+
+    expect({
+      alertText: screen.getByRole("alert").textContent,
+      openCalls: openFilePicker.mock.calls.length,
+      tabIndex: input.getAttribute("tabindex"),
+      uploadCalls,
+    }).toStrictEqual({
+      alertText: expect.stringContaining("isn’t a CSV file"),
+      openCalls: 1,
+      tabIndex: "-1",
+      uploadCalls: 0,
+    });
 
     openFilePicker.mockClear();
 
@@ -493,10 +697,9 @@ describe("Contact CSV import page", () => {
     });
 
     fireEvent.click(pendingDropzoneButton);
+    await screen.findByText("Target list & pre-mapped columns");
 
     expect(openFilePicker).not.toHaveBeenCalled();
-
-    await expect(screen.findByText("Map CSV columns")).resolves.toBeTruthy();
     expect(uploadCalls).toBe(1);
   });
 
@@ -516,7 +719,7 @@ describe("Contact CSV import page", () => {
         HttpResponse.json([PLAN_FIELD])
       ),
       http.post("*/api/organizations/:organizationId/contact-imports", () =>
-        HttpResponse.json(UPLOADED_JOB, { status: 201 })
+        HttpResponse.json(UPLOADED_CSV_JOB, { status: 201 })
       ),
       http.post(
         "*/api/organizations/:organizationId/contact-imports/:importId/start",
@@ -539,11 +742,13 @@ describe("Contact CSV import page", () => {
       { type: "text/csv" }
     );
 
-    fireEvent.change(await screen.findByLabelText("CSV file"), {
+    fireEvent.change(await screen.findByLabelText("Import file"), {
       target: { files: [csvFile] },
     });
 
-    await expect(screen.findByText("Map CSV columns")).resolves.toBeTruthy();
+    await expect(
+      screen.findByText("Target list & pre-mapped columns")
+    ).resolves.toBeTruthy();
 
     const listSearch = screen.getByRole("combobox", { name: "Search lists" });
 
@@ -594,13 +799,13 @@ describe("Contact CSV import page", () => {
         HttpResponse.json([PLAN_FIELD])
       ),
       http.post("*/api/organizations/:organizationId/contact-imports", () =>
-        HttpResponse.json(UPLOADED_JOB, { status: 201 })
+        HttpResponse.json(UPLOADED_CSV_JOB, { status: 201 })
       ),
       http.post(
         "*/api/organizations/:organizationId/contact-imports/:importId/start",
         () =>
           HttpResponse.json({
-            ...COMPLETED_JOB,
+            ...COMPLETED_CSV_JOB,
             completedAt: null,
             processedRows: 1,
             skippedCount: 1,
@@ -636,7 +841,7 @@ describe("Contact CSV import page", () => {
       { type: "text/csv" }
     );
 
-    fireEvent.change(await screen.findByLabelText("CSV file"), {
+    fireEvent.change(await screen.findByLabelText("Import file"), {
       target: { files: [csvFile] },
     });
 
@@ -653,7 +858,7 @@ describe("Contact CSV import page", () => {
     expect(pollCount).toBe(1);
   });
 
-  it("refreshes skipped rows when skippedCount grows and invalidates audience queries on partial failure", async () => {
+  it("refreshes skipped rows when skippedCount grows and handles partial failure", async () => {
     let getJobCalls = 0;
     let skippedCalls = 0;
 
@@ -666,13 +871,13 @@ describe("Contact CSV import page", () => {
         HttpResponse.json([PLAN_FIELD])
       ),
       http.post("*/api/organizations/:organizationId/contact-imports", () =>
-        HttpResponse.json(UPLOADED_JOB, { status: 201 })
+        HttpResponse.json(UPLOADED_CSV_JOB, { status: 201 })
       ),
       http.post(
         "*/api/organizations/:organizationId/contact-imports/:importId/start",
         () =>
           HttpResponse.json({
-            ...COMPLETED_JOB,
+            ...COMPLETED_CSV_JOB,
             completedAt: null,
             createdCount: 1,
             processedRows: 2,
@@ -686,7 +891,7 @@ describe("Contact CSV import page", () => {
           getJobCalls += 1;
 
           return HttpResponse.json({
-            ...COMPLETED_JOB,
+            ...COMPLETED_CSV_JOB,
             completedAt: "2026-11-22T09:00:12.000Z",
             createdCount: 1,
             errorMessage: "Database connection interrupted.",
@@ -740,7 +945,7 @@ describe("Contact CSV import page", () => {
       { type: "text/csv" }
     );
 
-    fireEvent.change(await screen.findByLabelText("CSV file"), {
+    fireEvent.change(await screen.findByLabelText("Import file"), {
       target: { files: [csvFile] },
     });
     fireEvent.click(
@@ -778,7 +983,7 @@ describe("Contact CSV import page", () => {
         HttpResponse.json(hundredFields)
       ),
       http.post("*/api/organizations/:organizationId/contact-imports", () =>
-        HttpResponse.json(UPLOADED_JOB, { status: 201 })
+        HttpResponse.json(UPLOADED_CSV_JOB, { status: 201 })
       )
     );
 
@@ -790,11 +995,11 @@ describe("Contact CSV import page", () => {
       { type: "text/csv" }
     );
 
-    fireEvent.change(await screen.findByLabelText("CSV file"), {
+    fireEvent.change(await screen.findByLabelText("Import file"), {
       target: { files: [csvFile] },
     });
 
-    await screen.findByText("Map CSV columns");
+    await screen.findByText("Target list & pre-mapped columns");
 
     const mountedListOptions = screen.getAllByRole("option");
 

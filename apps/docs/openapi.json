@@ -2474,6 +2474,22 @@
               "type": "string"
             },
             "required": false
+          },
+          {
+            "name": "sourcePlatform",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "mailchimp",
+                "kit",
+                "substack",
+                "sendy",
+                "listmonk"
+              ]
+            },
+            "required": false
           }
         ],
         "security": [
@@ -2571,12 +2587,30 @@
               "x-effect-stream": {
                 "encoding": "uint8array"
               }
+            },
+            "application/zip": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              },
+              "x-effect-stream": {
+                "encoding": "uint8array"
+              }
+            },
+            "application/x-zip-compressed": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              },
+              "x-effect-stream": {
+                "encoding": "uint8array"
+              }
             }
           },
           "required": true
         },
-        "summary": "Upload a Contact CSV",
-        "description": "Streams a CSV file (up to 10 MiB, 100 columns, 100,000 rows) to stage a Contact import and inspect its sample rows.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope."
+        "summary": "Upload a Contact import file",
+        "description": "Streams a CSV file or Mailchimp export ZIP archive (up to 10 MiB, 100 columns, 100,000 rows) with optional `sourcePlatform` (`csv`, `mailchimp`, `kit`, `substack`, `sendy`, or `listmonk`) to stage a Contact import and inspect detected files, consent breakdown, and sample rows.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope."
       }
     },
     "/api/organizations/{organizationId}/contact-imports/{importId}": {
@@ -2668,7 +2702,7 @@
           }
         },
         "summary": "Get a Contact import",
-        "description": "Returns a Contact CSV import job's status, detected headers, sample rows, and processing counts.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
+        "description": "Returns a Contact import job's status, source platform, detected files, consent preview summary, headers, sample rows, and processing counts (`created`, `updated`, `skipped`, `tagged`, `unsubscribed`, `optedOut`, and `suppressed`).\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
       }
     },
     "/api/organizations/{organizationId}/contact-imports/{importId}/start": {
@@ -2799,6 +2833,18 @@
                   "mapping": {
                     "type": "object",
                     "properties": {
+                      "attributesColumn": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMaximum": 100
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "emailColumn": {
                         "type": "integer",
                         "minimum": 0,
@@ -2811,10 +2857,25 @@
                           "minimum": 0,
                           "exclusiveMaximum": 100
                         }
+                      },
+                      "tagsColumn": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMaximum": 100
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": ["emailColumn", "fields"],
                     "additionalProperties": false
+                  },
+                  "optOutUnsubscribed": {
+                    "type": "boolean"
                   }
                 },
                 "required": ["mapping"],
@@ -2825,7 +2886,7 @@
           "required": true
         },
         "summary": "Start a Contact import",
-        "description": "Maps CSV columns to `email` and Contact custom fields, optionally selects target Lists, and enqueues the background import job.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope. Also requires the `lists:write` scope when `listIds` is non-empty."
+        "description": "Maps import columns to `email`, Contact custom fields, optional platform `tagsColumn` or listmonk JSON `attributesColumn`, selects target Lists and optional `optOutUnsubscribed`, and enqueues the background import job.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope. Also requires the `lists:write` scope when `listIds` is non-empty."
       }
     },
     "/api/organizations/{organizationId}/contact-imports/{importId}/skipped-rows": {
@@ -18499,6 +18560,99 @@
               }
             ]
           },
+          "sourcePlatform": {
+            "type": "string",
+            "enum": ["csv", "mailchimp", "kit", "substack", "sendy", "listmonk"]
+          },
+          "sourceFiles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "disposition": {
+                  "type": "string",
+                  "enum": [
+                    "subscribed",
+                    "unsubscribed",
+                    "opted_out",
+                    "hard_bounce",
+                    "complaint",
+                    "non_subscribed"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "rowCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["disposition", "name", "rowCount"],
+              "additionalProperties": false
+            }
+          },
+          "previewSummary": {
+            "type": "object",
+            "properties": {
+              "complaint": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "detectedTagCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "hardBounce": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "nonSubscribed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "optedOut": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "sampleTags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "subscribed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "unsubscribed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "complaint",
+              "detectedTagCount",
+              "hardBounce",
+              "nonSubscribed",
+              "optedOut",
+              "sampleTags",
+              "subscribed",
+              "unsubscribed"
+            ],
+            "additionalProperties": false
+          },
+          "optOutUnsubscribed": {
+            "type": "boolean"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -18536,6 +18690,18 @@
               {
                 "type": "object",
                 "properties": {
+                  "attributesColumn": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "exclusiveMaximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "emailColumn": {
                     "type": "integer",
                     "minimum": 0,
@@ -18548,9 +18714,26 @@
                       "minimum": 0,
                       "exclusiveMaximum": 100
                     }
+                  },
+                  "tagsColumn": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "exclusiveMaximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
-                "required": ["emailColumn", "fields"],
+                "required": [
+                  "attributesColumn",
+                  "emailColumn",
+                  "fields",
+                  "tagsColumn"
+                ],
                 "additionalProperties": false
               },
               {
@@ -18579,6 +18762,26 @@
             "maximum": 9007199254740991
           },
           "skippedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "taggedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "unsubscribedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "optedOutCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "suppressedCount": {
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
@@ -18620,6 +18823,10 @@
         "required": [
           "id",
           "filename",
+          "sourcePlatform",
+          "sourceFiles",
+          "previewSummary",
+          "optOutUnsubscribed",
           "status",
           "headers",
           "sampleRows",
@@ -18630,6 +18837,10 @@
           "createdCount",
           "updatedCount",
           "skippedCount",
+          "taggedCount",
+          "unsubscribedCount",
+          "optedOutCount",
+          "suppressedCount",
           "errorMessage",
           "createdAt",
           "startedAt",
@@ -18713,6 +18924,13 @@
               }
             ]
           },
+          "sourcePlatform": {
+            "type": "string",
+            "enum": ["csv", "mailchimp", "kit", "substack", "sendy", "listmonk"]
+          },
+          "optOutUnsubscribed": {
+            "type": "boolean"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -18735,6 +18953,18 @@
               {
                 "type": "object",
                 "properties": {
+                  "attributesColumn": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "exclusiveMaximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "emailColumn": {
                     "type": "integer",
                     "minimum": 0,
@@ -18747,9 +18977,26 @@
                       "minimum": 0,
                       "exclusiveMaximum": 100
                     }
+                  },
+                  "tagsColumn": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "exclusiveMaximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
-                "required": ["emailColumn", "fields"],
+                "required": [
+                  "attributesColumn",
+                  "emailColumn",
+                  "fields",
+                  "tagsColumn"
+                ],
                 "additionalProperties": false
               },
               {
@@ -18778,6 +19025,26 @@
             "maximum": 9007199254740991
           },
           "skippedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "taggedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "unsubscribedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "optedOutCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "suppressedCount": {
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
@@ -18819,6 +19086,8 @@
         "required": [
           "id",
           "filename",
+          "sourcePlatform",
+          "optOutUnsubscribed",
           "status",
           "listIds",
           "mapping",
@@ -18827,6 +19096,10 @@
           "createdCount",
           "updatedCount",
           "skippedCount",
+          "taggedCount",
+          "unsubscribedCount",
+          "optedOutCount",
+          "suppressedCount",
           "errorMessage",
           "createdAt",
           "startedAt",

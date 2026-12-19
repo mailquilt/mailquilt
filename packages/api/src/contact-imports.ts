@@ -26,7 +26,11 @@ export const ContactImportsHandlers = HttpApiBuilder.group(
         )
       )
       .handle("upload", ({ params, payload, query }) =>
-        uploadContactImport(query.filename ?? null, Stream.orDie(payload)).pipe(
+        uploadContactImport(
+          query.filename ?? null,
+          Stream.orDie(payload),
+          query.sourcePlatform ?? "csv"
+        ).pipe(
           authorizeOrganization(params.organizationId, {
             role: "member",
             scope: "contacts:write",
@@ -45,7 +49,8 @@ export const ContactImportsHandlers = HttpApiBuilder.group(
         startContactImport(
           params.importId,
           payload.listIds ?? [],
-          payload.mapping
+          payload.mapping,
+          payload.optOutUnsubscribed ?? false
         ).pipe(
           authorizeOrganization(params.organizationId, {
             extraScopes: requireListScopes("write", payload),

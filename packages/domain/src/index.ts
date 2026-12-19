@@ -187,7 +187,10 @@ export {
   ContactImport,
   ContactImportFilename,
   ContactImportMappingSchema,
+  ContactImportRowDispositionSchema,
+  ContactImportSourcePlatformSchema,
   ContactImportStartInput,
+  EMPTY_CONTACT_IMPORT_PREVIEW_SUMMARY,
   MAX_CSV_IMPORT_BYTES,
   MAX_CSV_IMPORT_CELL_LENGTH,
   MAX_CSV_IMPORT_COLUMNS,
@@ -203,7 +206,26 @@ export { ContactImportRowNumber } from "./contact-import-skipped-row.ts";
 
 export { ContactImportSkippedRowPage } from "./contact-import-skipped-row-page.ts";
 
-export type { ContactImportMapping } from "./contact-import.ts";
+export type {
+  ContactImportMapping,
+  ContactImportMappingInput,
+  ContactImportPreviewSummary,
+  ContactImportRowDisposition,
+  ContactImportSourceFile,
+  ContactImportSourcePlatform,
+} from "./contact-import.ts";
+
+export {
+  buildPlatformDispositionIndex,
+  classifyMailchimpFileName,
+  detectPlatformColumnRoles,
+  mergeRowDisposition,
+  parseListmonkAttributesCell,
+  parsePlatformFieldValue,
+  parsePlatformTagsCell,
+  resolvePlatformRowDisposition,
+  suggestPlatformFieldKey,
+} from "./platform-import.ts";
 
 export { formatContactCsvHeader, formatContactCsvRows } from "./csv-export.ts";
 
