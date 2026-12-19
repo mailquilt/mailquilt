@@ -173,7 +173,14 @@ const seedTenantTables = (
     `;
     yield* sql`
       insert into campaign_link_clicks (organization_id, campaign_id, url_hash, url, total_clicks, unique_clicks)
-      values (${organizationId}, ${campaignId}, ${"a".repeat(64)}, 'https://example.com/offer', ${highVolumeCount}, ${highVolumeCount})
+      select
+        ${organizationId},
+        ${campaignId},
+        lpad(g::text, 64, 'a'),
+        'https://example.com/offer/' || g,
+        1,
+        1
+      from generate_series(1, ${highVolumeCount}) as g
     `;
     yield* sql`
       insert into campaign_recipient_link_clicks (organization_id, campaign_id, contact_id, url_hash)
@@ -181,7 +188,7 @@ const seedTenantTables = (
         ${organizationId},
         ${campaignId},
         ${`cnt_${prefix}_`} || lpad(g::text, 5, '0'),
-        ${"a".repeat(64)}
+        lpad(g::text, 64, 'a')
       from generate_series(1, ${highVolumeCount}) as g
     `;
     yield* sql`
@@ -384,6 +391,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             "contact_field_values",
             "subscriptions",
             "campaign_recipients",
+            "campaign_recipient_link_clicks",
+            "campaign_link_clicks",
             "suppressions",
             "security_events",
             "contact_import_rows",
@@ -578,7 +587,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
           });
 
           assert.deepStrictEqual(verification.orgBCounts, {
-            campaign_link_clicks: 1,
+            campaign_link_clicks: 3,
             campaign_recipient_link_clicks: 3,
             campaign_recipients: 3,
             contact_import_rows: 3,

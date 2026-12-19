@@ -336,8 +336,10 @@ const LinkClicksLedger = ({
         </table>
       ) : (
         <div className="flex flex-col gap-1.5 border-t border-kumo-hairline py-5">
-          <div className="flex items-center gap-2">
-            <StatusBlock tone="slot" />
+          <div className="flex items-start gap-2">
+            <span className="inline-flex h-lh shrink-0 items-center">
+              <StatusBlock tone="slot" />
+            </span>
             <p className="text-sm font-medium text-kumo-strong">
               No link clicks recorded yet
             </p>
