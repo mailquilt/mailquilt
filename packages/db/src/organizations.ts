@@ -6,6 +6,7 @@ import {
 } from "@repo/core";
 import type { OrganizationId } from "@repo/domain";
 import {
+  AddressCheckSettingsSchema,
   InstanceOrganization,
   newMemberId,
   newOrganizationId,
@@ -50,6 +51,10 @@ const deleteInBatches = (
   });
 
 const decodeOrganization = Schema.decodeUnknownEffect(Organization);
+
+const decodeAddressCheckSettings = Schema.decodeUnknownEffect(
+  AddressCheckSettingsSchema
+);
 
 const decodeInstanceOrganization =
   Schema.decodeUnknownEffect(InstanceOrganization);
@@ -669,6 +674,74 @@ export const OrganizationsLive = Layer.effect(
                   role,
                   suspendedAt: toNullableUtc(row.suspendedAt),
                 }).pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      addressCheckSettings: Effect.gen(
+        function* currentOrganizationAddressCheckSettings() {
+          const organizationId = yield* currentOrganizationId;
+
+          const [row] = yield* db
+            .select({
+              addressCheckSettings: organizations.addressCheckSettings,
+            })
+            .from(organizations)
+            .where(eq(organizations.id, organizationId))
+            .pipe(Effect.orDie);
+
+          if (row === undefined) {
+            return yield* new OrganizationNotFound();
+          }
+
+          return yield* decodeAddressCheckSettings(
+            row.addressCheckSettings
+          ).pipe(Effect.orDie);
+        }
+      ),
+
+      updateAddressCheckSettings: (settings) =>
+        Effect.gen(function* updateOrganizationAddressCheckSettings() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateSettingsInsideTransaction() {
+                // WARNING: take `no key update` directly because the UPDATE below also acquires `no key update`, preventing a `share` -> `no key update` upgrade deadlock.
+                yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [row] = yield* db
+                  .update(organizations)
+                  .set({
+                    addressCheckSettings: {
+                      disposableImport: settings.disposableImport,
+                      disposableSignup: settings.disposableSignup,
+                      mx: settings.mx,
+                      role: settings.role,
+                    },
+                    updatedAt: sql`now()`,
+                  })
+                  .where(eq(organizations.id, organizationId))
+                  .returning({
+                    addressCheckSettings: organizations.addressCheckSettings,
+                  })
+                  .pipe(Effect.orDie);
+
+                if (row === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                return yield* decodeAddressCheckSettings(
+                  row.addressCheckSettings
+                ).pipe(Effect.orDie);
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));

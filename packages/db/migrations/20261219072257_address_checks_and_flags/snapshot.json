@@ -1,0 +1,249 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "ba8e56a8-904f-4c83-88db-2bd0e0249ac9",
+  "prevIds": ["ae78f24b-45e6-4658-a20e-76f6ad8cd0cc"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "contacts", "address_flags"],
+      "writes": [
+        "s|col|public.contacts.address_flags",
+        "n|col|public.contacts.address_flags",
+        "e|col|public.contacts.address_flags"
+      ],
+      "reads": ["n|tbl|public.contacts", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contacts",
+        "address_verified_at"
+      ],
+      "writes": [
+        "s|col|public.contacts.address_verified_at",
+        "n|col|public.contacts.address_verified_at",
+        "e|col|public.contacts.address_verified_at"
+      ],
+      "reads": ["n|tbl|public.contacts", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contacts",
+        "address_verification_status"
+      ],
+      "writes": [
+        "s|col|public.contacts.address_verification_status",
+        "n|col|public.contacts.address_verification_status",
+        "e|col|public.contacts.address_verification_status"
+      ],
+      "reads": ["n|tbl|public.contacts", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "address_check_settings"
+      ],
+      "writes": [
+        "s|col|public.organizations.address_check_settings",
+        "n|col|public.organizations.address_check_settings",
+        "e|col|public.organizations.address_check_settings"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contacts",
+        "contacts_address_flags_gin_idx"
+      ],
+      "writes": [
+        "s|idx|public.contacts_address_flags_gin_idx",
+        "n|idx|public.contacts_address_flags_gin_idx",
+        "e|idx|public.contacts_address_flags_gin_idx",
+        "n|rel|public.contacts_address_flags_gin_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.contacts.address_flags"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "contacts"],
+      "writes": [
+        "s|ck|public.contacts.contacts_address_flags_valid_check",
+        "n|ck|public.contacts.contacts_address_flags_valid_check",
+        "e|ck|public.contacts.contacts_address_flags_valid_check",
+        "n|con|public.contacts.contacts_address_flags_valid_check"
+      ],
+      "reads": [
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.contacts.address_flags"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "contacts"],
+      "writes": [
+        "s|ck|public.contacts.contacts_address_verification_pair_check",
+        "n|ck|public.contacts.contacts_address_verification_pair_check",
+        "e|ck|public.contacts.contacts_address_verification_pair_check",
+        "n|con|public.contacts.contacts_address_verification_pair_check"
+      ],
+      "reads": [
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.contacts.address_verified_at",
+        "n|col|public.contacts.address_verification_status"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_address_check_settings_check",
+        "n|ck|public.organizations.organizations_address_check_settings_check",
+        "e|ck|public.organizations.organizations_address_check_settings_check",
+        "n|con|public.organizations.organizations_address_check_settings_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.address_check_settings"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "address_flags",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "address_verified_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "address_verification_status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "address_check_settings",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'{\"mx\":\"block\",\"disposableSignup\":\"block\",\"disposableImport\":\"flag\",\"role\":\"flag\"}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "contacts_address_flags_gin_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "address_flags",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "gin",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "contacts_address_flags_valid_check",
+        "value": "\"address_flags\" <@ array['disposable', 'no_mx', 'role']::text[]",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "contacts_address_verification_pair_check",
+        "value": "(\"address_verified_at\" is null) = (\"address_verification_status\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_address_check_settings_check",
+        "value": "jsonb_typeof(\"address_check_settings\") = 'object' and (\"address_check_settings\"->>'mx') in ('block', 'flag', 'off') and (\"address_check_settings\"->>'disposableSignup') in ('block', 'flag', 'off') and (\"address_check_settings\"->>'disposableImport') in ('block', 'flag', 'off') and (\"address_check_settings\"->>'role') in ('block', 'flag', 'off')",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

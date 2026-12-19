@@ -1086,6 +1086,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             return yield* contactImports.processNextBatch(
               finalBatchImportId,
               CONTACT_IMPORT_BATCH_SIZE,
+              () => Effect.succeed(new Map()),
               () => Effect.void
             );
           }).pipe(runAsOrgOwner, Effect.provide(repos));
@@ -1109,6 +1110,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             return yield* contactImports.processNextBatch(
               emptyTailImportId,
               CONTACT_IMPORT_BATCH_SIZE,
+              () => Effect.succeed(new Map()),
               () => Effect.void
             );
           }).pipe(runAsOrgOwner, Effect.provide(repos));
@@ -1132,6 +1134,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             return yield* contactImports.processNextBatch(
               retryCleanupImportId,
               CONTACT_IMPORT_BATCH_SIZE,
+              () => Effect.succeed(new Map()),
               () => Effect.void
             );
           }).pipe(runAsOrgOwner, Effect.provide(repos));

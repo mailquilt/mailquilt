@@ -32,7 +32,7 @@ Every Mailquilt deployment serves its machine-readable OpenAPI 3.1 schema at:
 GET /api/openapi.json
 ```
 
-Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types, or browse all 115 operations directly in the [API Endpoints Reference](/reference).
+Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types, or browse all 117 operations directly in the [API Endpoints Reference](/reference).
 
 ## Authentication
 
@@ -74,7 +74,7 @@ API keys are strictly for **server-to-server** use. Mailquilt does not send `Acc
 The following endpoints require a signed-in browser session and reject API keys with `401 SignInRequired`:
 
 - **Contacts and Campaigns**: Exporting Contacts (`contacts.export`) and sending Campaign test emails (`campaigns.testSend`).
-- **Organizations**: Listing, creating, and reading Organizations, updating postal address or tracking domain, and deleting an Organization.
+- **Organizations**: Listing, creating, and reading Organizations, updating postal address or tracking domain, reading or updating built-in address check settings, and deleting an Organization.
 - **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, inspecting connection credentials (`POST /api/organizations/:organizationId/provider-connections/inspect`), setting the Campaign default, fetching the SES notifications URL, creating SES domain identities, creating and reading SES setup sessions, and sending provider test emails.
 - **Sending Domains**: Listing, reading, adding, updating DKIM selectors or return path, checking, previewing or applying Cloudflare DNS records, and removing Sending Domains.
 - **Members and Invitations**: Listing Members, changing roles, removing Members, and listing, creating, resending, revoking, or accepting invitations.

@@ -1,17 +1,22 @@
+import { createHash } from "node:crypto";
+
 import { assert, describe, it } from "@effect/vitest";
 import type { PublicSignupForm } from "@repo/core";
 import {
+  DEFAULT_ADDRESS_CHECK_SETTINGS,
   ListIdSchema,
   OrganizationIdSchema,
   signupFormEmbedHtml,
 } from "@repo/domain";
 
 import { signupFormPage, submittedSignupPage } from "./pages.ts";
+import { SIGNUP_TYPO_SCRIPT, SIGNUP_TYPO_SCRIPT_HASH } from "./typo-script.ts";
 
 const XSS = '<script>alert("xss")</script>';
 
 const sampleForm = (overrides: Partial<PublicSignupForm> = {}) =>
   ({
+    addressCheckSettings: DEFAULT_ADDRESS_CHECK_SETTINGS,
     buttonLabel: "Join now",
     description: "Weekly product notes.",
     doubleOptIn: true,
@@ -104,5 +109,31 @@ describe("public signup pages", () => {
     assert.isTrue(
       html.includes("Enter an email address like name@example.com.")
     );
+  });
+
+  it("renders a non-destructive inline typo suggestion and matches its CSP script hash", () => {
+    assert.strictEqual(
+      SIGNUP_TYPO_SCRIPT_HASH,
+      `sha256-${createHash("sha256").update(SIGNUP_TYPO_SCRIPT).digest("base64")}`
+    );
+
+    const html = signupFormPage({
+      action: "/subscribe/acme-dispatch",
+      challenge: { fieldName: "website", kind: "honeypot" },
+      email: "ada@gmial.com",
+      form: sampleForm(),
+      typoSuggestion: {
+        original: "ada@gmial.com",
+        suggested: "ada@gmail.com",
+        suggestedDomain: "gmail.com",
+      },
+    });
+
+    assert.isTrue(html.includes("Did you mean "));
+    assert.isTrue(html.includes("ada@gmail.com"));
+    assert.isTrue(html.includes("Use gmail.com"));
+    assert.isTrue(html.includes("Keep"));
+    assert.isTrue(html.includes('id="signup-typo-slot"'));
+    assert.isTrue(html.includes('name="keep_email"'));
   });
 });

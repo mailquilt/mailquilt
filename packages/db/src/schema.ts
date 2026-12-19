@@ -219,10 +219,20 @@ export const organizations = pgTable(
     suspendedAt: timestamp("suspended_at", { withTimezone: true }),
     /** Why an instance admin suspended this Organization, or `null` when active. */
     suspendedReason: text("suspended_reason"),
+    /** Built-in email address check policy (`mx`, `disposableSignup`, `disposableImport`, `role`). */
+    addressCheckSettings: jsonb("address_check_settings")
+      .notNull()
+      .default(
+        sql`'{"mx":"block","disposableSignup":"block","disposableImport":"flag","role":"flag"}'::jsonb`
+      ),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (table) => [
+    check(
+      "organizations_address_check_settings_check",
+      sql`jsonb_typeof(${table.addressCheckSettings}) = 'object' and (${table.addressCheckSettings}->>'mx') in ('block', 'flag', 'off') and (${table.addressCheckSettings}->>'disposableSignup') in ('block', 'flag', 'off') and (${table.addressCheckSettings}->>'disposableImport') in ('block', 'flag', 'off') and (${table.addressCheckSettings}->>'role') in ('block', 'flag', 'off')`
+    ),
     check(
       "organizations_suspension_pair_check",
       sql`(${table.suspendedAt} is null) = (${table.suspendedReason} is null)`
@@ -320,6 +330,15 @@ export const contacts = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
+    /** Built-in address hygiene flags recorded for this Contact (`disposable`, `no_mx`, `role`). */
+    addressFlags: text("address_flags")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    /** When an external address verification integration last checked this Contact's email. */
+    addressVerifiedAt: timestamp("address_verified_at", { withTimezone: true }),
+    /** Latest status from an external address verification integration, paired with `address_verified_at`. */
+    addressVerificationStatus: text("address_verification_status"),
     optedOutAt: timestamp("opted_out_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -336,6 +355,15 @@ export const contacts = pgTable(
     index("contacts_email_trgm_idx").using(
       "gin",
       sql`lower(${table.email}) gin_trgm_ops`
+    ),
+    index("contacts_address_flags_gin_idx").using("gin", table.addressFlags),
+    check(
+      "contacts_address_flags_valid_check",
+      sql`${table.addressFlags} <@ array['disposable', 'no_mx', 'role']::text[]`
+    ),
+    check(
+      "contacts_address_verification_pair_check",
+      sql`(${table.addressVerifiedAt} is null) = (${table.addressVerificationStatus} is null)`
     ),
   ]
 );

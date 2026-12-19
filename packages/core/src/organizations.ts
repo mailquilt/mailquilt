@@ -1,4 +1,5 @@
 import type {
+  AddressCheckSettings,
   InstanceOrganization,
   Organization,
   OrganizationId,
@@ -71,6 +72,20 @@ export class Organizations extends Context.Service<
     ) => Effect.Effect<
       Organization,
       OrganizationNotFound | InsufficientRole | TrackingDomainUnavailable,
+      CurrentOrganization | CurrentUser
+    >;
+    /** Reads the current Organization's built-in email address check policy. */
+    readonly addressCheckSettings: Effect.Effect<
+      AddressCheckSettings,
+      OrganizationNotFound,
+      CurrentOrganization
+    >;
+    /** Updates the current Organization's built-in email address check policy, rechecking acting admin/owner under lock. */
+    readonly updateAddressCheckSettings: (
+      settings: AddressCheckSettings
+    ) => Effect.Effect<
+      AddressCheckSettings,
+      OrganizationNotFound | InsufficientRole,
       CurrentOrganization | CurrentUser
     >;
     /**
@@ -297,6 +312,23 @@ export const updateTrackingDomain = (trackingDomain: string | null) =>
     });
 
     return updated;
+  });
+
+/** Reads the current Organization's built-in address check policy. */
+export const getAddressCheckSettings = Effect.gen(
+  function* readAddressCheckSettings() {
+    const organizations = yield* Organizations;
+
+    return yield* organizations.addressCheckSettings;
+  }
+);
+
+/** Updates the current Organization's built-in address check policy (admin or owner). */
+export const updateAddressCheckSettings = (settings: AddressCheckSettings) =>
+  Effect.gen(function* saveAddressCheckSettings() {
+    const organizations = yield* Organizations;
+
+    return yield* organizations.updateAddressCheckSettings(settings);
   });
 
 const ORGANIZATION_IMAGE_DELETE_CONCURRENCY = 8;

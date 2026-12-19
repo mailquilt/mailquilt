@@ -4,8 +4,9 @@ import {
   currentOrganizationId,
   withUploadTimeouts,
 } from "@repo/core";
-import type { PendingSubscription } from "@repo/core";
+import type { AddressCheckOutcome, PendingSubscription } from "@repo/core";
 import type {
+  AddressFlag,
   ContactFieldType,
   ContactImportMapping,
   ListId,
@@ -13,6 +14,8 @@ import type {
   TypedContactFieldValue,
 } from "@repo/domain";
 import {
+  addressBlockedImportReason,
+  AddressCheckSettingsSchema,
   ContactEmail,
   ContactFieldTypeSchema,
   ContactIdSchema,
@@ -62,6 +65,7 @@ import {
   contactImportSkippedRows,
   contacts,
   lists,
+  organizations,
   subscriptions,
 } from "./schema.ts";
 
@@ -102,6 +106,10 @@ const decodeFieldType = Schema.decodeUnknownSync(ContactFieldTypeSchema);
 
 const decodeContactEmail = Schema.decodeUnknownResult(ContactEmail);
 
+const decodeAddressCheckSettings = Schema.decodeUnknownSync(
+  AddressCheckSettingsSchema
+);
+
 interface ContactImportSummaryRow {
   readonly id: string;
   readonly filename: string | null;
@@ -131,6 +139,7 @@ interface FieldDefinition {
 }
 
 interface MergedImportContact {
+  readonly addressFlags: readonly AddressFlag[];
   readonly email: string;
   readonly lowerEmail: string;
   readonly fields: Map<string, TypedContactFieldValue>;
@@ -202,10 +211,47 @@ const sliceIntoChunks = <T>(items: readonly T[], size: number) => {
   return chunks;
 };
 
+const extractCandidateEmails = (
+  rows: readonly { readonly rowNumber: number; readonly values: unknown }[],
+  mapping: ContactImportMapping
+) => {
+  const seen = new Set<string>();
+  const emails: string[] = [];
+
+  for (const row of rows) {
+    const cells = decodeStringArray(row.values);
+    const rawEmail = (cells[mapping.emailColumn] ?? "").trim();
+
+    if (rawEmail.length === 0) {
+      continue;
+    }
+
+    const emailResult = decodeContactEmail(rawEmail);
+
+    if (Result.isFailure(emailResult)) {
+      continue;
+    }
+
+    const lower = emailResult.success.toLowerCase();
+
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      emails.push(emailResult.success);
+    }
+  }
+
+  return emails;
+};
+
+const sameFlags = (left: readonly string[], right: readonly string[]) =>
+  left.length === right.length &&
+  left.every((value, index) => value === right[index]);
+
 const validateBatchRows = (
   rows: readonly { readonly rowNumber: number; readonly values: unknown }[],
   mapping: ContactImportMapping,
-  fieldDefinitionsByKey: ReadonlyMap<string, FieldDefinition>
+  fieldDefinitionsByKey: ReadonlyMap<string, FieldDefinition>,
+  addressOutcomes: ReadonlyMap<string, AddressCheckOutcome>
 ) => {
   const mergedByLowerEmail = new Map<string, MergedImportContact>();
   const skipped: SkippedRowRecord[] = [];
@@ -237,6 +283,21 @@ const validateBatchRows = (
     }
 
     const email = emailResult.success;
+    const lowerEmail = email.toLowerCase();
+    const addressOutcome = addressOutcomes.get(lowerEmail);
+
+    if (addressOutcome?.status === "blocked") {
+      skipped.push({
+        email,
+        reason: addressBlockedImportReason(addressOutcome.reason),
+        rowNumber: row.rowNumber,
+      });
+      continue;
+    }
+
+    const addressFlags =
+      addressOutcome?.status === "allowed" ? addressOutcome.flags : [];
+
     const parsedFields = new Map<string, TypedContactFieldValue>();
     let fieldError: string | null = null;
 
@@ -273,11 +334,11 @@ const validateBatchRows = (
     }
 
     validRowCount += 1;
-    const lowerEmail = email.toLowerCase();
     const existing = mergedByLowerEmail.get(lowerEmail);
 
     if (existing === undefined) {
       mergedByLowerEmail.set(lowerEmail, {
+        addressFlags,
         email,
         fields: parsedFields,
         lowerEmail,
@@ -478,6 +539,7 @@ export const ContactImportsLive = Layer.effect(
 
         const existingContacts = yield* db
           .select({
+            addressFlags: contacts.addressFlags,
             id: contacts.id,
             lowerEmail: sql<string>`lower(${contacts.email})`,
             optedOutAt: contacts.optedOutAt,
@@ -492,6 +554,48 @@ export const ContactImportsLive = Layer.effect(
           .orderBy(asc(contacts.id))
           .for("no key update")
           .pipe(Effect.orDie);
+
+        const existingIdsByFlagKey = new Map<
+          string,
+          { readonly flags: readonly AddressFlag[]; readonly ids: string[] }
+        >();
+
+        for (const row of existingContacts) {
+          const entry = mergedByLowerEmail.get(row.lowerEmail);
+
+          if (
+            entry !== undefined &&
+            !sameFlags(row.addressFlags, entry.addressFlags)
+          ) {
+            const key = entry.addressFlags.join(",");
+            const group = existingIdsByFlagKey.get(key);
+
+            if (group === undefined) {
+              existingIdsByFlagKey.set(key, {
+                flags: entry.addressFlags,
+                ids: [row.id],
+              });
+            } else {
+              group.ids.push(row.id);
+            }
+          }
+        }
+
+        for (const group of existingIdsByFlagKey.values()) {
+          yield* db
+            .update(contacts)
+            .set({
+              addressFlags: [...group.flags],
+              updatedAt: sql`now()`,
+            })
+            .where(
+              and(
+                eq(contacts.organizationId, organization),
+                inArray(contacts.id, group.ids)
+              )
+            )
+            .pipe(Effect.orDie);
+        }
 
         const contactByLowerEmail = new Map<
           string,
@@ -529,6 +633,7 @@ export const ContactImportsLive = Layer.effect(
           .insert(contacts)
           .values(
             toInsert.map((entry, index) => ({
+              addressFlags: [...entry.addressFlags],
               email: entry.email,
               id: newIds[index] ?? "",
               organizationId: organization,
@@ -1192,72 +1297,328 @@ export const ContactImportsLive = Layer.effect(
           return totalPruned;
         }),
 
-      processNextBatch: (id, batchSize, onPending, onContinue) =>
+      processNextBatch: (
+        id,
+        batchSize,
+        evaluateEmails,
+        onPending,
+        onContinue
+      ) =>
         Effect.gen(function* runBatchAndCleanup() {
-          const outcome = yield* db
-            .transaction(() =>
-              Effect.gen(function* runBatch() {
-                const organization = yield* currentOrganizationId;
+          const organization = yield* currentOrganizationId;
 
-                const [importRow] = yield* db
-                  .select(importColumns)
-                  .from(contactImports)
-                  .where(
-                    and(
-                      eq(contactImports.organizationId, organization),
-                      eq(contactImports.id, id),
-                      isNotNull(contactImports.stagedAt)
-                    )
+          let outcome: {
+            readonly cleanupStagedRows: boolean;
+            readonly hasMore: boolean;
+          };
+
+          for (;;) {
+            // WARNING: evaluate DNS/MX address checks outside the Postgres transaction so slow DNS lookups never hold row locks or hit statement_timeout.
+            const [peekImport] = yield* db
+              .select({
+                addressCheckSettings: organizations.addressCheckSettings,
+                mapping: contactImports.mapping,
+                processedRows: contactImports.processedRows,
+                status: contactImports.status,
+              })
+              .from(contactImports)
+              .innerJoin(
+                organizations,
+                eq(organizations.id, contactImports.organizationId)
+              )
+              .where(
+                and(
+                  eq(contactImports.organizationId, organization),
+                  eq(contactImports.id, id),
+                  isNotNull(contactImports.stagedAt)
+                )
+              )
+              .pipe(Effect.orDie);
+
+            let peekedProcessedRows: number | null = null;
+
+            let addressOutcomes: ReadonlyMap<string, AddressCheckOutcome> =
+              new Map();
+
+            if (
+              peekImport !== undefined &&
+              (peekImport.status === "queued" ||
+                peekImport.status === "processing") &&
+              peekImport.mapping !== null
+            ) {
+              peekedProcessedRows = peekImport.processedRows;
+              const peekMapping = decodeMapping(peekImport.mapping);
+
+              const settings = decodeAddressCheckSettings(
+                peekImport.addressCheckSettings
+              );
+
+              const peekRows = yield* db
+                .select({
+                  rowNumber: contactImportRows.rowNumber,
+                  values: contactImportRows.values,
+                })
+                .from(contactImportRows)
+                .where(
+                  and(
+                    eq(contactImportRows.organizationId, organization),
+                    eq(contactImportRows.importId, id),
+                    gt(contactImportRows.rowNumber, peekImport.processedRows)
                   )
-                  .for("no key update")
-                  .pipe(Effect.orDie);
+                )
+                .orderBy(asc(contactImportRows.rowNumber))
+                .limit(batchSize)
+                .pipe(Effect.orDie);
 
-                if (importRow === undefined) {
-                  return { cleanupStagedRows: false, hasMore: false };
+              if (peekRows.length > 0) {
+                const candidateEmails = extractCandidateEmails(
+                  peekRows,
+                  peekMapping
+                );
+
+                if (candidateEmails.length > 0) {
+                  addressOutcomes = yield* evaluateEmails(
+                    candidateEmails,
+                    settings
+                  );
                 }
+              }
+            }
 
-                if (importRow.status === "completed") {
-                  return { cleanupStagedRows: true, hasMore: false };
-                }
-
-                if (
-                  importRow.status !== "queued" &&
-                  importRow.status !== "processing"
-                ) {
-                  return { cleanupStagedRows: false, hasMore: false };
-                }
-
-                if (importRow.mapping === null) {
-                  return { cleanupStagedRows: false, hasMore: false };
-                }
-
-                const mapping = decodeMapping(importRow.mapping);
-                const listIds = decodeListIds(importRow.listIds);
-
-                const stagedRows = yield* db
-                  .select({
-                    rowNumber: contactImportRows.rowNumber,
-                    values: contactImportRows.values,
-                  })
-                  .from(contactImportRows)
-                  .where(
-                    and(
-                      eq(contactImportRows.organizationId, organization),
-                      eq(contactImportRows.importId, id),
-                      gt(contactImportRows.rowNumber, importRow.processedRows)
+            const attempt = yield* db
+              .transaction(() =>
+                Effect.gen(function* runBatch() {
+                  const [importRow] = yield* db
+                    .select(importColumns)
+                    .from(contactImports)
+                    .where(
+                      and(
+                        eq(contactImports.organizationId, organization),
+                        eq(contactImports.id, id),
+                        isNotNull(contactImports.stagedAt)
+                      )
                     )
-                  )
-                  .orderBy(asc(contactImportRows.rowNumber))
-                  .limit(batchSize)
-                  .pipe(Effect.orDie);
+                    .for("no key update")
+                    .pipe(Effect.orDie);
 
-                if (stagedRows.length === 0) {
+                  if (importRow === undefined) {
+                    return {
+                      cleanupStagedRows: false,
+                      hasMore: false,
+                      retry: false,
+                    };
+                  }
+
+                  if (importRow.status === "completed") {
+                    return {
+                      cleanupStagedRows: true,
+                      hasMore: false,
+                      retry: false,
+                    };
+                  }
+
+                  if (
+                    importRow.status !== "queued" &&
+                    importRow.status !== "processing"
+                  ) {
+                    return {
+                      cleanupStagedRows: false,
+                      hasMore: false,
+                      retry: false,
+                    };
+                  }
+
+                  if (importRow.mapping === null) {
+                    return {
+                      cleanupStagedRows: false,
+                      hasMore: false,
+                      retry: false,
+                    };
+                  }
+
+                  if (
+                    peekedProcessedRows !== null &&
+                    importRow.processedRows !== peekedProcessedRows
+                  ) {
+                    return {
+                      cleanupStagedRows: false,
+                      hasMore: false,
+                      retry: true,
+                    };
+                  }
+
+                  const mapping = decodeMapping(importRow.mapping);
+                  const listIds = decodeListIds(importRow.listIds);
+
+                  const stagedRows = yield* db
+                    .select({
+                      rowNumber: contactImportRows.rowNumber,
+                      values: contactImportRows.values,
+                    })
+                    .from(contactImportRows)
+                    .where(
+                      and(
+                        eq(contactImportRows.organizationId, organization),
+                        eq(contactImportRows.importId, id),
+                        gt(contactImportRows.rowNumber, importRow.processedRows)
+                      )
+                    )
+                    .orderBy(asc(contactImportRows.rowNumber))
+                    .limit(batchSize)
+                    .pipe(Effect.orDie);
+
+                  if (stagedRows.length === 0) {
+                    yield* db
+                      .update(contactImports)
+                      .set({
+                        completedAt: sql`now()`,
+                        status: "completed",
+                        updatedAt: sql`now()`,
+                      })
+                      .where(
+                        and(
+                          eq(contactImports.organizationId, organization),
+                          eq(contactImports.id, id)
+                        )
+                      )
+                      .pipe(Effect.orDie);
+
+                    return {
+                      cleanupStagedRows: true,
+                      hasMore: false,
+                      retry: false,
+                    };
+                  }
+
+                  const mappedKeys = Object.keys(mapping.fields);
+
+                  const fieldRows =
+                    mappedKeys.length === 0
+                      ? []
+                      : yield* db
+                          .select({
+                            id: contactFields.id,
+                            key: contactFields.key,
+                            type: contactFields.type,
+                          })
+                          .from(contactFields)
+                          .where(
+                            and(
+                              eq(contactFields.organizationId, organization),
+                              inArray(contactFields.key, mappedKeys)
+                            )
+                          )
+                          .orderBy(asc(contactFields.id))
+                          .for("key share")
+                          .pipe(Effect.orDie);
+
+                  const fieldDefinitionsByKey = new Map<
+                    string,
+                    FieldDefinition
+                  >(
+                    fieldRows.map((row) => [
+                      row.key,
+                      {
+                        id: row.id,
+                        key: row.key,
+                        type: decodeFieldType(row.type),
+                      },
+                    ])
+                  );
+
+                  const targetLists =
+                    listIds.length === 0
+                      ? []
+                      : yield* db
+                          .select({
+                            doubleOptIn: lists.doubleOptIn,
+                            id: lists.id,
+                          })
+                          .from(lists)
+                          .where(
+                            and(
+                              eq(lists.organizationId, organization),
+                              inArray(lists.id, [...listIds])
+                            )
+                          )
+                          .orderBy(asc(lists.id))
+                          .for("key share")
+                          .pipe(Effect.orDie);
+
+                  const { mergedByLowerEmail, skipped, validRowCount } =
+                    validateBatchRows(
+                      stagedRows,
+                      mapping,
+                      fieldDefinitionsByKey,
+                      addressOutcomes
+                    );
+
+                  let batchCreated = 0;
+                  let batchUpdated = 0;
+
+                  if (mergedByLowerEmail.size > 0) {
+                    const { batchCreated: created, contactByLowerEmail } =
+                      yield* resolveBatchContacts(
+                        organization,
+                        mergedByLowerEmail
+                      );
+
+                    batchCreated = created;
+                    batchUpdated = validRowCount - batchCreated;
+
+                    yield* upsertBatchFieldValues(
+                      organization,
+                      mergedByLowerEmail,
+                      contactByLowerEmail,
+                      fieldDefinitionsByKey
+                    );
+
+                    yield* subscribeBatchContacts(
+                      organization,
+                      targetLists,
+                      contactByLowerEmail,
+                      onPending
+                    );
+                  }
+
+                  if (skipped.length > 0) {
+                    yield* db
+                      .insert(contactImportSkippedRows)
+                      .values(
+                        skipped.map((entry) => ({
+                          email: entry.email,
+                          importId: id,
+                          organizationId: organization,
+                          reason: entry.reason,
+                          rowNumber: entry.rowNumber,
+                        }))
+                      )
+                      .onConflictDoNothing({
+                        target: [
+                          contactImportSkippedRows.importId,
+                          contactImportSkippedRows.rowNumber,
+                        ],
+                      })
+                      .pipe(Effect.orDie);
+                  }
+
+                  const lastRowNumber =
+                    stagedRows.at(-1)?.rowNumber ?? importRow.processedRows;
+
+                  const isFinalBatch =
+                    stagedRows.length < batchSize ||
+                    lastRowNumber >= importRow.totalRows;
+
                   yield* db
                     .update(contactImports)
                     .set({
-                      completedAt: sql`now()`,
-                      status: "completed",
+                      completedAt: isFinalBatch ? sql`now()` : null,
+                      createdCount: sql`${contactImports.createdCount} + ${batchCreated}`,
+                      processedRows: lastRowNumber,
+                      skippedCount: sql`${contactImports.skippedCount} + ${skipped.length}`,
+                      status: isFinalBatch ? "completed" : "processing",
                       updatedAt: sql`now()`,
+                      updatedCount: sql`${contactImports.updatedCount} + ${batchUpdated}`,
                     })
                     .where(
                       and(
@@ -1267,150 +1628,24 @@ export const ContactImportsLive = Layer.effect(
                     )
                     .pipe(Effect.orDie);
 
-                  return { cleanupStagedRows: true, hasMore: false };
-                }
+                  if (!isFinalBatch && onContinue !== undefined) {
+                    yield* onContinue();
+                  }
 
-                const mappedKeys = Object.keys(mapping.fields);
+                  return {
+                    cleanupStagedRows: isFinalBatch,
+                    hasMore: !isFinalBatch,
+                    retry: false,
+                  };
+                })
+              )
+              .pipe(Effect.catchTag("SqlError", Effect.die));
 
-                const fieldRows =
-                  mappedKeys.length === 0
-                    ? []
-                    : yield* db
-                        .select({
-                          id: contactFields.id,
-                          key: contactFields.key,
-                          type: contactFields.type,
-                        })
-                        .from(contactFields)
-                        .where(
-                          and(
-                            eq(contactFields.organizationId, organization),
-                            inArray(contactFields.key, mappedKeys)
-                          )
-                        )
-                        .orderBy(asc(contactFields.id))
-                        .for("key share")
-                        .pipe(Effect.orDie);
-
-                const fieldDefinitionsByKey = new Map<string, FieldDefinition>(
-                  fieldRows.map((row) => [
-                    row.key,
-                    {
-                      id: row.id,
-                      key: row.key,
-                      type: decodeFieldType(row.type),
-                    },
-                  ])
-                );
-
-                const targetLists =
-                  listIds.length === 0
-                    ? []
-                    : yield* db
-                        .select({
-                          doubleOptIn: lists.doubleOptIn,
-                          id: lists.id,
-                        })
-                        .from(lists)
-                        .where(
-                          and(
-                            eq(lists.organizationId, organization),
-                            inArray(lists.id, [...listIds])
-                          )
-                        )
-                        .orderBy(asc(lists.id))
-                        .for("key share")
-                        .pipe(Effect.orDie);
-
-                const { mergedByLowerEmail, skipped, validRowCount } =
-                  validateBatchRows(stagedRows, mapping, fieldDefinitionsByKey);
-
-                let batchCreated = 0;
-                let batchUpdated = 0;
-
-                if (mergedByLowerEmail.size > 0) {
-                  const { batchCreated: created, contactByLowerEmail } =
-                    yield* resolveBatchContacts(
-                      organization,
-                      mergedByLowerEmail
-                    );
-
-                  batchCreated = created;
-                  batchUpdated = validRowCount - batchCreated;
-
-                  yield* upsertBatchFieldValues(
-                    organization,
-                    mergedByLowerEmail,
-                    contactByLowerEmail,
-                    fieldDefinitionsByKey
-                  );
-
-                  yield* subscribeBatchContacts(
-                    organization,
-                    targetLists,
-                    contactByLowerEmail,
-                    onPending
-                  );
-                }
-
-                if (skipped.length > 0) {
-                  yield* db
-                    .insert(contactImportSkippedRows)
-                    .values(
-                      skipped.map((entry) => ({
-                        email: entry.email,
-                        importId: id,
-                        organizationId: organization,
-                        reason: entry.reason,
-                        rowNumber: entry.rowNumber,
-                      }))
-                    )
-                    .onConflictDoNothing({
-                      target: [
-                        contactImportSkippedRows.importId,
-                        contactImportSkippedRows.rowNumber,
-                      ],
-                    })
-                    .pipe(Effect.orDie);
-                }
-
-                const lastRowNumber =
-                  stagedRows.at(-1)?.rowNumber ?? importRow.processedRows;
-
-                const isFinalBatch =
-                  stagedRows.length < batchSize ||
-                  lastRowNumber >= importRow.totalRows;
-
-                yield* db
-                  .update(contactImports)
-                  .set({
-                    completedAt: isFinalBatch ? sql`now()` : null,
-                    createdCount: sql`${contactImports.createdCount} + ${batchCreated}`,
-                    processedRows: lastRowNumber,
-                    skippedCount: sql`${contactImports.skippedCount} + ${skipped.length}`,
-                    status: isFinalBatch ? "completed" : "processing",
-                    updatedAt: sql`now()`,
-                    updatedCount: sql`${contactImports.updatedCount} + ${batchUpdated}`,
-                  })
-                  .where(
-                    and(
-                      eq(contactImports.organizationId, organization),
-                      eq(contactImports.id, id)
-                    )
-                  )
-                  .pipe(Effect.orDie);
-
-                if (!isFinalBatch && onContinue !== undefined) {
-                  yield* onContinue();
-                }
-
-                return {
-                  cleanupStagedRows: isFinalBatch,
-                  hasMore: !isFinalBatch,
-                };
-              })
-            )
-            .pipe(Effect.catchTag("SqlError", Effect.die));
+            if (!attempt.retry) {
+              outcome = attempt;
+              break;
+            }
+          }
 
           // WARNING: delete staged rows outside the batch transaction in bounded batches so a 100,000-row import completion never exceeds the 30s statement_timeout; retries and daily pruning sweep any rows left if cleanup is interrupted after commit.
           if (outcome.cleanupStagedRows) {

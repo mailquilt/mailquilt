@@ -1,0 +1,8 @@
+ALTER TABLE "contacts" ADD COLUMN "address_flags" text[] DEFAULT '{}'::text[] NOT NULL;--> statement-breakpoint
+ALTER TABLE "contacts" ADD COLUMN "address_verified_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "contacts" ADD COLUMN "address_verification_status" text;--> statement-breakpoint
+ALTER TABLE "organizations" ADD COLUMN "address_check_settings" jsonb DEFAULT '{"mx":"block","disposableSignup":"block","disposableImport":"flag","role":"flag"}' NOT NULL;--> statement-breakpoint
+CREATE INDEX "contacts_address_flags_gin_idx" ON "contacts" USING gin ("address_flags");--> statement-breakpoint
+ALTER TABLE "contacts" ADD CONSTRAINT "contacts_address_flags_valid_check" CHECK ("address_flags" <@ array['disposable', 'no_mx', 'role']::text[]);--> statement-breakpoint
+ALTER TABLE "contacts" ADD CONSTRAINT "contacts_address_verification_pair_check" CHECK (("address_verified_at" is null) = ("address_verification_status" is null));--> statement-breakpoint
+ALTER TABLE "organizations" ADD CONSTRAINT "organizations_address_check_settings_check" CHECK (jsonb_typeof("address_check_settings") = 'object' and ("address_check_settings"->>'mx') in ('block', 'flag', 'off') and ("address_check_settings"->>'disposableSignup') in ('block', 'flag', 'off') and ("address_check_settings"->>'disposableImport') in ('block', 'flag', 'off') and ("address_check_settings"->>'role') in ('block', 'flag', 'off'));

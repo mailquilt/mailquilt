@@ -45,6 +45,7 @@ const PRIYA = {
     sent: 6,
     unsubscribed: 0,
   },
+  addressFlags: [],
   fields: { first_name: "Priya" },
   id: "cnt_01h455vb4pex5vsknk084sn02q",
   optedOutAt: null,

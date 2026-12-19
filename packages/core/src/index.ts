@@ -1,3 +1,5 @@
+export type { AddressCheckOutcome } from "./address-checks.ts";
+
 export { scrubLogText, scrubUrl } from "./log-scrub.ts";
 
 export { parseOptionalBooleanFlag } from "./env-flags.ts";
@@ -190,9 +192,11 @@ export {
   asMemberOf,
   createOrganization,
   deleteOrganization,
+  getAddressCheckSettings,
   getOrganization,
   listOrganizations,
   Organizations,
+  updateAddressCheckSettings,
   updatePostalAddress,
   updateTrackingDomain,
 } from "./organizations.ts";

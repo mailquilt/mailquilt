@@ -3,8 +3,10 @@ import {
   asMemberOf,
   createOrganization,
   deleteOrganization,
+  getAddressCheckSettings,
   getOrganization,
   listOrganizations,
+  updateAddressCheckSettings,
   updatePostalAddress,
   updateTrackingDomain,
 } from "@repo/core";
@@ -40,6 +42,18 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       )
       .handle("updateTrackingDomain", ({ params, payload }) =>
         updateTrackingDomain(payload.trackingDomain).pipe(
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("getAddressCheckSettings", ({ params }) =>
+        getAddressCheckSettings.pipe(
+          asMemberOf(params.organizationId, "member"),
+          signedIn
+        )
+      )
+      .handle("updateAddressCheckSettings", ({ params, payload }) =>
+        updateAddressCheckSettings(payload).pipe(
           asMemberOf(params.organizationId, "admin"),
           signedIn
         )

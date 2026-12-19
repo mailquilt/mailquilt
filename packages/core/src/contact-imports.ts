@@ -1,4 +1,5 @@
 import type {
+  AddressCheckSettings,
   ContactImport,
   ContactImportId,
   ContactImportMapping,
@@ -13,7 +14,10 @@ import type {
 } from "@repo/domain";
 import { Cause, Context, DateTime, Effect, Option } from "effect";
 import type { Stream } from "effect";
+import { Dns } from "effect/net";
 
+import type { AddressCheckOutcome } from "./address-checks.ts";
+import { evaluateEmailAddressBatch } from "./address-checks.ts";
 import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
 import type { PendingSubscription } from "./contacts.ts";
 import { currentOrganizationId } from "./current-organization.ts";
@@ -130,6 +134,10 @@ export class ContactImports extends Context.Service<
     readonly processNextBatch: (
       id: ContactImportId,
       batchSize: number,
+      evaluateEmails: (
+        emails: readonly string[],
+        settings: AddressCheckSettings
+      ) => Effect.Effect<ReadonlyMap<string, AddressCheckOutcome>>,
       onPending: (
         pending: readonly PendingSubscription[]
       ) => Effect.Effect<void>,
@@ -233,7 +241,17 @@ export const processContactImport = (
 ) =>
   Effect.gen(function* runContactImport() {
     const contactImports = yield* ContactImports;
+    const dns = yield* Dns.Dns;
     const queue = yield* Queue;
+    const mxCache = new Map<string, boolean>();
+
+    const evaluateEmails = (
+      emails: readonly string[],
+      settings: AddressCheckSettings
+    ) =>
+      evaluateEmailAddressBatch(emails, settings, "import", mxCache).pipe(
+        Effect.provideService(Dns.Dns, dns)
+      );
 
     const enqueuePending = (pending: readonly PendingSubscription[]) =>
       pending.length === 0
@@ -257,6 +275,7 @@ export const processContactImport = (
         const result = yield* contactImports.processNextBatch(
           message.importId,
           CONTACT_IMPORT_BATCH_SIZE,
+          evaluateEmails,
           enqueuePending,
           isLastBatchInDelivery ? () => queue.enqueue([message]) : undefined
         );

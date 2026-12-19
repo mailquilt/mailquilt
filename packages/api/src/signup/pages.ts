@@ -5,12 +5,15 @@ import {
   DEFAULT_SIGNUP_CONFIRMATION_MESSAGE,
   DEFAULT_SIGNUP_SUCCESS_MESSAGE,
 } from "@repo/domain";
-import type { SignupFormChallenge } from "@repo/domain";
+import type { EmailTypoSuggestion, SignupFormChallenge } from "@repo/domain";
 import { createElement as h, Fragment } from "react";
 
 import { page } from "../public-pages/shell.ts";
+import { SIGNUP_TYPO_SCRIPT } from "./typo-script.ts";
 
 const TURNSTILE_HEAD = `<script src="${TURNSTILE_SCRIPT_URL}" async defer></script>`;
+
+const SIGNUP_TYPO_HEAD = `<script>${SIGNUP_TYPO_SCRIPT}</script>`;
 
 /** Hosted signup page for a List, with Turnstile or a hidden honeypot field. */
 export const signupFormPage = ({
@@ -19,12 +22,14 @@ export const signupFormPage = ({
   email,
   error,
   form,
+  typoSuggestion,
 }: {
   readonly action: string;
   readonly challenge: SignupFormChallenge;
   readonly email?: string | undefined;
   readonly error?: string | undefined;
   readonly form: PublicSignupForm;
+  readonly typoSuggestion?: EmailTypoSuggestion | undefined;
 }) =>
   page({
     block: "empty",
@@ -59,6 +64,65 @@ export const signupFormPage = ({
             required: true,
             type: "email",
           }),
+          h("input", {
+            defaultValue: "",
+            id: "signup-keep-email",
+            name: "keep_email",
+            type: "hidden",
+          }),
+          h(
+            "div",
+            { "aria-live": "polite", id: "signup-typo-slot" },
+            typoSuggestion === undefined
+              ? null
+              : h(
+                  "div",
+                  {
+                    className: "mq-signup-typo",
+                    "data-domain": typoSuggestion.suggestedDomain,
+                    "data-suggested": typoSuggestion.suggested,
+                    role: "status",
+                  },
+                  h("input", {
+                    defaultValue: typoSuggestion.suggested,
+                    name: "suggested_email",
+                    type: "hidden",
+                  }),
+                  h(
+                    "span",
+                    { className: "mq-signup-typo-text" },
+                    "Did you mean ",
+                    h("strong", null, typoSuggestion.suggested),
+                    "?"
+                  ),
+                  h(
+                    "div",
+                    { className: "mq-signup-typo-actions" },
+                    h(
+                      "button",
+                      {
+                        className: "mq-signup-typo-btn mq-signup-typo-use",
+                        "data-typo-use": "1",
+                        name: "email_action",
+                        type: "submit",
+                        value: "use_suggested",
+                      },
+                      `Use ${typoSuggestion.suggestedDomain}`
+                    ),
+                    h(
+                      "button",
+                      {
+                        className: "mq-signup-typo-btn mq-signup-typo-keep",
+                        "data-typo-keep": "1",
+                        name: "email_action",
+                        type: "submit",
+                        value: "keep",
+                      },
+                      "Keep"
+                    )
+                  )
+                )
+          ),
           error === undefined
             ? null
             : h(
@@ -98,7 +162,10 @@ export const signupFormPage = ({
         )
       )
     ),
-    extraHead: challenge.kind === "turnstile" ? TURNSTILE_HEAD : undefined,
+    extraHead:
+      challenge.kind === "turnstile"
+        ? `${TURNSTILE_HEAD}${SIGNUP_TYPO_HEAD}`
+        : SIGNUP_TYPO_HEAD,
     sender: form.organizationName,
     title: form.heading ?? form.listName,
   });

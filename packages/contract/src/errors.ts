@@ -1,5 +1,6 @@
 import {
   AccountAlreadyExists,
+  AddressBlocked,
   ApiKeyNotFound,
   CampaignNotDraft,
   CampaignNotFound,
@@ -176,6 +177,11 @@ export const ContactFieldAlreadyExistsError = ContactFieldAlreadyExists.pipe(
 
 export const ContactFieldLimitReachedError = ContactFieldLimitReached.pipe(
   HttpApiSchema.status(409)
+);
+
+/** A Contact email address was rejected by the Organization's built-in address check policy. */
+export const AddressBlockedError = AddressBlocked.pipe(
+  HttpApiSchema.status(422)
 );
 
 /** A Contact custom field value or filter is unknown or doesn't match its field's type. */

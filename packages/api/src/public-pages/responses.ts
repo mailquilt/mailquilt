@@ -6,6 +6,7 @@ import {
   UrlParams,
 } from "effect/http";
 
+import { SIGNUP_TYPO_SCRIPT_HASH } from "../signup/typo-script.ts";
 import { THEME_SCRIPT_HASH } from "./shell.ts";
 
 const MAX_FORM_BODY_SIZE = ByteSize.kibibytes(4);
@@ -28,7 +29,9 @@ const LEGAL_PAGE_HEADERS = {
   "X-Frame-Options": "DENY",
 };
 
-const TURNSTILE_CSP = `default-src 'none'; script-src '${THEME_SCRIPT_HASH}' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; frame-src https://challenges.cloudflare.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
+const SIGNUP_CSP = `default-src 'none'; script-src '${THEME_SCRIPT_HASH}' '${SIGNUP_TYPO_SCRIPT_HASH}'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
+
+const TURNSTILE_CSP = `default-src 'none'; script-src '${THEME_SCRIPT_HASH}' '${SIGNUP_TYPO_SCRIPT_HASH}' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; frame-src https://challenges.cloudflare.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
 
 /** A public page's HTML, with the headers every one of them carries. */
 export const htmlPage = (html: string, status = 200) =>
@@ -59,9 +62,7 @@ export const signupHtmlPage = (
     contentType: "text/html; charset=utf-8",
     headers: {
       ...PAGE_HEADERS,
-      "Content-Security-Policy": options.turnstile
-        ? TURNSTILE_CSP
-        : PAGE_HEADERS["Content-Security-Policy"],
+      "Content-Security-Policy": options.turnstile ? TURNSTILE_CSP : SIGNUP_CSP,
       "X-Content-Type-Options": "nosniff",
     },
     status: options.status ?? 200,

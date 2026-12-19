@@ -1,4 +1,6 @@
 import type {
+  AddressCheckSettings,
+  AddressFlag,
   ConsentProof,
   ContactId,
   ListId,
@@ -16,9 +18,11 @@ import {
   SignupForm,
   signupFormEmbedHtml,
   SignupFormSlugRequired,
+  suggestEmailTypo,
 } from "@repo/domain";
 import { Context, Duration, Effect, Option, Schema } from "effect";
 
+import { checkContactEmail } from "./address-checks.ts";
 import { Captcha } from "./captcha.ts";
 import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
@@ -28,6 +32,7 @@ import { Queue } from "./queue.ts";
 import type { RateLimitRule } from "./rate-limiter.ts";
 import { RateLimiter } from "./rate-limiter.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
+import { SignupEmailTypo } from "./signup-email-typo.ts";
 import { SignupFormNotFound } from "./signup-form-not-found.ts";
 import { captureTelemetry, whenTelemetryEnabled } from "./telemetry-port.ts";
 
@@ -61,6 +66,7 @@ export interface SignupFormChanges {
 
 /** Public view of a published signup page, loaded by slug without a session. */
 export interface PublicSignupForm {
+  readonly addressCheckSettings: AddressCheckSettings;
   readonly listId: ListId;
   readonly organizationId: OrganizationId;
   readonly organizationName: string;
@@ -92,6 +98,7 @@ export interface SubmitSignupFormInput {
   readonly email: string;
   readonly captchaToken: string;
   readonly honeypot: string;
+  readonly keepEmail?: string | undefined;
   readonly remoteIp: string | null;
   readonly userAgent?: string | null | undefined;
 }
@@ -131,6 +138,7 @@ export class SignupForms extends Context.Service<
     readonly subscribe: (
       slug: string,
       email: string,
+      addressFlags: readonly AddressFlag[],
       onPending: (pending: PendingSignupSubscription) => Effect.Effect<void>,
       proof?: ConsentProof
     ) => Effect.Effect<Option.Option<SignupSubmissionResult>>;
@@ -282,6 +290,22 @@ export const submitSignupForm = (input: SubmitSignupFormInput) =>
       return yield* new CaptchaFailed();
     }
 
+    const suggestion = suggestEmailTypo(email);
+
+    const confirmedKeep =
+      input.keepEmail !== undefined &&
+      input.keepEmail.trim().toLowerCase() === email.toLowerCase();
+
+    if (suggestion !== null && !confirmedKeep) {
+      return yield* new SignupEmailTypo({ suggestion });
+    }
+
+    const addressFlags = yield* checkContactEmail(
+      email,
+      found.value.addressCheckSettings,
+      "signup"
+    );
+
     const queue = yield* Queue;
 
     const proof: ConsentProof = {
@@ -292,6 +316,7 @@ export const submitSignupForm = (input: SubmitSignupFormInput) =>
     const result = yield* signupForms.subscribe(
       input.slug,
       email,
+      addressFlags,
       (pending) =>
         queue.enqueue([
           new SendConfirmationEmail({

@@ -14,6 +14,7 @@ import {
 import { ProcessContactImport } from "./process-contact-import.ts";
 import { Queue, QUEUE_RETRIES } from "./queue.ts";
 import type { QueueMessage } from "./queue.ts";
+import { ScriptedDnsLive } from "./scripted-dns.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const IMPORT_ID = ContactImportIdSchema.make("imp_01h455vb4pex5vsknk084sn02q");
@@ -43,6 +44,7 @@ describe("Contact CSV import lifecycle", () => {
 
         const ports = Layer.mergeAll(
           failingImports,
+          ScriptedDnsLive,
           Layer.mock(Queue, { enqueue: () => Effect.void })
         );
 
@@ -75,7 +77,13 @@ describe("Contact CSV import lifecycle", () => {
         let batchIndex = 0;
 
         const imports = Layer.mock(ContactImports, {
-          processNextBatch: (_id, _batchSize, _onPending, onContinue) =>
+          processNextBatch: (
+            _id,
+            _batchSize,
+            _evaluateEmails,
+            _onPending,
+            onContinue
+          ) =>
             Effect.gen(function* runBatch() {
               const current = batchIndex;
               batchIndex += 1;
@@ -98,7 +106,7 @@ describe("Contact CSV import lifecycle", () => {
         });
 
         yield* processContactImport(IMPORT_MESSAGE, 1).pipe(
-          Effect.provide(Layer.mergeAll(imports, queue))
+          Effect.provide(Layer.mergeAll(imports, queue, ScriptedDnsLive))
         );
 
         assert.strictEqual(batchIndex, MAX_IMPORT_BATCHES_PER_DELIVERY);

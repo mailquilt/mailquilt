@@ -1,4 +1,5 @@
 import type {
+  AddressFlag,
   ConsentEvent,
   Contact,
   ContactAlreadyExists,
@@ -20,6 +21,7 @@ import type {
 import { formatContactCsvHeader, formatContactCsvRows } from "@repo/domain";
 import { Context, Effect, Option, Stream } from "effect";
 
+import { checkContactEmail } from "./address-checks.ts";
 import { ContactFields } from "./contact-fields.ts";
 import { currentConsentActor } from "./current-membership.ts";
 import type { MembershipActor } from "./current-membership.ts";
@@ -28,6 +30,7 @@ import {
   currentOrganizationId,
 } from "./current-organization.ts";
 import { Lists } from "./lists.ts";
+import { Organizations } from "./organizations.ts";
 import { Queue } from "./queue.ts";
 import { checkRecentSignIn } from "./recent-sign-in.ts";
 import {
@@ -74,6 +77,7 @@ export interface ContactExportBatch {
 
 /** Changes to apply to an existing Contact. Omitted properties stay unchanged. */
 export interface ContactChanges {
+  readonly addressFlags?: readonly AddressFlag[] | undefined;
   readonly email?: string | undefined;
   readonly fields?: ContactFieldsPatch | undefined;
 }
@@ -101,6 +105,7 @@ export class Contacts extends Context.Service<
       email: string,
       lists: readonly ListId[],
       fields: ContactFieldsPatch,
+      addressFlags: readonly AddressFlag[],
       onPending: (
         pending: readonly PendingSubscription[]
       ) => Effect.Effect<void>,
@@ -231,14 +236,19 @@ export const createContact = (
 ) =>
   Effect.gen(function* createOrganizationContact() {
     const contacts = yield* Contacts;
+    const organizations = yield* Organizations;
     const queue = yield* Queue;
     const organizationId = yield* currentOrganizationId;
     const source = yield* currentConsentActor;
+
+    const settings = yield* organizations.addressCheckSettings;
+    const addressFlags = yield* checkContactEmail(email, settings, "api");
 
     return yield* contacts.create(
       email,
       lists,
       fields,
+      addressFlags,
       (pending) =>
         pending.length === 0
           ? Effect.void
@@ -289,7 +299,23 @@ export const updateContact = (id: ContactId, changes: ContactChanges) =>
   Effect.gen(function* updateOrganizationContact() {
     const contacts = yield* Contacts;
 
-    return yield* contacts.update(id, changes);
+    if (changes.email === undefined) {
+      return yield* contacts.update(id, changes);
+    }
+
+    const organizations = yield* Organizations;
+    const settings = yield* organizations.addressCheckSettings;
+
+    const addressFlags = yield* checkContactEmail(
+      changes.email,
+      settings,
+      "api"
+    );
+
+    return yield* contacts.update(id, {
+      ...changes,
+      addressFlags,
+    });
   });
 
 /** Manually unsubscribes a Contact from a List in the Organization this request acts in. */

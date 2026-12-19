@@ -49,7 +49,14 @@ export { InProcessQueueLive, QueueInbox } from "./in-process-queue.ts";
 
 export { InMemoryStorage, InMemoryStorageLive } from "./in-memory-storage.ts";
 
-export { DnsZone, ScriptedDnsLive, txtRecord } from "./scripted-dns.ts";
+export {
+  aaaaRecord,
+  aRecord,
+  DnsZone,
+  makeScriptedDns,
+  mxRecord,
+  txtRecord,
+} from "./scripted-dns.ts";
 
 export {
   recordingTelemetryLayer,

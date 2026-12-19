@@ -1,6 +1,7 @@
 import { currentOrganizationId, SignupForms } from "@repo/core";
 import type { PublicSignupForm, SavedSignupForm } from "@repo/core";
 import {
+  AddressCheckSettingsSchema,
   ContactIdSchema,
   EMPTY_CONSENT_PROOF,
   ListIdSchema,
@@ -11,7 +12,7 @@ import {
   SignupFormSlugTaken,
 } from "@repo/domain";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
@@ -44,6 +45,10 @@ const signupFormColumns = {
   slug: lists.signupFormSlug,
   successMessage: lists.signupFormSuccessMessage,
 };
+
+const decodeAddressCheckSettings = Schema.decodeUnknownSync(
+  AddressCheckSettingsSchema
+);
 
 const toSavedSignupForm = (row: {
   readonly listId: string;
@@ -83,6 +88,7 @@ export const SignupFormsLive = Layer.effect(
         Effect.gen(function* findPublished() {
           const [row] = yield* db
             .select({
+              addressCheckSettings: organizations.addressCheckSettings,
               buttonLabel: lists.signupFormButtonLabel,
               description: lists.signupFormDescription,
               doubleOptIn: lists.doubleOptIn,
@@ -113,6 +119,9 @@ export const SignupFormsLive = Layer.effect(
           }
 
           return Option.some<PublicSignupForm>({
+            addressCheckSettings: decodeAddressCheckSettings(
+              row.addressCheckSettings
+            ),
             buttonLabel: row.buttonLabel,
             description: row.description,
             doubleOptIn: row.doubleOptIn,
@@ -145,7 +154,13 @@ export const SignupFormsLive = Layer.effect(
           return toSavedSignupForm(row);
         }),
 
-      subscribe: (slug, email, onPending, proof = EMPTY_CONSENT_PROOF) =>
+      subscribe: (
+        slug,
+        email,
+        addressFlags,
+        onPending,
+        proof = EMPTY_CONSENT_PROOF
+      ) =>
         db
           .transaction(() =>
             Effect.gen(function* recordPublicSignup() {
@@ -204,6 +219,7 @@ export const SignupFormsLive = Layer.effect(
               yield* db
                 .insert(contacts)
                 .values({
+                  addressFlags: [...addressFlags],
                   email,
                   id: candidateContactId,
                   organizationId,

@@ -149,7 +149,9 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.create",
   "organizations.delete",
   "organizations.get",
+  "organizations.getAddressCheckSettings",
   "organizations.list",
+  "organizations.updateAddressCheckSettings",
   "organizations.updatePostalAddress",
   "organizations.updateTrackingDomain",
   "providerConnections.create",
@@ -225,6 +227,22 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Sets or clears the Organization's custom open- and click-tracking domain. Requires admin or owner role.",
       summary: "Update tracking domain",
+    },
+  ],
+  [
+    "organizations.getAddressCheckSettings",
+    {
+      description:
+        "Returns the Organization's built-in email address check policy (`mx`, `disposableSignup`, `disposableImport`, `role`). Readable by all Members.",
+      summary: "Get address check settings",
+    },
+  ],
+  [
+    "organizations.updateAddressCheckSettings",
+    {
+      description:
+        "Updates the Organization's built-in email address check policy (`block`, `flag`, or `off` per check; syntax is always enforced and recipient SMTP servers on port 25 are never probed). Requires admin or owner role.",
+      summary: "Update address check settings",
     },
   ],
   [

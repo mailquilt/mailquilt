@@ -457,6 +457,12 @@ const API_ENDPOINT_AUTH = {
     access: "api-key",
     scopes: ["campaigns:write"],
   },
+  "GET /api/organizations/:organizationId/settings/address-checks": {
+    access: "session-only",
+  },
+  "PUT /api/organizations/:organizationId/settings/address-checks": {
+    access: "session-only",
+  },
   "PUT /api/organizations/:organizationId/tracking-domain": {
     access: "session-only",
   },
