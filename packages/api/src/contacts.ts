@@ -5,6 +5,8 @@ import {
   exportContacts,
   getContact,
   listContacts,
+  removeContact,
+  unsubscribeContactFromList,
   updateContact,
 } from "@repo/core";
 import { Effect } from "effect";
@@ -65,7 +67,26 @@ export const ContactsHandlers = HttpApiBuilder.group(
         )
       )
       .handle("update", ({ params, payload }) =>
-        updateContact(params.contactId, payload.fields).pipe(
+        updateContact(params.contactId, {
+          email: payload.email,
+          fields: payload.fields,
+        }).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:write",
+          })
+        )
+      )
+      .handle("unsubscribe", ({ params }) =>
+        unsubscribeContactFromList(params.contactId, params.listId).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:write",
+          })
+        )
+      )
+      .handle("remove", ({ params }) =>
+        removeContact(params.contactId).pipe(
           authorizeOrganization(params.organizationId, {
             role: "member",
             scope: "contacts:write",

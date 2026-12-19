@@ -108,6 +108,8 @@ export {
   exportContacts,
   getContact,
   listContacts,
+  removeContact,
+  unsubscribeContactFromList,
   updateContact,
 } from "./contacts.ts";
 

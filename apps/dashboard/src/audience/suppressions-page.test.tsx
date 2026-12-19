@@ -615,4 +615,17 @@ describe("suppressions page", () => {
 
     await shownText("gone@example.com");
   });
+
+  it("shows unsubscribed suppressions as non-removable", async () => {
+    const unsubscribed = suppression("2m", "unsub@example.com", "unsubscribed");
+
+    withSuppressions(() => [unsubscribed]);
+    renderPage();
+
+    const row = await screen.findByRole("row", { name: /unsub@/u });
+
+    expect(within(row).getByText("Unsubscribed")).toBeTruthy();
+    expect(within(row).getByText("Can’t be removed")).toBeTruthy();
+    expect(within(row).queryByRole("button", { name: /Remove/u })).toBeNull();
+  });
 });

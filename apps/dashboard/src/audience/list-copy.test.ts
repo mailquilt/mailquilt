@@ -36,7 +36,9 @@ const makeSubscription = (
         : DateTime.makeUnsafe("2026-11-20T09:00:00.000Z"),
     createdAt: DateTime.makeUnsafe("2026-11-20T09:00:00.000Z"),
     listId,
+    listName: "Weekly news",
     status,
+    updatedAt: DateTime.makeUnsafe("2026-11-20T09:00:00.000Z"),
   });
 
 const SINGLE = makeList("lst_01h455vb4pex5vsknk084sn02q", "Weekly news", false);

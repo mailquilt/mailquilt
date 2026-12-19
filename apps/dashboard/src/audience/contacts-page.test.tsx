@@ -77,7 +77,9 @@ const subscribed = (listId: string, status: string) => ({
   consentedAt: status === "pending" ? null : "2026-11-20T09:00:00.000Z",
   createdAt: "2026-11-20T09:00:00.000Z",
   listId,
+  listName: listId === UPDATES.id ? UPDATES.name : NEWS.name,
   status,
+  updatedAt: "2026-11-20T09:00:00.000Z",
 });
 
 const NO_ENGAGEMENT = {
@@ -98,7 +100,9 @@ const ADA = {
   engagement: NO_ENGAGEMENT,
   fields: {},
   id: "cnt_01h455vb4pex5vsknk084sn02q",
+  optedOutAt: null,
   subscriptions: [subscribed(NEWS.id, "subscribed")],
+  suppression: null,
 };
 
 const ALAN = {
@@ -107,7 +111,9 @@ const ALAN = {
   engagement: NO_ENGAGEMENT,
   fields: {},
   id: "cnt_01h455vb4pex5vsknk084sn02p",
+  optedOutAt: null,
   subscriptions: [subscribed(NEWS.id, "unsubscribed")],
+  suppression: null,
 };
 
 const page = (
@@ -1359,5 +1365,22 @@ describe("contacts page", () => {
     await waitFor(() => {
       expect(document.activeElement).not.toBe(document.body);
     });
+  });
+
+  it("links each contact email in the table to its contact detail page", async () => {
+    server.use(...audience());
+
+    renderWithOrganizations(
+      <ContactsPage
+        onSearch={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    const row = await screen.findByRole("row", { name: /ada@example\.com/u });
+    const link = within(row).getByRole("link");
+
+    expect(link.getAttribute("href")).toBe(`/contacts/${ADA.id}`);
   });
 });

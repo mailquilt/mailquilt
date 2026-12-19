@@ -32,6 +32,8 @@ const MAX_LISTS_FOR_NEW_CONTACT = 100;
 
 const contactParams = { ...organizationParams, contactId: ContactIdSchema };
 
+const contactSubscriptionParams = { ...contactParams, listId: ListIdSchema };
+
 const contactFilterFields = {
   fieldKey: Schema.optionalKey(ContactFieldKey),
   fieldOp: Schema.optionalKey(ContactFieldFilterOperatorSchema),
@@ -211,13 +213,50 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
           InsufficientScopeError,
           RateLimitedError,
           ContactNotFoundError,
+          ContactAlreadyExistsError,
           InvalidContactFieldValueError,
         ],
         params: contactParams,
         payload: Schema.Struct({
-          fields: ContactFieldsInput,
+          email: Schema.optionalKey(ContactEmail),
+          fields: Schema.optionalKey(ContactFieldsInput),
         }),
         success: Contact,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "unsubscribe",
+      "/organizations/:organizationId/contacts/:contactId/subscriptions/:listId/unsubscribe",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          ContactNotFoundError,
+          ListNotFoundError,
+        ],
+        params: contactSubscriptionParams,
+        success: Contact,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.delete(
+      "remove",
+      "/organizations/:organizationId/contacts/:contactId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          ContactNotFoundError,
+        ],
+        params: contactParams,
+        success: HttpApiSchema.NoContent,
       }
     )
   ) {}

@@ -16,6 +16,7 @@ import type {
   Organization,
   SubscriptionStatus,
 } from "@repo/domain";
+import { Link } from "@tanstack/react-router";
 import {
   createColumnHelper,
   rowSelectionFeature,
@@ -170,19 +171,24 @@ const selectColumn = helper.display({
 });
 
 const emailColumn = helper.accessor("email", {
-  cell: ({ getValue }) => {
+  cell: ({ getValue, row }) => {
     const email = getValue();
     const parts = emailBreakParts(email);
 
     return (
-      <span className="font-medium text-kumo-strong" title={email}>
+      <Link
+        className="rounded-xs font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+        params={{ contactId: row.original.id }}
+        title={email}
+        to="/contacts/$contactId"
+      >
         {parts.map((part, index) => (
           <Fragment key={`${index}-${part}`}>
             {part}
             {index < parts.length - 1 ? <wbr /> : null}
           </Fragment>
         ))}
-      </span>
+      </Link>
     );
   },
   header: "Email",

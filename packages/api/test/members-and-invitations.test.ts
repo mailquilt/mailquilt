@@ -341,6 +341,19 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "member",
   },
+  "POST /api/organizations/:organizationId/contacts/:contactId/subscriptions/:listId/unsubscribe":
+    {
+      call: (client, { contactId, listId, organizationId }) =>
+        client.contacts.unsubscribe({
+          params: { contactId, listId, organizationId },
+        }),
+      role: "member",
+    },
+  "DELETE /api/organizations/:organizationId/contacts/:contactId": {
+    call: (client, { contactId, organizationId }) =>
+      client.contacts.remove({ params: { contactId, organizationId } }),
+    role: "member",
+  },
   "GET /api/organizations/:organizationId/lists": {
     call: (client, { organizationId }) =>
       client.lists.list({ params: { organizationId } }),

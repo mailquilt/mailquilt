@@ -64,6 +64,12 @@ export interface ContactExportBatch {
   readonly nextCursor: ContactId | null;
 }
 
+/** Changes to apply to an existing Contact. Omitted properties stay unchanged. */
+export interface ContactChanges {
+  readonly email?: string | undefined;
+  readonly fields?: ContactFieldsPatch | undefined;
+}
+
 /** A pending Subscription created with a new Contact, needing a confirmation email. */
 export interface PendingSubscription {
   readonly contactId: ContactId;
@@ -100,18 +106,46 @@ export class Contacts extends Context.Service<
       id: ContactId
     ) => Effect.Effect<Contact, ContactNotFound, CurrentOrganization>;
     /**
-     * Updates a Contact's custom field values. Keys present in `fields` are set
-     * (or cleared when `null`); keys omitted are left unchanged. Fails without
-     * writing if any key is unknown or fails type validation.
+     * Updates a Contact's email address and/or custom field values. Rejects
+     * case-insensitive email collisions within the Organization with
+     * `ContactAlreadyExists` without merging Contacts, preserving existing
+     * Subscriptions, custom fields, and Opt-out. Keys present in `fields` are
+     * set (or cleared when `null`); keys omitted are left unchanged. Fails
+     * without writing if any key is unknown or fails type validation.
      */
     readonly update: (
       id: ContactId,
-      fields: ContactFieldsPatch
+      changes: ContactChanges
     ) => Effect.Effect<
       Contact,
-      ContactNotFound | InvalidContactFieldValue,
+      ContactNotFound | ContactAlreadyExists | InvalidContactFieldValue,
       CurrentOrganization
     >;
+    /**
+     * Manually unsubscribes a Contact from one List, transitioning a
+     * `subscribed` or `pending` Subscription to `unsubscribed`. Never flips an
+     * `unsubscribed` Subscription back to `subscribed` and never lifts an
+     * Opt-out.
+     */
+    readonly unsubscribeFromList: (
+      id: ContactId,
+      listId: ListId
+    ) => Effect.Effect<
+      Contact,
+      ContactNotFound | ListNotFound,
+      CurrentOrganization
+    >;
+    /**
+     * Permanently deletes a Contact in one transaction: inserts a non-removable
+     * `unsubscribed` Suppression if the Contact had an Opt-out or any
+     * `unsubscribed` Subscription (unless already Suppressed with a
+     * non-removable reason), sets `campaign_recipients.email = NULL` for the
+     * Contact, and deletes the Contact row (cascading Subscriptions, custom
+     * field values, engagement summary, and confirmation deliveries).
+     */
+    readonly remove: (
+      id: ContactId
+    ) => Effect.Effect<void, ContactNotFound, CurrentOrganization>;
     /** One page of the Contacts `filter` matches, newest first. */
     readonly page: (
       filter: ContactFilter
@@ -189,12 +223,28 @@ export const getContact = (id: ContactId) =>
     return yield* contacts.get(id);
   });
 
-/** Updates a Contact's custom field values in the Organization this request acts in. */
-export const updateContact = (id: ContactId, fields: ContactFieldsPatch) =>
+/** Updates a Contact's email address and/or custom field values in the Organization this request acts in. */
+export const updateContact = (id: ContactId, changes: ContactChanges) =>
   Effect.gen(function* updateOrganizationContact() {
     const contacts = yield* Contacts;
 
-    return yield* contacts.update(id, fields);
+    return yield* contacts.update(id, changes);
+  });
+
+/** Manually unsubscribes a Contact from a List in the Organization this request acts in. */
+export const unsubscribeContactFromList = (id: ContactId, listId: ListId) =>
+  Effect.gen(function* unsubscribeOrganizationContact() {
+    const contacts = yield* Contacts;
+
+    return yield* contacts.unsubscribeFromList(id, listId);
+  });
+
+/** Permanently deletes a Contact in the Organization this request acts in. */
+export const removeContact = (id: ContactId) =>
+  Effect.gen(function* removeOrganizationContact() {
+    const contacts = yield* Contacts;
+
+    return yield* contacts.remove(id);
   });
 
 /** One page of the Organization's Contacts, newest first. */

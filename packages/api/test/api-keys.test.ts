@@ -100,6 +100,10 @@ const API_ENDPOINT_AUTH = {
     access: "api-key",
     scopes: ["contacts:write"],
   },
+  "DELETE /api/organizations/:organizationId/contacts/:contactId": {
+    access: "api-key",
+    scopes: ["contacts:write"],
+  },
   "DELETE /api/organizations/:organizationId/images/:imageId": {
     access: "api-key",
     scopes: ["campaigns:write"],
@@ -301,6 +305,11 @@ const API_ENDPOINT_AUTH = {
     conditionalScopes: ["lists:write"],
     scopes: ["contacts:write"],
   },
+  "POST /api/organizations/:organizationId/contacts/:contactId/subscriptions/:listId/unsubscribe":
+    {
+      access: "api-key",
+      scopes: ["contacts:write"],
+    },
   "POST /api/organizations/:organizationId/images": {
     access: "api-key",
     scopes: ["campaigns:write"],

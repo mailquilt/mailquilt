@@ -107,8 +107,12 @@ export interface CampaignFilter {
 
 interface QueuedRecipient {
   readonly contactId: ContactId;
-  readonly email: string;
+  readonly email: string | null;
   readonly fields: ContactFields;
+}
+
+interface DeliverableRecipient extends QueuedRecipient {
+  readonly email: string;
 }
 
 /** What one queue message sends: the Campaign's content, and its recipients in that batch still queued. */
@@ -1356,7 +1360,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
       }
     });
 
-    const sendTo = (recipient: QueuedRecipient) =>
+    const sendTo = (recipient: DeliverableRecipient) =>
       Effect.gen(function* sendToRecipient() {
         const unsubscribe = yield* unsubscribeUrl({
           campaignId: message.campaignId,
@@ -1438,7 +1442,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         return yield* sent;
       });
 
-    const sendUnlessServerFailed = (recipient: QueuedRecipient) =>
+    const sendUnlessServerFailed = (recipient: DeliverableRecipient) =>
       Effect.flatMap(Ref.get(serverFailure), (earlier) =>
         Option.match(earlier, {
           onNone: () =>
@@ -1519,11 +1523,17 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           return;
         }
 
-        if (claim === "left") {
+        if (claim === "left" || recipient.email === null) {
           return yield* failFor(recipient, NO_LONGER_CONSENTS);
         }
 
-        yield* sendUnlessServerFailed(recipient).pipe(
+        const deliverable: DeliverableRecipient = {
+          contactId: recipient.contactId,
+          email: recipient.email,
+          fields: recipient.fields,
+        };
+
+        yield* sendUnlessServerFailed(deliverable).pipe(
           Effect.matchEffect({
             onFailure: (error) =>
               error._tag === "SendDeferred"

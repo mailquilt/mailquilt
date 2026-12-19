@@ -81,6 +81,8 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
       { scope: "lists:read", when: "`listId` is provided" },
     ]),
   ],
+  ["contacts.remove", requireScope("contacts:write")],
+  ["contacts.unsubscribe", requireScope("contacts:write")],
   ["contacts.update", requireScope("contacts:write")],
   ["images.list", requireScope("campaigns:read")],
   ["images.remove", requireScope("campaigns:write")],
@@ -433,7 +435,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "contacts.get",
     {
       description:
-        "Returns a single Contact with its custom fields, Subscriptions, and engagement summary.",
+        "Returns a single Contact with its custom fields, Subscriptions (with List names and statuses), Opt-out state, Suppression state, and engagement summary.",
       summary: "Get a Contact",
     },
   ],
@@ -441,8 +443,24 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "contacts.update",
     {
       description:
-        "Merges updates to a Contact's custom field values (`null` clears a field; omitted keys stay unchanged).",
+        "Updates a Contact's email address (rejecting case-insensitive duplicates with `409 ContactAlreadyExists` while preserving Subscriptions, custom fields, and Opt-out) and/or merges updates to custom field values (`null` clears a field; omitted keys stay unchanged).",
       summary: "Update a Contact",
+    },
+  ],
+  [
+    "contacts.unsubscribe",
+    {
+      description:
+        "Manually unsubscribes a Contact from one List, transitioning a `subscribed` or `pending` Subscription to `unsubscribed` without re-subscribing already unsubscribed Contacts or lifting an Opt-out.",
+      summary: "Unsubscribe a Contact from a List",
+    },
+  ],
+  [
+    "contacts.remove",
+    {
+      description:
+        "Permanently deletes a Contact, cascading Subscriptions, custom field values, engagement summary, and confirmation deliveries. Anonymizes `campaign_recipients.email` to `NULL` while preserving Campaign totals and delivery events, and atomically records a non-removable `unsubscribed` Suppression if the Contact had an Opt-out or any unsubscribed Subscription.",
+      summary: "Delete a Contact",
     },
   ],
   [
@@ -465,7 +483,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "suppressions.remove",
     {
       description:
-        "Removes a `manual` Suppression. Bounce and complaint Suppressions cannot be removed (`409 SuppressionNotRemovable`).",
+        "Removes a `manual` Suppression. Bounce, complaint, and deleted-unsubscribed Suppressions cannot be removed (`409 SuppressionNotRemovable`).",
       summary: "Remove a manual Suppression",
     },
   ],

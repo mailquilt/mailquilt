@@ -177,6 +177,8 @@ export { ContactPage, PAGE_SIZE } from "./contact-page.ts";
 
 export { Contact, ContactEmail } from "./contact.ts";
 
+export { ContactSuppression } from "./contact-suppression.ts";
+
 /**
  * Required by `@repo/contract` declaration portability for `Contact.engagement`.
  *
@@ -530,7 +532,7 @@ export { SuppressionPage } from "./suppression-page.ts";
 
 export { Suppression } from "./suppression.ts";
 
-export type { SuppressionReason } from "./suppression.ts";
+export type { SuppressionReason } from "./suppression-reason.ts";
 
 export {
   MAX_SUPPRESSIONS_ADDED_AT_ONCE,

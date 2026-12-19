@@ -3358,7 +3358,7 @@
           }
         },
         "summary": "Get a Contact",
-        "description": "Returns a single Contact with its custom fields, Subscriptions, and engagement summary.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
+        "description": "Returns a single Contact with its custom fields, Subscriptions (with List names and statuses), Opt-out state, Suppression state, and engagement summary.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
       },
       "put": {
         "tags": ["contacts"],
@@ -3436,6 +3436,16 @@
               }
             }
           },
+          "409": {
+            "description": "ContactAlreadyExists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactAlreadyExistsEncoded"
+                }
+              }
+            }
+          },
           "422": {
             "description": "InvalidContactFieldValue",
             "content": {
@@ -3463,6 +3473,9 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "email": {
+                    "type": "string"
+                  },
                   "fields": {
                     "type": "object",
                     "additionalProperties": {
@@ -3484,7 +3497,6 @@
                     }
                   }
                 },
-                "required": ["fields"],
                 "additionalProperties": false
               }
             }
@@ -3492,7 +3504,194 @@
           "required": true
         },
         "summary": "Update a Contact",
-        "description": "Merges updates to a Contact's custom field values (`null` clears a field; omitted keys stay unchanged).\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope."
+        "description": "Updates a Contact's email address (rejecting case-insensitive duplicates with `409 ContactAlreadyExists` while preserving Subscriptions, custom fields, and Opt-out) and/or merges updates to custom field values (`null` clears a field; omitted keys stay unchanged).\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope."
+      },
+      "delete": {
+        "tags": ["contacts"],
+        "operationId": "contacts.remove",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "contactId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContactNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Delete a Contact",
+        "description": "Permanently deletes a Contact, cascading Subscriptions, custom field values, engagement summary, and confirmation deliveries. Anonymizes `campaign_recipients.email` to `NULL` while preserving Campaign totals and delivery events, and atomically records a non-removable `unsubscribed` Suppression if the Contact had an Opt-out or any unsubscribed Subscription.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/contacts/{contactId}/subscriptions/{listId}/unsubscribe": {
+      "post": {
+        "tags": ["contacts"],
+        "operationId": "contacts.unsubscribe",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "contactId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "listId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contact",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContactNotFound | ListNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Unsubscribe a Contact from a List",
+        "description": "Manually unsubscribes a Contact from one List, transitioning a `subscribed` or `pending` Subscription to `unsubscribed` without re-subscribing already unsubscribed Contacts or lifting an Opt-out.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope."
       }
     },
     "/api/organizations/{organizationId}/suppressions": {
@@ -3782,7 +3981,7 @@
           }
         },
         "summary": "Remove a manual Suppression",
-        "description": "Removes a `manual` Suppression. Bounce and complaint Suppressions cannot be removed (`409 SuppressionNotRemovable`).\n\nRequires a signed-in session or an Organization API key with the `suppressions:write` scope."
+        "description": "Removes a `manual` Suppression. Bounce, complaint, and deleted-unsubscribed Suppressions cannot be removed (`409 SuppressionNotRemovable`).\n\nRequires a signed-in session or an Organization API key with the `suppressions:write` scope."
       }
     },
     "/api/organizations/{organizationId}/lists": {
@@ -14483,30 +14682,19 @@
           },
           "reason": {
             "type": "string",
-            "enum": ["hard-bounce", "soft-bounce", "complaint", "manual"]
+            "enum": [
+              "hard-bounce",
+              "soft-bounce",
+              "complaint",
+              "unsubscribed",
+              "manual"
+            ]
           },
           "createdAt": {
             "type": "string"
           }
         },
         "required": ["id", "email", "reason", "createdAt"],
-        "additionalProperties": false
-      },
-      "InvalidContactFieldValueEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["InvalidContactFieldValue"]
-          },
-          "key": {
-            "type": "string"
-          },
-          "detail": {
-            "type": "string"
-          }
-        },
-        "required": ["_tag", "key", "detail"],
         "additionalProperties": false
       },
       "ContactEncoded": {
@@ -14521,6 +14709,26 @@
           },
           "createdAt": {
             "type": "string"
+          },
+          "optedOutAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suppression": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactSuppressionEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "subscriptions": {
             "type": "array",
@@ -14553,6 +14761,8 @@
           "id",
           "email",
           "createdAt",
+          "optedOutAt",
+          "suppression",
           "subscriptions",
           "engagement",
           "fields"
@@ -14643,6 +14853,9 @@
             "type": "string",
             "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
           },
+          "listName": {
+            "type": "string"
+          },
           "status": {
             "type": "string",
             "enum": ["subscribed", "pending", "unsubscribed"]
@@ -14676,15 +14889,61 @@
           },
           "createdAt": {
             "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
           }
         },
         "required": [
           "listId",
+          "listName",
           "status",
           "consentSource",
           "consentedAt",
-          "createdAt"
+          "createdAt",
+          "updatedAt"
         ],
+        "additionalProperties": false
+      },
+      "ContactSuppressionEncoded": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^sup_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "hard-bounce",
+              "soft-bounce",
+              "complaint",
+              "unsubscribed",
+              "manual"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "reason", "createdAt"],
+        "additionalProperties": false
+      },
+      "InvalidContactFieldValueEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["InvalidContactFieldValue"]
+          },
+          "key": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "key", "detail"],
         "additionalProperties": false
       },
       "ContactAlreadyExistsEncoded": {
