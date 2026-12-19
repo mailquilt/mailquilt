@@ -391,6 +391,7 @@ const persistPublishedVersion = (
     readonly draft: AutomationDefinition;
     readonly entryStepId: StepId;
     readonly organization: OrganizationId;
+    readonly versionId: string;
   }
 ) =>
   Effect.gen(function* writePublishedVersion() {
@@ -404,14 +405,13 @@ const persistPublishedVersion = (
       .pipe(Effect.orDie);
 
     const versionNumber = (maxRows[0]?.max_version ?? 0) + 1;
-    const versionId = yield* withRandom(newAutomationVersionId);
 
     yield* db
       .insert(automationVersions)
       .values({
         automationId: input.automationId,
         entryStepId: input.entryStepId,
-        id: versionId,
+        id: input.versionId,
         organizationId: input.organization,
         steps: input.draft.steps,
         trigger: input.draft.trigger,
@@ -430,7 +430,7 @@ const persistPublishedVersion = (
             organizationId: input.organization,
             sent: 0,
             stepId: step.id,
-            versionId,
+            versionId: input.versionId,
             waiting: 0,
           }))
         )
@@ -440,7 +440,7 @@ const persistPublishedVersion = (
     yield* db
       .update(automations)
       .set({
-        publishedVersionId: versionId,
+        publishedVersionId: input.versionId,
         status: "active",
         updatedAt: sql`now()`,
       })
@@ -1248,11 +1248,14 @@ export const AutomationsLive = Layer.effect(
                 } satisfies PublishAutomationResult;
               }
 
+              const versionId = yield* withRandom(newAutomationVersionId);
+
               yield* persistPublishedVersion(db, {
                 automationId: id,
                 draft,
                 entryStepId: checked.entryStepId,
                 organization,
+                versionId,
               });
 
               const automation = yield* loadAutomationById(
