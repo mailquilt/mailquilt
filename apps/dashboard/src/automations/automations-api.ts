@@ -1,0 +1,457 @@
+import type {
+  Automation,
+  AutomationDraft,
+  AutomationId,
+  AutomationRunId,
+  AutomationRunStatus,
+  AutomationSummary,
+  AutomationVersionId,
+  OrganizationId,
+} from "@repo/domain";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { Effect, Predicate } from "effect";
+
+import { matchApiError } from "../api-errors.ts";
+import { callApi, updateQueryData } from "../api.ts";
+
+const automationsKey = (organizationId: OrganizationId) =>
+  ["organizations", organizationId, "automations"] as const;
+
+const listKey = (organizationId: OrganizationId) =>
+  [...automationsKey(organizationId), "list"] as const;
+
+const automationKey = (
+  organizationId: OrganizationId,
+  automationId: AutomationId
+) => [...automationsKey(organizationId), "one", automationId] as const;
+
+const stepCountsKey = (
+  organizationId: OrganizationId,
+  automationId: AutomationId,
+  versionId: AutomationVersionId | undefined
+) =>
+  [
+    ...automationsKey(organizationId),
+    "step-counts",
+    automationId,
+    versionId ?? "live",
+  ] as const;
+
+const runsKey = (organizationId: OrganizationId, automationId: AutomationId) =>
+  [...automationsKey(organizationId), "runs", automationId] as const;
+
+const runStepsKey = (
+  organizationId: OrganizationId,
+  automationId: AutomationId,
+  runId: AutomationRunId
+) =>
+  [
+    ...automationsKey(organizationId),
+    "run-steps",
+    automationId,
+    runId,
+  ] as const;
+
+const messageFromError = (error: Error, fallback: string) => {
+  if (
+    Predicate.hasProperty(error, "message") &&
+    Predicate.isString(error.message) &&
+    error.message.trim() !== ""
+  ) {
+    return error.message;
+  }
+
+  return fallback;
+};
+
+/** Maps Automation API errors to plain-English UI messages. */
+export const automationErrorMessage = (error: Error, fallback: string) =>
+  matchApiError(error, {
+    fallback,
+    overrides: {
+      AutomationArchived:
+        "This automation is archived and read-only. Duplicate it to make changes.",
+      AutomationInvalidDefinition: (err) =>
+        messageFromError(
+          err,
+          "This automation flow has an invalid step setup."
+        ),
+      AutomationNotActive: "Only an active automation can be paused.",
+      AutomationNotDraft:
+        "Only a draft automation that has never been published can be deleted. Archive it instead.",
+      AutomationNotFound:
+        "This automation no longer exists. Someone may have already deleted it.",
+      AutomationNotPaused: "Only a paused automation can be resumed.",
+      AutomationNotPublishable: (err) =>
+        messageFromError(
+          err,
+          "Add at least one step before publishing this automation."
+        ),
+      AutomationRunNotFound: "This automation run could not be found.",
+      AutomationVersionNotFound: "That automation version could not be found.",
+      ContactFieldNotFound:
+        "One of the referenced contact fields no longer exists.",
+      DnsLookupFailed:
+        "Mailquilt could not verify your sending domain DNS records right now. Try again shortly.",
+      InsufficientScope:
+        "You don’t have permission to change automations in this organization.",
+      ListNotFound: "The referenced list no longer exists.",
+      OrganizationNotFound: "This organization is no longer available.",
+      PostalAddressRequired:
+        "Add a postal address in Organization settings before publishing an automation that sends email.",
+      ProviderConnectionNotFound:
+        "The selected provider connection no longer exists. Pick another connection or use the organization default.",
+      SendingDomainNotReady:
+        "A sending domain used by a Send email step cannot send yet. Check its DNS records under Domains.",
+      SendingDomainRequired:
+        "Add and verify the sending domain for each Send email step under Domains before publishing.",
+      TagNotFound: "One of the referenced tags no longer exists.",
+    },
+  });
+
+/** Lists every Automation in the Organization. */
+export const useAutomations = (
+  organizationId: OrganizationId,
+  options?: {
+    readonly enabled?: boolean;
+    readonly refetchOnWindowFocus?: boolean;
+    readonly retryWhenFailed?: boolean;
+    readonly staleTime?: number;
+  }
+) => {
+  const baseOptions = {
+    enabled: options?.enabled ?? true,
+    queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
+      callApi(
+        (client) => client.automations.list({ params: { organizationId } }),
+        signal
+      ),
+    queryKey: listKey(organizationId),
+    refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
+    staleTime: options?.staleTime ?? 0,
+  };
+
+  return useQuery(
+    options?.retryWhenFailed === false
+      ? { ...baseOptions, retry: false }
+      : baseOptions
+  );
+};
+
+/** Fetches one Automation with its editable draft and latest published version, or `null` when missing. */
+export const useAutomation = (
+  organizationId: OrganizationId,
+  automationId: AutomationId
+) =>
+  useQuery({
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.automations
+            .get({ params: { automationId, organizationId } })
+            .pipe(
+              Effect.catchTag("AutomationNotFound", () => Effect.succeed(null))
+            ),
+        signal
+      ),
+    queryKey: automationKey(organizationId, automationId),
+  });
+
+const summaryFromAutomation = (automation: Automation) =>
+  ({
+    createdAt: automation.createdAt,
+    id: automation.id,
+    name: automation.name,
+    providerConnectionId: automation.providerConnectionId,
+    publishedVersionId: automation.publishedVersionId,
+    publishedVersionNumber: automation.publishedVersion?.versionNumber ?? null,
+    status: automation.status,
+    triggerKind: automation.draftDefinition.trigger.kind,
+    updatedAt: automation.updatedAt,
+  }) satisfies AutomationSummary;
+
+const syncAutomationCache = async (
+  queryClient: ReturnType<typeof useQueryClient>,
+  organizationId: OrganizationId,
+  automation: Automation
+) => {
+  await updateQueryData<Automation | null>(
+    queryClient,
+    automationKey(organizationId, automation.id),
+    automation
+  );
+
+  await updateQueryData<readonly AutomationSummary[]>(
+    queryClient,
+    listKey(organizationId),
+    (cached) => {
+      if (cached === undefined) {
+        return cached;
+      }
+
+      const nextSummary = summaryFromAutomation(automation);
+      const exists = cached.some((item) => item.id === automation.id);
+
+      return exists
+        ? cached.map((item) => (item.id === automation.id ? nextSummary : item))
+        : [nextSummary, ...cached];
+    }
+  );
+
+  void queryClient.invalidateQueries({ queryKey: listKey(organizationId) });
+};
+
+/** Creates a new draft Automation in the Organization. */
+export const useCreateAutomation = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: AutomationDraft) =>
+      callApi((client) =>
+        client.automations.create({ params: { organizationId }, payload })
+      ),
+    onSuccess: (created) =>
+      syncAutomationCache(queryClient, organizationId, created),
+  });
+};
+
+/** Updates an Automation's editable draft without affecting live Runs. */
+export const useUpdateAutomation = (
+  organizationId: OrganizationId,
+  automationId: AutomationId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: AutomationDraft) =>
+      callApi((client) =>
+        client.automations.update({
+          params: { automationId, organizationId },
+          payload,
+        })
+      ),
+    onSuccess: (updated) =>
+      syncAutomationCache(queryClient, organizationId, updated),
+  });
+};
+
+/** Publishes an Automation's current draft as a new immutable version. */
+export const usePublishAutomation = (
+  organizationId: OrganizationId,
+  automationId: AutomationId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () =>
+      callApi((client) =>
+        client.automations.publish({
+          params: { automationId, organizationId },
+        })
+      ),
+    onSuccess: async (published) => {
+      await syncAutomationCache(queryClient, organizationId, published);
+      void queryClient.invalidateQueries({
+        queryKey: [
+          ...automationsKey(organizationId),
+          "step-counts",
+          automationId,
+        ],
+      });
+    },
+  });
+};
+
+/** Pauses an active Automation. */
+export const usePauseAutomation = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (automationId: AutomationId) =>
+      callApi((client) =>
+        client.automations.pause({ params: { automationId, organizationId } })
+      ),
+    onSuccess: (paused) =>
+      syncAutomationCache(queryClient, organizationId, paused),
+  });
+};
+
+/** Resumes a paused Automation. */
+export const useResumeAutomation = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (automationId: AutomationId) =>
+      callApi((client) =>
+        client.automations.resume({ params: { automationId, organizationId } })
+      ),
+    onSuccess: (resumed) =>
+      syncAutomationCache(queryClient, organizationId, resumed),
+  });
+};
+
+/** Permanently archives an Automation and exits waiting Runs. */
+export const useArchiveAutomation = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (automationId: AutomationId) =>
+      callApi((client) =>
+        client.automations.archive({ params: { automationId, organizationId } })
+      ),
+    onSuccess: async (archived) => {
+      await syncAutomationCache(queryClient, organizationId, archived);
+      void queryClient.invalidateQueries({
+        queryKey: runsKey(organizationId, archived.id),
+      });
+    },
+  });
+};
+
+/** Deletes a draft Automation that has never been published. */
+export const useDeleteAutomation = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (automationId: AutomationId) =>
+      callApi((client) =>
+        client.automations
+          .remove({ params: { automationId, organizationId } })
+          .pipe(Effect.catchTag("AutomationNotFound", () => Effect.void))
+      ),
+    onSuccess: async (_data, deletedId) => {
+      queryClient.removeQueries({
+        queryKey: automationKey(organizationId, deletedId),
+      });
+      await updateQueryData<readonly AutomationSummary[]>(
+        queryClient,
+        listKey(organizationId),
+        (cached) =>
+          cached === undefined
+            ? cached
+            : cached.filter((item) => item.id !== deletedId)
+      );
+      void queryClient.invalidateQueries({ queryKey: listKey(organizationId) });
+    },
+  });
+};
+
+/** Live per-step aggregate counts for a published Automation version. */
+export const useAutomationStepCounts = (
+  organizationId: OrganizationId,
+  automationId: AutomationId,
+  versionId: AutomationVersionId | undefined,
+  enabled: boolean
+) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.automations.getStepCounts({
+            params: { automationId, organizationId },
+            query: versionId === undefined ? {} : { versionId },
+          }),
+        signal
+      ),
+    queryKey: stepCountsKey(organizationId, automationId, versionId),
+  });
+
+interface RunsQueryInput {
+  readonly after?: AutomationRunId;
+  readonly before?: AutomationRunId;
+  readonly email?: string;
+  readonly status?: AutomationRunStatus;
+  readonly versionId?: AutomationVersionId;
+}
+
+interface CompactRunsQuery {
+  after?: AutomationRunId;
+  before?: AutomationRunId;
+  email?: string;
+  status?: AutomationRunStatus;
+  versionId?: AutomationVersionId;
+}
+
+const compactRunsQuery = (query: RunsQueryInput) => {
+  const cleaned: CompactRunsQuery = {};
+
+  if (query.after !== undefined) {
+    cleaned.after = query.after;
+  }
+
+  if (query.before !== undefined) {
+    cleaned.before = query.before;
+  }
+
+  if (query.email !== undefined) {
+    cleaned.email = query.email;
+  }
+
+  if (query.status !== undefined) {
+    cleaned.status = query.status;
+  }
+
+  if (query.versionId !== undefined) {
+    cleaned.versionId = query.versionId;
+  }
+
+  return cleaned;
+};
+
+/** Cursor-paged Runs for an Automation, newest first. */
+export const useAutomationRuns = (
+  organizationId: OrganizationId,
+  automationId: AutomationId,
+  query: RunsQueryInput,
+  enabled: boolean
+) => {
+  const cleaned = compactRunsQuery(query);
+
+  return useQuery({
+    enabled,
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.automations.listRuns({
+            params: { automationId, organizationId },
+            query: cleaned,
+          }),
+        signal
+      ),
+    queryKey: [...runsKey(organizationId, automationId), cleaned],
+  });
+};
+
+/** Executed Step history for a single Automation Run. */
+export const useAutomationRunSteps = (
+  organizationId: OrganizationId,
+  automationId: AutomationId,
+  runId: AutomationRunId | undefined
+) =>
+  useQuery({
+    enabled: runId !== undefined,
+    queryFn: ({ signal }) => {
+      if (runId === undefined) {
+        return Promise.resolve([]);
+      }
+
+      return callApi(
+        (client) =>
+          client.automations.getRunSteps({
+            params: { automationId, organizationId, runId },
+          }),
+        signal
+      );
+    },
+    queryKey:
+      runId === undefined
+        ? [...automationsKey(organizationId), "run-steps", automationId, "none"]
+        : runStepsKey(organizationId, automationId, runId),
+  });

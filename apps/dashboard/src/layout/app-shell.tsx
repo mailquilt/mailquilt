@@ -10,6 +10,7 @@ import {
   useTags,
 } from "../audience/audience-api.ts";
 import { AccountMenu } from "../auth/account-menu.tsx";
+import { useAutomations } from "../automations/automations-api.ts";
 import { useCampaignPage } from "../campaigns/campaigns-api.ts";
 import { useSendingDomains } from "../domains/domains-api.ts";
 import { UpdateAvailableBanner } from "../instance/update-available-banner.tsx";
@@ -48,6 +49,8 @@ const OrganizationNavigation = ({
 }: {
   organizationId: OrganizationId;
 }) => {
+  const automations = useAutomations(organizationId, NAV_COUNT_OPTIONS);
+
   const campaigns = useCampaignPage(
     organizationId,
     EMPTY_SEARCH,
@@ -88,6 +91,7 @@ const OrganizationNavigation = ({
   return (
     <Navigation
       counts={{
+        automations: automations.data?.length,
         campaigns: campaigns.data?.total,
         contactFields: contactFields.data?.length,
         contacts: contacts.data?.total,

@@ -1,0 +1,908 @@
+/* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: responsive CSS Grid tables use explicit table/rowgroup/row/columnheader/cell ARIA roles so mobile restacking preserves table semantics in Safari. */
+import { Button, Input } from "@cloudflare/kumo";
+import type {
+  Automation,
+  AutomationRun,
+  AutomationRunId,
+  AutomationRunStatus,
+  AutomationRunStep,
+  AutomationRunStepStatus,
+  AutomationStep,
+  AutomationVersionId,
+  Organization,
+  StepId,
+} from "@repo/domain";
+import { Link } from "@tanstack/react-router";
+import { Array as Arr, DateTime, Order, Predicate } from "effect";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
+import { formatDateTime, formatDay } from "../audience/format.ts";
+import { LabeledSelect } from "../audience/labeled-select.tsx";
+import { ArrowSquareOutIcon, CaretRightIcon, XIcon } from "../icons/icons.tsx";
+import { Breakable } from "../layout/breakable.tsx";
+import { CursorPager } from "../layout/cursor-pager.tsx";
+import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import { TableRegion } from "../layout/table-region.tsx";
+import { describeStep, STEP_KIND_LABELS } from "./automation-dag.ts";
+import type { AutomationLookup } from "./automation-dag.ts";
+import type { AutomationDetailSearch } from "./automation-search.ts";
+import { RunStatusLabel, RunStepStatusBlock } from "./automation-status.tsx";
+import { useAutomationRuns, useAutomationRunSteps } from "./automations-api.ts";
+
+const ALL_STATUS = "__all_status__";
+const ALL_VERSIONS = "__all_versions__";
+
+const RUN_STATUSES: readonly AutomationRunStatus[] = [
+  "running",
+  "waiting",
+  "paused",
+  "completed",
+  "exited",
+  "failed",
+];
+
+type RunStatusSelectKey = typeof ALL_STATUS | AutomationRunStatus;
+
+const RUN_STATUS_ITEMS: Record<RunStatusSelectKey, string> = {
+  [ALL_STATUS]: "All statuses",
+  completed: "Completed",
+  exited: "Exited",
+  failed: "Failed",
+  paused: "Paused",
+  running: "Running",
+  waiting: "Waiting",
+};
+
+const RUN_STEP_STATUS_LABELS: Record<AutomationRunStepStatus, string> = {
+  completed: "Completed",
+  failed: "Failed",
+  skipped: "Skipped",
+  waiting: "Waiting",
+};
+
+const isRunStatus = (value: string): value is AutomationRunStatus =>
+  RUN_STATUSES.some((candidate) => candidate === value);
+
+const stepLabelById = (
+  stepId: StepId | null,
+  steps: readonly AutomationStep[],
+  lookup: AutomationLookup,
+  runStatus?: AutomationRunStatus
+) => {
+  if (stepId === null) {
+    if (runStatus !== undefined) {
+      return RUN_STATUS_ITEMS[runStatus];
+    }
+
+    return "Completed";
+  }
+
+  const found = steps.find((step) => step.id === stepId);
+
+  if (found === undefined) {
+    return stepId;
+  }
+
+  const described = describeStep(found, steps, lookup);
+
+  return `${STEP_KIND_LABELS[found.kind]}: ${described.title}`;
+};
+
+const RunStepDetail = ({
+  detail,
+  isFailed,
+}: {
+  readonly detail: string | null;
+  readonly isFailed: boolean;
+}) => {
+  if (detail === null) {
+    return null;
+  }
+
+  if (isFailed) {
+    return (
+      <div className="mt-2 rounded-lg border border-(--mq-danger-border) bg-(--mq-danger-bg) px-3 py-2 text-xs leading-relaxed break-words text-(--mq-danger-text)">
+        {detail}
+      </div>
+    );
+  }
+
+  return (
+    <p className="mt-0.5 text-xs leading-relaxed break-words text-kumo-subtle">
+      {detail}
+    </p>
+  );
+};
+
+const RunStepHistoryList = ({
+  allSteps,
+  history,
+  isFetching,
+  lookup,
+  onRetry,
+  state,
+}: {
+  readonly allSteps: readonly AutomationStep[];
+  readonly history: readonly AutomationRunStep[];
+  readonly isFetching: boolean;
+  readonly lookup: AutomationLookup;
+  readonly onRetry: () => void;
+  readonly state: "error" | "loading" | "ready";
+}) => {
+  if (state === "loading") {
+    return (
+      <div className="flex flex-col items-center justify-center py-10">
+        <PatchLoader />
+        <span className="sr-only">Loading step history</span>
+      </div>
+    );
+  }
+
+  if (state === "error") {
+    return (
+      <LoadFailed
+        onRetry={onRetry}
+        retrying={isFetching}
+        title="Step history didn’t load"
+      />
+    );
+  }
+
+  if (history.length === 0) {
+    return (
+      <p className="py-6 text-sm text-kumo-subtle">
+        No steps have been recorded for this run yet.
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <p className="mb-3.5 text-xs font-medium text-kumo-subtle">
+        Step history ({history.length} {history.length === 1 ? "step" : "steps"}{" "}
+        recorded)
+      </p>
+      <ol className="m-0 list-none p-0">
+        {history.map((entry, index) => {
+          const isLast = index === history.length - 1;
+          const title = stepLabelById(entry.stepId, allSteps, lookup);
+          const isFailed = entry.status === "failed";
+          const timestamp = DateTime.toEpochMillis(entry.executedAt);
+
+          return (
+            <li
+              className={`grid grid-cols-[18px_minmax(0,1fr)] gap-3 ${isLast ? "" : "pb-4.5"}`}
+              key={`${entry.stepId}:${timestamp}`}
+            >
+              <div className="flex flex-col items-center">
+                <div className="mt-1">
+                  <RunStepStatusBlock status={entry.status} />
+                </div>
+                {isLast ? null : <div className="mq-history-seam" />}
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                  <p className="text-sm leading-snug font-medium break-words text-kumo-strong">
+                    {title}
+                  </p>
+                  <span
+                    className={`shrink-0 text-xs font-medium ${
+                      isFailed ? "text-kumo-danger" : "text-kumo-subtle"
+                    }`}
+                  >
+                    {RUN_STEP_STATUS_LABELS[entry.status]}
+                  </span>
+                </div>
+                <RunStepDetail detail={entry.detail} isFailed={isFailed} />
+                <p className="mt-1 text-xs text-kumo-subtle tabular-nums">
+                  {formatDateTime(entry.executedAt)}
+                </p>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </>
+  );
+};
+
+const RunHistoryInspector = ({
+  allSteps,
+  automation,
+  lookup,
+  onClose,
+  organization,
+  returnFocusRef,
+  run,
+}: {
+  readonly allSteps: readonly AutomationStep[];
+  readonly automation: Automation;
+  readonly lookup: AutomationLookup;
+  readonly onClose: () => void;
+  readonly organization: Organization;
+  readonly returnFocusRef: React.RefObject<HTMLElement | null>;
+  readonly run: AutomationRun;
+}) => {
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  const stepsQuery = useAutomationRunSteps(
+    organization.id,
+    automation.id,
+    run.id
+  );
+
+  useEffect(() => {
+    closeRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        document.querySelector("[data-popup-open]") === null
+      ) {
+        event.preventDefault();
+        onClose();
+        returnFocusRef.current?.focus();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose, returnFocusRef]);
+
+  const handleClose = () => {
+    onClose();
+    returnFocusRef.current?.focus();
+  };
+
+  let historyState: "error" | "loading" | "ready" = "ready";
+
+  if (loadingFirstTime(stepsQuery)) {
+    historyState = "loading";
+  } else if (failedWithoutRealData(stepsQuery)) {
+    historyState = "error";
+  }
+
+  return (
+    <>
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 z-60 bg-(--mq-scrim) lg:hidden"
+        onClick={handleClose}
+      />
+      <aside aria-label="Run step history" className="mq-auto-inspector">
+        <span
+          aria-hidden="true"
+          className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line lg:hidden"
+        />
+
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-lg:px-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-display-xs font-semibold break-words text-kumo-strong">
+              <Breakable value={run.contactEmail} />
+            </h2>
+            <Link
+              className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-kumo-strong underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
+              params={{ contactId: run.contactId }}
+              to="/contacts/$contactId"
+            >
+              <span>View contact profile</span>
+              <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
+            </Link>
+            <div className="mt-2 flex flex-wrap items-center gap-2.5 text-xs text-kumo-subtle">
+              <RunStatusLabel status={run.status} />
+              <span className="inline-flex h-5.5 items-center rounded border border-kumo-hairline bg-kumo-elevated px-1.5 text-xs font-medium text-kumo-subtle tabular-nums">
+                v{run.versionNumber}
+              </span>
+              <span>Started {formatDay(run.startedAt)}</span>
+            </div>
+          </div>
+
+          <Button
+            aria-label="Close step history"
+            onClick={handleClose}
+            ref={closeRef}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            <XIcon aria-hidden="true" className="size-4" />
+          </Button>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 max-lg:px-4">
+          <RunStepHistoryList
+            allSteps={allSteps}
+            history={stepsQuery.data ?? []}
+            isFetching={stepsQuery.isFetching}
+            lookup={lookup}
+            onRetry={() => {
+              void stepsQuery.refetch();
+            }}
+            state={historyState}
+          />
+        </div>
+
+        <div className="shrink-0 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom lg:hidden">
+          <Button
+            className="h-11 w-full justify-center text-base"
+            onClick={handleClose}
+            type="button"
+            variant="secondary"
+          >
+            Close
+          </Button>
+        </div>
+      </aside>
+    </>
+  );
+};
+
+const mergeSeenVersions = (
+  seen: Readonly<Record<string, number>>,
+  runs: readonly AutomationRun[] | undefined
+) => {
+  if (runs === undefined || runs.length === 0) {
+    return seen;
+  }
+
+  let changed = false;
+  const entries = new Map<string, number>(Object.entries(seen));
+
+  for (const run of runs) {
+    if (entries.get(run.versionId) !== run.versionNumber) {
+      entries.set(run.versionId, run.versionNumber);
+      changed = true;
+    }
+  }
+
+  return changed ? Object.fromEntries(entries) : seen;
+};
+
+const collectVersionOptions = (
+  publishedVersion: Automation["publishedVersion"],
+  seenVersions: Readonly<Record<string, number>>,
+  runs: readonly AutomationRun[] | undefined
+) => {
+  const versions = new Map<AutomationVersionId, number>();
+
+  for (const [id, num] of Object.entries(seenVersions)) {
+    // SAFETY: seenVersions keys are recorded exclusively from AutomationRun.versionId values.
+    versions.set(id as AutomationVersionId, num);
+  }
+
+  if (publishedVersion !== null) {
+    versions.set(publishedVersion.id, publishedVersion.versionNumber);
+  }
+
+  for (const run of runs ?? []) {
+    versions.set(run.versionId, run.versionNumber);
+  }
+
+  return Arr.sort(
+    [...versions.entries()],
+    Order.mapInput(
+      Order.Number,
+      (entry: readonly [AutomationVersionId, number]) => -entry[1]
+    )
+  );
+};
+
+const buildVersionSelectItems = (
+  versionOptions: readonly (readonly [AutomationVersionId, number])[],
+  selectedVersionId: AutomationVersionId | undefined,
+  hasUnknownSelectedVersion: boolean
+) => {
+  const entries: (readonly [string, string])[] = [
+    [ALL_VERSIONS, "All versions"],
+    ...versionOptions.map(([id, num]) => [id, `Version ${num}`] as const),
+  ];
+
+  if (hasUnknownSelectedVersion && selectedVersionId !== undefined) {
+    entries.push([selectedVersionId, "Selected version"]);
+  }
+
+  return Object.fromEntries(entries);
+};
+
+const collectAllSteps = (automation: Automation) => {
+  const map = new Map<StepId, AutomationStep>();
+
+  if (automation.publishedVersion !== null) {
+    for (const step of automation.publishedVersion.steps) {
+      map.set(step.id, step);
+    }
+  }
+
+  for (const step of automation.draftDefinition.steps) {
+    if (!map.has(step.id)) {
+      map.set(step.id, step);
+    }
+  }
+
+  return [...map.values()];
+};
+
+const RunsFiltersForm = ({
+  emailInput,
+  hasUnknownSelectedVersion,
+  onEmailInputChange,
+  onSearchChange,
+  onSubmitEmail,
+  search,
+  versionItems,
+  versionOptions,
+}: {
+  readonly emailInput: string;
+  readonly hasUnknownSelectedVersion: boolean;
+  readonly onEmailInputChange: (value: string) => void;
+  readonly onSearchChange: (next: AutomationDetailSearch) => void;
+  readonly onSubmitEmail: () => void;
+  readonly search: AutomationDetailSearch;
+  readonly versionItems: Readonly<Record<string, string>>;
+  readonly versionOptions: readonly (readonly [AutomationVersionId, number])[];
+}) => (
+  <form
+    className="mb-3.5 flex flex-wrap items-center gap-2"
+    onSubmit={(event) => {
+      event.preventDefault();
+      onSubmitEmail();
+    }}
+  >
+    <Input
+      aria-label="Search by contact email"
+      className="w-full max-sm:h-11 max-sm:text-lg sm:w-60 pointer-coarse:h-11 pointer-coarse:text-lg"
+      onChange={(event) => {
+        const nextValue = event.target.value;
+        onEmailInputChange(nextValue);
+
+        if (nextValue === "" && search.email !== undefined) {
+          onSearchChange({
+            ...search,
+            after: undefined,
+            before: undefined,
+            email: undefined,
+          });
+        }
+      }}
+      placeholder="Search by contact email"
+      type="search"
+      value={emailInput}
+    />
+
+    <div className="w-full sm:w-40">
+      <LabeledSelect
+        aria-label="Filter by status"
+        className="w-full"
+        items={RUN_STATUS_ITEMS}
+        onValueChange={(value) => {
+          if (!Predicate.isString(value)) {
+            return;
+          }
+
+          const nextStatus =
+            value !== ALL_STATUS && isRunStatus(value) ? value : undefined;
+
+          onSearchChange({
+            ...search,
+            after: undefined,
+            before: undefined,
+            status: nextStatus,
+          });
+        }}
+        value={search.status ?? ALL_STATUS}
+      >
+        <LabeledSelect.Option value={ALL_STATUS}>
+          All statuses
+        </LabeledSelect.Option>
+        {RUN_STATUSES.map((status) => (
+          <LabeledSelect.Option key={status} value={status}>
+            {RUN_STATUS_ITEMS[status]}
+          </LabeledSelect.Option>
+        ))}
+      </LabeledSelect>
+    </div>
+
+    {versionOptions.length > 0 || hasUnknownSelectedVersion ? (
+      <div className="w-full sm:w-40">
+        <LabeledSelect
+          aria-label="Filter by version"
+          className="w-full"
+          items={versionItems}
+          onValueChange={(value) => {
+            if (!Predicate.isString(value)) {
+              return;
+            }
+
+            if (value === ALL_VERSIONS) {
+              onSearchChange({
+                ...search,
+                after: undefined,
+                before: undefined,
+                versionId: undefined,
+              });
+
+              return;
+            }
+
+            const matched = versionOptions.find(([id]) => id === value);
+
+            onSearchChange({
+              ...search,
+              after: undefined,
+              before: undefined,
+              versionId: matched?.[0] ?? search.versionId,
+            });
+          }}
+          value={search.versionId ?? ALL_VERSIONS}
+        >
+          <LabeledSelect.Option value={ALL_VERSIONS}>
+            All versions
+          </LabeledSelect.Option>
+          {versionOptions.map(([id, num]) => (
+            <LabeledSelect.Option key={id} value={id}>
+              Version {num}
+            </LabeledSelect.Option>
+          ))}
+          {hasUnknownSelectedVersion && search.versionId !== undefined ? (
+            <LabeledSelect.Option value={search.versionId}>
+              Selected version
+            </LabeledSelect.Option>
+          ) : null}
+        </LabeledSelect>
+      </div>
+    ) : null}
+
+    <Button size="sm" type="submit" variant="secondary">
+      Search
+    </Button>
+  </form>
+);
+
+const hasActiveRunFilters = (search: AutomationDetailSearch) =>
+  search.email !== undefined ||
+  search.status !== undefined ||
+  search.versionId !== undefined;
+
+const RunsEmptyView = ({
+  isDraft,
+  onBackToFlow,
+}: {
+  readonly isDraft: boolean;
+  readonly onBackToFlow: () => void;
+}) => (
+  <div className="p-5 sm:p-6">
+    <TableRegion bordered label="Automation runs">
+      <EmptyState
+        actions={
+          <Button onClick={onBackToFlow} type="button" variant="primary">
+            Back to flow
+          </Button>
+        }
+        description={
+          isDraft
+            ? "Publish this automation to start enrolling contacts. Each contact’s progress and step history will appear here."
+            : "No contacts have entered this automation yet. Runs and step history will appear here as soon as the trigger fires."
+        }
+        title="No runs yet"
+      />
+    </TableRegion>
+  </div>
+);
+
+/**
+ * Runs tab for `/automations/$automationId?tab=runs`: cursor-paged Runs table
+ * with email search, status filter, version filter, and slide-over/bottom-sheet
+ * Run step-history inspector.
+ */
+export const AutomationRunsView = ({
+  automation,
+  lookup,
+  onBackToFlow,
+  onSearchChange,
+  organization,
+  search,
+}: {
+  readonly automation: Automation;
+  readonly lookup: AutomationLookup;
+  readonly onBackToFlow: () => void;
+  readonly onSearchChange: (next: AutomationDetailSearch) => void;
+  readonly organization: Organization;
+  readonly search: AutomationDetailSearch;
+}) => {
+  const [emailInput, setEmailInput] = useState(search.email ?? "");
+  const [prevSearchEmail, setPrevSearchEmail] = useState(search.email);
+
+  const [selectedRunId, setSelectedRunId] = useState<AutomationRunId | null>(
+    null
+  );
+
+  const [seenVersions, setSeenVersions] = useState<
+    Readonly<Record<string, number>>
+  >({});
+
+  const selectedRowRef = useRef<HTMLElement | null>(null);
+
+  if (prevSearchEmail !== search.email) {
+    setPrevSearchEmail(search.email);
+    setEmailInput(search.email ?? "");
+  }
+
+  const runsQuery = useAutomationRuns(
+    organization.id,
+    automation.id,
+    {
+      after: search.after,
+      before: search.before,
+      email: search.email,
+      status: search.status,
+      versionId: search.versionId,
+    },
+    true
+  );
+
+  const nextSeenVersions = mergeSeenVersions(
+    seenVersions,
+    runsQuery.data?.runs
+  );
+
+  if (nextSeenVersions !== seenVersions) {
+    setSeenVersions(nextSeenVersions);
+  }
+
+  const allSteps = useMemo(() => collectAllSteps(automation), [automation]);
+
+  const versionOptions = useMemo(
+    () =>
+      collectVersionOptions(
+        automation.publishedVersion,
+        seenVersions,
+        runsQuery.data?.runs
+      ),
+    [automation.publishedVersion, runsQuery.data?.runs, seenVersions]
+  );
+
+  const hasUnknownSelectedVersion =
+    search.versionId !== undefined &&
+    !versionOptions.some(([id]) => id === search.versionId);
+
+  const versionItems = useMemo(
+    () =>
+      buildVersionSelectItems(
+        versionOptions,
+        search.versionId,
+        hasUnknownSelectedVersion
+      ),
+    [hasUnknownSelectedVersion, search.versionId, versionOptions]
+  );
+
+  const hasFilters = hasActiveRunFilters(search);
+
+  if (loadingFirstTime(runsQuery)) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center p-12">
+        <PatchLoader />
+        <span className="sr-only">Loading automation runs</span>
+      </div>
+    );
+  }
+
+  if (failedWithoutRealData(runsQuery) || runsQuery.data === undefined) {
+    return (
+      <div className="p-6">
+        <TableRegion bordered label="Automation runs">
+          <LoadFailed
+            onRetry={() => {
+              void runsQuery.refetch();
+            }}
+            retrying={runsQuery.isFetching}
+            title="Automation runs didn’t load"
+          />
+        </TableRegion>
+      </div>
+    );
+  }
+
+  const page = runsQuery.data;
+
+  const activeRun =
+    selectedRunId === null
+      ? null
+      : (page.runs.find((run) => run.id === selectedRunId) ?? null);
+
+  if (page.total === 0 && !hasFilters) {
+    return (
+      <RunsEmptyView
+        isDraft={automation.status === "draft"}
+        onBackToFlow={onBackToFlow}
+      />
+    );
+  }
+
+  const applyEmailSearch = () => {
+    const trimmed = emailInput.trim();
+    onSearchChange({
+      ...search,
+      after: undefined,
+      before: undefined,
+      email: trimmed === "" ? undefined : trimmed,
+    });
+  };
+
+  return (
+    <div
+      className="mq-runs-workspace"
+      data-inspector={activeRun === null ? "closed" : "open"}
+    >
+      <div className="min-w-0 p-4 pb-12 sm:px-6 sm:py-5">
+        <RunsFiltersForm
+          emailInput={emailInput}
+          hasUnknownSelectedVersion={hasUnknownSelectedVersion}
+          onEmailInputChange={setEmailInput}
+          onSearchChange={onSearchChange}
+          onSubmitEmail={applyEmailSearch}
+          search={search}
+          versionItems={versionItems}
+          versionOptions={versionOptions}
+        />
+
+        <TableRegion
+          bordered
+          busy={runsQuery.isPlaceholderData}
+          footer={
+            page.runs.length === 0 ? undefined : (
+              <CursorPager
+                label="Pages of automation runs"
+                loading={runsQuery.isPlaceholderData}
+                next={page.next}
+                onPage={(cursor) => {
+                  onSearchChange({
+                    ...search,
+                    after: "after" in cursor ? cursor.after : undefined,
+                    before: "before" in cursor ? cursor.before : undefined,
+                  });
+                }}
+                previous={page.previous}
+                shown={page.runs.length}
+                start={page.start}
+                total={page.total}
+              />
+            )
+          }
+          label="Automation runs"
+        >
+          {page.runs.length === 0 ? (
+            <div className="px-6 py-12 text-center">
+              <p className="text-sm font-medium text-kumo-strong">
+                No matching runs
+              </p>
+              <p className="mt-1 text-sm text-kumo-subtle">
+                Try clearing your email search or filters.
+              </p>
+            </div>
+          ) : (
+            <div aria-label="Automation runs" role="table">
+              <div
+                className="hidden border-b border-kumo-hairline bg-kumo-elevated sm:block"
+                role="rowgroup"
+              >
+                <div
+                  className="grid grid-cols-[minmax(0,1.4fr)_7.5rem_4.5rem_minmax(0,1.2fr)_7.5rem_1.5rem] items-center gap-3 px-4 py-2.5 text-xs font-medium text-kumo-subtle"
+                  role="row"
+                >
+                  <div role="columnheader">Contact</div>
+                  <div role="columnheader">Status</div>
+                  <div role="columnheader">Version</div>
+                  <div role="columnheader">Current step</div>
+                  <div className="text-right" role="columnheader">
+                    Updated
+                  </div>
+                  <div role="columnheader">
+                    <span className="sr-only">Inspect</span>
+                  </div>
+                </div>
+              </div>
+
+              <div role="rowgroup">
+                {page.runs.map((run) => {
+                  const isSelected = activeRun?.id === run.id;
+
+                  const currentStepText = stepLabelById(
+                    run.currentStepId,
+                    allSteps,
+                    lookup,
+                    run.status
+                  );
+
+                  const updatedText = formatDay(run.updatedAt);
+
+                  return (
+                    <div
+                      aria-selected={isSelected}
+                      className="mq-run-row relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-kumo-hairline px-4 py-3 last:border-b-0 hover:bg-kumo-elevated has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-kumo-focus sm:grid-cols-[minmax(0,1.4fr)_7.5rem_4.5rem_minmax(0,1.2fr)_7.5rem_1.5rem] sm:gap-3"
+                      data-selected={isSelected ? "true" : undefined}
+                      key={run.id}
+                      role="row"
+                    >
+                      <div className="min-w-0" role="cell">
+                        <button
+                          aria-label={`Inspect run for ${run.contactEmail}, ${RUN_STATUS_ITEMS[run.status]}`}
+                          className="block w-full cursor-pointer text-left after:absolute after:inset-0 focus-visible:outline-none"
+                          onClick={(event) => {
+                            selectedRowRef.current = event.currentTarget;
+                            setSelectedRunId(run.id);
+                          }}
+                          type="button"
+                        >
+                          <span className="block truncate font-medium text-kumo-strong">
+                            <Breakable value={run.contactEmail} />
+                          </span>
+                          <span className="mt-0.5 block truncate text-xs text-kumo-subtle sm:hidden">
+                            v{run.versionNumber}, {currentStepText},{" "}
+                            {updatedText}
+                          </span>
+                        </button>
+                      </div>
+
+                      <div
+                        className="flex justify-end sm:justify-start"
+                        role="cell"
+                      >
+                        <RunStatusLabel status={run.status} />
+                      </div>
+
+                      <div className="hidden sm:block" role="cell">
+                        <span className="inline-flex h-5.5 items-center rounded border border-kumo-hairline bg-kumo-elevated px-1.5 text-xs font-medium text-kumo-subtle tabular-nums">
+                          v{run.versionNumber}
+                        </span>
+                      </div>
+
+                      <div
+                        className="hidden min-w-0 truncate text-sm text-kumo-default sm:block"
+                        role="cell"
+                      >
+                        {currentStepText}
+                      </div>
+
+                      <div
+                        className="hidden text-right text-xs text-kumo-subtle tabular-nums sm:block"
+                        role="cell"
+                      >
+                        {updatedText}
+                      </div>
+
+                      <div
+                        className={`hidden justify-end sm:flex ${isSelected ? "text-kumo-strong" : "text-kumo-subtle"}`}
+                        role="cell"
+                      >
+                        <CaretRightIcon aria-hidden="true" className="size-4" />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </TableRegion>
+      </div>
+
+      {activeRun === null ? null : (
+        <RunHistoryInspector
+          allSteps={allSteps}
+          automation={automation}
+          key={activeRun.id}
+          lookup={lookup}
+          onClose={() => setSelectedRunId(null)}
+          organization={organization}
+          returnFocusRef={selectedRowRef}
+          run={activeRun}
+        />
+      )}
+    </div>
+  );
+};

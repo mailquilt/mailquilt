@@ -513,6 +513,11 @@ describe("lists page", () => {
     expect(blockersList.textContent).toContain("Welcome series");
     expect(blockersList.textContent).toContain("Active automation");
     expect(
+      within(blockersList)
+        .getByRole("link", { name: "Open" })
+        .getAttribute("href")
+    ).toBe("/automations/aut_01h455vb4pex5vsknk084sn02q");
+    expect(
       screen.getByText(
         "Active or paused automations still trigger on this list. Archive them or change their trigger first, then try deleting this list again."
       )

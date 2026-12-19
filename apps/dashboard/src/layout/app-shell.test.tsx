@@ -52,6 +52,7 @@ const signedIn = [
 ];
 
 const quietOrganization = [
+  http.get(`${ORGANIZATION}/automations`, () => HttpResponse.json([])),
   http.get(`${ORGANIZATION}/campaigns`, () =>
     HttpResponse.json({
       campaigns: [],

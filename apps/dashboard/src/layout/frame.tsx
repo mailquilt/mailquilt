@@ -7,6 +7,7 @@ import { formatCount } from "../audience/format.ts";
 import { MailquiltLogo, MailquiltMark } from "../brand/logo.tsx";
 import {
   EnvelopeBlockIcon,
+  FlowchartIcon,
   GlobeHemisphereWestIcon,
   HardDrivesIcon,
   HouseIcon,
@@ -21,6 +22,7 @@ import { OrganizationPatch } from "../organizations/organization-patch.tsx";
 import { PageAreaLoading } from "./page-states.tsx";
 
 type CountedPage =
+  | "automations"
   | "campaigns"
   | "contactFields"
   | "contacts"
@@ -117,6 +119,12 @@ const NAV: readonly {
         href: "/campaigns",
         icon: MegaphoneIcon,
         label: "Campaigns",
+      },
+      {
+        counted: "automations",
+        href: "/automations",
+        icon: FlowchartIcon,
+        label: "Automations",
       },
       {
         counted: "templates",

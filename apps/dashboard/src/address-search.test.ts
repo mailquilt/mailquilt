@@ -13,6 +13,10 @@ const OLDER_TEMPLATE = "tpl_01h455vb4pex5vsknk084sn02p";
 const IMPORT_JOB = "imp_01h455vb4pex5vsknk084sn02q";
 const SUPPRESSION = "sup_01h455vb4pex5vsknk084sn02q";
 const OLDER_SUPPRESSION = "sup_01h455vb4pex5vsknk084sn02p";
+const AUTOMATION = "aut_01h455vb4pex5vsknk084sn02q";
+const AUTOMATION_RUN = "aur_01h455vb4pex5vsknk084sn02q";
+const OLDER_AUTOMATION_RUN = "aur_01h455vb4pex5vsknk084sn02p";
+const AUTOMATION_VERSION = "auv_01h455vb4pex5vsknk084sn02q";
 
 const searchRoutePaths = () => {
   const router = createRouter({
@@ -265,6 +269,29 @@ const SEARCH_CASES = [
     "/reset-password?error=EXPIRED_TOKEN",
     "/reset-password?error=EXPIRED_TOKEN",
     { error: "EXPIRED_TOKEN" },
+  ],
+  [
+    "an unknown automation detail tab and status",
+    `/automations/${AUTOMATION}?tab=bogus&status=bogus`,
+    `/automations/${AUTOMATION}`,
+    {},
+  ],
+  [
+    "both automation runs cursors",
+    `/automations/${AUTOMATION}?tab=runs&after=${OLDER_AUTOMATION_RUN}&before=${AUTOMATION_RUN}`,
+    `/automations/${AUTOMATION}?tab=runs&after=${OLDER_AUTOMATION_RUN}`,
+    { after: OLDER_AUTOMATION_RUN, tab: "runs" },
+  ],
+  [
+    "a valid automation runs search",
+    `/automations/${AUTOMATION}?email=ada&status=waiting&tab=runs&versionId=${AUTOMATION_VERSION}`,
+    `/automations/${AUTOMATION}?email=ada&status=waiting&tab=runs&versionId=${AUTOMATION_VERSION}`,
+    {
+      email: "ada",
+      status: "waiting",
+      tab: "runs",
+      versionId: AUTOMATION_VERSION,
+    },
   ],
 ] as const;
 

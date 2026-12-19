@@ -1,0 +1,373 @@
+import { AutomationIdSchema, Organization } from "@repo/domain";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Schema } from "effect";
+import { http, HttpResponse } from "msw";
+import { useState } from "react";
+import { describe, expect, it } from "vitest";
+
+import {
+  ACME,
+  renderWithOrganizations,
+} from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
+import { AutomationDetailPage } from "./automation-detail-page.tsx";
+import type { AutomationDetailSearch } from "./automation-search.ts";
+
+const organization = Schema.decodeUnknownSync(Organization)(ACME);
+const AUT_ID = AutomationIdSchema.make("aut_01h455vb4pex5vsknk084sn02q");
+
+const ACTIVE_AUTOMATION = {
+  createdAt: "2026-11-10T09:00:00.000Z",
+  draftDefinition: {
+    entryStepId: "send_1",
+    steps: [
+      {
+        fromEmail: "hello@fernhillcoffee.com",
+        fromName: "Fernhill Coffee",
+        html: "<p>Welcome!</p>",
+        id: "send_1",
+        kind: "send",
+        nextStepId: "wait_1",
+        providerConnectionId: null,
+        replyTo: null,
+        subject: "Welcome to Fernhill Coffee",
+        text: null,
+        trackClicks: true,
+        trackOpens: false,
+      },
+      {
+        id: "wait_1",
+        kind: "wait",
+        nextStepId: null,
+        schedule: { amount: 3, kind: "duration", unit: "days" },
+      },
+    ],
+    trigger: {
+      kind: "list_joined",
+      listId: "lst_01h455vb4pex5vsknk084sn02q",
+      reEntry: "once",
+    },
+  },
+  id: AUT_ID,
+  name: "New contact welcome",
+  providerConnectionId: null,
+  publishedVersion: {
+    automationId: AUT_ID,
+    createdAt: "2026-11-10T10:00:00.000Z",
+    entryStepId: "send_1",
+    id: "auv_01h455vb4pex5vsknk084sn02q",
+    steps: [
+      {
+        fromEmail: "hello@fernhillcoffee.com",
+        fromName: "Fernhill Coffee",
+        html: "<p>Welcome!</p>",
+        id: "send_1",
+        kind: "send",
+        nextStepId: "wait_1",
+        providerConnectionId: null,
+        replyTo: null,
+        subject: "Welcome to Fernhill Coffee",
+        text: null,
+        trackClicks: true,
+        trackOpens: false,
+      },
+      {
+        id: "wait_1",
+        kind: "wait",
+        nextStepId: null,
+        schedule: { amount: 3, kind: "duration", unit: "days" },
+      },
+    ],
+    trigger: {
+      kind: "list_joined",
+      listId: "lst_01h455vb4pex5vsknk084sn02q",
+      reEntry: "once",
+    },
+    versionNumber: 2,
+  },
+  publishedVersionId: "auv_01h455vb4pex5vsknk084sn02q",
+  status: "active",
+  updatedAt: "2026-11-10T10:00:00.000Z",
+};
+
+const RUN_FAILED = {
+  automationId: AUT_ID,
+  completedAt: null,
+  contactEmail: "tomasz.nowak@espresso.pl",
+  contactId: "cnt_01h455vb4pex5vsknk084sn02q",
+  currentStepId: "send_1",
+  hopDepth: 0,
+  id: "aur_01h455vb4pex5vsknk084sn02q",
+  startedAt: "2026-11-14T14:22:00.000Z",
+  status: "failed",
+  updatedAt: "2026-11-14T14:23:00.000Z",
+  versionId: "auv_01h455vb4pex5vsknk084sn02q",
+  versionNumber: 2,
+  wakeAt: null,
+};
+
+const RUN_WAITING = {
+  automationId: AUT_ID,
+  completedAt: null,
+  contactEmail: "diego.morales@sunbelt.io",
+  contactId: "cnt_01h455vb4pex5vsknk084sn02r",
+  currentStepId: "wait_1",
+  hopDepth: 0,
+  id: "aur_01h455vb4pex5vsknk084sn02r",
+  startedAt: "2026-11-15T09:14:00.000Z",
+  status: "waiting",
+  updatedAt: "2026-11-15T09:14:00.000Z",
+  versionId: "auv_01h455vb4pex5vsknk084sn02q",
+  versionNumber: 2,
+  wakeAt: "2026-11-18T09:14:00.000Z",
+};
+
+const RunsHarness = () => {
+  const [search, setSearch] = useState<AutomationDetailSearch>({ tab: "runs" });
+
+  return (
+    <AutomationDetailPage
+      automationId={AUT_ID}
+      onSearchChange={setSearch}
+      organization={organization}
+      search={search}
+    />
+  );
+};
+
+const baseHandlers = () => [
+  http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+  http.get("*/api/organizations/:organizationId/lists", () =>
+    HttpResponse.json([])
+  ),
+  http.get("*/api/organizations/:organizationId/tags", () =>
+    HttpResponse.json([])
+  ),
+  http.get("*/api/organizations/:organizationId/contact-fields", () =>
+    HttpResponse.json([])
+  ),
+  http.get("*/api/organizations/:organizationId/provider-connections", () =>
+    HttpResponse.json([])
+  ),
+  http.get("*/api/organizations/:organizationId/sending-domains", () =>
+    HttpResponse.json([])
+  ),
+  http.get(`*/api/organizations/:organizationId/automations/${AUT_ID}`, () =>
+    HttpResponse.json(ACTIVE_AUTOMATION)
+  ),
+  http.get(
+    `*/api/organizations/:organizationId/automations/${AUT_ID}/step-counts`,
+    () => HttpResponse.json([])
+  ),
+];
+
+describe("automation runs tab", () => {
+  it("opens run step history inspector and returns focus to row on Escape", async () => {
+    server.use(
+      ...baseHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            runs: [RUN_FAILED],
+            start: 0,
+            total: 1,
+          })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs/${RUN_FAILED.id}/steps`,
+        () =>
+          HttpResponse.json([
+            {
+              detail:
+                "Provider returned 454 temporary TLS failure after 3 retries.",
+              executedAt: "2026-11-14T14:23:00.000Z",
+              runId: RUN_FAILED.id,
+              status: "failed",
+              stepId: "send_1",
+            },
+          ])
+      )
+    );
+
+    renderWithOrganizations(<RunsHarness />);
+
+    const runButton = await screen.findByRole("button", {
+      name: /tomasz\.nowak@espresso\.pl/u,
+    });
+
+    fireEvent.click(runButton);
+
+    const historyPanel = await screen.findByRole("complementary", {
+      name: "Run step history",
+    });
+
+    await expect(
+      within(historyPanel).findByText(
+        "Provider returned 454 temporary TLS failure after 3 retries."
+      )
+    ).resolves.toBeTruthy();
+
+    expect(
+      within(historyPanel)
+        .getByRole("link", { name: "View contact profile" })
+        .getAttribute("href")
+    ).toBe(`/contacts/${RUN_FAILED.contactId}`);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("complementary", { name: "Run step history" })
+      ).toBeNull();
+    });
+    expect(document.activeElement).toBe(runButton);
+  });
+
+  it("supports cursor paging and contact email search on runs", async () => {
+    const requestedUrls: string[] = [];
+
+    server.use(
+      ...baseHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        ({ request }) => {
+          requestedUrls.push(request.url);
+          const url = new URL(request.url);
+          const after = url.searchParams.get("after");
+          const email = url.searchParams.get("email");
+
+          if (email === "tomasz") {
+            return HttpResponse.json({
+              next: null,
+              previous: null,
+              runs: [RUN_FAILED],
+              start: 0,
+              total: 1,
+            });
+          }
+
+          if (after === RUN_FAILED.id) {
+            return HttpResponse.json({
+              next: null,
+              previous: RUN_WAITING.id,
+              runs: [RUN_WAITING],
+              start: 1,
+              total: 2,
+            });
+          }
+
+          return HttpResponse.json({
+            next: RUN_FAILED.id,
+            previous: null,
+            runs: [RUN_FAILED],
+            start: 0,
+            total: 2,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(<RunsHarness />);
+
+    await screen.findByRole("button", { name: /tomasz\.nowak@espresso\.pl/u });
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await expect(
+      screen.findByRole("button", { name: /diego\.morales@sunbelt\.io/u })
+    ).resolves.toBeTruthy();
+
+    const searchInput = screen.getByLabelText("Search by contact email");
+    fireEvent.change(searchInput, { target: { value: "tomasz" } });
+    fireEvent.submit(searchInput.closest("form") ?? document.body);
+
+    await expect(
+      screen.findByRole("button", { name: /tomasz\.nowak@espresso\.pl/u })
+    ).resolves.toBeTruthy();
+    expect(
+      requestedUrls.some((url) => url.includes("email=tomasz"))
+    ).toBeTruthy();
+  });
+
+  it("shows empty state when an automation has no runs yet", async () => {
+    server.use(
+      ...baseHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            runs: [],
+            start: 0,
+            total: 0,
+          })
+      )
+    );
+
+    renderWithOrganizations(<RunsHarness />);
+
+    await expect(
+      screen.findByRole("heading", { name: "No runs yet" })
+    ).resolves.toBeTruthy();
+    expect(screen.getByRole("button", { name: "Back to flow" })).toBeTruthy();
+  });
+
+  it("labels exited runs as Exited and displays step status text in step history", async () => {
+    const exitedRun = {
+      ...RUN_FAILED,
+      currentStepId: null,
+      id: "aur_01h455vb4pex5vsknk084sn02z",
+      status: "exited",
+    };
+
+    server.use(
+      ...baseHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            runs: [exitedRun],
+            start: 0,
+            total: 1,
+          })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs/${exitedRun.id}/steps`,
+        () =>
+          HttpResponse.json([
+            {
+              detail: null,
+              executedAt: "2026-11-14T14:23:00.000Z",
+              runId: exitedRun.id,
+              status: "completed",
+              stepId: "send_1",
+            },
+          ])
+      )
+    );
+
+    renderWithOrganizations(<RunsHarness />);
+
+    const runButton = await screen.findByRole("button", {
+      name: /tomasz\.nowak@espresso\.pl, Exited/u,
+    });
+
+    const row = runButton.closest('[role="row"]');
+    expect(row?.textContent).not.toContain("Completed");
+
+    fireEvent.click(runButton);
+
+    const historyPanel = await screen.findByRole("complementary", {
+      name: "Run step history",
+    });
+
+    await expect(
+      within(historyPanel).findByText("Completed")
+    ).resolves.toBeTruthy();
+  });
+});

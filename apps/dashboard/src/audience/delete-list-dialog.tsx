@@ -307,6 +307,14 @@ export const DeleteListDialog = ({
                       {BLOCKING_AUTOMATION_STATUS_COPY[automation.status]}
                     </p>
                   </div>
+                  <Link
+                    className="shrink-0 text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                    onClick={() => onOpenChange(false)}
+                    params={{ automationId: automation.id }}
+                    to="/automations/$automationId"
+                  >
+                    Open
+                  </Link>
                 </li>
               ))}
             </ul>

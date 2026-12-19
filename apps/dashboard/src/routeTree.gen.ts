@@ -24,6 +24,8 @@ import { Route as AuthSetupRouteImport } from './routes/_auth/setup'
 import { Route as AuthSignInRouteImport } from './routes/_auth/sign-in'
 import { Route as AuthSignUpRouteImport } from './routes/_auth/sign-up'
 import { Route as InvitationsAcceptRouteImport } from './routes/invitations.accept'
+import { Route as AppAutomationsIndexRouteImport } from './routes/_app/automations/index'
+import { Route as AppAutomationsAutomationIdRouteImport } from './routes/_app/automations/$automationId'
 import { Route as AppCampaignsIndexRouteImport } from './routes/_app/campaigns/index'
 import { Route as AppCampaignsNewRouteImport } from './routes/_app/campaigns/new'
 import { Route as AppContactsIndexRouteImport } from './routes/_app/contacts/index'
@@ -126,6 +128,17 @@ const InvitationsAcceptRoute = InvitationsAcceptRouteImport.update({
   path: '/invitations/accept',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppAutomationsIndexRoute = AppAutomationsIndexRouteImport.update({
+  id: '/automations/',
+  path: '/automations/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAutomationsAutomationIdRoute =
+  AppAutomationsAutomationIdRouteImport.update({
+    id: '/automations/$automationId',
+    path: '/automations/$automationId',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppCampaignsIndexRoute = AppCampaignsIndexRouteImport.update({
   id: '/campaigns/',
   path: '/campaigns/',
@@ -290,6 +303,7 @@ export interface FileRoutesByFullPath {
   '/sign-in': typeof AuthSignInRoute
   '/sign-up': typeof AuthSignUpRoute
   '/invitations/accept': typeof InvitationsAcceptRoute
+  '/automations/$automationId': typeof AppAutomationsAutomationIdRoute
   '/campaigns/new': typeof AppCampaignsNewRoute
   '/contacts/$contactId': typeof AppContactsContactIdRoute
   '/contacts/fields': typeof AppContactsFieldsRoute
@@ -302,6 +316,7 @@ export interface FileRoutesByFullPath {
   '/settings/tracking-domain': typeof AppSettingsTrackingDomainRoute
   '/templates/$templateId': typeof AppTemplatesTemplateIdRoute
   '/templates/new': typeof AppTemplatesNewRoute
+  '/automations/': typeof AppAutomationsIndexRoute
   '/campaigns/': typeof AppCampaignsIndexRoute
   '/contacts/': typeof AppContactsIndexRoute
   '/domains/': typeof AppDomainsIndexRoute
@@ -333,6 +348,7 @@ export interface FileRoutesByTo {
   '/sign-in': typeof AuthSignInRoute
   '/sign-up': typeof AuthSignUpRoute
   '/invitations/accept': typeof InvitationsAcceptRoute
+  '/automations/$automationId': typeof AppAutomationsAutomationIdRoute
   '/campaigns/new': typeof AppCampaignsNewRoute
   '/contacts/$contactId': typeof AppContactsContactIdRoute
   '/contacts/fields': typeof AppContactsFieldsRoute
@@ -345,6 +361,7 @@ export interface FileRoutesByTo {
   '/settings/tracking-domain': typeof AppSettingsTrackingDomainRoute
   '/templates/$templateId': typeof AppTemplatesTemplateIdRoute
   '/templates/new': typeof AppTemplatesNewRoute
+  '/automations': typeof AppAutomationsIndexRoute
   '/campaigns': typeof AppCampaignsIndexRoute
   '/contacts': typeof AppContactsIndexRoute
   '/domains': typeof AppDomainsIndexRoute
@@ -379,6 +396,7 @@ export interface FileRoutesById {
   '/_auth/sign-up': typeof AuthSignUpRoute
   '/invitations/accept': typeof InvitationsAcceptRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/automations/$automationId': typeof AppAutomationsAutomationIdRoute
   '/_app/campaigns/new': typeof AppCampaignsNewRoute
   '/_app/contacts/$contactId': typeof AppContactsContactIdRoute
   '/_app/contacts/fields': typeof AppContactsFieldsRoute
@@ -391,6 +409,7 @@ export interface FileRoutesById {
   '/_app/settings/tracking-domain': typeof AppSettingsTrackingDomainRoute
   '/_app/templates/$templateId': typeof AppTemplatesTemplateIdRoute
   '/_app/templates/new': typeof AppTemplatesNewRoute
+  '/_app/automations/': typeof AppAutomationsIndexRoute
   '/_app/campaigns/': typeof AppCampaignsIndexRoute
   '/_app/contacts/': typeof AppContactsIndexRoute
   '/_app/domains/': typeof AppDomainsIndexRoute
@@ -424,6 +443,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/invitations/accept'
+    | '/automations/$automationId'
     | '/campaigns/new'
     | '/contacts/$contactId'
     | '/contacts/fields'
@@ -436,6 +456,7 @@ export interface FileRouteTypes {
     | '/settings/tracking-domain'
     | '/templates/$templateId'
     | '/templates/new'
+    | '/automations/'
     | '/campaigns/'
     | '/contacts/'
     | '/domains/'
@@ -467,6 +488,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/invitations/accept'
+    | '/automations/$automationId'
     | '/campaigns/new'
     | '/contacts/$contactId'
     | '/contacts/fields'
@@ -479,6 +501,7 @@ export interface FileRouteTypes {
     | '/settings/tracking-domain'
     | '/templates/$templateId'
     | '/templates/new'
+    | '/automations'
     | '/campaigns'
     | '/contacts'
     | '/domains'
@@ -512,6 +535,7 @@ export interface FileRouteTypes {
     | '/_auth/sign-up'
     | '/invitations/accept'
     | '/_app/'
+    | '/_app/automations/$automationId'
     | '/_app/campaigns/new'
     | '/_app/contacts/$contactId'
     | '/_app/contacts/fields'
@@ -524,6 +548,7 @@ export interface FileRouteTypes {
     | '/_app/settings/tracking-domain'
     | '/_app/templates/$templateId'
     | '/_app/templates/new'
+    | '/_app/automations/'
     | '/_app/campaigns/'
     | '/_app/contacts/'
     | '/_app/domains/'
@@ -654,6 +679,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/invitations/accept'
       preLoaderRoute: typeof InvitationsAcceptRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_app/automations/': {
+      id: '/_app/automations/'
+      path: '/automations'
+      fullPath: '/automations/'
+      preLoaderRoute: typeof AppAutomationsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/automations/$automationId': {
+      id: '/_app/automations/$automationId'
+      path: '/automations/$automationId'
+      fullPath: '/automations/$automationId'
+      preLoaderRoute: typeof AppAutomationsAutomationIdRouteImport
+      parentRoute: typeof AppRoute
     }
     '/_app/campaigns/': {
       id: '/_app/campaigns/'
@@ -860,6 +899,7 @@ interface AppRouteChildren {
   AppSuppressionsRoute: typeof AppSuppressionsRoute
   AppTagsRoute: typeof AppTagsRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppAutomationsAutomationIdRoute: typeof AppAutomationsAutomationIdRoute
   AppCampaignsNewRoute: typeof AppCampaignsNewRoute
   AppContactsContactIdRoute: typeof AppContactsContactIdRoute
   AppContactsFieldsRoute: typeof AppContactsFieldsRoute
@@ -872,6 +912,7 @@ interface AppRouteChildren {
   AppSettingsTrackingDomainRoute: typeof AppSettingsTrackingDomainRoute
   AppTemplatesTemplateIdRoute: typeof AppTemplatesTemplateIdRoute
   AppTemplatesNewRoute: typeof AppTemplatesNewRoute
+  AppAutomationsIndexRoute: typeof AppAutomationsIndexRoute
   AppCampaignsIndexRoute: typeof AppCampaignsIndexRoute
   AppContactsIndexRoute: typeof AppContactsIndexRoute
   AppDomainsIndexRoute: typeof AppDomainsIndexRoute
@@ -896,6 +937,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSuppressionsRoute: AppSuppressionsRoute,
   AppTagsRoute: AppTagsRoute,
   AppIndexRoute: AppIndexRoute,
+  AppAutomationsAutomationIdRoute: AppAutomationsAutomationIdRoute,
   AppCampaignsNewRoute: AppCampaignsNewRoute,
   AppContactsContactIdRoute: AppContactsContactIdRoute,
   AppContactsFieldsRoute: AppContactsFieldsRoute,
@@ -908,6 +950,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsTrackingDomainRoute: AppSettingsTrackingDomainRoute,
   AppTemplatesTemplateIdRoute: AppTemplatesTemplateIdRoute,
   AppTemplatesNewRoute: AppTemplatesNewRoute,
+  AppAutomationsIndexRoute: AppAutomationsIndexRoute,
   AppCampaignsIndexRoute: AppCampaignsIndexRoute,
   AppContactsIndexRoute: AppContactsIndexRoute,
   AppDomainsIndexRoute: AppDomainsIndexRoute,
