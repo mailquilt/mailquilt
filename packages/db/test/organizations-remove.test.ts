@@ -306,6 +306,14 @@ const seedTenantTables = (
         now()
       from generate_series(1, ${highVolumeCount}) as g
     `;
+    yield* sql`
+      insert into incoming_webhooks (id, organization_id, name, enabled, auth_mode, secret_sealed, secret_key_version, mapping)
+      values (${`whk_${prefix}_1`}, ${organizationId}, 'Signup hook', true, 'hmac-typeform', 'sealed-secret', 1, '{"emailPath":"email","customFields":{},"listId":null,"tagIds":[],"dynamicTagPath":null,"event":null}'::jsonb)
+    `;
+    yield* sql`
+      insert into incoming_webhook_samples (id, organization_id, webhook_id, payload, size_bytes, expires_at)
+      values (${`whs_${prefix}_1`}, ${organizationId}, ${`whk_${prefix}_1`}, '{"email":"a@example.com"}'::jsonb, 25, now() + interval '24 hours')
+    `;
   });
 
 const installBatchRecorder = (tables: readonly string[]) =>
@@ -488,6 +496,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 readonly images: number;
                 readonly templates: number;
                 readonly transactional_messages: number;
+                readonly incoming_webhooks: number;
+                readonly incoming_webhook_samples: number;
               }>`
               select
                 (select count(*)::int from organizations where id = ${ORG_ID}) as organizations,
@@ -522,7 +532,9 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 (select count(*)::int from api_keys where organization_id = ${ORG_ID}) as api_keys,
                 (select count(*)::int from images where organization_id = ${ORG_ID}) as images,
                 (select count(*)::int from templates where organization_id = ${ORG_ID}) as templates,
-                (select count(*)::int from transactional_messages where organization_id = ${ORG_ID}) as transactional_messages
+                (select count(*)::int from transactional_messages where organization_id = ${ORG_ID}) as transactional_messages,
+                (select count(*)::int from incoming_webhooks where organization_id = ${ORG_ID}) as incoming_webhooks,
+                (select count(*)::int from incoming_webhook_samples where organization_id = ${ORG_ID}) as incoming_webhook_samples
             `;
 
               const [orgBCounts] = yield* sql<{
@@ -537,6 +549,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 readonly images: number;
                 readonly contact_import_rows: number;
                 readonly transactional_messages: number;
+                readonly incoming_webhooks: number;
+                readonly incoming_webhook_samples: number;
               }>`
               select
                 (select count(*)::int from organizations where id = ${OTHER_ORG_ID}) as organizations,
@@ -549,7 +563,9 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 (select count(*)::int from delivery_events where organization_id = ${OTHER_ORG_ID}) as delivery_events,
                 (select count(*)::int from images where organization_id = ${OTHER_ORG_ID}) as images,
                 (select count(*)::int from contact_import_rows where organization_id = ${OTHER_ORG_ID}) as contact_import_rows,
-                (select count(*)::int from transactional_messages where organization_id = ${OTHER_ORG_ID}) as transactional_messages
+                (select count(*)::int from transactional_messages where organization_id = ${OTHER_ORG_ID}) as transactional_messages,
+                (select count(*)::int from incoming_webhooks where organization_id = ${OTHER_ORG_ID}) as incoming_webhooks,
+                (select count(*)::int from incoming_webhook_samples where organization_id = ${OTHER_ORG_ID}) as incoming_webhook_samples
             `;
 
               return { batches, orgACounts, orgBCounts };
@@ -596,6 +612,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             contacts: 0,
             delivery_events: 0,
             images: 0,
+            incoming_webhook_samples: 0,
+            incoming_webhooks: 0,
             invitations: 0,
             lists: 0,
             members: 0,
@@ -622,6 +640,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             contacts: 3,
             delivery_events: 3,
             images: 2,
+            incoming_webhook_samples: 1,
+            incoming_webhooks: 1,
             organizations: 1,
             transactional_messages: 3,
           });

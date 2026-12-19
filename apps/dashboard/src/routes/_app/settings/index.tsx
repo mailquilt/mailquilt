@@ -14,6 +14,7 @@ const SettingsTabSchema = Schema.Literals([
   "general",
   "members",
   "api-keys",
+  "incoming-webhooks",
   "address-checks",
   "security",
 ]);

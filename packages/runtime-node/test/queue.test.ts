@@ -11,6 +11,7 @@ import {
   DeliveryEventPartitions,
   deploymentModeLayer,
   EventRetention,
+  IncomingWebhooks,
   Integrations,
   Organizations,
   ProcessContactImport,
@@ -845,6 +846,7 @@ const workerPorts = (overrides?: {
   readonly contactEventPartitions?: Layer.Layer<ContactEventPartitions>;
   readonly contactEvents?: Layer.Layer<ContactEvents>;
   readonly contactImports?: Layer.Layer<ContactImports>;
+  readonly incomingWebhooks?: Layer.Layer<IncomingWebhooks>;
   readonly partitions?: Layer.Layer<DeliveryEventPartitions>;
   readonly securityEvents?: Layer.Layer<SecurityEvents>;
 }) =>
@@ -866,6 +868,10 @@ const workerPorts = (overrides?: {
     overrides?.contactEvents ??
       Layer.mock(ContactEvents, {
         pruneExpiredIdempotencyKeys: () => Effect.succeed(0),
+      }),
+    overrides?.incomingWebhooks ??
+      Layer.mock(IncomingWebhooks, {
+        pruneExpiredSamples: () => Effect.succeed(0),
       }),
     Layer.succeed(EventRetention, { window: 13 }),
     overrides?.securityEvents ??
@@ -1122,6 +1128,7 @@ describe("QueueWorkersLive and maintenance", () => {
         const { layer: loggerLayer, lines } = recordingLogger();
         const maintainedContactEvents = yield* Ref.make(false);
         const prunedIdempotency = yield* Ref.make(false);
+        const prunedWebhookSamples = yield* Ref.make(false);
         const prunedSecurity = yield* Ref.make(false);
         const prunedImports = yield* Ref.make(false);
 
@@ -1159,12 +1166,18 @@ describe("QueueWorkersLive and maintenance", () => {
             Ref.set(prunedImports, true).pipe(Effect.as(0)),
         });
 
+        const workingIncomingWebhooks = Layer.mock(IncomingWebhooks, {
+          pruneExpiredSamples: () =>
+            Ref.set(prunedWebhookSamples, true).pipe(Effect.as(0)),
+        });
+
         const exit = yield* runMaintenanceJob("maint-1").pipe(
           Effect.provide(
             workerPorts({
               contactEventPartitions: workingContactEventPartitions,
               contactEvents: workingContactEvents,
               contactImports: workingImports,
+              incomingWebhooks: workingIncomingWebhooks,
               partitions: failingPartitions,
               securityEvents: workingSecurity,
             })
@@ -1178,6 +1191,7 @@ describe("QueueWorkersLive and maintenance", () => {
         assert.isTrue(yield* Ref.get(prunedIdempotency));
         assert.isTrue(yield* Ref.get(prunedSecurity));
         assert.isTrue(yield* Ref.get(prunedImports));
+        assert.isTrue(yield* Ref.get(prunedWebhookSamples));
         assert.strictEqual(lines.length, 1);
 
         const [line = ""] = lines;

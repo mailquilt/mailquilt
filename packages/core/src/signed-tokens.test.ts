@@ -9,6 +9,7 @@ import type { TokenPurpose } from "./signed-tokens.ts";
 
 const ALL_PURPOSE_MAP = {
   confirmation: true,
+  "incoming-webhook": true,
   invitation: true,
   preferences: true,
   "ses-notifications": true,
@@ -86,7 +87,7 @@ describe("signed tokens", () => {
       Effect.gen(function* wrongPurposeMatrix() {
         const tokens = yield* SignedTokens;
 
-        assert.strictEqual(ALL_PURPOSES.length, 7);
+        assert.strictEqual(ALL_PURPOSES.length, 8);
 
         for (const signPurpose of ALL_PURPOSES) {
           const token = yield* tokens.sign(signPurpose, PAYLOAD);

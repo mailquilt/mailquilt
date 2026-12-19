@@ -22,6 +22,7 @@ import { PageHeader } from "../layout/page-header.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { AddressChecksTab } from "./address-checks-tab.tsx";
+import { IncomingWebhooksTab } from "./incoming-webhooks-tab.tsx";
 import {
   ApiKeysTab,
   MembersTab,
@@ -39,6 +40,7 @@ export type OrganizationSettingsTab =
   | "address-checks"
   | "api-keys"
   | "general"
+  | "incoming-webhooks"
   | "members"
   | "security";
 
@@ -49,6 +51,7 @@ const SETTINGS_TABS: readonly {
   { id: "general", label: "General" },
   { id: "members", label: "Members" },
   { id: "api-keys", label: "API keys" },
+  { id: "incoming-webhooks", label: "Incoming webhooks" },
   { id: "address-checks", label: "Address checks" },
   { id: "security", label: "Security log" },
 ];
@@ -614,6 +617,9 @@ export const OrganizationSettingsPage = ({
           ) : null}
           {currentTab === "api-keys" ? (
             <ApiKeysTab organization={organization} />
+          ) : null}
+          {currentTab === "incoming-webhooks" ? (
+            <IncomingWebhooksTab organization={organization} />
           ) : null}
           {currentTab === "address-checks" ? (
             <AddressChecksTab organization={organization} />

@@ -18,6 +18,7 @@ import type {
   ContactId,
   ContactImportId,
   ImageId,
+  IncomingWebhookId,
   InvitationId,
   ListId,
   MemberId,
@@ -55,6 +56,7 @@ interface Target {
   readonly contactId: ContactId;
   readonly contactEmail: string;
   readonly imageId: ImageId;
+  readonly incomingWebhookId: IncomingWebhookId;
   readonly invitationId: InvitationId;
   readonly memberId: MemberId;
   readonly providerConnectionId: ProviderConnectionId;
@@ -280,6 +282,55 @@ const TENANT_ENDPOINTS = {
     (client: Client, { organizationId }: Target) =>
       client.integrations.disconnectAddressVerification({
         params: { organizationId },
+      }),
+  "GET /api/organizations/:organizationId/incoming-webhooks": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.incomingWebhooks.list({ params: { organizationId } }),
+  "POST /api/organizations/:organizationId/incoming-webhooks": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.incomingWebhooks.create({
+      params: { organizationId },
+      payload: {
+        authMode: "hmac-typeform",
+        name: "Intruder Hook",
+        secret: Redacted.make("intruder_secret"),
+      },
+    }),
+  "GET /api/organizations/:organizationId/incoming-webhooks/:webhookId": (
+    client: Client,
+    { incomingWebhookId, organizationId }: Target
+  ) =>
+    client.incomingWebhooks.get({
+      params: { organizationId, webhookId: incomingWebhookId },
+    }),
+  "PUT /api/organizations/:organizationId/incoming-webhooks/:webhookId": (
+    client: Client,
+    { incomingWebhookId, organizationId }: Target
+  ) =>
+    client.incomingWebhooks.update({
+      params: { organizationId, webhookId: incomingWebhookId },
+      payload: { name: "Intruder Renamed Hook" },
+    }),
+  "DELETE /api/organizations/:organizationId/incoming-webhooks/:webhookId": (
+    client: Client,
+    { incomingWebhookId, organizationId }: Target
+  ) =>
+    client.incomingWebhooks.remove({
+      params: { organizationId, webhookId: incomingWebhookId },
+    }),
+  "POST /api/organizations/:organizationId/incoming-webhooks/:webhookId/rotate-secret":
+    (client: Client, { incomingWebhookId, organizationId }: Target) =>
+      client.incomingWebhooks.rotateSecret({
+        params: { organizationId, webhookId: incomingWebhookId },
+        payload: { secret: Redacted.make("intruder_rotated_secret") },
+      }),
+  "GET /api/organizations/:organizationId/incoming-webhooks/:webhookId/samples":
+    (client: Client, { incomingWebhookId, organizationId }: Target) =>
+      client.incomingWebhooks.listSamples({
+        params: { organizationId, webhookId: incomingWebhookId },
       }),
   "GET /api/organizations/:organizationId/settings/address-checks": (
     client: Client,
@@ -1010,6 +1061,15 @@ const ownedData = (owner: Client) =>
       },
     });
 
+    const incomingWebhook = yield* owner.incomingWebhooks.create({
+      params,
+      payload: {
+        authMode: "hmac-typeform",
+        name: "Acme Hook",
+        secret: Redacted.make("acme_webhook_secret"),
+      },
+    });
+
     return {
       apiKeyId: createdApiKey.apiKey.id,
       campaignId: campaign.id,
@@ -1018,6 +1078,7 @@ const ownedData = (owner: Client) =>
       contactId: contact.id,
       contactImportId: contactImport.id,
       imageId: image.id,
+      incomingWebhookId: incomingWebhook.id,
       invitationId: invitation.id,
       listId: list.id,
       memberId: membersList[0]?.id ?? assert.fail(),

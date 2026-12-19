@@ -231,11 +231,13 @@ export const useContactConsentEvents = (
 export const useLists = (
   organizationId: OrganizationId,
   options?: {
+    readonly enabled?: boolean;
     readonly refetchOnWindowFocus?: boolean;
     readonly staleTime?: number;
   }
 ) =>
   useQuery({
+    enabled: options?.enabled ?? true,
     queryFn: ({ signal }) =>
       callApi(
         (client) => client.lists.list({ params: { organizationId } }),
@@ -431,11 +433,13 @@ export const useUpdateSignupForm = (
 export const useContactFields = (
   organizationId: OrganizationId,
   options?: {
+    readonly enabled?: boolean;
     readonly refetchOnWindowFocus?: boolean;
     readonly staleTime?: number;
   }
 ) =>
   useQuery({
+    enabled: options?.enabled ?? true,
     queryFn: ({ signal }) =>
       callApi(
         (client) => client.contactFields.list({ params: { organizationId } }),
@@ -946,11 +950,13 @@ export const useSuppressAddresses = (organizationId: OrganizationId) => {
 export const useTags = (
   organizationId: OrganizationId,
   options?: {
+    readonly enabled?: boolean;
     readonly refetchOnWindowFocus?: boolean;
     readonly staleTime?: number;
   }
 ) =>
   useQuery({
+    enabled: options?.enabled ?? true,
     queryFn: ({ signal }) =>
       callApi(
         (client) => client.tags.list({ params: { organizationId } }),

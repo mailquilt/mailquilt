@@ -54,6 +54,8 @@ const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "Gone",
   "HttpApiDecodeError",
   "ImageNotFound",
+  "IncomingWebhookMappingRequired",
+  "IncomingWebhookNotFound",
   "InstanceAdminRequired",
   "InsufficientRole",
   "InsufficientScope",

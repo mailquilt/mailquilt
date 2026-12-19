@@ -11,6 +11,7 @@ import type {
   DeliveryEventPartitions,
   DeploymentMode,
   EventRetention,
+  IncomingWebhooks,
   Integrations,
   Organizations,
   ProviderConnections,
@@ -36,6 +37,7 @@ import {
   maintainDeliveryEventPartitions,
   pruneAbandonedContactImports,
   pruneExpiredContactEventIdempotencyKeys,
+  pruneExpiredIncomingWebhookSamples,
   pruneExpiredSecurityEvents,
   pruneExpiredSetupSessions,
   pruneExpiredTransactionalIdempotencyKeys,
@@ -608,6 +610,7 @@ type WorkerPorts =
   | DeploymentMode
   | Dns.Dns
   | EventRetention
+  | IncomingWebhooks
   | Integrations
   | Organizations
   | ProviderConnections
@@ -792,6 +795,12 @@ export const runMaintenanceJob = (jobId: string) =>
       pruneExpiredTransactionalIdempotencyKeys
     );
 
+    const webhookSamplesFailure = yield* runMaintenanceTask(
+      "pruneExpiredIncomingWebhookSamples",
+      jobId,
+      pruneExpiredIncomingWebhookSamples
+    );
+
     // WARNING: telemetry heartbeat is strictly fail-open so an unreachable PostHog endpoint never fails or retries daily maintenance.
     yield* sendTelemetryHeartbeat;
 
@@ -821,6 +830,10 @@ export const runMaintenanceJob = (jobId: string) =>
 
     if (Option.isSome(transactionalKeysFailure)) {
       return yield* Effect.failCause(transactionalKeysFailure.value);
+    }
+
+    if (Option.isSome(webhookSamplesFailure)) {
+      return yield* Effect.failCause(webhookSamplesFailure.value);
     }
   });
 

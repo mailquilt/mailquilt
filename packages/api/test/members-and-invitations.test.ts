@@ -9,6 +9,7 @@ import type {
   ContactId,
   ContactImportId,
   ImageId,
+  IncomingWebhookId,
   InvitationId,
   ListId,
   MemberId,
@@ -109,6 +110,7 @@ interface RoleTarget {
   readonly contactId: ContactId;
   readonly contactImportId: ContactImportId;
   readonly imageId: ImageId;
+  readonly incomingWebhookId: IncomingWebhookId;
   readonly invitationId: InvitationId;
   readonly listId: ListId;
   readonly memberId: MemberId;
@@ -214,6 +216,62 @@ const TENANT_ENDPOINT_ROLES = {
       call: (client, { organizationId }) =>
         client.integrations.disconnectAddressVerification({
           params: { organizationId },
+        }),
+      role: "admin",
+    },
+  "GET /api/organizations/:organizationId/incoming-webhooks": {
+    call: (client, { organizationId }) =>
+      client.incomingWebhooks.list({ params: { organizationId } }),
+    role: "admin",
+  },
+  "POST /api/organizations/:organizationId/incoming-webhooks": {
+    call: (client, { organizationId }) =>
+      client.incomingWebhooks.create({
+        params: { organizationId },
+        payload: {
+          authMode: "hmac-typeform",
+          name: "Role Hook",
+          secret: Redacted.make("role_whsec_123456"),
+        },
+      }),
+    role: "admin",
+  },
+  "GET /api/organizations/:organizationId/incoming-webhooks/:webhookId": {
+    call: (client, { incomingWebhookId, organizationId }) =>
+      client.incomingWebhooks.get({
+        params: { organizationId, webhookId: incomingWebhookId },
+      }),
+    role: "admin",
+  },
+  "PUT /api/organizations/:organizationId/incoming-webhooks/:webhookId": {
+    call: (client, { incomingWebhookId, organizationId }) =>
+      client.incomingWebhooks.update({
+        params: { organizationId, webhookId: incomingWebhookId },
+        payload: { name: "Role Renamed Hook" },
+      }),
+    role: "admin",
+  },
+  "DELETE /api/organizations/:organizationId/incoming-webhooks/:webhookId": {
+    call: (client, { incomingWebhookId, organizationId }) =>
+      client.incomingWebhooks.remove({
+        params: { organizationId, webhookId: incomingWebhookId },
+      }),
+    role: "admin",
+  },
+  "POST /api/organizations/:organizationId/incoming-webhooks/:webhookId/rotate-secret":
+    {
+      call: (client, { incomingWebhookId, organizationId }) =>
+        client.incomingWebhooks.rotateSecret({
+          params: { organizationId, webhookId: incomingWebhookId },
+          payload: { secret: Redacted.make("role_rotated_secret") },
+        }),
+      role: "admin",
+    },
+  "GET /api/organizations/:organizationId/incoming-webhooks/:webhookId/samples":
+    {
+      call: (client, { incomingWebhookId, organizationId }) =>
+        client.incomingWebhooks.listSamples({
+          params: { organizationId, webhookId: incomingWebhookId },
         }),
       role: "admin",
     },
@@ -1885,6 +1943,15 @@ layer(TestApp, { timeout: "2 minutes" })(
             },
           });
 
+          const incomingWebhook = yield* owner.incomingWebhooks.create({
+            params,
+            payload: {
+              authMode: "hmac-typeform",
+              name: "Role Setup Hook",
+              secret: Redacted.make("role_setup_secret"),
+            },
+          });
+
           const target: RoleTarget = {
             apiKeyId: createdApiKey.apiKey.id,
             campaignId: campaign.id,
@@ -1892,6 +1959,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             contactId: contact.id,
             contactImportId: contactImport.id,
             imageId: image.id,
+            incomingWebhookId: incomingWebhook.id,
             invitationId: pendingInvite.id,
             listId: list.id,
             memberId: memberUser.member.id,

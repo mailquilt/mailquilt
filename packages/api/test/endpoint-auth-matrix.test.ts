@@ -9,6 +9,7 @@ import type {
   ContactId,
   ContactImportId,
   ImageId,
+  IncomingWebhookId,
   InvitationId,
   ListId,
   MemberId,
@@ -47,6 +48,7 @@ interface MatrixTarget {
   readonly contactId: ContactId;
   readonly contactImportId: ContactImportId;
   readonly imageId: ImageId;
+  readonly incomingWebhookId: IncomingWebhookId;
   readonly invitationId: InvitationId;
   readonly listId: ListId;
   readonly memberId: MemberId;
@@ -1201,6 +1203,62 @@ const ENDPOINT_AUTH_MATRIX = {
           params: { organizationId },
         }),
     },
+  "GET /api/organizations/:organizationId/incoming-webhooks": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.incomingWebhooks.list({ params: { organizationId } }),
+  },
+  "POST /api/organizations/:organizationId/incoming-webhooks": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.incomingWebhooks.create({
+        params: { organizationId },
+        payload: {
+          authMode: "hmac-typeform",
+          name: "Matrix Hook",
+          secret: Redacted.make("matrix_whsec_123456"),
+        },
+      }),
+  },
+  "GET /api/organizations/:organizationId/incoming-webhooks/:webhookId": {
+    access: "session-only",
+    call: (client, { incomingWebhookId, organizationId }) =>
+      client.incomingWebhooks.get({
+        params: { organizationId, webhookId: incomingWebhookId },
+      }),
+  },
+  "PUT /api/organizations/:organizationId/incoming-webhooks/:webhookId": {
+    access: "session-only",
+    call: (client, { incomingWebhookId, organizationId }) =>
+      client.incomingWebhooks.update({
+        params: { organizationId, webhookId: incomingWebhookId },
+        payload: { name: "Updated Matrix Hook" },
+      }),
+  },
+  "DELETE /api/organizations/:organizationId/incoming-webhooks/:webhookId": {
+    access: "session-only",
+    call: (client, { incomingWebhookId, organizationId }) =>
+      client.incomingWebhooks.remove({
+        params: { organizationId, webhookId: incomingWebhookId },
+      }),
+  },
+  "POST /api/organizations/:organizationId/incoming-webhooks/:webhookId/rotate-secret":
+    {
+      access: "session-only",
+      call: (client, { incomingWebhookId, organizationId }) =>
+        client.incomingWebhooks.rotateSecret({
+          params: { organizationId, webhookId: incomingWebhookId },
+          payload: { secret: Redacted.make("rotated_whsec_123456") },
+        }),
+    },
+  "GET /api/organizations/:organizationId/incoming-webhooks/:webhookId/samples":
+    {
+      access: "session-only",
+      call: (client, { incomingWebhookId, organizationId }) =>
+        client.incomingWebhooks.listSamples({
+          params: { organizationId, webhookId: incomingWebhookId },
+        }),
+    },
   "GET /api/organizations/:organizationId/settings/address-checks": {
     access: "session-only",
     call: (client, { organizationId }) =>
@@ -1397,6 +1455,15 @@ layer(TestApp, { timeout: "2 minutes" })(
             },
           });
 
+          const incomingWebhook = yield* owner.incomingWebhooks.create({
+            params,
+            payload: {
+              authMode: "hmac-typeform",
+              name: "Matrix Setup Hook",
+              secret: Redacted.make("matrix_setup_secret"),
+            },
+          });
+
           const allScopesKey = yield* owner.apiKeys.create({
             params,
             payload: { name: "All Scopes", scopes: [...API_KEY_SCOPES] },
@@ -1454,6 +1521,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             contactId: contact.id,
             contactImportId: contactImport.id,
             imageId: image.id,
+            incomingWebhookId: incomingWebhook.id,
             invitationId: invitation.id,
             listId: list.id,
             memberId: ownerMember?.id ?? assert.fail(),

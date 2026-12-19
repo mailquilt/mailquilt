@@ -1,0 +1,2499 @@
+import { Badge, Banner, Button, Input, Switch } from "@cloudflare/kumo";
+import {
+  EventName,
+  EventPropertyKey,
+  evaluateJsonPath,
+  extractJsonPathEntries,
+  INCOMING_WEBHOOK_AUTH_MODES,
+  IncomingWebhookAuthHeader,
+  IncomingWebhookAuthModeSchema,
+  IncomingWebhookName,
+  MAX_EVENT_PROPERTY_KEYS,
+  MAX_INCOMING_WEBHOOK_CUSTOM_FIELDS,
+  MAX_INCOMING_WEBHOOK_TAGS,
+  parseJsonPath,
+} from "@repo/domain";
+import type {
+  ContactField,
+  ExtractedJsonPathEntry,
+  IncomingWebhook,
+  IncomingWebhookAuthMode,
+  IncomingWebhookId,
+  IncomingWebhookMapping,
+  IncomingWebhookSample,
+  JsonValue,
+  List,
+  Organization,
+  Tag,
+  TagId,
+} from "@repo/domain";
+import { useNavigate } from "@tanstack/react-router";
+import { Option, Predicate, Schema } from "effect";
+import { useId, useMemo, useRef, useState } from "react";
+
+import { isApiErrorTag } from "../api-errors.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
+import {
+  useContactFields,
+  useLists,
+  useTags,
+} from "../audience/audience-api.ts";
+import { LabeledSelect } from "../audience/labeled-select.tsx";
+import {
+  CheckIcon,
+  CopyIcon,
+  PlusIcon,
+  WarningCircleIcon,
+  XIcon,
+} from "../icons/icons.tsx";
+import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
+import { Breakable } from "../layout/breakable.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
+import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
+import { PageFrame } from "../layout/page-frame.tsx";
+import { PageHeader } from "../layout/page-header.tsx";
+import { PageAreaLoading } from "../layout/page-states.tsx";
+import { SettingsSection } from "../layout/settings-section.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
+import {
+  useIncomingWebhook,
+  useIncomingWebhookSamples,
+  useUpdateIncomingWebhook,
+} from "./incoming-webhooks-api.ts";
+import {
+  defaultHeaderPlaceholder,
+  formatPayloadBytes,
+  formatWebhookDateTime,
+  incomingWebhookErrorMessage,
+  supportsCustomAuthHeader,
+  WEBHOOK_AUTH_MODE_SELECT_ITEMS,
+  WEBHOOK_AUTH_MODE_SHORT_LABELS,
+} from "./incoming-webhooks-shared.ts";
+import { RotateSecretDialog } from "./incoming-webhooks-tab.tsx";
+import { hasOrgRole } from "./roles.ts";
+
+const NO_LIST_VALUE = "__none__";
+const ADD_TAG_PLACEHOLDER = "__add_tag__";
+
+const decodeName = Schema.decodeUnknownOption(IncomingWebhookName);
+const decodeHeader = Schema.decodeUnknownOption(IncomingWebhookAuthHeader);
+const decodeAuthMode = Schema.decodeUnknownSync(IncomingWebhookAuthModeSchema);
+const decodeEventName = Schema.decodeUnknownOption(EventName);
+const decodeEventPropertyKey = Schema.decodeUnknownOption(EventPropertyKey);
+
+interface EventPropertyRowError {
+  readonly field: "key" | "path";
+  readonly message: string;
+}
+
+const omitRowError = <T,>(
+  record: Readonly<Record<string, T>> | undefined,
+  id: string
+) => {
+  if (record === undefined || !(id in record)) {
+    return record;
+  }
+
+  const next: Record<string, T> = {};
+
+  for (const [key, value] of Object.entries(record)) {
+    if (key !== id) {
+      next[key] = value;
+    }
+  }
+
+  return Object.keys(next).length > 0 ? next : undefined;
+};
+
+const registerMapRef = (
+  map: Map<string, HTMLInputElement>,
+  id: string,
+  node: HTMLInputElement | null
+) => {
+  if (node === null) {
+    map.delete(id);
+  } else {
+    map.set(id, node);
+  }
+};
+
+const focusFirstInvalidField = (
+  formErrors: Readonly<WebhookFormErrors>,
+  refs: {
+    readonly authHeader: HTMLInputElement | null;
+    readonly customFieldPaths: ReadonlyMap<string, HTMLInputElement>;
+    readonly customFieldRows: readonly CustomFieldRow[];
+    readonly dynamicTagPath: HTMLInputElement | null;
+    readonly emailPath: HTMLInputElement | null;
+    readonly eventName: HTMLInputElement | null;
+    readonly eventPropertyKeys: ReadonlyMap<string, HTMLInputElement>;
+    readonly eventPropertyPaths: ReadonlyMap<string, HTMLInputElement>;
+    readonly eventPropertyRows: readonly EventPropertyRow[];
+    readonly name: HTMLInputElement | null;
+  }
+) => {
+  const directTarget =
+    (formErrors.name === undefined ? null : refs.name) ??
+    (formErrors.authHeader === undefined ? null : refs.authHeader) ??
+    (formErrors.emailPath === undefined ? null : refs.emailPath);
+
+  if (directTarget !== null) {
+    directTarget.focus();
+
+    return;
+  }
+
+  if (formErrors.customFields !== undefined) {
+    const firstCustomRow = refs.customFieldRows.find(
+      (row) => formErrors.customFields?.[row.id] !== undefined
+    );
+
+    if (firstCustomRow !== undefined) {
+      refs.customFieldPaths.get(firstCustomRow.id)?.focus();
+
+      return;
+    }
+  }
+
+  const lowerTarget =
+    (formErrors.dynamicTagPath === undefined ? null : refs.dynamicTagPath) ??
+    (formErrors.eventName === undefined ? null : refs.eventName);
+
+  if (lowerTarget !== null) {
+    lowerTarget.focus();
+
+    return;
+  }
+
+  if (formErrors.eventProperties === undefined) {
+    return;
+  }
+
+  const firstEventRow = refs.eventPropertyRows.find(
+    (row) => formErrors.eventProperties?.[row.id] !== undefined
+  );
+
+  if (firstEventRow === undefined) {
+    return;
+  }
+
+  const rowError = formErrors.eventProperties[firstEventRow.id];
+
+  const map =
+    rowError?.field === "key"
+      ? refs.eventPropertyKeys
+      : refs.eventPropertyPaths;
+
+  map.get(firstEventRow.id)?.focus();
+};
+
+interface CustomFieldRow {
+  readonly fieldKey: string;
+  readonly id: string;
+  readonly path: string;
+}
+
+interface EventPropertyRow {
+  readonly id: string;
+  readonly key: string;
+  readonly path: string;
+}
+
+interface PickerTarget {
+  readonly currentPath: string;
+  readonly label: string;
+  readonly onPick: (path: string) => void;
+}
+
+interface WebhookFormErrors {
+  authHeader?: string;
+  customFields?: Record<string, string>;
+  dynamicTagPath?: string;
+  emailPath?: string;
+  eventName?: string;
+  eventProperties?: Record<string, EventPropertyRowError>;
+  name?: string;
+}
+
+const formatSamplePreviewValue = (value: JsonValue | undefined) => {
+  if (value === undefined) {
+    return { kind: "missing" as const, text: "Not found in selected sample" };
+  }
+
+  if (value === null) {
+    return { kind: "null" as const, text: "null" };
+  }
+
+  if (
+    Predicate.isString(value) ||
+    Predicate.isNumber(value) ||
+    Predicate.isBoolean(value)
+  ) {
+    return { kind: "value" as const, text: String(value) };
+  }
+
+  return {
+    kind: "object" as const,
+    text: Array.isArray(value)
+      ? "Array (select a nested value)"
+      : "Object (select a nested value)",
+  };
+};
+
+const PathPreviewLine = ({
+  path,
+  sample,
+  sampleIndex,
+}: {
+  readonly path: string;
+  readonly sample: IncomingWebhookSample | undefined;
+  readonly sampleIndex: number;
+}) => {
+  const trimmed = path.trim();
+
+  if (trimmed === "" || sample === undefined) {
+    return null;
+  }
+
+  const parsed = parseJsonPath(trimmed);
+
+  if (!parsed.ok) {
+    return null;
+  }
+
+  const evaluated = evaluateJsonPath(sample.payload, trimmed);
+  const preview = formatSamplePreviewValue(evaluated);
+
+  if (preview.kind === "value") {
+    return (
+      <p className="text-sm text-kumo-subtle">
+        From Sample {sampleIndex + 1}:{" "}
+        <span className="font-mono text-xs break-all text-kumo-strong">
+          {preview.text}
+        </span>
+      </p>
+    );
+  }
+
+  return (
+    <p className="text-sm text-kumo-subtle">
+      From Sample {sampleIndex + 1}:{" "}
+      <span className="text-kumo-subtle">{preview.text}</span>
+    </p>
+  );
+};
+
+const JsonPathPickerDialog = ({
+  entries,
+  finalFocus,
+  onExited,
+  onOpenChange,
+  open,
+  sampleIndex,
+  target,
+}: {
+  readonly entries: readonly ExtractedJsonPathEntry[];
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly onExited: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly sampleIndex: number;
+  readonly target: PickerTarget | null;
+}) => {
+  const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const filtered = useMemo(() => {
+    const term = query.trim().toLowerCase();
+
+    if (term === "") {
+      return entries;
+    }
+
+    return entries.filter(
+      (entry) =>
+        entry.path.toLowerCase().includes(term) ||
+        String(entry.value).toLowerCase().includes(term)
+    );
+  }, [entries, query]);
+
+  return (
+    <ActionDialog
+      busy={false}
+      description={`Select any value from Sample ${sampleIndex + 1} to bind its JSON path.`}
+      dismissLabel="Close"
+      finalFocus={finalFocus}
+      initialFocus={searchRef}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title={target ? `Pick a field for ${target.label}` : "Pick a JSON path"}
+    >
+      <div className="flex flex-col gap-3">
+        <Input
+          aria-label="Filter paths or values"
+          className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Filter paths or values"
+          ref={searchRef}
+          type="search"
+          value={query}
+        />
+
+        {filtered.length === 0 ? (
+          <p className="py-6 text-center text-sm text-kumo-subtle">
+            {entries.length === 0
+              ? "No captured samples yet. Send a signed request to inspect its fields."
+              : "No fields match that filter."}
+          </p>
+        ) : (
+          <ul
+            aria-label="Available JSON fields"
+            className="max-h-72 divide-y divide-kumo-hairline overflow-y-auto rounded-lg border border-kumo-line bg-kumo-elevated"
+          >
+            {filtered.map((entry) => {
+              const selected = target?.currentPath.trim() === entry.path;
+
+              return (
+                <li key={entry.path}>
+                  <button
+                    aria-pressed={selected}
+                    className={`flex w-full cursor-pointer flex-col gap-0.5 px-3 py-2.5 text-left hover:bg-kumo-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-focus ${selected ? "bg-kumo-tint" : ""}`}
+                    onClick={() => {
+                      target?.onPick(entry.path);
+                      onOpenChange(false);
+                    }}
+                    type="button"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs break-all text-kumo-strong">
+                        <Breakable value={entry.path} />
+                      </span>
+                      {selected ? (
+                        <CheckIcon
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-kumo-strong"
+                        />
+                      ) : null}
+                    </div>
+                    <span className="truncate text-sm text-kumo-subtle">
+                      {entry.value === null ? "null" : String(entry.value)}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </ActionDialog>
+  );
+};
+
+const countErrors = (errors: Readonly<WebhookFormErrors>) => {
+  let count = 0;
+
+  if (errors.name) {
+    count += 1;
+  }
+
+  if (errors.authHeader) {
+    count += 1;
+  }
+
+  if (errors.emailPath) {
+    count += 1;
+  }
+
+  if (errors.dynamicTagPath) {
+    count += 1;
+  }
+
+  if (errors.eventName) {
+    count += 1;
+  }
+
+  if (errors.customFields) {
+    count += Object.keys(errors.customFields).length;
+  }
+
+  if (errors.eventProperties) {
+    count += Object.keys(errors.eventProperties).length;
+  }
+
+  return count;
+};
+
+const validateCustomFieldRows = (rows: readonly CustomFieldRow[]) => {
+  const customFieldMap: Record<string, string> = {};
+  const customFieldErrors: Record<string, string> = {};
+
+  for (const row of rows) {
+    const trimmedPath = row.path.trim();
+
+    if (row.fieldKey === "" && trimmedPath === "") {
+      continue;
+    }
+
+    if (row.fieldKey === "") {
+      customFieldErrors[row.id] = "Choose a custom field.";
+      continue;
+    }
+
+    const parsedPath = parseJsonPath(trimmedPath);
+
+    if (!parsedPath.ok) {
+      customFieldErrors[row.id] = parsedPath.error;
+      continue;
+    }
+
+    customFieldMap[row.fieldKey] = trimmedPath;
+  }
+
+  return { customFieldErrors, customFieldMap };
+};
+
+const validateEventMapping = (
+  rawEventName: string,
+  rows: readonly EventPropertyRow[]
+) => {
+  const trimmedEventName = rawEventName.trim();
+
+  if (trimmedEventName.length === 0) {
+    return {
+      event: null,
+      eventNameError: undefined,
+      eventPropErrors: {},
+    };
+  }
+
+  const checkedEventName = decodeEventName(trimmedEventName);
+
+  const eventNameError = Option.isNone(checkedEventName)
+    ? "Use only lowercase letters, numbers, dots, underscores, and hyphens."
+    : undefined;
+
+  const eventPropMap: Record<string, string> = {};
+  const eventPropErrors: Record<string, EventPropertyRowError> = {};
+
+  for (const row of rows) {
+    const trimmedKey = row.key.trim();
+    const trimmedPath = row.path.trim();
+
+    if (trimmedKey === "" && trimmedPath === "") {
+      continue;
+    }
+
+    if (trimmedKey === "") {
+      eventPropErrors[row.id] = {
+        field: "key",
+        message: "Enter an event property name.",
+      };
+      continue;
+    }
+
+    if (Option.isNone(decodeEventPropertyKey(trimmedKey))) {
+      eventPropErrors[row.id] = {
+        field: "key",
+        message:
+          "Use a valid property name (at most 128 characters, not a reserved name).",
+      };
+      continue;
+    }
+
+    const parsedPath = parseJsonPath(trimmedPath);
+
+    if (!parsedPath.ok) {
+      eventPropErrors[row.id] = {
+        field: "path",
+        message: parsedPath.error,
+      };
+      continue;
+    }
+
+    eventPropMap[trimmedKey] = trimmedPath;
+  }
+
+  return {
+    event: { name: trimmedEventName, properties: eventPropMap },
+    eventNameError,
+    eventPropErrors,
+  };
+};
+
+interface ValidatedWebhookSubmission {
+  readonly authHeader: string | null;
+  readonly authMode: IncomingWebhookAuthMode;
+  readonly enabled: boolean;
+  readonly mapping: IncomingWebhookMapping;
+  readonly name: string;
+}
+
+type WebhookValidationResult =
+  | { readonly ok: true; readonly payload: ValidatedWebhookSubmission }
+  | { readonly ok: false; readonly errors: WebhookFormErrors };
+
+const validateAuthHeaderField = (
+  authMode: IncomingWebhookAuthMode,
+  rawAuthHeader: string
+) => {
+  if (
+    !supportsCustomAuthHeader(authMode) ||
+    rawAuthHeader.trim().length === 0
+  ) {
+    return { error: undefined, header: null };
+  }
+
+  const checked = decodeHeader(rawAuthHeader);
+
+  if (Option.isNone(checked)) {
+    return {
+      error: "Header names can contain only letters, numbers, and hyphens.",
+      header: null,
+    };
+  }
+
+  return { error: undefined, header: checked.value };
+};
+
+const validateOptionalJsonPath = (
+  rawPath: string,
+  requiredMessage?: string
+) => {
+  const trimmed = rawPath.trim();
+
+  if (trimmed.length === 0) {
+    return { error: requiredMessage, path: null };
+  }
+
+  const parsed = parseJsonPath(trimmed);
+
+  if (!parsed.ok) {
+    return { error: parsed.error, path: null };
+  }
+
+  return { error: undefined, path: trimmed };
+};
+
+const validateWebhookSubmission = (input: {
+  readonly authHeader: string;
+  readonly authMode: IncomingWebhookAuthMode;
+  readonly customFieldRows: readonly CustomFieldRow[];
+  readonly dynamicTagPath: string;
+  readonly emailPath: string;
+  readonly enabled: boolean;
+  readonly eventName: string;
+  readonly eventPropertyRows: readonly EventPropertyRow[];
+  readonly listId: string;
+  readonly lists: readonly List[];
+  readonly name: string;
+  readonly selectedTagIds: readonly TagId[];
+}) => {
+  const nextErrors: WebhookFormErrors = {};
+  const parsedName = decodeName(input.name);
+
+  if (Option.isNone(parsedName)) {
+    nextErrors.name = "Enter a name for the webhook.";
+  }
+
+  const headerResult = validateAuthHeaderField(
+    input.authMode,
+    input.authHeader
+  );
+
+  if (headerResult.error !== undefined) {
+    nextErrors.authHeader = headerResult.error;
+  }
+
+  const emailResult = validateOptionalJsonPath(
+    input.emailPath,
+    input.enabled
+      ? "Enter an email JSON path before enabling this webhook."
+      : undefined
+  );
+
+  if (emailResult.error !== undefined) {
+    nextErrors.emailPath = emailResult.error;
+  }
+
+  const { customFieldErrors, customFieldMap } = validateCustomFieldRows(
+    input.customFieldRows
+  );
+
+  if (Object.keys(customFieldErrors).length > 0) {
+    nextErrors.customFields = customFieldErrors;
+  }
+
+  const dynamicTagResult = validateOptionalJsonPath(input.dynamicTagPath);
+
+  if (dynamicTagResult.error !== undefined) {
+    nextErrors.dynamicTagPath = dynamicTagResult.error;
+  }
+
+  const eventResult = validateEventMapping(
+    input.eventName,
+    input.eventPropertyRows
+  );
+
+  if (eventResult.eventNameError !== undefined) {
+    nextErrors.eventName = eventResult.eventNameError;
+  }
+
+  if (Object.keys(eventResult.eventPropErrors).length > 0) {
+    nextErrors.eventProperties = eventResult.eventPropErrors;
+  }
+
+  if (countErrors(nextErrors) > 0 || Option.isNone(parsedName)) {
+    return { errors: nextErrors, ok: false } satisfies WebhookValidationResult;
+  }
+
+  const resolvedListId =
+    input.listId === NO_LIST_VALUE
+      ? null
+      : (input.lists.find((list) => list.id === input.listId)?.id ?? null);
+
+  return {
+    ok: true,
+    payload: {
+      authHeader: headerResult.header,
+      authMode: input.authMode,
+      enabled: emailResult.path === null ? false : input.enabled,
+      mapping: {
+        customFields: customFieldMap,
+        dynamicTagPath: dynamicTagResult.path,
+        emailPath: emailResult.path,
+        event: eventResult.event,
+        listId: resolvedListId,
+        tagIds: input.selectedTagIds,
+      },
+      name: parsedName.value,
+    },
+  } satisfies WebhookValidationResult;
+};
+
+const enabledSwitchLabel = (canEnable: boolean, enabled: boolean) => {
+  if (!canEnable) {
+    return "Disabled until mapped";
+  }
+
+  return enabled ? "Enabled" : "Disabled";
+};
+
+const ConnectionSection = ({
+  authHeader,
+  authHeaderError,
+  authHeaderRef,
+  authMode,
+  canEnable,
+  enabled,
+  endpointUrl,
+  name,
+  nameError,
+  nameRef,
+  onAuthHeaderChange,
+  onAuthModeChange,
+  onCopyUrl,
+  onEnabledChange,
+  onNameChange,
+  onRotateClick,
+  rotateButtonRef,
+}: {
+  readonly authHeader: string;
+  readonly authHeaderError: string | undefined;
+  readonly authHeaderRef: React.RefObject<HTMLInputElement | null>;
+  readonly authMode: IncomingWebhookAuthMode;
+  readonly canEnable: boolean;
+  readonly enabled: boolean;
+  readonly endpointUrl: string;
+  readonly name: string;
+  readonly nameError: string | undefined;
+  readonly nameRef: React.RefObject<HTMLInputElement | null>;
+  readonly onAuthHeaderChange: (value: string) => void;
+  readonly onAuthModeChange: (mode: IncomingWebhookAuthMode) => void;
+  readonly onCopyUrl: () => Promise<void>;
+  readonly onEnabledChange: (value: boolean) => void;
+  readonly onNameChange: (value: string) => void;
+  readonly onRotateClick: () => void;
+  readonly rotateButtonRef: React.RefObject<HTMLButtonElement | null>;
+}) => {
+  const nameId = useId();
+  const urlId = useId();
+  const headerId = useId();
+  const enabledId = useId();
+  const nameErrorId = `${nameId}-error`;
+  const headerErrorId = `${headerId}-error`;
+
+  return (
+    <SettingsSection
+      about="Paste the endpoint URL into your provider and verify requests with your signing secret."
+      title="Connection"
+    >
+      <div className="flex flex-col gap-1.5">
+        <label
+          className="text-sm font-medium text-kumo-strong"
+          htmlFor={nameId}
+          id={`${nameId}-label`}
+        >
+          Webhook name
+        </label>
+        <Input
+          aria-describedby={nameError ? nameErrorId : undefined}
+          aria-invalid={nameError ? true : undefined}
+          aria-labelledby={`${nameId}-label`}
+          autoComplete="off"
+          className={`w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${nameError ? "!ring-kumo-danger" : ""}`}
+          id={nameId}
+          onChange={(event) => onNameChange(event.target.value)}
+          ref={nameRef}
+          value={name}
+        />
+        {nameError ? (
+          <p className="text-sm text-kumo-danger" id={nameErrorId} role="alert">
+            {nameError}
+          </p>
+        ) : null}
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-sm font-medium text-kumo-strong" id={urlId}>
+          Endpoint URL
+        </span>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div
+            aria-labelledby={urlId}
+            className="min-w-0 flex-1 rounded-lg border border-kumo-hairline bg-kumo-recessed px-3 py-2 font-mono text-xs text-kumo-strong"
+          >
+            <Breakable value={endpointUrl} />
+          </div>
+          <Button
+            className="shrink-0 max-sm:w-full max-sm:justify-center"
+            onClick={onCopyUrl}
+            type="button"
+            variant="secondary"
+          >
+            <CopyIcon aria-hidden="true" className="size-4" />
+            Copy URL
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <LabeledSelect
+            className="w-full"
+            items={WEBHOOK_AUTH_MODE_SELECT_ITEMS}
+            label="Signature preset"
+            onValueChange={(value) => {
+              if (Predicate.isString(value)) {
+                onAuthModeChange(decodeAuthMode(value));
+              }
+            }}
+            value={authMode}
+          >
+            {INCOMING_WEBHOOK_AUTH_MODES.map((mode) => (
+              <LabeledSelect.Option key={mode} value={mode}>
+                {WEBHOOK_AUTH_MODE_SELECT_ITEMS[mode]}
+              </LabeledSelect.Option>
+            ))}
+          </LabeledSelect>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium text-kumo-strong">
+            Signing secret
+          </span>
+          <div className="flex h-9 items-center justify-between gap-2">
+            <span className="text-sm text-kumo-subtle">Secret set</span>
+            <Button
+              onClick={onRotateClick}
+              ref={rotateButtonRef}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Rotate secret
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {supportsCustomAuthHeader(authMode) ? (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <label
+              className="text-sm font-medium text-kumo-strong"
+              htmlFor={headerId}
+              id={`${headerId}-label`}
+            >
+              Header name
+            </label>
+            <span className="text-xs text-kumo-subtle">Optional</span>
+          </div>
+          <Input
+            aria-describedby={authHeaderError ? headerErrorId : undefined}
+            aria-invalid={authHeaderError ? true : undefined}
+            aria-labelledby={`${headerId}-label`}
+            autoComplete="off"
+            className={`w-full font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${authHeaderError ? "!ring-kumo-danger" : ""}`}
+            id={headerId}
+            onChange={(event) => onAuthHeaderChange(event.target.value)}
+            placeholder={defaultHeaderPlaceholder(authMode)}
+            ref={authHeaderRef}
+            spellCheck={false}
+            value={authHeader}
+          />
+          {authHeaderError ? (
+            <p
+              className="text-sm text-kumo-danger"
+              id={headerErrorId}
+              role="alert"
+            >
+              {authHeaderError}
+            </p>
+          ) : (
+            <p className="text-sm text-kumo-subtle">
+              Leave blank to use {defaultHeaderPlaceholder(authMode)}.
+            </p>
+          )}
+        </div>
+      ) : null}
+
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2.5">
+          <Switch
+            aria-labelledby={enabledId}
+            checked={canEnable ? enabled : false}
+            disabled={!canEnable}
+            onCheckedChange={onEnabledChange}
+          />
+          <span
+            className={`text-sm font-medium ${canEnable ? "text-kumo-strong" : "text-kumo-subtle"}`}
+            id={enabledId}
+          >
+            {enabledSwitchLabel(canEnable, enabled)}
+          </span>
+        </div>
+        {canEnable ? null : (
+          <p className="text-sm text-kumo-subtle">
+            Add a contact email JSON path below before turning this webhook on.
+          </p>
+        )}
+      </div>
+    </SettingsSection>
+  );
+};
+
+const SampleViewerBody = ({
+  activeSample,
+  authMode,
+  mappedPathLabels,
+  onRefreshSamples,
+  onSelectSample,
+  sampleEntries,
+  sampleSelectItems,
+  samples,
+  samplesFetching,
+}: {
+  readonly activeSample: IncomingWebhookSample | undefined;
+  readonly authMode: IncomingWebhookAuthMode;
+  readonly mappedPathLabels: ReadonlyMap<string, string>;
+  readonly onRefreshSamples: () => void;
+  readonly onSelectSample: (sampleId: string) => void;
+  readonly sampleEntries: readonly ExtractedJsonPathEntry[];
+  readonly sampleSelectItems: Readonly<Record<string, string>>;
+  readonly samples: readonly IncomingWebhookSample[];
+  readonly samplesFetching: boolean;
+}) => {
+  if (samples.length === 0) {
+    return (
+      <div className="flex flex-col items-center gap-3 px-5 py-8 text-center">
+        <div className="flex flex-col gap-1">
+          <h3 className="font-display text-base font-semibold text-kumo-strong">
+            Waiting for a sample payload
+          </h3>
+          <p className="mx-auto max-w-[40ch] text-sm text-kumo-subtle">
+            Send a signed test request from{" "}
+            {WEBHOOK_AUTH_MODE_SHORT_LABELS[authMode]} to the endpoint URL
+            above. Mailquilt keeps the last 5 samples for 24 hours with auth
+            headers stripped.
+          </p>
+        </div>
+        <BusyButton
+          busy={samplesFetching}
+          busyLabel="Checking…"
+          onClick={onRefreshSamples}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Check for sample
+        </BusyButton>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col">
+      <div className="border-b border-kumo-hairline px-3.5 py-2.5">
+        <LabeledSelect
+          aria-label="Choose captured sample"
+          className="w-full"
+          items={sampleSelectItems}
+          onValueChange={(value) => {
+            if (Predicate.isString(value)) {
+              onSelectSample(value);
+            }
+          }}
+          value={activeSample?.id ?? ""}
+        >
+          {samples.map((sample) => (
+            <LabeledSelect.Option key={sample.id} value={sample.id}>
+              {sampleSelectItems[sample.id]}
+            </LabeledSelect.Option>
+          ))}
+        </LabeledSelect>
+      </div>
+
+      <div
+        aria-label="Captured sample JSON fields"
+        className="max-h-72 divide-y divide-kumo-hairline overflow-y-auto bg-kumo-elevated"
+      >
+        {sampleEntries.length === 0 ? (
+          <pre className="p-3.5 font-mono text-xs break-all whitespace-pre-wrap text-kumo-default">
+            {JSON.stringify(activeSample?.payload ?? {}, null, 2)}
+          </pre>
+        ) : (
+          sampleEntries.map((entry) => {
+            const mappedLabel = mappedPathLabels.get(entry.path);
+
+            return (
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-sm ${mappedLabel ? "bg-kumo-tint" : ""}`}
+                key={entry.path}
+              >
+                <div className="min-w-0 flex-1 font-mono text-xs">
+                  <span className="break-all text-kumo-strong">
+                    <Breakable value={entry.path} />
+                  </span>
+                  <span className="text-kumo-subtle">: </span>
+                  <span className="break-all text-kumo-subtle">
+                    {JSON.stringify(entry.value)}
+                  </span>
+                </div>
+                {mappedLabel ? (
+                  <Badge variant="outline">{mappedLabel}</Badge>
+                ) : null}
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+};
+
+const FixedTagsSelector = ({
+  availableTagItems,
+  availableTags,
+  onAddTag,
+  selectedTagCount,
+  totalTagCount,
+}: {
+  readonly availableTagItems: Readonly<Record<string, string>>;
+  readonly availableTags: readonly Tag[];
+  readonly onAddTag: (tagId: TagId) => void;
+  readonly selectedTagCount: number;
+  readonly totalTagCount: number;
+}) => {
+  if (
+    availableTags.length > 0 &&
+    selectedTagCount < MAX_INCOMING_WEBHOOK_TAGS
+  ) {
+    return (
+      <div className="max-w-xs">
+        <LabeledSelect
+          aria-label="Add fixed tag"
+          className="w-full"
+          items={availableTagItems}
+          onValueChange={(value) => {
+            if (Predicate.isString(value) && value !== ADD_TAG_PLACEHOLDER) {
+              const found = availableTags.find((tag) => tag.id === value);
+
+              if (found !== undefined) {
+                onAddTag(found.id);
+              }
+            }
+          }}
+          value={ADD_TAG_PLACEHOLDER}
+        >
+          <LabeledSelect.Option value={ADD_TAG_PLACEHOLDER}>
+            Add tag…
+          </LabeledSelect.Option>
+          {availableTags.map((tag) => (
+            <LabeledSelect.Option key={tag.id} value={tag.id}>
+              {tag.name}
+            </LabeledSelect.Option>
+          ))}
+        </LabeledSelect>
+      </div>
+    );
+  }
+
+  if (totalTagCount === 0) {
+    return (
+      <p className="text-sm text-kumo-subtle">
+        No tags created yet. Create tags under Tags to attach them here.
+      </p>
+    );
+  }
+
+  return null;
+};
+
+const ContactFieldsSection = ({
+  activeSample,
+  activeSampleIndex,
+  contactFields,
+  customFieldErrors,
+  customFieldRows,
+  emailPath,
+  emailPathError,
+  emailPathRef,
+  fieldSelectItems,
+  hasSamples,
+  onAddCustomField,
+  onEmailPathChange,
+  onOpenPicker,
+  onRegisterCustomFieldPathRef,
+  onRemoveCustomField,
+  onUpdateCustomField,
+}: {
+  readonly activeSample: IncomingWebhookSample | undefined;
+  readonly activeSampleIndex: number;
+  readonly contactFields: readonly ContactField[];
+  readonly customFieldErrors: Readonly<Record<string, string>> | undefined;
+  readonly customFieldRows: readonly CustomFieldRow[];
+  readonly emailPath: string;
+  readonly emailPathError: string | undefined;
+  readonly emailPathRef: React.RefObject<HTMLInputElement | null>;
+  readonly fieldSelectItems: Readonly<Record<string, string>>;
+  readonly hasSamples: boolean;
+  readonly onAddCustomField: () => void;
+  readonly onEmailPathChange: (value: string) => void;
+  readonly onOpenPicker: (
+    trigger: HTMLElement | null,
+    target: PickerTarget
+  ) => void;
+  readonly onRegisterCustomFieldPathRef: (
+    id: string,
+    node: HTMLInputElement | null
+  ) => void;
+  readonly onRemoveCustomField: (id: string) => void;
+  readonly onUpdateCustomField: (
+    id: string,
+    patch: { readonly fieldKey?: string; readonly path?: string }
+  ) => void;
+}) => {
+  const emailPathId = useId();
+  const emailPathErrorId = `${emailPathId}-error`;
+
+  return (
+    <SettingsSection
+      about="Choose which JSON paths populate the contact email and custom fields."
+      title="Contact fields"
+    >
+      <div className="flex flex-col gap-1.5">
+        <label
+          className="text-sm font-medium text-kumo-strong"
+          htmlFor={emailPathId}
+          id={`${emailPathId}-label`}
+        >
+          Email JSON path
+        </label>
+        <div className="flex items-stretch gap-2">
+          <Input
+            aria-describedby={emailPathError ? emailPathErrorId : undefined}
+            aria-invalid={emailPathError ? true : undefined}
+            aria-labelledby={`${emailPathId}-label`}
+            autoComplete="off"
+            className={`min-w-0 flex-1 font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${emailPathError ? "!ring-kumo-danger" : ""}`}
+            id={emailPathId}
+            onChange={(event) => onEmailPathChange(event.target.value)}
+            placeholder="form_response.answers[0].email"
+            ref={emailPathRef}
+            spellCheck={false}
+            value={emailPath}
+          />
+          <Button
+            className="shrink-0"
+            disabled={!hasSamples}
+            onClick={(event) =>
+              onOpenPicker(event.currentTarget, {
+                currentPath: emailPath,
+                label: "Contact email",
+                onPick: onEmailPathChange,
+              })
+            }
+            type="button"
+            variant="secondary"
+          >
+            Browse
+          </Button>
+        </div>
+        {emailPathError ? (
+          <p
+            className="text-sm text-kumo-danger"
+            id={emailPathErrorId}
+            role="alert"
+          >
+            {emailPathError}
+          </p>
+        ) : (
+          <PathPreviewLine
+            path={emailPath}
+            sample={activeSample}
+            sampleIndex={activeSampleIndex}
+          />
+        )}
+      </div>
+
+      {customFieldRows.map((row, index) => {
+        const rowError = customFieldErrors?.[row.id];
+        const rowErrorId = `${emailPathId}-cf-${row.id}-error`;
+
+        return (
+          <div
+            className="grid grid-cols-1 gap-2 sm:grid-cols-[12rem_minmax(0,1fr)_auto] sm:items-start"
+            key={row.id}
+          >
+            <LabeledSelect
+              aria-label={`Custom field ${index + 1}`}
+              className="w-full"
+              items={fieldSelectItems}
+              onValueChange={(value) => {
+                if (Predicate.isString(value)) {
+                  onUpdateCustomField(row.id, { fieldKey: value });
+                }
+              }}
+              value={row.fieldKey}
+            >
+              {contactFields.map((field) => (
+                <LabeledSelect.Option key={field.id} value={field.key}>
+                  {fieldSelectItems[field.key]}
+                </LabeledSelect.Option>
+              ))}
+            </LabeledSelect>
+
+            <div className="flex min-w-0 flex-col gap-1">
+              <div className="flex items-stretch gap-2">
+                <Input
+                  aria-describedby={rowError ? rowErrorId : undefined}
+                  aria-invalid={rowError ? true : undefined}
+                  aria-label={`Path for ${row.fieldKey || `custom field ${index + 1}`}`}
+                  autoComplete="off"
+                  className={`min-w-0 flex-1 font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${rowError ? "!ring-kumo-danger" : ""}`}
+                  onChange={(event) =>
+                    onUpdateCustomField(row.id, { path: event.target.value })
+                  }
+                  placeholder="form_response.answers[1].text"
+                  ref={(node) => onRegisterCustomFieldPathRef(row.id, node)}
+                  spellCheck={false}
+                  value={row.path}
+                />
+                <Button
+                  className="shrink-0"
+                  disabled={!hasSamples}
+                  onClick={(event) =>
+                    onOpenPicker(event.currentTarget, {
+                      currentPath: row.path,
+                      label: row.fieldKey || `Custom field ${index + 1}`,
+                      onPick: (path) => onUpdateCustomField(row.id, { path }),
+                    })
+                  }
+                  type="button"
+                  variant="secondary"
+                >
+                  Browse
+                </Button>
+              </div>
+              {rowError ? (
+                <p
+                  className="text-sm text-kumo-danger"
+                  id={rowErrorId}
+                  role="alert"
+                >
+                  {rowError}
+                </p>
+              ) : (
+                <PathPreviewLine
+                  path={row.path}
+                  sample={activeSample}
+                  sampleIndex={activeSampleIndex}
+                />
+              )}
+            </div>
+
+            <Button
+              aria-label={`Remove ${row.fieldKey || `custom field ${index + 1}`}`}
+              className="shrink-0 justify-self-end"
+              onClick={() => onRemoveCustomField(row.id)}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              <XIcon aria-hidden="true" className="size-4" />
+            </Button>
+          </div>
+        );
+      })}
+
+      <div>
+        <Button
+          disabled={
+            contactFields.length === 0 ||
+            customFieldRows.length >= MAX_INCOMING_WEBHOOK_CUSTOM_FIELDS
+          }
+          onClick={onAddCustomField}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          <PlusIcon aria-hidden="true" className="size-4" />
+          Add custom field
+        </Button>
+        {contactFields.length === 0 ? (
+          <p className="mt-1.5 text-sm text-kumo-subtle">
+            Create custom fields under Contacts to map additional values.
+          </p>
+        ) : null}
+      </div>
+    </SettingsSection>
+  );
+};
+
+const ListAndTagsSection = ({
+  activeSample,
+  activeSampleIndex,
+  availableTagItems,
+  availableTags,
+  dynamicTagPath,
+  dynamicTagPathError,
+  dynamicTagPathRef,
+  hasSamples,
+  listId,
+  listSelectItems,
+  lists,
+  onAddTag,
+  onDynamicTagPathChange,
+  onListIdChange,
+  onOpenPicker,
+  onRemoveTag,
+  selectedTagIds,
+  tagsById,
+  totalTagCount,
+}: {
+  readonly activeSample: IncomingWebhookSample | undefined;
+  readonly activeSampleIndex: number;
+  readonly availableTagItems: Readonly<Record<string, string>>;
+  readonly availableTags: readonly Tag[];
+  readonly dynamicTagPath: string;
+  readonly dynamicTagPathError: string | undefined;
+  readonly dynamicTagPathRef: React.RefObject<HTMLInputElement | null>;
+  readonly hasSamples: boolean;
+  readonly listId: string;
+  readonly listSelectItems: Readonly<Record<string, string>>;
+  readonly lists: readonly List[];
+  readonly onAddTag: (tagId: TagId) => void;
+  readonly onDynamicTagPathChange: (value: string) => void;
+  readonly onListIdChange: (value: string) => void;
+  readonly onOpenPicker: (
+    trigger: HTMLElement | null,
+    target: PickerTarget
+  ) => void;
+  readonly onRemoveTag: (tagId: TagId) => void;
+  readonly selectedTagIds: readonly TagId[];
+  readonly tagsById: ReadonlyMap<TagId, Tag>;
+  readonly totalTagCount: number;
+}) => {
+  const dynamicTagId = useId();
+  const dynamicTagErrorId = `${dynamicTagId}-error`;
+
+  return (
+    <SettingsSection
+      about="Optionally add contacts to a list or apply tags when a request arrives."
+      title="List and tags"
+    >
+      <div className="flex flex-col gap-1.5">
+        <LabeledSelect
+          className="w-full"
+          items={listSelectItems}
+          label="Target list"
+          onValueChange={(value) => {
+            if (Predicate.isString(value)) {
+              onListIdChange(value);
+            }
+          }}
+          value={listId}
+        >
+          <LabeledSelect.Option value={NO_LIST_VALUE}>
+            {listSelectItems[NO_LIST_VALUE]}
+          </LabeledSelect.Option>
+          {lists.map((list) => (
+            <LabeledSelect.Option key={list.id} value={list.id}>
+              {list.name}
+            </LabeledSelect.Option>
+          ))}
+        </LabeledSelect>
+        <p className="text-sm text-kumo-subtle">
+          Follows the list’s double opt-in setting and never resubscribes
+          contacts who opted out or unsubscribed.
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <label
+            className="text-sm font-medium text-kumo-strong"
+            htmlFor={dynamicTagId}
+            id={`${dynamicTagId}-label`}
+          >
+            Dynamic tag JSON path
+          </label>
+          <span className="text-xs text-kumo-subtle">Optional</span>
+        </div>
+        <div className="flex items-stretch gap-2">
+          <Input
+            aria-describedby={
+              dynamicTagPathError ? dynamicTagErrorId : undefined
+            }
+            aria-invalid={dynamicTagPathError ? true : undefined}
+            aria-labelledby={`${dynamicTagId}-label`}
+            autoComplete="off"
+            className={`min-w-0 flex-1 font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${dynamicTagPathError ? "!ring-kumo-danger" : ""}`}
+            id={dynamicTagId}
+            onChange={(event) => onDynamicTagPathChange(event.target.value)}
+            placeholder="form_response.answers[3].choice.label"
+            ref={dynamicTagPathRef}
+            spellCheck={false}
+            value={dynamicTagPath}
+          />
+          <Button
+            className="shrink-0"
+            disabled={!hasSamples}
+            onClick={(event) =>
+              onOpenPicker(event.currentTarget, {
+                currentPath: dynamicTagPath,
+                label: "Dynamic tag",
+                onPick: onDynamicTagPathChange,
+              })
+            }
+            type="button"
+            variant="secondary"
+          >
+            Browse
+          </Button>
+        </div>
+        {dynamicTagPathError ? (
+          <p
+            className="text-sm text-kumo-danger"
+            id={dynamicTagErrorId}
+            role="alert"
+          >
+            {dynamicTagPathError}
+          </p>
+        ) : (
+          <PathPreviewLine
+            path={dynamicTagPath}
+            sample={activeSample}
+            sampleIndex={activeSampleIndex}
+          />
+        )}
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium text-kumo-strong">Fixed tags</span>
+        {selectedTagIds.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {selectedTagIds.map((tagId) => {
+              const tag = tagsById.get(tagId);
+              const label = tag?.name ?? tagId;
+
+              return (
+                <span
+                  className="inline-flex items-center gap-1 rounded-md border border-kumo-line bg-kumo-elevated py-0.5 pr-1 pl-2.5 text-sm text-kumo-strong"
+                  key={tagId}
+                >
+                  <span>{label}</span>
+                  <button
+                    aria-label={`Remove ${label}`}
+                    className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                    onClick={() => onRemoveTag(tagId)}
+                    type="button"
+                  >
+                    <XIcon aria-hidden="true" className="size-3.5" />
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+        ) : null}
+
+        <FixedTagsSelector
+          availableTagItems={availableTagItems}
+          availableTags={availableTags}
+          onAddTag={onAddTag}
+          selectedTagCount={selectedTagIds.length}
+          totalTagCount={totalTagCount}
+        />
+      </div>
+    </SettingsSection>
+  );
+};
+
+const EventSection = ({
+  activeSample,
+  activeSampleIndex,
+  eventName,
+  eventNameError,
+  eventNameRef,
+  eventPropertyErrors,
+  eventPropertyRows,
+  hasSamples,
+  isSaving,
+  onAddProperty,
+  onCancel,
+  onEventNameChange,
+  onOpenPicker,
+  onRegisterPropertyKeyRef,
+  onRegisterPropertyPathRef,
+  onRemoveProperty,
+  onUpdateProperty,
+  totalErrorCount,
+}: {
+  readonly activeSample: IncomingWebhookSample | undefined;
+  readonly activeSampleIndex: number;
+  readonly eventName: string;
+  readonly eventNameError: string | undefined;
+  readonly eventNameRef: React.RefObject<HTMLInputElement | null>;
+  readonly eventPropertyErrors:
+    | Readonly<Record<string, EventPropertyRowError>>
+    | undefined;
+  readonly eventPropertyRows: readonly EventPropertyRow[];
+  readonly hasSamples: boolean;
+  readonly isSaving: boolean;
+  readonly onAddProperty: () => void;
+  readonly onCancel: () => void;
+  readonly onEventNameChange: (value: string) => void;
+  readonly onOpenPicker: (
+    trigger: HTMLElement | null,
+    target: PickerTarget
+  ) => void;
+  readonly onRegisterPropertyKeyRef: (
+    id: string,
+    node: HTMLInputElement | null
+  ) => void;
+  readonly onRegisterPropertyPathRef: (
+    id: string,
+    node: HTMLInputElement | null
+  ) => void;
+  readonly onRemoveProperty: (id: string) => void;
+  readonly onUpdateProperty: (
+    id: string,
+    patch: { readonly key?: string; readonly path?: string }
+  ) => void;
+  readonly totalErrorCount: number;
+}) => {
+  const eventNameId = useId();
+  const eventNameErrorId = `${eventNameId}-error`;
+
+  return (
+    <SettingsSection
+      about="Record an event with optional mapped properties for each webhook call."
+      footer={
+        <>
+          {totalErrorCount > 0 ? (
+            <p className="mr-auto text-sm text-kumo-danger">
+              {totalErrorCount}{" "}
+              {totalErrorCount === 1 ? "field needs" : "fields need"} attention
+            </p>
+          ) : null}
+          <Button onClick={onCancel} type="button" variant="secondary">
+            Cancel
+          </Button>
+          <BusyButton
+            busy={isSaving}
+            busyLabel="Saving…"
+            type="submit"
+            variant="primary"
+          >
+            Save webhook
+          </BusyButton>
+        </>
+      }
+      title="Event"
+    >
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <label
+            className="text-sm font-medium text-kumo-strong"
+            htmlFor={eventNameId}
+            id={`${eventNameId}-label`}
+          >
+            Event name
+          </label>
+          <span className="text-xs text-kumo-subtle">Optional</span>
+        </div>
+        <Input
+          aria-describedby={eventNameError ? eventNameErrorId : undefined}
+          aria-invalid={eventNameError ? true : undefined}
+          aria-labelledby={`${eventNameId}-label`}
+          autoComplete="off"
+          className={`w-full font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${eventNameError ? "!ring-kumo-danger" : ""}`}
+          id={eventNameId}
+          onChange={(event) => onEventNameChange(event.target.value)}
+          placeholder="waitlist_submitted"
+          ref={eventNameRef}
+          spellCheck={false}
+          value={eventName}
+        />
+        {eventNameError ? (
+          <p
+            className="text-sm text-kumo-danger"
+            id={eventNameErrorId}
+            role="alert"
+          >
+            {eventNameError}
+          </p>
+        ) : null}
+      </div>
+
+      {eventName.trim().length > 0 ? (
+        <>
+          {eventPropertyRows.map((row, index) => {
+            const rowError = eventPropertyErrors?.[row.id];
+            const keyError = rowError?.field === "key";
+            const pathError = rowError?.field === "path";
+            const rowErrorId = `${eventNameId}-ep-${row.id}-error`;
+
+            return (
+              <div
+                className="grid grid-cols-1 gap-2 sm:grid-cols-[12rem_minmax(0,1fr)_auto] sm:items-start"
+                key={row.id}
+              >
+                <div className="flex min-w-0 flex-col gap-1">
+                  <Input
+                    aria-describedby={keyError ? rowErrorId : undefined}
+                    aria-invalid={keyError ? true : undefined}
+                    aria-label={`Event property name ${index + 1}`}
+                    autoComplete="off"
+                    className={`w-full font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${keyError ? "!ring-kumo-danger" : ""}`}
+                    onChange={(event) =>
+                      onUpdateProperty(row.id, { key: event.target.value })
+                    }
+                    placeholder="monthly_kg"
+                    ref={(node) => onRegisterPropertyKeyRef(row.id, node)}
+                    spellCheck={false}
+                    value={row.key}
+                  />
+                  {keyError ? (
+                    <p
+                      className="text-sm text-kumo-danger"
+                      id={rowErrorId}
+                      role="alert"
+                    >
+                      {rowError.message}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="flex min-w-0 flex-col gap-1">
+                  <div className="flex items-stretch gap-2">
+                    <Input
+                      aria-describedby={pathError ? rowErrorId : undefined}
+                      aria-invalid={pathError ? true : undefined}
+                      aria-label={`Path for ${row.key || `event property ${index + 1}`}`}
+                      autoComplete="off"
+                      className={`min-w-0 flex-1 font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${pathError ? "!ring-kumo-danger" : ""}`}
+                      onChange={(event) =>
+                        onUpdateProperty(row.id, { path: event.target.value })
+                      }
+                      placeholder="form_response.answers[4].number"
+                      ref={(node) => onRegisterPropertyPathRef(row.id, node)}
+                      spellCheck={false}
+                      value={row.path}
+                    />
+                    <Button
+                      className="shrink-0"
+                      disabled={!hasSamples}
+                      onClick={(event) =>
+                        onOpenPicker(event.currentTarget, {
+                          currentPath: row.path,
+                          label: row.key || `Event property ${index + 1}`,
+                          onPick: (path) => onUpdateProperty(row.id, { path }),
+                        })
+                      }
+                      type="button"
+                      variant="secondary"
+                    >
+                      Browse
+                    </Button>
+                  </div>
+                  {pathError ? (
+                    <p
+                      className="text-sm text-kumo-danger"
+                      id={rowErrorId}
+                      role="alert"
+                    >
+                      {rowError.message}
+                    </p>
+                  ) : (
+                    <PathPreviewLine
+                      path={row.path}
+                      sample={activeSample}
+                      sampleIndex={activeSampleIndex}
+                    />
+                  )}
+                </div>
+                <Button
+                  aria-label={`Remove ${row.key || `event property ${index + 1}`}`}
+                  className="shrink-0 justify-self-end"
+                  onClick={() => onRemoveProperty(row.id)}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  <XIcon aria-hidden="true" className="size-4" />
+                </Button>
+              </div>
+            );
+          })}
+
+          <div>
+            <Button
+              disabled={eventPropertyRows.length >= MAX_EVENT_PROPERTY_KEYS}
+              onClick={onAddProperty}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              <PlusIcon aria-hidden="true" className="size-4" />
+              Add property
+            </Button>
+          </div>
+        </>
+      ) : null}
+    </SettingsSection>
+  );
+};
+
+const WebhookEditorForm = ({
+  contactFields,
+  lists,
+  organization,
+  samples,
+  samplesFetching,
+  tags,
+  webhook,
+  onRefreshSamples,
+}: {
+  readonly contactFields: readonly ContactField[];
+  readonly lists: readonly List[];
+  readonly onRefreshSamples: () => void;
+  readonly organization: Organization;
+  readonly samples: readonly IncomingWebhookSample[];
+  readonly samplesFetching: boolean;
+  readonly tags: readonly Tag[];
+  readonly webhook: IncomingWebhook;
+}) => {
+  const navigate = useNavigate();
+  const toasts = useConfirmationToast();
+  const updateWebhook = useUpdateIncomingWebhook(organization.id);
+
+  const rotateDialog = useDialog();
+  const pickerDialog = useDialog();
+
+  const rotateButtonRef = useRef<HTMLButtonElement>(null);
+  const pickerTriggerRef = useRef<HTMLElement | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const authHeaderRef = useRef<HTMLInputElement>(null);
+  const emailPathRef = useRef<HTMLInputElement>(null);
+  const dynamicTagPathRef = useRef<HTMLInputElement>(null);
+  const eventNameRef = useRef<HTMLInputElement>(null);
+  const customFieldPathRefs = useRef(new Map<string, HTMLInputElement>());
+  const eventPropertyKeyRefs = useRef(new Map<string, HTMLInputElement>());
+  const eventPropertyPathRefs = useRef(new Map<string, HTMLInputElement>());
+
+  const [name, setName] = useState(webhook.name);
+
+  const [authMode, setAuthMode] = useState<IncomingWebhookAuthMode>(
+    webhook.authMode
+  );
+
+  const [authHeader, setAuthHeader] = useState(webhook.authHeader ?? "");
+  const [enabled, setEnabled] = useState(webhook.enabled);
+  const [emailPath, setEmailPath] = useState(webhook.mapping.emailPath ?? "");
+
+  const [customFieldRows, setCustomFieldRows] = useState<
+    readonly CustomFieldRow[]
+  >(() =>
+    Object.entries(webhook.mapping.customFields).map(
+      ([fieldKey, path], idx) => ({
+        fieldKey,
+        id: `cf-${idx}-${fieldKey}`,
+        path,
+      })
+    )
+  );
+
+  const [listId, setListId] = useState<string>(
+    webhook.mapping.listId ?? NO_LIST_VALUE
+  );
+
+  const [dynamicTagPath, setDynamicTagPath] = useState(
+    webhook.mapping.dynamicTagPath ?? ""
+  );
+
+  const [selectedTagIds, setSelectedTagIds] = useState<readonly TagId[]>(
+    webhook.mapping.tagIds
+  );
+
+  const [eventName, setEventName] = useState(webhook.mapping.event?.name ?? "");
+
+  const [eventPropertyRows, setEventPropertyRows] = useState<
+    readonly EventPropertyRow[]
+  >(() =>
+    Object.entries(webhook.mapping.event?.properties ?? {}).map(
+      ([key, path], idx) => ({
+        id: `ep-${idx}-${key}`,
+        key,
+        path,
+      })
+    )
+  );
+
+  const [selectedSampleId, setSelectedSampleId] = useState<string>(
+    samples[0]?.id ?? ""
+  );
+
+  const [sampleViewerOpen, setSampleViewerOpen] = useState(true);
+  const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
+  const [errors, setErrors] = useState<Readonly<WebhookFormErrors>>({});
+
+  const nextRowCounterRef = useRef(100);
+
+  const nextRowId = (prefix: string) => {
+    nextRowCounterRef.current += 1;
+
+    return `${prefix}-${nextRowCounterRef.current}`;
+  };
+
+  const activeSampleIndex = useMemo(() => {
+    const found = samples.findIndex((sample) => sample.id === selectedSampleId);
+
+    return found === -1 ? 0 : found;
+  }, [samples, selectedSampleId]);
+
+  const activeSample = samples[activeSampleIndex];
+
+  const sampleEntries = useMemo(
+    () => (activeSample ? extractJsonPathEntries(activeSample.payload) : []),
+    [activeSample]
+  );
+
+  const sampleSelectItems = useMemo(
+    () =>
+      Object.fromEntries(
+        samples.map((sample, index) => [
+          sample.id,
+          `Sample ${index + 1}, ${formatWebhookDateTime(sample.receivedAt)} (${formatPayloadBytes(sample.sizeBytes)})`,
+        ])
+      ),
+    [samples]
+  );
+
+  const mappedPathLabels = useMemo(() => {
+    const map = new Map<string, string>();
+
+    if (emailPath.trim() !== "") {
+      map.set(emailPath.trim(), "Contact email");
+    }
+
+    for (const row of customFieldRows) {
+      if (row.path.trim() !== "" && row.fieldKey !== "") {
+        map.set(row.path.trim(), row.fieldKey);
+      }
+    }
+
+    if (dynamicTagPath.trim() !== "") {
+      map.set(dynamicTagPath.trim(), "Dynamic tag");
+    }
+
+    for (const row of eventPropertyRows) {
+      if (row.path.trim() !== "" && row.key.trim() !== "") {
+        map.set(row.path.trim(), row.key.trim());
+      }
+    }
+
+    return map;
+  }, [customFieldRows, dynamicTagPath, emailPath, eventPropertyRows]);
+
+  const listSelectItems = useMemo(
+    () =>
+      Object.fromEntries([
+        [NO_LIST_VALUE, "Do not subscribe to a list"],
+        ...lists.map((list) => [list.id, list.name]),
+      ]),
+    [lists]
+  );
+
+  const fieldSelectItems = useMemo(
+    () =>
+      Object.fromEntries(
+        contactFields.map((field) => [
+          field.key,
+          `${field.name} (${field.key})`,
+        ])
+      ),
+    [contactFields]
+  );
+
+  const tagsById = useMemo(
+    () => new Map(tags.map((tag) => [tag.id, tag])),
+    [tags]
+  );
+
+  const availableTags = useMemo(
+    () => tags.filter((tag) => !selectedTagIds.includes(tag.id)),
+    [selectedTagIds, tags]
+  );
+
+  const availableTagItems = useMemo(
+    () =>
+      Object.fromEntries([
+        [ADD_TAG_PLACEHOLDER, "Add tag…"],
+        ...availableTags.map((tag) => [tag.id, tag.name]),
+      ]),
+    [availableTags]
+  );
+
+  const openPathPicker = (
+    trigger: HTMLElement | null,
+    target: PickerTarget
+  ) => {
+    pickerTriggerRef.current = trigger;
+    setPickerTarget(target);
+    pickerDialog.setOpen(true);
+  };
+
+  const handleToggleCaptureMode = () => {
+    if (updateWebhook.isPending) {
+      return;
+    }
+
+    updateWebhook.mutate(
+      { captureMode: !webhook.captureMode, webhookId: webhook.id },
+      {
+        onSuccess: (updated) => {
+          toasts.add({
+            title: updated.captureMode
+              ? "Listening for next payload"
+              : "Paused sample capture",
+          });
+        },
+      }
+    );
+  };
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+
+    if (updateWebhook.isPending) {
+      return;
+    }
+
+    const result = validateWebhookSubmission({
+      authHeader,
+      authMode,
+      customFieldRows,
+      dynamicTagPath,
+      emailPath,
+      enabled,
+      eventName,
+      eventPropertyRows,
+      listId,
+      lists,
+      name,
+      selectedTagIds,
+    });
+
+    if (!result.ok) {
+      setErrors(result.errors);
+      focusFirstInvalidField(result.errors, {
+        authHeader: authHeaderRef.current,
+        customFieldPaths: customFieldPathRefs.current,
+        customFieldRows,
+        dynamicTagPath: dynamicTagPathRef.current,
+        emailPath: emailPathRef.current,
+        eventName: eventNameRef.current,
+        eventPropertyKeys: eventPropertyKeyRefs.current,
+        eventPropertyPaths: eventPropertyPathRefs.current,
+        eventPropertyRows,
+        name: nameRef.current,
+      });
+
+      return;
+    }
+
+    setErrors({});
+    updateWebhook.mutate(
+      { ...result.payload, webhookId: webhook.id },
+      {
+        onSuccess: () => {
+          toasts.add({ title: "Saved incoming webhook" });
+        },
+      }
+    );
+  };
+
+  const totalErrorCount = countErrors(errors);
+  const canEnable = emailPath.trim().length > 0;
+
+  const isTogglingCapture =
+    updateWebhook.isPending &&
+    updateWebhook.variables.captureMode !== undefined;
+
+  const isSavingForm = updateWebhook.isPending && !isTogglingCapture;
+
+  let captureBusyLabel: string | undefined;
+
+  if (isTogglingCapture) {
+    captureBusyLabel = webhook.captureMode ? "Stopping…" : "Listening…";
+  }
+
+  return (
+    <>
+      <form noValidate onSubmit={handleSubmit}>
+        {totalErrorCount > 0 ? (
+          <div className="mb-5">
+            <Banner
+              icon={<WarningCircleIcon />}
+              role="alert"
+              title={`Fix ${totalErrorCount} highlighted ${totalErrorCount === 1 ? "field" : "fields"} before saving this webhook.`}
+              variant="error"
+            />
+          </div>
+        ) : null}
+
+        {updateWebhook.isError ? (
+          <div className="mb-5">
+            <Banner
+              icon={<WarningCircleIcon />}
+              role="alert"
+              title={incomingWebhookErrorMessage(
+                updateWebhook.error,
+                "Mailquilt couldn’t save this incoming webhook. Check your connection, then try again."
+              )}
+              variant="error"
+            />
+          </div>
+        ) : null}
+
+        <ConnectionSection
+          authHeader={authHeader}
+          authHeaderError={errors.authHeader}
+          authHeaderRef={authHeaderRef}
+          authMode={authMode}
+          canEnable={canEnable}
+          enabled={enabled}
+          endpointUrl={webhook.endpointUrl}
+          name={name}
+          nameError={errors.name}
+          nameRef={nameRef}
+          onAuthHeaderChange={(value) => {
+            setAuthHeader(value);
+
+            if (errors.authHeader) {
+              setErrors((prev) => ({ ...prev, authHeader: undefined }));
+            }
+          }}
+          onAuthModeChange={setAuthMode}
+          onCopyUrl={async () => {
+            try {
+              await navigator.clipboard.writeText(webhook.endpointUrl);
+              toasts.add({ title: "Copied endpoint URL" });
+            } catch {
+              toasts.add({
+                description: "Copy the endpoint URL by hand instead.",
+                title: "Couldn’t reach the clipboard",
+              });
+            }
+          }}
+          onEnabledChange={setEnabled}
+          onNameChange={(value) => {
+            setName(value);
+
+            if (errors.name) {
+              setErrors((prev) => ({ ...prev, name: undefined }));
+            }
+          }}
+          onRotateClick={() => rotateDialog.setOpen(true)}
+          rotateButtonRef={rotateButtonRef}
+        />
+
+        <SettingsSection
+          about="Recent signed requests are kept for 24 hours (up to 5 samples) so you can inspect keys and preview extracted values."
+          title="Sample payload"
+        >
+          <div className="overflow-hidden rounded-xl border border-kumo-line bg-kumo-elevated">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline bg-kumo-recessed px-3.5 py-2.5">
+              <span className="text-sm font-semibold text-kumo-strong">
+                Captured samples ({samples.length})
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <BusyButton
+                  busy={isTogglingCapture || isSavingForm}
+                  busyLabel={captureBusyLabel}
+                  onClick={handleToggleCaptureMode}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  {webhook.captureMode
+                    ? "Stop listening"
+                    : "Listen for next payload"}
+                </BusyButton>
+                <BusyButton
+                  busy={samplesFetching}
+                  busyLabel="Checking…"
+                  onClick={onRefreshSamples}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Refresh
+                </BusyButton>
+                <Button
+                  aria-expanded={sampleViewerOpen}
+                  onClick={() => setSampleViewerOpen((prev) => !prev)}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  {sampleViewerOpen ? "Hide" : "Show"}
+                </Button>
+              </div>
+            </div>
+
+            {sampleViewerOpen ? (
+              <SampleViewerBody
+                activeSample={activeSample}
+                authMode={authMode}
+                mappedPathLabels={mappedPathLabels}
+                onRefreshSamples={onRefreshSamples}
+                onSelectSample={setSelectedSampleId}
+                sampleEntries={sampleEntries}
+                sampleSelectItems={sampleSelectItems}
+                samples={samples}
+                samplesFetching={samplesFetching}
+              />
+            ) : null}
+          </div>
+        </SettingsSection>
+
+        <ContactFieldsSection
+          activeSample={activeSample}
+          activeSampleIndex={activeSampleIndex}
+          contactFields={contactFields}
+          customFieldErrors={errors.customFields}
+          customFieldRows={customFieldRows}
+          emailPath={emailPath}
+          emailPathError={errors.emailPath}
+          emailPathRef={emailPathRef}
+          fieldSelectItems={fieldSelectItems}
+          hasSamples={samples.length > 0}
+          onAddCustomField={() => {
+            const used = new Set(customFieldRows.map((row) => row.fieldKey));
+
+            const nextField =
+              contactFields.find((field) => !used.has(field.key)) ??
+              contactFields[0];
+
+            if (nextField === undefined) {
+              return;
+            }
+
+            setCustomFieldRows((prev) => [
+              ...prev,
+              {
+                fieldKey: nextField.key,
+                id: nextRowId("cf"),
+                path: "",
+              },
+            ]);
+          }}
+          onEmailPathChange={(value) => {
+            setEmailPath(value);
+
+            if (errors.emailPath) {
+              setErrors((prev) => ({ ...prev, emailPath: undefined }));
+            }
+          }}
+          onOpenPicker={openPathPicker}
+          onRegisterCustomFieldPathRef={(id, node) =>
+            registerMapRef(customFieldPathRefs.current, id, node)
+          }
+          onRemoveCustomField={(id) => {
+            setCustomFieldRows((prev) => prev.filter((item) => item.id !== id));
+            setErrors((prev) => ({
+              ...prev,
+              customFields: omitRowError(prev.customFields, id),
+            }));
+          }}
+          onUpdateCustomField={(id, patch) => {
+            setCustomFieldRows((prev) =>
+              prev.map((item) =>
+                item.id === id ? { ...item, ...patch } : item
+              )
+            );
+            setErrors((prev) => ({
+              ...prev,
+              customFields: omitRowError(prev.customFields, id),
+            }));
+          }}
+        />
+
+        <ListAndTagsSection
+          activeSample={activeSample}
+          activeSampleIndex={activeSampleIndex}
+          availableTagItems={availableTagItems}
+          availableTags={availableTags}
+          dynamicTagPath={dynamicTagPath}
+          dynamicTagPathError={errors.dynamicTagPath}
+          dynamicTagPathRef={dynamicTagPathRef}
+          hasSamples={samples.length > 0}
+          listId={listId}
+          listSelectItems={listSelectItems}
+          lists={lists}
+          onAddTag={(tagId) => setSelectedTagIds((prev) => [...prev, tagId])}
+          onDynamicTagPathChange={(value) => {
+            setDynamicTagPath(value);
+
+            if (errors.dynamicTagPath) {
+              setErrors((prev) => ({ ...prev, dynamicTagPath: undefined }));
+            }
+          }}
+          onListIdChange={setListId}
+          onOpenPicker={openPathPicker}
+          onRemoveTag={(tagId) =>
+            setSelectedTagIds((prev) => prev.filter((id) => id !== tagId))
+          }
+          selectedTagIds={selectedTagIds}
+          tagsById={tagsById}
+          totalTagCount={tags.length}
+        />
+
+        <EventSection
+          activeSample={activeSample}
+          activeSampleIndex={activeSampleIndex}
+          eventName={eventName}
+          eventNameError={errors.eventName}
+          eventNameRef={eventNameRef}
+          eventPropertyErrors={errors.eventProperties}
+          eventPropertyRows={eventPropertyRows}
+          hasSamples={samples.length > 0}
+          isSaving={isSavingForm}
+          onAddProperty={() =>
+            setEventPropertyRows((prev) => [
+              ...prev,
+              { id: nextRowId("ep"), key: "", path: "" },
+            ])
+          }
+          onCancel={() => {
+            void navigate({
+              search: { tab: "incoming-webhooks" },
+              to: "/settings",
+            });
+          }}
+          onEventNameChange={(value) => {
+            setEventName(value);
+
+            if (
+              errors.eventName !== undefined ||
+              (value.trim() === "" && errors.eventProperties !== undefined)
+            ) {
+              setErrors((prev) => ({
+                ...prev,
+                eventName: undefined,
+                eventProperties:
+                  value.trim() === "" ? undefined : prev.eventProperties,
+              }));
+            }
+          }}
+          onOpenPicker={openPathPicker}
+          onRegisterPropertyKeyRef={(id, node) =>
+            registerMapRef(eventPropertyKeyRefs.current, id, node)
+          }
+          onRegisterPropertyPathRef={(id, node) =>
+            registerMapRef(eventPropertyPathRefs.current, id, node)
+          }
+          onRemoveProperty={(id) => {
+            setEventPropertyRows((prev) =>
+              prev.filter((item) => item.id !== id)
+            );
+            setErrors((prev) => ({
+              ...prev,
+              eventProperties: omitRowError(prev.eventProperties, id),
+            }));
+          }}
+          onUpdateProperty={(id, patch) => {
+            setEventPropertyRows((prev) =>
+              prev.map((item) =>
+                item.id === id ? { ...item, ...patch } : item
+              )
+            );
+            setErrors((prev) => ({
+              ...prev,
+              eventProperties: omitRowError(prev.eventProperties, id),
+            }));
+          }}
+          totalErrorCount={totalErrorCount}
+        />
+      </form>
+
+      <RotateSecretDialog
+        finalFocus={rotateButtonRef}
+        key={rotateDialog.key}
+        onExited={rotateDialog.handleExited}
+        onOpenChange={rotateDialog.handleOpenChange}
+        open={rotateDialog.open}
+        organization={organization}
+        webhook={webhook}
+      />
+
+      <JsonPathPickerDialog
+        entries={sampleEntries}
+        finalFocus={pickerTriggerRef}
+        key={pickerDialog.key}
+        onExited={() => {
+          setPickerTarget(null);
+          pickerDialog.handleExited();
+        }}
+        onOpenChange={pickerDialog.handleOpenChange}
+        open={pickerDialog.open}
+        sampleIndex={activeSampleIndex}
+        target={pickerTarget}
+      />
+    </>
+  );
+};
+
+/**
+ * Dedicated `/settings/webhooks/$webhookId` page following Direction B
+ * (`SettingsSection` flow inside `.mq-capped`).
+ */
+export const IncomingWebhookDetailPage = ({
+  organization,
+  webhookId,
+}: {
+  readonly organization: Organization;
+  readonly webhookId: IncomingWebhookId;
+}) => {
+  const canManage = hasOrgRole(organization.role, "admin");
+  const navigate = useNavigate();
+
+  const webhookQuery = useIncomingWebhook(
+    organization.id,
+    webhookId,
+    canManage
+  );
+
+  const samplesQuery = useIncomingWebhookSamples(
+    organization.id,
+    webhookId,
+    canManage && webhookQuery.data !== null && webhookQuery.data !== undefined
+  );
+
+  const listsQuery = useLists(organization.id, { enabled: canManage });
+  const tagsQuery = useTags(organization.id, { enabled: canManage });
+  const fieldsQuery = useContactFields(organization.id, { enabled: canManage });
+
+  const notAllowed =
+    !canManage || isApiErrorTag(webhookQuery.error, "InsufficientRole");
+
+  if (notAllowed) {
+    return (
+      <PageFrame>
+        <div className="mq-capped">
+          <PageHeader
+            crumbs={[
+              { href: "/settings", label: "Settings" },
+              {
+                href: "/settings?tab=incoming-webhooks",
+                label: "Incoming webhooks",
+              },
+            ]}
+            description="Only organization owners and admins can configure incoming webhooks."
+            title="Incoming webhook"
+          />
+          <EmptyState
+            description="Ask an organization owner or admin to configure incoming webhooks."
+            icon="slot"
+            title="Incoming webhooks are restricted"
+          />
+        </div>
+      </PageFrame>
+    );
+  }
+
+  if (loadingFirstTime(webhookQuery)) {
+    return <PageAreaLoading label="Loading incoming webhook" />;
+  }
+
+  if (failedWithoutRealData(webhookQuery) || webhookQuery.data === undefined) {
+    return (
+      <PageFrame>
+        <div className="mq-capped">
+          <PageHeader
+            crumbs={[
+              { href: "/settings", label: "Settings" },
+              {
+                href: "/settings?tab=incoming-webhooks",
+                label: "Incoming webhooks",
+              },
+            ]}
+            description="Configure signature verification and map JSON paths from captured requests."
+            title="Incoming webhook"
+          />
+          <LoadFailed
+            onRetry={() => {
+              void webhookQuery.refetch();
+            }}
+            retrying={webhookQuery.isFetching}
+            title="Incoming webhook didn’t load"
+          />
+        </div>
+      </PageFrame>
+    );
+  }
+
+  const webhook = webhookQuery.data;
+
+  if (webhook === null) {
+    return (
+      <PageFrame>
+        <div className="mq-capped">
+          <PageHeader
+            crumbs={[
+              { href: "/settings", label: "Settings" },
+              {
+                href: "/settings?tab=incoming-webhooks",
+                label: "Incoming webhooks",
+              },
+            ]}
+            description="This incoming webhook may have been deleted or belongs to another organization."
+            title="Webhook not found"
+          />
+          <EmptyState
+            actions={
+              <Button
+                onClick={() => {
+                  void navigate({
+                    search: { tab: "incoming-webhooks" },
+                    to: "/settings",
+                  });
+                }}
+                type="button"
+                variant="primary"
+              >
+                Back to incoming webhooks
+              </Button>
+            }
+            description="Choose another incoming webhook from organization settings."
+            icon="slot"
+            title="Incoming webhook not found"
+          />
+        </div>
+      </PageFrame>
+    );
+  }
+
+  const supportingQueries = [
+    samplesQuery,
+    listsQuery,
+    tagsQuery,
+    fieldsQuery,
+  ] as const;
+
+  if (supportingQueries.some((query) => loadingFirstTime(query))) {
+    return <PageAreaLoading label="Loading incoming webhook" />;
+  }
+
+  if (
+    supportingQueries.some((query) => failedWithoutRealData(query)) ||
+    samplesQuery.data === undefined ||
+    listsQuery.data === undefined ||
+    tagsQuery.data === undefined ||
+    fieldsQuery.data === undefined
+  ) {
+    return (
+      <PageFrame>
+        <div className="mq-capped">
+          <PageHeader
+            crumbs={[
+              { href: "/settings", label: "Settings" },
+              {
+                href: "/settings?tab=incoming-webhooks",
+                label: "Incoming webhooks",
+              },
+            ]}
+            description="Configure signature verification and map JSON paths from captured requests."
+            title={webhook.name}
+          />
+          <LoadFailed
+            onRetry={() => {
+              for (const query of supportingQueries) {
+                if (failedWithoutRealData(query) || query.data === undefined) {
+                  void query.refetch();
+                }
+              }
+            }}
+            retrying={supportingQueries.some((query) => query.isFetching)}
+            title="Incoming webhook details didn’t load"
+          />
+        </div>
+      </PageFrame>
+    );
+  }
+
+  return (
+    <PageFrame>
+      <div className="mq-capped">
+        <PageHeader
+          crumbs={[
+            { href: "/settings", label: "Settings" },
+            {
+              href: "/settings?tab=incoming-webhooks",
+              label: "Incoming webhooks",
+            },
+          ]}
+          description="Configure signature verification and map JSON paths from captured requests."
+          title={webhook.name}
+        />
+
+        <WebhookEditorForm
+          contactFields={fieldsQuery.data}
+          key={webhook.id}
+          lists={listsQuery.data}
+          onRefreshSamples={() => {
+            void samplesQuery.refetch();
+            void webhookQuery.refetch();
+          }}
+          organization={organization}
+          samples={samplesQuery.data}
+          samplesFetching={samplesQuery.isFetching}
+          tags={tagsQuery.data}
+          webhook={webhook}
+        />
+      </div>
+    </PageFrame>
+  );
+};

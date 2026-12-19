@@ -316,3 +316,25 @@ export type EventId = typeof EventIdSchema.Type;
 export const newEventId = newId("evt").pipe(
   Effect.map((id) => EventIdSchema.make(id))
 );
+
+/** An Incoming Webhook's ID, `whk_…`. */
+export const IncomingWebhookIdSchema = Schema.String.check(
+  hasPrefix("whk")
+).pipe(Schema.brand("IncomingWebhookId"));
+
+export type IncomingWebhookId = typeof IncomingWebhookIdSchema.Type;
+
+/** A new Incoming Webhook ID. IDs made later sort after earlier ones. */
+export const newIncomingWebhookId = newId("whk").pipe(
+  Effect.map((id) => IncomingWebhookIdSchema.make(id))
+);
+
+/** A captured Incoming Webhook sample payload's ID, `whs_…`. */
+export const IncomingWebhookSampleIdSchema = Schema.String.check(
+  hasPrefix("whs")
+).pipe(Schema.brand("IncomingWebhookSampleId"));
+
+/** A new Incoming Webhook Sample ID. IDs made later sort after earlier ones. */
+export const newIncomingWebhookSampleId = newId("whs").pipe(
+  Effect.map((id) => IncomingWebhookSampleIdSchema.make(id))
+);

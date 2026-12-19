@@ -1,0 +1,713 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "3fc30299-3fcc-4467-ac38-3cb0317d388a",
+  "prevIds": ["36196935-c5ec-42e2-a5e4-2bed1e131f64"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "incoming_webhook_samples"],
+      "writes": [
+        "s|tbl|public.incoming_webhook_samples",
+        "n|tbl|public.incoming_webhook_samples",
+        "e|tbl|public.incoming_webhook_samples",
+        "n|rel|public.incoming_webhook_samples",
+        "n|type|public.incoming_webhook_samples",
+        "n|rel|public.incoming_webhook_samples_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "incoming_webhooks"],
+      "writes": [
+        "s|tbl|public.incoming_webhooks",
+        "n|tbl|public.incoming_webhooks",
+        "e|tbl|public.incoming_webhooks",
+        "n|rel|public.incoming_webhooks",
+        "n|type|public.incoming_webhooks",
+        "n|rel|public.incoming_webhooks_pkey",
+        "n|rel|public.incoming_webhooks_organization_id_id_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "incoming_webhook_samples",
+        "incoming_webhook_samples_org_webhook_received_idx"
+      ],
+      "writes": [
+        "s|idx|public.incoming_webhook_samples_org_webhook_received_idx",
+        "n|idx|public.incoming_webhook_samples_org_webhook_received_idx",
+        "e|idx|public.incoming_webhook_samples_org_webhook_received_idx",
+        "n|rel|public.incoming_webhook_samples_org_webhook_received_idx"
+      ],
+      "reads": [
+        "n|tbl|public.incoming_webhook_samples",
+        "n|sch|public",
+        "n|col|public.incoming_webhook_samples.organization_id",
+        "n|col|public.incoming_webhook_samples.webhook_id",
+        "n|col|public.incoming_webhook_samples.received_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "incoming_webhook_samples",
+        "incoming_webhook_samples_expires_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.incoming_webhook_samples_expires_at_idx",
+        "n|idx|public.incoming_webhook_samples_expires_at_idx",
+        "e|idx|public.incoming_webhook_samples_expires_at_idx",
+        "n|rel|public.incoming_webhook_samples_expires_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.incoming_webhook_samples",
+        "n|sch|public",
+        "n|col|public.incoming_webhook_samples.expires_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "incoming_webhooks",
+        "incoming_webhooks_organization_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.incoming_webhooks_organization_id_idx",
+        "n|idx|public.incoming_webhooks_organization_id_idx",
+        "e|idx|public.incoming_webhooks_organization_id_idx",
+        "n|rel|public.incoming_webhooks_organization_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.incoming_webhooks",
+        "n|sch|public",
+        "n|col|public.incoming_webhooks.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "incoming_webhook_samples"],
+      "writes": [
+        "s|fk|public.incoming_webhook_samples.incoming_webhook_samples_webhook_fkey",
+        "n|fk|public.incoming_webhook_samples.incoming_webhook_samples_webhook_fkey",
+        "e|fk|public.incoming_webhook_samples.incoming_webhook_samples_webhook_fkey",
+        "n|con|public.incoming_webhook_samples.incoming_webhook_samples_webhook_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.incoming_webhook_samples",
+        "n|sch|public",
+        "n|tbl|public.incoming_webhooks",
+        "n|sch|public",
+        "n|col|public.incoming_webhook_samples.organization_id",
+        "n|col|public.incoming_webhook_samples.webhook_id",
+        "n|col|public.incoming_webhooks.organization_id",
+        "n|col|public.incoming_webhooks.id",
+        "e|uniqueness|public.incoming_webhooks.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "incoming_webhooks"],
+      "writes": [
+        "s|fk|public.incoming_webhooks.incoming_webhooks_organization_id_organizations_id_fkey",
+        "n|fk|public.incoming_webhooks.incoming_webhooks_organization_id_organizations_id_fkey",
+        "e|fk|public.incoming_webhooks.incoming_webhooks_organization_id_organizations_id_fkey",
+        "n|con|public.incoming_webhooks.incoming_webhooks_organization_id_organizations_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.incoming_webhooks",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.incoming_webhooks.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "subscriptions"],
+      "writes": [
+        "s|ck|public.subscriptions.subscriptions_consent_source_check"
+      ],
+      "reads": [
+        "n|tbl|public.subscriptions",
+        "n|sch|public",
+        "n|col|public.subscriptions.consent_source",
+        "e|col|public.subscriptions.consent_source"
+      ],
+      "sqlHash": "b45ec6dd9e9e3b02"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "security_events"],
+      "writes": ["s|ck|public.security_events.security_events_kind_check"],
+      "reads": [
+        "n|tbl|public.security_events",
+        "n|sch|public",
+        "n|col|public.security_events.kind",
+        "e|col|public.security_events.kind"
+      ],
+      "sqlHash": "bf9bfe76ceecc2bd"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "incoming_webhook_samples",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "incoming_webhooks",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_samples",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_samples",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_samples",
+        "name": "webhook_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_samples",
+        "name": "payload",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_samples",
+        "name": "headers_scrubbed",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_samples",
+        "name": "size_bytes",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_samples",
+        "name": "received_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_samples",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "auth_mode",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "auth_header",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "secret_sealed",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "secret_key_version",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "mapping",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "capture_mode",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "last_received_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_samples",
+        "name": "incoming_webhook_samples_org_webhook_received_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "webhook_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "received_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_samples",
+        "name": "incoming_webhook_samples_expires_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "incoming_webhooks_organization_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_samples",
+        "name": "incoming_webhook_samples_webhook_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "webhook_id"],
+        "schemaTo": "public",
+        "tableTo": "incoming_webhooks",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "incoming_webhooks_organization_id_organizations_id_fkey",
+        "nameExplicit": false,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_samples",
+        "name": "incoming_webhook_samples_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "incoming_webhooks_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "incoming_webhooks_organization_id_id_key",
+        "nameExplicit": true,
+        "columns": ["organization_id", "id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhook_samples",
+        "name": "incoming_webhook_samples_size_bytes_check",
+        "value": "\"size_bytes\" between 0 and 65536",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "incoming_webhooks_auth_mode_check",
+        "value": "\"auth_mode\" in ('hmac-typeform', 'hmac-tally', 'hmac-calcom', 'hmac-calendly', 'hmac-custom', 'shared-secret')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "incoming_webhooks",
+        "name": "incoming_webhooks_secret_key_version_check",
+        "value": "\"secret_key_version\" >= 1",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"subscriptions\",\"subscriptions_consent_source_check\"]",
+      "set": {
+        "value": "\"consent_source\" in ('api', 'double-opt-in', 'import', 'incoming-webhook', 'member', 'preferences', 'signup-form')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"security_events\",\"security_events_kind_check\"]",
+      "set": {
+        "value": "\"kind\" in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'sending_domain_dns_published', 'tracking_domain_dns_published', 'api_key_created', 'api_key_revoked', 'incoming_webhook_created', 'incoming_webhook_secret_rotated', 'incoming_webhook_deleted', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_unsuspended')"
+      }
+    }
+  ]
+}

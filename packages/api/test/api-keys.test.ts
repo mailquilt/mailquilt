@@ -525,6 +525,29 @@ const API_ENDPOINT_AUTH = {
     {
       access: "session-only",
     },
+  "GET /api/organizations/:organizationId/incoming-webhooks": {
+    access: "session-only",
+  },
+  "POST /api/organizations/:organizationId/incoming-webhooks": {
+    access: "session-only",
+  },
+  "GET /api/organizations/:organizationId/incoming-webhooks/:webhookId": {
+    access: "session-only",
+  },
+  "PUT /api/organizations/:organizationId/incoming-webhooks/:webhookId": {
+    access: "session-only",
+  },
+  "DELETE /api/organizations/:organizationId/incoming-webhooks/:webhookId": {
+    access: "session-only",
+  },
+  "POST /api/organizations/:organizationId/incoming-webhooks/:webhookId/rotate-secret":
+    {
+      access: "session-only",
+    },
+  "GET /api/organizations/:organizationId/incoming-webhooks/:webhookId/samples":
+    {
+      access: "session-only",
+    },
   "GET /api/organizations/:organizationId/settings/address-checks": {
     access: "session-only",
   },

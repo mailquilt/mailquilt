@@ -1,0 +1,431 @@
+import { IncomingWebhookIdSchema, Organization } from "@repo/domain";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Schema } from "effect";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+
+import { server } from "../test-setup.ts";
+import { IncomingWebhookDetailPage } from "./incoming-webhook-page.tsx";
+import { ACME, renderWithOrganizations } from "./test-organizations.tsx";
+
+const decodeJsonObject = Schema.decodeUnknownSync(
+  Schema.Record(Schema.String, Schema.Json)
+);
+
+const ADMIN_ORG = Schema.decodeUnknownSync(Organization)(ACME);
+
+const WEBHOOK_ID = IncomingWebhookIdSchema.make(
+  "whk_01h455vb4pex5vsknk084sn02q"
+);
+
+const WEBHOOK_URL = `*/api/organizations/${ADMIN_ORG.id}/incoming-webhooks/${WEBHOOK_ID}`;
+const SAMPLES_URL = `${WEBHOOK_URL}/samples`;
+const LISTS_URL = `*/api/organizations/${ADMIN_ORG.id}/lists`;
+const TAGS_URL = `*/api/organizations/${ADMIN_ORG.id}/tags`;
+const FIELDS_URL = `*/api/organizations/${ADMIN_ORG.id}/contact-fields`;
+
+const SAMPLE_WEBHOOK = {
+  authHeader: null,
+  authMode: "hmac-typeform",
+  captureMode: false,
+  createdAt: "2026-12-19T08:00:00.000Z",
+  enabled: true,
+  endpointUrl:
+    "https://mail.fernhill.co/api/webhooks/incoming/1.signedtoken.sig",
+  id: WEBHOOK_ID,
+  lastReceivedAt: "2026-12-19T09:58:00.000Z",
+  mapping: {
+    customFields: {},
+    dynamicTagPath: null,
+    emailPath: "form_response.answers[0].email",
+    event: null,
+    listId: null,
+    tagIds: [],
+  },
+  name: "Typeform waitlist signup",
+  sampleCount: 1,
+  updatedAt: "2026-12-19T09:58:00.000Z",
+};
+
+const CAPTURED_SAMPLES = [
+  {
+    expiresAt: "2026-12-20T09:58:00.000Z",
+    id: "whs_01h455vb4pex5vsknk084sn02q",
+    payload: {
+      form_response: {
+        answers: [{ email: "priya.nair@fernhill.co" }, { text: "Priya" }],
+      },
+    },
+    receivedAt: "2026-12-19T09:58:00.000Z",
+    sizeBytes: 128,
+    webhookId: WEBHOOK_ID,
+  },
+];
+
+describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () => {
+  it("renders Direction B sections, scrollable sample viewer, Browse path picker, live preview, and saves updated mapping", async () => {
+    const savedPayloads: unknown[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(WEBHOOK_URL, () => HttpResponse.json(SAMPLE_WEBHOOK)),
+      http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(LISTS_URL, () => HttpResponse.json([])),
+      http.get(TAGS_URL, () => HttpResponse.json([])),
+      http.get(FIELDS_URL, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-19T08:00:00.000Z",
+            id: "fld_01h455vb4pex5vsknk084sn02q",
+            key: "first_name",
+            name: "First name",
+            type: "text",
+          },
+        ])
+      ),
+      http.put(WEBHOOK_URL, async ({ request }) => {
+        const body = decodeJsonObject(await request.json());
+        savedPayloads.push(body);
+
+        return HttpResponse.json({
+          ...SAMPLE_WEBHOOK,
+          ...body,
+        });
+      })
+    );
+
+    renderWithOrganizations(
+      <IncomingWebhookDetailPage
+        organization={ADMIN_ORG}
+        webhookId={WEBHOOK_ID}
+      />
+    );
+
+    const sampleViewer = await screen.findByLabelText(
+      "Captured sample JSON fields"
+    );
+
+    expect({
+      hasMaxHeight: sampleViewer.className.includes("max-h-72"),
+      hasOverflowY: sampleViewer.className.includes("overflow-y-auto"),
+      hasTitle:
+        screen.getByRole("heading", { name: "Typeform waitlist signup" }) !==
+        null,
+      livePreview: screen.getByText("priya.nair@fernhill.co") !== null,
+    }).toStrictEqual({
+      hasMaxHeight: true,
+      hasOverflowY: true,
+      hasTitle: true,
+      livePreview: true,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add custom field" }));
+
+    const contactSection = screen.getByRole("region", {
+      name: "Contact fields",
+    });
+
+    const browseButtons = within(contactSection).getAllByRole("button", {
+      name: "Browse",
+    });
+
+    const [, secondBrowse] = browseButtons;
+    expect(secondBrowse).toBeDefined();
+
+    if (secondBrowse !== undefined) {
+      fireEvent.click(secondBrowse);
+    }
+
+    const pickerDialog = await screen.findByRole("dialog", {
+      name: "Pick a field for first_name",
+    });
+
+    fireEvent.click(
+      within(pickerDialog).getByRole("button", { name: /Priya/u })
+    );
+
+    expect(
+      screen.getByRole("textbox", { name: "Path for first_name" })
+    ).toHaveProperty("value", "form_response.answers[1].text");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save webhook" }));
+
+    await waitFor(() => {
+      expect(savedPayloads).toHaveLength(1);
+    });
+
+    expect(savedPayloads[0]).toMatchObject({
+      enabled: true,
+      mapping: {
+        customFields: {
+          first_name: "form_response.answers[1].text",
+        },
+        emailPath: "form_response.answers[0].email",
+      },
+      name: "Typeform waitlist signup",
+    });
+  });
+
+  it("shows waiting state when no samples are captured and blocks invalid JSON paths before saving", async () => {
+    let saves = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(WEBHOOK_URL, () =>
+        HttpResponse.json({
+          ...SAMPLE_WEBHOOK,
+          captureMode: true,
+          enabled: false,
+          mapping: {
+            ...SAMPLE_WEBHOOK.mapping,
+            emailPath: null,
+          },
+          sampleCount: 0,
+        })
+      ),
+      http.get(SAMPLES_URL, () => HttpResponse.json([])),
+      http.get(LISTS_URL, () => HttpResponse.json([])),
+      http.get(TAGS_URL, () => HttpResponse.json([])),
+      http.get(FIELDS_URL, () => HttpResponse.json([])),
+      http.put(WEBHOOK_URL, () => {
+        saves += 1;
+
+        return HttpResponse.json(SAMPLE_WEBHOOK);
+      })
+    );
+
+    renderWithOrganizations(
+      <IncomingWebhookDetailPage
+        organization={ADMIN_ORG}
+        webhookId={WEBHOOK_ID}
+      />
+    );
+
+    await expect(
+      screen.findByText("Waiting for a sample payload")
+    ).resolves.toBeDefined();
+
+    const emailInput = screen.getByRole("textbox", { name: "Email JSON path" });
+    fireEvent.change(emailInput, { target: { value: "a.__proto__.email" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save webhook" }));
+
+    await expect(
+      screen.findByText('Property "__proto__" is not allowed in a JSON path.')
+    ).resolves.toBeDefined();
+    expect(emailInput.className).toContain("!ring-kumo-danger");
+    expect(saves).toBe(0);
+  });
+
+  it("opens the write-only Rotate signing secret ActionDialog and rotates the secret", async () => {
+    const rotatedPayloads: unknown[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(WEBHOOK_URL, () => HttpResponse.json(SAMPLE_WEBHOOK)),
+      http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(LISTS_URL, () => HttpResponse.json([])),
+      http.get(TAGS_URL, () => HttpResponse.json([])),
+      http.get(FIELDS_URL, () => HttpResponse.json([])),
+      http.post(`${WEBHOOK_URL}/rotate-secret`, async ({ request }) => {
+        rotatedPayloads.push(await request.json());
+
+        return HttpResponse.json(SAMPLE_WEBHOOK);
+      })
+    );
+
+    renderWithOrganizations(
+      <IncomingWebhookDetailPage
+        organization={ADMIN_ORG}
+        webhookId={WEBHOOK_ID}
+      />
+    );
+
+    await screen.findByRole("heading", { name: "Typeform waitlist signup" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Rotate secret" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Rotate signing secret",
+    });
+
+    fireEvent.change(within(dialog).getByLabelText("New signing secret"), {
+      target: { value: "new-test-secret" },
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Rotate secret" })
+    );
+
+    await waitFor(() => {
+      expect(rotatedPayloads).toStrictEqual([{ secret: "new-test-secret" }]);
+    });
+  });
+
+  it("gates the detail form on supporting queries so a slow or failed lists fetch cannot wipe listId on save", async () => {
+    let listRequests = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(WEBHOOK_URL, () =>
+        HttpResponse.json({
+          ...SAMPLE_WEBHOOK,
+          mapping: {
+            ...SAMPLE_WEBHOOK.mapping,
+            listId: "lst_01h455vb4pex5vsknk084sn02q",
+          },
+        })
+      ),
+      http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(LISTS_URL, () => {
+        listRequests += 1;
+
+        if (listRequests === 1) {
+          return HttpResponse.json({ message: "Boom" }, { status: 500 });
+        }
+
+        return HttpResponse.json([
+          {
+            confirmationEmail: {
+              body: "Confirm",
+              buttonLabel: "Confirm",
+              providerConnectionId: null,
+              subject: "Confirm",
+            },
+            createdAt: "2026-12-19T08:00:00.000Z",
+            doubleOptIn: false,
+            id: "lst_01h455vb4pex5vsknk084sn02q",
+            lastImportedAt: null,
+            lastSentAt: null,
+            name: "Wholesale waitlist",
+            signupFormUrl: null,
+            subscriptions: {
+              pending: 0,
+              subscribed: 12,
+              unsubscribed: 0,
+            },
+          },
+        ]);
+      }),
+      http.get(TAGS_URL, () => HttpResponse.json([])),
+      http.get(FIELDS_URL, () => HttpResponse.json([]))
+    );
+
+    renderWithOrganizations(
+      <IncomingWebhookDetailPage
+        organization={ADMIN_ORG}
+        webhookId={WEBHOOK_ID}
+      />
+    );
+
+    await expect(
+      screen.findByText("Incoming webhook details didn’t load")
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Save webhook" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await expect(
+      screen.findByRole("button", { name: "Save webhook" })
+    ).resolves.toBeDefined();
+    expect(screen.getByText("Wholesale waitlist")).toBeDefined();
+  });
+
+  it("validates reserved event property keys, wires aria-describedby, focuses the invalid input, and clears errors on edit", async () => {
+    let saves = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(WEBHOOK_URL, () =>
+        HttpResponse.json({
+          ...SAMPLE_WEBHOOK,
+          mapping: {
+            ...SAMPLE_WEBHOOK.mapping,
+            event: {
+              name: "waitlist_submitted",
+              properties: {},
+            },
+            tagIds: ["tag_01h455vb4pex5vsknk084sn02q"],
+          },
+        })
+      ),
+      http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(LISTS_URL, () => HttpResponse.json([])),
+      http.get(TAGS_URL, () =>
+        HttpResponse.json([
+          {
+            contactCount: 4,
+            createdAt: "2026-12-19T08:00:00.000Z",
+            id: "tag_01h455vb4pex5vsknk084sn02q",
+            name: "Waitlist",
+          },
+        ])
+      ),
+      http.get(FIELDS_URL, () => HttpResponse.json([])),
+      http.put(WEBHOOK_URL, () => {
+        saves += 1;
+
+        return HttpResponse.json(SAMPLE_WEBHOOK);
+      })
+    );
+
+    renderWithOrganizations(
+      <IncomingWebhookDetailPage
+        organization={ADMIN_ORG}
+        webhookId={WEBHOOK_ID}
+      />
+    );
+
+    await screen.findByRole("heading", { name: "Typeform waitlist signup" });
+
+    const removeTagButton = screen.getByRole("button", {
+      name: "Remove Waitlist",
+    });
+
+    expect(removeTagButton.className).toContain("size-6");
+
+    fireEvent.click(screen.getByRole("button", { name: "Add property" }));
+
+    const propKeyInput = screen.getByRole("textbox", {
+      name: "Event property name 1",
+    });
+
+    const propPathInput = screen.getByRole("textbox", {
+      name: "Path for event property 1",
+    });
+
+    fireEvent.change(propKeyInput, { target: { value: "__proto__" } });
+    fireEvent.change(propPathInput, {
+      target: { value: "form_response.answers[1].text" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save webhook" }));
+
+    const errorMessage = await screen.findByText(
+      "Use a valid property name (at most 128 characters, not a reserved name)."
+    );
+
+    expect({
+      describedByMatches:
+        propKeyInput.getAttribute("aria-describedby") === errorMessage.id,
+      focusedKeyInput: document.activeElement === propKeyInput,
+      keyInvalid: propKeyInput.getAttribute("aria-invalid"),
+      pathInvalid: propPathInput.getAttribute("aria-invalid"),
+      saves,
+    }).toStrictEqual({
+      describedByMatches: true,
+      focusedKeyInput: true,
+      keyInvalid: "true",
+      pathInvalid: null,
+      saves: 0,
+    });
+
+    fireEvent.change(propKeyInput, { target: { value: "first_name" } });
+
+    expect(
+      screen.queryByText(
+        "Use a valid property name (at most 128 characters, not a reserved name)."
+      )
+    ).toBeNull();
+  });
+});

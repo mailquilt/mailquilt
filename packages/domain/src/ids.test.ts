@@ -6,7 +6,11 @@ import { TestClock } from "effect/testing";
 import {
   encodeTypeId,
   EventIdSchema,
+  IncomingWebhookIdSchema,
+  IncomingWebhookSampleIdSchema,
   newEventId,
+  newIncomingWebhookId,
+  newIncomingWebhookSampleId,
   newOrganizationId,
   newSegmentId,
   newTagId,
@@ -18,6 +22,8 @@ import {
 } from "./ids.ts";
 
 const isEventId = Schema.is(EventIdSchema);
+const isIncomingWebhookId = Schema.is(IncomingWebhookIdSchema);
+const isIncomingWebhookSampleId = Schema.is(IncomingWebhookSampleIdSchema);
 const isOrganizationId = Schema.is(OrganizationIdSchema);
 const isSegmentId = Schema.is(SegmentIdSchema);
 const isTagId = Schema.is(TagIdSchema);
@@ -105,5 +111,28 @@ describe("prefixed IDs", () => {
       assert.isTrue(earlier < later);
       assert.isFalse(isEventId("cnt_01h455vb4pex5vsknk084sn02q"));
     }).pipe(Effect.provide(SecureRandom.layerWebCrypto))
+  );
+
+  it.effect(
+    "generates and validates Incoming Webhook IDs with whk_ and whs_ prefixes",
+    () =>
+      Effect.gen(function* incomingWebhookIds() {
+        const earlier = yield* newIncomingWebhookId;
+        yield* TestClock.adjust("1 millis");
+        const later = yield* newIncomingWebhookId;
+        const sample = yield* newIncomingWebhookSampleId;
+
+        assert.isTrue(isIncomingWebhookId(earlier));
+        assert.isTrue(isIncomingWebhookId(later));
+        assert.isTrue(earlier.startsWith("whk_"));
+        assert.isTrue(earlier < later);
+        assert.isFalse(isIncomingWebhookId("whs_01h455vb4pex5vsknk084sn02q"));
+
+        assert.isTrue(isIncomingWebhookSampleId(sample));
+        assert.isTrue(sample.startsWith("whs_"));
+        assert.isFalse(
+          isIncomingWebhookSampleId("whk_01h455vb4pex5vsknk084sn02q")
+        );
+      }).pipe(Effect.provide(SecureRandom.layerWebCrypto))
   );
 });

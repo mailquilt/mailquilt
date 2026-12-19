@@ -51,6 +51,7 @@ import { Route as AppListsListIdDoubleOptInRouteImport } from './routes/_app/lis
 import { Route as AppListsListIdSignupFormRouteImport } from './routes/_app/lists/$listId/signup-form'
 import { Route as AppProvidersProviderConnectionIdBouncesRouteImport } from './routes/_app/providers/$providerConnectionId/bounces'
 import { Route as AppProvidersProviderConnectionIdEditRouteImport } from './routes/_app/providers/$providerConnectionId/edit'
+import { Route as AppSettingsWebhooksWebhookIdRouteImport } from './routes/_app/settings/webhooks/$webhookId'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -268,6 +269,12 @@ const AppProvidersProviderConnectionIdEditRoute =
     path: '/providers/$providerConnectionId/edit',
     getParentRoute: () => AppRoute,
   } as any)
+const AppSettingsWebhooksWebhookIdRoute =
+  AppSettingsWebhooksWebhookIdRouteImport.update({
+    id: '/settings/webhooks/$webhookId',
+    path: '/settings/webhooks/$webhookId',
+    getParentRoute: () => AppRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -308,6 +315,7 @@ export interface FileRoutesByFullPath {
   '/lists/$listId/signup-form': typeof AppListsListIdSignupFormRoute
   '/providers/$providerConnectionId/bounces': typeof AppProvidersProviderConnectionIdBouncesRoute
   '/providers/$providerConnectionId/edit': typeof AppProvidersProviderConnectionIdEditRoute
+  '/settings/webhooks/$webhookId': typeof AppSettingsWebhooksWebhookIdRoute
   '/campaigns/$campaignId/': typeof AppCampaignsCampaignIdIndexRoute
   '/lists/$listId/': typeof AppListsListIdIndexRoute
 }
@@ -350,6 +358,7 @@ export interface FileRoutesByTo {
   '/lists/$listId/signup-form': typeof AppListsListIdSignupFormRoute
   '/providers/$providerConnectionId/bounces': typeof AppProvidersProviderConnectionIdBouncesRoute
   '/providers/$providerConnectionId/edit': typeof AppProvidersProviderConnectionIdEditRoute
+  '/settings/webhooks/$webhookId': typeof AppSettingsWebhooksWebhookIdRoute
   '/campaigns/$campaignId': typeof AppCampaignsCampaignIdIndexRoute
   '/lists/$listId': typeof AppListsListIdIndexRoute
 }
@@ -395,6 +404,7 @@ export interface FileRoutesById {
   '/_app/lists/$listId/signup-form': typeof AppListsListIdSignupFormRoute
   '/_app/providers/$providerConnectionId/bounces': typeof AppProvidersProviderConnectionIdBouncesRoute
   '/_app/providers/$providerConnectionId/edit': typeof AppProvidersProviderConnectionIdEditRoute
+  '/_app/settings/webhooks/$webhookId': typeof AppSettingsWebhooksWebhookIdRoute
   '/_app/campaigns/$campaignId/': typeof AppCampaignsCampaignIdIndexRoute
   '/_app/lists/$listId/': typeof AppListsListIdIndexRoute
 }
@@ -439,6 +449,7 @@ export interface FileRouteTypes {
     | '/lists/$listId/signup-form'
     | '/providers/$providerConnectionId/bounces'
     | '/providers/$providerConnectionId/edit'
+    | '/settings/webhooks/$webhookId'
     | '/campaigns/$campaignId/'
     | '/lists/$listId/'
   fileRoutesByTo: FileRoutesByTo
@@ -481,6 +492,7 @@ export interface FileRouteTypes {
     | '/lists/$listId/signup-form'
     | '/providers/$providerConnectionId/bounces'
     | '/providers/$providerConnectionId/edit'
+    | '/settings/webhooks/$webhookId'
     | '/campaigns/$campaignId'
     | '/lists/$listId'
   id:
@@ -525,6 +537,7 @@ export interface FileRouteTypes {
     | '/_app/lists/$listId/signup-form'
     | '/_app/providers/$providerConnectionId/bounces'
     | '/_app/providers/$providerConnectionId/edit'
+    | '/_app/settings/webhooks/$webhookId'
     | '/_app/campaigns/$campaignId/'
     | '/_app/lists/$listId/'
   fileRoutesById: FileRoutesById
@@ -831,6 +844,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppProvidersProviderConnectionIdEditRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/settings/webhooks/$webhookId': {
+      id: '/_app/settings/webhooks/$webhookId'
+      path: '/settings/webhooks/$webhookId'
+      fullPath: '/settings/webhooks/$webhookId'
+      preLoaderRoute: typeof AppSettingsWebhooksWebhookIdRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
@@ -865,6 +885,7 @@ interface AppRouteChildren {
   AppListsListIdSignupFormRoute: typeof AppListsListIdSignupFormRoute
   AppProvidersProviderConnectionIdBouncesRoute: typeof AppProvidersProviderConnectionIdBouncesRoute
   AppProvidersProviderConnectionIdEditRoute: typeof AppProvidersProviderConnectionIdEditRoute
+  AppSettingsWebhooksWebhookIdRoute: typeof AppSettingsWebhooksWebhookIdRoute
   AppCampaignsCampaignIdIndexRoute: typeof AppCampaignsCampaignIdIndexRoute
   AppListsListIdIndexRoute: typeof AppListsListIdIndexRoute
 }
@@ -902,6 +923,7 @@ const AppRouteChildren: AppRouteChildren = {
     AppProvidersProviderConnectionIdBouncesRoute,
   AppProvidersProviderConnectionIdEditRoute:
     AppProvidersProviderConnectionIdEditRoute,
+  AppSettingsWebhooksWebhookIdRoute: AppSettingsWebhooksWebhookIdRoute,
   AppCampaignsCampaignIdIndexRoute: AppCampaignsCampaignIdIndexRoute,
   AppListsListIdIndexRoute: AppListsListIdIndexRoute,
 }
