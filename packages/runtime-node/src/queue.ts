@@ -480,29 +480,18 @@ export const acquireBoss = <T extends BossLifecycle>(create: () => T) =>
         )
     );
 
-    yield* Effect.promise(() =>
-      boss.createQueue(MESSAGES_QUEUE, MESSAGES_QUEUE_OPTIONS)
-    );
-    yield* Effect.promise(() =>
-      boss.updateQueue(MESSAGES_QUEUE, MESSAGES_QUEUE_OPTIONS)
-    );
-    yield* Effect.promise(() =>
-      boss.createQueue(TRANSACTIONAL_QUEUE, TRANSACTIONAL_QUEUE_OPTIONS)
-    );
-    yield* Effect.promise(() =>
-      boss.updateQueue(TRANSACTIONAL_QUEUE, TRANSACTIONAL_QUEUE_OPTIONS)
-    );
-    yield* Effect.promise(() =>
-      boss.createQueue(AUTOMATION_QUEUE, AUTOMATION_QUEUE_OPTIONS)
-    );
-    yield* Effect.promise(() =>
-      boss.updateQueue(AUTOMATION_QUEUE, AUTOMATION_QUEUE_OPTIONS)
-    );
-    yield* Effect.promise(() =>
-      boss.createQueue(MAINTENANCE_QUEUE, MAINTENANCE_QUEUE_OPTIONS)
-    );
-    yield* Effect.promise(() =>
-      boss.updateQueue(MAINTENANCE_QUEUE, MAINTENANCE_QUEUE_OPTIONS)
+    yield* Effect.forEach(
+      [
+        [MESSAGES_QUEUE, MESSAGES_QUEUE_OPTIONS],
+        [TRANSACTIONAL_QUEUE, TRANSACTIONAL_QUEUE_OPTIONS],
+        [AUTOMATION_QUEUE, AUTOMATION_QUEUE_OPTIONS],
+        [MAINTENANCE_QUEUE, MAINTENANCE_QUEUE_OPTIONS],
+      ] as const,
+      ([name, options]) =>
+        Effect.promise(() => boss.createQueue(name, options)).pipe(
+          Effect.andThen(Effect.promise(() => boss.updateQueue(name, options)))
+        ),
+      { concurrency: "unbounded", discard: true }
     );
 
     return boss;

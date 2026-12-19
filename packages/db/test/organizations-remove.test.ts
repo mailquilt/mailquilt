@@ -16,10 +16,9 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { DatabaseLive } from "../src/database.ts";
-import { migrateDatabase } from "../src/migrate.ts";
 import { OrganizationsLive } from "../src/organizations.ts";
 import { RateLimiterLive } from "../src/rate-limiter.ts";
-import { emptyDatabase, PostgresLive } from "./postgres.ts";
+import { migratedDatabase, PostgresLive } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_remove_owner");
 const CO_OWNER_ID = UserIdSchema.make("usr_remove_co_owner");
@@ -32,11 +31,9 @@ const OTHER_ORG_ID = OrganizationIdSchema.make(
 const HIGH_VOLUME_ROW_COUNT = 5200;
 
 const setupDatabase = Effect.gen(function* setupOrgRemoveDatabase() {
-  const url = yield* emptyDatabase;
+  const url = yield* migratedDatabase;
   const pg = PgClient.layer({ url: Redacted.make(url) });
   const database = DatabaseLive.pipe(Layer.provideMerge(pg));
-
-  yield* migrateDatabase.pipe(Effect.provide(database));
 
   yield* Effect.gen(function* seedUsersAndOrgs() {
     const sql = yield* SqlClient.SqlClient;

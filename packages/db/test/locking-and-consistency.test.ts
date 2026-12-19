@@ -53,14 +53,13 @@ import { DatabaseLive } from "../src/database.ts";
 import { InstanceLive } from "../src/instance.ts";
 import { InvitationsLive } from "../src/invitations.ts";
 import { MembersLive } from "../src/members.ts";
-import { migrateDatabase } from "../src/migrate.ts";
 import { OrganizationsLive } from "../src/organizations.ts";
 import { PreferencesLive } from "../src/preferences.ts";
 import { ProviderConnectionsLive } from "../src/provider-connections.ts";
 import { RateLimiterLive } from "../src/rate-limiter.ts";
 import { SendingDomainsLive } from "../src/sending-domains.ts";
 import { SignupFormsLive } from "../src/signup-forms.ts";
-import { emptyDatabase, PostgresLive } from "./postgres.ts";
+import { migratedDatabase, PostgresLive } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_lock_owner");
 const MEMBER_USER_ID = UserIdSchema.make("usr_lock_member");
@@ -92,11 +91,9 @@ const assertFailureTag = <A, E extends { readonly _tag: string }, R>(
   });
 
 const setupDatabase = Effect.gen(function* setupLockingDatabase() {
-  const url = yield* emptyDatabase;
+  const url = yield* migratedDatabase;
   const pg = PgClient.layer({ url: Redacted.make(url) });
   const database = DatabaseLive.pipe(Layer.provideMerge(pg));
-
-  yield* migrateDatabase.pipe(Effect.provide(database));
 
   yield* Effect.gen(function* seed() {
     const sql = yield* SqlClient.SqlClient;

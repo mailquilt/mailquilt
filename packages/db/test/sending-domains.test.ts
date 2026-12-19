@@ -30,14 +30,13 @@ import { SqlClient } from "effect/sql";
 
 import { DatabaseLive } from "../src/database.ts";
 import { MembersLive } from "../src/members.ts";
-import { migrateDatabase } from "../src/migrate.ts";
 import { OrganizationsLive } from "../src/organizations.ts";
 import { RateLimiterLive } from "../src/rate-limiter.ts";
 import {
   decodeSendingDomainCheckJson,
   SendingDomainsLive,
 } from "../src/sending-domains.ts";
-import { emptyDatabase, PostgresLive } from "./postgres.ts";
+import { migratedDatabase, PostgresLive } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_sdm_owner");
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -92,11 +91,9 @@ const makeCheck = ({
   }) satisfies typeof SendingDomainCheck.Type;
 
 const setupDatabase = Effect.gen(function* setupSendingDomainsDatabase() {
-  const url = yield* emptyDatabase;
+  const url = yield* migratedDatabase;
   const pg = PgClient.layer({ url: Redacted.make(url) });
   const database = DatabaseLive.pipe(Layer.provideMerge(pg));
-
-  yield* migrateDatabase.pipe(Effect.provide(database));
 
   yield* Effect.gen(function* seed() {
     const sql = yield* SqlClient.SqlClient;

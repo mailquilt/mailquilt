@@ -38,9 +38,11 @@ import {
   SystemMailer,
   TransactionalMessages,
 } from "@repo/core";
-import { DatabaseLive } from "@repo/db";
-import { migrateDatabase } from "@repo/db/migrate";
-import { emptyDatabase, PostgresLive } from "@repo/db/testing";
+import {
+  emptyDatabase,
+  migratedDatabase,
+  PostgresLive,
+} from "@repo/db/testing";
 import {
   AutomationRunIdSchema,
   CampaignIdSchema,
@@ -431,15 +433,10 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
     "installs the pg-boss schema during boot migration without hitting the role statement_timeout",
     () =>
       Effect.gen(function* slowMigrationUnderRoleTimeout() {
-        const url = yield* emptyDatabase;
+        const url = yield* migratedDatabase;
 
         const env = ConfigProvider.layer(
           ConfigProvider.fromEnv({ env: { DATABASE_URL: url } })
-        );
-
-        yield* migrateDatabase.pipe(
-          Effect.provide(DatabaseLive),
-          Effect.provide(PgClient.layer({ url: Redacted.make(url) }))
         );
 
         yield* Effect.gen(function* lowerRoleTimeout() {
@@ -488,7 +485,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
     "drains slow pg-boss background async migrations during boot migration without hitting the role statement_timeout",
     () =>
       Effect.gen(function* slowBamUnderRoleTimeout() {
-        const url = yield* emptyDatabase;
+        const url = yield* migratedDatabase;
 
         const env = ConfigProvider.layer(
           ConfigProvider.fromEnv({ env: { DATABASE_URL: url } })
