@@ -1,7 +1,12 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { CampaignHtml } from "./campaign-content.ts";
+import {
+  CampaignHtml,
+  CampaignSubject,
+  duplicateCampaignSubject,
+  MAX_CAMPAIGN_SUBJECT_LENGTH,
+} from "./campaign-content.ts";
 
 const fits = Schema.is(CampaignHtml);
 
@@ -33,5 +38,42 @@ describe("a Campaign's HTML", () => {
     ],
   ])("%s", (_, html, expected) => {
     expect(fits(html())).toBe(expected);
+  });
+});
+
+describe("duplicating a Campaign's subject", () => {
+  const validSubject = Schema.is(CampaignSubject);
+
+  it.each([
+    [
+      "appends (copy) when it fits within the schema max length",
+      "December roast",
+      "December roast (copy)",
+    ],
+    [
+      "keeps the full subject when adding (copy) lands exactly on the max length",
+      "a".repeat(MAX_CAMPAIGN_SUBJECT_LENGTH - " (copy)".length),
+      `${"a".repeat(MAX_CAMPAIGN_SUBJECT_LENGTH - " (copy)".length)} (copy)`,
+    ],
+    [
+      "truncates a max-length subject cleanly to fit (copy)",
+      "a".repeat(MAX_CAMPAIGN_SUBJECT_LENGTH),
+      `${"a".repeat(193)} (copy)`,
+    ],
+    [
+      "avoids splitting a surrogate pair at the truncation boundary",
+      `${"a".repeat(192)}😀${"b".repeat(6)}`,
+      `${"a".repeat(192)} (copy)`,
+    ],
+    [
+      "trims trailing whitespace before appending (copy)",
+      `${"a".repeat(192)} ${"b".repeat(7)}`,
+      `${"a".repeat(192)} (copy)`,
+    ],
+  ])("%s", (_, input, expected) => {
+    const result = duplicateCampaignSubject(input);
+
+    expect(result).toBe(expected);
+    expect(validSubject(result)).toBeTruthy();
   });
 });

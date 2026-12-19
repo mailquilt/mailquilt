@@ -37,6 +37,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["campaigns.cancelSchedule", requireScope("campaigns:write")],
   ["campaigns.countRecipients", requireScope("campaigns:read")],
   ["campaigns.create", requireScope("campaigns:write")],
+  ["campaigns.duplicate", requireScope("campaigns:write")],
   ["campaigns.get", requireScope("campaigns:read")],
   ["campaigns.list", requireScope("campaigns:read")],
   ["campaigns.overview", requireScope("campaigns:read")],
@@ -728,6 +729,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Updates a draft Campaign. Campaigns that are scheduled, sending, paused, sent, or cancelled cannot be edited.",
       summary: "Update a Campaign",
+    },
+  ],
+  [
+    "campaigns.duplicate",
+    {
+      description:
+        "Duplicates any Campaign (draft, scheduled, sending, paused, sent, or cancelled) into a fresh independent draft copy with ` (copy)` appended to its subject, resetting schedule and delivery fields and clearing a deleted Provider Connection.",
+      summary: "Duplicate a Campaign",
     },
   ],
   [

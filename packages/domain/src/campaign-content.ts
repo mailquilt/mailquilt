@@ -4,7 +4,10 @@ import { ListIdSchema, ProviderConnectionIdSchema } from "./ids.ts";
 import { noNulCharacters } from "./no-nul-characters.ts";
 import { MailAddress, SenderInput } from "./provider-connection.ts";
 
-const MAX_SUBJECT_LENGTH = 200;
+/** The most UTF-16 code units a Campaign's subject may have. */
+export const MAX_CAMPAIGN_SUBJECT_LENGTH = 200;
+
+const DUPLICATE_SUBJECT_SUFFIX = " (copy)";
 
 /**
  * The most a Campaign's HTML may take in a request: 60 KiB as a JSON string
@@ -45,11 +48,39 @@ export const campaignHtmlBytes = (html: string) => {
 /** A Campaign's subject line. Spaces around it are trimmed. */
 export const CampaignSubject = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a subject." }),
-  Schema.isMaxLength(MAX_SUBJECT_LENGTH, {
-    message: `Use at most ${MAX_SUBJECT_LENGTH} characters.`,
+  Schema.isMaxLength(MAX_CAMPAIGN_SUBJECT_LENGTH, {
+    message: `Use at most ${MAX_CAMPAIGN_SUBJECT_LENGTH} characters.`,
   }),
   noNulCharacters
 );
+
+/**
+ * Builds a duplicated Campaign subject by appending `" (copy)"` and truncating
+ * cleanly to `MAX_CAMPAIGN_SUBJECT_LENGTH` without splitting surrogate pairs
+ * or leaving trailing whitespace before the suffix.
+ */
+export const duplicateCampaignSubject = (subject: string) => {
+  const trimmed = subject.trim();
+
+  const maxBaseLength =
+    MAX_CAMPAIGN_SUBJECT_LENGTH - DUPLICATE_SUBJECT_SUFFIX.length;
+
+  if (trimmed.length <= maxBaseLength) {
+    return `${trimmed}${DUPLICATE_SUBJECT_SUFFIX}`;
+  }
+
+  let base = "";
+
+  for (const character of trimmed) {
+    if (base.length + character.length > maxBaseLength) {
+      break;
+    }
+
+    base += character;
+  }
+
+  return `${base.trimEnd()}${DUPLICATE_SUBJECT_SUFFIX}`;
+};
 
 /** A Campaign's content: the email's HTML, as written. */
 export const CampaignHtml = Schema.String.check(

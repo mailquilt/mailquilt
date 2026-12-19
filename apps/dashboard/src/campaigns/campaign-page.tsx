@@ -36,6 +36,7 @@ import { DomainStatusLabel } from "../domains/domain-status.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
 import {
   CalendarIcon,
+  CopyIcon,
   DotsThreeIcon,
   PaperPlaneTiltIcon,
   PauseIcon,
@@ -95,6 +96,7 @@ import {
 } from "./send-campaign-dialog.tsx";
 import type { SendRefusal } from "./send-campaign-dialog.tsx";
 import { SendTestCampaignDialog } from "./send-test-campaign-dialog.tsx";
+import { useDuplicateCampaignAction } from "./use-duplicate-campaign.ts";
 
 const CRUMBS = [{ href: "/campaigns", label: "Campaigns" }];
 
@@ -1051,6 +1053,205 @@ const scheduleResetKeyOf = (campaign: Campaign) =>
     ? campaign.status
     : `${campaign.status}:${DateTime.toEpochMillis(campaign.schedule.at)}:${campaign.schedule.timeZone}:${campaign.schedule.missed ?? ""}`;
 
+const MoreCampaignActions = ({
+  busy,
+  children,
+  onDuplicate,
+  triggerRef,
+}: {
+  readonly busy: boolean;
+  readonly children?: React.ReactNode;
+  readonly onDuplicate: () => void;
+  readonly triggerRef: React.RefObject<HTMLButtonElement | null>;
+}) => (
+  <DropdownMenu>
+    <DropdownMenu.Trigger
+      aria-busy={busy || undefined}
+      className="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:flex-none"
+      ref={triggerRef}
+      render={<button aria-label="More campaign actions" type="button" />}
+    >
+      <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
+      {children}
+      <DropdownMenu.Item icon={CopyIcon} onClick={onDuplicate}>
+        {busy ? "Duplicating…" : "Duplicate"}
+      </DropdownMenu.Item>
+    </DropdownMenu.Content>
+  </DropdownMenu>
+);
+
+const CampaignHeaderActions = ({
+  campaign,
+  cancelCampaign,
+  cancellingSchedule,
+  canManage,
+  duplicating,
+  duplicateButton,
+  editHref,
+  moreActionsButton,
+  onCancelSchedule,
+  onDuplicate,
+  onOpenSchedule,
+  onOpenSend,
+  onOpenTestFromMenu,
+  onPause,
+  onResume,
+  organization,
+  pausing,
+  problem,
+  resuming,
+  scheduleButton,
+  sendButton,
+  sendingDomain,
+  sendTestButton,
+}: {
+  readonly campaign: Campaign;
+  readonly cancelCampaign: React.ReactNode;
+  readonly cancellingSchedule: boolean;
+  readonly canManage: boolean;
+  readonly duplicating: boolean;
+  readonly duplicateButton: React.RefObject<HTMLButtonElement | null>;
+  readonly editHref: string;
+  readonly moreActionsButton: React.RefObject<HTMLButtonElement | null>;
+  readonly onCancelSchedule: () => void;
+  readonly onDuplicate: (trigger: HTMLButtonElement | null) => void;
+  readonly onOpenSchedule: () => void;
+  readonly onOpenSend: () => void;
+  readonly onOpenTestFromMenu: () => void;
+  readonly onPause: () => void;
+  readonly onResume: () => void;
+  readonly organization: Organization;
+  readonly pausing: boolean;
+  readonly problem: Problem | undefined;
+  readonly resuming: boolean;
+  readonly scheduleButton: React.RefObject<HTMLButtonElement | null>;
+  readonly sendButton: React.RefObject<HTMLButtonElement | null>;
+  readonly sendingDomain: SendingDomain | undefined;
+  readonly sendTestButton: React.ReactNode;
+}) => {
+  if (campaign.status === "sending") {
+    return (
+      <>
+        {cancelCampaign}
+        <Button icon={PauseIcon} onClick={onPause} variant="secondary">
+          {pausing ? "Pausing…" : "Pause"}
+        </Button>
+        <MoreCampaignActions
+          busy={duplicating}
+          onDuplicate={() => onDuplicate(moreActionsButton.current)}
+          triggerRef={moreActionsButton}
+        />
+      </>
+    );
+  }
+
+  if (campaign.status === "paused") {
+    return (
+      <>
+        {cancelCampaign}
+        <Button
+          disabled={organization.suspendedAt !== null}
+          icon={PlayIcon}
+          onClick={onResume}
+          variant="primary"
+        >
+          {resuming ? "Resuming…" : "Resume"}
+        </Button>
+        <MoreCampaignActions
+          busy={duplicating}
+          onDuplicate={() => onDuplicate(moreActionsButton.current)}
+          triggerRef={moreActionsButton}
+        />
+      </>
+    );
+  }
+
+  if (campaign.status === "scheduled") {
+    return (
+      <>
+        <Button onClick={onCancelSchedule} variant="secondary">
+          {cancellingSchedule ? "Cancelling…" : "Cancel schedule"}
+        </Button>
+        <Button
+          icon={CalendarIcon}
+          onClick={onOpenSchedule}
+          ref={scheduleButton}
+          variant="secondary"
+        >
+          Change time
+        </Button>
+        <MoreCampaignActions
+          busy={duplicating}
+          onDuplicate={() => onDuplicate(moreActionsButton.current)}
+          triggerRef={moreActionsButton}
+        />
+      </>
+    );
+  }
+
+  if (campaign.status === "draft" && problem !== undefined) {
+    return (
+      <>
+        {canSendTest(problem) ? sendTestButton : null}
+        <BlockedActions
+          editHref={editHref}
+          fix={fixElsewhere(problem, campaign, sendingDomain, canManage)}
+        />
+        <MoreCampaignActions
+          busy={duplicating}
+          onDuplicate={() => onDuplicate(moreActionsButton.current)}
+          triggerRef={moreActionsButton}
+        />
+      </>
+    );
+  }
+
+  if (campaign.status === "draft") {
+    return (
+      <>
+        <EditLink href={editHref} variant="secondary" />
+        <Button
+          icon={PaperPlaneTiltIcon}
+          onClick={onOpenSend}
+          ref={sendButton}
+          variant="primary"
+        >
+          Send now
+        </Button>
+        <MoreCampaignActions
+          busy={duplicating}
+          onDuplicate={() => onDuplicate(scheduleButton.current)}
+          triggerRef={scheduleButton}
+        >
+          <DropdownMenu.Item icon={CalendarIcon} onClick={onOpenSchedule}>
+            Schedule
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
+            icon={PaperPlaneTiltIcon}
+            onClick={onOpenTestFromMenu}
+          >
+            Send test
+          </DropdownMenu.Item>
+        </MoreCampaignActions>
+      </>
+    );
+  }
+
+  return (
+    <Button
+      aria-busy={duplicating || undefined}
+      icon={CopyIcon}
+      onClick={() => onDuplicate(duplicateButton.current)}
+      ref={duplicateButton}
+      variant="secondary"
+    >
+      {duplicating ? "Duplicating…" : "Duplicate"}
+    </Button>
+  );
+};
+
 const CampaignView = ({
   campaign,
   connections,
@@ -1093,6 +1294,8 @@ const CampaignView = ({
   const sendButton = useRef<HTMLButtonElement>(null);
   const scheduleButton = useRef<HTMLButtonElement>(null);
   const testButton = useRef<HTMLButtonElement>(null);
+  const moreActionsButton = useRef<HTMLButtonElement>(null);
+  const duplicateButton = useRef<HTMLButtonElement>(null);
   const statusLine = useRef<HTMLSpanElement>(null);
   const problemRegion = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -1114,7 +1317,6 @@ const CampaignView = ({
     refusal
   );
 
-  const draft = campaign.status === "draft";
   const unsent = isUnsent(campaign);
   const canManage = hasOrgRole(organization.role, "admin");
   const editHref = `/campaigns/${campaign.id}/edit`;
@@ -1129,6 +1331,11 @@ const CampaignView = ({
 
   const pausing = usePauseCampaign(organization.id, campaign.id);
   const resuming = useResumeCampaign(organization.id, campaign.id);
+
+  const duplicating = useDuplicateCampaignAction(organization.id, {
+    resetKey: campaign.id,
+    toastId: `duplicate-campaign-${campaign.id}`,
+  });
 
   const moveProblem = useProblemToast(
     `pause-or-resume-${campaign.id}`,
@@ -1326,102 +1533,39 @@ const CampaignView = ({
     </Button>
   );
 
-  let actions: React.ReactNode;
-
-  if (campaign.status === "sending") {
-    actions = (
-      <>
-        {cancelCampaign}
-        <Button icon={PauseIcon} onClick={pause} variant="secondary">
-          {pausing.isPending ? "Pausing…" : "Pause"}
-        </Button>
-      </>
-    );
-  } else if (campaign.status === "paused") {
-    actions = (
-      <>
-        {cancelCampaign}
-        <Button
-          disabled={organization.suspendedAt !== null}
-          icon={PlayIcon}
-          onClick={resume}
-          variant="primary"
-        >
-          {resuming.isPending ? "Resuming…" : "Resume"}
-        </Button>
-      </>
-    );
-  } else if (campaign.status === "scheduled") {
-    actions = (
-      <>
-        <Button onClick={cancelSchedule} variant="secondary">
-          {cancelling.isPending ? "Cancelling…" : "Cancel schedule"}
-        </Button>
-        <Button
-          icon={CalendarIcon}
-          onClick={openSchedule}
-          ref={scheduleButton}
-          variant="secondary"
-        >
-          Change time
-        </Button>
-      </>
-    );
-  } else if (draft && problem !== undefined) {
-    actions = (
-      <>
-        {canSendTest(problem) ? sendTestButton : null}
-        <BlockedActions
-          editHref={editHref}
-          fix={fixElsewhere(problem, campaign, sendingDomain, canManage)}
-        />
-      </>
-    );
-  } else if (draft) {
-    actions = (
-      <>
-        <EditLink href={editHref} variant="secondary" />
-        <Button
-          icon={PaperPlaneTiltIcon}
-          onClick={() => {
-            returnFocus.current = sendButton.current;
-            sending.setOpen(true);
-          }}
-          ref={sendButton}
-          variant="primary"
-        >
-          Send now
-        </Button>
-        <DropdownMenu>
-          <DropdownMenu.Trigger
-            className="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:flex-none"
-            ref={scheduleButton}
-            render={<button aria-label="More campaign actions" type="button" />}
-          >
-            <DotsThreeIcon
-              aria-hidden="true"
-              className="size-5"
-              weight="bold"
-            />
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
-            <DropdownMenu.Item icon={CalendarIcon} onClick={openSchedule}>
-              Schedule
-            </DropdownMenu.Item>
-            <DropdownMenu.Item
-              icon={PaperPlaneTiltIcon}
-              onClick={() => {
-                returnFocus.current = scheduleButton.current;
-                testing.setOpen(true);
-              }}
-            >
-              Send test
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu>
-      </>
-    );
-  }
+  const actions = (
+    <CampaignHeaderActions
+      campaign={campaign}
+      cancelCampaign={cancelCampaign}
+      cancellingSchedule={cancelling.isPending}
+      canManage={canManage}
+      duplicateButton={duplicateButton}
+      duplicating={duplicating.isPending}
+      editHref={editHref}
+      moreActionsButton={moreActionsButton}
+      onCancelSchedule={cancelSchedule}
+      onDuplicate={(trigger) => duplicating.duplicate(campaign.id, trigger)}
+      onOpenSchedule={openSchedule}
+      onOpenSend={() => {
+        returnFocus.current = sendButton.current;
+        sending.setOpen(true);
+      }}
+      onOpenTestFromMenu={() => {
+        returnFocus.current = scheduleButton.current;
+        testing.setOpen(true);
+      }}
+      onPause={pause}
+      onResume={resume}
+      organization={organization}
+      pausing={pausing.isPending}
+      problem={problem}
+      resuming={resuming.isPending}
+      scheduleButton={scheduleButton}
+      sendButton={sendButton}
+      sendingDomain={sendingDomain}
+      sendTestButton={sendTestButton}
+    />
+  );
 
   return (
     <PageFrame>

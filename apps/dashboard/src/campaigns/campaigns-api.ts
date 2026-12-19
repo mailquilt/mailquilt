@@ -283,6 +283,21 @@ export const useUpdateCampaign = (
   });
 };
 
+/** Duplicates any Campaign into a fresh independent draft copy. */
+export const useDuplicateCampaign = (organizationId: OrganizationId) => {
+  const keep = useKeepCampaign(organizationId);
+
+  return useMutation({
+    mutationFn: (campaignId: CampaignId) =>
+      callApi((client) =>
+        client.campaigns.duplicate({
+          params: { campaignId, organizationId },
+        })
+      ),
+    onSuccess: keep,
+  });
+};
+
 /** Sends a draft now. The API answers with it sending. */
 export const useSendCampaign = (
   organizationId: OrganizationId,

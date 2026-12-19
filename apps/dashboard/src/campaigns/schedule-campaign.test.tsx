@@ -147,8 +147,14 @@ describe("scheduling a campaign", () => {
     expect(
       within(document.querySelector("header") ?? document.body)
         .getAllByRole("button")
-        .map((button) => button.textContent)
-    ).toStrictEqual(["Cancel schedule", "Change time"]);
+        .map(
+          (button) => button.textContent || button.getAttribute("aria-label")
+        )
+    ).toStrictEqual([
+      "Cancel schedule",
+      "Change time",
+      "More campaign actions",
+    ]);
   });
 
   it("asks for a day and a time, and won't schedule a time that has passed", async () => {
@@ -437,8 +443,14 @@ describe("scheduling a campaign", () => {
     expect(
       within(document.querySelector("header") ?? document.body)
         .getAllByRole("button")
-        .map((button) => button.textContent)
-    ).toStrictEqual(["Cancel schedule", "Change time"]);
+        .map(
+          (button) => button.textContent || button.getAttribute("aria-label")
+        )
+    ).toStrictEqual([
+      "Cancel schedule",
+      "Change time",
+      "More campaign actions",
+    ]);
   });
 
   it("warns that a scheduled campaign held by its domain won't be sent, and links to the domain", async () => {

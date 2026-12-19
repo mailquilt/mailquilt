@@ -487,6 +487,12 @@ const ENDPOINT_AUTH_MATRIX = {
     destructive: true,
     scopes: ["campaigns:write"],
   },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/duplicate": {
+    access: "api-key",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.duplicate({ params: { campaignId, organizationId } }),
+    scopes: ["campaigns:write"],
+  },
   "POST /api/organizations/:organizationId/campaigns/:campaignId/pause": {
     access: "api-key",
     call: (client, { campaignId, organizationId }) =>

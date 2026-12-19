@@ -181,6 +181,16 @@ export class Campaigns extends Context.Service<
       | ProviderConnectionNotFound,
       CurrentOrganization
     >;
+    /**
+     * Copies any Campaign (regardless of status) into a new independent `draft`
+     * in one transaction, appending `" (copy)"` to its subject within the
+     * schema max length, clearing a deleted Provider Connection to `null`,
+     * copying targeted and excluded Lists, and resetting schedule and delivery
+     * fields.
+     */
+    readonly duplicate: (
+      id: CampaignId
+    ) => Effect.Effect<Campaign, CampaignNotFound, CurrentOrganization>;
     readonly get: (
       id: CampaignId
     ) => Effect.Effect<Campaign, CampaignNotFound, CurrentOrganization>;
@@ -503,6 +513,25 @@ export const updateCampaign = (
     const campaigns = yield* Campaigns;
 
     return yield* campaigns.update(id, draft);
+  });
+
+/** Duplicates any Campaign in the Organization into a fresh independent draft. */
+export const duplicateCampaign = (id: CampaignId) =>
+  Effect.gen(function* duplicateOrganizationCampaign() {
+    const campaigns = yield* Campaigns;
+    const { id: organizationId } = yield* CurrentOrganization;
+    const created = yield* campaigns.duplicate(id);
+
+    yield* captureTelemetry({
+      event: "campaign_created",
+      organizationId,
+      properties: {
+        from_template: false,
+        template_format: "none",
+      },
+    });
+
+    return created;
   });
 
 /** One Campaign in the Organization. */

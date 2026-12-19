@@ -259,6 +259,10 @@ const API_ENDPOINT_AUTH = {
     access: "api-key",
     scopes: ["campaigns:write"],
   },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/duplicate": {
+    access: "api-key",
+    scopes: ["campaigns:write"],
+  },
   "POST /api/organizations/:organizationId/campaigns/:campaignId/pause": {
     access: "api-key",
     scopes: ["campaigns:write"],

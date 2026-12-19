@@ -2866,4 +2866,244 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
         );
       })
   );
+
+  test.effect(
+    "duplicates a Campaign from every status into an independent draft with schedule, delivery fields, and counts reset",
+    () =>
+      Effect.gen(function* duplicatesAllStatuses() {
+        const owner = yield* draftCampaign;
+        const { client, connection, list, params } = owner;
+        const worker = yield* QueueWorker;
+        const sql = yield* SqlClient.SqlClient;
+
+        const secondTarget = yield* client.lists.create({
+          params,
+          payload: { name: "Product launches" },
+        });
+
+        const firstExcluded = yield* client.lists.create({
+          params,
+          payload: { name: "Unsubscribed VIPs" },
+        });
+
+        const secondExcluded = yield* client.lists.create({
+          params,
+          payload: { name: "Internal staff" },
+        });
+
+        yield* addContacts(owner, THREE_CONTACTS, [list.id]);
+
+        const expectedTargetIds = [list.id, secondTarget.id].toSorted();
+
+        const expectedExcludedIds = [
+          firstExcluded.id,
+          secondExcluded.id,
+        ].toSorted();
+
+        const createSource = (subject: string) =>
+          client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [secondExcluded.id, firstExcluded.id],
+              from: { email: "news@acme.example", name: "Acme Editors" },
+              html: "<h1>Launch</h1><p>Independent copy body</p>",
+              listIds: [secondTarget.id, list.id],
+              providerConnectionId: connection.id,
+              replyTo: "desk@acme.example",
+              subject,
+              trackClicks: true,
+              trackOpens: true,
+            },
+          });
+
+        const draftMissed = yield* createSource("Draft with missed schedule");
+
+        yield* sql`
+          update campaigns
+          set scheduled_at = ${DateTime.toDateUtc(NINE_IN_NEW_YORK_UTC)},
+              schedule_time_zone = 'America/New_York',
+              schedule_missed = 'no-subscribed-contacts'
+          where id = ${draftMissed.id}
+        `;
+
+        const scheduledSource = yield* createSource("Scheduled launch");
+
+        yield* client.campaigns.schedule({
+          params: { ...params, campaignId: scheduledSource.id },
+          payload: NINE_IN_NEW_YORK,
+        });
+
+        const sentSource = yield* createSource("Completed send");
+
+        yield* client.campaigns.send({
+          params: { ...params, campaignId: sentSource.id },
+        });
+        yield* worker.deliverAll;
+
+        const sendingSource = yield* createSource("Currently sending");
+
+        yield* client.campaigns.send({
+          params: { ...params, campaignId: sendingSource.id },
+        });
+
+        const pausedSource = yield* createSource("Paused mid-send");
+
+        yield* client.campaigns.send({
+          params: { ...params, campaignId: pausedSource.id },
+        });
+        yield* client.campaigns.pause({
+          params: { ...params, campaignId: pausedSource.id },
+        });
+
+        const cancelledSource = yield* createSource("Cancelled send");
+
+        yield* client.campaigns.send({
+          params: { ...params, campaignId: cancelledSource.id },
+        });
+        yield* client.campaigns.cancel({
+          params: { ...params, campaignId: cancelledSource.id },
+        });
+
+        const sources = [
+          { expectedStatus: "draft", source: draftMissed },
+          { expectedStatus: "scheduled", source: scheduledSource },
+          { expectedStatus: "sending", source: sendingSource },
+          { expectedStatus: "paused", source: pausedSource },
+          { expectedStatus: "sent", source: sentSource },
+          { expectedStatus: "cancelled", source: cancelledSource },
+        ] as const;
+
+        for (const { expectedStatus, source } of sources) {
+          const before = yield* client.campaigns.get({
+            params: { ...params, campaignId: source.id },
+          });
+
+          assert.strictEqual(before.status, expectedStatus);
+
+          const copy = yield* client.campaigns.duplicate({
+            params: { ...params, campaignId: source.id },
+          });
+
+          assert.notStrictEqual(copy.id, source.id);
+          assert.match(copy.id, CAMPAIGN_ID);
+          assert.strictEqual(copy.subject, `${source.subject} (copy)`);
+          assert.deepStrictEqual(copy.from, {
+            email: "news@acme.example",
+            name: "Acme Editors",
+          });
+          assert.strictEqual(copy.replyTo, "desk@acme.example");
+          assert.strictEqual(copy.providerConnectionId, connection.id);
+          assert.strictEqual(
+            copy.html,
+            "<h1>Launch</h1><p>Independent copy body</p>"
+          );
+          assert.strictEqual(copy.trackOpens, true);
+          assert.strictEqual(copy.trackClicks, true);
+          assert.deepStrictEqual(copy.listIds, expectedTargetIds);
+          assert.deepStrictEqual(copy.excludedListIds, expectedExcludedIds);
+          assert.strictEqual(copy.status, "draft");
+          assert.isNull(copy.schedule);
+          assert.isNull(copy.sendingStartedAt);
+          assert.isNull(copy.sentAt);
+          assert.deepStrictEqual(copy.recipients, NOT_SENT);
+
+          const [persisted] = yield* sql<{
+            readonly scheduled_at: Date | null;
+            readonly schedule_missed: string | null;
+            readonly schedule_time_zone: string | null;
+          }>`
+            select scheduled_at, schedule_time_zone, schedule_missed
+            from campaigns
+            where id = ${copy.id}
+          `;
+
+          assert.isNull(persisted?.scheduled_at);
+          assert.isNull(persisted?.schedule_time_zone);
+          assert.isNull(persisted?.schedule_missed);
+        }
+
+        const sentCopy = yield* client.campaigns.duplicate({
+          params: { ...params, campaignId: sentSource.id },
+        });
+
+        const sentCopyReport = yield* client.campaigns.report({
+          params: { ...params, campaignId: sentCopy.id },
+        });
+
+        assert.strictEqual(sentCopyReport.sent, 0);
+        assert.strictEqual(sentCopyReport.delivered, 0);
+
+        const editedCopy = yield* client.campaigns.update({
+          params: { ...params, campaignId: sentCopy.id },
+          payload: {
+            excludedListIds: [],
+            from: { email: "news@acme.example", name: "Acme Copy" },
+            html: "<p>Edited copy only</p>",
+            listIds: [list.id],
+            providerConnectionId: connection.id,
+            subject: "Edited independent draft",
+          },
+        });
+
+        assert.strictEqual(editedCopy.subject, "Edited independent draft");
+
+        const sentAfterEdit = yield* client.campaigns.get({
+          params: { ...params, campaignId: sentSource.id },
+        });
+
+        assert.strictEqual(sentAfterEdit.subject, "Completed send");
+        assert.strictEqual(
+          sentAfterEdit.html,
+          "<h1>Launch</h1><p>Independent copy body</p>"
+        );
+        assert.deepStrictEqual(sentAfterEdit.listIds, expectedTargetIds);
+        assert.deepStrictEqual(
+          sentAfterEdit.excludedListIds,
+          expectedExcludedIds
+        );
+      })
+  );
+
+  test.effect(
+    "truncates max-length subjects cleanly, clears deleted Provider Connections to null, and returns 404 for unknown Campaigns",
+    () =>
+      Effect.gen(function* edgeCasesForDuplicate() {
+        const { client, connection, list, params } = yield* draftCampaign;
+
+        const maxSubject = `${"a".repeat(192)}😀${"b".repeat(6)}`;
+
+        const source = yield* client.campaigns.create({
+          params,
+          payload: {
+            excludedListIds: [],
+            from: { email: "news@acme.example", name: "Acme" },
+            html: "<p>Long subject body</p>",
+            listIds: [list.id],
+            providerConnectionId: connection.id,
+            subject: maxSubject,
+          },
+        });
+
+        yield* client.providerConnections.delete({
+          params: { ...params, providerConnectionId: connection.id },
+        });
+
+        const copy = yield* client.campaigns.duplicate({
+          params: { ...params, campaignId: source.id },
+        });
+
+        assert.strictEqual(copy.subject, `${"a".repeat(192)} (copy)`);
+        assert.isNull(copy.providerConnectionId);
+        assert.strictEqual(copy.status, "draft");
+        assert.deepStrictEqual(copy.listIds, [list.id]);
+
+        const missing = yield* client.campaigns
+          .duplicate({
+            params: { ...params, campaignId: NO_SUCH_CAMPAIGN },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(missing._tag, "CampaignNotFound");
+      })
+  );
 });

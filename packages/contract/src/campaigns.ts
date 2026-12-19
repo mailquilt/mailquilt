@@ -198,6 +198,23 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
   )
   .add(
     HttpApiEndpoint.post(
+      "duplicate",
+      "/organizations/:organizationId/campaigns/:campaignId/duplicate",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          CampaignNotFoundError,
+        ],
+        params: campaignParams,
+        success: Campaign.pipe(HttpApiSchema.status(201)),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
       "send",
       "/organizations/:organizationId/campaigns/:campaignId/send",
       {

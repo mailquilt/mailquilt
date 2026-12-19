@@ -16,6 +16,7 @@ import {
   CampaignPage,
   CampaignReport,
   ContactIdSchema,
+  duplicateCampaignSubject,
   newCampaignId,
   normalizeSenderName,
   NoSubscribedContacts,
@@ -518,6 +519,131 @@ export const CampaignsLive = Layer.effect(
                   .pipe(Effect.orDie);
 
                 return yield* one(organization, id).pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      duplicate: (id) =>
+        Effect.gen(function* duplicateCampaign() {
+          const organization = yield* currentOrganizationId;
+
+          const copyId = yield* newCampaignId.pipe(
+            Effect.provideService(SecureRandom.SecureRandom, random)
+          );
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* copyCampaign() {
+                // WARNING: lock `provider_connections` before `campaigns` to match `update` and `deleteProviderConnection` lock ordering and prevent deadlocks.
+                const [hint] = yield* db
+                  .select({
+                    providerConnectionId: campaigns.providerConnectionId,
+                  })
+                  .from(campaigns)
+                  .where(inOrganization(organization, id))
+                  .pipe(Effect.orDie);
+
+                if (hint === undefined) {
+                  return yield* new CampaignNotFound();
+                }
+
+                let lockedConnectionId: string | null = null;
+
+                if (hint.providerConnectionId !== null) {
+                  const [connection] = yield* db
+                    .select({ id: providerConnections.id })
+                    .from(providerConnections)
+                    .where(
+                      and(
+                        eq(providerConnections.organizationId, organization),
+                        eq(providerConnections.id, hint.providerConnectionId)
+                      )
+                    )
+                    .for("key share")
+                    .pipe(Effect.orDie);
+
+                  lockedConnectionId = connection?.id ?? null;
+                }
+
+                const [source] = yield* db
+                  .select({
+                    fromEmail: campaigns.fromEmail,
+                    fromName: campaigns.fromName,
+                    html: campaigns.html,
+                    providerConnectionId: campaigns.providerConnectionId,
+                    replyTo: campaigns.replyTo,
+                    subject: campaigns.subject,
+                    trackClicks: campaigns.trackClicks,
+                    trackOpens: campaigns.trackOpens,
+                  })
+                  .from(campaigns)
+                  .where(inOrganization(organization, id))
+                  .for("share")
+                  .pipe(Effect.orDie);
+
+                if (source === undefined) {
+                  return yield* new CampaignNotFound();
+                }
+
+                let providerConnectionId: string | null = null;
+
+                if (source.providerConnectionId === null) {
+                  providerConnectionId = null;
+                } else if (
+                  source.providerConnectionId === hint.providerConnectionId
+                ) {
+                  providerConnectionId = lockedConnectionId;
+                } else {
+                  const [connection] = yield* db
+                    .select({ id: providerConnections.id })
+                    .from(providerConnections)
+                    .where(
+                      and(
+                        eq(providerConnections.organizationId, organization),
+                        eq(providerConnections.id, source.providerConnectionId)
+                      )
+                    )
+                    .pipe(Effect.orDie);
+
+                  providerConnectionId = connection?.id ?? null;
+                }
+
+                yield* db
+                  .insert(campaigns)
+                  .values({
+                    ...NO_SCHEDULE,
+                    fromEmail: source.fromEmail,
+                    fromName: source.fromName,
+                    html: source.html,
+                    id: copyId,
+                    organizationId: organization,
+                    providerConnectionId,
+                    recipientsFailed: 0,
+                    recipientsSent: 0,
+                    recipientsTotal: 0,
+                    replyTo: source.replyTo,
+                    sendingStartedAt: null,
+                    sentAt: null,
+                    status: "draft",
+                    subject: duplicateCampaignSubject(source.subject),
+                    trackClicks: source.trackClicks,
+                    trackOpens: source.trackOpens,
+                  })
+                  .pipe(Effect.orDie);
+
+                yield* db
+                  .execute(sql`
+                    insert into ${campaignLists} (organization_id, campaign_id, list_id, excluded)
+                    select ${organization}, ${copyId}, list_id, excluded
+                    from ${campaignLists}
+                    where organization_id = ${organization}
+                      and campaign_id = ${id}
+                    order by list_id
+                  `)
+                  .pipe(Effect.orDie);
+
+                return yield* one(organization, copyId).pipe(Effect.orDie);
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));

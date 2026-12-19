@@ -263,6 +263,7 @@ describe("campaign sending and resume reliability", () => {
                 claim: unused,
                 countRecipients: unused,
                 create: unused,
+                duplicate: unused,
                 get: () => Effect.succeed(sending),
                 missSchedule: unused,
                 overview: unused,
@@ -346,6 +347,7 @@ describe("campaign sending and resume reliability", () => {
                   claim: unused,
                   countRecipients: unused,
                   create: unused,
+                  duplicate: unused,
                   get: () => Effect.succeed(makeCampaign(status)),
                   missSchedule: unused,
                   overview: unused,
@@ -424,6 +426,7 @@ describe("campaign sending and resume reliability", () => {
                 claim: () => Effect.succeed("consents" as const),
                 countRecipients: unused,
                 create: unused,
+                duplicate: unused,
                 get: () => Effect.succeed(makeCampaign("sending")),
                 missSchedule: unused,
                 overview: unused,
@@ -523,6 +526,7 @@ describe("campaign sending and resume reliability", () => {
                 claim: () => Effect.succeed("consents" as const),
                 countRecipients: unused,
                 create: unused,
+                duplicate: unused,
                 get: () => Effect.succeed(makeCampaign("sending")),
                 missSchedule: unused,
                 overview: unused,
@@ -661,6 +665,7 @@ describe("campaign sending and resume reliability", () => {
             claim: unused,
             countRecipients: unused,
             create: unused,
+            duplicate: unused,
             get: () => Effect.succeed(makeCampaign("draft")),
             missSchedule: unused,
             overview: unused,
@@ -762,6 +767,7 @@ describe("campaign sending and resume reliability", () => {
                 claim: unused,
                 countRecipients: unused,
                 create: unused,
+                duplicate: unused,
                 get: () =>
                   Effect.succeed(
                     makeCampaign("scheduled", {
