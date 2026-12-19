@@ -5,6 +5,7 @@ import {
   useContactFields,
   useContactPage,
   useLists,
+  useSegments,
   useSuppressionPage,
   useTags,
 } from "../audience/audience-api.ts";
@@ -63,6 +64,7 @@ const OrganizationNavigation = ({
 
   const contactFields = useContactFields(organizationId, NAV_COUNT_OPTIONS);
   const lists = useLists(organizationId, NAV_COUNT_OPTIONS);
+  const segments = useSegments(organizationId, NAV_COUNT_OPTIONS);
   const tags = useTags(organizationId, NAV_COUNT_OPTIONS);
   const domains = useSendingDomains(organizationId, NAV_SETUP_COUNT_OPTIONS);
 
@@ -92,6 +94,7 @@ const OrganizationNavigation = ({
         domains: domains.data?.length,
         lists: lists.data?.length,
         providers: providers.data?.length,
+        segments: segments.data?.length,
         suppressions: suppressions.data?.total,
         tags: tags.data?.length,
         templates: templates.data?.total,

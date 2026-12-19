@@ -26,6 +26,7 @@ import { PAGE_FIELD } from "../public-pages/shell.ts";
 import { TOKEN_SAFE_NOT_FOUND_HEADERS } from "../security-headers.ts";
 import {
   brokenLinkPage,
+  confirmOptOutPage,
   confirmPage,
   failedPage,
   noActiveListsPage,
@@ -63,6 +64,10 @@ const showPage = Effect.gen(function* showUnsubscribePage() {
     Effect.map((unsubscription) => {
       if (unsubscription.optedOut) {
         return page(stoppedAllPage(unsubscription));
+      }
+
+      if (unsubscription.optOutOnUnsubscribe) {
+        return page(confirmOptOutPage(unsubscription, pathOf(token)));
       }
 
       if (unsubscription.subscribed) {

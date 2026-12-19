@@ -16,6 +16,7 @@ import {
   ListIdSchema,
   ListInUse,
   ListInUseCampaignSchema,
+  ListInUseSegmentSchema,
   ListName,
   ListNotFound,
   newListId,
@@ -36,6 +37,7 @@ import {
   contacts,
   lists,
   providerConnections,
+  segments,
   subscriptions,
 } from "./schema.ts";
 
@@ -68,6 +70,10 @@ const decodeAddedToList = Schema.decodeUnknownEffect(AddedToList);
 
 const decodeBlockingCampaigns = Schema.decodeUnknownEffect(
   Schema.Array(ListInUseCampaignSchema)
+);
+
+const decodeBlockingSegments = Schema.decodeUnknownEffect(
+  Schema.Array(ListInUseSegmentSchema)
 );
 
 const countWithStatus = (status: string) =>
@@ -204,6 +210,30 @@ const findBlockingCampaigns = (
       Effect.flatMap((rows) => decodeBlockingCampaigns(rows).pipe(Effect.orDie))
     );
 
+const findBlockingSegments = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  listId: ListId
+) =>
+  db
+    .select({
+      id: segments.id,
+      name: segments.name,
+    })
+    .from(segments)
+    .where(
+      and(
+        eq(segments.organizationId, organization),
+        sql`jsonb_path_exists(${segments.definition}, '$.** ? (@.kind == "list_subscription" && @.listId == $listId)', jsonb_build_object('listId', ${listId}::text))`
+      )
+    )
+    .orderBy(asc(segments.name), asc(segments.id))
+    .for("share")
+    .pipe(
+      Effect.orDie,
+      Effect.flatMap((rows) => decodeBlockingSegments(rows).pipe(Effect.orDie))
+    );
+
 const assertListNotInUse = (
   db: EffectPgDatabase,
   organization: OrganizationId,
@@ -216,8 +246,17 @@ const assertListNotInUse = (
       listId
     );
 
-    if (blockingCampaigns.length > 0) {
-      return yield* new ListInUse({ campaigns: blockingCampaigns });
+    const blockingSegments = yield* findBlockingSegments(
+      db,
+      organization,
+      listId
+    );
+
+    if (blockingCampaigns.length > 0 || blockingSegments.length > 0) {
+      return yield* new ListInUse({
+        campaigns: blockingCampaigns,
+        segments: blockingSegments,
+      });
     }
   });
 

@@ -20,6 +20,7 @@ interface ConditionalScopeRequirement {
 }
 
 interface ApiKeyOperationAuth {
+  readonly allOf?: readonly [ApiKeyScope, ...ApiKeyScope[]];
   readonly anyOf?: readonly [ApiKeyScope, ...ApiKeyScope[]];
   readonly conditional?: readonly ConditionalScopeRequirement[];
   readonly scope?: ApiKeyScope;
@@ -32,6 +33,9 @@ const requireScope = (
   (conditional === undefined
     ? { scope }
     : { conditional, scope }) satisfies ApiKeyOperationAuth;
+
+const requireAllScopes = (...allOf: readonly [ApiKeyScope, ...ApiKeyScope[]]) =>
+  ({ allOf }) satisfies ApiKeyOperationAuth;
 
 const requireAnyScope = (...anyOf: readonly [ApiKeyScope, ...ApiKeyScope[]]) =>
   ({ anyOf }) satisfies ApiKeyOperationAuth;
@@ -106,6 +110,13 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["lists.remove", requireScope("lists:write")],
   ["lists.update", requireScope("lists:write")],
   ["lists.updateSignupForm", requireScope("lists:write")],
+  ["segments.contacts", requireAllScopes("segments:read", "contacts:read")],
+  ["segments.create", requireScope("segments:write")],
+  ["segments.get", requireScope("segments:read")],
+  ["segments.list", requireScope("segments:read")],
+  ["segments.preview", requireAllScopes("segments:read", "contacts:read")],
+  ["segments.remove", requireScope("segments:write")],
+  ["segments.update", requireScope("segments:write")],
   ["suppressions.add", requireScope("suppressions:write")],
   ["suppressions.list", requireScope("suppressions:read")],
   ["suppressions.remove", requireScope("suppressions:write")],
@@ -605,7 +616,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "lists.remove",
     {
       description:
-        "Deletes a List, cascading its Subscriptions, signup form, and draft/sent/cancelled Campaign links while keeping Contacts intact. Refuses with `409 ListInUse` when referenced by any `scheduled`, `sending`, or `paused` Campaign.",
+        "Deletes a List, cascading its Subscriptions, signup form, and draft/sent/cancelled Campaign links while keeping Contacts intact. Refuses with `409 ListInUse` when referenced by any `scheduled`, `sending`, or `paused` Campaign or any saved Segment rule.",
       summary: "Delete a List",
     },
   ],
@@ -631,6 +642,61 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Enables, disables, or updates the public signup form copy (heading, description, button label, success message) and slug for a List.",
       summary: "Update List signup form",
+    },
+  ],
+  [
+    "segments.list",
+    {
+      description:
+        "Returns all saved Segments in the Organization, ordered by most recently updated first.",
+      summary: "List Segments",
+    },
+  ],
+  [
+    "segments.create",
+    {
+      description:
+        "Creates a saved Segment with a two-level rule tree (max depth 2, up to 25 predicates) after validating referenced Lists, Tags, and custom fields.",
+      summary: "Create a Segment",
+    },
+  ],
+  [
+    "segments.preview",
+    {
+      description:
+        "Evaluates an unsaved Segment rule tree live in one parameterized SQL query and returns one cursor-paged page of matching Contacts with total and emailable counts.",
+      summary: "Preview Segment rules",
+    },
+  ],
+  [
+    "segments.get",
+    {
+      description: "Returns a single saved Segment and its rule tree by ID.",
+      summary: "Get a Segment",
+    },
+  ],
+  [
+    "segments.update",
+    {
+      description:
+        "Replaces a saved Segment's name and rule tree after validating referenced Lists, Tags, and custom fields.",
+      summary: "Update a Segment",
+    },
+  ],
+  [
+    "segments.remove",
+    {
+      description:
+        "Deletes a Segment, cascading draft/sent/cancelled Campaign links. Refuses with `409 SegmentInUse` when referenced by any `scheduled`, `sending`, or `paused` Campaign.",
+      summary: "Delete a Segment",
+    },
+  ],
+  [
+    "segments.contacts",
+    {
+      description:
+        "Evaluates a saved Segment live in one parameterized SQL query and returns one cursor-paged page of matching Contacts with total and emailable counts.",
+      summary: "List Contacts matching a Segment",
     },
   ],
   [
@@ -1149,6 +1215,10 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
     "Named consent groups with per-List double opt-in settings, editable confirmation emails, and public signup forms.",
   ],
   [
+    "segments",
+    "Saved two-level rule trees over Contacts (email, custom fields, Tags, List Subscriptions, Opt-outs, engagement) evaluated live in SQL.",
+  ],
+  [
     "tags",
     "Flat Organization-scoped labels on Contacts (up to 500 per Organization, 50 per Contact) with no consent meaning.",
   ],
@@ -1166,7 +1236,7 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "campaigns",
-    "One-time emails targeting included and excluded Lists with live DNS checks, scheduling, pause/resume/cancel, previews, and reports.",
+    "One-time emails targeting included and excluded Lists and Segments with live DNS checks, scheduling, pause/resume/cancel, previews, and reports.",
   ],
   [
     "templates",
@@ -1187,10 +1257,15 @@ const appendDescription = (existing: string | undefined, note: string) =>
   existing ? `${existing}\n\n${note}` : note;
 
 const describeApiKeyAuth = (auth: ApiKeyOperationAuth) => {
-  const base =
-    auth.anyOf !== undefined && auth.anyOf.length > 0
-      ? `Requires a signed-in session or an Organization API key with the ${auth.anyOf.map((scope) => `\`${scope}\``).join(" or ")} scope.`
-      : `Requires a signed-in session or an Organization API key with the \`${auth.scope}\` scope.`;
+  let base: string;
+
+  if (auth.allOf !== undefined && auth.allOf.length > 0) {
+    base = `Requires a signed-in session or an Organization API key with the ${auth.allOf.map((scope) => `\`${scope}\``).join(" and ")} scopes.`;
+  } else if (auth.anyOf !== undefined && auth.anyOf.length > 0) {
+    base = `Requires a signed-in session or an Organization API key with the ${auth.anyOf.map((scope) => `\`${scope}\``).join(" or ")} scope.`;
+  } else {
+    base = `Requires a signed-in session or an Organization API key with the \`${auth.scope}\` scope.`;
+  }
 
   if (auth.conditional === undefined || auth.conditional.length === 0) {
     return base;

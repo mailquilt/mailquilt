@@ -695,10 +695,12 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             }
           ) => ({
             excludedListIds: [] as const,
+            excludedSegmentIds: [] as const,
             from: { email: fromEmail, name: "Acme" },
             html: "<p>Hello</p>",
             listIds: [listId] as const,
             providerConnectionId: connectionId,
+            segmentIds: [] as const,
             subject: "Hello",
             trackClicks: options?.trackClicks ?? false,
             trackOpens: options?.trackOpens ?? false,

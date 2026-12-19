@@ -25,6 +25,7 @@ import {
   InvalidContactImportMapping,
   InvalidCsvFile,
   InvalidImageFile,
+  InvalidSegmentDefinition,
   InvalidTemplateContent,
   InvitationAlreadyExists,
   InvitationEmailMismatch,
@@ -43,6 +44,8 @@ import {
   RateLimited,
   RecentSignInRequired,
   ScheduleInPast,
+  SegmentInUse,
+  SegmentNotFound,
   SendFailed,
   SendingDomainAlreadyExists,
   SendingDomainNameTooLong,
@@ -209,7 +212,7 @@ export const InvalidContactImportMappingError =
 
 export const ListNotFoundError = ListNotFound.pipe(HttpApiSchema.status(404));
 
-/** The List is still referenced by active Campaigns (scheduled, sending, or paused) and cannot be deleted yet. */
+/** The List is still referenced by active Campaigns (`scheduled`, `sending`, or `paused`) or saved Segments and cannot be deleted yet. */
 export const ListInUseError = ListInUse.pipe(HttpApiSchema.status(409));
 
 /** Publishing a signup page requires a URL slug. */
@@ -358,3 +361,16 @@ export const TemplateNotFoundError = TemplateNotFound.pipe(
 export const InvalidTemplateContentError = InvalidTemplateContent.pipe(
   HttpApiSchema.status(422)
 );
+
+/** No Segment with this ID exists in the Organization. */
+export const SegmentNotFoundError = SegmentNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** A Segment's rule definition references an unknown custom field or incompatible operator/value. */
+export const InvalidSegmentDefinitionError = InvalidSegmentDefinition.pipe(
+  HttpApiSchema.status(422)
+);
+
+/** The Segment is still referenced by active Campaigns (`scheduled`, `sending`, or `paused`) and cannot be deleted yet. */
+export const SegmentInUseError = SegmentInUse.pipe(HttpApiSchema.status(409));

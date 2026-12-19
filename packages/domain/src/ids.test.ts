@@ -6,12 +6,15 @@ import { TestClock } from "effect/testing";
 import {
   encodeTypeId,
   newOrganizationId,
+  newSegmentId,
   newTagId,
   OrganizationIdSchema,
+  SegmentIdSchema,
   TagIdSchema,
 } from "./ids.ts";
 
 const isOrganizationId = Schema.is(OrganizationIdSchema);
+const isSegmentId = Schema.is(SegmentIdSchema);
 const isTagId = Schema.is(TagIdSchema);
 
 describe("prefixed IDs", () => {
@@ -57,6 +60,16 @@ describe("prefixed IDs", () => {
       assert.isTrue(isTagId(id));
       assert.isTrue(id.startsWith("tag_"));
       assert.isFalse(isTagId("lst_01h455vb4pex5vsknk084sn02q"));
+    }).pipe(Effect.provide(SecureRandom.layerWebCrypto))
+  );
+
+  it.effect("generates and validates Segment IDs with the seg_ prefix", () =>
+    Effect.gen(function* segmentIds() {
+      const id = yield* newSegmentId;
+
+      assert.isTrue(isSegmentId(id));
+      assert.isTrue(id.startsWith("seg_"));
+      assert.isFalse(isSegmentId("lst_01h455vb4pex5vsknk084sn02q"));
     }).pipe(Effect.provide(SecureRandom.layerWebCrypto))
   );
 });

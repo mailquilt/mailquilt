@@ -744,6 +744,8 @@
                           "contacts:write",
                           "lists:read",
                           "lists:write",
+                          "segments:read",
+                          "segments:write",
                           "tags:read",
                           "tags:write",
                           "campaigns:read",
@@ -761,6 +763,8 @@
                         "contacts:write",
                         "lists:read",
                         "lists:write",
+                        "segments:read",
+                        "segments:write",
                         "tags:read",
                         "tags:write",
                         "campaigns:read",
@@ -5382,7 +5386,7 @@
           }
         },
         "summary": "Delete a List",
-        "description": "Deletes a List, cascading its Subscriptions, signup form, and draft/sent/cancelled Campaign links while keeping Contacts intact. Refuses with `409 ListInUse` when referenced by any `scheduled`, `sending`, or `paused` Campaign.\n\nRequires a signed-in session or an Organization API key with the `lists:write` scope."
+        "description": "Deletes a List, cascading its Subscriptions, signup form, and draft/sent/cancelled Campaign links while keeping Contacts intact. Refuses with `409 ListInUse` when referenced by any `scheduled`, `sending`, or `paused` Campaign or any saved Segment rule.\n\nRequires a signed-in session or an Organization API key with the `lists:write` scope."
       }
     },
     "/api/organizations/{organizationId}/lists/{listId}/subscriptions": {
@@ -5769,6 +5773,724 @@
         },
         "summary": "Update List signup form",
         "description": "Enables, disables, or updates the public signup form copy (heading, description, button label, success message) and slug for a List.\n\nRequires a signed-in session or an Organization API key with the `lists:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/segments": {
+      "get": {
+        "tags": ["segments"],
+        "operationId": "segments.list",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SegmentEncoded"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List Segments",
+        "description": "Returns all saved Segments in the Organization, ordered by most recently updated first.\n\nRequires a signed-in session or an Organization API key with the `segments:read` scope."
+      },
+      "post": {
+        "tags": ["segments"],
+        "operationId": "segments.create",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Segment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SegmentEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ListNotFound | TagNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "InvalidSegmentDefinition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidSegmentDefinitionEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SegmentDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Create a Segment",
+        "description": "Creates a saved Segment with a two-level rule tree (max depth 2, up to 25 predicates) after validating referenced Lists, Tags, and custom fields.\n\nRequires a signed-in session or an Organization API key with the `segments:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/segments/preview": {
+      "post": {
+        "tags": ["segments"],
+        "operationId": "segments.preview",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SegmentContactPage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SegmentContactPageEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ListNotFound | TagNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "InvalidSegmentDefinition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidSegmentDefinitionEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SegmentPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Preview Segment rules",
+        "description": "Evaluates an unsaved Segment rule tree live in one parameterized SQL query and returns one cursor-paged page of matching Contacts with total and emailable counts.\n\nRequires a signed-in session or an Organization API key with the `segments:read` and `contacts:read` scopes."
+      }
+    },
+    "/api/organizations/{organizationId}/segments/{segmentId}": {
+      "get": {
+        "tags": ["segments"],
+        "operationId": "segments.get",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "segmentId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Segment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SegmentEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | SegmentNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SegmentNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get a Segment",
+        "description": "Returns a single saved Segment and its rule tree by ID.\n\nRequires a signed-in session or an Organization API key with the `segments:read` scope."
+      },
+      "put": {
+        "tags": ["segments"],
+        "operationId": "segments.update",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "segmentId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Segment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SegmentEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | SegmentNotFound | ListNotFound | TagNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SegmentNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "InvalidSegmentDefinition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidSegmentDefinitionEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SegmentDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Update a Segment",
+        "description": "Replaces a saved Segment's name and rule tree after validating referenced Lists, Tags, and custom fields.\n\nRequires a signed-in session or an Organization API key with the `segments:write` scope."
+      },
+      "delete": {
+        "tags": ["segments"],
+        "operationId": "segments.remove",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "segmentId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | SegmentNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SegmentNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SegmentInUse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SegmentInUseEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Delete a Segment",
+        "description": "Deletes a Segment, cascading draft/sent/cancelled Campaign links. Refuses with `409 SegmentInUse` when referenced by any `scheduled`, `sending`, or `paused` Campaign.\n\nRequires a signed-in session or an Organization API key with the `segments:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/segments/{segmentId}/contacts": {
+      "get": {
+        "tags": ["segments"],
+        "operationId": "segments.contacts",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "segmentId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SegmentContactPage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SegmentContactPageEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | SegmentNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SegmentNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List Contacts matching a Segment",
+        "description": "Evaluates a saved Segment live in one parameterized SQL query and returns one cursor-paged page of matching Contacts with total and emailable counts.\n\nRequires a signed-in session or an Organization API key with the `segments:read` and `contacts:read` scopes."
       }
     },
     "/api/organizations/{organizationId}/tags": {
@@ -9557,7 +10279,7 @@
             }
           },
           "404": {
-            "description": "OrganizationNotFound | ListNotFound | ProviderConnectionNotFound",
+            "description": "OrganizationNotFound | ListNotFound | SegmentNotFound | ProviderConnectionNotFound",
             "content": {
               "application/json": {
                 "schema": {
@@ -9567,6 +10289,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SegmentNotFoundEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/ProviderConnectionNotFoundEncoded"
@@ -9629,16 +10354,6 @@
                   "replyTo": {
                     "type": "string"
                   },
-                  "listIds": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-                    },
-                    "minItems": 1,
-                    "maxItems": 20,
-                    "uniqueItems": true
-                  },
                   "excludedListIds": {
                     "type": "array",
                     "items": {
@@ -9646,6 +10361,33 @@
                       "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
                     },
                     "maxItems": 20,
+                    "uniqueItems": true
+                  },
+                  "excludedSegmentIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "maxItems": 10,
+                    "uniqueItems": true
+                  },
+                  "listIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "maxItems": 20,
+                    "uniqueItems": true
+                  },
+                  "segmentIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "maxItems": 10,
                     "uniqueItems": true
                   },
                   "providerConnectionId": {
@@ -9666,13 +10408,7 @@
                     "type": "boolean"
                   }
                 },
-                "required": [
-                  "subject",
-                  "from",
-                  "listIds",
-                  "providerConnectionId",
-                  "html"
-                ],
+                "required": ["subject", "from", "providerConnectionId", "html"],
                 "additionalProperties": false
               }
             }
@@ -9774,21 +10510,6 @@
             "required": true
           },
           {
-            "name": "listIds",
-            "in": "query",
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-              },
-              "minItems": 1,
-              "maxItems": 20,
-              "uniqueItems": true
-            },
-            "required": true
-          },
-          {
             "name": "excludedListIds",
             "in": "query",
             "schema": {
@@ -9798,6 +10519,48 @@
                 "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
               },
               "maxItems": 20,
+              "uniqueItems": true
+            },
+            "required": false
+          },
+          {
+            "name": "excludedSegmentIds",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              "maxItems": 10,
+              "uniqueItems": true
+            },
+            "required": false
+          },
+          {
+            "name": "listIds",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              "maxItems": 20,
+              "uniqueItems": true
+            },
+            "required": false
+          },
+          {
+            "name": "segmentIds",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              "maxItems": 10,
               "uniqueItems": true
             },
             "required": false
@@ -9849,7 +10612,7 @@
             }
           },
           "404": {
-            "description": "OrganizationNotFound | ListNotFound",
+            "description": "OrganizationNotFound | ListNotFound | SegmentNotFound",
             "content": {
               "application/json": {
                 "schema": {
@@ -9859,6 +10622,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SegmentNotFoundEncoded"
                     }
                   ]
                 }
@@ -10031,7 +10797,7 @@
             }
           },
           "404": {
-            "description": "OrganizationNotFound | CampaignNotFound | ListNotFound | ProviderConnectionNotFound",
+            "description": "OrganizationNotFound | CampaignNotFound | ListNotFound | SegmentNotFound | ProviderConnectionNotFound",
             "content": {
               "application/json": {
                 "schema": {
@@ -10044,6 +10810,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SegmentNotFoundEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/ProviderConnectionNotFoundEncoded"
@@ -10113,16 +10882,6 @@
                   "replyTo": {
                     "type": "string"
                   },
-                  "listIds": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-                    },
-                    "minItems": 1,
-                    "maxItems": 20,
-                    "uniqueItems": true
-                  },
                   "excludedListIds": {
                     "type": "array",
                     "items": {
@@ -10130,6 +10889,33 @@
                       "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
                     },
                     "maxItems": 20,
+                    "uniqueItems": true
+                  },
+                  "excludedSegmentIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "maxItems": 10,
+                    "uniqueItems": true
+                  },
+                  "listIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "maxItems": 20,
+                    "uniqueItems": true
+                  },
+                  "segmentIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "maxItems": 10,
                     "uniqueItems": true
                   },
                   "providerConnectionId": {
@@ -10150,13 +10936,7 @@
                     "type": "boolean"
                   }
                 },
-                "required": [
-                  "subject",
-                  "from",
-                  "listIds",
-                  "providerConnectionId",
-                  "html"
-                ],
+                "required": ["subject", "from", "providerConnectionId", "html"],
                 "additionalProperties": false
               }
             }
@@ -12055,7 +12835,7 @@
             }
           },
           "404": {
-            "description": "OrganizationNotFound | TemplateNotFound | ListNotFound | ProviderConnectionNotFound",
+            "description": "OrganizationNotFound | TemplateNotFound | ListNotFound | SegmentNotFound | ProviderConnectionNotFound",
             "content": {
               "application/json": {
                 "schema": {
@@ -12068,6 +12848,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SegmentNotFoundEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/ProviderConnectionNotFoundEncoded"
@@ -12140,16 +12923,6 @@
                   "replyTo": {
                     "type": "string"
                   },
-                  "listIds": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-                    },
-                    "minItems": 1,
-                    "maxItems": 20,
-                    "uniqueItems": true
-                  },
                   "excludedListIds": {
                     "type": "array",
                     "items": {
@@ -12157,6 +12930,33 @@
                       "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
                     },
                     "maxItems": 20,
+                    "uniqueItems": true
+                  },
+                  "excludedSegmentIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "maxItems": 10,
+                    "uniqueItems": true
+                  },
+                  "listIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "maxItems": 20,
+                    "uniqueItems": true
+                  },
+                  "segmentIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "maxItems": 10,
                     "uniqueItems": true
                   },
                   "providerConnectionId": {
@@ -12170,7 +12970,7 @@
                     "type": "boolean"
                   }
                 },
-                "required": ["from", "listIds", "providerConnectionId"],
+                "required": ["from", "providerConnectionId"],
                 "additionalProperties": false
               }
             }
@@ -13868,6 +14668,8 @@
               "contacts:write",
               "lists:read",
               "lists:write",
+              "segments:read",
+              "segments:write",
               "tags:read",
               "tags:write",
               "campaigns:read",
@@ -14027,6 +14829,17 @@
         "required": ["_tag"],
         "additionalProperties": false
       },
+      "SegmentNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["SegmentNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
       "ListNotFoundEncoded": {
         "type": "object",
         "properties": {
@@ -14105,6 +14918,24 @@
               "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
             },
             "maxItems": 20,
+            "uniqueItems": true
+          },
+          "segmentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "maxItems": 10,
+            "uniqueItems": true
+          },
+          "excludedSegmentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "maxItems": 10,
             "uniqueItems": true
           },
           "providerConnectionId": {
@@ -14292,6 +15123,8 @@
           "replyTo",
           "listIds",
           "excludedListIds",
+          "segmentIds",
+          "excludedSegmentIds",
           "providerConnectionId",
           "sampleFirst",
           "sampleSize",
@@ -14930,6 +15763,24 @@
             "maxItems": 20,
             "uniqueItems": true
           },
+          "segmentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "maxItems": 10,
+            "uniqueItems": true
+          },
+          "excludedSegmentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "maxItems": 10,
+            "uniqueItems": true
+          },
           "providerConnectionId": {
             "anyOf": [
               {
@@ -15111,6 +15962,8 @@
           "replyTo",
           "listIds",
           "excludedListIds",
+          "segmentIds",
+          "excludedSegmentIds",
           "providerConnectionId",
           "sampleFirst",
           "sampleSize",
@@ -15999,6 +16852,789 @@
         "required": ["_tag"],
         "additionalProperties": false
       },
+      "SegmentContactPageEncoded": {
+        "type": "object",
+        "properties": {
+          "contacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContactEncoded"
+            }
+          },
+          "emailable": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "contacts",
+          "emailable",
+          "next",
+          "previous",
+          "start",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      "ContactEncoded": {
+        "type": "object",
+        "properties": {
+          "addressFlags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["disposable", "no_mx", "role"]
+            }
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "engagement": {
+            "$ref": "#/components/schemas/ContactEngagementEncoded"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "optedOutAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subscriptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionEncoded"
+            }
+          },
+          "suppression": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactSuppressionEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContactTagEncoded"
+            }
+          }
+        },
+        "required": [
+          "addressFlags",
+          "createdAt",
+          "email",
+          "engagement",
+          "fields",
+          "id",
+          "optedOutAt",
+          "subscriptions",
+          "suppression",
+          "tags"
+        ],
+        "additionalProperties": false
+      },
+      "ContactTagEncoded": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "name"],
+        "additionalProperties": false
+      },
+      "ContactSuppressionEncoded": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^sup_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "hard-bounce",
+              "soft-bounce",
+              "complaint",
+              "unsubscribed",
+              "manual"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "reason", "createdAt"],
+        "additionalProperties": false
+      },
+      "SubscriptionEncoded": {
+        "type": "object",
+        "properties": {
+          "listId": {
+            "type": "string",
+            "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "listName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["subscribed", "pending", "unsubscribed"]
+          },
+          "consentSource": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "api",
+                  "double-opt-in",
+                  "import",
+                  "member",
+                  "preferences",
+                  "signup-form"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "consentedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "listId",
+          "listName",
+          "status",
+          "consentSource",
+          "consentedAt",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "ContactEngagementEncoded": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "bounced": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "complained": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "unsubscribed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "opened": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "clicked": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "lastSentAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastOpenedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastClickedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sent",
+          "bounced",
+          "complained",
+          "unsubscribed",
+          "opened",
+          "clicked",
+          "lastSentAt",
+          "lastOpenedAt",
+          "lastClickedAt"
+        ],
+        "additionalProperties": false
+      },
+      "SegmentInUseEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["SegmentInUse"]
+          },
+          "campaigns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListInUseCampaign"
+            }
+          }
+        },
+        "required": ["_tag", "campaigns"],
+        "additionalProperties": false
+      },
+      "ListInUseCampaign": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["scheduled", "sending", "paused"]
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "status", "subject"],
+        "additionalProperties": false
+      },
+      "InvalidSegmentDefinitionEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["InvalidSegmentDefinition"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false
+      },
+      "SegmentEncoded": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/SegmentDefinition"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": ["createdAt", "definition", "id", "name", "updatedAt"],
+        "additionalProperties": false
+      },
+      "SegmentDefinition": {
+        "type": "object",
+        "properties": {
+          "match": {
+            "type": "string",
+            "enum": ["all", "any"]
+          },
+          "rules": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "$ref": "#/components/schemas/SegmentRuleItem"
+              }
+            ],
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/SegmentRuleItem"
+            }
+          }
+        },
+        "required": ["match", "rules"],
+        "additionalProperties": false
+      },
+      "SegmentRuleItem": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/SegmentRuleGroup"
+          }
+        ]
+      },
+      "SegmentRuleGroup": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["group"]
+          },
+          "match": {
+            "type": "string",
+            "enum": ["all", "any"]
+          },
+          "rules": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "$ref": "#/components/schemas/SegmentPredicate"
+              }
+            ],
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/SegmentPredicate"
+            }
+          }
+        },
+        "required": ["kind", "match", "rules"],
+        "additionalProperties": false
+      },
+      "SegmentPredicate": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AddressFlagSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/EmailSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/FieldSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/TagSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/ListSubscriptionSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/OptedOutSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/EngagementSegmentPredicate"
+          }
+        ]
+      },
+      "EngagementSegmentPredicate": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/EngagementCountSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/EngagementRelativeDateSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/EngagementAbsoluteDateSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/EngagementPresenceSegmentPredicate"
+          }
+        ]
+      },
+      "EngagementPresenceSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["engagement"]
+          },
+          "metric": {
+            "type": "string",
+            "enum": ["last_sent_at", "last_opened_at", "last_clicked_at"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["is_set", "is_empty"]
+          }
+        },
+        "required": ["kind", "metric", "operator"],
+        "additionalProperties": false
+      },
+      "EngagementAbsoluteDateSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["engagement"]
+          },
+          "metric": {
+            "type": "string",
+            "enum": ["last_sent_at", "last_opened_at", "last_clicked_at"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["before", "after", "on"]
+          }
+        },
+        "required": ["date", "kind", "metric", "operator"],
+        "additionalProperties": false
+      },
+      "EngagementRelativeDateSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["engagement"]
+          },
+          "metric": {
+            "type": "string",
+            "enum": ["last_sent_at", "last_opened_at", "last_clicked_at"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["within_last_days", "more_than_days_ago"]
+          }
+        },
+        "required": ["days", "kind", "metric", "operator"],
+        "additionalProperties": false
+      },
+      "EngagementCountSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["engagement"]
+          },
+          "metric": {
+            "type": "string",
+            "enum": ["sent_count", "opened_count", "clicked_count"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["eq", "neq", "gt", "gte", "lt", "lte"]
+          },
+          "value": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["kind", "metric", "operator", "value"],
+        "additionalProperties": false
+      },
+      "OptedOutSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["opted_out"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["eq"]
+          },
+          "value": {
+            "type": "boolean"
+          }
+        },
+        "required": ["kind", "operator", "value"],
+        "additionalProperties": false
+      },
+      "ListSubscriptionSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["list_subscription"]
+          },
+          "listId": {
+            "type": "string",
+            "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["subscribed", "pending", "unsubscribed", "not_in"]
+          }
+        },
+        "required": ["kind", "listId", "operator"],
+        "additionalProperties": false
+      },
+      "TagSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["tag"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["has", "not_has"]
+          },
+          "tagId": {
+            "type": "string",
+            "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          }
+        },
+        "required": ["kind", "operator", "tagId"],
+        "additionalProperties": false
+      },
+      "FieldSegmentPredicate": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/FieldPresenceSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/FieldComparisonSegmentPredicate"
+          }
+        ]
+      },
+      "FieldComparisonSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "fieldKey": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["field"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["eq", "neq", "contains", "gt", "gte", "lt", "lte"]
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          }
+        },
+        "required": ["fieldKey", "kind", "operator", "value"],
+        "additionalProperties": false
+      },
+      "FieldPresenceSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "fieldKey": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["field"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["is_set", "is_empty"]
+          }
+        },
+        "required": ["fieldKey", "kind", "operator"],
+        "additionalProperties": false
+      },
+      "EmailSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["email"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["eq", "neq", "contains", "ends_with"]
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": ["kind", "operator", "value"],
+        "additionalProperties": false
+      },
+      "AddressFlagSegmentPredicate": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AddressFlagMatchSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/AddressFlagPresenceSegmentPredicate"
+          }
+        ]
+      },
+      "AddressFlagPresenceSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["address_flag"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["any_flag", "clean"]
+          }
+        },
+        "required": ["kind", "operator"],
+        "additionalProperties": false
+      },
+      "AddressFlagMatchSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "flag": {
+            "type": "string",
+            "enum": ["disposable", "no_mx", "role"]
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["address_flag"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["has", "not_has"]
+          }
+        },
+        "required": ["flag", "kind", "operator"],
+        "additionalProperties": false
+      },
+      "SegmentDraft": {
+        "type": "object",
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/SegmentDefinition"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": ["definition", "name"],
+        "additionalProperties": false
+      },
+      "SegmentPreviewRequest": {
+        "type": "object",
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/SegmentDefinition"
+          }
+        },
+        "required": ["definition"],
+        "additionalProperties": false
+      },
       "SignupFormSlugTakenEncoded": {
         "type": "object",
         "properties": {
@@ -16157,27 +17793,29 @@
             "items": {
               "$ref": "#/components/schemas/ListInUseCampaign"
             }
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListInUseSegment"
+            }
           }
         },
-        "required": ["_tag", "campaigns"],
+        "required": ["_tag", "campaigns", "segments"],
         "additionalProperties": false
       },
-      "ListInUseCampaign": {
+      "ListInUseSegment": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
-            "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            "pattern": "^seg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
           },
-          "status": {
-            "type": "string",
-            "enum": ["scheduled", "sending", "paused"]
-          },
-          "subject": {
+          "name": {
             "type": "string"
           }
         },
-        "required": ["id", "status", "subject"],
+        "required": ["id", "name"],
         "additionalProperties": false
       },
       "ListEncoded": {
@@ -16446,268 +18084,6 @@
           }
         },
         "required": ["alreadyAttached", "attached"],
-        "additionalProperties": false
-      },
-      "ContactEncoded": {
-        "type": "object",
-        "properties": {
-          "addressFlags": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": ["disposable", "no_mx", "role"]
-            }
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string"
-          },
-          "engagement": {
-            "$ref": "#/components/schemas/ContactEngagementEncoded"
-          },
-          "fields": {
-            "type": "object",
-            "additionalProperties": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "maxLength": 500
-                },
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "boolean"
-                }
-              ]
-            }
-          },
-          "id": {
-            "type": "string",
-            "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "optedOutAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "subscriptions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SubscriptionEncoded"
-            }
-          },
-          "suppression": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ContactSuppressionEncoded"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "tags": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ContactTagEncoded"
-            }
-          }
-        },
-        "required": [
-          "addressFlags",
-          "createdAt",
-          "email",
-          "engagement",
-          "fields",
-          "id",
-          "optedOutAt",
-          "subscriptions",
-          "suppression",
-          "tags"
-        ],
-        "additionalProperties": false
-      },
-      "ContactTagEncoded": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": ["id", "name"],
-        "additionalProperties": false
-      },
-      "ContactSuppressionEncoded": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^sup_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "reason": {
-            "type": "string",
-            "enum": [
-              "hard-bounce",
-              "soft-bounce",
-              "complaint",
-              "unsubscribed",
-              "manual"
-            ]
-          },
-          "createdAt": {
-            "type": "string"
-          }
-        },
-        "required": ["id", "reason", "createdAt"],
-        "additionalProperties": false
-      },
-      "SubscriptionEncoded": {
-        "type": "object",
-        "properties": {
-          "listId": {
-            "type": "string",
-            "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "listName": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string",
-            "enum": ["subscribed", "pending", "unsubscribed"]
-          },
-          "consentSource": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "api",
-                  "double-opt-in",
-                  "import",
-                  "member",
-                  "preferences",
-                  "signup-form"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "consentedAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "updatedAt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "listId",
-          "listName",
-          "status",
-          "consentSource",
-          "consentedAt",
-          "createdAt",
-          "updatedAt"
-        ],
-        "additionalProperties": false
-      },
-      "ContactEngagementEncoded": {
-        "type": "object",
-        "properties": {
-          "sent": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "bounced": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "complained": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "unsubscribed": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "opened": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "clicked": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "lastSentAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "lastOpenedAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "lastClickedAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "sent",
-          "bounced",
-          "complained",
-          "unsubscribed",
-          "opened",
-          "clicked",
-          "lastSentAt",
-          "lastOpenedAt",
-          "lastClickedAt"
-        ],
         "additionalProperties": false
       },
       "ContactAlreadyExistsEncoded": {
@@ -17839,6 +19215,8 @@
                   "contacts:write",
                   "lists:read",
                   "lists:write",
+                  "segments:read",
+                  "segments:write",
                   "tags:read",
                   "tags:write",
                   "campaigns:read",
@@ -17856,6 +19234,8 @@
                 "contacts:write",
                 "lists:read",
                 "lists:write",
+                "segments:read",
+                "segments:write",
                 "tags:read",
                 "tags:write",
                 "campaigns:read",
@@ -17960,6 +19340,10 @@
       "description": "Named consent groups with per-List double opt-in settings, editable confirmation emails, and public signup forms."
     },
     {
+      "name": "segments",
+      "description": "Saved two-level rule trees over Contacts (email, custom fields, Tags, List Subscriptions, Opt-outs, engagement) evaluated live in SQL."
+    },
+    {
       "name": "tags",
       "description": "Flat Organization-scoped labels on Contacts (up to 500 per Organization, 50 per Contact) with no consent meaning."
     },
@@ -17977,7 +19361,7 @@
     },
     {
       "name": "campaigns",
-      "description": "One-time emails targeting included and excluded Lists with live DNS checks, scheduling, pause/resume/cancel, previews, and reports."
+      "description": "One-time emails targeting included and excluded Lists and Segments with live DNS checks, scheduling, pause/resume/cancel, previews, and reports."
     },
     {
       "name": "templates",

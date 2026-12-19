@@ -21,6 +21,7 @@ import { ProviderConnectionsLive } from "./provider-connections.ts";
 import { ProviderSetupSessionsLive } from "./provider-setup-sessions.ts";
 import { RateLimiterLive } from "./rate-limiter.ts";
 import { SecurityEventsLive } from "./security-events.ts";
+import { SegmentsLive } from "./segments.ts";
 import { SendingDomainsLive } from "./sending-domains.ts";
 import { SignupFormsLive } from "./signup-forms.ts";
 import { SuppressionsLive } from "./suppressions.ts";
@@ -57,6 +58,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   ProviderSetupSessionsLive,
   RateLimiterLive,
   SecurityEventsLive,
+  SegmentsLive,
   SendingDomainsLive,
   SignupFormsLive,
   SuppressionsLive,

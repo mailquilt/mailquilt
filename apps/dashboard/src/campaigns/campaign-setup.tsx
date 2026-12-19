@@ -1,10 +1,12 @@
 import { LinkButton } from "@cloudflare/kumo";
-import type { List, ProviderConnection, Role } from "@repo/domain";
+import type { List, ProviderConnection, Role, Segment } from "@repo/domain";
 
 import { PlusIcon } from "../icons/icons.tsx";
 import { EmptyState } from "../layout/empty-state.tsx";
 import { useOrganizations } from "../organizations/organizations.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
+
+const EMPTY_SEGMENTS: readonly Segment[] = [];
 
 const ConnectButton = () => (
   <LinkButton href="/providers/new" icon={PlusIcon} variant="primary">
@@ -21,10 +23,12 @@ export const CampaignSetupNeeded = ({
   connections,
   lists,
   role,
+  segments = EMPTY_SEGMENTS,
 }: {
   connections: readonly ProviderConnection[];
   lists: readonly List[];
   role?: Role;
+  segments?: readonly Segment[];
 }) => {
   const { active } = useOrganizations();
   const effectiveRole = role ?? active?.role;
@@ -33,9 +37,9 @@ export const CampaignSetupNeeded = ({
     effectiveRole !== undefined && hasOrgRole(effectiveRole, "admin");
 
   const noConnection = connections.length === 0;
-  const noList = lists.length === 0;
+  const noAudience = lists.length === 0 && segments.length === 0;
 
-  if (noConnection && noList) {
+  if (noConnection && noAudience) {
     return (
       <EmptyState
         actions={
@@ -78,7 +82,7 @@ export const CampaignSetupNeeded = ({
     );
   }
 
-  if (noList) {
+  if (noAudience) {
     return (
       <EmptyState
         actions={
@@ -95,8 +99,9 @@ export const CampaignSetupNeeded = ({
   return null;
 };
 
-/** Whether there's a Provider Connection and a List to write a Campaign with. */
+/** Whether there's a Provider Connection and at least one List or Segment to write a Campaign with. */
 export const isReadyToWrite = (
   connections: readonly ProviderConnection[],
-  lists: readonly List[]
-) => connections.length > 0 && lists.length > 0;
+  lists: readonly List[],
+  segments: readonly Segment[] = []
+) => connections.length > 0 && (lists.length > 0 || segments.length > 0);

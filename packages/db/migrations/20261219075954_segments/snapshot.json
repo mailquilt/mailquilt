@@ -1,0 +1,508 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "9b2790e7-5aa8-4373-be99-b2f0a5e68231",
+  "prevIds": ["77612295-c90b-4160-8126-1acfa71cb8f3"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "campaign_segments"],
+      "writes": [
+        "s|tbl|public.campaign_segments",
+        "n|tbl|public.campaign_segments",
+        "e|tbl|public.campaign_segments",
+        "n|rel|public.campaign_segments",
+        "n|type|public.campaign_segments",
+        "n|rel|public.campaign_segments_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "segments"],
+      "writes": [
+        "s|tbl|public.segments",
+        "n|tbl|public.segments",
+        "e|tbl|public.segments",
+        "n|rel|public.segments",
+        "n|type|public.segments",
+        "n|rel|public.segments_pkey",
+        "n|rel|public.segments_organization_id_id_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "campaign_segments",
+        "campaign_segments_organization_id_segment_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.campaign_segments_organization_id_segment_id_idx",
+        "n|idx|public.campaign_segments_organization_id_segment_id_idx",
+        "e|idx|public.campaign_segments_organization_id_segment_id_idx",
+        "n|rel|public.campaign_segments_organization_id_segment_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_segments",
+        "n|sch|public",
+        "n|col|public.campaign_segments.organization_id",
+        "n|col|public.campaign_segments.segment_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "segments",
+        "segments_organization_id_updated_at_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.segments_organization_id_updated_at_id_idx",
+        "n|idx|public.segments_organization_id_updated_at_id_idx",
+        "e|idx|public.segments_organization_id_updated_at_id_idx",
+        "n|rel|public.segments_organization_id_updated_at_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.segments",
+        "n|sch|public",
+        "n|col|public.segments.organization_id",
+        "n|col|public.segments.updated_at",
+        "n|col|public.segments.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "campaign_segments"],
+      "writes": [
+        "s|fk|public.campaign_segments.campaign_segments_campaign_fkey",
+        "n|fk|public.campaign_segments.campaign_segments_campaign_fkey",
+        "e|fk|public.campaign_segments.campaign_segments_campaign_fkey",
+        "n|con|public.campaign_segments.campaign_segments_campaign_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_segments",
+        "n|sch|public",
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaign_segments.organization_id",
+        "n|col|public.campaign_segments.campaign_id",
+        "n|col|public.campaigns.organization_id",
+        "n|col|public.campaigns.id",
+        "e|uniqueness|public.campaigns.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "campaign_segments"],
+      "writes": [
+        "s|fk|public.campaign_segments.campaign_segments_segment_fkey",
+        "n|fk|public.campaign_segments.campaign_segments_segment_fkey",
+        "e|fk|public.campaign_segments.campaign_segments_segment_fkey",
+        "n|con|public.campaign_segments.campaign_segments_segment_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_segments",
+        "n|sch|public",
+        "n|tbl|public.segments",
+        "n|sch|public",
+        "n|col|public.campaign_segments.organization_id",
+        "n|col|public.campaign_segments.segment_id",
+        "n|col|public.segments.organization_id",
+        "n|col|public.segments.id",
+        "e|uniqueness|public.segments.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "segments"],
+      "writes": [
+        "s|fk|public.segments.segments_organization_id_organizations_id_fkey",
+        "n|fk|public.segments.segments_organization_id_organizations_id_fkey",
+        "e|fk|public.segments.segments_organization_id_organizations_id_fkey",
+        "n|con|public.segments.segments_organization_id_organizations_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.segments",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.segments.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "api_keys"],
+      "writes": ["s|ck|public.api_keys.api_keys_scopes_valid_check"],
+      "reads": [
+        "n|tbl|public.api_keys",
+        "n|sch|public",
+        "n|col|public.api_keys.scopes",
+        "e|col|public.api_keys.scopes"
+      ],
+      "sqlHash": "13bcbd74a2efd6f8"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "campaign_segments",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "segments",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_segments",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_segments",
+        "name": "campaign_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_segments",
+        "name": "segment_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_segments",
+        "name": "excluded",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "segments",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "segments",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "segments",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "segments",
+        "name": "definition",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "segments",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "segments",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_segments",
+        "name": "campaign_segments_organization_id_segment_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "segment_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "segments",
+        "name": "segments_organization_id_updated_at_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "updated_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_segments",
+        "name": "campaign_segments_campaign_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "campaign_id"],
+        "schemaTo": "public",
+        "tableTo": "campaigns",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_segments",
+        "name": "campaign_segments_segment_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "segment_id"],
+        "schemaTo": "public",
+        "tableTo": "segments",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "segments",
+        "name": "segments_organization_id_organizations_id_fkey",
+        "nameExplicit": false,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_segments",
+        "name": "campaign_segments_pkey",
+        "columns": ["campaign_id", "segment_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "segments",
+        "name": "segments_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "segments",
+        "name": "segments_organization_id_id_key",
+        "nameExplicit": true,
+        "columns": ["organization_id", "id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "segments",
+        "name": "segments_name_length_check",
+        "value": "char_length(\"name\") between 1 and 100",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "segments",
+        "name": "segments_name_trimmed_check",
+        "value": "\"name\" = btrim(\"name\")",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"api_keys\",\"api_keys_scopes_valid_check\"]",
+      "set": {
+        "value": "\"scopes\" <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write']::text[]"
+      }
+    }
+  ]
+}

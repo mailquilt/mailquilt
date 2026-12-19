@@ -1,0 +1,359 @@
+/* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: virtualized rows use CSS grid positioning inside VirtualList, so ARIA table, rowgroup, row, columnheader, and cell roles preserve table semantics. */
+import { Button, DropdownMenu, Input, LinkButton } from "@cloudflare/kumo";
+import type { Organization, Segment } from "@repo/domain";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useMemo, useRef, useState } from "react";
+
+import { loadingFirstTime } from "../api.ts";
+import {
+  DotsThreeIcon,
+  MagnifyingGlassIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  TrashIcon,
+  XIcon,
+} from "../icons/icons.tsx";
+import { useDialog } from "../layout/action-dialog.tsx";
+import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
+import { PageAreaLoading } from "../layout/page-states.tsx";
+import { TablePage } from "../layout/table-page.tsx";
+import { TableRegion, Toolbar } from "../layout/table-region.tsx";
+import { useMediaQuery, VirtualList } from "../layout/virtual-list.tsx";
+import {
+  useContactFields,
+  useLists,
+  useSegments,
+  useTags,
+} from "./audience-api.ts";
+import { DeleteSegmentDialog } from "./delete-segment-dialog.tsx";
+import { formatCount, formatDay } from "./format.ts";
+import { summarizeSegmentDefinition } from "./segment-summary.ts";
+import type { SegmentContextData } from "./segment-summary.ts";
+
+const DESKTOP = "(min-width: 640px)";
+const DESKTOP_ROW_HEIGHT = 64;
+const PHONE_ROW_HEIGHT = 88;
+const SEGMENTS_LIST_MAX_HEIGHT = 560;
+
+interface SegmentRowData {
+  readonly segment: Segment;
+  readonly summary: string;
+}
+
+const SegmentRow = ({
+  isLast,
+  onDelete,
+  row,
+}: {
+  isLast: boolean;
+  onDelete: (segment: Segment, trigger: HTMLButtonElement) => void;
+  row: SegmentRowData;
+}) => {
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const navigate = useNavigate();
+  const { segment, summary } = row;
+
+  return (
+    <div
+      className={[
+        "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 bg-kumo-base px-4 py-3 hover:bg-kumo-elevated sm:grid-cols-[minmax(0,1fr)_10.5rem_3rem] sm:gap-x-4",
+        isLast ? "" : "border-b border-kumo-hairline",
+      ].join(" ")}
+      role="row"
+    >
+      <div className="min-w-0" role="cell">
+        <Link
+          className="block truncate font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          params={{ segmentId: segment.id }}
+          to="/segments/$segmentId"
+        >
+          {segment.name}
+        </Link>
+        <p className="mt-0.5 truncate text-sm text-kumo-subtle">{summary}</p>
+        <span className="mt-1 block text-xs text-kumo-subtle tabular-nums sm:hidden">
+          Updated {formatDay(segment.updatedAt)}
+        </span>
+      </div>
+
+      <div
+        className="hidden text-right text-sm text-kumo-subtle tabular-nums sm:block"
+        role="cell"
+      >
+        Updated {formatDay(segment.updatedAt)}
+      </div>
+
+      <div className="flex justify-end" role="cell">
+        <DropdownMenu>
+          <DropdownMenu.Trigger
+            className="mq-press flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+            ref={menuTriggerRef}
+            render={
+              <button aria-label={`More for ${segment.name}`} type="button" />
+            }
+          >
+            <DotsThreeIcon
+              aria-hidden="true"
+              className="size-5"
+              weight="bold"
+            />
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end" className="min-w-40 rounded-xl">
+            <DropdownMenu.Item
+              icon={PencilSimpleIcon}
+              onClick={() =>
+                navigate({
+                  params: { segmentId: segment.id },
+                  to: "/segments/$segmentId",
+                })
+              }
+            >
+              Edit rules
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item
+              icon={TrashIcon}
+              onClick={() => {
+                if (menuTriggerRef.current !== null) {
+                  onDelete(segment, menuTriggerRef.current);
+                }
+              }}
+              variant="danger"
+            >
+              Delete
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu>
+      </div>
+    </div>
+  );
+};
+
+const SegmentsVirtualTable = ({
+  onDelete,
+  rows,
+}: {
+  onDelete: (segment: Segment, trigger: HTMLButtonElement) => void;
+  rows: readonly SegmentRowData[];
+}) => {
+  const isDesktop = useMediaQuery(DESKTOP);
+
+  return (
+    <div aria-label="Segments" aria-rowcount={rows.length + 1} role="table">
+      <div
+        className="hidden grid-cols-[minmax(0,1fr)_10.5rem_3rem] items-center gap-x-4 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid"
+        role="rowgroup"
+      >
+        <div className="contents" role="row">
+          <div role="columnheader">Segment</div>
+          <div className="text-right" role="columnheader">
+            Updated
+          </div>
+          <div role="columnheader">
+            <span className="sr-only">Actions</span>
+          </div>
+        </div>
+      </div>
+      <VirtualList
+        estimateSize={isDesktop ? DESKTOP_ROW_HEIGHT : PHONE_ROW_HEIGHT}
+        getItemKey={(row) => row.segment.id}
+        items={rows}
+        maxHeight={SEGMENTS_LIST_MAX_HEIGHT}
+        measureRows
+        renderItem={(row, index) => (
+          <SegmentRow
+            isLast={index === rows.length - 1}
+            onDelete={onDelete}
+            row={row}
+          />
+        )}
+        role="rowgroup"
+      />
+    </div>
+  );
+};
+
+/**
+ * The Organization's saved Segments, rendered as plain-text rows with readable
+ * rule summaries in a virtualized table.
+ */
+export const SegmentsPage = ({
+  organization,
+}: {
+  organization: Organization;
+}) => {
+  const segments = useSegments(organization.id);
+  const lists = useLists(organization.id);
+  const tags = useTags(organization.id);
+  const fields = useContactFields(organization.id);
+  const deleting = useDialog();
+  const [search, setSearch] = useState("");
+  const [activeSegment, setActiveSegment] = useState<Segment | undefined>();
+  const rowTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const context = useMemo<SegmentContextData>(
+    () => ({
+      fields: fields.data ?? [],
+      lists: lists.data ?? [],
+      tags: tags.data ?? [],
+    }),
+    [fields.data, lists.data, tags.data]
+  );
+
+  const rows = useMemo<readonly SegmentRowData[]>(() => {
+    const all = segments.data ?? [];
+
+    return all.map((segment) => ({
+      segment,
+      summary: summarizeSegmentDefinition(segment.definition, context),
+    }));
+  }, [context, segments.data]);
+
+  const normalizedSearch = search.trim().toLowerCase();
+
+  const filteredRows = useMemo(() => {
+    if (normalizedSearch === "") {
+      return rows;
+    }
+
+    return rows.filter(
+      ({ segment, summary }) =>
+        segment.name.toLowerCase().includes(normalizedSearch) ||
+        summary.toLowerCase().includes(normalizedSearch)
+    );
+  }, [normalizedSearch, rows]);
+
+  if (loadingFirstTime(segments)) {
+    return <PageAreaLoading label="Loading segments" />;
+  }
+
+  const startDeleting = (segment: Segment, trigger: HTMLButtonElement) => {
+    rowTriggerRef.current = trigger;
+    setActiveSegment(segment);
+    deleting.setOpen(true);
+  };
+
+  const newSegmentButton = (
+    <LinkButton href="/segments/new" icon={PlusIcon} variant="primary">
+      New segment
+    </LinkButton>
+  );
+
+  const body = () => {
+    if (segments.data === undefined) {
+      return (
+        <TableRegion bordered label="Segments">
+          <LoadFailed
+            onRetry={() => segments.refetch()}
+            retrying={segments.isFetching}
+            title="Your segments didn’t load"
+          />
+        </TableRegion>
+      );
+    }
+
+    if (segments.data.length === 0) {
+      return (
+        <TableRegion bordered label="Segments">
+          <EmptyState
+            actions={newSegmentButton}
+            description="Combine lists, tags, custom fields, and engagement rules into live audiences you can browse or target in campaigns."
+            title="No segments yet"
+          />
+        </TableRegion>
+      );
+    }
+
+    return (
+      <>
+        <Toolbar>
+          <search className="min-w-56 flex-1 max-sm:w-full sm:max-w-xs">
+            <div className="relative w-full">
+              <MagnifyingGlassIcon
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
+              />
+              <Input
+                aria-label="Filter segments"
+                className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Filter segments"
+                ref={searchInputRef}
+                type="search"
+                value={search}
+              />
+              {search === "" ? null : (
+                <button
+                  aria-label="Clear segment search"
+                  className="mq-press absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                  onClick={() => {
+                    setSearch("");
+                    searchInputRef.current?.focus();
+                  }}
+                  type="button"
+                >
+                  <XIcon aria-hidden="true" className="size-3.5" />
+                </button>
+              )}
+            </div>
+          </search>
+        </Toolbar>
+        <TableRegion bordered label="Segments">
+          {filteredRows.length === 0 ? (
+            <EmptyState
+              actions={
+                <Button
+                  onClick={() => {
+                    setSearch("");
+                    searchInputRef.current?.focus();
+                  }}
+                  variant="secondary"
+                >
+                  Clear search
+                </Button>
+              }
+              description="Try a different search term or clear the filter."
+              title="No matching segments"
+            />
+          ) : (
+            <SegmentsVirtualTable
+              onDelete={startDeleting}
+              rows={filteredRows}
+            />
+          )}
+        </TableRegion>
+      </>
+    );
+  };
+
+  return (
+    <TablePage
+      actions={
+        segments.data === undefined || segments.data.length === 0
+          ? undefined
+          : newSegmentButton
+      }
+      description="Saved contact rules evaluated live whenever you browse or start a campaign."
+      title="Segments"
+      titleDetail={
+        segments.data === undefined || segments.data.length === 0
+          ? undefined
+          : formatCount(segments.data.length)
+      }
+    >
+      {body()}
+      <DeleteSegmentDialog
+        finalFocus={rowTriggerRef}
+        key={deleting.key}
+        onExited={() => {
+          deleting.handleExited();
+          setActiveSegment(undefined);
+        }}
+        onOpenChange={deleting.handleOpenChange}
+        open={deleting.open}
+        organization={organization}
+        segment={activeSegment}
+      />
+    </TablePage>
+  );
+};

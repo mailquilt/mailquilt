@@ -8,17 +8,20 @@ import {
 } from "@cloudflare/kumo";
 import {
   CampaignHtml,
-  CampaignListIds,
   CampaignSubject,
   computeSampleSize,
   ExcludedListIds,
+  ExcludedSegmentIds,
   isFeedbackCapableProvider,
   ListIdSchema,
   MailAddress,
   campaignHtmlBytes,
   MAX_CAMPAIGN_HTML_BYTES,
+  MAX_CAMPAIGN_LISTS,
+  MAX_CAMPAIGN_SEGMENTS,
   ProviderConnectionIdSchema,
   SAMPLE_FIRST_MIN_RECIPIENTS,
+  SegmentIdSchema,
   SenderNameInput,
 } from "@repo/domain";
 import type {
@@ -27,6 +30,7 @@ import type {
   List,
   Organization,
   ProviderConnection,
+  Segment,
   Template,
 } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
@@ -48,15 +52,17 @@ import { hasOrgRole } from "../organizations/roles.ts";
 import { formatMoment } from "./campaign-dates.ts";
 import { CampaignPreviewFrame } from "./campaign-preview.tsx";
 import { useRecipientCount } from "./campaigns-api.ts";
-import { failedToCount, ListChecklists, ReachLine } from "./list-choice.tsx";
+import { AudienceCard, failedToCount } from "./list-choice.tsx";
 
 const KIB = 1024;
+const EMPTY_SEGMENTS: readonly Segment[] = [];
 
 const FIELD =
   "w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
 
 const CampaignFormValues = Schema.Struct({
   excludedListIds: Schema.Array(ListIdSchema),
+  excludedSegmentIds: Schema.Array(SegmentIdSchema),
   fromEmail: MailAddress,
   fromName: SenderNameInput,
   html: CampaignHtml,
@@ -64,6 +70,7 @@ const CampaignFormValues = Schema.Struct({
   providerConnectionId: ProviderConnectionIdSchema,
   replyTo: Schema.Trim,
   sampleFirst: Schema.Boolean,
+  segmentIds: Schema.Array(SegmentIdSchema),
   subject: CampaignSubject,
   trackClicks: Schema.Boolean,
   trackOpens: Schema.Boolean,
@@ -88,16 +95,47 @@ const optionalAddressIssue = (value: string) => {
 // WARNING: every rule is a field validator; TanStack skips form-level validators while any field has an error, so their errors would arrive a round later.
 const CHECKS = {
   excludedListIds: { onSubmit: Schema.toStandardSchemaV1(ExcludedListIds) },
+  excludedSegmentIds: {
+    onSubmit: Schema.toStandardSchemaV1(ExcludedSegmentIds),
+  },
   fromEmail: { onSubmit: Schema.toStandardSchemaV1(MailAddress) },
   fromName: { onSubmit: Schema.toStandardSchemaV1(SenderNameInput) },
   html: { onSubmit: Schema.toStandardSchemaV1(CampaignHtml) },
-  listIds: { onSubmit: Schema.toStandardSchemaV1(CampaignListIds) },
+  listIds: {
+    onSubmit: ({
+      fieldApi,
+      value,
+    }: {
+      fieldApi: AnyFieldApi;
+      value: readonly string[];
+    }) => {
+      const segIds: readonly string[] =
+        fieldApi.form.getFieldValue("segmentIds") ?? [];
+
+      if (value.length === 0 && segIds.length === 0) {
+        return issue("Choose at least one list or segment to send to.");
+      }
+
+      if (value.length > MAX_CAMPAIGN_LISTS) {
+        return issue(`Choose at most ${MAX_CAMPAIGN_LISTS} lists to send to.`);
+      }
+    },
+  },
   providerConnectionId: {
     onSubmit: ({ value }: { value: string }) =>
       value === "" ? issue("Choose a provider connection.") : undefined,
   },
   replyTo: {
     onSubmit: ({ value }: { value: string }) => optionalAddressIssue(value),
+  },
+  segmentIds: {
+    onSubmit: ({ value }: { value: readonly string[] }) => {
+      if (value.length > MAX_CAMPAIGN_SEGMENTS) {
+        return issue(
+          `Choose at most ${MAX_CAMPAIGN_SEGMENTS} segments to send to.`
+        );
+      }
+    },
   },
   subject: { onSubmit: Schema.toStandardSchemaV1(CampaignSubject) },
 };
@@ -199,20 +237,25 @@ const sampleFirstDescription = ({
 
 const defaultsFor = (
   lists: readonly List[],
+  segments: readonly Segment[],
   connections: readonly ProviderConnection[],
   campaign?: Campaign,
   template?: Template | null
 ) => {
   if (campaign !== undefined) {
-    const known = (ids: readonly string[]) =>
+    const knownLists = (ids: readonly string[]) =>
       ids.filter((id) => lists.some((list) => list.id === id));
 
+    const knownSegments = (ids: readonly string[]) =>
+      ids.filter((id) => segments.some((segment) => segment.id === id));
+
     const values: typeof CampaignFormValues.Encoded = {
-      excludedListIds: known(campaign.excludedListIds),
+      excludedListIds: knownLists(campaign.excludedListIds),
+      excludedSegmentIds: knownSegments(campaign.excludedSegmentIds),
       fromEmail: campaign.from.email,
       fromName: campaign.from.name ?? "",
       html: campaign.html,
-      listIds: known(campaign.listIds),
+      listIds: knownLists(campaign.listIds),
       providerConnectionId: connections.some(
         (connection) => connection.id === campaign.providerConnectionId
       )
@@ -220,6 +263,7 @@ const defaultsFor = (
         : "",
       replyTo: campaign.replyTo ?? "",
       sampleFirst: campaign.sampleFirst,
+      segmentIds: knownSegments(campaign.segmentIds),
       subject: campaign.subject,
       trackClicks: campaign.trackClicks,
       trackOpens: campaign.trackOpens,
@@ -242,6 +286,7 @@ const defaultsFor = (
 
   const values: typeof CampaignFormValues.Encoded = {
     excludedListIds: [],
+    excludedSegmentIds: [],
     fromEmail: connection?.from.email ?? "",
     fromName: connection?.from.name ?? "",
     html: template?.html ?? "",
@@ -249,6 +294,7 @@ const defaultsFor = (
     providerConnectionId: connection?.id ?? "",
     replyTo: "",
     sampleFirst: defaultSampleFirst,
+    segmentIds: [],
     subject: template?.subject ?? "",
     trackClicks: false,
     trackOpens: false,
@@ -265,11 +311,13 @@ const draftFrom = (
   const effectiveSampleFirst = isSesConnection && value.sampleFirst;
 
   const draft: Types.Mutable<typeof CampaignDraft.Type> = {
-    from: { email: value.fromEmail, name: value.fromName },
     excludedListIds: value.excludedListIds,
+    excludedSegmentIds: value.excludedSegmentIds,
+    from: { email: value.fromEmail, name: value.fromName },
     html: value.html,
     listIds: value.listIds,
     providerConnectionId: value.providerConnectionId,
+    segmentIds: value.segmentIds,
     subject: value.subject,
   };
 
@@ -512,6 +560,7 @@ export const CampaignForm = ({
   lists,
   onSubmit,
   organization,
+  segments = EMPTY_SEGMENTS,
   submitLabel,
   template,
   trackingDomainRequired = false,
@@ -527,6 +576,7 @@ export const CampaignForm = ({
   lists: readonly List[];
   onSubmit: (draft: typeof CampaignDraft.Type) => void;
   organization: Organization;
+  segments?: readonly Segment[];
   submitLabel: string;
   /** Optional Template whose content is copied into a new draft Campaign. */
   template?: Template | null;
@@ -551,7 +601,13 @@ export const CampaignForm = ({
     trackingDomainRequired && organization.trackingDomain === null;
 
   const form = useForm({
-    defaultValues: defaultsFor(lists, connections, campaign, template),
+    defaultValues: defaultsFor(
+      lists,
+      segments,
+      connections,
+      campaign,
+      template
+    ),
     onSubmit: ({ value }) => {
       if (!busy) {
         const chosen = connections.find(
@@ -572,13 +628,6 @@ export const CampaignForm = ({
     },
   });
 
-  const listIds = useStore(form.store, (state) => state.values.listIds);
-
-  const excludedListIds = useStore(
-    form.store,
-    (state) => state.values.excludedListIds
-  );
-
   const connectionId = useStore(
     form.store,
     (state) => state.values.providerConnectionId
@@ -586,6 +635,20 @@ export const CampaignForm = ({
 
   const fromEmail = useStore(form.store, (state) => state.values.fromEmail);
   const fromName = useStore(form.store, (state) => state.values.fromName);
+  const listIds = useStore(form.store, (state) => state.values.listIds);
+
+  const excludedListIds = useStore(
+    form.store,
+    (state) => state.values.excludedListIds
+  );
+
+  const segmentIds = useStore(form.store, (state) => state.values.segmentIds);
+
+  const excludedSegmentIds = useStore(
+    form.store,
+    (state) => state.values.excludedSegmentIds
+  );
+
   const subject = useStore(form.store, (state) => state.values.subject);
 
   const connection = connections.find(
@@ -602,11 +665,17 @@ export const CampaignForm = ({
 
   const count = useRecipientCount(organization.id, {
     excludedListIds: excludedListIds.map((id) => ListIdSchema.make(id)),
+    excludedSegmentIds: excludedSegmentIds.map((id) =>
+      SegmentIdSchema.make(id)
+    ),
     listIds: listIds.map((id) => ListIdSchema.make(id)),
+    segmentIds: segmentIds.map((id) => SegmentIdSchema.make(id)),
   });
 
   const recipientCount =
-    listIds.length === 0 || failedToCount(count) || count.isPlaceholderData
+    (listIds.length === 0 && segmentIds.length === 0) ||
+    failedToCount(count) ||
+    count.isPlaceholderData
       ? undefined
       : count.data;
 
@@ -666,6 +735,32 @@ export const CampaignForm = ({
   }, [form, lists]);
 
   useEffect(() => {
+    const validSegmentIds = new Set<string>(
+      segments.map((segment) => segment.id)
+    );
+
+    const currentSegmentIds = form.getFieldValue("segmentIds");
+
+    const nextSegmentIds = currentSegmentIds.filter((id) =>
+      validSegmentIds.has(id)
+    );
+
+    if (nextSegmentIds.length !== currentSegmentIds.length) {
+      form.setFieldValue("segmentIds", nextSegmentIds);
+    }
+
+    const currentExcluded = form.getFieldValue("excludedSegmentIds");
+
+    const nextExcluded = currentExcluded.filter((id) =>
+      validSegmentIds.has(id)
+    );
+
+    if (nextExcluded.length !== currentExcluded.length) {
+      form.setFieldValue("excludedSegmentIds", nextExcluded);
+    }
+  }, [form, segments]);
+
+  useEffect(() => {
     const currentConnection = form.getFieldValue("providerConnectionId");
 
     if (
@@ -683,31 +778,40 @@ export const CampaignForm = ({
       onSubmit={(event) => submitForm(event, form)}
     >
       <SettingsSection
-        about="Everyone subscribed to the lists you send to at the moment you send, once each. It leaves out anyone who is or was on a list you leave out, and anyone who stopped all marketing email or whose address is suppressed."
+        about="Target up to 20 lists and 10 segments, and exclude any you want to leave out. Every recipient is sent at most one email, and anyone opted out or suppressed is skipped."
         title="Who gets it"
       >
         <form.Field name="listIds" validators={CHECKS.listIds}>
-          {(sendTo) => (
-            <form.Field
-              name="excludedListIds"
-              validators={CHECKS.excludedListIds}
-            >
-              {(leaveOut) => (
-                <ListChecklists
-                  leaveOut={leaveOut}
-                  lists={lists}
-                  sendTo={sendTo}
-                />
+          {(listsField) => (
+            <form.Field name="segmentIds" validators={CHECKS.segmentIds}>
+              {(segmentsField) => (
+                <form.Field
+                  name="excludedListIds"
+                  validators={CHECKS.excludedListIds}
+                >
+                  {(excludedListsField) => (
+                    <form.Field
+                      name="excludedSegmentIds"
+                      validators={CHECKS.excludedSegmentIds}
+                    >
+                      {(excludedSegmentsField) => (
+                        <AudienceCard
+                          excludedListsField={excludedListsField}
+                          excludedSegmentsField={excludedSegmentsField}
+                          lists={lists}
+                          listsField={listsField}
+                          organizationId={organization.id}
+                          segments={segments}
+                          segmentsField={segmentsField}
+                        />
+                      )}
+                    </form.Field>
+                  )}
+                </form.Field>
               )}
             </form.Field>
           )}
         </form.Field>
-        <ReachLine
-          excludedListIds={excludedListIds.map((id) => ListIdSchema.make(id))}
-          listIds={listIds.map((id) => ListIdSchema.make(id))}
-          lists={lists}
-          organizationId={organization.id}
-        />
       </SettingsSection>
       <SettingsSection
         about="The provider connection it goes out through, and who it says it’s from. Your provider must allow the from email."

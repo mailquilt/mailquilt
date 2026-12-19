@@ -126,6 +126,10 @@ const API_ENDPOINT_AUTH = {
   },
   "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId":
     { access: "session-only" },
+  "DELETE /api/organizations/:organizationId/segments/:segmentId": {
+    access: "api-key",
+    scopes: ["segments:write"],
+  },
   "DELETE /api/organizations/:organizationId/sending-domains/:sendingDomainId":
     {
       access: "session-only",
@@ -238,6 +242,18 @@ const API_ENDPOINT_AUTH = {
     { access: "session-only" },
   "GET /api/organizations/:organizationId/security-events": {
     access: "session-only",
+  },
+  "GET /api/organizations/:organizationId/segments": {
+    access: "api-key",
+    scopes: ["segments:read"],
+  },
+  "GET /api/organizations/:organizationId/segments/:segmentId": {
+    access: "api-key",
+    scopes: ["segments:read"],
+  },
+  "GET /api/organizations/:organizationId/segments/:segmentId/contacts": {
+    access: "api-key",
+    scopes: ["segments:read", "contacts:read"],
   },
   "GET /api/organizations/:organizationId/sending-domains": {
     access: "session-only",
@@ -383,6 +399,14 @@ const API_ENDPOINT_AUTH = {
     { access: "session-only" },
   "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/test-emails":
     { access: "session-only" },
+  "POST /api/organizations/:organizationId/segments": {
+    access: "api-key",
+    scopes: ["segments:write"],
+  },
+  "POST /api/organizations/:organizationId/segments/preview": {
+    access: "api-key",
+    scopes: ["segments:read", "contacts:read"],
+  },
   "POST /api/organizations/:organizationId/sending-domains": {
     access: "session-only",
   },
@@ -446,6 +470,10 @@ const API_ENDPOINT_AUTH = {
     { access: "session-only" },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/campaign-default":
     { access: "session-only" },
+  "PUT /api/organizations/:organizationId/segments/:segmentId": {
+    access: "api-key",
+    scopes: ["segments:write"],
+  },
   "PUT /api/organizations/:organizationId/sending-domains/:sendingDomainId": {
     access: "session-only",
   },

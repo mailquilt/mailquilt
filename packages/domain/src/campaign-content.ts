@@ -1,6 +1,10 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 
-import { ListIdSchema, ProviderConnectionIdSchema } from "./ids.ts";
+import {
+  ListIdSchema,
+  ProviderConnectionIdSchema,
+  SegmentIdSchema,
+} from "./ids.ts";
 import { noNulCharacters } from "./no-nul-characters.ts";
 import { MailAddress, SenderInput } from "./provider-connection.ts";
 
@@ -115,66 +119,115 @@ export type CampaignStatus = typeof CampaignStatusSchema.Type;
 
 /**
  * The most Lists a Campaign can go to, and the most it can leave out. With
- * both full and every other field at its longest, a draft still fits in the
- * API's 64 KiB request body beside 60 KiB of HTML; 25 each wouldn't.
+ * both full (alongside up to 10 target + 10 excluded Segments) and every other
+ * field at its longest, a draft still fits in the API's 64 KiB request body
+ * beside 60 KiB of HTML.
  */
 export const MAX_CAMPAIGN_LISTS = 20;
+
+/** The most Segments a Campaign can go to, and the most it can leave out. */
+export const MAX_CAMPAIGN_SEGMENTS = 10;
 
 const atMostCampaignLists = Schema.isMaxLength(MAX_CAMPAIGN_LISTS, {
   message: `Choose at most ${MAX_CAMPAIGN_LISTS} lists.`,
 });
 
-const eachOnce = Schema.isUnique({ message: "Choose each list once." });
+const eachListOnce = Schema.isUnique({ message: "Choose each list once." });
 
-/** The Lists a Campaign goes to: at least one, each once. */
-export const CampaignListIds = Schema.Array(ListIdSchema).check(
-  Schema.isMinLength(1, { message: "Choose at least one list." }),
-  atMostCampaignLists,
-  eachOnce
-);
+const atMostCampaignSegments = Schema.isMaxLength(MAX_CAMPAIGN_SEGMENTS, {
+  message: `Choose at most ${MAX_CAMPAIGN_SEGMENTS} segments.`,
+});
+
+const eachSegmentOnce = Schema.isUnique({
+  message: "Choose each segment once.",
+});
 
 /**
- * The Lists stored on a Campaign summary: may be empty once every List a
- * `draft`, `sent`, or `cancelled` Campaign targeted has been deleted.
+ * The Lists stored on a Campaign summary or provided in a draft: 0–20 unique
+ * List IDs (a Campaign must target at least one List or Segment overall).
  */
 export const StoredCampaignListIds = Schema.Array(ListIdSchema).check(
   atMostCampaignLists,
-  eachOnce
+  eachListOnce
 );
 
 /** The Lists whose Contacts a Campaign leaves out, each once; none is fine. */
 export const ExcludedListIds = Schema.Array(ListIdSchema).check(
   atMostCampaignLists,
-  eachOnce
+  eachListOnce
 );
 
-const neverBoth = Schema.makeFilter(
-  (lists: {
-    readonly listIds: readonly string[];
-    readonly excludedListIds: readonly string[];
-  }) => !lists.excludedListIds.some((id) => lists.listIds.includes(id)),
+/**
+ * The Segments stored on a Campaign summary or provided in a draft: 0–10 unique
+ * Segment IDs (a Campaign must target at least one List or Segment overall).
+ */
+export const StoredCampaignSegmentIds = Schema.Array(SegmentIdSchema).check(
+  atMostCampaignSegments,
+  eachSegmentOnce
+);
+
+/** The Segments whose Contacts a Campaign leaves out, each once; none is fine. */
+export const ExcludedSegmentIds = Schema.Array(SegmentIdSchema).check(
+  atMostCampaignSegments,
+  eachSegmentOnce
+);
+
+const atLeastOneTarget = Schema.makeFilter(
+  (audience: {
+    readonly listIds?: readonly string[];
+    readonly segmentIds?: readonly string[];
+  }) =>
+    (audience.listIds?.length ?? 0) + (audience.segmentIds?.length ?? 0) > 0,
+  { message: "Choose at least one list or segment." }
+);
+
+const neverBothLists = Schema.makeFilter(
+  (audience: {
+    readonly listIds?: readonly string[];
+    readonly excludedListIds?: readonly string[];
+  }) => {
+    const included = audience.listIds ?? [];
+    const excluded = audience.excludedListIds ?? [];
+
+    return !excluded.some((id) => included.includes(id));
+  },
   { message: "A list can’t be both sent to and left out." }
 );
 
+const neverBothSegments = Schema.makeFilter(
+  (audience: {
+    readonly segmentIds?: readonly string[];
+    readonly excludedSegmentIds?: readonly string[];
+  }) => {
+    const included = audience.segmentIds ?? [];
+    const excluded = audience.excludedSegmentIds ?? [];
+
+    return !excluded.some((id) => included.includes(id));
+  },
+  { message: "A segment can’t be both sent to and left out." }
+);
+
 /**
- * Who a Campaign goes to: every Contact with a subscribed Subscription to
- * any of `listIds`, once, except anyone with a Subscription to one of
- * `excludedListIds`, whatever its status. A List can't be in both.
- * `excludedListIds` may be left out for none.
+ * Who a Campaign goes to: every Contact subscribed to any of `listIds`, or
+ * matching any of `segmentIds` while holding at least one subscribed
+ * Subscription, once each, except anyone on `excludedListIds` (any status) or
+ * matching `excludedSegmentIds`. At least one target List or Segment is
+ * required, and no List or Segment may be both targeted and excluded.
  */
 export const CampaignLists = Schema.Struct({
-  listIds: CampaignListIds,
-  excludedListIds: ExcludedListIds.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed([]))
-  ),
-}).check(neverBoth);
+  excludedListIds: Schema.optionalKey(ExcludedListIds),
+  excludedSegmentIds: Schema.optionalKey(ExcludedSegmentIds),
+  listIds: Schema.optionalKey(StoredCampaignListIds),
+  segmentIds: Schema.optionalKey(StoredCampaignSegmentIds),
+}).check(atLeastOneTarget, neverBothLists, neverBothSegments);
 
 /**
  * What a member writes into a Campaign: its subject, who it's from and who
- * replies go to, the Lists it goes to and leaves out (`CampaignLists`), the
- * Provider Connection it's sent through, its HTML, whether sample-first
- * sending is enabled (Amazon SES only; defaults to `false`), and whether
- * open/click tracking are enabled (both default to `false`).
+ * replies go to, the Lists and Segments it goes to and leaves out
+ * (`CampaignLists`), the Provider Connection it's sent through, its HTML,
+ * whether sample-first sending is enabled (Amazon SES only; defaults to
+ * `false`), and whether open/click tracking are enabled (both default to
+ * `false`).
  */
 export const CampaignDraft = Schema.Struct({
   subject: CampaignSubject,
@@ -186,4 +239,4 @@ export const CampaignDraft = Schema.Struct({
   sampleFirst: Schema.optionalKey(Schema.Boolean),
   trackOpens: Schema.optionalKey(Schema.Boolean),
   trackClicks: Schema.optionalKey(Schema.Boolean),
-}).check(neverBoth);
+}).check(atLeastOneTarget, neverBothLists, neverBothSegments);

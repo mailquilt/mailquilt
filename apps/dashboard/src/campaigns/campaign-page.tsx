@@ -15,6 +15,7 @@ import type {
   MissedScheduleReason,
   Organization,
   ProviderConnection,
+  Segment,
   SendingDomain,
 } from "@repo/domain";
 import { useQueryClient } from "@tanstack/react-query";
@@ -31,7 +32,7 @@ import {
 
 import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
-import { useLists } from "../audience/audience-api.ts";
+import { useLists, useSegments } from "../audience/audience-api.ts";
 import { formatCount, sentenceEnd } from "../audience/format.ts";
 import {
   blockedBy,
@@ -66,10 +67,10 @@ import { hasOrgRole } from "../organizations/roles.ts";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { formatMoment, formatSince } from "./campaign-dates.ts";
 import {
-  ListLines,
+  AudienceLines,
+  audienceNamesOf,
   listSummary,
   listsInWords,
-  namesOf,
 } from "./campaign-lists.tsx";
 import {
   appendPreviewFooter,
@@ -388,6 +389,7 @@ const GoesToNow = ({ count }: { count: RecipientCount }) => {
 const audienceFacts = (
   campaign: Campaign,
   lists: readonly List[],
+  segments: readonly Segment[],
   count: RecipientCount
 ) => {
   const unsent = isUnsent(campaign);
@@ -397,19 +399,34 @@ const audienceFacts = (
       {
         draft: "Sends to",
         scheduled: "Sends to",
-        sending: "Sending to lists",
-        paused: "Sending to lists",
-        sent: "Sent to lists",
-        cancelled: "Sent to lists",
+        sending: "Sending to audience",
+        paused: "Sending to audience",
+        sent: "Sent to audience",
+        cancelled: "Sent to audience",
       }[campaign.status],
-      <ListLines ids={campaign.listIds} key="to" lists={lists} />,
+      <AudienceLines
+        key="to"
+        listIds={campaign.listIds}
+        lists={lists}
+        segmentIds={campaign.segmentIds}
+        segments={segments}
+      />,
     ],
   ];
 
-  if (campaign.excludedListIds.length > 0) {
+  if (
+    campaign.excludedListIds.length > 0 ||
+    campaign.excludedSegmentIds.length > 0
+  ) {
     rows.push([
       unsent ? "Leaves out" : "Left out",
-      <ListLines ids={campaign.excludedListIds} key="out" lists={lists} />,
+      <AudienceLines
+        key="out"
+        listIds={campaign.excludedListIds}
+        lists={lists}
+        segmentIds={campaign.excludedSegmentIds}
+        segments={segments}
+      />,
     ]);
   }
 
@@ -613,17 +630,33 @@ const alreadySentWhen = (campaign: Campaign) => {
   return `It started sending ${formatMoment(campaign.sendingStartedAt)}`;
 };
 
-const nobodyWhy = (campaign: Campaign, lists: readonly List[]) => {
-  const names = listsInWords(namesOf(campaign.listIds, lists));
+const nobodyWhy = (
+  campaign: Campaign,
+  lists: readonly List[],
+  segments: readonly Segment[]
+) => {
+  const names = listsInWords(
+    audienceNamesOf(campaign.listIds, campaign.segmentIds, lists, segments)
+  );
+
+  if (campaign.segmentIds.length > 0 && campaign.listIds.length === 0) {
+    return `No subscribed contacts match ${names} right now (excluding anyone opted out, suppressed, or excluded). Update the segment rules, add contacts, or edit the draft to choose another audience.`;
+  }
 
   const anyoneSubscribed = lists.some(
     (list) =>
       campaign.listIds.includes(list.id) && list.subscriptions.subscribed > 0
   );
 
+  if (campaign.segmentIds.length === 0) {
+    return anyoneSubscribed
+      ? `Everyone subscribed to ${names} is or was on a list it leaves out, stopped all marketing email, or has a suppressed address. Add contacts, or edit the draft to choose other lists.`
+      : `No contacts are subscribed to ${names}. Add some, or edit the draft to choose other lists.`;
+  }
+
   return anyoneSubscribed
-    ? `Everyone subscribed to ${names} is or was on a list it leaves out, stopped all marketing email, or has a suppressed address. Add contacts, or edit the draft to choose other lists.`
-    : `No contacts are subscribed to ${names}. Add some, or edit the draft to choose other lists.`;
+    ? `Everyone subscribed to ${names} is excluded, stopped all marketing email, or has a suppressed address. Add contacts, or edit the draft to choose another audience.`
+    : `No contacts are subscribed to ${names}. Add some, or edit the draft to choose another audience.`;
 };
 
 const heldBecause = (domain: SendingDomain | undefined) => {
@@ -640,12 +673,14 @@ const ProblemBanner = ({
   lists,
   organization,
   problem,
+  segments,
 }: {
   campaign: Campaign;
   domain: SendingDomain | undefined;
   lists: readonly List[];
   organization: Organization;
   problem: Problem;
+  segments: readonly Segment[];
 }) => {
   if (problem === "already") {
     const when = alreadySentWhen(campaign);
@@ -694,7 +729,7 @@ const ProblemBanner = ({
       title: `${domainOf(campaign.from.email)} can’t send yet`,
     },
     nobody: {
-      description: nobodyWhy(campaign, lists),
+      description: nobodyWhy(campaign, lists, segments),
       title: "No one to send to yet",
     },
     suspended: {
@@ -754,6 +789,7 @@ const MissedBanner = ({
   counted,
   lists,
   schedule,
+  segments,
   stillHolds,
 }: {
   campaign: Campaign;
@@ -761,6 +797,7 @@ const MissedBanner = ({
   counted: number | undefined;
   lists: readonly List[];
   schedule: Schedule;
+  segments: readonly Segment[];
   stillHolds: boolean;
 }) => {
   const title = `It wasn’t sent at ${missedWhen(schedule)}`;
@@ -774,7 +811,7 @@ const MissedBanner = ({
       "no-sending-domain": canManage
         ? `Add ${domainOf(campaign.from.email)} as a sending domain, then schedule it again or send it now.`
         : `Ask an organization admin or owner to add ${domainOf(campaign.from.email)} as a sending domain, then schedule it again or send it now.`,
-      "no-subscribed-contacts": nobodyWhy(campaign, lists),
+      "no-subscribed-contacts": nobodyWhy(campaign, lists, segments),
       "organization-suspended":
         "Contact the instance administrator before scheduling or sending it again.",
       "sending-domain-not-ready":
@@ -800,12 +837,14 @@ const ScheduledProblemBanner = ({
   organization,
   problem,
   schedule,
+  segments,
 }: {
   campaign: Campaign;
   lists: readonly List[];
   organization: Organization;
   problem: Exclude<Problem, "already">;
   schedule: Schedule;
+  segments: readonly Segment[];
 }) => {
   const canManage = hasOrgRole(organization.role, "admin");
 
@@ -832,7 +871,7 @@ const ScheduledProblemBanner = ({
       title: `It won’t be sent at ${missedWhen(schedule)}`,
     },
     nobody: {
-      description: `If no one is subscribed to ${listsInWords(namesOf(campaign.listIds, lists))} by then, it isn’t sent and goes back to being a draft. Add contacts, or cancel the schedule and edit it to choose other lists.`,
+      description: `If no one is subscribed to ${listsInWords(audienceNamesOf(campaign.listIds, campaign.segmentIds, lists, segments))} by then, it isn’t sent and goes back to being a draft. Add contacts, or cancel the schedule and edit it to choose another audience.`,
       title: "No one would get it now",
     },
     suspended: {
@@ -885,6 +924,7 @@ const PageBanner = ({
   lists,
   organization,
   problem,
+  segments,
 }: {
   campaign: Campaign;
   counted: number | undefined;
@@ -892,6 +932,7 @@ const PageBanner = ({
   lists: readonly List[];
   organization: Organization;
   problem: Problem | undefined;
+  segments: readonly Segment[];
 }) => {
   const { schedule } = campaign;
 
@@ -908,6 +949,7 @@ const PageBanner = ({
         organization={organization}
         problem={problem}
         schedule={schedule}
+        segments={segments}
       />
     );
   }
@@ -929,6 +971,7 @@ const PageBanner = ({
         counted={counted}
         lists={lists}
         schedule={schedule}
+        segments={segments}
         stillHolds={stillHolds}
       />
     );
@@ -941,6 +984,7 @@ const PageBanner = ({
       lists={lists}
       organization={organization}
       problem={problem}
+      segments={segments}
     />
   );
 };
@@ -1402,6 +1446,7 @@ const CampaignView = ({
   onMovedOn,
   onRefusal,
   organization,
+  segments,
 }: {
   campaign: Campaign;
   connections: readonly ProviderConnection[];
@@ -1411,6 +1456,7 @@ const CampaignView = ({
   onMovedOn: () => Promise<Campaign | null | undefined>;
   onRefusal: () => void;
   organization: Organization;
+  segments: readonly Segment[];
 }) => {
   const [refused, setRefused] = useState<Refused>();
 
@@ -1780,6 +1826,7 @@ const CampaignView = ({
             lists={lists}
             organization={organization}
             problem={problem}
+            segments={segments}
           />
         </div>
         <div className={sectionsClass(unsent)}>
@@ -1789,7 +1836,7 @@ const CampaignView = ({
               unsent || isUnderway(campaign) ? "Who gets it" : "Who got it"
             }
           >
-            <Facts rows={audienceFacts(campaign, lists, count)} />
+            <Facts rows={audienceFacts(campaign, lists, segments, count)} />
           </SettingsSection>
           <SettingsSection
             about="Who it says it’s from, and the provider connection it goes out through."
@@ -1844,6 +1891,7 @@ const CampaignView = ({
         }}
         open={sending.open}
         organization={organization}
+        segments={segments}
       />
       <ResumeAutoPausedDialog
         campaign={campaign}
@@ -1951,6 +1999,65 @@ const CampaignView = ({
   );
 };
 
+const sentToastDescription = (
+  campaign: Campaign,
+  connections: readonly ProviderConnection[] | undefined,
+  lists: readonly List[] | undefined,
+  segments: readonly Segment[] | undefined
+) => {
+  const name = connections?.find(
+    (candidate) => candidate.id === campaign.providerConnectionId
+  )?.name;
+
+  if (lists === undefined || segments === undefined || name === undefined) {
+    return;
+  }
+
+  return `${listSummary(audienceNamesOf(campaign.listIds, campaign.segmentIds, lists, segments))}, through ${name}`;
+};
+
+const EMPTY_AUDIENCE = {
+  excludedListIds: [],
+  excludedSegmentIds: [],
+  listIds: [],
+  segmentIds: [],
+} as const;
+
+const audienceOf = (campaign: Campaign | null | undefined) =>
+  campaign === undefined || campaign === null
+    ? EMPTY_AUDIENCE
+    : {
+        excludedListIds: campaign.excludedListIds,
+        excludedSegmentIds: campaign.excludedSegmentIds,
+        listIds: campaign.listIds,
+        segmentIds: campaign.segmentIds,
+      };
+
+const CampaignLoadError = ({
+  onRetry,
+  retrying,
+}: {
+  onRetry: () => void;
+  retrying: boolean;
+}) => (
+  <PageFrame>
+    <div className="mq-capped">
+      <PageHeader
+        crumbs={CRUMBS}
+        description={ABOUT_THE_PAGE}
+        title="Campaign"
+      />
+      <TableRegion label="Campaign">
+        <LoadFailed
+          onRetry={onRetry}
+          retrying={retrying}
+          title="This campaign didn’t load"
+        />
+      </TableRegion>
+    </div>
+  </PageFrame>
+);
+
 /**
  * One Campaign, read-only, in the same sections as its form: who it goes to,
  * who it's from and through which connection, and the email as it's sent.
@@ -1971,6 +2078,7 @@ export const CampaignPage = ({
   const connections = useProviderConnections(organization.id);
   const domains = useSendingDomains(organization.id);
   const lists = useLists(organization.id);
+  const segments = useSegments(organization.id);
   const account = useAccount();
   const queryClient = useQueryClient();
 
@@ -1989,10 +2097,7 @@ export const CampaignPage = ({
 
   const count = useRecipientCount(
     organization.id,
-    {
-      excludedListIds: campaign.data?.excludedListIds ?? [],
-      listIds: campaign.data?.listIds ?? [],
-    },
+    audienceOf(campaign.data),
     unsent
   );
 
@@ -2023,15 +2128,13 @@ export const CampaignPage = ({
       return;
     }
 
-    const name = connections.data?.find(
-      (candidate) => candidate.id === campaign.data?.providerConnectionId
-    )?.name;
-
     toasts.add({
-      description:
-        lists.data === undefined || name === undefined
-          ? undefined
-          : `${listSummary(namesOf(campaign.data.listIds, lists.data))}, through ${name}`,
+      description: sentToastDescription(
+        campaign.data,
+        connections.data,
+        lists.data,
+        segments.data
+      ),
       title: `Sent to ${sentTo(campaign.data)}`,
     });
     refreshPages();
@@ -2040,12 +2143,13 @@ export const CampaignPage = ({
     connections.data,
     lists.data,
     refreshPages,
+    segments.data,
     status,
     toasts,
   ]);
 
   // WARNING: a draft's or scheduled Campaign's page waits for its recipient count too; drawn later, its "No one to send to yet" and Send now would change after the page appeared.
-  const queries = [campaign, connections, domains, lists];
+  const queries = [campaign, connections, domains, lists, segments];
 
   const waiting =
     queries.some((query) => loadingFirstTime(query)) ||
@@ -2084,31 +2188,20 @@ export const CampaignPage = ({
     campaign.data === undefined ||
     connections.data === undefined ||
     domains.data === undefined ||
-    lists.data === undefined
+    lists.data === undefined ||
+    segments.data === undefined
   ) {
     return (
-      <PageFrame>
-        <div className="mq-capped">
-          <PageHeader
-            crumbs={CRUMBS}
-            description={ABOUT_THE_PAGE}
-            title="Campaign"
-          />
-          <TableRegion label="Campaign">
-            <LoadFailed
-              onRetry={() => {
-                for (const query of queries) {
-                  if (query.isError) {
-                    query.refetch();
-                  }
-                }
-              }}
-              retrying={queries.some((query) => query.isFetching)}
-              title="This campaign didn’t load"
-            />
-          </TableRegion>
-        </div>
-      </PageFrame>
+      <CampaignLoadError
+        onRetry={() => {
+          for (const query of queries) {
+            if (query.isError) {
+              query.refetch();
+            }
+          }
+        }}
+        retrying={queries.some((query) => query.isFetching)}
+      />
     );
   }
 
@@ -2132,10 +2225,12 @@ export const CampaignPage = ({
         connections.refetch();
         domains.refetch();
         lists.refetch();
+        segments.refetch();
         count.refetch();
         void refreshOrganization();
       }}
       organization={organization}
+      segments={segments.data}
     />
   );
 };

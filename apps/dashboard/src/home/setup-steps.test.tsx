@@ -516,6 +516,7 @@ describe("setup steps", () => {
                   {
                     createdAt: "2026-11-22T09:00:00.000Z",
                     excludedListIds: [],
+                    excludedSegmentIds: [],
                     from: { email: "news@acme.example", name: null },
                     id: "cmp_01h455vb4pex5vsknk084sn02q",
                     listIds: ["lst_01h455vb4pex5vsknk084sn02q"],
@@ -529,6 +530,7 @@ describe("setup steps", () => {
                     sampleFirst: false,
                     sampleSize: null,
                     schedule: null,
+                    segmentIds: [],
                     sendingStartedAt: "2026-11-22T09:05:00.000Z",
                     sentAt: "2026-11-22T09:06:00.000Z",
                     status: "sent",
@@ -577,6 +579,7 @@ describe("setup steps", () => {
     const fiftyDrafts = Array.from({ length: 50 }, (_, index) => ({
       createdAt: "2026-12-08T09:00:00.000Z",
       excludedListIds: [],
+      excludedSegmentIds: [],
       from: { email: "news@acme.example", name: null },
       id: `cmp_01h455vb4pex5vsknk084sn${String(index).padStart(3, "0")}`,
       listIds: ["lst_01h455vb4pex5vsknk084sn02q"],
@@ -590,6 +593,7 @@ describe("setup steps", () => {
       sampleFirst: false,
       sampleSize: null,
       schedule: null,
+      segmentIds: [],
       sendingStartedAt: null,
       sentAt: null,
       status: "draft",

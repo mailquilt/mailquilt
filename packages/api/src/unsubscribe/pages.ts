@@ -45,6 +45,30 @@ export const confirmPage = (unsubscription: Unsubscription, action: string) => {
   });
 };
 
+/** Asks whether to unsubscribe from all marketing email when a recipient was matched only via a Segment. */
+export const confirmOptOutPage = (
+  unsubscription: UnsubscribePage,
+  action: string
+) =>
+  page({
+    block: "full",
+    body: h(
+      Fragment,
+      null,
+      h(
+        "p",
+        null,
+        `${unsubscription.organizationName} will stop sending marketing email to `,
+        h(Email, { address: unsubscription.email }),
+        ". Emails about an order or your account may still arrive."
+      ),
+      h(PostButton, { action, label: "Unsubscribe", variant: "primary" }),
+      h(ManagePreferences, { href: unsubscription.preferencesPath })
+    ),
+    sender: unsubscription.organizationName,
+    title: `Unsubscribe from ${unsubscription.organizationName}?`,
+  });
+
 /** Says the Campaign's targeted Lists were later deleted, while still offering preferences and the Opt-out. */
 export const noActiveListsPage = (
   unsubscription: UnsubscribePage,

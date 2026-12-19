@@ -20,6 +20,7 @@ const CREATE_OPTION_ID = "__mq_picker_create__";
 export interface SearchablePickerOption {
   readonly detail?: string;
   readonly disabled?: boolean;
+  readonly group?: string;
   readonly id: string;
   readonly label: string;
   readonly searchText?: string;
@@ -34,6 +35,11 @@ interface SearchablePickerCreateAction {
 }
 
 type PickerRow =
+  | {
+      readonly id: string;
+      readonly kind: "group";
+      readonly label: string;
+    }
   | {
       readonly detail?: string;
       readonly disabled?: boolean;
@@ -56,6 +62,9 @@ type PickerRow =
       readonly label: string;
       readonly onSelect: () => void;
     };
+
+const isSelectableRow = (row: PickerRow | undefined) =>
+  row !== undefined && row.kind !== "group" && !row.disabled;
 
 export interface SearchablePickerListProps {
   readonly autoFocusSearch?: boolean;
@@ -110,7 +119,7 @@ const findNextEnabledIndex = (
   for (const _row of rows) {
     index = (index + step + rows.length) % rows.length;
 
-    if (!rows[index]?.disabled) {
+    if (isSelectableRow(rows[index])) {
       return index;
     }
   }
@@ -119,13 +128,13 @@ const findNextEnabledIndex = (
 };
 
 const firstEnabledIndex = (rows: readonly PickerRow[]) =>
-  rows.findIndex((row) => !row.disabled);
+  rows.findIndex((row) => isSelectableRow(row));
 
 const lastEnabledIndex = (rows: readonly PickerRow[]) => {
   let matched = -1;
 
   for (const [index, row] of rows.entries()) {
-    if (!row.disabled) {
+    if (isSelectableRow(row)) {
       matched = index;
     }
   }
@@ -138,7 +147,11 @@ const resolveActiveIndex = (rows: readonly PickerRow[], candidate: number) => {
     return -1;
   }
 
-  if (candidate >= 0 && candidate < rows.length && !rows[candidate]?.disabled) {
+  if (
+    candidate >= 0 &&
+    candidate < rows.length &&
+    isSelectableRow(rows[candidate])
+  ) {
     return candidate;
   }
 
@@ -180,6 +193,17 @@ const PickerOptionRow = ({
   onHover: () => void;
   row: PickerRow;
 }) => {
+  if (row.kind === "group") {
+    return (
+      <div
+        className="flex h-9 items-end px-2.5 pb-1 text-xs font-medium text-kumo-subtle select-none"
+        role="presentation"
+      >
+        {row.label}
+      </div>
+    );
+  }
+
   const rowClasses = [
     "flex h-9 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-sm transition-colors",
     row.kind === "create"
@@ -318,7 +342,18 @@ export const SearchablePickerList = ({
       });
     }
 
+    let lastGroup: string | undefined;
+
     for (const option of filteredOptions) {
+      if (option.group !== undefined && option.group !== lastGroup) {
+        lastGroup = option.group;
+        next.push({
+          id: `__mq_picker_group__:${option.group}`,
+          kind: "group",
+          label: option.group,
+        });
+      }
+
       next.push({
         detail: option.detail,
         disabled: option.disabled,
@@ -349,7 +384,7 @@ export const SearchablePickerList = ({
     clampedActiveIndex >= 0 ? optionDomId(clampedActiveIndex) : undefined;
 
   const activateRow = (row: PickerRow) => {
-    if (row.disabled) {
+    if (row.kind === "group" || row.disabled) {
       return;
     }
 
@@ -521,7 +556,7 @@ export const SearchablePickerList = ({
                 mode={mode}
                 onActivate={() => activateRow(row)}
                 onHover={() => {
-                  if (!row.disabled) {
+                  if (isSelectableRow(row)) {
                     setActiveIndex(index);
                   }
                 }}

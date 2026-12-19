@@ -16,6 +16,7 @@ import type {
   ProviderConnectionId,
   ProviderSetupSessionId,
   Role,
+  SegmentId,
   SendingDomainId,
   SuppressionId,
   TagId,
@@ -110,6 +111,7 @@ interface RoleTarget {
   readonly listId: ListId;
   readonly memberId: MemberId;
   readonly providerConnectionId: ProviderConnectionId;
+  readonly segmentId: SegmentId;
   readonly sendingDomainId: SendingDomainId;
   readonly setupSessionId: ProviderSetupSessionId;
   readonly suppressionId: SuppressionId;
@@ -445,6 +447,71 @@ const TENANT_ENDPOINT_ROLES = {
   "DELETE /api/organizations/:organizationId/tags/:tagId": {
     call: (client, { organizationId, tagId }) =>
       client.tags.remove({ params: { organizationId, tagId } }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/segments": {
+    call: (client, { organizationId }) =>
+      client.segments.list({ params: { organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/segments": {
+    call: (client, { organizationId }) =>
+      client.segments.create({
+        params: { organizationId },
+        payload: {
+          definition: {
+            match: "all",
+            rules: [{ kind: "opted_out", operator: "eq", value: false }],
+          },
+          name: "Role Segment",
+        },
+      }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/segments/preview": {
+    call: (client, { organizationId }) =>
+      client.segments.preview({
+        params: { organizationId },
+        payload: {
+          definition: {
+            match: "all",
+            rules: [{ kind: "opted_out", operator: "eq", value: false }],
+          },
+        },
+        query: {},
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/segments/:segmentId": {
+    call: (client, { organizationId, segmentId }) =>
+      client.segments.get({ params: { organizationId, segmentId } }),
+    role: "member",
+  },
+  "PUT /api/organizations/:organizationId/segments/:segmentId": {
+    call: (client, { organizationId, segmentId }) =>
+      client.segments.update({
+        params: { organizationId, segmentId },
+        payload: {
+          definition: {
+            match: "all",
+            rules: [{ kind: "opted_out", operator: "eq", value: false }],
+          },
+          name: "Updated Role Segment",
+        },
+      }),
+    role: "member",
+  },
+  "DELETE /api/organizations/:organizationId/segments/:segmentId": {
+    call: (client, { organizationId, segmentId }) =>
+      client.segments.remove({ params: { organizationId, segmentId } }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/segments/:segmentId/contacts": {
+    call: (client, { organizationId, segmentId }) =>
+      client.segments.contacts({
+        params: { organizationId, segmentId },
+        query: {},
+      }),
     role: "member",
   },
   "GET /api/organizations/:organizationId/lists": {
@@ -1606,6 +1673,17 @@ layer(TestApp, { timeout: "2 minutes" })(
             payload: { name: "Role Tag" },
           });
 
+          const segment = yield* owner.segments.create({
+            params,
+            payload: {
+              definition: {
+                match: "all",
+                rules: [{ kind: "opted_out", operator: "eq", value: false }],
+              },
+              name: "Role Segment",
+            },
+          });
+
           const contactField = yield* owner.contactFields.create({
             params,
             payload: { key: "company", name: "Company", type: "text" },
@@ -1710,6 +1788,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             memberId: memberUser.member.id,
             organizationId,
             providerConnectionId: connection.id,
+            segmentId: segment.id,
             sendingDomainId: sendingDomain.id,
             setupSessionId: setupSession.id,
             suppressionId: suppression?.id ?? assert.fail(),
@@ -1723,33 +1802,47 @@ layer(TestApp, { timeout: "2 minutes" })(
             roleTarget: RoleTarget
           ) => Effect.flip(call(client, roleTarget));
 
-          for (const [name, { call, role }] of Object.entries(
+          const memberRefusedEntries = Object.entries(
             TENANT_ENDPOINT_ROLES
-          )) {
-            if (role === "admin" || role === "owner") {
-              const error = yield* runRefused(call, memberUser.client, target);
+          ).filter(([, { role }]) => role === "admin" || role === "owner");
 
-              assert.strictEqual(
-                error._tag,
-                "InsufficientRole",
-                `member should be refused ${name}`
-              );
-            }
-          }
+          yield* Effect.forEach(
+            memberRefusedEntries,
+            ([name, { call }]) =>
+              Effect.gen(function* verifyMemberRefused() {
+                const error = yield* runRefused(
+                  call,
+                  memberUser.client,
+                  target
+                );
 
-          for (const [name, { call, role }] of Object.entries(
+                assert.strictEqual(
+                  error._tag,
+                  "InsufficientRole",
+                  `member should be refused ${name}`
+                );
+              }),
+            { concurrency: 8 }
+          );
+
+          const adminRefusedEntries = Object.entries(
             TENANT_ENDPOINT_ROLES
-          )) {
-            if (role === "owner") {
-              const error = yield* runRefused(call, adminUser.client, target);
+          ).filter(([, { role }]) => role === "owner");
 
-              assert.strictEqual(
-                error._tag,
-                "InsufficientRole",
-                `admin should be refused ${name}`
-              );
-            }
-          }
+          yield* Effect.forEach(
+            adminRefusedEntries,
+            ([name, { call }]) =>
+              Effect.gen(function* verifyAdminRefused() {
+                const error = yield* runRefused(call, adminUser.client, target);
+
+                assert.strictEqual(
+                  error._tag,
+                  "InsufficientRole",
+                  `admin should be refused ${name}`
+                );
+              }),
+            { concurrency: 8 }
+          );
 
           const roleBlockedTags = new Set([
             "InsufficientRole",
@@ -1776,73 +1869,72 @@ layer(TestApp, { timeout: "2 minutes" })(
               }
             });
 
+          const runAllowedTier = (
+            roleLabel: string,
+            tierEntries: readonly (readonly [
+              string,
+              { readonly call: EndpointCall },
+            ])[],
+            client: Client,
+            lastKey?: string
+          ) =>
+            Effect.gen(function* runTier() {
+              const nonDestructive = tierEntries.filter(
+                ([name]) => name !== lastKey && !isDestructiveRoleEndpoint(name)
+              );
+
+              const destructive = tierEntries.filter(
+                ([name]) => name !== lastKey && isDestructiveRoleEndpoint(name)
+              );
+
+              yield* Effect.forEach(
+                nonDestructive,
+                ([name, { call }]) =>
+                  assertRoleAllowed(roleLabel, name, call, client, target),
+                { concurrency: 8 }
+              );
+
+              for (const [name, { call }] of destructive) {
+                yield* assertRoleAllowed(roleLabel, name, call, client, target);
+              }
+
+              if (lastKey !== undefined) {
+                const lastEntry = tierEntries.find(
+                  ([name]) => name === lastKey
+                );
+
+                if (lastEntry !== undefined) {
+                  yield* assertRoleAllowed(
+                    roleLabel,
+                    lastEntry[0],
+                    lastEntry[1].call,
+                    client,
+                    target
+                  );
+                }
+              }
+            });
+
           const entries = Object.entries(TENANT_ENDPOINT_ROLES);
 
-          const memberEntries = entries.filter(
-            ([, { role }]) => role === "member"
+          yield* runAllowedTier(
+            "member",
+            entries.filter(([, { role }]) => role === "member"),
+            memberUser.client
           );
 
-          const orderedMemberEntries = [
-            ...memberEntries.filter(
-              ([name]) => !isDestructiveRoleEndpoint(name)
-            ),
-            ...memberEntries.filter(([name]) =>
-              isDestructiveRoleEndpoint(name)
-            ),
-          ];
-
-          for (const [name, { call }] of orderedMemberEntries) {
-            yield* assertRoleAllowed(
-              "member",
-              name,
-              call,
-              memberUser.client,
-              target
-            );
-          }
-
-          const adminEntries = entries.filter(
-            ([, { role }]) => role === "admin"
+          yield* runAllowedTier(
+            "admin",
+            entries.filter(([, { role }]) => role === "admin"),
+            adminUser.client
           );
 
-          const orderedAdminEntries = [
-            ...adminEntries.filter(
-              ([name]) => !isDestructiveRoleEndpoint(name)
-            ),
-            ...adminEntries.filter(([name]) => isDestructiveRoleEndpoint(name)),
-          ];
-
-          for (const [name, { call }] of orderedAdminEntries) {
-            yield* assertRoleAllowed(
-              "admin",
-              name,
-              call,
-              adminUser.client,
-              target
-            );
-          }
-
-          const ownerEntries = entries.filter(
-            ([, { role }]) => role === "owner"
+          yield* runAllowedTier(
+            "owner",
+            entries.filter(([, { role }]) => role === "owner"),
+            owner,
+            "DELETE /api/organizations/:organizationId"
           );
-
-          const deleteOrgKey = "DELETE /api/organizations/:organizationId";
-
-          const orderedOwnerEntries = [
-            ...ownerEntries.filter(
-              ([name]) =>
-                name !== deleteOrgKey && !isDestructiveRoleEndpoint(name)
-            ),
-            ...ownerEntries.filter(
-              ([name]) =>
-                name !== deleteOrgKey && isDestructiveRoleEndpoint(name)
-            ),
-            ...ownerEntries.filter(([name]) => name === deleteOrgKey),
-          ];
-
-          for (const [name, { call }] of orderedOwnerEntries) {
-            yield* assertRoleAllowed("owner", name, call, owner, target);
-          }
         })
     );
   }

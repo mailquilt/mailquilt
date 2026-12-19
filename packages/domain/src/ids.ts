@@ -268,3 +268,15 @@ export type TagId = typeof TagIdSchema.Type;
 export const newTagId = newId("tag").pipe(
   Effect.map((id) => TagIdSchema.make(id))
 );
+
+/** A Segment's ID, `seg_…`. */
+export const SegmentIdSchema = Schema.String.check(hasPrefix("seg")).pipe(
+  Schema.brand("SegmentId")
+);
+
+export type SegmentId = typeof SegmentIdSchema.Type;
+
+/** A new Segment ID. IDs made later sort after earlier ones. */
+export const newSegmentId = newId("seg").pipe(
+  Effect.map((id) => SegmentIdSchema.make(id))
+);

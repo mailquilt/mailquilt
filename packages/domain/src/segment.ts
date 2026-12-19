@@ -1,0 +1,376 @@
+import { Array as Arr, Order, Schema } from "effect";
+
+import { AddressFlagSchema } from "./address-checks.ts";
+import {
+  ContactFieldKey,
+  isValidIsoDate,
+  MAX_CONTACT_FIELD_TEXT_LENGTH,
+  validateContactFieldValue,
+} from "./contact-field.ts";
+import type { ContactFieldType } from "./contact-field.ts";
+import { Count } from "./count.ts";
+import { ListIdSchema, SegmentIdSchema, TagIdSchema } from "./ids.ts";
+import type { ListId, TagId } from "./ids.ts";
+import { noNulCharacters } from "./no-nul-characters.ts";
+
+/** Maximum trimmed character length for a Segment's display name. */
+export const MAX_SEGMENT_NAME_LENGTH = 100;
+
+/** Maximum total leaf predicates allowed in a single Segment definition. */
+export const MAX_SEGMENT_PREDICATES = 25;
+
+/** Maximum relative-days lookback allowed on engagement timestamp predicates. */
+export const MAX_SEGMENT_RELATIVE_DAYS = 3650;
+
+const MAX_EMAIL_PREDICATE_LENGTH = 320;
+
+/** A Segment's display name, trimmed and non-empty (1–100 characters). */
+export const SegmentName = Schema.Trim.check(
+  Schema.isNonEmpty({ message: "Enter a segment name." }),
+  Schema.isMaxLength(MAX_SEGMENT_NAME_LENGTH, {
+    message: `Use at most ${MAX_SEGMENT_NAME_LENGTH} characters.`,
+  }),
+  noNulCharacters
+);
+
+const SegmentMatchModeSchema = Schema.Literals(["all", "any"]);
+
+export type SegmentMatchMode = typeof SegmentMatchModeSchema.Type;
+
+const EmailPredicateValue = Schema.Trim.check(
+  Schema.isNonEmpty({ message: "Enter an email value to match." }),
+  Schema.isMaxLength(MAX_EMAIL_PREDICATE_LENGTH, {
+    message: `Use at most ${MAX_EMAIL_PREDICATE_LENGTH} characters.`,
+  }),
+  noNulCharacters
+);
+
+const EmailPredicateOperatorSchema = Schema.Literals([
+  "eq",
+  "neq",
+  "contains",
+  "ends_with",
+]);
+
+const EmailSegmentPredicateSchema = Schema.Struct({
+  kind: Schema.Literal("email"),
+  operator: EmailPredicateOperatorSchema,
+  value: EmailPredicateValue,
+}).annotate({ identifier: "EmailSegmentPredicate" });
+
+const FieldPresenceOperatorSchema = Schema.Literals(["is_set", "is_empty"]);
+
+const FieldComparisonOperatorSchema = Schema.Literals([
+  "eq",
+  "neq",
+  "contains",
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+]);
+
+const FieldPredicateStringValue = Schema.String.check(
+  Schema.isNonEmpty({ message: "Enter a value to match." }),
+  Schema.isMaxLength(MAX_CONTACT_FIELD_TEXT_LENGTH, {
+    message: `Use at most ${MAX_CONTACT_FIELD_TEXT_LENGTH} characters.`,
+  }),
+  noNulCharacters
+);
+
+const FieldPredicateValueSchema = Schema.Union([
+  FieldPredicateStringValue,
+  Schema.Finite,
+  Schema.Boolean,
+]);
+
+const FieldPresenceSegmentPredicateSchema = Schema.Struct({
+  fieldKey: ContactFieldKey,
+  kind: Schema.Literal("field"),
+  operator: FieldPresenceOperatorSchema,
+}).annotate({ identifier: "FieldPresenceSegmentPredicate" });
+
+const FieldComparisonSegmentPredicateSchema = Schema.Struct({
+  fieldKey: ContactFieldKey,
+  kind: Schema.Literal("field"),
+  operator: FieldComparisonOperatorSchema,
+  value: FieldPredicateValueSchema,
+}).annotate({ identifier: "FieldComparisonSegmentPredicate" });
+
+const FieldSegmentPredicateSchema = Schema.Union([
+  FieldPresenceSegmentPredicateSchema,
+  FieldComparisonSegmentPredicateSchema,
+]).annotate({ identifier: "FieldSegmentPredicate" });
+
+const TagSegmentPredicateSchema = Schema.Struct({
+  kind: Schema.Literal("tag"),
+  operator: Schema.Literals(["has", "not_has"]),
+  tagId: TagIdSchema,
+}).annotate({ identifier: "TagSegmentPredicate" });
+
+const ListSubscriptionSegmentPredicateSchema = Schema.Struct({
+  kind: Schema.Literal("list_subscription"),
+  listId: ListIdSchema,
+  operator: Schema.Literals([
+    "subscribed",
+    "pending",
+    "unsubscribed",
+    "not_in",
+  ]),
+}).annotate({ identifier: "ListSubscriptionSegmentPredicate" });
+
+const OptedOutSegmentPredicateSchema = Schema.Struct({
+  kind: Schema.Literal("opted_out"),
+  operator: Schema.Literal("eq"),
+  value: Schema.Boolean,
+}).annotate({ identifier: "OptedOutSegmentPredicate" });
+
+const EngagementCountMetricSchema = Schema.Literals([
+  "sent_count",
+  "opened_count",
+  "clicked_count",
+]);
+
+const EngagementTimestampMetricSchema = Schema.Literals([
+  "last_sent_at",
+  "last_opened_at",
+  "last_clicked_at",
+]);
+
+const NumericComparisonOperatorSchema = Schema.Literals([
+  "eq",
+  "neq",
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+]);
+
+const RelativeDaysValue = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1, {
+    message: "Enter at least 1 day.",
+  }),
+  Schema.isLessThanOrEqualTo(MAX_SEGMENT_RELATIVE_DAYS, {
+    message: `Use at most ${MAX_SEGMENT_RELATIVE_DAYS} days.`,
+  })
+);
+
+const SegmentIsoDate = Schema.Trim.check(
+  Schema.makeFilter(isValidIsoDate, {
+    message: "Enter a valid date in YYYY-MM-DD format.",
+  })
+);
+
+const EngagementCountSegmentPredicateSchema = Schema.Struct({
+  kind: Schema.Literal("engagement"),
+  metric: EngagementCountMetricSchema,
+  operator: NumericComparisonOperatorSchema,
+  value: Count,
+}).annotate({ identifier: "EngagementCountSegmentPredicate" });
+
+const EngagementRelativeDateSegmentPredicateSchema = Schema.Struct({
+  days: RelativeDaysValue,
+  kind: Schema.Literal("engagement"),
+  metric: EngagementTimestampMetricSchema,
+  operator: Schema.Literals(["within_last_days", "more_than_days_ago"]),
+}).annotate({ identifier: "EngagementRelativeDateSegmentPredicate" });
+
+const EngagementAbsoluteDateSegmentPredicateSchema = Schema.Struct({
+  date: SegmentIsoDate,
+  kind: Schema.Literal("engagement"),
+  metric: EngagementTimestampMetricSchema,
+  operator: Schema.Literals(["before", "after", "on"]),
+}).annotate({ identifier: "EngagementAbsoluteDateSegmentPredicate" });
+
+const EngagementPresenceSegmentPredicateSchema = Schema.Struct({
+  kind: Schema.Literal("engagement"),
+  metric: EngagementTimestampMetricSchema,
+  operator: Schema.Literals(["is_set", "is_empty"]),
+}).annotate({ identifier: "EngagementPresenceSegmentPredicate" });
+
+const EngagementSegmentPredicateSchema = Schema.Union([
+  EngagementCountSegmentPredicateSchema,
+  EngagementRelativeDateSegmentPredicateSchema,
+  EngagementAbsoluteDateSegmentPredicateSchema,
+  EngagementPresenceSegmentPredicateSchema,
+]).annotate({ identifier: "EngagementSegmentPredicate" });
+
+const AddressFlagMatchSegmentPredicateSchema = Schema.Struct({
+  flag: AddressFlagSchema,
+  kind: Schema.Literal("address_flag"),
+  operator: Schema.Literals(["has", "not_has"]),
+}).annotate({ identifier: "AddressFlagMatchSegmentPredicate" });
+
+const AddressFlagPresenceSegmentPredicateSchema = Schema.Struct({
+  kind: Schema.Literal("address_flag"),
+  operator: Schema.Literals(["any_flag", "clean"]),
+}).annotate({ identifier: "AddressFlagPresenceSegmentPredicate" });
+
+const AddressFlagSegmentPredicateSchema = Schema.Union([
+  AddressFlagMatchSegmentPredicateSchema,
+  AddressFlagPresenceSegmentPredicateSchema,
+]).annotate({ identifier: "AddressFlagSegmentPredicate" });
+
+/**
+ * One leaf predicate in a Segment rule tree. Structured as a discriminated
+ * union on `kind` so future predicates (such as `event`) register additional
+ * variants without rewriting the SQL compiler.
+ */
+export const SegmentPredicateSchema = Schema.Union([
+  AddressFlagSegmentPredicateSchema,
+  EmailSegmentPredicateSchema,
+  FieldSegmentPredicateSchema,
+  TagSegmentPredicateSchema,
+  ListSubscriptionSegmentPredicateSchema,
+  OptedOutSegmentPredicateSchema,
+  EngagementSegmentPredicateSchema,
+]).annotate({ identifier: "SegmentPredicate" });
+
+export type SegmentPredicate = typeof SegmentPredicateSchema.Type;
+
+const SegmentRuleGroupSchema = Schema.Struct({
+  kind: Schema.Literal("group"),
+  match: SegmentMatchModeSchema,
+  rules: Schema.NonEmptyArray(SegmentPredicateSchema),
+}).annotate({ identifier: "SegmentRuleGroup" });
+
+export type SegmentRuleGroup = typeof SegmentRuleGroupSchema.Type;
+
+const SegmentRuleItemSchema = Schema.Union([
+  SegmentPredicateSchema,
+  SegmentRuleGroupSchema,
+]).annotate({ identifier: "SegmentRuleItem" });
+
+export type SegmentRuleItem = typeof SegmentRuleItemSchema.Type;
+
+/** Counts the total number of leaf predicates across a Segment definition. */
+export const countSegmentPredicates = (definition: {
+  readonly rules: readonly SegmentRuleItem[];
+}) => {
+  let total = 0;
+
+  for (const item of definition.rules) {
+    total += item.kind === "group" ? item.rules.length : 1;
+  }
+
+  return total;
+};
+
+/**
+ * A two-level Segment rule tree: a root `all`/`any` group containing leaf
+ * predicates and optional depth-2 `all`/`any` sub-groups, with 1–25 leaf
+ * predicates total.
+ */
+export const SegmentDefinitionSchema = Schema.Struct({
+  match: SegmentMatchModeSchema,
+  rules: Schema.NonEmptyArray(SegmentRuleItemSchema),
+})
+  .check(
+    Schema.makeFilter(
+      (definition) =>
+        countSegmentPredicates(definition) <= MAX_SEGMENT_PREDICATES,
+      {
+        message: `Use at most ${MAX_SEGMENT_PREDICATES} rules in a segment.`,
+      }
+    )
+  )
+  .annotate({ identifier: "SegmentDefinition" });
+
+export type SegmentDefinition = typeof SegmentDefinitionSchema.Type;
+
+/** Input payload for creating or updating a Segment. */
+export const SegmentDraft = Schema.Struct({
+  definition: SegmentDefinitionSchema,
+  name: SegmentName,
+}).annotate({ identifier: "SegmentDraft" });
+
+/** Input payload for previewing unsaved Segment rules live. */
+export const SegmentPreviewRequest = Schema.Struct({
+  definition: SegmentDefinitionSchema,
+}).annotate({ identifier: "SegmentPreviewRequest" });
+
+/** A saved Segment (`seg_…`) evaluated live whenever browsed or targeted by a Campaign. */
+export class Segment extends Schema.Class<Segment>("Segment")({
+  createdAt: Schema.DateTimeUtc,
+  definition: SegmentDefinitionSchema,
+  id: SegmentIdSchema,
+  name: SegmentName,
+  updatedAt: Schema.DateTimeUtc,
+}) {}
+
+/** Collects every List ID, Tag ID, and custom field key referenced in a Segment definition. */
+export const collectSegmentReferences = (definition: SegmentDefinition) => {
+  const listIds = new Set<ListId>();
+  const tagIds = new Set<TagId>();
+  const fieldKeys = new Set<string>();
+
+  const visitPredicate = (predicate: SegmentPredicate) => {
+    if (predicate.kind === "list_subscription") {
+      listIds.add(predicate.listId);
+    } else if (predicate.kind === "tag") {
+      tagIds.add(predicate.tagId);
+    } else if (predicate.kind === "field") {
+      fieldKeys.add(predicate.fieldKey);
+    }
+  };
+
+  for (const item of definition.rules) {
+    if (item.kind === "group") {
+      for (const predicate of item.rules) {
+        visitPredicate(predicate);
+      }
+    } else {
+      visitPredicate(item);
+    }
+  }
+
+  return {
+    fieldKeys: Arr.sort([...fieldKeys], Order.String),
+    listIds: Arr.sort([...listIds], Order.String),
+    tagIds: Arr.sort([...tagIds], Order.String),
+  };
+};
+
+const RANGE_FIELD_OPERATORS = new Set(["gt", "gte", "lt", "lte"]);
+
+/**
+ * Validates that a `field` Segment predicate uses an operator and value
+ * compatible with the custom field's defined type.
+ */
+export const validateSegmentFieldPredicate = (
+  fieldType: ContactFieldType,
+  predicate: typeof FieldSegmentPredicateSchema.Type
+) => {
+  if (!("value" in predicate)) {
+    return { ok: true as const };
+  }
+
+  if (predicate.operator === "contains" && fieldType !== "text") {
+    return {
+      detail: `The contains operator is only supported for text fields (field "${predicate.fieldKey}" is ${fieldType}).`,
+      ok: false as const,
+    };
+  }
+
+  if (
+    RANGE_FIELD_OPERATORS.has(predicate.operator) &&
+    fieldType !== "number" &&
+    fieldType !== "date"
+  ) {
+    return {
+      detail: `The ${predicate.operator} operator is only supported for number and date fields (field "${predicate.fieldKey}" is ${fieldType}).`,
+      ok: false as const,
+    };
+  }
+
+  const checked = validateContactFieldValue(fieldType, predicate.value);
+
+  if (!checked.ok) {
+    return {
+      detail: `Field "${predicate.fieldKey}": ${checked.detail}`,
+      ok: false as const,
+    };
+  }
+
+  return { ok: true as const };
+};

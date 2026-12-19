@@ -1,9 +1,10 @@
 import { Banner } from "@cloudflare/kumo";
-import { ListInUseCampaignSchema } from "@repo/domain";
+import { ListInUseCampaignSchema, ListInUseSegmentSchema } from "@repo/domain";
 import type {
   BlockingCampaignStatus,
   List,
   ListInUseCampaign,
+  ListInUseSegment,
   Organization,
 } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
@@ -17,9 +18,14 @@ import { useConfirmationToast } from "../layout/toast.tsx";
 import { useDeleteList } from "./audience-api.ts";
 
 const BlockingCampaignsSchema = Schema.Array(ListInUseCampaignSchema);
+const BlockingSegmentsSchema = Schema.Array(ListInUseSegmentSchema);
 
 const decodeBlockingCampaigns = Schema.decodeUnknownOption(
   BlockingCampaignsSchema
+);
+
+const decodeBlockingSegments = Schema.decodeUnknownOption(
+  BlockingSegmentsSchema
 );
 
 const BLOCKING_STATUS_COPY: Record<BlockingCampaignStatus, string> = {
@@ -28,15 +34,44 @@ const BLOCKING_STATUS_COPY: Record<BlockingCampaignStatus, string> = {
   sending: "Sending now",
 };
 
-const extractBlockingCampaigns = (error: Error) => {
-  if (
-    !isApiErrorTag(error, "ListInUse") ||
-    !Predicate.hasProperty(error, "campaigns")
-  ) {
+interface ListBlockers {
+  readonly campaigns: readonly ListInUseCampaign[];
+  readonly segments: readonly ListInUseSegment[];
+}
+
+const extractBlockers = (error: Error) => {
+  if (!isApiErrorTag(error, "ListInUse")) {
     return;
   }
 
-  return Option.getOrUndefined(decodeBlockingCampaigns(error.campaigns));
+  const campaigns = Predicate.hasProperty(error, "campaigns")
+    ? Option.getOrUndefined(decodeBlockingCampaigns(error.campaigns))
+    : [];
+
+  const segments = Predicate.hasProperty(error, "segments")
+    ? Option.getOrUndefined(decodeBlockingSegments(error.segments))
+    : [];
+
+  if (campaigns === undefined || segments === undefined) {
+    return;
+  }
+
+  return { campaigns, segments };
+};
+
+const blockedDescription = (blockers: ListBlockers) => {
+  const hasCampaigns = blockers.campaigns.length > 0;
+  const hasSegments = blockers.segments.length > 0;
+
+  if (hasCampaigns && hasSegments) {
+    return "Active campaigns and saved segments still use this list. Finish or cancel those campaigns and update or delete those segments first, then try deleting it again.";
+  }
+
+  if (hasSegments) {
+    return "Saved segments still reference this list in their rules. Update or delete those segments first, then try deleting this list again.";
+  }
+
+  return "Active campaigns still use this list. Cancel them or wait until they finish sending, then try deleting it again.";
 };
 
 const deleteListFailureMessage = (error: Error, name: string) =>
@@ -80,9 +115,7 @@ export const DeleteListDialog = ({
   const toasts = useConfirmationToast();
   const formId = useId();
 
-  const [blockingCampaigns, setBlockingCampaigns] = useState<
-    readonly ListInUseCampaign[] | undefined
-  >();
+  const [blockers, setBlockers] = useState<ListBlockers | undefined>();
 
   const prevOpenRef = useRef(open);
   const prevListIdRef = useRef(list?.id);
@@ -94,7 +127,7 @@ export const DeleteListDialog = ({
     prevListIdRef.current = list?.id;
 
     if (justOpened || (open && listChanged)) {
-      setBlockingCampaigns(undefined);
+      setBlockers(undefined);
 
       if (!removePending) {
         resetRemove();
@@ -103,7 +136,7 @@ export const DeleteListDialog = ({
   }, [list?.id, open, removePending, resetRemove]);
 
   const listName = list?.name ?? "this list";
-  const isBlocked = blockingCampaigns !== undefined;
+  const isBlocked = blockers !== undefined;
 
   const deleteList = async () => {
     if (list === undefined || remove.isPending) {
@@ -117,10 +150,10 @@ export const DeleteListDialog = ({
       toasts.add({ title: `Deleted ${list.name}` });
     } catch (error) {
       if (error instanceof Error) {
-        const blockers = extractBlockingCampaigns(error);
+        const found = extractBlockers(error);
 
-        if (blockers !== undefined) {
-          setBlockingCampaigns(blockers);
+        if (found !== undefined) {
+          setBlockers(found);
         }
       }
     }
@@ -135,7 +168,7 @@ export const DeleteListDialog = ({
       busy={remove.isPending}
       description={
         isBlocked
-          ? "Active campaigns still use this list. Cancel them or wait until they finish sending, then try deleting it again."
+          ? blockedDescription(blockers)
           : "Contacts themselves stay in your organization. Subscriptions to this list and its signup form are permanently removed. This can’t be undone."
       }
       destructive={!isBlocked}
@@ -143,7 +176,7 @@ export const DeleteListDialog = ({
       finalFocus={finalFocus}
       formId={isBlocked ? undefined : formId}
       onExited={() => {
-        setBlockingCampaigns(undefined);
+        setBlockers(undefined);
         onExited?.();
       }}
       onOpenChange={onOpenChange}
@@ -151,35 +184,67 @@ export const DeleteListDialog = ({
       title={isBlocked ? `Can’t delete ${listName} yet` : `Delete ${listName}?`}
     >
       {isBlocked ? (
-        <ul
-          aria-label="Blocking campaigns"
-          className="divide-y divide-kumo-hairline overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-base"
-        >
-          {blockingCampaigns.map((campaign) => (
-            <li
-              className="flex items-center justify-between gap-4 px-3.5 py-2.5 max-sm:flex-col max-sm:items-start max-sm:gap-2"
-              key={campaign.id}
+        <div className="flex flex-col gap-3">
+          {blockers.campaigns.length === 0 ? null : (
+            <ul
+              aria-label="Blocking campaigns"
+              className="divide-y divide-kumo-hairline overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-base"
             >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 font-medium wrap-anywhere text-kumo-strong">
-                  <CampaignBlock status={campaign.status} />
-                  <span>{campaign.subject}</span>
-                </div>
-                <p className="mt-0.5 text-xs text-kumo-subtle">
-                  {BLOCKING_STATUS_COPY[campaign.status]}
-                </p>
-              </div>
-              <Link
-                className="shrink-0 text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
-                onClick={() => onOpenChange(false)}
-                params={{ campaignId: campaign.id }}
-                to="/campaigns/$campaignId"
-              >
-                Open
-              </Link>
-            </li>
-          ))}
-        </ul>
+              {blockers.campaigns.map((campaign) => (
+                <li
+                  className="flex items-center justify-between gap-4 px-3.5 py-2.5 max-sm:flex-col max-sm:items-start max-sm:gap-2"
+                  key={campaign.id}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 font-medium wrap-anywhere text-kumo-strong">
+                      <CampaignBlock status={campaign.status} />
+                      <span>{campaign.subject}</span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-kumo-subtle">
+                      {BLOCKING_STATUS_COPY[campaign.status]}
+                    </p>
+                  </div>
+                  <Link
+                    className="shrink-0 text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                    onClick={() => onOpenChange(false)}
+                    params={{ campaignId: campaign.id }}
+                    to="/campaigns/$campaignId"
+                  >
+                    Open
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {blockers.segments.length === 0 ? null : (
+            <ul
+              aria-label="Blocking segments"
+              className="divide-y divide-kumo-hairline overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-base"
+            >
+              {blockers.segments.map((segment) => (
+                <li
+                  className="flex items-center justify-between gap-4 px-3.5 py-2.5 max-sm:flex-col max-sm:items-start max-sm:gap-2"
+                  key={segment.id}
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium wrap-anywhere text-kumo-strong">
+                      {segment.name}
+                    </p>
+                    <p className="mt-0.5 text-xs text-kumo-subtle">Segment</p>
+                  </div>
+                  <Link
+                    className="shrink-0 text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                    onClick={() => onOpenChange(false)}
+                    params={{ segmentId: segment.id }}
+                    to="/segments/$segmentId"
+                  >
+                    Open
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       ) : (
         <form
           id={formId}

@@ -19,6 +19,7 @@ import type {
   PostalAddressRequired,
   ProviderConnectionId,
   ScheduleRequest,
+  SegmentNotFound,
   SendFailureReason,
   Sender,
   TemplateFormat,
@@ -168,13 +169,17 @@ export class Campaigns extends Context.Service<
      */
     readonly countRecipients: (
       lists: typeof CampaignLists.Type
-    ) => Effect.Effect<number, ListNotFound, CurrentOrganization>;
-    /** Creates a draft. Fails if the Organization doesn't have its Lists or Provider Connection. */
+    ) => Effect.Effect<
+      number,
+      ListNotFound | SegmentNotFound,
+      CurrentOrganization
+    >;
+    /** Creates a draft. Fails if the Organization doesn't have its Lists, Segments, or Provider Connection. */
     readonly create: (
       draft: typeof CampaignDraft.Type
     ) => Effect.Effect<
       Campaign,
-      ListNotFound | ProviderConnectionNotFound,
+      ListNotFound | SegmentNotFound | ProviderConnectionNotFound,
       CurrentOrganization
     >;
     /** Replaces a draft's content. A Campaign that started sending can't change. */
@@ -186,6 +191,7 @@ export class Campaigns extends Context.Service<
       | CampaignNotFound
       | CampaignNotDraft
       | ListNotFound
+      | SegmentNotFound
       | ProviderConnectionNotFound,
       CurrentOrganization
     >;
@@ -859,7 +865,9 @@ export const scheduleCampaign = (
             const recipientCount = yield* campaigns
               .countRecipients({
                 excludedListIds: scheduledCampaign.excludedListIds,
+                excludedSegmentIds: scheduledCampaign.excludedSegmentIds,
                 listIds: scheduledCampaign.listIds,
+                segmentIds: scheduledCampaign.segmentIds,
               })
               .pipe(Effect.orElseSucceed(() => 0));
 

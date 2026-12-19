@@ -12,13 +12,13 @@ import {
   SendingDomainRequired,
   TrackingDomainRequired,
 } from "@repo/domain";
-import type { Campaign, List, Organization } from "@repo/domain";
+import type { Campaign, List, Organization, Segment } from "@repo/domain";
 import { useId } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
-import { ListLines } from "./campaign-lists.tsx";
+import { AudienceLines } from "./campaign-lists.tsx";
 import { useSendCampaign } from "./campaigns-api.ts";
 
 /** Why the API wouldn't send it; each changes what the Campaign's page shows. */
@@ -94,6 +94,8 @@ const problemOf = (failure: Error) =>
     },
   });
 
+const EMPTY_SEGMENTS: readonly Segment[] = [];
+
 const contacts = (count: number) =>
   `${formatCount(count)} ${count === 1 ? "contact" : "contacts"}`;
 
@@ -118,6 +120,7 @@ export const SendCampaignDialog = ({
   onSent,
   open,
   organization,
+  segments = EMPTY_SEGMENTS,
 }: {
   campaign: Campaign;
   connectionName: string;
@@ -133,6 +136,7 @@ export const SendCampaignDialog = ({
   onSent: () => void;
   open: boolean;
   organization: Organization;
+  segments?: readonly Segment[];
 }) => {
   const send = useSendCampaign(organization.id, campaign.id);
   const formId = useId();
@@ -217,13 +221,24 @@ export const SendCampaignDialog = ({
           </dd>
           <dt className="text-kumo-subtle">Sends to</dt>
           <dd className="text-kumo-default">
-            <ListLines ids={campaign.listIds} lists={lists} />
+            <AudienceLines
+              listIds={campaign.listIds}
+              lists={lists}
+              segmentIds={campaign.segmentIds}
+              segments={segments}
+            />
           </dd>
-          {campaign.excludedListIds.length === 0 ? null : (
+          {campaign.excludedListIds.length === 0 &&
+          campaign.excludedSegmentIds.length === 0 ? null : (
             <>
               <dt className="text-kumo-subtle">Leaves out</dt>
               <dd className="text-kumo-default">
-                <ListLines ids={campaign.excludedListIds} lists={lists} />
+                <AudienceLines
+                  listIds={campaign.excludedListIds}
+                  lists={lists}
+                  segmentIds={campaign.excludedSegmentIds}
+                  segments={segments}
+                />
               </dd>
             </>
           )}

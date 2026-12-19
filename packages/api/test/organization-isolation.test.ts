@@ -21,6 +21,7 @@ import type {
   OrganizationId,
   ProviderConnectionId,
   ProviderSetupSessionId,
+  SegmentId,
   SendingDomainId,
   SuppressionId,
   TagId,
@@ -52,6 +53,7 @@ interface Target {
   readonly invitationId: InvitationId;
   readonly memberId: MemberId;
   readonly providerConnectionId: ProviderConnectionId;
+  readonly segmentId: SegmentId;
   readonly sendingDomainId: SendingDomainId;
   readonly setupSessionId: ProviderSetupSessionId;
   readonly suppressionId: SuppressionId;
@@ -460,6 +462,68 @@ const TENANT_ENDPOINTS = {
     client: Client,
     { organizationId, tagId }: Target
   ) => client.tags.remove({ params: { organizationId, tagId } }),
+  "GET /api/organizations/:organizationId/segments": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.segments.list({ params: { organizationId } }),
+  "POST /api/organizations/:organizationId/segments": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.segments.create({
+      params: { organizationId },
+      payload: {
+        definition: {
+          match: "all",
+          rules: [{ kind: "opted_out", operator: "eq", value: false }],
+        },
+        name: "Intruder Segment",
+      },
+    }),
+  "POST /api/organizations/:organizationId/segments/preview": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.segments.preview({
+      params: { organizationId },
+      payload: {
+        definition: {
+          match: "all",
+          rules: [{ kind: "opted_out", operator: "eq", value: false }],
+        },
+      },
+      query: {},
+    }),
+  "GET /api/organizations/:organizationId/segments/:segmentId": (
+    client: Client,
+    { organizationId, segmentId }: Target
+  ) => client.segments.get({ params: { organizationId, segmentId } }),
+  "PUT /api/organizations/:organizationId/segments/:segmentId": (
+    client: Client,
+    { organizationId, segmentId }: Target
+  ) =>
+    client.segments.update({
+      params: { organizationId, segmentId },
+      payload: {
+        definition: {
+          match: "all",
+          rules: [{ kind: "opted_out", operator: "eq", value: false }],
+        },
+        name: "Intruder Segment",
+      },
+    }),
+  "DELETE /api/organizations/:organizationId/segments/:segmentId": (
+    client: Client,
+    { organizationId, segmentId }: Target
+  ) => client.segments.remove({ params: { organizationId, segmentId } }),
+  "GET /api/organizations/:organizationId/segments/:segmentId/contacts": (
+    client: Client,
+    { organizationId, segmentId }: Target
+  ) =>
+    client.segments.contacts({
+      params: { organizationId, segmentId },
+      query: {},
+    }),
   "GET /api/organizations/:organizationId/lists": (
     client: Client,
     { organizationId }: Target
@@ -767,6 +831,17 @@ const ownedData = (owner: Client) =>
       payload: { name: "VIP" },
     });
 
+    const segment = yield* owner.segments.create({
+      params,
+      payload: {
+        definition: {
+          match: "all",
+          rules: [{ kind: "opted_out", operator: "eq", value: false }],
+        },
+        name: "Active readers",
+      },
+    });
+
     const connection = yield* owner.providerConnections.create({
       params,
       payload: {
@@ -848,6 +923,7 @@ const ownedData = (owner: Client) =>
       memberId: membersList[0]?.id ?? assert.fail(),
       organizationId: organization.id,
       providerConnectionId: connection.id,
+      segmentId: segment.id,
       sendingDomainId: sendingDomain.id,
       setupSessionId: setupSession.id,
       suppressionId: suppressions.suppressions[0]?.id ?? assert.fail(),
@@ -1437,6 +1513,204 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(ownerTag.name, "VIP");
           assert.strictEqual(ownerTag.contactCount, 0);
+        })
+    );
+
+    test.effect(
+      "never reaches another Organization's Segments, or foreign listId/tagId inside Segment rules and Campaign targeting",
+      () =>
+        Effect.gen(function* foreignSegments() {
+          const owner = yield* signedInClient;
+          const outsider = yield* signedInClient;
+          const target = yield* ownedData(owner);
+          const own = yield* ownedData(outsider);
+          const params = { organizationId: own.organizationId };
+
+          const getForeign = yield* outsider.segments
+            .get({ params: { ...params, segmentId: target.segmentId } })
+            .pipe(Effect.flip);
+
+          const updateForeign = yield* outsider.segments
+            .update({
+              params: { ...params, segmentId: target.segmentId },
+              payload: {
+                definition: {
+                  match: "all",
+                  rules: [{ kind: "opted_out", operator: "eq", value: false }],
+                },
+                name: "Hijacked",
+              },
+            })
+            .pipe(Effect.flip);
+
+          const removeForeign = yield* outsider.segments
+            .remove({ params: { ...params, segmentId: target.segmentId } })
+            .pipe(Effect.flip);
+
+          const contactsForeign = yield* outsider.segments
+            .contacts({
+              params: { ...params, segmentId: target.segmentId },
+              query: {},
+            })
+            .pipe(Effect.flip);
+
+          const createWithForeignList = yield* outsider.segments
+            .create({
+              params,
+              payload: {
+                definition: {
+                  match: "all",
+                  rules: [
+                    {
+                      kind: "list_subscription",
+                      listId: target.listId,
+                      operator: "subscribed",
+                    },
+                  ],
+                },
+                name: "Cross-tenant list rule",
+              },
+            })
+            .pipe(Effect.flip);
+
+          const createWithForeignTag = yield* outsider.segments
+            .create({
+              params,
+              payload: {
+                definition: {
+                  match: "all",
+                  rules: [
+                    { kind: "tag", operator: "has", tagId: target.tagId },
+                  ],
+                },
+                name: "Cross-tenant tag rule",
+              },
+            })
+            .pipe(Effect.flip);
+
+          const previewWithForeignList = yield* outsider.segments
+            .preview({
+              params,
+              payload: {
+                definition: {
+                  match: "all",
+                  rules: [
+                    {
+                      kind: "list_subscription",
+                      listId: target.listId,
+                      operator: "subscribed",
+                    },
+                  ],
+                },
+              },
+              query: {},
+            })
+            .pipe(Effect.flip);
+
+          const previewWithForeignTag = yield* outsider.segments
+            .preview({
+              params,
+              payload: {
+                definition: {
+                  match: "all",
+                  rules: [
+                    { kind: "tag", operator: "has", tagId: target.tagId },
+                  ],
+                },
+              },
+              query: {},
+            })
+            .pipe(Effect.flip);
+
+          const updateWithForeignList = yield* outsider.segments
+            .update({
+              params: { ...params, segmentId: own.segmentId },
+              payload: {
+                definition: {
+                  match: "all",
+                  rules: [
+                    {
+                      kind: "group",
+                      match: "any",
+                      rules: [
+                        {
+                          kind: "list_subscription",
+                          listId: target.listId,
+                          operator: "subscribed",
+                        },
+                      ],
+                    },
+                  ],
+                },
+                name: "Updated with foreign list",
+              },
+            })
+            .pipe(Effect.flip);
+
+          const campaignCreateWithForeignSegment = yield* outsider.campaigns
+            .create({
+              params,
+              payload: {
+                ...intruderCampaign,
+                providerConnectionId: own.providerConnectionId,
+                segmentIds: [target.segmentId],
+              },
+            })
+            .pipe(Effect.flip);
+
+          const campaignCreateWithForeignExcludedSegment =
+            yield* outsider.campaigns
+              .create({
+                params,
+                payload: {
+                  ...intruderCampaign,
+                  excludedSegmentIds: [target.segmentId],
+                  listIds: [own.listId],
+                  providerConnectionId: own.providerConnectionId,
+                },
+              })
+              .pipe(Effect.flip);
+
+          const campaignUpdateWithForeignSegment = yield* outsider.campaigns
+            .update({
+              params: { ...params, campaignId: own.campaignId },
+              payload: {
+                ...intruderCampaign,
+                providerConnectionId: own.providerConnectionId,
+                segmentIds: [target.segmentId],
+              },
+            })
+            .pipe(Effect.flip);
+
+          const countWithForeignSegment = yield* outsider.campaigns
+            .countRecipients({
+              params,
+              query: { segmentIds: [target.segmentId] },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(getForeign._tag, "SegmentNotFound");
+          assert.strictEqual(updateForeign._tag, "SegmentNotFound");
+          assert.strictEqual(removeForeign._tag, "SegmentNotFound");
+          assert.strictEqual(contactsForeign._tag, "SegmentNotFound");
+          assert.strictEqual(createWithForeignList._tag, "ListNotFound");
+          assert.strictEqual(createWithForeignTag._tag, "TagNotFound");
+          assert.strictEqual(previewWithForeignList._tag, "ListNotFound");
+          assert.strictEqual(previewWithForeignTag._tag, "TagNotFound");
+          assert.strictEqual(updateWithForeignList._tag, "ListNotFound");
+          assert.strictEqual(
+            campaignCreateWithForeignSegment._tag,
+            "SegmentNotFound"
+          );
+          assert.strictEqual(
+            campaignCreateWithForeignExcludedSegment._tag,
+            "SegmentNotFound"
+          );
+          assert.strictEqual(
+            campaignUpdateWithForeignSegment._tag,
+            "SegmentNotFound"
+          );
+          assert.strictEqual(countWithForeignSegment._tag, "SegmentNotFound");
         })
     );
 

@@ -27,6 +27,7 @@ type CountedPage =
   | "domains"
   | "lists"
   | "providers"
+  | "segments"
   | "suppressions"
   | "tags"
   | "templates";
@@ -65,6 +66,13 @@ const NAV: readonly {
             href: "/contacts",
             label: "All contacts",
             match: isAllContactsPath,
+          },
+          {
+            counted: "segments",
+            href: "/segments",
+            label: "Segments",
+            match: (pathname) =>
+              pathname === "/segments" || pathname.startsWith("/segments/"),
           },
           {
             counted: "tags",

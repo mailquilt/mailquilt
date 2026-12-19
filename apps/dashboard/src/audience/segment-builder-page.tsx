@@ -1,0 +1,1295 @@
+import {
+  Banner,
+  Button,
+  Input,
+  LayerCard,
+  LinkButton,
+  Tabs,
+} from "@cloudflare/kumo";
+import {
+  MAX_SEGMENT_NAME_LENGTH,
+  MAX_SEGMENT_PREDICATES,
+  MAX_SEGMENT_RELATIVE_DAYS,
+  SegmentIdSchema,
+  SegmentName,
+} from "@repo/domain";
+import type {
+  Contact,
+  ContactId,
+  List,
+  Organization,
+  Segment,
+  SegmentDefinition,
+  SegmentId,
+  SegmentMatchMode,
+} from "@repo/domain";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Predicate, Schema } from "effect";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+
+import { matchApiError } from "../api-errors.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
+import { PlusIcon, XIcon } from "../icons/icons.tsx";
+import { useDialog } from "../layout/action-dialog.tsx";
+import { CursorPager } from "../layout/cursor-pager.tsx";
+import type { PageCursor } from "../layout/cursor-pager.tsx";
+import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
+import { PageFrame } from "../layout/page-frame.tsx";
+import { PageHeader } from "../layout/page-header.tsx";
+import { PageAreaLoading } from "../layout/page-states.tsx";
+import { SearchablePicker } from "../layout/searchable-picker.tsx";
+import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
+import { TableRegion } from "../layout/table-region.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
+import {
+  useContactFields,
+  useCreateSegment,
+  useLists,
+  useSegment,
+  useSegmentPreview,
+  useTags,
+  useUpdateSegment,
+} from "./audience-api.ts";
+import { DeleteSegmentDialog } from "./delete-segment-dialog.tsx";
+import { formatCount, formatDay } from "./format.ts";
+import {
+  buildAttributeOptions,
+  compileDraftDefinition,
+  countDraftRules,
+  defaultRuleForAttribute,
+  definitionToDraft,
+  initialDraftDefinition,
+  labelForAttribute,
+  labelForOperator,
+  newDraftId,
+  operatorOptionsFor,
+  valueInputKind,
+} from "./segment-summary.ts";
+import type {
+  AttributeId,
+  DraftDefinition,
+  DraftGroup,
+  DraftRule,
+  SegmentContextData,
+} from "./segment-summary.ts";
+
+const CRUMBS = [{ href: "/segments", label: "Segments" }] as const;
+
+const BUILDER_SUBTITLE =
+  "Evaluated live whenever you browse this segment or start a campaign.";
+
+const PREVIEW_DEBOUNCE_MS = 250;
+
+const OPTED_OUT_OPTIONS: readonly SearchablePickerOption[] = [
+  { id: "false", label: "Not opted out" },
+  { id: "true", label: "Opted out" },
+];
+
+const BOOLEAN_OPTIONS: readonly SearchablePickerOption[] = [
+  { id: "true", label: "True" },
+  { id: "false", label: "False" },
+];
+
+const ADDRESS_FLAG_OPTIONS: readonly SearchablePickerOption[] = [
+  { id: "disposable", label: "Disposable" },
+  { id: "no_mx", label: "No MX record" },
+  { id: "role", label: "Role address" },
+];
+
+const decodeSegmentName = Schema.decodeUnknownOption(SegmentName);
+
+const saveSegmentFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t save this segment. Check your connection, then try again.",
+    overrides: {
+      InsufficientScope:
+        "You don’t have permission to save segments in this organization.",
+      InvalidSegmentDefinition: (err) =>
+        Predicate.hasProperty(err, "detail") &&
+        Predicate.isString(err.detail) &&
+        err.detail !== ""
+          ? err.detail
+          : "Check the segment rules and try again.",
+      ListNotFound: "A list referenced in these rules was deleted.",
+      OrganizationNotFound: "This organization is no longer available.",
+      SegmentNotFound:
+        "This segment no longer exists. Someone may have deleted it.",
+      TagNotFound: "A tag referenced in these rules was deleted.",
+    },
+  });
+
+const PickerRuleValueControl = ({
+  context,
+  kind,
+  onChange,
+  value,
+}: {
+  context: SegmentContextData;
+  kind: "address_flag" | "list" | "tag" | "opted_out" | "boolean";
+  onChange: (value: string) => void;
+  value: string;
+}) => {
+  const listOptions = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      context.lists.map((list) => ({
+        detail: `${formatCount(list.subscriptions.subscribed)} subscribed`,
+        id: list.id,
+        label: list.name,
+      })),
+    [context.lists]
+  );
+
+  const tagOptions = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      context.tags.map((tag) => ({
+        detail: `${formatCount(tag.contactCount)}`,
+        id: tag.id,
+        label: tag.name,
+      })),
+    [context.tags]
+  );
+
+  if (kind === "list") {
+    const selected = context.lists.find((list) => list.id === value);
+
+    return (
+      <SearchablePicker
+        emptyMessage="No matching lists"
+        itemPlural="lists"
+        itemSingular="list"
+        label="List"
+        mode="single"
+        onSelect={onChange}
+        options={listOptions}
+        searchPlaceholder="Search lists…"
+        triggerClassName="h-9 max-sm:w-full sm:min-w-[10rem] sm:max-w-[16rem] sm:flex-1 text-sm"
+        triggerDataEmpty={selected === undefined}
+        triggerValue={selected?.name ?? "Choose list"}
+        value={value === "" ? undefined : value}
+      />
+    );
+  }
+
+  if (kind === "tag") {
+    const selected = context.tags.find((tag) => tag.id === value);
+
+    return (
+      <SearchablePicker
+        emptyMessage="No matching tags"
+        itemPlural="tags"
+        itemSingular="tag"
+        label="Tag"
+        mode="single"
+        onSelect={onChange}
+        options={tagOptions}
+        searchPlaceholder="Search tags…"
+        triggerClassName="h-9 max-sm:w-full sm:min-w-[10rem] sm:max-w-[16rem] sm:flex-1 text-sm"
+        triggerDataEmpty={selected === undefined}
+        triggerValue={selected?.name ?? "Choose tag"}
+        value={value === "" ? undefined : value}
+      />
+    );
+  }
+
+  if (kind === "opted_out") {
+    const label =
+      OPTED_OUT_OPTIONS.find((item) => item.id === value)?.label ??
+      "Not opted out";
+
+    return (
+      <SearchablePicker
+        label="Opt-out value"
+        mode="single"
+        onSelect={onChange}
+        options={OPTED_OUT_OPTIONS}
+        searchPlaceholder="Search…"
+        triggerClassName="h-9 max-sm:w-full sm:min-w-[9rem] text-sm"
+        triggerValue={label}
+        value={value}
+      />
+    );
+  }
+
+  if (kind === "address_flag") {
+    const label =
+      ADDRESS_FLAG_OPTIONS.find((item) => item.id === value)?.label ??
+      "Choose flag";
+
+    return (
+      <SearchablePicker
+        label="Address flag value"
+        mode="single"
+        onSelect={onChange}
+        options={ADDRESS_FLAG_OPTIONS}
+        searchPlaceholder="Search flags…"
+        triggerClassName="h-9 max-sm:w-full sm:min-w-[9.5rem] text-sm"
+        triggerDataEmpty={value === ""}
+        triggerValue={label}
+        value={value === "" ? undefined : value}
+      />
+    );
+  }
+
+  const label =
+    BOOLEAN_OPTIONS.find((item) => item.id === value)?.label ?? "True";
+
+  return (
+    <SearchablePicker
+      label="Boolean value"
+      mode="single"
+      onSelect={onChange}
+      options={BOOLEAN_OPTIONS}
+      searchPlaceholder="Search…"
+      triggerClassName="h-9 max-sm:w-full sm:min-w-[7rem] text-sm"
+      triggerValue={label}
+      value={value}
+    />
+  );
+};
+
+const RuleValueControl = ({
+  context,
+  onChange,
+  rule,
+}: {
+  context: SegmentContextData;
+  onChange: (value: string) => void;
+  rule: DraftRule;
+}) => {
+  const kind = valueInputKind(rule.attribute, rule.operator, context.fields);
+
+  if (kind === "none") {
+    return null;
+  }
+
+  if (
+    kind === "address_flag" ||
+    kind === "list" ||
+    kind === "tag" ||
+    kind === "opted_out" ||
+    kind === "boolean"
+  ) {
+    return (
+      <PickerRuleValueControl
+        context={context}
+        kind={kind}
+        onChange={onChange}
+        value={rule.value}
+      />
+    );
+  }
+
+  if (kind === "days") {
+    return (
+      <div className="flex items-center gap-2">
+        <Input
+          aria-label="Days"
+          className="h-9 w-24 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg"
+          max={MAX_SEGMENT_RELATIVE_DAYS}
+          min={1}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder="30"
+          type="number"
+          value={rule.value}
+        />
+        <span className="text-sm text-kumo-subtle">
+          {rule.operator === "more_than_days_ago" ? "days ago" : "days"}
+        </span>
+      </div>
+    );
+  }
+
+  if (kind === "count" || kind === "number") {
+    return (
+      <Input
+        aria-label="Value"
+        className="h-9 w-28 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg"
+        min={kind === "count" ? 0 : undefined}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={kind === "count" ? "1" : "0"}
+        step={kind === "count" ? "1" : "any"}
+        type="number"
+        value={rule.value}
+      />
+    );
+  }
+
+  if (kind === "date") {
+    return (
+      <Input
+        aria-label="Date"
+        className="h-9 w-40 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg"
+        onChange={(event) => onChange(event.target.value)}
+        type="date"
+        value={rule.value}
+      />
+    );
+  }
+
+  return (
+    <Input
+      aria-label="Value"
+      className="h-9 text-sm max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg"
+      onChange={(event) => onChange(event.target.value)}
+      placeholder={rule.attribute === "email" ? "@example.com" : "Enter value"}
+      type="text"
+      value={rule.value}
+    />
+  );
+};
+
+const RuleRow = ({
+  canRemove,
+  context,
+  onChange,
+  onRemove,
+  rule,
+}: {
+  canRemove: boolean;
+  context: SegmentContextData;
+  onChange: (next: DraftRule) => void;
+  onRemove: () => void;
+  rule: DraftRule;
+}) => {
+  const attributeOptions = useMemo(
+    () => buildAttributeOptions(context.fields, rule.attribute),
+    [context.fields, rule.attribute]
+  );
+
+  const operatorOptions = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      operatorOptionsFor(rule.attribute, context.fields).map((option) => ({
+        id: option.id,
+        label: option.label,
+      })),
+    [context.fields, rule.attribute]
+  );
+
+  const handleAttributeChange = (nextAttributeId: string) => {
+    // SAFETY: SearchablePicker only yields IDs produced by buildAttributeOptions, which are valid AttributeId values.
+    const nextAttribute = nextAttributeId as AttributeId;
+
+    if (nextAttribute === rule.attribute) {
+      return;
+    }
+
+    onChange(defaultRuleForAttribute(nextAttribute, context, rule.id));
+  };
+
+  const handleOperatorChange = (nextOperator: string) => {
+    const prevKind = valueInputKind(
+      rule.attribute,
+      rule.operator,
+      context.fields
+    );
+
+    const nextKind = valueInputKind(
+      rule.attribute,
+      nextOperator,
+      context.fields
+    );
+
+    let nextValue = rule.value;
+
+    if (nextKind === "none") {
+      nextValue = "";
+    } else if (nextKind !== prevKind) {
+      if (nextKind === "days") {
+        nextValue = "30";
+      } else if (nextKind === "boolean") {
+        nextValue = "true";
+      } else if (nextKind === "opted_out") {
+        nextValue = "false";
+      } else if (nextKind === "address_flag") {
+        nextValue = "disposable";
+      } else {
+        nextValue = "";
+      }
+    }
+
+    onChange({
+      ...rule,
+      operator: nextOperator,
+      value: nextValue,
+    });
+  };
+
+  return (
+    <div className="relative flex flex-col items-stretch gap-2 rounded-lg border border-kumo-hairline bg-kumo-base p-2.5 max-sm:pr-11 sm:flex-row sm:flex-wrap sm:items-center">
+      <SearchablePicker
+        emptyMessage="No matching attributes"
+        itemPlural="attributes"
+        itemSingular="attribute"
+        label="Attribute"
+        mode="single"
+        onSelect={handleAttributeChange}
+        options={attributeOptions}
+        searchPlaceholder="Search attributes…"
+        triggerClassName="h-9 max-sm:w-full sm:min-w-[9.5rem] text-sm"
+        triggerValue={labelForAttribute(rule.attribute, context.fields)}
+        value={rule.attribute}
+      />
+
+      <SearchablePicker
+        emptyMessage="No matching operators"
+        itemPlural="operators"
+        itemSingular="operator"
+        label="Operator"
+        mode="single"
+        onSelect={handleOperatorChange}
+        options={operatorOptions}
+        searchPlaceholder="Search operators…"
+        triggerClassName="h-9 max-sm:w-full sm:min-w-[8.5rem] text-sm"
+        triggerValue={labelForOperator(
+          rule.attribute,
+          rule.operator,
+          context.fields
+        )}
+        value={rule.operator}
+      />
+
+      <RuleValueControl
+        context={context}
+        onChange={(value) => onChange({ ...rule, value })}
+        rule={rule}
+      />
+
+      <button
+        aria-label="Remove condition"
+        className="mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2.5 max-sm:right-2 sm:ml-auto"
+        disabled={!canRemove}
+        onClick={onRemove}
+        type="button"
+      >
+        <XIcon aria-hidden="true" className="size-4" />
+      </button>
+    </div>
+  );
+};
+
+const SubGroupCard = ({
+  canAddMore,
+  canRemoveLeaf,
+  context,
+  group,
+  onAddRule,
+  onChangeMatch,
+  onChangeRule,
+  onRemoveGroup,
+  onRemoveRule,
+  rootMatch,
+}: {
+  canAddMore: boolean;
+  canRemoveLeaf: boolean;
+  context: SegmentContextData;
+  group: DraftGroup;
+  onAddRule: () => void;
+  onChangeMatch: (match: SegmentMatchMode) => void;
+  onChangeRule: (ruleId: string, next: DraftRule) => void;
+  onRemoveGroup: () => void;
+  onRemoveRule: (ruleId: string) => void;
+  rootMatch: SegmentMatchMode;
+}) => (
+  <div className="flex flex-col gap-2.5 rounded-lg border border-l-2 border-kumo-hairline border-l-kumo-line bg-kumo-elevated/50 p-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-medium text-kumo-subtle">
+          {rootMatch === "all" ? "And match" : "Or match"}
+        </span>
+        <Tabs
+          indicatorClassName="mq-tabs-indicator"
+          onValueChange={(value) =>
+            onChangeMatch(value === "any" ? "any" : "all")
+          }
+          size="sm"
+          tabs={[
+            { label: "All", value: "all" },
+            { label: "Any", value: "any" },
+          ]}
+          value={group.match}
+          variant="segmented"
+        />
+      </div>
+      <div className="flex items-center gap-1.5">
+        <Button
+          disabled={!canAddMore}
+          icon={PlusIcon}
+          onClick={onAddRule}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          Condition
+        </Button>
+        <button
+          aria-label="Remove group"
+          className="mq-press flex size-8 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40"
+          disabled={!canRemoveLeaf}
+          onClick={onRemoveGroup}
+          type="button"
+        >
+          <XIcon aria-hidden="true" className="size-4" />
+        </button>
+      </div>
+    </div>
+
+    <div className="flex flex-col gap-2">
+      {group.rules.map((rule) => (
+        <RuleRow
+          canRemove={canRemoveLeaf}
+          context={context}
+          key={rule.id}
+          onChange={(next) => onChangeRule(rule.id, next)}
+          onRemove={() => onRemoveRule(rule.id)}
+          rule={rule}
+        />
+      ))}
+    </div>
+  </div>
+);
+
+const contactListSummary = (
+  contact: Contact,
+  listMap: ReadonlyMap<string, string>
+) => {
+  const names = contact.subscriptions
+    .filter((sub) => sub.status === "subscribed")
+    .map((sub) => listMap.get(sub.listId))
+    .filter((name): name is string => name !== undefined);
+
+  if (names.length === 0) {
+    return "—";
+  }
+
+  return names.join(", ");
+};
+
+const MatchingContactsCard = ({
+  compiled,
+  lists,
+  organizationId,
+}: {
+  compiled: ReturnType<typeof compileDraftDefinition>;
+  lists: readonly List[];
+  organizationId: Organization["id"];
+}) => {
+  const [cursor, setCursor] = useState<{
+    readonly after?: ContactId;
+    readonly before?: ContactId;
+  }>({});
+
+  const compiledDefinition = compiled.ok ? compiled.definition : undefined;
+
+  const [debouncedDefinition, setDebouncedDefinition] = useState<
+    SegmentDefinition | undefined
+  >(compiledDefinition);
+
+  useEffect(() => {
+    if (compiledDefinition === undefined) {
+      return;
+    }
+
+    const handle = window.setTimeout(() => {
+      setDebouncedDefinition(compiledDefinition);
+      setCursor({});
+    }, PREVIEW_DEBOUNCE_MS);
+
+    return () => window.clearTimeout(handle);
+  }, [compiledDefinition]);
+
+  const preview = useSegmentPreview(
+    organizationId,
+    debouncedDefinition,
+    cursor,
+    compiled.ok && debouncedDefinition !== undefined
+  );
+
+  const listMap = useMemo(
+    () => new Map(lists.map((list) => [list.id, list.name])),
+    [lists]
+  );
+
+  const handlePage = (nextCursor: PageCursor<ContactId>) => {
+    setCursor(nextCursor);
+  };
+
+  const countLabel =
+    preview.data === undefined ? null : (
+      <span className="font-normal text-kumo-subtle tabular-nums">
+        {formatCount(preview.data.total)}
+      </span>
+    );
+
+  let subtitle: React.ReactNode = null;
+
+  if (!compiled.ok) {
+    subtitle = "Finish the rules above to preview";
+  } else if (preview.isFetching && preview.data === undefined) {
+    subtitle = "Evaluating…";
+  } else if (preview.data !== undefined) {
+    subtitle = `${formatCount(preview.data.emailable)} emailable (subscribed)`;
+  }
+
+  const body = () => {
+    if (!compiled.ok) {
+      return (
+        <div className="px-4 py-8 text-center text-sm text-kumo-subtle">
+          {compiled.error}
+        </div>
+      );
+    }
+
+    if (failedWithoutRealData(preview)) {
+      return (
+        <LoadFailed
+          onRetry={() => preview.refetch()}
+          retrying={preview.isFetching}
+          title="Matching contacts didn’t load"
+        />
+      );
+    }
+
+    if (preview.data === undefined) {
+      return (
+        <div className="px-4 py-8 text-center text-sm text-kumo-subtle">
+          Evaluating matching contacts…
+        </div>
+      );
+    }
+
+    if (preview.data.contacts.length === 0) {
+      return (
+        <div className="px-4 py-8 text-center text-sm text-kumo-subtle">
+          No contacts match these rules right now.
+        </div>
+      );
+    }
+
+    return (
+      <>
+        <div
+          className={`overflow-x-auto ${preview.isPlaceholderData ? "opacity-60" : ""}`}
+        >
+          <table className="w-full border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-kumo-hairline bg-kumo-elevated text-xs font-medium text-kumo-subtle">
+                <th className="px-4 py-2.5 font-medium" scope="col">
+                  Email
+                </th>
+                <th
+                  className="hidden px-4 py-2.5 font-medium sm:table-cell"
+                  scope="col"
+                >
+                  Lists
+                </th>
+                <th className="px-4 py-2.5 text-right font-medium" scope="col">
+                  Last opened
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-kumo-hairline">
+              {preview.data.contacts.map((contact) => (
+                <tr className="hover:bg-kumo-elevated/60" key={contact.id}>
+                  <td className="px-4 py-2.5 font-medium text-kumo-strong">
+                    <Link
+                      className="hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                      params={{ contactId: contact.id }}
+                      to="/contacts/$contactId"
+                    >
+                      {contact.email}
+                    </Link>
+                  </td>
+                  <td className="hidden max-w-[16rem] truncate px-4 py-2.5 text-kumo-subtle sm:table-cell">
+                    {contactListSummary(contact, listMap)}
+                  </td>
+                  <td className="px-4 py-2.5 text-right whitespace-nowrap text-kumo-subtle tabular-nums">
+                    {contact.engagement.lastOpenedAt === null
+                      ? "Never"
+                      : formatDay(contact.engagement.lastOpenedAt)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {preview.data.previous !== null || preview.data.next !== null ? (
+          <div className="border-t border-kumo-hairline px-4 py-2.5">
+            <CursorPager
+              label="Pages of matching contacts"
+              loading={preview.isPlaceholderData}
+              next={preview.data.next}
+              onPage={handlePage}
+              previous={preview.data.previous}
+              shown={preview.data.contacts.length}
+              start={preview.data.start}
+              total={preview.data.total}
+            />
+          </div>
+        ) : null}
+      </>
+    );
+  };
+
+  return (
+    <LayerCard>
+      <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+        <span className="inline-flex items-center gap-2 text-sm font-medium text-kumo-strong">
+          <span>Matching contacts</span>
+          {countLabel}
+        </span>
+        {subtitle === null ? null : (
+          <span className="text-xs text-kumo-subtle tabular-nums">
+            {subtitle}
+          </span>
+        )}
+      </LayerCard.Secondary>
+      <LayerCard.Primary className="gap-0 p-0">{body()}</LayerCard.Primary>
+    </LayerCard>
+  );
+};
+
+const SegmentBuilderView = ({
+  context,
+  organization,
+  segment,
+}: {
+  context: SegmentContextData;
+  organization: Organization;
+  segment?: Segment;
+}) => {
+  const navigate = useNavigate();
+  const toasts = useConfirmationToast();
+  const create = useCreateSegment(organization.id);
+
+  const update = useUpdateSegment(
+    organization.id,
+    segment?.id ?? SegmentIdSchema.make("seg_00000000000000000000000000")
+  );
+
+  const deleting = useDialog();
+  const deleteButtonRef = useRef<HTMLButtonElement>(null);
+  const nameInputId = useId();
+  const formId = useId();
+
+  const [name, setName] = useState(segment?.name ?? "");
+
+  const [draft, setDraft] = useState<DraftDefinition>(() =>
+    segment === undefined
+      ? initialDraftDefinition(context)
+      : definitionToDraft(segment.definition)
+  );
+
+  const [validationError, setValidationError] = useState<string | undefined>();
+
+  const totalRules = countDraftRules(draft);
+  const canAddMore = totalRules < MAX_SEGMENT_PREDICATES;
+
+  const compiled = useMemo(
+    () => compileDraftDefinition(draft, context),
+    [context, draft]
+  );
+
+  const busy = segment === undefined ? create.isPending : update.isPending;
+  const apiError = segment === undefined ? create.error : update.error;
+
+  const addRootRule = () => {
+    if (!canAddMore) {
+      return;
+    }
+
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: [
+        ...prev.rules,
+        { ...defaultRuleForAttribute("email", context), kind: "rule" },
+      ],
+    }));
+  };
+
+  const addSubGroup = () => {
+    if (!canAddMore) {
+      return;
+    }
+
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: [
+        ...prev.rules,
+        {
+          id: newDraftId("group"),
+          kind: "group",
+          match: prev.match === "all" ? "any" : "all",
+          rules: [defaultRuleForAttribute("email", context)],
+        },
+      ],
+    }));
+  };
+
+  const updateRootRule = (ruleId: string, next: DraftRule) => {
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: prev.rules.map((item) =>
+        item.kind === "rule" && item.id === ruleId
+          ? { ...next, kind: "rule" }
+          : item
+      ),
+    }));
+  };
+
+  const removeRootRule = (ruleId: string) => {
+    if (totalRules <= 1) {
+      return;
+    }
+
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: prev.rules.filter(
+        (item) => !(item.kind === "rule" && item.id === ruleId)
+      ),
+    }));
+  };
+
+  const updateGroupMatch = (groupId: string, match: SegmentMatchMode) => {
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: prev.rules.map((item) =>
+        item.kind === "group" && item.id === groupId ? { ...item, match } : item
+      ),
+    }));
+  };
+
+  const addRuleToGroup = (groupId: string) => {
+    if (!canAddMore) {
+      return;
+    }
+
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: prev.rules.map((item) =>
+        item.kind === "group" && item.id === groupId
+          ? {
+              ...item,
+              rules: [...item.rules, defaultRuleForAttribute("email", context)],
+            }
+          : item
+      ),
+    }));
+  };
+
+  const updateRuleInGroup = (
+    groupId: string,
+    ruleId: string,
+    next: DraftRule
+  ) => {
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: prev.rules.map((item) =>
+        item.kind === "group" && item.id === groupId
+          ? {
+              ...item,
+              rules: item.rules.map((rule) =>
+                rule.id === ruleId ? next : rule
+              ),
+            }
+          : item
+      ),
+    }));
+  };
+
+  const removeRuleInGroup = (groupId: string, ruleId: string) => {
+    if (totalRules <= 1) {
+      return;
+    }
+
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: prev.rules.flatMap((item) => {
+        if (item.kind !== "group" || item.id !== groupId) {
+          return [item];
+        }
+
+        const remaining = item.rules.filter((rule) => rule.id !== ruleId);
+
+        if (remaining.length === 0) {
+          return [];
+        }
+
+        return [{ ...item, rules: remaining }];
+      }),
+    }));
+  };
+
+  const removeGroup = (groupId: string) => {
+    const group = draft.rules.find(
+      (item) => item.kind === "group" && item.id === groupId
+    );
+
+    if (group === undefined || group.kind !== "group") {
+      return;
+    }
+
+    if (totalRules - group.rules.length < 1) {
+      return;
+    }
+
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: prev.rules.filter(
+        (item) => !(item.kind === "group" && item.id === groupId)
+      ),
+    }));
+  };
+
+  const handleSave = (event: React.FormEvent) => {
+    event.preventDefault();
+
+    if (busy) {
+      return;
+    }
+
+    const parsedName = decodeSegmentName(name);
+
+    if (parsedName._tag === "None") {
+      setValidationError(
+        name.trim() === ""
+          ? "Enter a segment name."
+          : `Use at most ${MAX_SEGMENT_NAME_LENGTH} characters for the segment name.`
+      );
+
+      return;
+    }
+
+    if (!compiled.ok) {
+      setValidationError(compiled.error);
+
+      return;
+    }
+
+    setValidationError(undefined);
+
+    const payload = {
+      definition: compiled.definition,
+      name: parsedName.value,
+    };
+
+    if (segment === undefined) {
+      create.mutate(payload, {
+        onSuccess: (created) => {
+          toasts.add({ title: `Created ${created.name}` });
+          navigate({
+            params: { segmentId: created.id },
+            to: "/segments/$segmentId",
+          });
+        },
+      });
+    } else {
+      update.mutate(payload, {
+        onSuccess: (updated) => {
+          toasts.add({ title: `Saved ${updated.name}` });
+        },
+      });
+    }
+  };
+
+  const headingTitle =
+    name.trim() === "" ? (segment?.name ?? "New segment") : name.trim();
+
+  const errorBanner =
+    validationError ??
+    (apiError === null ? undefined : saveSegmentFailureMessage(apiError));
+
+  return (
+    <PageFrame>
+      <div className="mq-capped flex flex-col gap-5">
+        <PageHeader
+          actions={
+            <>
+              {segment === undefined ? null : (
+                <Button
+                  onClick={() => deleting.setOpen(true)}
+                  ref={deleteButtonRef}
+                  type="button"
+                  variant="secondary"
+                >
+                  Delete
+                </Button>
+              )}
+              <Button
+                aria-busy={busy}
+                form={formId}
+                type="submit"
+                variant="primary"
+              >
+                {busy ? "Saving…" : "Save segment"}
+              </Button>
+            </>
+          }
+          crumbs={CRUMBS}
+          description={BUILDER_SUBTITLE}
+          title={headingTitle}
+          titleRunsToActions
+        />
+
+        <form
+          className="flex flex-col gap-5"
+          id={formId}
+          noValidate
+          onSubmit={handleSave}
+        >
+          {errorBanner === undefined ? null : (
+            <Banner role="alert" title={errorBanner} variant="error" />
+          )}
+
+          <LayerCard>
+            <LayerCard.Secondary className="flex-wrap justify-between gap-3">
+              <div className="flex min-w-[14rem] flex-1 items-center gap-2.5">
+                <label
+                  className="shrink-0 text-sm font-medium text-kumo-default"
+                  htmlFor={nameInputId}
+                  id={`${nameInputId}-label`}
+                >
+                  Name
+                </label>
+                <Input
+                  aria-labelledby={`${nameInputId}-label`}
+                  autoComplete="off"
+                  className="h-9 max-w-xs flex-1 text-sm max-sm:text-lg pointer-coarse:text-lg"
+                  id={nameInputId}
+                  maxLength={MAX_SEGMENT_NAME_LENGTH}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    setValidationError(undefined);
+                  }}
+                  placeholder="Active wholesale readers"
+                  type="text"
+                  value={name}
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-kumo-subtle">Match</span>
+                <Tabs
+                  indicatorClassName="mq-tabs-indicator"
+                  onValueChange={(value) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      match: value === "any" ? "any" : "all",
+                    }))
+                  }
+                  size="sm"
+                  tabs={[
+                    { label: "All rules", value: "all" },
+                    { label: "Any rule", value: "any" },
+                  ]}
+                  value={draft.match}
+                  variant="segmented"
+                />
+              </div>
+            </LayerCard.Secondary>
+
+            <LayerCard.Primary className="flex flex-col gap-2.5 p-4">
+              {draft.rules.map((item) => {
+                if (item.kind === "group") {
+                  return (
+                    <SubGroupCard
+                      canAddMore={canAddMore}
+                      canRemoveLeaf={totalRules > 1}
+                      context={context}
+                      group={item}
+                      key={item.id}
+                      onAddRule={() => addRuleToGroup(item.id)}
+                      onChangeMatch={(match) =>
+                        updateGroupMatch(item.id, match)
+                      }
+                      onChangeRule={(ruleId, next) =>
+                        updateRuleInGroup(item.id, ruleId, next)
+                      }
+                      onRemoveGroup={() => removeGroup(item.id)}
+                      onRemoveRule={(ruleId) =>
+                        removeRuleInGroup(item.id, ruleId)
+                      }
+                      rootMatch={draft.match}
+                    />
+                  );
+                }
+
+                return (
+                  <RuleRow
+                    canRemove={totalRules > 1}
+                    context={context}
+                    key={item.id}
+                    onChange={(next) => updateRootRule(item.id, next)}
+                    onRemove={() => removeRootRule(item.id)}
+                    rule={item}
+                  />
+                );
+              })}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    disabled={!canAddMore}
+                    icon={PlusIcon}
+                    onClick={addRootRule}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    Add condition
+                  </Button>
+                  <Button
+                    disabled={!canAddMore}
+                    icon={PlusIcon}
+                    onClick={addSubGroup}
+                    size="sm"
+                    type="button"
+                    variant="ghost"
+                  >
+                    Add group
+                  </Button>
+                </div>
+                <span className="text-xs text-kumo-subtle tabular-nums">
+                  {totalRules} of {MAX_SEGMENT_PREDICATES} rules (max depth 2)
+                </span>
+              </div>
+            </LayerCard.Primary>
+          </LayerCard>
+        </form>
+
+        <MatchingContactsCard
+          compiled={compiled}
+          lists={context.lists}
+          organizationId={organization.id}
+        />
+
+        <DeleteSegmentDialog
+          finalFocus={deleteButtonRef}
+          key={deleting.key}
+          onDeleted={() => navigate({ to: "/segments" })}
+          onExited={deleting.handleExited}
+          onOpenChange={deleting.handleOpenChange}
+          open={deleting.open}
+          organization={organization}
+          segment={segment}
+        />
+      </div>
+    </PageFrame>
+  );
+};
+
+const useSegmentBuilderContext = (organizationId: Organization["id"]) => {
+  const lists = useLists(organizationId);
+  const tags = useTags(organizationId);
+  const fields = useContactFields(organizationId);
+
+  const loading = [lists, tags, fields].some(loadingFirstTime);
+
+  const context = useMemo<SegmentContextData>(
+    () => ({
+      fields: fields.data ?? [],
+      lists: lists.data ?? [],
+      tags: tags.data ?? [],
+    }),
+    [fields.data, lists.data, tags.data]
+  );
+
+  return { context, fields, lists, loading, tags };
+};
+
+/** Creates a new Segment with live rule preview. */
+export const NewSegmentPage = ({
+  organization,
+}: {
+  organization: Organization;
+}) => {
+  const { context, loading } = useSegmentBuilderContext(organization.id);
+
+  if (loading) {
+    return <PageAreaLoading label="Loading segment builder" />;
+  }
+
+  return <SegmentBuilderView context={context} organization={organization} />;
+};
+
+/** Views and edits an existing saved Segment with live matching contacts preview. */
+export const SegmentDetailPage = ({
+  organization,
+  segmentId,
+}: {
+  organization: Organization;
+  segmentId: SegmentId;
+}) => {
+  const segment = useSegment(organization.id, segmentId);
+
+  const { context, loading: contextLoading } = useSegmentBuilderContext(
+    organization.id
+  );
+
+  if (loadingFirstTime(segment) || contextLoading) {
+    return <PageAreaLoading label="Loading segment" />;
+  }
+
+  if (segment.data === null) {
+    return (
+      <PageFrame>
+        <div className="mq-capped">
+          <PageHeader
+            crumbs={CRUMBS}
+            description={BUILDER_SUBTITLE}
+            title="Segment"
+          />
+          <TableRegion bordered label="Segment">
+            <EmptyState
+              actions={
+                <LinkButton href="/segments" variant="primary">
+                  Go to Segments
+                </LinkButton>
+              }
+              description={`${organization.name} has no such segment. It may have been deleted, or the link is out of date.`}
+              title="This segment isn’t here"
+            />
+          </TableRegion>
+        </div>
+      </PageFrame>
+    );
+  }
+
+  if (segment.data === undefined) {
+    return (
+      <PageFrame>
+        <div className="mq-capped">
+          <PageHeader
+            crumbs={CRUMBS}
+            description={BUILDER_SUBTITLE}
+            title="Segment"
+          />
+          <TableRegion bordered label="Segment">
+            <LoadFailed
+              onRetry={() => segment.refetch()}
+              retrying={segment.isFetching}
+              title="This segment didn’t load"
+            />
+          </TableRegion>
+        </div>
+      </PageFrame>
+    );
+  }
+
+  return (
+    <SegmentBuilderView
+      context={context}
+      key={segment.data.id}
+      organization={organization}
+      segment={segment.data}
+    />
+  );
+};

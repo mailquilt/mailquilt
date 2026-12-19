@@ -1,298 +1,52 @@
-import { Button } from "@cloudflare/kumo";
-import { MAX_CAMPAIGN_LISTS } from "@repo/domain";
-import type { List, ListId, OrganizationId } from "@repo/domain";
-import type { AnyFieldApi } from "@tanstack/react-form";
+import { Button, LayerCard } from "@cloudflare/kumo";
 import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+  ListIdSchema,
+  MAX_CAMPAIGN_LISTS,
+  MAX_CAMPAIGN_SEGMENTS,
+  SegmentIdSchema,
+} from "@repo/domain";
+import type {
+  List,
+  ListId,
+  OrganizationId,
+  Segment,
+  SegmentId,
+} from "@repo/domain";
+import type { AnyFieldApi } from "@tanstack/react-form";
+import { useId, useLayoutEffect, useMemo, useRef } from "react";
 
 import { failedWithoutRealData } from "../api.ts";
 import { formatCount } from "../audience/format.ts";
 import { useFieldError } from "../forms/field-error.tsx";
-import { MinusIcon } from "../icons/icons.tsx";
-import { SearchablePickerList } from "../layout/searchable-picker.tsx";
+import { PlusIcon, XIcon } from "../icons/icons.tsx";
+import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
-import { CampaignBlock } from "./campaign-status.tsx";
 import { useRecipientCount } from "./campaigns-api.ts";
 
-const subscribed = (count: number) =>
-  count === 0 ? "No one subscribed" : `${formatCount(count)} subscribed`;
+const LIST_PREFIX = "list:";
+const SEGMENT_PREFIX = "segment:";
 
-const inListOrder = (lists: readonly List[], chosen: ReadonlySet<string>) =>
-  lists.flatMap((list) => (chosen.has(list.id) ? [list.id] : []));
+const encodeListOption = (id: string) => `${LIST_PREFIX}${id}`;
+const encodeSegmentOption = (id: string) => `${SEGMENT_PREFIX}${id}`;
 
-const SelectionSummary = ({
-  count,
-  onClear,
-}: {
-  count: number;
-  onClear: () => void;
-}) =>
-  count === 0 ? null : (
-    <div className="flex items-center justify-between text-xs text-kumo-subtle">
-      <span className="tabular-nums">
-        {formatCount(count)} {count === 1 ? "list" : "lists"} selected
-      </span>
-      <button
-        className="cursor-pointer font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
-        onClick={onClear}
-        type="button"
-      >
-        Clear selection
-      </button>
-    </div>
-  );
-
-const GroupError = ({
-  id,
-  message,
-  submissions,
-}: {
-  id: string;
-  message: string | undefined;
-  submissions: number;
-}) =>
-  message === undefined ? null : (
-    <p
-      className="text-sm text-kumo-danger"
-      id={id}
-      key={submissions}
-      role="alert"
-    >
-      {message}
-    </p>
-  );
-
-/**
- * "Who gets it": a checklist of the Organization's Lists to send to, and
- * behind "Leave out a list", a checklist of the others to leave out. A List is
- * in one or the other, never both: ticking a left-out List to send to takes
- * it out of Leave out. With one List there's nothing to leave out, so the
- * button isn't there.
- */
-export const ListChecklists = ({
-  leaveOut,
-  lists,
-  sendTo,
-}: {
-  leaveOut: AnyFieldApi;
-  lists: readonly List[];
-  sendTo: AnyFieldApi;
-}) => {
-  const sendToIds: readonly string[] = sendTo.state.value;
-  const leaveOutIds: readonly string[] = leaveOut.state.value;
-  const [open, setOpen] = useState(leaveOutIds.length > 0);
-  const justOpened = useRef(false);
-  const leaveOutGroup = useRef<HTMLFieldSetElement>(null);
-  const sendToError = useFieldError(sendTo);
-  const leaveOutError = useFieldError(leaveOut);
-  const sendToErrorId = useId();
-  const leaveOutErrorId = useId();
-
-  const others = useMemo(
-    () => lists.filter((list) => !sendToIds.includes(list.id)),
-    [lists, sendToIds]
-  );
-
-  const sendToOptions = useMemo<readonly SearchablePickerOption[]>(
-    () =>
-      lists.map((list) => ({
-        detail: leaveOutIds.includes(list.id)
-          ? "Left out below"
-          : subscribed(list.subscriptions.subscribed),
-        id: list.id,
-        label: list.name,
-      })),
-    [leaveOutIds, lists]
-  );
-
-  const leaveOutOptions = useMemo<readonly SearchablePickerOption[]>(
-    () =>
-      others.map((list) => ({
-        detail: subscribed(list.subscriptions.subscribed),
-        id: list.id,
-        label: list.name,
-      })),
-    [others]
-  );
-
-  // WARNING: "Leave out a list" leaves the page as it opens, so focus moves on purpose to what it opened; otherwise it drops to the page.
-  useEffect(() => {
-    if (!open || !justOpened.current) {
-      return;
-    }
-
-    justOpened.current = false;
-
-    const group = leaveOutGroup.current;
-
-    (
-      group?.querySelector<HTMLElement>('[role="combobox"]') ??
-      group?.querySelector<HTMLElement>("legend")
-    )?.focus();
-  }, [open]);
-
-  const toggleSendTo = (id: string) => {
-    const chosen = new Set(sendToIds);
-    const adding = !chosen.has(id);
-
-    if (adding) {
-      chosen.add(id);
-    } else {
-      chosen.delete(id);
-    }
-
-    sendTo.handleChange(inListOrder(lists, chosen));
-
-    if (adding && leaveOutIds.includes(id)) {
-      leaveOut.handleChange(leaveOutIds.filter((other) => other !== id));
-    }
-  };
-
-  const toggleLeaveOut = (id: string) => {
-    const chosen = new Set(leaveOutIds);
-
-    if (chosen.has(id)) {
-      chosen.delete(id);
-    } else {
-      chosen.add(id);
-    }
-
-    leaveOut.handleChange(inListOrder(lists, chosen));
-  };
-
-  let leaveOutPart: React.ReactNode = (
-    <div>
-      <Button
-        icon={MinusIcon}
-        onClick={() => {
-          justOpened.current = true;
-          setOpen(true);
-        }}
-        variant="secondary"
-      >
-        Leave out a list
-      </Button>
-    </div>
-  );
-
-  if (lists.length === 1) {
-    leaveOutPart = null;
-  } else if (open) {
-    leaveOutPart = (
-      <fieldset
-        aria-describedby={
-          leaveOutError.message === undefined ? undefined : leaveOutErrorId
-        }
-        className="flex flex-col gap-2"
-        ref={leaveOutGroup}
-      >
-        <legend
-          className="mb-0.5 text-base font-medium text-kumo-default outline-none"
-          tabIndex={-1}
-        >
-          Leave out
-        </legend>
-        <p className="mb-1.5 text-sm text-pretty text-kumo-subtle">
-          Anyone who is or was on these lists won’t get it, even if they’re on a
-          list above.
-        </p>
-        {others.length === 0 ? (
-          <p className="text-sm text-kumo-subtle">
-            Every list is chosen above.
-          </p>
-        ) : (
-          <div
-            className="mq-pick gap-2 p-3"
-            data-invalid={leaveOutError.message === undefined ? undefined : ""}
-          >
-            <SearchablePickerList
-              emptyMessage="No matching lists"
-              inputName={leaveOut.name}
-              invalid={leaveOutError.message !== undefined}
-              itemPlural="lists"
-              itemSingular="list"
-              label="Leave out lists"
-              maxHeight={240}
-              mode="multiple"
-              onSelect={toggleLeaveOut}
-              options={leaveOutOptions}
-              searchPlaceholder="Search lists"
-              values={leaveOutIds}
-            />
-            <SelectionSummary
-              count={leaveOutIds.length}
-              onClear={() => leaveOut.handleChange([])}
-            />
-          </div>
-        )}
-        <GroupError
-          id={leaveOutErrorId}
-          message={leaveOutError.message}
-          submissions={leaveOutError.submissions}
-        />
-      </fieldset>
-    );
+const decodeAudienceOption = (encoded: string) => {
+  if (encoded.startsWith(SEGMENT_PREFIX)) {
+    return {
+      id: encoded.slice(SEGMENT_PREFIX.length),
+      kind: "segment" as const,
+    };
   }
 
-  return (
-    <>
-      <fieldset
-        aria-describedby={
-          sendToError.message === undefined ? undefined : sendToErrorId
-        }
-        className="flex flex-col gap-2"
-      >
-        <legend className="mb-2 text-base font-medium text-kumo-default">
-          Send to
-        </legend>
-        <div
-          className="mq-pick gap-2 p-3"
-          data-invalid={sendToError.message === undefined ? undefined : ""}
-        >
-          <SearchablePickerList
-            emptyMessage="No matching lists"
-            inputName={sendTo.name}
-            invalid={sendToError.message !== undefined}
-            itemPlural="lists"
-            itemSingular="list"
-            label="Send to lists"
-            maxHeight={240}
-            mode="multiple"
-            onSelect={toggleSendTo}
-            options={sendToOptions}
-            searchPlaceholder="Search lists"
-            values={sendToIds}
-          />
-          <SelectionSummary
-            count={sendToIds.length}
-            onClear={() => sendTo.handleChange([])}
-          />
-        </div>
-        <GroupError
-          id={sendToErrorId}
-          message={sendToError.message}
-          submissions={sendToError.submissions}
-        />
-      </fieldset>
-      {leaveOutPart}
-    </>
-  );
+  return {
+    id: encoded.slice(LIST_PREFIX.length),
+    kind: "list" as const,
+  };
 };
 
-const Spinner = () => <span aria-hidden="true" className="mq-spin" />;
-
-const contactsWouldGetIt = (count: number) => (
-  <>
-    <strong className="mq-reach-number">{formatCount(count)}</strong>{" "}
-    {count === 1 ? "contact" : "contacts"} would get it now
-  </>
-);
+const inOrder = <T extends { readonly id: string }>(
+  items: readonly T[],
+  chosen: ReadonlySet<string>
+) => items.flatMap((item) => (chosen.has(item.id) ? [item.id] : []));
 
 /**
  * Whether the recipient count failed: also while it's asked for again, when
@@ -351,110 +105,582 @@ export const TryAgain = ({
   );
 };
 
-/**
- * How many Contacts the Lists chosen reach now, under the checklists, from
- * the same count the send uses. While a change is counted, the last number
- * stays, dimmed and said to be counting; it's never shown as current. When
- * it can't be counted, the draft can still be saved.
- */
-export const ReachLine = ({
+const AudienceChip = ({
+  count,
+  kind,
+  name,
+  onRemove,
+}: {
+  count?: number;
+  kind: "List" | "Segment";
+  name: string;
+  onRemove: () => void;
+}) => (
+  <span className="inline-flex max-w-full items-center gap-1.5 rounded border border-kumo-hairline bg-kumo-elevated px-2 py-1 text-sm text-kumo-strong">
+    <span className="shrink-0 text-xs font-medium text-kumo-subtle">
+      {kind}
+    </span>
+    <span className="min-w-0 truncate">{name}</span>
+    {count === undefined ? null : (
+      <span className="shrink-0 text-xs text-kumo-subtle tabular-nums">
+        {formatCount(count)}
+      </span>
+    )}
+    <button
+      aria-label={`Remove ${kind.toLowerCase()} ${name}`}
+      className="mq-press -mr-0.5 flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+      onClick={onRemove}
+      type="button"
+    >
+      <XIcon aria-hidden="true" className="size-3.5" />
+    </button>
+  </span>
+);
+
+const GroupError = ({
+  id,
+  message,
+  submissions,
+}: {
+  id: string;
+  message: string | undefined;
+  submissions: number;
+}) =>
+  message === undefined ? null : (
+    <p
+      className="text-sm text-kumo-danger"
+      id={id}
+      key={submissions}
+      role="alert"
+    >
+      {message}
+    </p>
+  );
+
+const AudienceReachStatus = ({
   excludedListIds,
+  excludedSegmentIds,
   listIds,
-  lists,
   organizationId,
+  segmentIds,
 }: {
   excludedListIds: readonly ListId[];
+  excludedSegmentIds: readonly SegmentId[];
   listIds: readonly ListId[];
-  lists: readonly List[];
   organizationId: OrganizationId;
+  segmentIds: readonly SegmentId[];
 }) => {
-  const count = useRecipientCount(organizationId, { excludedListIds, listIds });
+  const count = useRecipientCount(organizationId, {
+    excludedListIds,
+    excludedSegmentIds,
+    listIds,
+    segmentIds,
+  });
 
-  if (listIds.length === 0) {
-    return null;
+  if (listIds.length === 0 && segmentIds.length === 0) {
+    return (
+      <span className="text-xs text-kumo-subtle">Choose a list or segment</span>
+    );
   }
 
-  let mark: React.ReactNode = <span className="mq-reach-block" />;
-  let main: React.ReactNode;
-  let detail = "Counted again at the moment you send.";
-  let action: React.ReactNode = null;
-  let dimmed = false;
+  const overLimits =
+    listIds.length > MAX_CAMPAIGN_LISTS ||
+    excludedListIds.length > MAX_CAMPAIGN_LISTS ||
+    segmentIds.length > MAX_CAMPAIGN_SEGMENTS ||
+    excludedSegmentIds.length > MAX_CAMPAIGN_SEGMENTS;
 
-  const tooManySendTo = listIds.length > MAX_CAMPAIGN_LISTS;
-  const tooManyExcluded = excludedListIds.length > MAX_CAMPAIGN_LISTS;
-
-  if (tooManySendTo || tooManyExcluded) {
-    mark = <CampaignBlock status="draft" />;
-    main = (
-      <strong className="font-medium text-kumo-strong">
-        Too many lists chosen
-      </strong>
-    );
-
-    if (tooManySendTo && tooManyExcluded) {
-      detail = `Choose at most ${MAX_CAMPAIGN_LISTS} lists to send to and at most ${MAX_CAMPAIGN_LISTS} lists to leave out.`;
-    } else if (tooManySendTo) {
-      detail = `Choose at most ${MAX_CAMPAIGN_LISTS} lists to send to.`;
-    } else {
-      detail = `Choose at most ${MAX_CAMPAIGN_LISTS} lists to leave out.`;
-    }
-  } else if (failedToCount(count)) {
-    mark = <CampaignBlock status="draft" />;
-    main = (
-      <span className="text-kumo-strong">
-        Mailquilt couldn’t count who it goes to.
+  if (overLimits) {
+    return (
+      <span className="text-xs text-kumo-danger">
+        Up to {MAX_CAMPAIGN_LISTS} lists and {MAX_CAMPAIGN_SEGMENTS} segments
       </span>
     );
-    detail =
-      "Check your connection, then try again. You can still save the draft.";
-    action = (
-      <TryAgain
-        className="self-center"
-        onRetry={() => count.refetch()}
-        retrying={count.isFetching}
-      />
-    );
-  } else if (count.isPlaceholderData) {
-    dimmed = true;
-    mark = <Spinner />;
-    main = contactsWouldGetIt(count.data ?? 0);
-    detail = "Counting again for the lists you just changed…";
-  } else if (count.data === undefined) {
-    mark = <Spinner />;
-    main = <span className="text-kumo-subtle">Counting who it goes to…</span>;
-  } else if (count.data === 0) {
-    const anyoneSubscribed = lists.some(
-      (list) => listIds.includes(list.id) && list.subscriptions.subscribed > 0
-    );
+  }
 
-    mark = <CampaignBlock status="draft" />;
-    main = (
-      <strong className="font-medium text-kumo-strong">
-        No one would get it now
-      </strong>
+  if (failedToCount(count)) {
+    return (
+      <span
+        className="inline-flex flex-wrap items-center gap-2 text-xs text-kumo-subtle outline-none"
+        tabIndex={-1}
+      >
+        <span>Couldn’t count recipients</span>
+        <TryAgain
+          onRetry={() => count.refetch()}
+          retrying={count.isFetching}
+          size="xs"
+        />
+      </span>
     );
-    detail = anyoneSubscribed
-      ? "Everyone subscribed to these lists is or was on a list you leave out, stopped all marketing email, or has a suppressed address. You can save the draft, but it can’t be sent until someone would get it."
-      : "No one is subscribed to these lists yet. You can save the draft, but it can’t be sent until someone is.";
-  } else {
-    main = contactsWouldGetIt(count.data);
+  }
+
+  if (count.isPlaceholderData) {
+    return (
+      <span
+        aria-live="polite"
+        className="text-xs text-kumo-subtle tabular-nums opacity-60"
+      >
+        Counting recipients…
+      </span>
+    );
+  }
+
+  if (count.data === undefined) {
+    return (
+      <span aria-live="polite" className="text-xs text-kumo-subtle">
+        Counting recipients…
+      </span>
+    );
+  }
+
+  if (count.data === 0) {
+    return (
+      <span
+        aria-live="polite"
+        className="text-xs font-medium text-kumo-strong tabular-nums"
+      >
+        Will reach 0 subscribed contacts
+      </span>
+    );
   }
 
   return (
-    <div
-      aria-live="polite"
-      className="mq-reach outline-none"
-      data-dimmed={dimmed ? "" : undefined}
-      tabIndex={-1}
-    >
-      <span className="mq-reach-mark">{mark}</span>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="mq-reach-main">{main}</p>
-        <p className="text-sm leading-5 text-pretty text-kumo-subtle">
-          {detail}
-        </p>
-      </div>
-      {action}
-    </div>
+    <span aria-live="polite" className="text-xs text-kumo-subtle tabular-nums">
+      Will reach{" "}
+      <strong className="font-medium text-kumo-strong">
+        {formatCount(count.data)}
+      </strong>{" "}
+      subscribed {count.data === 1 ? "contact" : "contacts"}
+    </span>
+  );
+};
+
+/**
+ * Unified Campaign `Audience` card: live deduplicated reach line in the header,
+ * grouped virtualized `SearchablePicker` controls for **Send to** and **Exclude
+ * (optional)** (up to 20 Lists + 10 Segments each, kept mutually disjoint),
+ * selected square chips with `List` / `Segment` prefix, and the calm
+ * `Segment-only consent boundary` banner when targeting Segments without Lists.
+ */
+export const AudienceCard = ({
+  excludedListsField,
+  excludedSegmentsField,
+  lists,
+  listsField,
+  organizationId,
+  segments,
+  segmentsField,
+}: {
+  excludedListsField: AnyFieldApi;
+  excludedSegmentsField: AnyFieldApi;
+  lists: readonly List[];
+  listsField: AnyFieldApi;
+  organizationId: OrganizationId;
+  segments: readonly Segment[];
+  segmentsField: AnyFieldApi;
+}) => {
+  const sendToListIds: readonly string[] = listsField.state.value;
+  const sendToSegmentIds: readonly string[] = segmentsField.state.value;
+  const excludedListIds: readonly string[] = excludedListsField.state.value;
+
+  const excludedSegmentIds: readonly string[] =
+    excludedSegmentsField.state.value;
+
+  const listsError = useFieldError(listsField);
+  const segmentsError = useFieldError(segmentsField);
+  const excludedListsError = useFieldError(excludedListsField);
+  const excludedSegmentsError = useFieldError(excludedSegmentsField);
+
+  const sendToErrorId = useId();
+  const excludeErrorId = useId();
+
+  const sendToError =
+    listsError.message === undefined ? segmentsError : listsError;
+
+  const excludeError =
+    excludedListsError.message === undefined
+      ? excludedSegmentsError
+      : excludedListsError;
+
+  const listById = useMemo(
+    () => new Map<string, List>(lists.map((list) => [list.id, list])),
+    [lists]
+  );
+
+  const segmentById = useMemo(
+    () =>
+      new Map<string, Segment>(
+        segments.map((segment) => [segment.id, segment])
+      ),
+    [segments]
+  );
+
+  const sendToValues = useMemo(
+    () => [
+      ...sendToListIds.map(encodeListOption),
+      ...sendToSegmentIds.map(encodeSegmentOption),
+    ],
+    [sendToListIds, sendToSegmentIds]
+  );
+
+  const excludeValues = useMemo(
+    () => [
+      ...excludedListIds.map(encodeListOption),
+      ...excludedSegmentIds.map(encodeSegmentOption),
+    ],
+    [excludedListIds, excludedSegmentIds]
+  );
+
+  const sendToOptions = useMemo<readonly SearchablePickerOption[]>(() => {
+    const options: SearchablePickerOption[] = [];
+
+    for (const list of lists) {
+      const excluded = excludedListIds.includes(list.id);
+
+      options.push({
+        detail: excluded
+          ? "Excluded below"
+          : formatCount(list.subscriptions.subscribed),
+        group: "Lists",
+        id: encodeListOption(list.id),
+        label: list.name,
+        searchText: `list ${list.name}`,
+      });
+    }
+
+    for (const segment of segments) {
+      const excluded = excludedSegmentIds.includes(segment.id);
+
+      options.push({
+        detail: excluded ? "Excluded below" : "Live rules",
+        group: "Segments",
+        id: encodeSegmentOption(segment.id),
+        label: segment.name,
+        searchText: `segment ${segment.name}`,
+      });
+    }
+
+    return options;
+  }, [excludedListIds, excludedSegmentIds, lists, segments]);
+
+  const excludeOptions = useMemo<readonly SearchablePickerOption[]>(() => {
+    const options: SearchablePickerOption[] = [];
+
+    for (const list of lists) {
+      if (sendToListIds.includes(list.id)) {
+        continue;
+      }
+
+      options.push({
+        detail: formatCount(list.subscriptions.subscribed),
+        group: "Lists",
+        id: encodeListOption(list.id),
+        label: list.name,
+        searchText: `list ${list.name}`,
+      });
+    }
+
+    for (const segment of segments) {
+      if (sendToSegmentIds.includes(segment.id)) {
+        continue;
+      }
+
+      options.push({
+        detail: "Live rules",
+        group: "Segments",
+        id: encodeSegmentOption(segment.id),
+        label: segment.name,
+        searchText: `segment ${segment.name}`,
+      });
+    }
+
+    return options;
+  }, [lists, segments, sendToListIds, sendToSegmentIds]);
+
+  const toggleSendTo = (encoded: string) => {
+    const { id, kind } = decodeAudienceOption(encoded);
+
+    if (kind === "list") {
+      const chosen = new Set(sendToListIds);
+      const adding = !chosen.has(id);
+
+      if (adding) {
+        chosen.add(id);
+      } else {
+        chosen.delete(id);
+      }
+
+      listsField.handleChange(inOrder(lists, chosen));
+
+      if (adding && excludedListIds.includes(id)) {
+        excludedListsField.handleChange(
+          excludedListIds.filter((other) => other !== id)
+        );
+      }
+
+      return;
+    }
+
+    const chosen = new Set(sendToSegmentIds);
+    const adding = !chosen.has(id);
+
+    if (adding) {
+      chosen.add(id);
+    } else {
+      chosen.delete(id);
+    }
+
+    segmentsField.handleChange(inOrder(segments, chosen));
+
+    if (adding && excludedSegmentIds.includes(id)) {
+      excludedSegmentsField.handleChange(
+        excludedSegmentIds.filter((other) => other !== id)
+      );
+    }
+  };
+
+  const toggleExclude = (encoded: string) => {
+    const { id, kind } = decodeAudienceOption(encoded);
+
+    if (kind === "list") {
+      const chosen = new Set(excludedListIds);
+
+      if (chosen.has(id)) {
+        chosen.delete(id);
+      } else {
+        chosen.add(id);
+      }
+
+      excludedListsField.handleChange(inOrder(lists, chosen));
+
+      return;
+    }
+
+    const chosen = new Set(excludedSegmentIds);
+
+    if (chosen.has(id)) {
+      chosen.delete(id);
+    } else {
+      chosen.add(id);
+    }
+
+    excludedSegmentsField.handleChange(inOrder(segments, chosen));
+  };
+
+  const segmentOnly = sendToSegmentIds.length > 0 && sendToListIds.length === 0;
+
+  return (
+    <LayerCard>
+      <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+        <span className="text-sm font-medium text-kumo-strong">Audience</span>
+        <AudienceReachStatus
+          excludedListIds={excludedListIds.map((id) => ListIdSchema.make(id))}
+          excludedSegmentIds={excludedSegmentIds.map((id) =>
+            SegmentIdSchema.make(id)
+          )}
+          listIds={sendToListIds.map((id) => ListIdSchema.make(id))}
+          organizationId={organizationId}
+          segmentIds={sendToSegmentIds.map((id) => SegmentIdSchema.make(id))}
+        />
+      </LayerCard.Secondary>
+
+      <LayerCard.Primary className="flex flex-col gap-3.5 p-4">
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm font-medium text-kumo-default">
+              Send to
+            </span>
+            <SearchablePicker
+              align="end"
+              closeOnSelect={false}
+              contentClassName="w-80"
+              emptyMessage="No matching lists or segments"
+              invalid={sendToError.message !== undefined}
+              itemPlural="audiences"
+              itemSingular="audience"
+              label="Send to lists or segments"
+              mode="multiple"
+              onSelect={toggleSendTo}
+              options={sendToOptions}
+              searchPlaceholder="Search lists and segments…"
+              trigger={
+                <Button
+                  aria-describedby={
+                    sendToError.message === undefined
+                      ? undefined
+                      : sendToErrorId
+                  }
+                  aria-invalid={sendToError.message !== undefined || undefined}
+                  data-invalid={
+                    sendToError.message === undefined ? undefined : ""
+                  }
+                  icon={PlusIcon}
+                  name={listsField.name}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Add list or segment
+                </Button>
+              }
+              values={sendToValues}
+            />
+          </div>
+
+          {sendToListIds.length === 0 && sendToSegmentIds.length === 0 ? (
+            <p className="text-sm text-kumo-subtle">
+              No lists or segments selected yet.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {sendToListIds.map((id) => {
+                const list = listById.get(id);
+
+                if (list === undefined) {
+                  return null;
+                }
+
+                return (
+                  <AudienceChip
+                    count={list.subscriptions.subscribed}
+                    key={id}
+                    kind="List"
+                    name={list.name}
+                    onRemove={() => toggleSendTo(encodeListOption(id))}
+                  />
+                );
+              })}
+              {sendToSegmentIds.map((id) => {
+                const segment = segmentById.get(id);
+
+                if (segment === undefined) {
+                  return null;
+                }
+
+                return (
+                  <AudienceChip
+                    key={id}
+                    kind="Segment"
+                    name={segment.name}
+                    onRemove={() => toggleSendTo(encodeSegmentOption(id))}
+                  />
+                );
+              })}
+            </div>
+          )}
+
+          <GroupError
+            id={sendToErrorId}
+            message={sendToError.message}
+            submissions={sendToError.submissions}
+          />
+        </div>
+
+        <div className="h-px bg-kumo-hairline" />
+
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm font-medium text-kumo-default">
+              Exclude{" "}
+              <span className="font-normal text-kumo-subtle">(optional)</span>
+            </span>
+            <SearchablePicker
+              align="end"
+              closeOnSelect={false}
+              contentClassName="w-80"
+              disabled={excludeOptions.length === 0}
+              emptyMessage="No matching lists or segments"
+              invalid={excludeError.message !== undefined}
+              itemPlural="audiences"
+              itemSingular="audience"
+              label="Exclude lists or segments"
+              mode="multiple"
+              onSelect={toggleExclude}
+              options={excludeOptions}
+              searchPlaceholder="Search lists and segments…"
+              trigger={
+                <Button
+                  disabled={excludeOptions.length === 0}
+                  icon={PlusIcon}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  Exclude list or segment
+                </Button>
+              }
+              values={excludeValues}
+            />
+          </div>
+
+          {excludedListIds.length === 0 && excludedSegmentIds.length === 0 ? (
+            <p className="text-sm text-kumo-subtle">
+              Anyone on an excluded list or matching an excluded segment won’t
+              receive this campaign.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {excludedListIds.map((id) => {
+                const list = listById.get(id);
+
+                if (list === undefined) {
+                  return null;
+                }
+
+                return (
+                  <AudienceChip
+                    count={list.subscriptions.subscribed}
+                    key={id}
+                    kind="List"
+                    name={list.name}
+                    onRemove={() => toggleExclude(encodeListOption(id))}
+                  />
+                );
+              })}
+              {excludedSegmentIds.map((id) => {
+                const segment = segmentById.get(id);
+
+                if (segment === undefined) {
+                  return null;
+                }
+
+                return (
+                  <AudienceChip
+                    key={id}
+                    kind="Segment"
+                    name={segment.name}
+                    onRemove={() => toggleExclude(encodeSegmentOption(id))}
+                  />
+                );
+              })}
+            </div>
+          )}
+
+          <GroupError
+            id={excludeErrorId}
+            message={excludeError.message}
+            submissions={excludeError.submissions}
+          />
+        </div>
+
+        {segmentOnly ? (
+          <div className="flex items-start gap-2.5 rounded-lg border border-kumo-hairline bg-kumo-elevated px-3.5 py-2.5">
+            <span
+              aria-hidden="true"
+              className="mt-1.5 block size-2 shrink-0 rounded-xs bg-(--mq-block-ink)"
+            />
+            <div className="min-w-0 text-sm">
+              <p className="font-medium text-kumo-strong">
+                Segment-only consent boundary
+              </p>
+              <p className="mt-0.5 text-pretty text-kumo-subtle">
+                Only matched contacts with at least one subscribed list will
+                receive this email. Clicking Unsubscribe records an
+                organization-wide opt-out.
+              </p>
+            </div>
+          </div>
+        ) : null}
+      </LayerCard.Primary>
+    </LayerCard>
   );
 };
