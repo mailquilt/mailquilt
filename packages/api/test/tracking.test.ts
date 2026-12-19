@@ -277,6 +277,16 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(report.opened, 1);
           assert.strictEqual(report.clicked, 1);
           assert.isTrue(report.opensInflatedByPrivacyProtection);
+          assert.deepStrictEqual(
+            report.links.map((link) => ({ ...link })),
+            [
+              {
+                totalClicks: 2,
+                uniqueClicks: 1,
+                url: "https://example.com/article?ref=mail&page=2",
+              },
+            ]
+          );
 
           const refreshedContact = yield* client.contacts.get({
             params: { ...params, contactId: contact.id },
@@ -289,19 +299,24 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           const rawEvents = yield* sql<{
             readonly kind: string;
+            readonly url: string | null;
             readonly count: number;
           }>`
-            select kind, count(*)::int as count
+            select kind, url, count(*)::int as count
             from delivery_events
             where campaign_id = ${campaign.id}
               and kind in ('opened', 'clicked')
-            group by kind
+            group by kind, url
             order by kind
           `;
 
           assert.deepStrictEqual(rawEvents, [
-            { count: 2, kind: "clicked" },
-            { count: 2, kind: "opened" },
+            {
+              count: 2,
+              kind: "clicked",
+              url: "https://example.com/article?ref=mail&page=2",
+            },
+            { count: 2, kind: "opened", url: null },
           ]);
 
           const openToken = openPath.slice("/t/o?token=".length);

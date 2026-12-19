@@ -24,6 +24,7 @@ import { Database } from "./database.ts";
 import { isUniqueConstraintViolation } from "./pg-errors.ts";
 import { requireActingRole } from "./require-acting-role.ts";
 import {
+  campaignLinkClicks,
   campaigns,
   campaignTotals,
   contactImports,
@@ -164,6 +165,39 @@ export const OrganizationsLive = Layer.effect(
               select count(*)::int as deleted from removed
             `)
           );
+
+          yield* deleteInBatches(() =>
+            executeBatchDelete(sql`
+              with doomed as (
+                select campaign_id, contact_id, url_hash
+                from campaign_recipient_link_clicks
+                where organization_id = ${organizationId}
+                  and campaign_id in (${campaignIdList})
+                order by campaign_id asc, contact_id asc, url_hash asc
+                limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+              ),
+              removed as (
+                delete from campaign_recipient_link_clicks as crlc
+                using doomed as d
+                where crlc.organization_id = ${organizationId}
+                  and crlc.campaign_id = d.campaign_id
+                  and crlc.contact_id = d.contact_id
+                  and crlc.url_hash = d.url_hash
+                returning 1
+              )
+              select count(*)::int as deleted from removed
+            `)
+          );
+
+          yield* db
+            .delete(campaignLinkClicks)
+            .where(
+              and(
+                eq(campaignLinkClicks.organizationId, organizationId),
+                inArray(campaignLinkClicks.campaignId, campaignIds)
+              )
+            )
+            .pipe(Effect.orDie);
 
           yield* db
             .delete(campaignTotals)

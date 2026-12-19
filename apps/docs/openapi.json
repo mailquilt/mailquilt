@@ -11698,7 +11698,7 @@
           }
         },
         "summary": "Get Campaign report",
-        "description": "Returns delivery and engagement totals for a Campaign (`sent`, `delivered`, `bounced`, `hardBounced`, `softBounced`, `complained`, `unsubscribed`, `opened`, `clicked`, and `opensInflatedByPrivacyProtection`).\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` scope."
+        "description": "Returns delivery and engagement totals for a Campaign (`sent`, `delivered`, `bounced`, `hardBounced`, `softBounced`, `complained`, `unsubscribed`, `opened`, `clicked`, and `opensInflatedByPrivacyProtection`) along with per-link click aggregates (`links`, ordered by `uniqueClicks` descending, then `totalClicks` descending, then `url` ascending).\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` scope."
       }
     },
     "/api/organizations/{organizationId}/campaigns/{campaignId}/duplicate": {
@@ -16830,6 +16830,12 @@
           },
           "opensInflatedByPrivacyProtection": {
             "type": "boolean"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignLinkClickEncoded"
+            }
           }
         },
         "required": [
@@ -16842,8 +16848,30 @@
           "unsubscribed",
           "opened",
           "clicked",
-          "opensInflatedByPrivacyProtection"
+          "opensInflatedByPrivacyProtection",
+          "links"
         ],
+        "additionalProperties": false
+      },
+      "CampaignLinkClickEncoded": {
+        "type": "object",
+        "properties": {
+          "totalClicks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "uniqueClicks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["totalClicks", "uniqueClicks", "url"],
         "additionalProperties": false
       },
       "CampaignOverviewEncoded": {

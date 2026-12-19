@@ -172,6 +172,19 @@ const seedTenantTables = (
       values (${organizationId}, ${campaignId}, ${highVolumeCount})
     `;
     yield* sql`
+      insert into campaign_link_clicks (organization_id, campaign_id, url_hash, url, total_clicks, unique_clicks)
+      values (${organizationId}, ${campaignId}, ${"a".repeat(64)}, 'https://example.com/offer', ${highVolumeCount}, ${highVolumeCount})
+    `;
+    yield* sql`
+      insert into campaign_recipient_link_clicks (organization_id, campaign_id, contact_id, url_hash)
+      select
+        ${organizationId},
+        ${campaignId},
+        ${`cnt_${prefix}_`} || lpad(g::text, 5, '0'),
+        ${"a".repeat(64)}
+      from generate_series(1, ${highVolumeCount}) as g
+    `;
+    yield* sql`
       insert into campaign_recipients (organization_id, campaign_id, contact_id, email, batch, status)
       select
         ${organizationId},
@@ -425,7 +438,9 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 readonly subscriptions: number;
                 readonly confirmation_deliveries: number;
                 readonly campaigns: number;
+                readonly campaign_link_clicks: number;
                 readonly campaign_lists: number;
+                readonly campaign_recipient_link_clicks: number;
                 readonly campaign_recipients: number;
                 readonly campaign_totals: number;
                 readonly delivery_events: number;
@@ -456,7 +471,9 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 (select count(*)::int from subscriptions where organization_id = ${ORG_ID}) as subscriptions,
                 (select count(*)::int from confirmation_deliveries where organization_id = ${ORG_ID}) as confirmation_deliveries,
                 (select count(*)::int from campaigns where organization_id = ${ORG_ID}) as campaigns,
+                (select count(*)::int from campaign_link_clicks where organization_id = ${ORG_ID}) as campaign_link_clicks,
                 (select count(*)::int from campaign_lists where organization_id = ${ORG_ID}) as campaign_lists,
+                (select count(*)::int from campaign_recipient_link_clicks where organization_id = ${ORG_ID}) as campaign_recipient_link_clicks,
                 (select count(*)::int from campaign_recipients where organization_id = ${ORG_ID}) as campaign_recipients,
                 (select count(*)::int from campaign_totals where organization_id = ${ORG_ID}) as campaign_totals,
                 (select count(*)::int from delivery_events where organization_id = ${ORG_ID}) as delivery_events,
@@ -482,6 +499,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               const [orgBCounts] = yield* sql<{
                 readonly organizations: number;
                 readonly contacts: number;
+                readonly campaign_link_clicks: number;
+                readonly campaign_recipient_link_clicks: number;
                 readonly campaign_recipients: number;
                 readonly delivery_events: number;
                 readonly images: number;
@@ -491,6 +510,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               select
                 (select count(*)::int from organizations where id = ${OTHER_ORG_ID}) as organizations,
                 (select count(*)::int from contacts where organization_id = ${OTHER_ORG_ID}) as contacts,
+                (select count(*)::int from campaign_link_clicks where organization_id = ${OTHER_ORG_ID}) as campaign_link_clicks,
+                (select count(*)::int from campaign_recipient_link_clicks where organization_id = ${OTHER_ORG_ID}) as campaign_recipient_link_clicks,
                 (select count(*)::int from campaign_recipients where organization_id = ${OTHER_ORG_ID}) as campaign_recipients,
                 (select count(*)::int from delivery_events where organization_id = ${OTHER_ORG_ID}) as delivery_events,
                 (select count(*)::int from images where organization_id = ${OTHER_ORG_ID}) as images,
@@ -524,7 +545,9 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
           assert.deepStrictEqual(verification.orgACounts, {
             api_keys: 0,
+            campaign_link_clicks: 0,
             campaign_lists: 0,
+            campaign_recipient_link_clicks: 0,
             campaign_recipients: 0,
             campaign_totals: 0,
             campaigns: 0,
@@ -555,6 +578,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
           });
 
           assert.deepStrictEqual(verification.orgBCounts, {
+            campaign_link_clicks: 1,
+            campaign_recipient_link_clicks: 3,
             campaign_recipients: 3,
             contact_import_rows: 3,
             contacts: 3,

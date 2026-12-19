@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { CampaignLinkClick } from "./campaign-link-click.ts";
 import { Count } from "./count.ts";
 
 /**
@@ -11,7 +12,9 @@ import { Count } from "./count.ts";
  * recipients who loaded the tracking pixel or clicked a tracked link.
  * `opensInflatedByPrivacyProtection` is true because Apple Mail Privacy
  * Protection and similar email proxies pre-fetch tracking pixels, inflating
- * reported opens beyond confirmed human opens.
+ * reported opens beyond confirmed human opens. `links` lists per-link click
+ * counts ordered by `uniqueClicks` descending, then `totalClicks` descending,
+ * then `url` ascending.
  */
 export class CampaignReport extends Schema.Class<CampaignReport>(
   "CampaignReport"
@@ -26,4 +29,5 @@ export class CampaignReport extends Schema.Class<CampaignReport>(
   opened: Count,
   clicked: Count,
   opensInflatedByPrivacyProtection: Schema.Boolean,
+  links: Schema.Array(CampaignLinkClick),
 }) {}

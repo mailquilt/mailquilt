@@ -1,12 +1,22 @@
 import { PgClient } from "@effect/sql-pg";
 import { assert, layer } from "@effect/vitest";
-import { DeliveryEventPartitions, PARTITION_MONTHS_AHEAD } from "@repo/core";
+import {
+  DeliveryEventPartitions,
+  PARTITION_MONTHS_AHEAD,
+  recordVerifiedClick,
+} from "@repo/core";
+import {
+  CampaignIdSchema,
+  ContactIdSchema,
+  OrganizationIdSchema,
+} from "@repo/domain";
 import { Effect, Layer, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { DatabaseLive } from "../src/database.ts";
 import { DeliveryEventPartitionsLive } from "../src/delivery-event-partitions.ts";
 import { migrateDatabase } from "../src/migrate.ts";
+import { TrackingEventsLive } from "../src/tracking.ts";
 import { emptyDatabase, PostgresLive } from "./postgres.ts";
 
 const databaseWithCampaign = Effect.gen(function* databaseWithCampaign() {
@@ -31,7 +41,8 @@ const databaseWithCampaign = Effect.gen(function* databaseWithCampaign() {
     DeliveryEventPartitionsLive.pipe(
       Layer.provide(DatabaseLive),
       Layer.provide(client)
-    )
+    ),
+    TrackingEventsLive.pipe(Layer.provide(DatabaseLive), Layer.provide(client))
   );
 });
 
@@ -161,6 +172,115 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             assert.strictEqual(droppedAtOne, 1);
             assert.strictEqual(remainingAfterOne[0]?.count, 2);
             assert.strictEqual(refusedZero._tag, "SqlError");
+          }).pipe(Effect.provide(database));
+        })
+    );
+
+    test.effect(
+      "keeps campaign_link_clicks and recipient link deduplication intact after drop_delivery_event_partitions drops raw click events",
+      () =>
+        Effect.gen(function* survivePartitionDrop() {
+          const database = yield* databaseWithCampaign;
+
+          yield* Effect.gen(function* clickDropAndReclick() {
+            const sql = yield* SqlClient.SqlClient;
+            const partitions = yield* DeliveryEventPartitions;
+
+            const orgId = OrganizationIdSchema.make(
+              "org_01h455vb4pex5vsknk084sn02q"
+            );
+
+            const campaignId = CampaignIdSchema.make(
+              "cmp_01h455vb4pex5vsknk084sn02q"
+            );
+
+            const contactId = ContactIdSchema.make(
+              "cnt_01h455vb4pex5vsknk084sn02q"
+            );
+
+            const url = "https://example.com/durable";
+
+            yield* sql`
+              insert into organizations (id, name)
+              values (${orgId}, 'Durable Org')
+            `;
+            yield* sql`
+              insert into campaigns (id, organization_id, subject, from_email, html)
+              values (${campaignId}, ${orgId}, 'Durable', 'news@acme.example', '<p>Hi</p>')
+            `;
+            yield* sql`
+              insert into contacts (id, organization_id, email)
+              values (${contactId}, ${orgId}, 'reader@example.com')
+            `;
+            yield* sql`
+              insert into campaign_recipients (organization_id, campaign_id, contact_id, email, batch, status)
+              values (${orgId}, ${campaignId}, ${contactId}, 'reader@example.com', 0, 'sent')
+            `;
+
+            yield* recordVerifiedClick({
+              campaignId,
+              contactId,
+              organizationId: orgId,
+              url,
+            });
+
+            yield* createPastPartition(15);
+
+            yield* sql`
+              update delivery_events
+              set occurred_at = date_trunc('month', now() at time zone 'UTC') at time zone 'UTC'
+                - make_interval(months => 15) + interval '12 hours'
+              where campaign_id = ${campaignId}
+            `;
+
+            const dropped = yield* partitions.dropOlderThan(13);
+
+            assert.isAtLeast(dropped, 1);
+
+            const [rawAfterDrop] = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count from delivery_events where campaign_id = ${campaignId}
+            `;
+
+            assert.strictEqual(rawAfterDrop?.count, 0);
+
+            const [afterDrop] = yield* sql<{
+              readonly url: string;
+              readonly total_clicks: number;
+              readonly unique_clicks: number;
+            }>`
+              select url, total_clicks, unique_clicks
+              from campaign_link_clicks
+              where organization_id = ${orgId} and campaign_id = ${campaignId}
+            `;
+
+            assert.deepStrictEqual(afterDrop, {
+              total_clicks: 1,
+              unique_clicks: 1,
+              url,
+            });
+
+            yield* recordVerifiedClick({
+              campaignId,
+              contactId,
+              organizationId: orgId,
+              url,
+            });
+
+            const [afterRepeatClick] = yield* sql<{
+              readonly url: string;
+              readonly total_clicks: number;
+              readonly unique_clicks: number;
+            }>`
+              select url, total_clicks, unique_clicks
+              from campaign_link_clicks
+              where organization_id = ${orgId} and campaign_id = ${campaignId}
+            `;
+
+            assert.deepStrictEqual(afterRepeatClick, {
+              total_clicks: 2,
+              unique_clicks: 1,
+              url,
+            });
           }).pipe(Effect.provide(database));
         })
     );

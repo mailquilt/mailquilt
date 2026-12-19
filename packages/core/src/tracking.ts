@@ -153,7 +153,8 @@ export interface ClickTrackingTarget extends OpenTrackingTarget {
 
 /**
  * Port: records open and click tracking events in Postgres, updating
- * `delivery_events`, `campaign_totals`, and `contact_engagement` in one
+ * `delivery_events`, `campaign_totals`, `campaign_link_clicks`,
+ * `campaign_recipient_link_clicks`, and `contact_engagement` in one
  * transaction scoped to `CurrentOrganization`.
  */
 export class TrackingEvents extends Context.Service<
@@ -165,7 +166,8 @@ export class TrackingEvents extends Context.Service<
     ) => Effect.Effect<void, never, CurrentOrganizationTag>;
     readonly recordClick: (
       campaignId: CampaignId,
-      contactId: ContactId
+      contactId: ContactId,
+      url: string
     ) => Effect.Effect<void, never, CurrentOrganizationTag>;
   }
 >()("@repo/core/TrackingEvents") {}
@@ -379,7 +381,7 @@ export const recordVerifiedClick = (target: ClickTrackingTarget) =>
     const tracking = yield* TrackingEvents;
 
     yield* tracking
-      .recordClick(target.campaignId, target.contactId)
+      .recordClick(target.campaignId, target.contactId, target.url)
       .pipe(inOrganizationOf(target));
   });
 
