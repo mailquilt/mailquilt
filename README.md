@@ -6,19 +6,20 @@ It runs anywhere Docker runs, backed by Postgres and optional S3-compatible obje
 
 ## Status
 
-**v0.2.0** is Mailquilt's latest open-source release (Phase 2 Core part 1: Audience, Tags, Segments & Switcher Imports). See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) for what comes next.
+**v0.3.0** is Mailquilt's latest open-source release (Phase 2 Core part 2: Events, Incoming Webhooks, Transactional Messages, Tracking & Core Automations). See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) for what comes next.
 
 What works today:
 
 - First-run setup, which creates the instance admin. Sign-up is invite-only by default, with email verification, magic links, optional Google/GitHub OAuth, password reset, Have I Been Pwned checks, and optional TOTP two-factor sign-in.
-- Organizations with role-based access (`owner`, `admin`, `member`), signed invitations, security event logs, and scoped Bearer API keys (`mq_…`) with a generated OpenAPI 3.1 spec (129 operations).
-- Contacts (detail pages, email editing, manual Subscription actions, safe deletion, append-only consent logs, per-Contact GDPR JSON exports, typed custom fields), Lists (detail pages, double opt-in, hosted signup forms), flat Tags with bulk actions, live-SQL Segments, and Suppressions.
+- Organizations with role-based access (`owner`, `admin`, `member`), signed invitations, security event logs, and scoped Bearer API keys (`mq_…`) with a generated OpenAPI 3.1 spec (155 operations).
+- Contacts (detail pages, email editing, manual Subscription actions, safe deletion, append-only consent logs, per-Contact GDPR JSON exports, typed custom fields), Lists (detail pages, double opt-in, hosted signup forms), flat Tags with bulk actions, live-SQL Segments (including Event predicates), and Suppressions.
 - Switcher file-export importers for Mailchimp (ZIP/CSV), Kit, Substack, Sendy, listmonk, and standard CSV, plus built-in address checks (MX, throwaway domains, role addresses, signup typo hints) and optional BYO ZeroBounce verification with 90-day result reuse.
-- Sending Domains with live DKIM and DMARC verification, plus SMTP, Amazon SES (with 1-click CloudFormation and SNS bounce/complaint webhooks), and Cloudflare Email (beta) Provider Connections.
+- Sending Domains with live DKIM and DMARC verification, guided Tracking Domain CNAME verification (with 1-click Cloudflare DNS push and Caddy on-demand TLS support), plus SMTP, Amazon SES (with 1-click CloudFormation and SNS bounce/complaint webhooks), and Cloudflare Email (beta) Provider Connections.
 - Visual, MJML, and raw HTML Templates with S3-compatible image uploads.
-- Campaigns targeting Lists and Segments (with exclusions), duplication, immediate or time-zone scheduled sends, Sample-first sending and automatic bounce/complaint pause guardrails, pause/resume/cancel, unsubscribe and preference-center public pages, open/click tracking, and delivery reports.
+- Campaigns targeting Lists and Segments (with exclusions), duplication, immediate or time-zone scheduled sends, Sample-first sending and automatic bounce/complaint pause guardrails, pause/resume/cancel, unsubscribe and preference-center public pages, open/click tracking, delivery reports, and per-link click reporting.
+- Contact Events API (`evt_…`), Incoming Webhooks (`whk_…`) with HMAC presets (Typeform, Tally, Cal.com, Calendly, custom) and visual JSON-path mapping, priority Transactional Messages API (`trx_…`), and Core Automations (`aut_…`) with an acyclic visual flowchart builder, immutable versions, and Run reporting.
 
-Next up in `v0.3.0`: per-link click reporting, guided Tracking Domain CNAME verification & automated TLS, Events API, Incoming Webhooks, Transactional Messages API, and Core Automations.
+Next up in `v0.4.0`: priority `pg-boss` queues & fair Campaign sliding-window dispatch, Billing Accounts, Creem billing, monthly send-volume metering, and the paid hosted launch.
 
 ## Run it with Docker
 
@@ -27,7 +28,7 @@ You need Docker with Compose. [compose.yaml](compose.yaml) runs the published mu
 Download [compose.yaml](compose.yaml) and create a `.env` file next to it:
 
 ```sh
-# Pin a release tag such as 0.2.0 in production (defaults to latest)
+# Pin a release tag such as 0.3.0 in production (defaults to latest)
 MAILQUILT_VERSION=latest
 # At least 32 random characters: openssl rand -base64 32
 AUTH_SECRET=

@@ -4,6 +4,35 @@ All notable changes to Mailquilt are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Mailquilt uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-19
+
+Second Phase 2 Core release: per-link click reporting, guided Tracking Domain CNAME verification and Caddy on-demand TLS support, Contact Events API and Segment event predicates, Incoming Webhooks with HMAC presets and visual JSON-path mapping, Transactional Messages API, and Core Automations with a visual flowchart builder and Run reporting.
+
+### Added
+
+- **Per-link click reporting & guided Tracking Domains**
+  - Per-link click reporting recording clicked URLs on `delivery_events`, permanent `campaign_link_clicks` (unique and total clicks) and recipient-link dedupe tables, a `links` breakdown ordered by unique clicks on the Campaign report API, and a per-link click ledger on the Campaign report page.
+  - Guided Tracking Domain CNAME verification against `TRACKING_CNAME_TARGET` (`POST /api/organizations/:organizationId/tracking-domain/verify`), atomic verification reset on hostname change or removal, 1-click ephemeral Cloudflare DNS CNAME publishing, verified-domain enforcement on hosted click/open tracking, secret-gated `GET /api/internal/tls-allow` endpoint for Caddy `on_demand_tls`, and inline Tracking Domain status and DNS setup UI in Organization Settings.
+
+- **Events API & Segment event predicates**
+  - Contact Events API (`evt_…`, `POST /api/organizations/:organizationId/events`, `GET /api/organizations/:organizationId/contacts/:contactId/events`) supporting lookup by `contactId` or `email` (auto-creating unknown Contacts with zero List Subscriptions), optional 24-hour per-Organization `idempotencyKey`, bounded shallow JSON properties (up to 32 keys, 4 KiB UTF-8) stored in monthly-partitioned `contact_events` (`EVENT_RETENTION_MONTHS`), retained events in Contact GDPR JSON exports, and `events:read` / `events:write` scopes.
+  - Segment `event` predicates (`has occurred` / `has not occurred`, optional `withinDays` window `1–3650`, and optional property equality filter) compiled into live parameterized Segment SQL and editable in the Segment rule builder.
+
+- **Incoming Webhooks**
+  - Organization-scoped Incoming Webhooks (`whk_…`) with HMAC-SHA256 verification presets (**Typeform**, **Tally**, **Cal.com**, **Calendly**, and **Custom**), shared-secret header fallback, replay protection, secret rotation, 24-hour 5-payload sample capture (`whs_…`), and visual JSON-path mapping to Contact upserts, Lists, Tags, typed custom fields, or Events with no custom code.
+
+- **Transactional Messages API (ADR 0025)**
+  - Single-recipient Transactional Messages API (`trx_…`, `POST /api/organizations/:organizationId/transactional/send` → `202 Accepted`, `GET /api/organizations/:organizationId/transactional/:messageId`) delivering over the priority `send-transactional` queue with synchronous validation, optional 24-hour `Idempotency-Key`, 15-minute cached Sending Domain DNS checks, dedicated `defaultForTransactional` Provider Connection routing, bounce/complaint-only Suppression checks (bypassing marketing Opt-outs), SES bounce/complaint feedback matching, and `transactional:send` / `transactional:read` scopes.
+
+- **Core Automations engine & visual flowchart builder (ADR 0026)**
+  - Acyclic DAG Automations (`aut_…`) with immutable published versions (`auv_…`), Postgres and `pg-boss` execution runtime (`automation_runs` `aur_…`, `automation_run_steps`, `automation_deliveries`, `automation_step_counts`), `draft` / `active` / `paused` / `archived` states (pausing halts both new Triggers and waiting Runs), `409 ListInUse` List deletion guards for active Automations, and `automations:read` / `automations:write` scopes.
+  - Triggers for joined List, Tag added or removed, custom field changed, Contact Event, link clicked (any or chosen URL), and email opened (with machine-open warnings and an optional "exclude likely automatic opens" filter), configurable re-entry (`once`, `when_not_active`, `always` capped at 10 active concurrent Runs), and a 5-hop cross-Automation loop guard.
+  - Steps for **Send email** (owning its content copy, checking consent/Suppressions at send time, attaching `List-Unsubscribe` headers and the postal-address footer, and deduplicating per `(run_id, step_id)`), **Wait** (duration or until date/time via `pg-boss` `startAfter`), **Branch on condition** (clicked, opened, has Tag, custom field), **Add/Remove Tag**, **Update custom field**, and **Exit**.
+  - Dashboard Automations index (`/automations`), vertical flowchart visual builder (`/automations/:automationId`) with step inspector, Send-step template picker and sandboxed previews, versioned draft publish/discard controls, per-step counts (`entered`, `waiting`, `sent`, `exited`), and Runs reporting with step-by-step history.
+
+- **Public API**
+  - OpenAPI 3.1 contract and interactive docs expanded to **155 operations** (`GET /api/openapi.json`).
+
 ## [0.2.0] - 2026-12-19
 
 First Phase 2 Core release: full Contact and List management, append-only consent audit trails and GDPR JSON exports, Tags, live-SQL Segments, platform file-export importers, built-in and optional BYO ZeroBounce address checks, Sample-first sending, automatic Campaign pause guardrails, and Campaign duplication.
