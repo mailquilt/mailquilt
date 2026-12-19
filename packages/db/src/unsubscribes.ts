@@ -11,6 +11,7 @@ interface UnsubscriptionRow {
   readonly organization_name: string;
   readonly email: string;
   readonly list_names: readonly string[];
+  readonly opt_out_on_unsubscribe: boolean;
   readonly subscribed: boolean;
   readonly opted_out: boolean;
 }
@@ -109,6 +110,23 @@ export const UnsubscribesLive = Layer.effect(
                   and not cl.excluded
                 order by l.name
               ) as list_names,
+              (
+                not exists(
+                  select 1 from subscriptions s
+                  join campaign_lists cl on cl.organization_id = s.organization_id
+                    and cl.list_id = s.list_id
+                    and cl.campaign_id = cmp.id
+                    and not cl.excluded
+                  where s.organization_id = cmp.organization_id
+                    and s.contact_id = c.id
+                )
+                and exists(
+                  select 1 from campaign_segments cs
+                  where cs.organization_id = cmp.organization_id
+                    and cs.campaign_id = cmp.id
+                    and not cs.excluded
+                )
+              ) as opt_out_on_unsubscribe,
               exists(
                 select 1 from subscriptions s
                 join campaign_lists cl on cl.organization_id = s.organization_id
@@ -129,6 +147,7 @@ export const UnsubscribesLive = Layer.effect(
           return Option.map(Option.fromNullishOr(rows[0]), (row) => ({
             email: row.email,
             listNames: row.list_names,
+            optOutOnUnsubscribe: row.opt_out_on_unsubscribe,
             optedOut: row.opted_out,
             organizationName: row.organization_name,
             subscribed: row.subscribed,
@@ -190,36 +209,84 @@ export const UnsubscribesLive = Layer.effect(
                 )
                 .for("no key update");
 
-              const { rows } = yield* db.execute<{ readonly list_id: string }>(
-                sql`
-                update subscriptions set status = 'unsubscribed', updated_at = now()
-                where organization_id = ${organization}
-                  and contact_id = ${contactId}
-                  and status <> 'unsubscribed'
-                  and list_id in (
-                    select list_id from campaign_lists
-                    where organization_id = ${organization}
-                      and campaign_id = ${campaignId}
-                      and not excluded
+              const { rows: boundaryRows } = yield* db.execute<{
+                readonly opt_out_on_unsubscribe: boolean;
+              }>(sql`
+                select (
+                  not exists(
+                    select 1 from subscriptions s
+                    join campaign_lists cl on cl.organization_id = s.organization_id
+                      and cl.list_id = s.list_id
+                      and cl.campaign_id = ${campaignId}
+                      and not cl.excluded
+                    where s.organization_id = ${organization}
+                      and s.contact_id = ${contactId}
                   )
-                returning list_id
-              `
-              );
+                  and exists(
+                    select 1 from campaign_segments cs
+                    where cs.organization_id = ${organization}
+                      and cs.campaign_id = ${campaignId}
+                      and not cs.excluded
+                  )
+                ) as opt_out_on_unsubscribe
+              `);
 
-              if (rows.length > 0) {
-                const listIds = rows.map((row) => row.list_id).toSorted();
+              if (boundaryRows[0]?.opt_out_on_unsubscribe === true) {
+                const { rows } = yield* db.execute<{ readonly id: string }>(
+                  sql`
+                    update contacts set opted_out_at = now(), updated_at = now()
+                    where organization_id = ${organization}
+                      and id = ${contactId}
+                      and opted_out_at is null
+                    returning id
+                  `
+                );
 
-                yield* db.insert(contactConsentEvents).values(
-                  listIds.map((listId) => ({
-                    action: "unsubscribed",
+                if (rows.length > 0) {
+                  yield* db.insert(contactConsentEvents).values({
+                    action: "opted_out",
                     contactId,
                     ipAddress: proof.ipAddress,
-                    listId,
+                    listId: null,
                     organizationId: organization,
                     source,
                     userAgent: proof.userAgent,
-                  }))
+                  });
+                }
+              } else {
+                const { rows } = yield* db.execute<{
+                  readonly list_id: string;
+                }>(
+                  sql`
+                    update subscriptions set status = 'unsubscribed', updated_at = now()
+                    where organization_id = ${organization}
+                      and contact_id = ${contactId}
+                      and status <> 'unsubscribed'
+                      and list_id in (
+                        select list_id from campaign_lists
+                        where organization_id = ${organization}
+                          and campaign_id = ${campaignId}
+                          and not excluded
+                      )
+                    returning list_id
+                  `
                 );
+
+                if (rows.length > 0) {
+                  const listIds = rows.map((row) => row.list_id).toSorted();
+
+                  yield* db.insert(contactConsentEvents).values(
+                    listIds.map((listId) => ({
+                      action: "unsubscribed",
+                      contactId,
+                      ipAddress: proof.ipAddress,
+                      listId,
+                      organizationId: organization,
+                      source,
+                      userAgent: proof.userAgent,
+                    }))
+                  );
+                }
               }
 
               yield* recordUnsubscribed(organization, campaignId, contactId);

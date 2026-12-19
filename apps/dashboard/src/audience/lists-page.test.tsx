@@ -257,6 +257,7 @@ describe("lists page", () => {
                   subject: "December roaster’s letter",
                 },
               ],
+              segments: [],
             },
             { status: 409 }
           );
@@ -311,6 +312,51 @@ describe("lists page", () => {
       screen.findByText("Deleted Weekly news")
     ).resolves.toBeTruthy();
     await expect(screen.findByText("No lists yet")).resolves.toBeTruthy();
+  });
+
+  it("shows blocking segments in DeleteListDialog on 409 ListInUse", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.delete("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json(
+          {
+            _tag: "ListInUse",
+            campaigns: [],
+            segments: [
+              {
+                id: "seg_01h455vb4pex5vsknk084sn02q",
+                name: "Active wholesale readers",
+              },
+            ],
+          },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<ListsPage organization={organization} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More for Weekly news" })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+
+    const confirmDialog = await screen.findByRole("alertdialog", {
+      name: "Delete Weekly news?",
+    });
+
+    fireEvent.submit(confirmDialog.querySelector("form") ?? document.body);
+
+    await expect(
+      screen.findByText("Can’t delete Weekly news yet")
+    ).resolves.toBeTruthy();
+    expect(screen.getByText("Active wholesale readers")).toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "Open" }).getAttribute("href")
+    ).toBe("/segments/seg_01h455vb4pex5vsknk084sn02q");
   });
 
   it("keeps an open row DropdownMenu mounted when a refetch changes the biggest list count", async () => {

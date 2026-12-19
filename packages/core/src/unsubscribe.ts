@@ -32,6 +32,12 @@ export interface Unsubscription {
   readonly email: string;
   /** The Campaign's Lists the Contact has a Subscription to; a recipient never sees the others' names. */
   readonly listNames: readonly string[];
+  /**
+   * True when the Contact was matched only via a Segment (no explicit targeted
+   * List subscription for this Campaign), so clicking Unsubscribe records an
+   * Organization-wide Opt-out.
+   */
+  readonly optOutOnUnsubscribe: boolean;
   readonly subscribed: boolean;
   readonly optedOut: boolean;
 }

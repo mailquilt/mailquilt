@@ -33,6 +33,7 @@ const ORG = Schema.decodeSync(Organization)({
 const CAMPAIGN = Schema.decodeSync(Campaign)({
   createdAt: DateTime.makeUnsafe("2026-11-22T09:00:00Z"),
   excludedListIds: [],
+  excludedSegmentIds: [],
   from: { email: "news@acme.example", name: "Acme" },
   html: "<p>Hello {{ email }}</p>",
   id: CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02q"),
@@ -49,6 +50,7 @@ const CAMPAIGN = Schema.decodeSync(Campaign)({
   sampleFirst: false,
   sampleSize: null,
   schedule: null,
+  segmentIds: [],
   sendingStartedAt: null,
   sentAt: null,
   status: "draft",

@@ -40,7 +40,17 @@ const submit = (name: string) =>
     screen.getByRole("button", { name }).closest("form") ?? document.body
   );
 
-const answerWith = (campaign: typeof DRAFT, status: number) => {
+type DraftFixture = Omit<
+  typeof DRAFT,
+  "excludedListIds" | "excludedSegmentIds" | "listIds" | "segmentIds"
+> & {
+  readonly excludedListIds: readonly string[];
+  readonly excludedSegmentIds: readonly string[];
+  readonly listIds: readonly string[];
+  readonly segmentIds: readonly string[];
+};
+
+const answerWith = (campaign: DraftFixture, status: number) => {
   const received = Deferred.makeUnsafe<typeof Body.Type>();
 
   return {
@@ -75,32 +85,66 @@ const SCHEDULED = {
   status: "scheduled",
 };
 
-const reachLine = () => document.querySelector(".mq-reach")?.textContent ?? "";
+const ACTIVE_WHOLESALE = {
+  createdAt: "2026-12-01T09:00:00.000Z",
+  definition: {
+    match: "all" as const,
+    rules: [
+      {
+        kind: "email" as const,
+        operator: "ends_with" as const,
+        value: "@wholesale.example",
+      },
+    ],
+  },
+  id: "seg_01h455vb4pex5vsknk084sn02q",
+  name: "Active wholesale readers",
+  updatedAt: "2026-12-18T09:00:00.000Z",
+};
 
-const group = (name: string) => within(screen.getByRole("group", { name }));
+const EU_PRO = {
+  ...ACTIVE_WHOLESALE,
+  id: "seg_01h455vb4pex5vsknk084sn02r",
+  name: "EU Pro customers",
+};
 
-const tick = (groupName: string, list: { readonly name: string }) => {
-  const scope = group(groupName);
+const openAudiencePicker = (buttonLabel: string) => {
+  fireEvent.click(screen.getByRole("button", { name: buttonLabel }));
+
+  return screen.findByRole("listbox");
+};
+
+const pickAudienceOption = async (
+  buttonLabel: string,
+  item: { readonly name: string }
+) => {
+  const listbox = await openAudiencePicker(buttonLabel);
+  const scope = within(listbox);
 
   const direct = scope.queryByRole("option", {
-    name: new RegExp(`^${list.name}\\b`, "u"),
+    name: new RegExp(`^${item.name}\\b`, "u"),
   });
 
-  if (direct !== null) {
-    fireEvent.click(direct);
+  if (direct === null) {
+    const search = screen.getByRole("combobox", {
+      name:
+        buttonLabel === "Add list or segment"
+          ? "Search send to lists or segments"
+          : "Search exclude lists or segments",
+    });
 
-    return;
+    fireEvent.change(search, { target: { value: item.name } });
+    fireEvent.click(
+      scope.getByRole("option", {
+        name: new RegExp(`^${item.name}\\b`, "u"),
+      })
+    );
+    fireEvent.change(search, { target: { value: "" } });
+  } else {
+    fireEvent.click(direct);
   }
 
-  const search = scope.getByRole("combobox");
-
-  fireEvent.change(search, { target: { value: list.name } });
-  fireEvent.click(
-    scope.getByRole("option", {
-      name: new RegExp(`^${list.name}\\b`, "u"),
-    })
-  );
-  fireEvent.change(search, { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: buttonLabel }));
 };
 
 const writeTheEmail = () => {
@@ -124,10 +168,12 @@ describe("writing and editing a campaign", () => {
 
     await expect(create.received).resolves.toStrictEqual({
       excludedListIds: [],
+      excludedSegmentIds: [],
       from: POSTMARK.from,
       html: DRAFT.html,
       listIds: [ROAST.id],
       providerConnectionId: POSTMARK.id,
+      segmentIds: [],
       subject: DRAFT.subject,
     });
     await waitFor(() =>
@@ -179,12 +225,12 @@ describe("writing and editing a campaign", () => {
     submit("Save draft");
 
     await expect(
-      screen.findByText("Choose at least one list.")
+      screen.findByText("Choose at least one list or segment to send to.")
     ).resolves.toBeDefined();
     expect(
       screen.getAllByRole("alert").map((alert) => alert.textContent)
     ).toStrictEqual([
-      "Choose at least one list.",
+      "Choose at least one list or segment to send to.",
       "Choose a provider connection.",
       "Enter an email address.",
       "Enter a subject.",
@@ -192,7 +238,7 @@ describe("writing and editing a campaign", () => {
     ]);
     expect(screen.getByText("Fix 5 fields to save draft.")).toBeDefined();
     expect(document.activeElement).toBe(
-      group("Send to").getByRole("combobox", { name: "Search send to lists" })
+      screen.getByRole("button", { name: "Add list or segment" })
     );
   });
 
@@ -229,11 +275,13 @@ describe("writing and editing a campaign", () => {
 
     await expect(update.received).resolves.toStrictEqual({
       excludedListIds: [],
+      excludedSegmentIds: [],
       from: DRAFT.from,
       html: DRAFT.html,
       listIds: [ROAST.id],
       providerConnectionId: POSTMARK.id,
       replyTo: "hello@acme.example",
+      segmentIds: [],
       subject: "December roast, second try",
     });
     await waitFor(() =>
@@ -244,7 +292,7 @@ describe("writing and editing a campaign", () => {
     ).resolves.toBeDefined();
   });
 
-  it("sends to the lists ticked and leaves out the lists ticked under Leave out", async () => {
+  it("sends to the lists ticked and leaves out the lists ticked under Exclude", async () => {
     const create = answerWith(DRAFT, 201);
 
     server.use(
@@ -254,10 +302,9 @@ describe("writing and editing a campaign", () => {
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
     await screen.findByLabelText("Subject");
-    tick("Send to", OFFERS);
-    tick("Send to", ROAST);
-    fireEvent.click(screen.getByRole("button", { name: "Leave out a list" }));
-    tick("Leave out", CUSTOMERS);
+    await pickAudienceOption("Add list or segment", OFFERS);
+    await pickAudienceOption("Add list or segment", ROAST);
+    await pickAudienceOption("Exclude list or segment", CUSTOMERS);
     writeTheEmail();
     submit("Save draft");
 
@@ -267,7 +314,7 @@ describe("writing and editing a campaign", () => {
     });
   });
 
-  it("moves a left-out list back to the lists it's sent to when it's ticked there", async () => {
+  it("moves an excluded list back to Send to when picked there", async () => {
     const create = answerWith(DRAFT, 201);
 
     server.use(
@@ -277,22 +324,27 @@ describe("writing and editing a campaign", () => {
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
     await screen.findByLabelText("Subject");
-    tick("Send to", ROAST);
-    fireEvent.click(screen.getByRole("button", { name: "Leave out a list" }));
-    tick("Leave out", CUSTOMERS);
+    await pickAudienceOption("Add list or segment", ROAST);
+    await pickAudienceOption("Exclude list or segment", CUSTOMERS);
 
+    const sendListbox = await openAudiencePicker("Add list or segment");
     expect(
-      group("Send to").getByRole("option", {
-        name: /Customers.*Left out below/u,
+      within(sendListbox).getByRole("option", {
+        name: /Customers.*Excluded below/u,
       })
     ).toBeDefined();
+    fireEvent.click(
+      within(sendListbox).getByRole("option", {
+        name: /Customers.*Excluded below/u,
+      })
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add list or segment" })
+    );
 
-    tick("Send to", CUSTOMERS);
-
-    expect(group("Leave out").queryByRole("option")).toBeNull();
     expect(
-      group("Leave out").getByText("Every list is chosen above.")
-    ).toBeDefined();
+      screen.getByRole("button", { name: "Exclude list or segment" })
+    ).toHaveProperty("disabled", true);
 
     writeTheEmail();
     submit("Save draft");
@@ -303,7 +355,57 @@ describe("writing and editing a campaign", () => {
     });
   });
 
-  it("says how many contacts the lists chosen would reach now, from the API's count", async () => {
+  it("shows Segment-only consent boundary only when targeting Segments without Lists", async () => {
+    const create = answerWith(
+      {
+        ...DRAFT,
+        listIds: [],
+        segmentIds: [ACTIVE_WHOLESALE.id],
+      },
+      201
+    );
+
+    server.use(
+      ...ready({
+        lists: [ROAST, OFFERS],
+        recipients: 42,
+        segments: [ACTIVE_WHOLESALE, EU_PRO],
+      }),
+      http.post(CAMPAIGNS, create.handler)
+    );
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    await screen.findByLabelText("Subject");
+    expect(screen.queryByText("Segment-only consent boundary")).toBeNull();
+
+    await pickAudienceOption("Add list or segment", ACTIVE_WHOLESALE);
+
+    await expect(
+      screen.findByText("Segment-only consent boundary")
+    ).resolves.toBeDefined();
+
+    await pickAudienceOption("Add list or segment", ROAST);
+    expect(screen.queryByText("Segment-only consent boundary")).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Remove list ${ROAST.name}` })
+    );
+    expect(screen.getByText("Segment-only consent boundary")).toBeDefined();
+
+    await pickAudienceOption("Exclude list or segment", EU_PRO);
+
+    writeTheEmail();
+    submit("Save draft");
+
+    await expect(create.received).resolves.toMatchObject({
+      excludedListIds: [],
+      excludedSegmentIds: [EU_PRO.id],
+      listIds: [],
+      segmentIds: [ACTIVE_WHOLESALE.id],
+    });
+  });
+
+  it("says how many contacts the chosen audience would reach now, from the API's count", async () => {
     const asked: URLSearchParams[] = [];
 
     server.use(
@@ -317,17 +419,12 @@ describe("writing and editing a campaign", () => {
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
     await screen.findByLabelText("Subject");
-    expect(document.querySelector(".mq-reach")).toBeNull();
+    expect(screen.getByText("Choose a list or segment")).toBeDefined();
 
-    tick("Send to", OFFERS);
-    fireEvent.click(screen.getByRole("button", { name: "Leave out a list" }));
-    tick("Leave out", CUSTOMERS);
+    await pickAudienceOption("Add list or segment", OFFERS);
+    await pickAudienceOption("Exclude list or segment", CUSTOMERS);
 
-    await expect
-      .poll(reachLine)
-      .toBe(
-        "1,204 contacts would get it nowCounted again at the moment you send."
-      );
+    await expect(screen.findByText(/1,204/u)).resolves.toBeDefined();
     expect(
       asked.map((query) => [
         query.getAll("listIds"),
@@ -336,30 +433,16 @@ describe("writing and editing a campaign", () => {
     ).toContainEqual([[OFFERS.id], [CUSTOMERS.id]]);
   });
 
-  it.each([
-    [
-      "no one is subscribed to them",
-      { ...ROAST, subscriptions: { ...ROAST.subscriptions, subscribed: 0 } },
-      "No one is subscribed to these lists yet.",
-    ],
-    [
-      "everyone subscribed is left out",
-      ROAST,
-      "Everyone subscribed to these lists is or was on a list you leave out, stopped all marketing email, or has a suppressed address.",
-    ],
-  ])(
-    "says no one would get it now, and that the draft can still be saved, when %s",
-    async (_, list, why) => {
-      server.use(...ready({ lists: [list], recipients: 0 }));
-      renderWithOrganizations(<NewCampaignPage organization={organization} />);
+  it("says Will reach 0 subscribed contacts when nobody matches, and still allows saving", async () => {
+    server.use(...ready({ lists: [ROAST], recipients: 0 }));
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
-      await expect.poll(reachLine).toContain("No one would get it now");
-      expect(reachLine()).toContain(why);
-      expect(reachLine()).toContain("You can save the draft");
-    }
-  );
+    await expect(
+      screen.findByText("Will reach 0 subscribed contacts")
+    ).resolves.toBeDefined();
+  });
 
-  it("says when it couldn't count who it goes to, and counts again with Try again", async () => {
+  it("says when it couldn't count recipients, and counts again with Try again", async () => {
     let asked = 0;
 
     server.use(
@@ -374,13 +457,14 @@ describe("writing and editing a campaign", () => {
     );
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
-    await expect
-      .poll(reachLine)
-      .toContain("Mailquilt couldn’t count who it goes to.");
+    await expect(
+      screen.findByText("Couldn’t count recipients")
+    ).resolves.toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
-    await expect.poll(reachLine).toContain("3 contacts would get it now");
+    const reach = await screen.findByText(/Will reach/u);
+    expect(reach.textContent).toBe("Will reach 3 subscribed contacts");
   });
 
   it.each([
@@ -388,6 +472,11 @@ describe("writing and editing a campaign", () => {
       "a chosen list was deleted",
       () => HttpResponse.json({ _tag: "ListNotFound" }, { status: 404 }),
       "A list you chose was deleted. Choose another.",
+    ],
+    [
+      "a chosen segment was deleted",
+      () => HttpResponse.json({ _tag: "SegmentNotFound" }, { status: 404 }),
+      "A segment you chose was deleted. Choose another.",
     ],
     [
       "the chosen provider connection was deleted",
@@ -675,20 +764,30 @@ describe("writing and editing a campaign", () => {
     );
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
-    await screen.findByText("List 1");
+    await screen.findByLabelText("Subject");
+    const listbox = await openAudiencePicker("Add list or segment");
+
+    const search = screen.getByRole("combobox", {
+      name: "Search send to lists or segments",
+    });
 
     for (const list of manyLists) {
-      tick("Send to", list);
+      fireEvent.change(search, { target: { value: list.name } });
+      fireEvent.click(
+        within(listbox).getByRole("option", {
+          name: new RegExp(`^${list.name}\\b`, "u"),
+        })
+      );
     }
 
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add list or segment" })
+    );
+
     await expect(
-      screen.findByText("Too many lists chosen")
+      screen.findByText(/Up to 20 lists and 10 segments/u)
     ).resolves.toBeDefined();
-    const callsAtLimit = countCalls;
-    expect(
-      screen.queryByText("Mailquilt couldn’t count who it goes to.")
-    ).toBeNull();
-    expect(callsAtLimit).toBeLessThanOrEqual(MAX_CAMPAIGN_LISTS);
+    expect(countCalls).toBeLessThanOrEqual(MAX_CAMPAIGN_LISTS);
   });
 
   it("removes cached Campaign preview entries when saving edits to a draft", async () => {
@@ -738,7 +837,7 @@ describe("writing and editing a campaign", () => {
     ).toStrictEqual([]);
   });
 
-  it("virtualizes 200 lists in CampaignForm Send to and Leave out pickers", async () => {
+  it("virtualizes 200 lists in CampaignForm Audience picker", async () => {
     const create = answerWith(DRAFT, 201);
 
     const twoHundredLists = Array.from({ length: 200 }, (_, index) => ({
@@ -756,8 +855,8 @@ describe("writing and editing a campaign", () => {
 
     await screen.findByLabelText("Subject");
 
-    const sendToGroup = group("Send to");
-    const mountedOptions = sendToGroup.getAllByRole("option");
+    const listbox = await openAudiencePicker("Add list or segment");
+    const mountedOptions = within(listbox).getAllByRole("option");
 
     expect(mountedOptions.length).toBeGreaterThan(0);
     expect(mountedOptions.length).toBeLessThan(35);
@@ -768,7 +867,20 @@ describe("writing and editing a campaign", () => {
       throw new Error("Expected list 187");
     }
 
-    tick("Send to", target);
+    const search = screen.getByRole("combobox", {
+      name: "Search send to lists or segments",
+    });
+
+    fireEvent.change(search, { target: { value: target.name } });
+    fireEvent.click(
+      within(listbox).getByRole("option", {
+        name: new RegExp(`^${target.name}\\b`, "u"),
+      })
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add list or segment" })
+    );
+
     writeTheEmail();
     submit("Save draft");
 

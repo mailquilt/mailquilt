@@ -5,6 +5,7 @@ import type {
   List,
   Organization,
   ProviderConnection,
+  Segment,
 } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 import {
@@ -15,7 +16,7 @@ import {
 import { useRef } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
-import { useLists } from "../audience/audience-api.ts";
+import { useLists, useSegments } from "../audience/audience-api.ts";
 import { DataTable } from "../audience/data-table.tsx";
 import type { StackedArea } from "../audience/data-table.tsx";
 import { formatCount, formatDay } from "../audience/format.ts";
@@ -27,7 +28,7 @@ import { TablePage } from "../layout/table-page.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { formatSince, formatTime } from "./campaign-dates.ts";
-import { listSummary, namesOf } from "./campaign-lists.tsx";
+import { audienceNamesOf, listSummary } from "./campaign-lists.tsx";
 import type { CampaignSearch } from "./campaign-search.ts";
 import { CampaignSetupNeeded, isReadyToWrite } from "./campaign-setup.tsx";
 import { CampaignStatusLabel } from "./campaign-status.tsx";
@@ -194,7 +195,7 @@ const COLUMNS = helper.columns([
   }),
   helper.accessor((row) => row.listNames, {
     cell: ({ getValue }) => <ListsCell names={getValue()} />,
-    header: "Lists",
+    header: "Audience",
     id: "list",
   }),
   helper.accessor((row) => row.campaign, {
@@ -308,12 +309,20 @@ const CampaignsTable = ({ rows }: { rows: readonly CampaignRow[] }) => {
 const NoCampaigns = ({
   connections,
   lists,
+  segments,
 }: {
   connections: readonly ProviderConnection[];
   lists: readonly List[];
+  segments: readonly Segment[];
 }) => {
-  if (!isReadyToWrite(connections, lists)) {
-    return <CampaignSetupNeeded connections={connections} lists={lists} />;
+  if (!isReadyToWrite(connections, lists, segments)) {
+    return (
+      <CampaignSetupNeeded
+        connections={connections}
+        lists={lists}
+        segments={segments}
+      />
+    );
   }
 
   const [only] = connections;
@@ -344,16 +353,20 @@ export const CampaignsPage = ({
 }) => {
   const page = useCampaignPage(organization.id, search, true, { poll: true });
   const lists = useLists(organization.id);
+  const segments = useSegments(organization.id);
   const connections = useProviderConnections(organization.id);
   const duplicating = useDuplicateCampaignAction(organization.id);
 
-  const loading = [page, lists, connections].some(loadingFirstTime);
+  const loading = [page, lists, segments, connections].some(loadingFirstTime);
 
   if (loading) {
     return <PageAreaLoading label="Loading campaigns" />;
   }
 
-  const failed = [page, lists, connections].some(failedWithoutRealData);
+  const failed = [page, lists, segments, connections].some(
+    failedWithoutRealData
+  );
+
   const total = failed ? 0 : (page.data?.total ?? 0);
 
   const body = () => {
@@ -361,20 +374,24 @@ export const CampaignsPage = ({
       failed ||
       page.data === undefined ||
       lists.data === undefined ||
+      segments.data === undefined ||
       connections.data === undefined
     ) {
       return (
         <TableRegion bordered label="Campaigns">
           <LoadFailed
             onRetry={() => {
-              for (const query of [page, lists, connections]) {
+              for (const query of [page, lists, segments, connections]) {
                 if (query.isError) {
                   query.refetch();
                 }
               }
             }}
             retrying={
-              page.isFetching || lists.isFetching || connections.isFetching
+              page.isFetching ||
+              lists.isFetching ||
+              segments.isFetching ||
+              connections.isFetching
             }
             title="Your campaigns didn’t load"
           />
@@ -385,7 +402,11 @@ export const CampaignsPage = ({
     if (total === 0) {
       return (
         <TableRegion bordered label="Campaigns">
-          <NoCampaigns connections={connections.data} lists={lists.data} />
+          <NoCampaigns
+            connections={connections.data}
+            lists={lists.data}
+            segments={segments.data}
+          />
         </TableRegion>
       );
     }
@@ -414,7 +435,12 @@ export const CampaignsPage = ({
           rows={shown.campaigns.map((campaign) => ({
             campaign,
             duplicating: duplicating.duplicatingId === campaign.id,
-            listNames: namesOf(campaign.listIds, lists.data),
+            listNames: audienceNamesOf(
+              campaign.listIds,
+              campaign.segmentIds,
+              lists.data,
+              segments.data
+            ),
             onDuplicate: duplicating.duplicate,
           }))}
         />

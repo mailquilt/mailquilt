@@ -341,6 +341,7 @@ describe("list detail page", () => {
                 subject: "Winter single-origin drop",
               },
             ],
+            segments: [],
           },
           { status: 409 }
         )

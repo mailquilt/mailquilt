@@ -23,6 +23,8 @@ export const API_KEY_SCOPES = [
   "contacts:write",
   "lists:read",
   "lists:write",
+  "segments:read",
+  "segments:write",
   "tags:read",
   "tags:write",
   "campaigns:read",

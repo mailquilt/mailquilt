@@ -606,6 +606,82 @@ export const loadContactById = (
   });
 
 /**
+ * Loads one cursor-paged page of Contacts (ADR 0008, newest first) matching an
+ * optional SQL predicate over `"contacts"`, hydrated with Subscriptions, Tags,
+ * engagement, Suppression, and custom fields.
+ */
+export const loadContactsPageWithWhere = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  matching: SQL | undefined,
+  cursor: {
+    readonly after?: string | undefined;
+    readonly before?: string | undefined;
+  }
+) =>
+  Effect.gen(function* readContactsPage() {
+    const { items, next, previous, start, total } = yield* newestFirstPage(db, {
+      cursor,
+      id: contacts.id,
+      matching,
+      rows: (where, order, limit) =>
+        db
+          .select(contactPageColumns)
+          .from(contacts)
+          .leftJoin(
+            contactEngagement,
+            and(
+              eq(contactEngagement.organizationId, contacts.organizationId),
+              eq(contactEngagement.contactId, contacts.id)
+            )
+          )
+          .leftJoin(
+            suppressions,
+            and(
+              eq(suppressions.organizationId, contacts.organizationId),
+              sql`lower(${suppressions.email}) = lower(${contacts.email})`
+            )
+          )
+          .where(where)
+          .orderBy(order)
+          .limit(limit),
+      scope: eq(contacts.organizationId, organization),
+      table: contacts,
+    });
+
+    const ids = items.map((item) => item.id);
+
+    const subscriptionsByContact = yield* subscriptionsForContacts(
+      db,
+      organization,
+      ids
+    );
+
+    const tagsByContact = yield* tagsForContacts(db, organization, ids);
+
+    const fieldsByContact = yield* fieldValuesForContacts(
+      db,
+      organization,
+      ids
+    );
+
+    return {
+      contacts: items.map((item) =>
+        toContact(
+          item,
+          subscriptionsByContact.get(item.id) ?? [],
+          tagsByContact.get(item.id) ?? [],
+          fieldsByContact.get(item.id) ?? {}
+        )
+      ),
+      next,
+      previous,
+      start,
+      total,
+    };
+  });
+
+/**
  * An Organization's Contacts in Postgres. Every query is scoped to the
  * request's `CurrentOrganization`. A failed query is a defect.
  */
@@ -629,9 +705,6 @@ export const ContactsLive = Layer.effect(
       organization: OrganizationId,
       ids: readonly string[]
     ) => fieldValuesForContacts(db, organization, ids);
-
-    const tagsOf = (organization: OrganizationId, ids: readonly string[]) =>
-      tagsForContacts(db, organization, ids);
 
     const resolveFieldWrites = (
       organization: OrganizationId,
@@ -1209,66 +1282,14 @@ export const ContactsLive = Layer.effect(
                   filter
                 );
 
-                const { items, next, previous, start, total } =
-                  yield* newestFirstPage(db, {
-                    cursor: filter,
-                    id: contacts.id,
-                    matching,
-                    scope: eq(contacts.organizationId, organization),
-                    rows: (where, order, limit) =>
-                      db
-                        .select(contactPageColumns)
-                        .from(contacts)
-                        .leftJoin(
-                          contactEngagement,
-                          and(
-                            eq(
-                              contactEngagement.organizationId,
-                              contacts.organizationId
-                            ),
-                            eq(contactEngagement.contactId, contacts.id)
-                          )
-                        )
-                        .leftJoin(
-                          suppressions,
-                          and(
-                            eq(
-                              suppressions.organizationId,
-                              contacts.organizationId
-                            ),
-                            sql`lower(${suppressions.email}) = lower(${contacts.email})`
-                          )
-                        )
-                        .where(where)
-                        .orderBy(order)
-                        .limit(limit),
-                    table: contacts,
-                  });
-
-                const ids = items.map((item) => item.id);
-
-                const subscriptionsByContact = yield* subscriptionsOf(
+                const page = yield* loadContactsPageWithWhere(
+                  db,
                   organization,
-                  ids
+                  matching,
+                  filter
                 );
 
-                const tagsByContact = yield* tagsOf(organization, ids);
-                const fieldsByContact = yield* fieldValuesOf(organization, ids);
-
-                return yield* decodePage({
-                  contacts: items.map((item) =>
-                    toContact(
-                      item,
-                      subscriptionsByContact.get(item.id) ?? [],
-                      tagsByContact.get(item.id) ?? [],
-                      fieldsByContact.get(item.id) ?? {}
-                    )
-                  ),
-                  next,
-                  previous,
-                  start,
-                  total,
-                }).pipe(Effect.orDie);
+                return yield* decodePage(page).pipe(Effect.orDie);
               }),
             { accessMode: "read only", isolationLevel: "repeatable read" }
           )

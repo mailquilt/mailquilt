@@ -177,6 +177,19 @@ export {
 } from "./tags.ts";
 
 export {
+  createSegment,
+  getSegment,
+  listSegmentContacts,
+  listSegments,
+  previewSegment,
+  removeSegment,
+  Segments,
+  updateSegment,
+} from "./segments.ts";
+
+export type { SegmentContactsFilter } from "./segments.ts";
+
+export {
   CONFIRMATION_TOKEN_LIFETIME_DAYS,
   confirmationPage,
   Confirmations,

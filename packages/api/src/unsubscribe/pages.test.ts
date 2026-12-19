@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  confirmOptOutPage,
   confirmPage,
   noActiveListsPage,
   stoppedAllPage,
@@ -10,6 +11,7 @@ import {
 const HOSTILE = {
   email: `"><img src=x onerror=alert(1)>@example.com`,
   listNames: ["<script>alert(1)</script>", "Tom & Jerry's"],
+  optOutOnUnsubscribe: false,
   optedOut: false,
   organizationName: `Acme </title><script>alert(1)</script>`,
   preferencesPath: "/preferences?token=t",
@@ -22,6 +24,15 @@ const textOf = (html: string) => html.replaceAll(WITHOUT_BREAKS, "");
 
 const pages = [
   ["confirm", textOf(confirmPage(HOSTILE, "/unsubscribe?token=t"))],
+  [
+    "confirm opt-out",
+    textOf(
+      confirmOptOutPage(
+        { ...HOSTILE, listNames: [], optOutOnUnsubscribe: true },
+        "/unsubscribe?token=t"
+      )
+    ),
+  ],
   [
     "unsubscribed",
     textOf(unsubscribedPage(HOSTILE, "/unsubscribe/all?token=t")),

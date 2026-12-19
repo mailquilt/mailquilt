@@ -1,0 +1,708 @@
+import type {
+  ContactFieldType,
+  ListId,
+  OrganizationId,
+  SegmentDefinition,
+  SegmentPredicate,
+  SegmentRuleGroup,
+  SegmentRuleItem,
+} from "@repo/domain";
+import {
+  collectSegmentReferences,
+  ContactFieldTypeSchema,
+  InvalidSegmentDefinition,
+  TagNotFound,
+  validateSegmentFieldPredicate,
+} from "@repo/domain";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
+import { Effect, Predicate, Schema } from "effect";
+
+import { requireLists } from "./require-lists.ts";
+import { contactFields, tags } from "./schema.ts";
+
+const decodeFieldType = Schema.decodeUnknownSync(ContactFieldTypeSchema);
+
+const LIKE_SPECIAL_CHARACTERS = /[\\%_]/gu;
+
+const escapeLikePattern = (value: string) =>
+  value.replaceAll(LIKE_SPECIAL_CHARACTERS, "\\$&");
+
+/** A resolved Organization custom field definition used during SQL compilation. */
+export interface ResolvedSegmentField {
+  readonly id: string;
+  readonly key: string;
+  readonly type: ContactFieldType;
+}
+
+/** Compilation context passed to every Segment predicate compiler. */
+export interface SegmentCompileContext {
+  /** SQL identifier for the `contacts` table or alias being filtered (e.g. `c` or `"contacts"`). */
+  readonly contactAlias: SQL;
+  /** Resolved Organization custom fields keyed by `contact_fields.key`. */
+  readonly fieldsByKey: ReadonlyMap<string, ResolvedSegmentField>;
+  /** Tenant scope enforced on every subquery. */
+  readonly organizationId: OrganizationId;
+}
+
+type PredicateCompiler<K extends SegmentPredicate["kind"]> = (
+  predicate: Extract<SegmentPredicate, { readonly kind: K }>,
+  context: SegmentCompileContext
+) => SQL;
+
+type PredicateCompilerRegistry = {
+  readonly [K in SegmentPredicate["kind"]]: PredicateCompiler<K>;
+};
+
+const COMPARISON_SQL = {
+  eq: sql.raw("="),
+  gt: sql.raw(">"),
+  gte: sql.raw(">="),
+  lt: sql.raw("<"),
+  lte: sql.raw("<="),
+  neq: sql.raw("<>"),
+} as const;
+
+const ENGAGEMENT_COUNT_COLUMNS = {
+  clicked_count: sql.raw("clicked_count"),
+  opened_count: sql.raw("opened_count"),
+  sent_count: sql.raw("sent_count"),
+} as const;
+
+const ENGAGEMENT_TIMESTAMP_COLUMNS = {
+  last_clicked_at: sql.raw("last_clicked_at"),
+  last_opened_at: sql.raw("last_opened_at"),
+  last_sent_at: sql.raw("last_sent_at"),
+} as const;
+
+const compileEmailPredicate: PredicateCompiler<"email"> = (
+  predicate,
+  { contactAlias }
+) => {
+  if (predicate.operator === "eq") {
+    return sql`lower(${contactAlias}.email) = lower(${predicate.value})`;
+  }
+
+  if (predicate.operator === "neq") {
+    return sql`lower(${contactAlias}.email) <> lower(${predicate.value})`;
+  }
+
+  if (predicate.operator === "contains") {
+    const pattern = `%${escapeLikePattern(predicate.value)}%`;
+
+    return sql`lower(${contactAlias}.email) like lower(${pattern}) escape '\\'`;
+  }
+
+  const pattern = `%${escapeLikePattern(predicate.value)}`;
+
+  return sql`lower(${contactAlias}.email) like lower(${pattern}) escape '\\'`;
+};
+
+const compileFieldComparisonValue = (
+  fieldType: ContactFieldType,
+  operator: "eq" | "neq" | "contains" | "gt" | "gte" | "lt" | "lte",
+  value: string | number | boolean
+) => {
+  if (fieldType === "text") {
+    if (!Predicate.isString(value)) {
+      return;
+    }
+
+    if (operator === "contains") {
+      const pattern = `%${escapeLikePattern(value)}%`;
+
+      return sql`lower(cfv.value_text) like lower(${pattern}) escape '\\'`;
+    }
+
+    if (operator === "eq" || operator === "neq") {
+      return sql`lower(cfv.value_text) = lower(${value})`;
+    }
+
+    return;
+  }
+
+  if (fieldType === "number") {
+    if (!Predicate.isNumber(value) || operator === "contains") {
+      return;
+    }
+
+    const op =
+      operator === "neq" ? COMPARISON_SQL.eq : COMPARISON_SQL[operator];
+
+    return sql`cfv.value_number ${op} ${value}`;
+  }
+
+  if (fieldType === "date") {
+    if (!Predicate.isString(value) || operator === "contains") {
+      return;
+    }
+
+    const op =
+      operator === "neq" ? COMPARISON_SQL.eq : COMPARISON_SQL[operator];
+
+    return sql`cfv.value_date ${op} ${value}::date`;
+  }
+
+  if (
+    !Predicate.isBoolean(value) ||
+    (operator !== "eq" && operator !== "neq")
+  ) {
+    return;
+  }
+
+  return sql`cfv.value_boolean = ${value}`;
+};
+
+const compileFieldPredicate: PredicateCompiler<"field"> = (
+  predicate,
+  { contactAlias, fieldsByKey, organizationId }
+) => {
+  const field = fieldsByKey.get(predicate.fieldKey);
+
+  if (field === undefined) {
+    return predicate.operator === "is_empty" || predicate.operator === "neq"
+      ? sql`true`
+      : sql`false`;
+  }
+
+  if (predicate.operator === "is_set") {
+    return sql`exists (
+      select 1 from contact_field_values cfv
+      where cfv.organization_id = ${organizationId}
+        and cfv.contact_id = ${contactAlias}.id
+        and cfv.field_id = ${field.id}
+    )`;
+  }
+
+  if (predicate.operator === "is_empty") {
+    return sql`not exists (
+      select 1 from contact_field_values cfv
+      where cfv.organization_id = ${organizationId}
+        and cfv.contact_id = ${contactAlias}.id
+        and cfv.field_id = ${field.id}
+    )`;
+  }
+
+  if (!("value" in predicate)) {
+    return sql`false`;
+  }
+
+  const valueClause = compileFieldComparisonValue(
+    field.type,
+    predicate.operator,
+    predicate.value
+  );
+
+  if (valueClause === undefined) {
+    return predicate.operator === "neq" ? sql`true` : sql`false`;
+  }
+
+  const subquery = sql`(
+    select 1 from contact_field_values cfv
+    where cfv.organization_id = ${organizationId}
+      and cfv.contact_id = ${contactAlias}.id
+      and cfv.field_id = ${field.id}
+      and ${valueClause}
+  )`;
+
+  return predicate.operator === "neq"
+    ? sql`not exists ${subquery}`
+    : sql`exists ${subquery}`;
+};
+
+const compileTagPredicate: PredicateCompiler<"tag"> = (
+  predicate,
+  { contactAlias, organizationId }
+) => {
+  const subquery = sql`(
+    select 1 from contact_tags ct
+    where ct.organization_id = ${organizationId}
+      and ct.contact_id = ${contactAlias}.id
+      and ct.tag_id = ${predicate.tagId}
+  )`;
+
+  return predicate.operator === "has"
+    ? sql`exists ${subquery}`
+    : sql`not exists ${subquery}`;
+};
+
+const compileListSubscriptionPredicate: PredicateCompiler<
+  "list_subscription"
+> = (predicate, { contactAlias, organizationId }) => {
+  if (predicate.operator === "not_in") {
+    return sql`not exists (
+      select 1 from subscriptions s
+      where s.organization_id = ${organizationId}
+        and s.contact_id = ${contactAlias}.id
+        and s.list_id = ${predicate.listId}
+    )`;
+  }
+
+  return sql`exists (
+    select 1 from subscriptions s
+    where s.organization_id = ${organizationId}
+      and s.contact_id = ${contactAlias}.id
+      and s.list_id = ${predicate.listId}
+      and s.status = ${predicate.operator}
+  )`;
+};
+
+const compileOptedOutPredicate: PredicateCompiler<"opted_out"> = (
+  predicate,
+  { contactAlias }
+) =>
+  predicate.value
+    ? sql`${contactAlias}.opted_out_at is not null`
+    : sql`${contactAlias}.opted_out_at is null`;
+
+const compileEngagementPredicate: PredicateCompiler<"engagement"> = (
+  predicate,
+  { contactAlias, organizationId }
+) => {
+  if (
+    predicate.metric === "sent_count" ||
+    predicate.metric === "opened_count" ||
+    predicate.metric === "clicked_count"
+  ) {
+    const column = ENGAGEMENT_COUNT_COLUMNS[predicate.metric];
+    const op = COMPARISON_SQL[predicate.operator];
+
+    return sql`coalesce((
+      select ce.${column}
+      from contact_engagement ce
+      where ce.organization_id = ${organizationId}
+        and ce.contact_id = ${contactAlias}.id
+    ), 0) ${op} ${predicate.value}`;
+  }
+
+  const column = ENGAGEMENT_TIMESTAMP_COLUMNS[predicate.metric];
+
+  if (predicate.operator === "is_set") {
+    return sql`exists (
+      select 1 from contact_engagement ce
+      where ce.organization_id = ${organizationId}
+        and ce.contact_id = ${contactAlias}.id
+        and ce.${column} is not null
+    )`;
+  }
+
+  if (predicate.operator === "is_empty") {
+    return sql`not exists (
+      select 1 from contact_engagement ce
+      where ce.organization_id = ${organizationId}
+        and ce.contact_id = ${contactAlias}.id
+        and ce.${column} is not null
+    )`;
+  }
+
+  if (predicate.operator === "within_last_days") {
+    return sql`exists (
+      select 1 from contact_engagement ce
+      where ce.organization_id = ${organizationId}
+        and ce.contact_id = ${contactAlias}.id
+        and ce.${column} is not null
+        and ce.${column} >= now() - make_interval(days => ${predicate.days})
+    )`;
+  }
+
+  if (predicate.operator === "more_than_days_ago") {
+    return sql`exists (
+      select 1 from contact_engagement ce
+      where ce.organization_id = ${organizationId}
+        and ce.contact_id = ${contactAlias}.id
+        and ce.${column} is not null
+        and ce.${column} < now() - make_interval(days => ${predicate.days})
+    )`;
+  }
+
+  if (predicate.operator === "before") {
+    return sql`exists (
+      select 1 from contact_engagement ce
+      where ce.organization_id = ${organizationId}
+        and ce.contact_id = ${contactAlias}.id
+        and ce.${column} is not null
+        and ce.${column} < (${predicate.date}::timestamp at time zone 'UTC')
+    )`;
+  }
+
+  if (predicate.operator === "after") {
+    return sql`exists (
+      select 1 from contact_engagement ce
+      where ce.organization_id = ${organizationId}
+        and ce.contact_id = ${contactAlias}.id
+        and ce.${column} is not null
+        and ce.${column} >= ((${predicate.date}::date + 1)::timestamp at time zone 'UTC')
+    )`;
+  }
+
+  if (predicate.operator === "on") {
+    return sql`exists (
+      select 1 from contact_engagement ce
+      where ce.organization_id = ${organizationId}
+        and ce.contact_id = ${contactAlias}.id
+        and ce.${column} is not null
+        and ce.${column} >= (${predicate.date}::timestamp at time zone 'UTC')
+        and ce.${column} < ((${predicate.date}::date + 1)::timestamp at time zone 'UTC')
+    )`;
+  }
+
+  return sql`false`;
+};
+
+const compileAddressFlagPredicate: PredicateCompiler<"address_flag"> = (
+  predicate,
+  { contactAlias }
+) => {
+  if (predicate.operator === "has") {
+    return sql`${contactAlias}.address_flags @> array[${predicate.flag}]::text[]`;
+  }
+
+  if (predicate.operator === "not_has") {
+    return sql`not (${contactAlias}.address_flags @> array[${predicate.flag}]::text[])`;
+  }
+
+  if (predicate.operator === "any_flag") {
+    return sql`cardinality(${contactAlias}.address_flags) > 0`;
+  }
+
+  return sql`cardinality(${contactAlias}.address_flags) = 0`;
+};
+
+const PREDICATE_COMPILERS: PredicateCompilerRegistry = {
+  address_flag: compileAddressFlagPredicate,
+  email: compileEmailPredicate,
+  engagement: compileEngagementPredicate,
+  field: compileFieldPredicate,
+  list_subscription: compileListSubscriptionPredicate,
+  opted_out: compileOptedOutPredicate,
+  tag: compileTagPredicate,
+};
+
+const compilePredicate = <K extends SegmentPredicate["kind"]>(
+  predicate: Extract<SegmentPredicate, { readonly kind: K }>,
+  context: SegmentCompileContext
+) => PREDICATE_COMPILERS[predicate.kind](predicate, context);
+
+const compileGroup = (
+  match: "all" | "any",
+  items: readonly (SegmentPredicate | SegmentRuleGroup)[],
+  context: SegmentCompileContext
+) => {
+  const compiled: SQL[] = items.map((item) =>
+    item.kind === "group"
+      ? compileGroup(item.match, item.rules, context)
+      : compilePredicate(item, context)
+  );
+
+  const combinator = match === "all" ? sql` and ` : sql` or `;
+
+  return sql`(${sql.join(compiled, combinator)})`;
+};
+
+/**
+ * Compiles a validated two-level `SegmentDefinition` into one parameterized
+ * Postgres boolean SQL expression scoped to `context.organizationId`.
+ */
+export const compileSegmentDefinition = (
+  definition: SegmentDefinition,
+  context: SegmentCompileContext
+) => compileGroup(definition.match, definition.rules, context);
+
+const loadSegmentFieldDefinitions = (
+  db: EffectPgDatabase,
+  organizationId: OrganizationId,
+  fieldKeys: readonly string[],
+  options?: { readonly lock?: boolean }
+) => {
+  const unique = [...new Set(fieldKeys)].toSorted();
+
+  if (unique.length === 0) {
+    return Effect.succeed(new Map<string, ResolvedSegmentField>());
+  }
+
+  const base = db
+    .select({
+      id: contactFields.id,
+      key: contactFields.key,
+      type: contactFields.type,
+    })
+    .from(contactFields)
+    .where(
+      and(
+        eq(contactFields.organizationId, organizationId),
+        inArray(contactFields.key, unique)
+      )
+    )
+    .orderBy(asc(contactFields.id));
+
+  const query = options?.lock === true ? base.for("key share") : base;
+
+  return query.pipe(
+    Effect.orDie,
+    Effect.map(
+      (rows) =>
+        new Map<string, ResolvedSegmentField>(
+          rows.map((row) => [
+            row.key,
+            {
+              id: row.id,
+              key: row.key,
+              type: decodeFieldType(row.type),
+            },
+          ])
+        )
+    )
+  );
+};
+
+/**
+ * Collects all field keys referenced across multiple Segment definitions and
+ * loads their Organization custom field definitions in one query.
+ */
+export const loadFieldsForSegments = (
+  db: EffectPgDatabase,
+  organizationId: OrganizationId,
+  definitions: readonly SegmentDefinition[]
+) => {
+  const keys = new Set<string>();
+
+  for (const definition of definitions) {
+    for (const key of collectSegmentReferences(definition).fieldKeys) {
+      keys.add(key);
+    }
+  }
+
+  return loadSegmentFieldDefinitions(db, organizationId, [...keys]);
+};
+
+const collectFieldPredicates = (definition: SegmentDefinition) => {
+  const fieldPredicates: Extract<
+    SegmentPredicate,
+    { readonly kind: "field" }
+  >[] = [];
+
+  const visit = (item: SegmentRuleItem) => {
+    if (item.kind === "group") {
+      for (const child of item.rules) {
+        if (child.kind === "field") {
+          fieldPredicates.push(child);
+        }
+      }
+    } else if (item.kind === "field") {
+      fieldPredicates.push(item);
+    }
+  };
+
+  for (const item of definition.rules) {
+    visit(item);
+  }
+
+  return fieldPredicates;
+};
+
+/**
+ * Verifies every List, Tag, and custom field referenced by `definition`
+ * belongs to `organizationId` and that each custom field predicate matches its
+ * field's type. Locks Lists, Tags, and custom fields `FOR KEY SHARE` when
+ * `options.lock` is true (preserving global lock order: lists -> tags -> fields).
+ */
+export const validateSegmentReferences = (
+  db: EffectPgDatabase,
+  organizationId: OrganizationId,
+  definition: SegmentDefinition,
+  options?: { readonly lock?: boolean }
+) =>
+  Effect.gen(function* verifySegmentReferences() {
+    const references = collectSegmentReferences(definition);
+
+    yield* requireLists(db, organizationId, references.listIds, options);
+
+    if (references.tagIds.length > 0) {
+      const baseTags = db
+        .select({ id: tags.id })
+        .from(tags)
+        .where(
+          and(
+            eq(tags.organizationId, organizationId),
+            inArray(tags.id, [...references.tagIds])
+          )
+        )
+        .orderBy(asc(tags.id));
+
+      const foundTags = yield* (
+        options?.lock === true ? baseTags.for("key share") : baseTags
+      ).pipe(Effect.orDie);
+
+      if (foundTags.length !== references.tagIds.length) {
+        return yield* new TagNotFound();
+      }
+    }
+
+    const fieldsByKey = yield* loadSegmentFieldDefinitions(
+      db,
+      organizationId,
+      references.fieldKeys,
+      options
+    );
+
+    for (const predicate of collectFieldPredicates(definition)) {
+      const field = fieldsByKey.get(predicate.fieldKey);
+
+      if (field === undefined) {
+        return yield* new InvalidSegmentDefinition({
+          detail: `No custom field with key "${predicate.fieldKey}" exists.`,
+        });
+      }
+
+      const checked = validateSegmentFieldPredicate(field.type, predicate);
+
+      if (!checked.ok) {
+        return yield* new InvalidSegmentDefinition({
+          detail: checked.detail,
+        });
+      }
+    }
+
+    return fieldsByKey;
+  });
+
+/**
+ * Shared consent & deliverability gate for an emailable Contact: at least one
+ * `subscribed` Subscription, no Opt-out, and no Suppression.
+ */
+export const emailableContactCondition = (
+  organizationId: OrganizationId,
+  contactAlias: SQL
+) => sql`
+  ${contactAlias}.opted_out_at is null
+  and exists (
+    select 1 from subscriptions s
+    where s.organization_id = ${organizationId}
+      and s.contact_id = ${contactAlias}.id
+      and s.status = 'subscribed'
+  )
+  and not exists (
+    select 1 from suppressions x
+    where x.organization_id = ${organizationId}
+      and lower(x.email) = lower(${contactAlias}.email)
+  )
+`;
+
+/**
+ * The single parameterized SQL recipient resolver shared across Campaign
+ * recipient counts, recipient snapshots (`startSending` / `schedule`), and
+ * pre-send per-recipient consent re-checks (`claim`).
+ *
+ * Every matched Contact must have no Opt-out and no Suppression. Contacts
+ * matched via a Segment must ALSO hold at least one `subscribed` Subscription
+ * (even when the Campaign targets zero explicit Lists).
+ */
+export const campaignRecipientsSql = ({
+  applyExclusions,
+  excludedListIds,
+  excludedSegments,
+  fieldsByKey,
+  listIds,
+  organizationId,
+  targetSegments,
+}: {
+  readonly applyExclusions: boolean;
+  readonly excludedListIds: readonly ListId[];
+  readonly excludedSegments: readonly SegmentDefinition[];
+  readonly fieldsByKey: ReadonlyMap<string, ResolvedSegmentField>;
+  readonly listIds: readonly ListId[];
+  readonly organizationId: OrganizationId;
+  readonly targetSegments: readonly SegmentDefinition[];
+}) => {
+  const contactAlias = sql.raw("c");
+
+  const compileContext: SegmentCompileContext = {
+    contactAlias,
+    fieldsByKey,
+    organizationId,
+  };
+
+  const targetBranches: SQL[] = [];
+
+  if (listIds.length > 0) {
+    const listParams = sql.join(
+      listIds.map((id) => sql`${id}`),
+      sql`, `
+    );
+
+    targetBranches.push(sql`exists (
+      select 1 from subscriptions s
+      where s.organization_id = c.organization_id
+        and s.contact_id = c.id
+        and s.status = 'subscribed'
+        and s.list_id in (${listParams})
+    )`);
+  }
+
+  if (targetSegments.length > 0) {
+    const compiledTargets = targetSegments.map((definition) =>
+      compileSegmentDefinition(definition, compileContext)
+    );
+
+    const anySegmentMatches = sql`(${sql.join(compiledTargets, sql` or `)})`;
+
+    // WARNING: consent gate — even for Segment-only Campaigns, every matched Contact must hold at least one `subscribed` Subscription.
+    targetBranches.push(sql`(${anySegmentMatches} and exists (
+      select 1 from subscriptions s
+      where s.organization_id = c.organization_id
+        and s.contact_id = c.id
+        and s.status = 'subscribed'
+    ))`);
+  }
+
+  const targetClause =
+    targetBranches.length === 0
+      ? sql`false`
+      : sql`(${sql.join(targetBranches, sql` or `)})`;
+
+  const exclusionClauses: SQL[] = [];
+
+  if (applyExclusions && excludedListIds.length > 0) {
+    const excludedListParams = sql.join(
+      excludedListIds.map((id) => sql`${id}`),
+      sql`, `
+    );
+
+    exclusionClauses.push(sql`not exists (
+      select 1 from subscriptions s
+      where s.organization_id = c.organization_id
+        and s.contact_id = c.id
+        and s.list_id in (${excludedListParams})
+    )`);
+  }
+
+  if (applyExclusions && excludedSegments.length > 0) {
+    const compiledExclusions = excludedSegments.map((definition) =>
+      compileSegmentDefinition(definition, compileContext)
+    );
+
+    exclusionClauses.push(
+      sql`not (${sql.join(compiledExclusions, sql` or `)})`
+    );
+  }
+
+  const exclusionSql =
+    exclusionClauses.length === 0
+      ? sql``
+      : sql`and ${sql.join(exclusionClauses, sql` and `)}`;
+
+  return sql`
+    select c.id, c.email
+    from contacts c
+    where c.organization_id = ${organizationId}
+      and c.opted_out_at is null
+      and ${targetClause}
+      ${exclusionSql}
+      and not exists (
+        select 1 from suppressions x
+        where x.organization_id = c.organization_id
+          and lower(x.email) = lower(c.email)
+      )
+  `;
+};

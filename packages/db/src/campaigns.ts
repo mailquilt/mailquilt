@@ -7,9 +7,11 @@ import { CampaignChanged, Campaigns, currentOrganizationId } from "@repo/core";
 import type {
   CampaignDraft,
   CampaignId,
-  CampaignLists,
+  ListId,
   OrganizationId,
   ProviderConnectionId,
+  SegmentDefinition,
+  SegmentId,
 } from "@repo/domain";
 import {
   Campaign,
@@ -24,6 +26,7 @@ import {
   duplicateCampaignSubject,
   evaluateSampleHealth,
   isFeedbackCapableProvider,
+  ListIdSchema,
   newCampaignId,
   normalizeSenderName,
   NoSubscribedContacts,
@@ -35,9 +38,10 @@ import {
   SAMPLE_FIRST_MIN_RECIPIENTS,
   SAMPLE_FIRST_MIN_SIZE,
   SAMPLE_FIRST_RATE,
+  SegmentDefinitionSchema,
+  SegmentNotFound,
 } from "@repo/domain";
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -49,6 +53,7 @@ import { requireLists } from "./require-lists.ts";
 import {
   campaignLists,
   campaignRecipients,
+  campaignSegments,
   campaignTotals,
   campaigns,
   contactEngagement,
@@ -58,7 +63,12 @@ import {
   lists as listsTable,
   organizations,
   providerConnections,
+  segments as segmentsTable,
 } from "./schema.ts";
+import {
+  campaignRecipientsSql,
+  loadFieldsForSegments,
+} from "./segment-compiler.ts";
 
 const decodeCampaign = Schema.decodeUnknownEffect(Campaign);
 
@@ -67,6 +77,10 @@ const decodePage = Schema.decodeUnknownEffect(CampaignPage);
 const decodeOverview = Schema.decodeUnknownEffect(CampaignOverview);
 
 const decodeReport = Schema.decodeUnknownEffect(CampaignReport);
+
+const decodeSegmentDefinition = Schema.decodeUnknownEffect(
+  SegmentDefinitionSchema
+);
 
 const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
 
@@ -128,6 +142,9 @@ const summaryColumns = {
   excludedListIds: sql<
     string[]
   >`array(select list_id from ${campaignLists} where campaign_id = ${campaigns.id} and excluded order by list_id)`,
+  excludedSegmentIds: sql<
+    string[]
+  >`array(select segment_id from ${campaignSegments} where campaign_id = ${campaigns.id} and excluded order by segment_id)`,
   id: campaigns.id,
   listIds: sql<
     string[]
@@ -143,6 +160,9 @@ const summaryColumns = {
   scheduledAt: campaigns.scheduledAt,
   scheduleMissed: campaigns.scheduleMissed,
   scheduleTimeZone: campaigns.scheduleTimeZone,
+  segmentIds: sql<
+    string[]
+  >`array(select segment_id from ${campaignSegments} where campaign_id = ${campaigns.id} and not excluded order by segment_id)`,
   sendingStartedAt: campaigns.sendingStartedAt,
   sent: campaigns.recipientsSent,
   sentAt: campaigns.sentAt,
@@ -163,6 +183,8 @@ interface SummaryRow {
   readonly replyTo: string | null;
   readonly listIds: readonly string[];
   readonly excludedListIds: readonly string[];
+  readonly segmentIds: readonly string[];
+  readonly excludedSegmentIds: readonly string[];
   readonly providerConnectionId: string | null;
   readonly sampleFirst: boolean;
   readonly sampleSize: number | null;
@@ -191,6 +213,7 @@ const toSummary = (row: SummaryRow) => ({
   createdAt: DateTime.fromDateUnsafe(row.createdAt),
   from: { email: row.fromEmail, name: normalizeSenderName(row.fromName) },
   excludedListIds: row.excludedListIds,
+  excludedSegmentIds: row.excludedSegmentIds,
   id: row.id,
   listIds: row.listIds,
   pauseDetail: row.pauseDetail,
@@ -210,6 +233,7 @@ const toSummary = (row: SummaryRow) => ({
           missed: row.scheduleMissed,
           timeZone: row.scheduleTimeZone,
         },
+  segmentIds: row.segmentIds,
   sendingStartedAt: optionalDate(row.sendingStartedAt),
   sentAt: optionalDate(row.sentAt),
   status: row.status,
@@ -254,13 +278,13 @@ const listRows = (
   draft: typeof CampaignDraft.Type
 ) =>
   [
-    ...draft.listIds.map((listId) => ({
+    ...(draft.listIds ?? []).map((listId) => ({
       campaignId: id,
       excluded: false,
       listId,
       organizationId: organization,
     })),
-    ...draft.excludedListIds.map((listId) => ({
+    ...(draft.excludedListIds ?? []).map((listId) => ({
       campaignId: id,
       excluded: true,
       listId,
@@ -278,52 +302,174 @@ const listRows = (
     return 0;
   });
 
-type ListCondition = (listId: SQL, excluded: boolean) => SQL;
+const segmentRows = (
+  organization: OrganizationId,
+  id: CampaignId,
+  draft: typeof CampaignDraft.Type
+) =>
+  [
+    ...(draft.segmentIds ?? []).map((segmentId) => ({
+      campaignId: id,
+      excluded: false,
+      organizationId: organization,
+      segmentId,
+    })),
+    ...(draft.excludedSegmentIds ?? []).map((segmentId) => ({
+      campaignId: id,
+      excluded: true,
+      organizationId: organization,
+      segmentId,
+    })),
+  ].toSorted((a, b) => {
+    if (a.segmentId < b.segmentId) {
+      return -1;
+    }
 
-const listsOfCampaign =
-  (organization: OrganizationId, id: CampaignId) =>
-  (listId: SQL, excluded: boolean) =>
-    sql`${listId} in (
-      select list_id from ${campaignLists}
-      where organization_id = ${organization} and campaign_id = ${id} and excluded = ${excluded}
-    )`;
+    if (a.segmentId > b.segmentId) {
+      return 1;
+    }
 
-// WARNING: the check before each email is about consent, and its failure says so; who a Campaign leaves out is fixed when it starts sending, so a Contact added to an excluded List partway through still gets it.
-const targetedListsOfCampaign =
-  (organization: OrganizationId, id: CampaignId) =>
-  (listId: SQL, excluded: boolean) =>
-    excluded ? sql`false` : listsOfCampaign(organization, id)(listId, false);
+    return 0;
+  });
 
-const listsChosen =
-  (lists: typeof CampaignLists.Type) => (listId: SQL, excluded: boolean) =>
-    inArray(listId, excluded ? lists.excludedListIds : lists.listIds);
+const requireSegments = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  ids: readonly SegmentId[],
+  options?: { readonly lock?: boolean }
+) =>
+  Effect.gen(function* verifySegments() {
+    const unique = [...new Set(ids)].toSorted();
 
-// WARNING: the one definition of who a Campaign goes to (subscribed to any List it goes to, once; never anyone with a Subscription of any status to a List it leaves out, an Opt-out or a Suppressed address); its count, its snapshot and the check before each email all read it, so they can't disagree.
-const recipientsOf = (organization: OrganizationId, lists: ListCondition) =>
-  sql`
-    select c.id, c.email
-    from contacts c
-    where c.organization_id = ${organization}
-      and c.opted_out_at is null
-      and exists (
-        select 1 from subscriptions s
-        where s.organization_id = c.organization_id
-          and s.contact_id = c.id
-          and s.status = 'subscribed'
-          and ${lists(sql`s.list_id`, false)}
+    if (unique.length === 0) {
+      return new Map<string, SegmentDefinition>();
+    }
+
+    const base = db
+      .select({
+        definition: segmentsTable.definition,
+        id: segmentsTable.id,
+      })
+      .from(segmentsTable)
+      .where(
+        and(
+          eq(segmentsTable.organizationId, organization),
+          inArray(segmentsTable.id, unique)
+        )
       )
-      and not exists (
-        select 1 from subscriptions s
-        where s.organization_id = c.organization_id
-          and s.contact_id = c.id
-          and ${lists(sql`s.list_id`, true)}
+      .orderBy(asc(segmentsTable.id));
+
+    const rows = yield* (
+      options?.lock === true ? base.for("key share") : base
+    ).pipe(Effect.orDie);
+
+    if (rows.length !== unique.length) {
+      return yield* new SegmentNotFound();
+    }
+
+    const byId = new Map<string, SegmentDefinition>();
+
+    for (const row of rows) {
+      byId.set(
+        row.id,
+        yield* decodeSegmentDefinition(row.definition).pipe(Effect.orDie)
+      );
+    }
+
+    return byId;
+  });
+
+const loadCampaignRecipientsSql = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  campaignId: CampaignId,
+  options: { readonly applyExclusions: boolean }
+) =>
+  Effect.gen(function* buildCampaignRecipientsQuery() {
+    const listLinks = yield* db
+      .select({
+        excluded: campaignLists.excluded,
+        listId: campaignLists.listId,
+      })
+      .from(campaignLists)
+      .where(
+        and(
+          eq(campaignLists.organizationId, organization),
+          eq(campaignLists.campaignId, campaignId),
+          options.applyExclusions
+            ? undefined
+            : eq(campaignLists.excluded, false)
+        )
       )
-      and not exists (
-        select 1 from suppressions x
-        where x.organization_id = c.organization_id
-          and lower(x.email) = lower(c.email)
+      .pipe(Effect.orDie);
+
+    const segmentLinks = yield* db
+      .select({
+        definition: segmentsTable.definition,
+        excluded: campaignSegments.excluded,
+      })
+      .from(campaignSegments)
+      .innerJoin(
+        segmentsTable,
+        and(
+          eq(segmentsTable.organizationId, campaignSegments.organizationId),
+          eq(segmentsTable.id, campaignSegments.segmentId)
+        )
       )
-  `;
+      .where(
+        and(
+          eq(campaignSegments.organizationId, organization),
+          eq(campaignSegments.campaignId, campaignId),
+          options.applyExclusions
+            ? undefined
+            : eq(campaignSegments.excluded, false)
+        )
+      )
+      .pipe(Effect.orDie);
+
+    const listIds: ListId[] = [];
+    const excludedListIds: ListId[] = [];
+
+    for (const link of listLinks) {
+      const id = ListIdSchema.make(link.listId);
+
+      if (link.excluded) {
+        excludedListIds.push(id);
+      } else {
+        listIds.push(id);
+      }
+    }
+
+    const targetSegments: SegmentDefinition[] = [];
+    const excludedSegments: SegmentDefinition[] = [];
+
+    for (const link of segmentLinks) {
+      const definition = yield* decodeSegmentDefinition(link.definition).pipe(
+        Effect.orDie
+      );
+
+      if (link.excluded) {
+        excludedSegments.push(definition);
+      } else {
+        targetSegments.push(definition);
+      }
+    }
+
+    const fieldsByKey = yield* loadFieldsForSegments(db, organization, [
+      ...targetSegments,
+      ...excludedSegments,
+    ]);
+
+    return campaignRecipientsSql({
+      applyExclusions: options.applyExclusions,
+      excludedListIds,
+      excludedSegments,
+      fieldsByKey,
+      listIds,
+      organizationId: organization,
+      targetSegments,
+    });
+  });
 
 const requireConnection = (
   db: EffectPgDatabase,
@@ -392,6 +538,31 @@ const lockCampaignListsForSend = (
       )
     )
     .orderBy(asc(listsTable.id))
+    .for("key share")
+    .pipe(Effect.orDie, Effect.asVoid);
+
+const lockCampaignSegmentsForSend = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  campaignId: CampaignId
+) =>
+  db
+    .select({ id: segmentsTable.id })
+    .from(segmentsTable)
+    .innerJoin(
+      campaignSegments,
+      and(
+        eq(campaignSegments.organizationId, segmentsTable.organizationId),
+        eq(campaignSegments.segmentId, segmentsTable.id)
+      )
+    )
+    .where(
+      and(
+        eq(campaignSegments.organizationId, organization),
+        eq(campaignSegments.campaignId, campaignId)
+      )
+    )
+    .orderBy(asc(segmentsTable.id))
     .for("key share")
     .pipe(Effect.orDie, Effect.asVoid);
 
@@ -631,7 +802,16 @@ export const CampaignsLive = Layer.effect(
                 yield* requireLists(
                   db,
                   organization,
-                  [...draft.listIds, ...draft.excludedListIds],
+                  [...(draft.listIds ?? []), ...(draft.excludedListIds ?? [])],
+                  { lock: true }
+                );
+                yield* requireSegments(
+                  db,
+                  organization,
+                  [
+                    ...(draft.segmentIds ?? []),
+                    ...(draft.excludedSegmentIds ?? []),
+                  ],
                   { lock: true }
                 );
 
@@ -650,10 +830,23 @@ export const CampaignsLive = Layer.effect(
                   })
                   .pipe(Effect.orDie);
 
-                yield* db
-                  .insert(campaignLists)
-                  .values(listRows(organization, id, draft))
-                  .pipe(Effect.orDie);
+                const listsToInsert = listRows(organization, id, draft);
+
+                if (listsToInsert.length > 0) {
+                  yield* db
+                    .insert(campaignLists)
+                    .values(listsToInsert)
+                    .pipe(Effect.orDie);
+                }
+
+                const segmentsToInsert = segmentRows(organization, id, draft);
+
+                if (segmentsToInsert.length > 0) {
+                  yield* db
+                    .insert(campaignSegments)
+                    .values(segmentsToInsert)
+                    .pipe(Effect.orDie);
+                }
 
                 return yield* one(organization, id).pipe(Effect.orDie);
               })
@@ -788,25 +981,72 @@ export const CampaignsLive = Layer.effect(
                   `)
                   .pipe(Effect.orDie);
 
+                yield* db
+                  .execute(sql`
+                    insert into ${campaignSegments} (organization_id, campaign_id, segment_id, excluded)
+                    select ${organization}, ${copyId}, segment_id, excluded
+                    from ${campaignSegments}
+                    where organization_id = ${organization}
+                      and campaign_id = ${id}
+                    order by segment_id
+                  `)
+                  .pipe(Effect.orDie);
+
                 return yield* one(organization, copyId).pipe(Effect.orDie);
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
-      countRecipients: (lists) =>
+      countRecipients: (audience) =>
         Effect.gen(function* countRecipients() {
           const organization = yield* currentOrganizationId;
+          const listIds = audience.listIds ?? [];
+          const excludedListIds = audience.excludedListIds ?? [];
+          const segmentIds = audience.segmentIds ?? [];
+          const excludedSegmentIds = audience.excludedSegmentIds ?? [];
 
           yield* requireLists(db, organization, [
-            ...lists.listIds,
-            ...lists.excludedListIds,
+            ...listIds,
+            ...excludedListIds,
           ]);
+
+          const segmentsById = yield* requireSegments(db, organization, [
+            ...segmentIds,
+            ...excludedSegmentIds,
+          ]);
+
+          const targetSegments = segmentIds.flatMap((id) => {
+            const definition = segmentsById.get(id);
+
+            return definition === undefined ? [] : [definition];
+          });
+
+          const excludedSegments = excludedSegmentIds.flatMap((id) => {
+            const definition = segmentsById.get(id);
+
+            return definition === undefined ? [] : [definition];
+          });
+
+          const fieldsByKey = yield* loadFieldsForSegments(db, organization, [
+            ...targetSegments,
+            ...excludedSegments,
+          ]);
+
+          const recipientsQuery = campaignRecipientsSql({
+            applyExclusions: true,
+            excludedListIds,
+            excludedSegments,
+            fieldsByKey,
+            listIds,
+            organizationId: organization,
+            targetSegments,
+          });
 
           const { rows } = yield* db
             .execute<{ readonly recipients: number }>(sql`
               select count(*)::int as recipients
-              from (${recipientsOf(organization, listsChosen(lists))}) as r
+              from (${recipientsQuery}) as r
             `)
             .pipe(Effect.orDie);
 
@@ -1213,6 +1453,14 @@ export const CampaignsLive = Layer.effect(
         Effect.gen(function* claim() {
           const organization = yield* currentOrganizationId;
 
+          // WARNING: the check before each email is about consent, and its failure says so; who a Campaign leaves out is fixed when it starts sending, so a Contact added to an excluded List or matching an excluded Segment partway through still gets it.
+          const consentQuery = yield* loadCampaignRecipientsSql(
+            db,
+            organization,
+            id,
+            { applyExclusions: false }
+          );
+
           const { rows } = yield* db.execute<{
             readonly sending: boolean;
             readonly claimed: boolean;
@@ -1242,7 +1490,7 @@ export const CampaignsLive = Layer.effect(
               exists (select 1 from claimed) as claimed,
               exists (
                 select 1
-                from (${recipientsOf(organization, targetedListsOfCampaign(organization, id))}) as r
+                from (${consentQuery}) as r
                 where r.id = ${contactId}
               ) as consents
           `);
@@ -1589,10 +1837,11 @@ export const CampaignsLive = Layer.effect(
               const organization = yield* currentOrganizationId;
               const sendNow = scheduledAt === undefined;
 
-              // WARNING: lock the Organization row FOR SHARE and the Campaign's Lists FOR KEY SHARE before updating the Campaign so concurrent `OrganizationsLive.suspend` and `ListsLive.remove` serialize cleanly without deadlocks.
+              // WARNING: lock the Organization row FOR SHARE and the Campaign's Lists and Segments FOR KEY SHARE before updating the Campaign so concurrent `OrganizationsLive.suspend`, `ListsLive.remove`, and `SegmentsLive.remove` serialize cleanly without deadlocks.
               const org = yield* lockOrganizationForSend(db, organization);
 
               yield* lockCampaignListsForSend(db, organization, id);
+              yield* lockCampaignSegmentsForSend(db, organization, id);
 
               const sending = {
                 sendingStartedAt: sql`now()`,
@@ -1672,6 +1921,13 @@ export const CampaignsLive = Layer.effect(
               const useSampleFirst =
                 started.sampleFirst && isSesProvider(connection.provider);
 
+              const recipientsQuery = yield* loadCampaignRecipientsSql(
+                db,
+                organization,
+                id,
+                { applyExclusions: true }
+              );
+
               let recipients = 0;
               let sampleSize: number | null = null;
               let batchesToEnqueue = 0;
@@ -1688,7 +1944,7 @@ export const CampaignsLive = Layer.effect(
                       select r.id, r.email,
                         row_number() over (order by random()) as rn,
                         count(*) over ()::int as total_count
-                      from (${recipientsOf(organization, listsOfCampaign(organization, id))}) as r
+                      from (${recipientsQuery}) as r
                     ),
                     sized as (
                       select id, email, rn,
@@ -1750,7 +2006,7 @@ export const CampaignsLive = Layer.effect(
                       insert into ${campaignRecipients} (organization_id, campaign_id, contact_id, email, batch)
                       select ${organization}, ${id}, r.id, r.email,
                         (row_number() over (order by r.id) - 1) / ${batchSize}
-                      from (${recipientsOf(organization, listsOfCampaign(organization, id))}) as r
+                      from (${recipientsQuery}) as r
                       returning 1
                     )
                     select count(*)::int as recipients from snapshot
@@ -1789,6 +2045,7 @@ export const CampaignsLive = Layer.effect(
               const org = yield* lockOrganizationForSend(db, organization);
 
               yield* lockCampaignListsForSend(db, organization, id);
+              yield* lockCampaignSegmentsForSend(db, organization, id);
 
               const [scheduled] = yield* db
                 .update(campaigns)
@@ -1831,9 +2088,16 @@ export const CampaignsLive = Layer.effect(
                 return yield* new PostalAddressRequired();
               }
 
+              const recipientsQuery = yield* loadCampaignRecipientsSql(
+                db,
+                organization,
+                id,
+                { applyExclusions: true }
+              );
+
               const { rows } = yield* db
                 .execute<{ readonly anyone: boolean }>(sql`
-                  select exists (${recipientsOf(organization, listsOfCampaign(organization, id))}) as anyone
+                  select exists (${recipientsQuery}) as anyone
                 `)
                 .pipe(Effect.orDie);
 
@@ -1904,7 +2168,16 @@ export const CampaignsLive = Layer.effect(
               yield* requireLists(
                 db,
                 organization,
-                [...draft.listIds, ...draft.excludedListIds],
+                [...(draft.listIds ?? []), ...(draft.excludedListIds ?? [])],
+                { lock: true }
+              );
+              yield* requireSegments(
+                db,
+                organization,
+                [
+                  ...(draft.segmentIds ?? []),
+                  ...(draft.excludedSegmentIds ?? []),
+                ],
                 { lock: true }
               );
 
@@ -1942,10 +2215,34 @@ export const CampaignsLive = Layer.effect(
                   )
                 )
                 .pipe(Effect.orDie);
+
+              const listsToInsert = listRows(organization, id, draft);
+
+              if (listsToInsert.length > 0) {
+                yield* db
+                  .insert(campaignLists)
+                  .values(listsToInsert)
+                  .pipe(Effect.orDie);
+              }
+
               yield* db
-                .insert(campaignLists)
-                .values(listRows(organization, id, draft))
+                .delete(campaignSegments)
+                .where(
+                  and(
+                    eq(campaignSegments.organizationId, organization),
+                    eq(campaignSegments.campaignId, id)
+                  )
+                )
                 .pipe(Effect.orDie);
+
+              const segmentsToInsert = segmentRows(organization, id, draft);
+
+              if (segmentsToInsert.length > 0) {
+                yield* db
+                  .insert(campaignSegments)
+                  .values(segmentsToInsert)
+                  .pipe(Effect.orDie);
+              }
 
               return yield* one(organization, id).pipe(Effect.orDie);
             })

@@ -4,7 +4,9 @@ import {
   CampaignStatusSchema,
   CampaignSubject,
   ExcludedListIds,
+  ExcludedSegmentIds,
   StoredCampaignListIds,
+  StoredCampaignSegmentIds,
 } from "./campaign-content.ts";
 import {
   CampaignPauseDetail,
@@ -39,6 +41,8 @@ export class CampaignSummary extends Schema.Class<CampaignSummary>(
   replyTo: Schema.NullOr(MailAddress),
   listIds: StoredCampaignListIds,
   excludedListIds: ExcludedListIds,
+  segmentIds: StoredCampaignSegmentIds,
+  excludedSegmentIds: ExcludedSegmentIds,
   providerConnectionId: Schema.NullOr(ProviderConnectionIdSchema),
   sampleFirst: Schema.Boolean,
   sampleSize: Schema.NullOr(SampleSize),

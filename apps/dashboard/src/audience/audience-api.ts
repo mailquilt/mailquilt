@@ -12,6 +12,9 @@ import type {
   List,
   ListId,
   OrganizationId,
+  Segment,
+  SegmentDefinition,
+  SegmentId,
   SignupForm,
   SignupFormInput,
   SuppressionId,
@@ -58,6 +61,15 @@ const listKey = (organizationId: OrganizationId, listId: ListId) =>
 
 const signupFormKey = (organizationId: OrganizationId, listId: ListId) =>
   [...listKey(organizationId, listId), "signup-form"] as const;
+
+const segmentsKey = (organizationId: OrganizationId) =>
+  [...audienceKey(organizationId), "segments"] as const;
+
+const segmentKey = (organizationId: OrganizationId, segmentId: SegmentId) =>
+  [...segmentsKey(organizationId), segmentId] as const;
+
+const segmentPreviewKey = (organizationId: OrganizationId) =>
+  [...segmentsKey(organizationId), "preview"] as const;
 
 const suppressionsKey = (organizationId: OrganizationId) =>
   [...audienceKey(organizationId), "suppressions"] as const;
@@ -1093,5 +1105,183 @@ export const useRemoveSuppression = (organizationId: OrganizationId) => {
           .pipe(Effect.catchTag("SuppressionNotFound", () => Effect.void))
       ),
     onSuccess: refresh,
+  });
+};
+
+/** Every saved Segment in the Organization, most recently updated first. */
+export const useSegments = (
+  organizationId: OrganizationId,
+  options?: {
+    readonly refetchOnWindowFocus?: boolean;
+    readonly staleTime?: number;
+  }
+) =>
+  useQuery({
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) => client.segments.list({ params: { organizationId } }),
+        signal
+      ),
+    queryKey: segmentsKey(organizationId),
+    refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
+    staleTime: options?.staleTime ?? 0,
+  });
+
+/** One saved Segment in the Organization, or `null` when it doesn't exist. */
+export const useSegment = (
+  organizationId: OrganizationId,
+  segmentId: SegmentId
+) =>
+  useQuery({
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.segments
+            .get({ params: { organizationId, segmentId } })
+            .pipe(
+              Effect.catchTag("SegmentNotFound", () => Effect.succeed(null))
+            ),
+        signal
+      ),
+    queryKey: segmentKey(organizationId, segmentId),
+  });
+
+/** Live preview of unsaved Segment rules (total matched, emailable count, and paged Contacts). */
+export const useSegmentPreview = (
+  organizationId: OrganizationId,
+  definition: SegmentDefinition | undefined,
+  cursor: { readonly after?: ContactId; readonly before?: ContactId },
+  enabled = true
+) =>
+  useQuery({
+    enabled: enabled && definition !== undefined,
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => {
+      if (definition === undefined) {
+        throw new Error("Missing segment definition");
+      }
+
+      return callApi(
+        (client) =>
+          client.segments.preview({
+            params: { organizationId },
+            payload: { definition },
+            query: cursor,
+          }),
+        signal
+      );
+    },
+    queryKey: [...segmentPreviewKey(organizationId), definition, cursor],
+  });
+
+/** Creates a saved Segment. */
+export const useCreateSegment = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: {
+      readonly definition: SegmentDefinition;
+      readonly name: string;
+    }) =>
+      callApi((client) =>
+        client.segments.create({ params: { organizationId }, payload })
+      ),
+    onSuccess: async (created) => {
+      await Promise.all([
+        updateQueryData<Segment | null>(
+          queryClient,
+          segmentKey(organizationId, created.id),
+          created
+        ),
+        updateQueryData<readonly Segment[]>(
+          queryClient,
+          segmentsKey(organizationId),
+          (cached) =>
+            cached === undefined
+              ? cached
+              : [created, ...cached.filter((item) => item.id !== created.id)]
+        ),
+      ]);
+
+      void queryClient.invalidateQueries({
+        queryKey: segmentsKey(organizationId),
+      });
+    },
+  });
+};
+
+/** Replaces a saved Segment's name and rule definition. */
+export const useUpdateSegment = (
+  organizationId: OrganizationId,
+  segmentId: SegmentId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: {
+      readonly definition: SegmentDefinition;
+      readonly name: string;
+    }) =>
+      callApi((client) =>
+        client.segments.update({
+          params: { organizationId, segmentId },
+          payload,
+        })
+      ),
+    onSuccess: async (updated) => {
+      await Promise.all([
+        updateQueryData<Segment | null>(
+          queryClient,
+          segmentKey(organizationId, segmentId),
+          updated
+        ),
+        updateQueryData<readonly Segment[]>(
+          queryClient,
+          segmentsKey(organizationId),
+          (cached) =>
+            cached === undefined
+              ? cached
+              : [updated, ...cached.filter((item) => item.id !== updated.id)]
+        ),
+      ]);
+
+      void queryClient.invalidateQueries({
+        queryKey: segmentsKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["organizations", organizationId, "campaigns"],
+      });
+    },
+  });
+};
+
+/** Hard-deletes a Segment unless active Campaigns still target or exclude it (`409 SegmentInUse`). */
+export const useDeleteSegment = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (segmentId: SegmentId) =>
+      callApi((client) =>
+        client.segments.remove({ params: { organizationId, segmentId } })
+      ),
+    onSuccess: async (_data, segmentId) => {
+      await updateQueryData<readonly Segment[]>(
+        queryClient,
+        segmentsKey(organizationId),
+        (cached) => cached?.filter((item) => item.id !== segmentId)
+      );
+
+      queryClient.removeQueries({
+        exact: true,
+        queryKey: segmentKey(organizationId, segmentId),
+      });
+
+      void queryClient.invalidateQueries({
+        queryKey: segmentsKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["organizations", organizationId, "campaigns"],
+      });
+    },
   });
 };

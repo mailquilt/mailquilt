@@ -3,6 +3,7 @@ import {
   CampaignNotDraft,
   ListNotFound,
   ProviderConnectionNotFound,
+  SegmentNotFound,
   TrackingDomainRequired,
 } from "@repo/domain";
 import type {
@@ -18,7 +19,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
-import { useLists } from "../audience/audience-api.ts";
+import { useLists, useSegments } from "../audience/audience-api.ts";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -83,6 +84,7 @@ const saveFailureMessage = (failure: Error | null, saving: string) => {
       ListNotFound: "A list you chose was deleted. Choose another.",
       ProviderConnectionNotFound:
         "The provider connection you chose was deleted. Choose another.",
+      SegmentNotFound: "A segment you chose was deleted. Choose another.",
       TrackingDomainRequired:
         "Hosted installs require your organization’s own tracking domain before open or click tracking can be turned on.",
     },
@@ -91,23 +93,30 @@ const saveFailureMessage = (failure: Error | null, saving: string) => {
 
 const useChoices = (organization: Organization) => {
   const lists = useLists(organization.id);
+  const segments = useSegments(organization.id);
   const connections = useProviderConnections(organization.id);
   const [formWasReady, setFormWasReady] = useState(false);
 
   if (
     !formWasReady &&
     lists.data !== undefined &&
+    segments.data !== undefined &&
     connections.data !== undefined &&
-    isReadyToWrite(connections.data, lists.data)
+    isReadyToWrite(connections.data, lists.data, segments.data)
   ) {
     setFormWasReady(true);
   }
 
-  const loading = !formWasReady && [lists, connections].some(loadingFirstTime);
+  const loading =
+    !formWasReady && [lists, segments, connections].some(loadingFirstTime);
 
   const refetchDeleted = (failure: Error) => {
     if (failure instanceof ListNotFound) {
       lists.refetch();
+    }
+
+    if (failure instanceof SegmentNotFound) {
+      segments.refetch();
     }
 
     if (failure instanceof ProviderConnectionNotFound) {
@@ -120,30 +129,37 @@ const useChoices = (organization: Organization) => {
       return null;
     }
 
-    if (lists.data === undefined || connections.data === undefined) {
+    if (
+      lists.data === undefined ||
+      segments.data === undefined ||
+      connections.data === undefined
+    ) {
       return (
         <InPlaceOfForm>
           <LoadFailed
             onRetry={() => {
-              for (const query of [lists, connections]) {
+              for (const query of [lists, segments, connections]) {
                 if (query.isError) {
                   query.refetch();
                 }
               }
             }}
-            retrying={lists.isFetching || connections.isFetching}
+            retrying={
+              lists.isFetching || segments.isFetching || connections.isFetching
+            }
             title="Your lists and connections didn’t load"
           />
         </InPlaceOfForm>
       );
     }
 
-    if (!isReadyToWrite(connections.data, lists.data)) {
+    if (!isReadyToWrite(connections.data, lists.data, segments.data)) {
       return (
         <InPlaceOfForm>
           <CampaignSetupNeeded
             connections={connections.data}
             lists={lists.data}
+            segments={segments.data}
           />
         </InPlaceOfForm>
       );
@@ -157,6 +173,7 @@ const useChoices = (organization: Organization) => {
     lists: lists.data ?? [],
     loading,
     refetchDeleted,
+    segments: segments.data ?? [],
     unavailable,
   };
 };
@@ -295,6 +312,7 @@ export const NewCampaignPage = ({
           })
         }
         organization={organization}
+        segments={choices.segments}
         submitLabel="Save draft"
         template={copiedTemplate}
         trackingDomainRequired={create.error instanceof TrackingDomainRequired}
@@ -439,6 +457,7 @@ export const EditCampaignPage = ({
           })
         }
         organization={organization}
+        segments={choices.segments}
         submitLabel="Save changes"
         trackingDomainRequired={update.error instanceof TrackingDomainRequired}
       />

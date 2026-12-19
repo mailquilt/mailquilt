@@ -1,4 +1,4 @@
-import { MAX_CAMPAIGN_LISTS } from "@repo/domain";
+import { MAX_CAMPAIGN_LISTS, MAX_CAMPAIGN_SEGMENTS } from "@repo/domain";
 import type {
   Campaign,
   CampaignDraft,
@@ -8,6 +8,7 @@ import type {
   ListId,
   OrganizationId,
   ScheduleRequest,
+  SegmentId,
 } from "@repo/domain";
 import {
   keepPreviousData,
@@ -173,35 +174,53 @@ export const useCampaign = (
   });
 };
 
-/** The Lists a Campaign goes to and leaves out, as the recipient count takes them. */
+/** The Lists and Segments a Campaign goes to and leaves out, as the recipient count takes them. */
 export interface TargetedLists {
-  readonly listIds: readonly ListId[];
   readonly excludedListIds: readonly ListId[];
+  readonly excludedSegmentIds?: readonly SegmentId[];
+  readonly listIds: readonly ListId[];
+  readonly segmentIds?: readonly SegmentId[];
 }
 
 /**
- * How many Contacts a Campaign to these Lists would be sent to now. It waits
- * until at least one List is chosen and `enabled`. After a change, the last
- * count stays as placeholder data (`isPlaceholderData`) until the new one
- * comes, so it can be shown as being counted again, never as current.
+ * How many Contacts a Campaign to these Lists and Segments would be sent to
+ * now. It waits until at least one List or Segment is chosen and `enabled`.
+ * After a change, the last count stays as placeholder data (`isPlaceholderData`)
+ * until the new one comes, so it can be shown as being counted again, never as
+ * current.
  */
 export const useRecipientCount = (
   organizationId: OrganizationId,
-  lists: TargetedLists,
+  audience: TargetedLists,
   enabled = true
 ) => {
   // WARNING: sorted, so the form and the Campaign page, which list them in different orders, share one cached count.
+  const listIds = Arr.sort(audience.listIds, Order.String);
+  const excludedListIds = Arr.sort(audience.excludedListIds, Order.String);
+  const segmentIds = Arr.sort(audience.segmentIds ?? [], Order.String);
+
+  const excludedSegmentIds = Arr.sort(
+    audience.excludedSegmentIds ?? [],
+    Order.String
+  );
+
   const query = {
-    excludedListIds: Arr.sort(lists.excludedListIds, Order.String),
-    listIds: Arr.sort(lists.listIds, Order.String),
+    excludedListIds,
+    excludedSegmentIds,
+    listIds,
+    segmentIds,
   };
+
+  const hasTargets = listIds.length + segmentIds.length > 0;
 
   return useQuery({
     enabled:
       enabled &&
-      query.listIds.length > 0 &&
-      query.listIds.length <= MAX_CAMPAIGN_LISTS &&
-      query.excludedListIds.length <= MAX_CAMPAIGN_LISTS,
+      hasTargets &&
+      listIds.length <= MAX_CAMPAIGN_LISTS &&
+      excludedListIds.length <= MAX_CAMPAIGN_LISTS &&
+      segmentIds.length <= MAX_CAMPAIGN_SEGMENTS &&
+      excludedSegmentIds.length <= MAX_CAMPAIGN_SEGMENTS,
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
       const count = await callApi(

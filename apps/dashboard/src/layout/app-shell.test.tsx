@@ -61,6 +61,7 @@ const quietOrganization = [
   ),
   http.get(`${ORGANIZATION}/contact-fields`, () => HttpResponse.json([])),
   http.get(`${ORGANIZATION}/lists`, () => HttpResponse.json([])),
+  http.get(`${ORGANIZATION}/segments`, () => HttpResponse.json([])),
   http.get(`${ORGANIZATION}/tags`, () => HttpResponse.json([])),
   http.get(`${ORGANIZATION}/provider-connections`, () => HttpResponse.json([])),
   http.get(`${ORGANIZATION}/contacts`, () =>

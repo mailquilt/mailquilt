@@ -37,6 +37,7 @@ import {
   SecurityHeadersMiddleware,
   TOKEN_SAFE_NOT_FOUND_HEADERS,
 } from "./security-headers.ts";
+import { SegmentsHandlers } from "./segments.ts";
 import { SendingDomainsHandlers } from "./sending-domains.ts";
 import { SignupRoutes } from "./signup/routes.ts";
 import { SuppressionsHandlers } from "./suppressions.ts";
@@ -255,6 +256,7 @@ export const ApiLive = Layer.mergeAll(
           OrganizationsHandlers,
           ProviderConnectionsHandlers,
           SecurityEventsHandlers,
+          SegmentsHandlers,
           SendingDomainsHandlers,
           SuppressionsHandlers,
           SystemHandlers,

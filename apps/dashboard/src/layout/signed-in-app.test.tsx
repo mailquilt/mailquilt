@@ -83,6 +83,9 @@ const emptyOrgEndpoints = [
   http.get("*/api/organizations/:organizationId/lists", () =>
     HttpResponse.json([])
   ),
+  http.get("*/api/organizations/:organizationId/segments", () =>
+    HttpResponse.json([])
+  ),
   http.get("*/api/organizations/:organizationId/tags", () =>
     HttpResponse.json([])
   ),

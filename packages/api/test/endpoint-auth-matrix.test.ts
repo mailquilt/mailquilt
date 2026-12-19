@@ -15,6 +15,7 @@ import type {
   OrganizationId,
   ProviderConnectionId,
   ProviderSetupSessionId,
+  SegmentId,
   SendingDomainId,
   SuppressionId,
   TagId,
@@ -50,6 +51,7 @@ interface MatrixTarget {
   readonly memberId: MemberId;
   readonly organizationId: OrganizationId;
   readonly providerConnectionId: ProviderConnectionId;
+  readonly segmentId: SegmentId;
   readonly sendingDomainId: SendingDomainId;
   readonly setupSessionId: ProviderSetupSessionId;
   readonly suppressionId: SuppressionId;
@@ -208,6 +210,13 @@ const ENDPOINT_AUTH_MATRIX = {
           params: { organizationId, sendingDomainId },
         }),
     },
+  "DELETE /api/organizations/:organizationId/segments/:segmentId": {
+    access: "api-key",
+    call: (client, { organizationId, segmentId }) =>
+      client.segments.remove({ params: { organizationId, segmentId } }),
+    destructive: true,
+    scopes: ["segments:write"],
+  },
   "DELETE /api/organizations/:organizationId/suppressions/:suppressionId": {
     access: "api-key",
     call: (client, { organizationId, suppressionId }) =>
@@ -435,6 +444,27 @@ const ENDPOINT_AUTH_MATRIX = {
     access: "session-only",
     call: (client, { organizationId }) =>
       client.securityEvents.list({ params: { organizationId }, query: {} }),
+  },
+  "GET /api/organizations/:organizationId/segments": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.segments.list({ params: { organizationId } }),
+    scopes: ["segments:read"],
+  },
+  "GET /api/organizations/:organizationId/segments/:segmentId": {
+    access: "api-key",
+    call: (client, { organizationId, segmentId }) =>
+      client.segments.get({ params: { organizationId, segmentId } }),
+    scopes: ["segments:read"],
+  },
+  "GET /api/organizations/:organizationId/segments/:segmentId/contacts": {
+    access: "api-key",
+    call: (client, { organizationId, segmentId }) =>
+      client.segments.contacts({
+        params: { organizationId, segmentId },
+        query: {},
+      }),
+    scopes: ["segments:read", "contacts:read"],
   },
   "GET /api/organizations/:organizationId/sending-domains": {
     access: "session-only",
@@ -854,6 +884,36 @@ const ENDPOINT_AUTH_MATRIX = {
       }),
     scopes: ["suppressions:write"],
   },
+  "POST /api/organizations/:organizationId/segments": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.segments.create({
+        params: { organizationId },
+        payload: {
+          definition: {
+            match: "all",
+            rules: [{ kind: "opted_out", operator: "eq", value: false }],
+          },
+          name: "Matrix Segment",
+        },
+      }),
+    scopes: ["segments:write"],
+  },
+  "POST /api/organizations/:organizationId/segments/preview": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.segments.preview({
+        params: { organizationId },
+        payload: {
+          definition: {
+            match: "all",
+            rules: [{ kind: "opted_out", operator: "eq", value: false }],
+          },
+        },
+        query: {},
+      }),
+    scopes: ["segments:read", "contacts:read"],
+  },
   "POST /api/organizations/:organizationId/tags": {
     access: "api-key",
     call: (client, { organizationId }) =>
@@ -1009,6 +1069,21 @@ const ENDPOINT_AUTH_MATRIX = {
           params: { organizationId, providerConnectionId },
         }),
     },
+  "PUT /api/organizations/:organizationId/segments/:segmentId": {
+    access: "api-key",
+    call: (client, { organizationId, segmentId }) =>
+      client.segments.update({
+        params: { organizationId, segmentId },
+        payload: {
+          definition: {
+            match: "all",
+            rules: [{ kind: "opted_out", operator: "eq", value: false }],
+          },
+          name: "Updated Matrix Segment",
+        },
+      }),
+    scopes: ["segments:write"],
+  },
   "PUT /api/organizations/:organizationId/templates/:templateId": {
     access: "api-key",
     call: (client, { organizationId, templateId }) =>
@@ -1120,6 +1195,17 @@ layer(TestApp, { timeout: "2 minutes" })(
           const tag = yield* owner.tags.create({
             params,
             payload: { name: "Matrix VIP" },
+          });
+
+          const segment = yield* owner.segments.create({
+            params,
+            payload: {
+              definition: {
+                match: "all",
+                rules: [{ kind: "opted_out", operator: "eq", value: false }],
+              },
+              name: "Matrix Segment",
+            },
           });
 
           const contactField = yield* owner.contactFields.create({
@@ -1260,6 +1346,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             memberId: ownerMember?.id ?? assert.fail(),
             organizationId,
             providerConnectionId: connection.id,
+            segmentId: segment.id,
             sendingDomainId: sendingDomain.id,
             setupSessionId: setupSession.id,
             suppressionId: suppression?.id ?? assert.fail(),

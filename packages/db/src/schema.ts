@@ -1058,6 +1058,76 @@ export const campaignLists = pgTable(
 );
 
 /**
+ * A saved Segment (`seg_…`) belonging to an Organization. `definition` holds
+ * the validated two-level rule tree JSON evaluated live on demand.
+ */
+export const segments = pgTable(
+  "segments",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    definition: jsonb("definition").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    unique("segments_organization_id_id_key").on(
+      table.organizationId,
+      table.id
+    ),
+    index("segments_organization_id_updated_at_id_idx").on(
+      table.organizationId,
+      table.updatedAt,
+      table.id
+    ),
+    check(
+      "segments_name_length_check",
+      sql`char_length(${table.name}) between 1 and 100`
+    ),
+    check(
+      "segments_name_trimmed_check",
+      sql`${table.name} = btrim(${table.name})`
+    ),
+  ]
+);
+
+/**
+ * The Segments a Campaign targets, and with `excluded`, the Segments whose
+ * matched Contacts it leaves out. A Segment is one or the other for a
+ * Campaign, never both.
+ */
+export const campaignSegments = pgTable(
+  "campaign_segments",
+  {
+    organizationId: text("organization_id").notNull(),
+    campaignId: text("campaign_id").notNull(),
+    segmentId: text("segment_id").notNull(),
+    excluded: boolean("excluded").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.campaignId, table.segmentId] }),
+    index("campaign_segments_organization_id_segment_id_idx").on(
+      table.organizationId,
+      table.segmentId
+    ),
+    foreignKey({
+      columns: [table.organizationId, table.campaignId],
+      foreignColumns: [campaigns.organizationId, campaigns.id],
+      name: "campaign_segments_campaign_fkey",
+    }).onDelete("cascade"),
+    // WARNING: the migration makes this `on delete cascade deferrable initially deferred`, which Drizzle can't declare; a regenerated migration would drop deferrability and break `DELETE FROM organizations` cascades.
+    foreignKey({
+      columns: [table.organizationId, table.segmentId],
+      foreignColumns: [segments.organizationId, segments.id],
+      name: "campaign_segments_segment_fkey",
+    }).onDelete("cascade"),
+  ]
+);
+
+/**
  * The Contacts a Campaign goes to, fixed in one query when it starts sending,
  * with the address each had then (`email` is nulled when the Contact is
  * deleted so send history is anonymized while `campaign_totals` and ID-only
@@ -1465,7 +1535,7 @@ export const apiKeys = pgTable(
     ),
     check(
       "api_keys_scopes_valid_check",
-      sql`${table.scopes} <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'tags:read', 'tags:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write']::text[]`
+      sql`${table.scopes} <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write']::text[]`
     ),
   ]
 );

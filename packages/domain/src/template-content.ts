@@ -181,7 +181,22 @@ export const CampaignFromTemplateDraft = Schema.Struct({
   trackClicks: Schema.optionalKey(Schema.Boolean),
 }).check(
   Schema.makeFilter(
-    (lists) => !lists.excludedListIds.some((id) => lists.listIds.includes(id)),
+    (audience) =>
+      (audience.listIds?.length ?? 0) + (audience.segmentIds?.length ?? 0) > 0,
+    { message: "Choose at least one list or segment." }
+  ),
+  Schema.makeFilter(
+    (audience) =>
+      !(audience.excludedListIds ?? []).some((id) =>
+        (audience.listIds ?? []).includes(id)
+      ),
     { message: "A list can’t be both sent to and left out." }
+  ),
+  Schema.makeFilter(
+    (audience) =>
+      !(audience.excludedSegmentIds ?? []).some((id) =>
+        (audience.segmentIds ?? []).includes(id)
+      ),
+    { message: "A segment can’t be both sent to and left out." }
   )
 );

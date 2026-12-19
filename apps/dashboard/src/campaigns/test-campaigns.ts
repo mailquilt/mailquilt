@@ -61,6 +61,7 @@ export const DRAFT = {
   from: { email: "news@acme.example", name: "Acme News" },
   html: "<p>Hello</p>",
   excludedListIds: [],
+  excludedSegmentIds: [],
   id: "cmp_01h455vb4pex5vsknk084sn02q",
   listIds: [ROAST.id],
   pauseDetail: null,
@@ -73,6 +74,7 @@ export const DRAFT = {
   sampleFirst: false,
   sampleSize: null,
   schedule: null,
+  segmentIds: [],
   sendingStartedAt: null,
   sentAt: null,
   status: "draft",
@@ -101,11 +103,13 @@ export const ready = ({
   domains = [ACME_DOMAIN],
   lists = [ROAST],
   recipients = 3,
+  segments = [],
 }: {
   connections?: readonly object[];
   domains?: readonly object[];
   lists?: readonly object[];
   recipients?: number;
+  segments?: readonly object[];
 } = {}) => [
   http.get("*/api/organizations", () => HttpResponse.json([ACME])),
   http.get(`${ORGANIZATION}/provider-connections`, () =>
@@ -113,6 +117,7 @@ export const ready = ({
   ),
   http.get(`${ORGANIZATION}/sending-domains`, () => HttpResponse.json(domains)),
   http.get(`${ORGANIZATION}/lists`, () => HttpResponse.json(lists)),
+  http.get(`${ORGANIZATION}/segments`, () => HttpResponse.json(segments)),
   http.get(RECIPIENT_COUNT, () => HttpResponse.json({ recipients })),
 ];
 

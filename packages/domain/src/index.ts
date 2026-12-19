@@ -69,14 +69,15 @@ export { Campaign } from "./campaign.ts";
 export {
   CampaignDraft,
   CampaignHtml,
-  CampaignListIds,
   CampaignLists,
   campaignHtmlBytes,
   CampaignSubject,
   duplicateCampaignSubject,
   ExcludedListIds,
+  ExcludedSegmentIds,
   MAX_CAMPAIGN_HTML_BYTES,
   MAX_CAMPAIGN_LISTS,
+  MAX_CAMPAIGN_SEGMENTS,
 } from "./campaign-content.ts";
 
 export type { CampaignStatus } from "./campaign-content.ts";
@@ -157,6 +158,7 @@ export {
   ContactFieldName,
   ContactFieldsInput,
   ContactFieldTypeSchema,
+  isValidIsoDate,
   ContactSearch,
   MAX_CONTACT_FIELD_KEY_LENGTH,
   MAX_CONTACT_FIELD_TEXT_LENGTH,
@@ -313,6 +315,7 @@ export {
   newProviderConnectionId,
   newProviderSetupSessionId,
   newSecurityEventId,
+  newSegmentId,
   newSendingDomainId,
   newTagId,
   newTemplateId,
@@ -320,6 +323,7 @@ export {
   ProviderConnectionIdSchema,
   ProviderSetupSessionIdSchema,
   SecurityEventIdSchema,
+  SegmentIdSchema,
   SendingDomainIdSchema,
   SuppressionIdSchema,
   TagIdSchema,
@@ -341,6 +345,7 @@ export type {
   ProviderConnectionId,
   ProviderSetupSessionId,
   SecurityEventId,
+  SegmentId,
   SendingDomainId,
   SuppressionId,
   TagId,
@@ -383,11 +388,16 @@ export {
   DEFAULT_CONFIRMATION_SUBJECT,
 } from "./confirmation-email.ts";
 
-export { ListInUse, ListInUseCampaignSchema } from "./list-in-use.ts";
+export {
+  ListInUse,
+  ListInUseCampaignSchema,
+  ListInUseSegmentSchema,
+} from "./list-in-use.ts";
 
 export type {
   BlockingCampaignStatus,
   ListInUseCampaign,
+  ListInUseSegment,
 } from "./list-in-use.ts";
 
 export { ListNotFound } from "./list-not-found.ts";
@@ -523,6 +533,36 @@ export { SecurityEventPage } from "./security-event-page.ts";
 export { SendFailed } from "./send-failed.ts";
 
 export type { SendFailureReason } from "./send-failed.ts";
+
+export { InvalidSegmentDefinition } from "./invalid-segment-definition.ts";
+
+export {
+  collectSegmentReferences,
+  MAX_SEGMENT_NAME_LENGTH,
+  MAX_SEGMENT_PREDICATES,
+  MAX_SEGMENT_RELATIVE_DAYS,
+  Segment,
+  SegmentDefinitionSchema,
+  SegmentDraft,
+  SegmentName,
+  SegmentPredicateSchema,
+  SegmentPreviewRequest,
+  validateSegmentFieldPredicate,
+} from "./segment.ts";
+
+export { SegmentContactPage } from "./segment-contact-page.ts";
+
+export type {
+  SegmentDefinition,
+  SegmentMatchMode,
+  SegmentPredicate,
+  SegmentRuleGroup,
+  SegmentRuleItem,
+} from "./segment.ts";
+
+export { SegmentInUse } from "./segment-in-use.ts";
+
+export { SegmentNotFound } from "./segment-not-found.ts";
 
 export { SesNotificationsUrl } from "./ses-notifications-url.ts";
 

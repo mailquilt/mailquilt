@@ -119,6 +119,7 @@ const makeCampaign = (
   new Campaign({
     createdAt: CREATED_AT,
     excludedListIds: [],
+    excludedSegmentIds: [],
     from: { email: overrides?.fromEmail ?? "news@acme.example", name: "Acme" },
     html: "<p>Hello</p>",
     id: CAMPAIGN_ID,
@@ -133,6 +134,7 @@ const makeCampaign = (
     sampleFirst: false,
     sampleSize: null,
     schedule: overrides?.schedule ?? null,
+    segmentIds: [],
     sendingStartedAt: CREATED_AT,
     sentAt: null,
     status,
