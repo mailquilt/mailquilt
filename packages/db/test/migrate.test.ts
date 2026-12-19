@@ -14,17 +14,8 @@ import { PgClient } from "@effect/sql-pg";
 import { assert, layer } from "@effect/vitest";
 import { migrate } from "drizzle-orm/effect-postgres/migrator";
 import { getTableConfig } from "drizzle-orm/pg-core";
-import {
-  Deferred,
-  Duration,
-  Effect,
-  Fiber,
-  Option,
-  Redacted,
-  Schema,
-} from "effect";
+import { Deferred, Duration, Effect, Fiber, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
-import type { SqlError } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { Database, DatabaseLive } from "../src/database.ts";
@@ -73,29 +64,6 @@ const showRoleTimeouts = (url: string) =>
       statement: statement?.statement_timeout,
     };
   }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
-
-const PgForeignKeyViolation = Schema.Struct({
-  code: Schema.Literal("23503"),
-  constraint: Schema.optionalKey(Schema.String),
-  constraint_name: Schema.optionalKey(Schema.String),
-});
-
-const decodePgForeignKeyViolation = Schema.decodeUnknownOption(
-  PgForeignKeyViolation
-);
-
-const assertCampaignListsFkViolation = (error: SqlError.SqlError) => {
-  const matched = decodePgForeignKeyViolation(error.reason.cause);
-
-  assert.isTrue(Option.isSome(matched));
-
-  if (Option.isSome(matched)) {
-    assert.strictEqual(
-      matched.value.constraint_name ?? matched.value.constraint,
-      "campaign_lists_list_fkey"
-    );
-  }
-};
 
 const withTempMigrationFolder = (
   prefix: string,
@@ -344,7 +312,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
   );
 
   test.effect(
-    "validates every public constraint, drops redundant indexes, sets deferrable no action on campaign_lists_list_fkey, and pins search_path on DB functions",
+    "validates every public constraint, drops redundant indexes, sets deferrable cascade on campaign_lists_list_fkey, adds nullable lists.last_imported_at, and pins search_path on DB functions",
     () =>
       Effect.gen(function* verifyConstraintValidationAndFunctionConfig() {
         const url = yield* emptyDatabase;
@@ -406,9 +374,21 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
             order by p.proname
           `;
 
+          const [lastImportedAtColumn] = yield* sql<{
+            readonly data_type: string;
+            readonly is_nullable: string;
+          }>`
+            select data_type, is_nullable
+            from information_schema.columns
+            where table_schema = 'public'
+              and table_name = 'lists'
+              and column_name = 'last_imported_at'
+          `;
+
           return {
             campaignListsFk,
             functions,
+            lastImportedAtColumn,
             redundantIndexes: redundantIndexes.map((row) => row.indexname),
             unvalidated: unvalidated.map((row) => row.conname),
           };
@@ -419,8 +399,12 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
         assert.deepStrictEqual(inspection.campaignListsFk, {
           condeferrable: true,
           condeferred: true,
-          confdeltype: "a",
+          confdeltype: "c",
           convalidated: true,
+        });
+        assert.deepStrictEqual(inspection.lastImportedAtColumn, {
+          data_type: "timestamp with time zone",
+          is_nullable: "YES",
         });
         assert.strictEqual(inspection.functions.length, 3);
 
@@ -436,7 +420,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
   );
 
   test.effect(
-    "blocks deleting a List targeted by a Campaign while allowing Organization cascade and unused List deletion",
+    "cascades campaign_lists when deleting a List while preserving Organization delete cascades",
     () =>
       Effect.gen(function* verifyCampaignListsForeignKeyBehavior() {
         const url = yield* emptyDatabase;
@@ -452,7 +436,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
             insert into lists (id, organization_id, name)
             values
               ('lst_targeted', 'org_1', 'Targeted'),
-              ('lst_unused', 'org_1', 'Unused')
+              ('lst_remaining', 'org_1', 'Remaining')
           `;
           yield* sql`
             insert into campaigns (id, organization_id, subject, from_email, html, status)
@@ -460,22 +444,14 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
           `;
           yield* sql`
             insert into campaign_lists (organization_id, campaign_id, list_id, excluded)
-            values ('org_1', 'cmp_1', 'lst_targeted', false)
+            values
+              ('org_1', 'cmp_1', 'lst_targeted', false),
+              ('org_1', 'cmp_1', 'lst_remaining', false)
           `;
 
-          const standaloneDeleteError = yield* sql`
-            delete from lists where id = 'lst_targeted'
-          `.pipe(Effect.flip);
+          yield* sql`delete from lists where id = 'lst_targeted'`;
 
-          assertCampaignListsFkViolation(standaloneDeleteError);
-
-          const transactionalDeleteError = yield* sql
-            .withTransaction(sql`delete from lists where id = 'lst_targeted'`)
-            .pipe(Effect.flip);
-
-          assertCampaignListsFkViolation(transactionalDeleteError);
-
-          const remainingListsAfterBlocked = yield* sql<{
+          const remainingLists = yield* sql<{
             readonly id: string;
           }>`select id from lists order by id`;
 
@@ -484,22 +460,9 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
             readonly list_id: string;
           }>`select campaign_id, list_id from campaign_lists order by list_id`;
 
-          assert.deepStrictEqual(remainingListsAfterBlocked, [
-            { id: "lst_targeted" },
-            { id: "lst_unused" },
-          ]);
+          assert.deepStrictEqual(remainingLists, [{ id: "lst_remaining" }]);
           assert.deepStrictEqual(remainingCampaignLists, [
-            { campaign_id: "cmp_1", list_id: "lst_targeted" },
-          ]);
-
-          yield* sql`delete from lists where id = 'lst_unused'`;
-
-          const listsAfterUnusedDelete = yield* sql<{
-            readonly id: string;
-          }>`select id from lists order by id`;
-
-          assert.deepStrictEqual(listsAfterUnusedDelete, [
-            { id: "lst_targeted" },
+            { campaign_id: "cmp_1", list_id: "lst_remaining" },
           ]);
 
           yield* sql`delete from organizations where id = 'org_1'`;

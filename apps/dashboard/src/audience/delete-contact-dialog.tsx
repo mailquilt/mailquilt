@@ -37,9 +37,9 @@ export const DeleteContactDialog = ({
   open,
   organization,
 }: {
-  contact: Contact;
+  contact: Contact | undefined;
   finalFocus: React.RefObject<HTMLElement | null>;
-  onDeleted: () => void;
+  onDeleted?: () => void;
   onExited?: () => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
@@ -49,9 +49,10 @@ export const DeleteContactDialog = ({
   const toasts = useConfirmationToast();
   const formId = useId();
 
-  const description = keepsPermanentSuppression(contact)
-    ? "Subscriptions and custom fields are removed, and their email is cleared from past send records while campaign totals stay intact. Because this contact unsubscribed or opted out, Mailquilt keeps a permanent suppression for this address. This can’t be undone."
-    : "Subscriptions and custom fields are removed, and their email is cleared from past send records while campaign totals stay intact. This can’t be undone.";
+  const description =
+    contact !== undefined && keepsPermanentSuppression(contact)
+      ? "Subscriptions and custom fields are removed, and their email is cleared from past send records while campaign totals stay intact. Because this contact unsubscribed or opted out, Mailquilt keeps a permanent suppression for this address. This can’t be undone."
+      : "Subscriptions and custom fields are removed, and their email is cleared from past send records while campaign totals stay intact. This can’t be undone.";
 
   return (
     <ActionDialog
@@ -64,7 +65,9 @@ export const DeleteContactDialog = ({
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title={`Delete ${contact.email}?`}
+      title={
+        contact === undefined ? "Delete contact?" : `Delete ${contact.email}?`
+      }
     >
       <form
         className="flex flex-col gap-3"
@@ -72,7 +75,7 @@ export const DeleteContactDialog = ({
         onSubmit={(event) => {
           event.preventDefault();
 
-          if (remove.isPending) {
+          if (contact === undefined || remove.isPending) {
             return;
           }
 
@@ -82,7 +85,7 @@ export const DeleteContactDialog = ({
               toasts.add({
                 title: `Deleted ${wrappableAddress(contact.email)}`,
               });
-              onDeleted();
+              onDeleted?.();
             },
           });
         }}

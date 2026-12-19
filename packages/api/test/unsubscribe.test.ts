@@ -411,4 +411,73 @@ layer(TestApp, { timeout: "2 minutes" })("Unsubscribe", (test) => {
         assert.notInclude(sentTo, secondInBatch?.email);
       })
   );
+
+  test.effect(
+    "handles a sent Campaign whose targeted List was later deleted and still permits Opt-out",
+    () =>
+      Effect.gen(function* unsubscribeAfterListDeleted() {
+        const owner = yield* ownOrganization;
+        const deletedList = yield* newList(owner, "Old newsletter");
+        const otherList = yield* newList(owner, "Product news");
+
+        const [ada] = yield* sendCampaign(owner, deletedList.id, [
+          "ada@example.com",
+        ]);
+
+        const path = unsubscribePath(ada ?? assert.fail());
+
+        const contactsPage = yield* owner.client.contacts.list({
+          params: owner.params,
+          query: {},
+        });
+
+        const adaContact = contactsPage.contacts.find(
+          (contact) => contact.email === "ada@example.com"
+        );
+
+        yield* owner.client.lists.addContacts({
+          params: { ...owner.params, listId: otherList.id },
+          payload: { contactIds: [adaContact?.id ?? assert.fail()] },
+        });
+        yield* owner.client.contacts.create({
+          params: owner.params,
+          payload: { email: "grace@example.com", listIds: [otherList.id] },
+        });
+
+        yield* owner.client.lists.remove({
+          params: { ...owner.params, listId: deletedList.id },
+        });
+
+        const opened = yield* open(path);
+
+        assert.strictEqual(opened.status, 200);
+        assert.include(opened.html, "No active list to unsubscribe from");
+        assert.include(opened.html, "Stop all marketing email");
+        assert.include(opened.html, "ada@example.com");
+
+        const oneClick = yield* post(path, ONE_CLICK);
+
+        assert.strictEqual(oneClick.status, 200);
+
+        const stopped = yield* post(
+          path.replace("/unsubscribe?", "/unsubscribe/all?"),
+          FROM_PAGE
+        );
+
+        assert.strictEqual(stopped.status, 303);
+        assert.strictEqual(stopped.location, path);
+
+        const afterStop = yield* open(path);
+
+        assert.strictEqual(afterStop.status, 200);
+        assert.include(afterStop.html, "You won’t get marketing email from");
+
+        const next = yield* sendCampaign(owner, otherList.id, []);
+
+        assert.deepStrictEqual(
+          next.map((email) => email.to),
+          ["grace@example.com"]
+        );
+      })
+  );
 });

@@ -160,6 +160,13 @@ const ENDPOINT_AUTH_MATRIX = {
     call: (client, { invitationId, organizationId }) =>
       client.invitations.revoke({ params: { invitationId, organizationId } }),
   },
+  "DELETE /api/organizations/:organizationId/lists/:listId": {
+    access: "api-key",
+    call: (client, { listId, organizationId }) =>
+      client.lists.remove({ params: { listId, organizationId } }),
+    destructive: true,
+    scopes: ["lists:write"],
+  },
   "DELETE /api/organizations/:organizationId/members/:memberId": {
     access: "session-only",
     call: (client, { memberId, organizationId }) =>

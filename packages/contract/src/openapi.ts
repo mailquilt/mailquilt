@@ -92,6 +92,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["lists.get", requireScope("lists:read")],
   ["lists.getSignupForm", requireScope("lists:read")],
   ["lists.list", requireScope("lists:read")],
+  ["lists.remove", requireScope("lists:write")],
   ["lists.update", requireScope("lists:write")],
   ["lists.updateSignupForm", requireScope("lists:write")],
   ["suppressions.add", requireScope("suppressions:write")],
@@ -516,6 +517,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Updates a List's name, double opt-in mode, and confirmation email settings.",
       summary: "Update a List",
+    },
+  ],
+  [
+    "lists.remove",
+    {
+      description:
+        "Deletes a List, cascading its Subscriptions, signup form, and draft/sent/cancelled Campaign links while keeping Contacts intact. Refuses with `409 ListInUse` when referenced by any `scheduled`, `sending`, or `paused` Campaign.",
+      summary: "Delete a List",
     },
   ],
   [

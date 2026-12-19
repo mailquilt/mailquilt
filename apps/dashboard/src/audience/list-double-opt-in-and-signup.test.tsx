@@ -29,6 +29,7 @@ const NEWS = {
   doubleOptIn: false,
   id: LIST_ID,
   name: "Roast of the month",
+  signupFormUrl: null,
   subscriptions: { pending: 1, subscribed: 10, unsubscribed: 0 },
 };
 

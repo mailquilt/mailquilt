@@ -15,6 +15,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 import {
   ContactNotFoundError,
   InsufficientScopeError,
+  ListInUseError,
   ListNotFoundError,
   OrganizationNotFoundError,
   ProviderConnectionNotFoundError,
@@ -98,6 +99,24 @@ export class ListsApi extends HttpApiGroup.make("lists")
           name: ListName,
         }),
         success: List,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.delete(
+      "remove",
+      "/organizations/:organizationId/lists/:listId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          ListNotFoundError,
+          ListInUseError,
+        ],
+        params: listParams,
+        success: HttpApiSchema.NoContent,
       }
     )
   )

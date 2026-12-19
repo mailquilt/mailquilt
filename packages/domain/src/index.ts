@@ -316,6 +316,13 @@ export {
   DEFAULT_CONFIRMATION_SUBJECT,
 } from "./confirmation-email.ts";
 
+export { ListInUse, ListInUseCampaignSchema } from "./list-in-use.ts";
+
+export type {
+  BlockingCampaignStatus,
+  ListInUseCampaign,
+} from "./list-in-use.ts";
+
 export { ListNotFound } from "./list-not-found.ts";
 
 export { List, ListName } from "./list.ts";

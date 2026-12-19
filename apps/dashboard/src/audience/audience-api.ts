@@ -233,6 +233,84 @@ export const useUpdateList = (
   });
 };
 
+/** Renames any List in the Organization while preserving its double opt-in mode and confirmation email settings. */
+export const useRenameList = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      doubleOptIn,
+      listId,
+      name,
+    }: {
+      readonly doubleOptIn: boolean;
+      readonly listId: ListId;
+      readonly name: string;
+    }) =>
+      callApi((client) =>
+        client.lists.update({
+          params: { listId, organizationId },
+          payload: { doubleOptIn, name },
+        })
+      ),
+    onSuccess: async (updated) => {
+      await Promise.all([
+        updateQueryData<List | null>(
+          queryClient,
+          listKey(organizationId, updated.id),
+          updated
+        ),
+        updateQueryData<readonly List[]>(
+          queryClient,
+          listsKey(organizationId),
+          (cached) =>
+            cached === undefined
+              ? cached
+              : cached.map((item) => (item.id === updated.id ? updated : item))
+        ),
+      ]);
+
+      void queryClient.invalidateQueries({
+        queryKey: listsKey(organizationId),
+      });
+    },
+  });
+};
+
+/** Hard-deletes a List unless active Campaigns still depend on it (`409 ListInUse`). */
+export const useDeleteList = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (listId: ListId) =>
+      callApi((client) =>
+        client.lists.remove({ params: { listId, organizationId } })
+      ),
+    onSuccess: async (_data, listId) => {
+      await updateQueryData<readonly List[]>(
+        queryClient,
+        listsKey(organizationId),
+        (cached) => cached?.filter((item) => item.id !== listId)
+      );
+
+      queryClient.removeQueries({
+        exact: true,
+        queryKey: listKey(organizationId, listId),
+      });
+
+      void queryClient.invalidateQueries({
+        queryKey: listsKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: contactsKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["organizations", organizationId, "campaigns"],
+      });
+    },
+  });
+};
+
 /** A List's hosted signup page and embeddable form settings, or `null` if the List doesn't exist. */
 export const useSignupForm = (organizationId: OrganizationId, listId: ListId) =>
   useQuery({
@@ -271,6 +349,9 @@ export const useUpdateSignupForm = (
 
       void queryClient.invalidateQueries({
         queryKey: signupFormKey(organizationId, listId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: listsKey(organizationId),
       });
     },
   });

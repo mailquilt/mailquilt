@@ -20,6 +20,7 @@ import {
   brokenLinkPage,
   confirmPage,
   failedPage,
+  noActiveListsPage,
   stoppedAllPage,
   unsubscribedPage,
 } from "./pages.ts";
@@ -56,8 +57,12 @@ const showPage = Effect.gen(function* showUnsubscribePage() {
         return page(stoppedAllPage(unsubscription));
       }
 
-      return unsubscription.subscribed
-        ? page(confirmPage(unsubscription, pathOf(token)))
+      if (unsubscription.subscribed) {
+        return page(confirmPage(unsubscription, pathOf(token)));
+      }
+
+      return unsubscription.listNames.length === 0
+        ? page(noActiveListsPage(unsubscription, stopAllPathOf(token)))
         : page(unsubscribedPage(unsubscription, stopAllPathOf(token)));
     }),
     Effect.catchTag("InvalidToken", () =>

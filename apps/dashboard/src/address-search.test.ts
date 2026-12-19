@@ -43,6 +43,24 @@ const SEARCH_CASES = [
     { after: ADA, listId: NEWS, status: "subscribed" },
   ],
   [
+    "an unknown List detail status",
+    `/lists/${NEWS}?status=bogus`,
+    `/lists/${NEWS}`,
+    {},
+  ],
+  [
+    "both List detail cursors",
+    `/lists/${NEWS}?after=${ADA}&before=${ADA}`,
+    `/lists/${NEWS}?after=${ADA}`,
+    { after: ADA },
+  ],
+  [
+    "a valid List detail search",
+    `/lists/${NEWS}?status=pending&search=ada&after=${ADA}`,
+    `/lists/${NEWS}?status=pending&search=ada&after=${ADA}`,
+    { after: ADA, search: "ada", status: "pending" },
+  ],
+  [
     "a contact import ID that doesn't parse",
     "/contacts/import?importId=foo",
     "/contacts/import",
@@ -251,9 +269,26 @@ const SEARCH_CASES = [
 ] as const;
 
 describe("the address of a page that keeps its search in it", () => {
-  it("covers every route that declares validateSearch (ADR 0012)", () => {
+  it("covers every route that declares validateSearch (ADR 0012)", async () => {
+    const resolvedPaths = await Promise.all(
+      SEARCH_CASES.map(async ([, address]) => {
+        const router = createRouter({
+          history: createMemoryHistory({ initialEntries: [address] }),
+          routeTree,
+        });
+
+        await router.load();
+
+        const fullPath = router.state.matches.at(-1)?.fullPath;
+
+        return fullPath === undefined
+          ? undefined
+          : fullPath.replace(/\/+$/u, "") || "/";
+      })
+    );
+
     const testedPaths = new Set(
-      SEARCH_CASES.map(([, address]) => address.split("?")[0])
+      resolvedPaths.filter((entry): entry is string => entry !== undefined)
     );
 
     expect(testedPaths).toStrictEqual(searchRoutePaths());

@@ -34,6 +34,7 @@ const makeList = (suffix: string, name: string) =>
     doubleOptIn: false,
     id: `lst_01h455vb4pex5vsknk084sn${suffix.padStart(3, "0")}`,
     name,
+    signupFormUrl: null,
     subscriptions: { pending: 0, subscribed: 5, unsubscribed: 0 },
   });
 

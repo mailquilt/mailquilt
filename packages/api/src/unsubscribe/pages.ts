@@ -45,6 +45,33 @@ export const confirmPage = (unsubscription: Unsubscription, action: string) => {
   });
 };
 
+/** Says the Campaign's targeted Lists were later deleted, while still offering preferences and the Opt-out. */
+export const noActiveListsPage = (
+  unsubscription: UnsubscribePage,
+  stopAllAction: string
+) =>
+  page({
+    block: "empty",
+    body: h(
+      Fragment,
+      null,
+      h(
+        "p",
+        null,
+        `The list this email was sent to is no longer active, so ${unsubscription.organizationName} won’t send emails from it to `,
+        h(Email, { address: unsubscription.email }),
+        " again."
+      ),
+      h(ManagePreferences, { href: unsubscription.preferencesPath }),
+      h(StopAllForm, {
+        action: stopAllAction,
+        organizationName: unsubscription.organizationName,
+      })
+    ),
+    sender: unsubscription.organizationName,
+    title: "No active list to unsubscribe from",
+  });
+
 /** Says the Contact is off the Campaign's Lists, and offers their preferences and the Opt-out. */
 export const unsubscribedPage = (
   unsubscription: UnsubscribePage,

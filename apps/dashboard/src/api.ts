@@ -64,6 +64,7 @@ const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "InvitationEmailMismatch",
   "InvitationNotFound",
   "LastOwnerRequired",
+  "ListInUse",
   "ListNotFound",
   "MemberAlreadyExists",
   "MemberNotFound",

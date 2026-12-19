@@ -1,18 +1,22 @@
 import type {
   AddedToList,
+  ConfirmationEmail,
   ConfirmationEmailInput,
   ContactId,
   ContactNotFound,
-  List,
   ListId,
+  ListInUse,
   ListNotFound,
   ProviderConnectionNotFound,
 } from "@repo/domain";
+import { List } from "@repo/domain";
 import { Context, Effect } from "effect";
+import type { DateTime } from "effect";
 
 import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
+import { PublicPagesUrl } from "./public-pages-url.ts";
 import { Queue } from "./queue.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
 import { captureTelemetry } from "./telemetry-port.ts";
@@ -31,6 +35,22 @@ export interface ListChanges {
   readonly confirmationEmail?: typeof ConfirmationEmailInput.Type | undefined;
 }
 
+/** A List as persisted in Postgres before resolving its public signup URL. */
+export interface SavedList {
+  readonly id: ListId;
+  readonly name: string;
+  readonly doubleOptIn: boolean;
+  readonly confirmationEmail: ConfirmationEmail;
+  readonly signupFormEnabled: boolean;
+  readonly signupFormSlug: string | null;
+  readonly createdAt: DateTime.Utc;
+  readonly subscriptions: {
+    readonly subscribed: number;
+    readonly pending: number;
+    readonly unsubscribed: number;
+  };
+}
+
 /** Port: the Lists of the Organization a request acts in. */
 export class Lists extends Context.Service<
   Lists,
@@ -38,7 +58,11 @@ export class Lists extends Context.Service<
     /** Creates a List. Fails if its chosen Provider Connection doesn't belong to the Organization. */
     readonly create: (
       list: NewList
-    ) => Effect.Effect<List, ProviderConnectionNotFound, CurrentOrganization>;
+    ) => Effect.Effect<
+      SavedList,
+      ProviderConnectionNotFound,
+      CurrentOrganization
+    >;
     /**
      * Changes a List's name, double opt-in setting and confirmation email
      * content. Omitted confirmation email fields keep their saved values.
@@ -47,16 +71,29 @@ export class Lists extends Context.Service<
       id: ListId,
       changes: ListChanges
     ) => Effect.Effect<
-      List,
+      SavedList,
       ListNotFound | ProviderConnectionNotFound,
       CurrentOrganization
     >;
+    /**
+     * Hard-deletes a List along with its Subscriptions, signup form, and
+     * `draft`/`sent`/`cancelled` Campaign links while leaving Contacts intact.
+     * Fails with `ListInUse` if any `scheduled`, `sending`, or `paused`
+     * Campaign references the List.
+     */
+    readonly remove: (
+      id: ListId
+    ) => Effect.Effect<void, ListNotFound | ListInUse, CurrentOrganization>;
     /** Every List, oldest first. */
-    readonly all: Effect.Effect<readonly List[], never, CurrentOrganization>;
+    readonly all: Effect.Effect<
+      readonly SavedList[],
+      never,
+      CurrentOrganization
+    >;
     /** One List. */
     readonly get: (
       id: ListId
-    ) => Effect.Effect<List, ListNotFound, CurrentOrganization>;
+    ) => Effect.Effect<SavedList, ListNotFound, CurrentOrganization>;
     /**
      * Subscribes `contacts` to the List — as `pending` when the List requires
      * double opt-in, otherwise `subscribed`. Contacts that already have a
@@ -77,6 +114,20 @@ export class Lists extends Context.Service<
   }
 >()("@repo/core/Lists") {}
 
+const toPublicList = (saved: SavedList, origin: string) =>
+  new List({
+    confirmationEmail: saved.confirmationEmail,
+    createdAt: saved.createdAt,
+    doubleOptIn: saved.doubleOptIn,
+    id: saved.id,
+    name: saved.name,
+    signupFormUrl:
+      saved.signupFormEnabled && saved.signupFormSlug !== null
+        ? `${origin}/subscribe/${encodeURIComponent(saved.signupFormSlug)}`
+        : null,
+    subscriptions: saved.subscriptions,
+  });
+
 /**
  * Creates a List in the Organization this request acts in. When `doubleOptIn`
  * is omitted, hosted installs default it to `true` and self-hosted installs
@@ -86,6 +137,7 @@ export const createList = (list: NewList) =>
   Effect.gen(function* createOrganizationList() {
     const lists = yield* Lists;
     const { hosted } = yield* DeploymentMode;
+    const { origin } = yield* PublicPagesUrl;
     const organizationId = yield* currentOrganizationId;
 
     const created = yield* lists.create({
@@ -99,30 +151,47 @@ export const createList = (list: NewList) =>
       properties: { double_opt_in: created.doubleOptIn },
     });
 
-    return created;
+    return toPublicList(created, origin);
   });
 
 /** Updates a List's name, double opt-in setting and confirmation email content. */
 export const updateList = (id: ListId, changes: ListChanges) =>
   Effect.gen(function* updateOrganizationList() {
     const lists = yield* Lists;
+    const { origin } = yield* PublicPagesUrl;
+    const updated = yield* lists.update(id, changes);
 
-    return yield* lists.update(id, changes);
+    return toPublicList(updated, origin);
+  });
+
+/**
+ * Deletes a List in the Organization. Refuses with `ListInUse` when any
+ * `scheduled`, `sending`, or `paused` Campaign still references it.
+ */
+export const deleteList = (id: ListId) =>
+  Effect.gen(function* deleteOrganizationList() {
+    const lists = yield* Lists;
+
+    return yield* lists.remove(id);
   });
 
 /** Every List in the Organization, oldest first. */
 export const listLists = Effect.gen(function* listOrganizationLists() {
   const lists = yield* Lists;
+  const { origin } = yield* PublicPagesUrl;
+  const saved = yield* lists.all;
 
-  return yield* lists.all;
+  return saved.map((item) => toPublicList(item, origin));
 });
 
 /** One List in the Organization. */
 export const getList = (id: ListId) =>
   Effect.gen(function* getOrganizationList() {
     const lists = yield* Lists;
+    const { origin } = yield* PublicPagesUrl;
+    const saved = yield* lists.get(id);
 
-    return yield* lists.get(id);
+    return toPublicList(saved, origin);
   });
 
 /**

@@ -1,0 +1,66 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "be54b1bd-5d71-4460-a206-bcdb417afa41",
+  "prevIds": ["efd042e9-c963-49d5-92a7-bf853b54451e"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "lists", "last_imported_at"],
+      "writes": [
+        "s|col|public.lists.last_imported_at",
+        "n|col|public.lists.last_imported_at",
+        "e|col|public.lists.last_imported_at"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "recreate_fk",
+      "statementTarget": ["table", "public", "campaign_lists"],
+      "writes": [
+        "s|fk|public.campaign_lists.campaign_lists_list_fkey",
+        "n|fk|public.campaign_lists.campaign_lists_list_fkey",
+        "e|fk|public.campaign_lists.campaign_lists_list_fkey",
+        "n|con|public.campaign_lists.campaign_lists_list_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_lists",
+        "n|sch|public",
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.campaign_lists.organization_id",
+        "n|col|public.campaign_lists.list_id",
+        "n|col|public.lists.organization_id",
+        "n|col|public.lists.id",
+        "e|uniqueness|public.lists.id.organization_id"
+      ],
+      "sqlHash": "3863f7b150c4864f"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "last_imported_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "fks\u0000[\"public\",\"campaign_lists\",\"campaign_lists_list_fkey\"]",
+      "set": {
+        "onDelete": "CASCADE"
+      }
+    }
+  ]
+}

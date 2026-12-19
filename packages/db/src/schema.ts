@@ -495,6 +495,7 @@ export const lists = pgTable(
       .notNull()
       .default("Subscribe"),
     signupFormSuccessMessage: text("signup_form_success_message"),
+    lastImportedAt: timestamp("last_imported_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -938,12 +939,12 @@ export const campaignLists = pgTable(
       foreignColumns: [campaigns.organizationId, campaigns.id],
       name: "campaign_lists_campaign_fkey",
     }).onDelete("cascade"),
-    // WARNING: the migration makes this `deferrable initially deferred`, which Drizzle can't declare; a regenerated migration would drop deferrability and break `DELETE FROM organizations` cascades.
+    // WARNING: the migration makes this `on delete cascade deferrable initially deferred`, which Drizzle can't declare; a regenerated migration would drop deferrability and break `DELETE FROM organizations` cascades.
     foreignKey({
       columns: [table.organizationId, table.listId],
       foreignColumns: [lists.organizationId, lists.id],
       name: "campaign_lists_list_fkey",
-    }).onDelete("no action"),
+    }).onDelete("cascade"),
   ]
 );
 
