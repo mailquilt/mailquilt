@@ -1,0 +1,850 @@
+import {
+  AutomationDraftSchema,
+  AutomationIdSchema,
+  Organization,
+} from "@repo/domain";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Schema } from "effect";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+
+import {
+  ACME,
+  renderWithOrganizations,
+} from "../organizations/test-organizations.tsx";
+import { server } from "../test-setup.ts";
+import { AutomationDetailPage } from "./automation-detail-page.tsx";
+
+const organization = Schema.decodeUnknownSync(Organization)(ACME);
+const AUT_ID = AutomationIdSchema.make("aut_01h455vb4pex5vsknk084sn02q");
+const decodeDraft = Schema.decodeUnknownSync(AutomationDraftSchema);
+
+const LIST_ROAST = {
+  confirmationEmail: {
+    body: "Confirm your subscription.",
+    buttonLabel: "Confirm",
+    providerConnectionId: null,
+    subject: "Confirm",
+  },
+  createdAt: "2026-11-01T09:00:00.000Z",
+  doubleOptIn: false,
+  id: "lst_01h455vb4pex5vsknk084sn02q",
+  lastImportedAt: null,
+  lastSentAt: null,
+  name: "Morning Roast Dispatch",
+  signupFormUrl: null,
+  subscriptions: { pending: 0, subscribed: 120, unsubscribed: 0 },
+};
+
+const TAG_ENGAGED = {
+  contactCount: 12,
+  createdAt: "2026-11-01T09:00:00.000Z",
+  id: "tag_01h455vb4pex5vsknk084sn02q",
+  name: "Engaged",
+};
+
+const FIELD_PLAN = {
+  createdAt: "2026-11-01T09:00:00.000Z",
+  id: "fld_01h455vb4pex5vsknk084sn02q",
+  key: "plan",
+  name: "Plan",
+  type: "text",
+};
+
+const DOMAIN_READY = {
+  check: {
+    checkedAt: "2026-11-10T09:00:00.000Z",
+    dkim: [
+      {
+        name: "mailquilt._domainkey.fernhillcoffee.com",
+        problem: null,
+        selector: "mailquilt",
+        status: "pass",
+      },
+    ],
+    dmarc: {
+      name: "_dmarc.fernhillcoffee.com",
+      policy: "quarantine",
+      problem: null,
+      record: "v=DMARC1; p=quarantine",
+      status: "pass",
+    },
+    dnsHost: "cloudflare",
+    dnsZoneApex: "fernhillcoffee.com",
+    returnPath: null,
+    spf: {
+      name: "fernhillcoffee.com",
+      problem: null,
+      record: "v=spf1 ~all",
+      status: "pass",
+    },
+    status: "ready",
+  },
+  createdAt: "2026-11-01T09:00:00.000Z",
+  dkimSelectors: ["mailquilt"],
+  domain: "fernhillcoffee.com",
+  id: "sdm_01h455vb4pex5vsknk084sn02q",
+  returnPath: null,
+};
+
+const CONNECTION_SES = {
+  account: {
+    authMode: "access-keys",
+    configurationSet: null,
+    region: "us-east-1",
+    roleArn: null,
+  },
+  createdAt: "2026-11-01T09:00:00.000Z",
+  defaultForCampaigns: true,
+  emailsPerMinute: 600,
+  from: { email: "hello@fernhillcoffee.com", name: "Fernhill Coffee" },
+  id: "pcn_01h455vb4pex5vsknk084sn02q",
+  name: "Amazon SES",
+  provider: "ses",
+};
+
+const TEMPLATE_WELCOME = {
+  createdAt: "2026-11-01T09:00:00.000Z",
+  document: null,
+  format: "html",
+  html: "<h1>Welcome from template!</h1><p>Fresh beans await.</p>",
+  id: "tpl_01h455vb4pex5vsknk084sn02q",
+  mjml: null,
+  name: "Welcome minimal",
+  subject: "Welcome to Fernhill Coffee",
+  text: "Welcome from template!",
+  updatedAt: "2026-11-05T09:00:00.000Z",
+};
+
+interface MockAutomation {
+  readonly createdAt: string;
+  readonly draftDefinition: {
+    readonly entryStepId: string | null;
+    readonly steps: readonly object[];
+    readonly trigger: {
+      readonly kind: "list_joined";
+      readonly listId: string;
+      readonly reEntry: "once";
+    };
+  };
+  readonly id: string;
+  readonly name: string;
+  readonly providerConnectionId: string | null;
+  readonly publishedVersion: object | null;
+  readonly publishedVersionId: string | null;
+  readonly status: "active" | "archived" | "draft" | "paused";
+  readonly updatedAt: string;
+}
+
+const DRAFT_AUTOMATION: MockAutomation = {
+  createdAt: "2026-11-10T09:00:00.000Z",
+  draftDefinition: {
+    entryStepId: null,
+    steps: [],
+    trigger: {
+      kind: "list_joined",
+      listId: LIST_ROAST.id,
+      reEntry: "once",
+    },
+  },
+  id: AUT_ID,
+  name: "New contact welcome",
+  providerConnectionId: CONNECTION_SES.id,
+  publishedVersion: null,
+  publishedVersionId: null,
+  status: "draft",
+  updatedAt: "2026-11-10T09:00:00.000Z",
+};
+
+const ACTIVE_AUTOMATION = {
+  createdAt: "2026-11-10T09:00:00.000Z",
+  draftDefinition: {
+    entryStepId: "send_1",
+    steps: [
+      {
+        fromEmail: "hello@fernhillcoffee.com",
+        fromName: "Fernhill Coffee",
+        html: "<p>Welcome!</p>",
+        id: "send_1",
+        kind: "send",
+        nextStepId: "wait_1",
+        providerConnectionId: null,
+        replyTo: null,
+        subject: "Welcome to Fernhill Coffee",
+        text: null,
+        trackClicks: true,
+        trackOpens: false,
+      },
+      {
+        id: "wait_1",
+        kind: "wait",
+        nextStepId: "branch_1",
+        schedule: { amount: 3, kind: "duration", unit: "days" },
+      },
+      {
+        condition: {
+          excludeMachineOpens: true,
+          kind: "opened_step",
+          stepId: "send_1",
+        },
+        id: "branch_1",
+        kind: "branch",
+        noStepId: "exit_1",
+        yesStepId: "add_tag_1",
+      },
+      {
+        id: "add_tag_1",
+        kind: "add_tag",
+        nextStepId: null,
+        tagId: TAG_ENGAGED.id,
+      },
+      {
+        id: "exit_1",
+        kind: "exit",
+      },
+    ],
+    trigger: {
+      kind: "list_joined",
+      listId: LIST_ROAST.id,
+      reEntry: "once",
+    },
+  },
+  id: AUT_ID,
+  name: "New contact welcome",
+  providerConnectionId: CONNECTION_SES.id,
+  publishedVersion: {
+    automationId: AUT_ID,
+    createdAt: "2026-11-10T10:00:00.000Z",
+    entryStepId: "send_1",
+    id: "auv_01h455vb4pex5vsknk084sn02q",
+    steps: [
+      {
+        fromEmail: "hello@fernhillcoffee.com",
+        fromName: "Fernhill Coffee",
+        html: "<p>Welcome!</p>",
+        id: "send_1",
+        kind: "send",
+        nextStepId: "wait_1",
+        providerConnectionId: null,
+        replyTo: null,
+        subject: "Welcome to Fernhill Coffee",
+        text: null,
+        trackClicks: true,
+        trackOpens: false,
+      },
+      {
+        id: "wait_1",
+        kind: "wait",
+        nextStepId: "branch_1",
+        schedule: { amount: 3, kind: "duration", unit: "days" },
+      },
+      {
+        condition: {
+          excludeMachineOpens: true,
+          kind: "opened_step",
+          stepId: "send_1",
+        },
+        id: "branch_1",
+        kind: "branch",
+        noStepId: "exit_1",
+        yesStepId: "add_tag_1",
+      },
+      {
+        id: "add_tag_1",
+        kind: "add_tag",
+        nextStepId: null,
+        tagId: TAG_ENGAGED.id,
+      },
+      {
+        id: "exit_1",
+        kind: "exit",
+      },
+    ],
+    trigger: {
+      kind: "list_joined",
+      listId: LIST_ROAST.id,
+      reEntry: "once",
+    },
+    versionNumber: 2,
+  },
+  publishedVersionId: "auv_01h455vb4pex5vsknk084sn02q",
+  status: "active",
+  updatedAt: "2026-11-10T10:00:00.000Z",
+};
+
+const commonHandlers = () => [
+  http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+  http.get("*/api/organizations/:organizationId/lists", () =>
+    HttpResponse.json([LIST_ROAST])
+  ),
+  http.get("*/api/organizations/:organizationId/tags", () =>
+    HttpResponse.json([TAG_ENGAGED])
+  ),
+  http.get("*/api/organizations/:organizationId/contact-fields", () =>
+    HttpResponse.json([FIELD_PLAN])
+  ),
+  http.get("*/api/organizations/:organizationId/provider-connections", () =>
+    HttpResponse.json([CONNECTION_SES])
+  ),
+  http.get("*/api/organizations/:organizationId/sending-domains", () =>
+    HttpResponse.json([DOMAIN_READY])
+  ),
+  http.get("*/api/organizations/:organizationId/templates", () =>
+    HttpResponse.json({
+      next: null,
+      previous: null,
+      start: 0,
+      templates: [TEMPLATE_WELCOME],
+      total: 1,
+    })
+  ),
+  http.get(
+    `*/api/organizations/:organizationId/templates/${TEMPLATE_WELCOME.id}`,
+    () => HttpResponse.json(TEMPLATE_WELCOME)
+  ),
+  http.get("*/api/organizations/:organizationId/contacts", () =>
+    HttpResponse.json({
+      contacts: [],
+      next: null,
+      previous: null,
+      start: 0,
+      total: 0,
+    })
+  ),
+  http.get(
+    `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+    () =>
+      HttpResponse.json({
+        next: null,
+        previous: null,
+        runs: [],
+        start: 0,
+        total: 0,
+      })
+  ),
+  http.get(
+    `*/api/organizations/:organizationId/automations/${AUT_ID}/step-counts`,
+    () => HttpResponse.json([])
+  ),
+];
+
+const chooseSelectOption = async (
+  combobox: HTMLElement,
+  optionName: string
+) => {
+  fireEvent.click(combobox);
+
+  const option = await screen.findByRole("option", { name: optionName });
+
+  // WARNING: Base UI's Select picks an option on pointer release, which happy-dom only sends when asked.
+  fireEvent.pointerDown(option, { pointerType: "mouse" });
+  fireEvent.pointerUp(option, { pointerType: "mouse" });
+  fireEvent.click(option);
+};
+
+const pickStep = async (
+  buttonName: RegExp | string,
+  menuName: RegExp,
+  useLast = false
+) => {
+  const buttons = screen.getAllByRole("button", { name: buttonName });
+  const target = useLast ? buttons.at(-1) : buttons.at(0);
+
+  if (target !== undefined) {
+    fireEvent.click(target);
+  }
+
+  const [item] = await screen.findAllByRole("menuitem", { name: menuName });
+
+  if (item !== undefined) {
+    fireEvent.click(item);
+  }
+};
+
+describe("automation flowchart builder", () => {
+  it("blocks publishing empty draft, then adds a Send step, copies template, edits HTML, previews, saves, and publishes", async () => {
+    let current = { ...DRAFT_AUTOMATION };
+    let publishCalls = 0;
+
+    server.use(
+      ...commonHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(current)
+      ),
+      http.put(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        async ({ request }) => {
+          const parsed = decodeDraft(await request.json());
+
+          current = {
+            ...current,
+            draftDefinition: {
+              entryStepId: parsed.definition.entryStepId,
+              steps: parsed.definition.steps,
+              trigger: current.draftDefinition.trigger,
+            },
+            name: parsed.name,
+          };
+
+          return HttpResponse.json(current);
+        }
+      ),
+      http.post(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/publish`,
+        () => {
+          publishCalls += 1;
+          current = {
+            ...current,
+            publishedVersion: {
+              automationId: AUT_ID,
+              createdAt: "2026-11-15T10:00:00.000Z",
+              ...current.draftDefinition,
+              id: "auv_01h455vb4pex5vsknk084sn02z",
+              versionNumber: 1,
+            },
+            publishedVersionId: "auv_01h455vb4pex5vsknk084sn02z",
+            status: "active",
+          };
+
+          return HttpResponse.json(current);
+        }
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/step-counts`,
+        () => HttpResponse.json([])
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            runs: [],
+            start: 0,
+            total: 0,
+          })
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    await screen.findByText("Add your first step");
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    await expect(
+      screen.findByText(/Add at least one step before publishing/u)
+    ).resolves.toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+
+    const [sendMenuItem] = await screen.findAllByRole("menuitem", {
+      name: /Send email/u,
+    });
+
+    if (sendMenuItem !== undefined) {
+      fireEvent.click(sendMenuItem);
+    }
+
+    const inspector = await screen.findByRole("complementary", {
+      name: "Send email step inspector",
+    });
+
+    fireEvent.click(
+      within(inspector).getByRole("button", { name: "Copy template" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Welcome minimal/u })
+    );
+
+    await waitFor(() => {
+      const subjectInput = within(inspector).getByLabelText("Subject");
+      expect(
+        subjectInput instanceof HTMLInputElement ? subjectInput.value : ""
+      ).toBe("Welcome to Fernhill Coffee");
+    });
+
+    fireEvent.click(
+      within(inspector).getByRole("button", { name: "Edit email" })
+    );
+
+    const editorDialog = await screen.findByRole("dialog", {
+      name: "Edit email content",
+    });
+
+    fireEvent.change(within(editorDialog).getByLabelText("Email HTML"), {
+      target: { value: "<h1>Hello {{ email }}</h1><p>Updated copy</p>" },
+    });
+    fireEvent.click(
+      within(editorDialog).getByRole("button", { name: "Apply content" })
+    );
+
+    fireEvent.click(within(inspector).getByRole("button", { name: "Preview" }));
+    await screen.findByRole("dialog", { name: "Email preview" });
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+    fireEvent.change(within(inspector).getByLabelText("From address"), {
+      target: { value: "hello@fernhillcoffee.com" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await expect(
+      screen.findByText("Saved automation draft")
+    ).resolves.toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    await expect(
+      screen.findByText("Published New contact welcome v1")
+    ).resolves.toBeTruthy();
+    expect(publishCalls).toBe(1);
+  });
+
+  it("renders live per-step counts, Apple MPP notice on open branch, and handles Escape focus return", async () => {
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/step-counts`,
+        () =>
+          HttpResponse.json([
+            {
+              automationId: AUT_ID,
+              entered: 1248,
+              exited: 8,
+              sent: 1240,
+              stepId: "send_1",
+              versionId: "auv_01h455vb4pex5vsknk084sn02q",
+              waiting: 0,
+            },
+            {
+              automationId: AUT_ID,
+              entered: 1240,
+              exited: 0,
+              sent: 0,
+              stepId: "wait_1",
+              versionId: "auv_01h455vb4pex5vsknk084sn02q",
+              waiting: 184,
+            },
+          ])
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            runs: [],
+            start: 0,
+            total: 1248,
+          })
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    const sendCard = await screen.findByRole("button", {
+      name: /^Send email.*Welcome to Fernhill Coffee/u,
+    });
+
+    await expect(within(sendCard).findByText("1,248")).resolves.toBeTruthy();
+
+    const branchCard = screen.getByRole("button", {
+      name: /Opened "Welcome to Fernhill Coffee"/u,
+    });
+
+    fireEvent.click(branchCard);
+
+    const branchInspector = await screen.findByRole("complementary", {
+      name: "Branch step inspector",
+    });
+
+    expect(
+      within(branchInspector).getByText("Apple Mail opens emails automatically")
+    ).toBeTruthy();
+
+    const defaultRadio = within(branchInspector).getByRole("radio", {
+      name: /Opened, excluding automatic opens/u,
+    });
+
+    expect(
+      defaultRadio instanceof HTMLInputElement ? defaultRadio.checked : false
+    ).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("complementary", { name: "Branch step inspector" })
+      ).toBeNull();
+    });
+    expect(document.activeElement).toBe(branchCard);
+  });
+
+  it("renders publish validation errors from the server with a link to Domains", async () => {
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      http.post(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/publish`,
+        () =>
+          HttpResponse.json(
+            {
+              _tag: "SendingDomainNotReady",
+              domain: "fernhillcoffee.com",
+              sendingDomainId: DOMAIN_READY.id,
+            },
+            { status: 409 }
+          )
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Publish v3" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("cannot send yet");
+    expect(
+      within(alert)
+        .getByRole("link", { name: "Go to Domains" })
+        .getAttribute("href")
+    ).toBe("/domains");
+  });
+
+  it("renders archived automations in read-only mode without add or save buttons", async () => {
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () =>
+          HttpResponse.json({
+            ...ACTIVE_AUTOMATION,
+            status: "archived",
+          })
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    await expect(
+      screen.findByText(/This automation is archived and read-only/u)
+    ).resolves.toBeTruthy();
+
+    expect(screen.queryByRole("button", { name: /Add step/u })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Publish/u })).toBeNull();
+    expect(screen.getByRole("button", { name: "Duplicate" })).toBeTruthy();
+  });
+
+  it("edits trigger kinds and shows Apple MPP notice with excludeMachineOpens default on email_opened", async () => {
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(DRAFT_AUTOMATION)
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    const triggerCard = await screen.findByRole("button", {
+      name: /Trigger.*Joins list/u,
+    });
+
+    fireEvent.click(triggerCard);
+
+    const inspector = await screen.findByRole("complementary", {
+      name: "Trigger inspector",
+    });
+
+    await chooseSelectOption(
+      within(inspector).getByRole("combobox", { name: "Trigger type" }),
+      "Opened an email"
+    );
+
+    expect(
+      within(inspector).getByText("Apple Mail opens emails automatically")
+    ).toBeTruthy();
+
+    const mppRadio = within(inspector).getByRole("radio", {
+      name: /Opened, excluding automatic opens/u,
+    });
+
+    expect(
+      mppRadio instanceof HTMLInputElement ? mppRadio.checked : false
+    ).toBeTruthy();
+
+    await chooseSelectOption(
+      within(inspector).getByRole("combobox", { name: "Trigger type" }),
+      "Event recorded"
+    );
+
+    const eventInput = within(inspector).getByLabelText("Event name");
+    fireEvent.change(eventInput, { target: { value: "order.placed" } });
+
+    await expect(
+      screen.findByText("Event: order.placed")
+    ).resolves.toBeTruthy();
+  });
+
+  it("adds all remaining step types across spine and Yes/No branches, then deletes a step cleanly", async () => {
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(DRAFT_AUTOMATION)
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    await screen.findByText("Add your first step");
+
+    await pickStep("Add step", /Wait/u);
+    await pickStep(/Add step after Wait 1 day/u, /Branch/u);
+    await pickStep("Add step at start of Yes branch", /Add tag/u);
+    await pickStep("Add step at start of No branch", /Remove tag/u);
+    await pickStep(/Add step after /u, /Update field/u, true);
+    await pickStep(/Add step after /u, /Exit/u, true);
+
+    expect(
+      screen.getByRole("button", { name: /^Wait.*Wait 1 day/u })
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Add tag/u })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Remove tag/u })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Exit/u })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Wait.*Wait 1 day/u }));
+
+    const waitInspector = await screen.findByRole("complementary", {
+      name: "Wait step inspector",
+    });
+
+    fireEvent.click(
+      within(waitInspector).getByRole("button", { name: "Delete step" })
+    );
+
+    expect(
+      screen.queryByRole("button", { name: /^Wait.*Wait 1 day/u })
+    ).toBeNull();
+  });
+
+  it("transitions active automations through Pause, Resume, and Archive", async () => {
+    let status: "active" | "archived" | "paused" = "active";
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json({ ...ACTIVE_AUTOMATION, status })
+      ),
+      http.post(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/pause`,
+        () => {
+          status = "paused";
+
+          return HttpResponse.json({ ...ACTIVE_AUTOMATION, status });
+        }
+      ),
+      http.post(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/resume`,
+        () => {
+          status = "active";
+
+          return HttpResponse.json({ ...ACTIVE_AUTOMATION, status });
+        }
+      ),
+      http.post(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/archive`,
+        () => {
+          status = "archived";
+
+          return HttpResponse.json({ ...ACTIVE_AUTOMATION, status });
+        }
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Pause" }));
+    await expect(
+      screen.findByText("Paused New contact welcome")
+    ).resolves.toBeTruthy();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    await expect(
+      screen.findByText("Resumed New contact welcome")
+    ).resolves.toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "More automation actions" })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Archive" }));
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Archive automation",
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Archive automation" })
+    );
+
+    await expect(
+      screen.findByText(/This automation is archived and read-only/u)
+    ).resolves.toBeTruthy();
+  });
+});

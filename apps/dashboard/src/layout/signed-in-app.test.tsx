@@ -61,6 +61,9 @@ const LATE = {
 } as const;
 
 const emptyOrgEndpoints = [
+  http.get("*/api/organizations/:organizationId/automations", () =>
+    HttpResponse.json([])
+  ),
   http.get("*/api/organizations/:organizationId/campaigns", () =>
     HttpResponse.json({
       campaigns: [],

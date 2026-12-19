@@ -1,0 +1,1000 @@
+import { Button } from "@cloudflare/kumo";
+import type {
+  AutomationDefinition,
+  AutomationStep,
+  AutomationStepCount,
+  StepId,
+} from "@repo/domain";
+import { MAX_AUTOMATION_STEPS } from "@repo/domain";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import { formatCount } from "../audience/format.ts";
+import {
+  ClockIcon,
+  EnvelopeSimpleIcon,
+  FieldEditIcon,
+  GitBranchStepIcon,
+  LightningIcon,
+  PlusIcon,
+  SignOutIcon,
+  TagIcon,
+  TagRemoveIcon,
+  WarningIcon,
+  XIcon,
+} from "../icons/icons.tsx";
+import {
+  describeStep,
+  describeTrigger,
+  RE_ENTRY_LABELS,
+  STEP_KIND_LABELS,
+} from "./automation-dag.ts";
+import type {
+  AutomationLookup,
+  DraftValidationIssue,
+  InsertionSlot,
+  StepKind,
+} from "./automation-dag.ts";
+import type { AutomationStatus } from "./automation-status.tsx";
+import type { InspectorTarget } from "./step-inspector.tsx";
+
+const STEP_PICKER_OPTIONS: readonly {
+  readonly description: string;
+  readonly kind: StepKind;
+  readonly name: string;
+}[] = [
+  {
+    description: "Send a custom email or copy from a template.",
+    kind: "send",
+    name: "Send email",
+  },
+  {
+    description: "Pause for a duration or until a date and time.",
+    kind: "wait",
+    name: "Wait",
+  },
+  {
+    description: "Split into Yes and No paths on a condition.",
+    kind: "branch",
+    name: "Branch",
+  },
+  {
+    description: "Apply a tag to the contact.",
+    kind: "add_tag",
+    name: "Add tag",
+  },
+  {
+    description: "Remove a tag from the contact.",
+    kind: "remove_tag",
+    name: "Remove tag",
+  },
+  {
+    description: "Set or clear a contact custom field.",
+    kind: "update_field",
+    name: "Update field",
+  },
+  {
+    description: "End this automation run immediately.",
+    kind: "exit",
+    name: "Exit",
+  },
+];
+
+const StepIcon = ({ kind }: { readonly kind: StepKind | "trigger" }) => {
+  if (kind === "trigger") {
+    return <LightningIcon aria-hidden="true" className="size-4" />;
+  }
+
+  if (kind === "send") {
+    return <EnvelopeSimpleIcon aria-hidden="true" className="size-4" />;
+  }
+
+  if (kind === "wait") {
+    return <ClockIcon aria-hidden="true" className="size-4" />;
+  }
+
+  if (kind === "branch") {
+    return <GitBranchStepIcon aria-hidden="true" className="size-4" />;
+  }
+
+  if (kind === "add_tag") {
+    return <TagIcon aria-hidden="true" className="size-4" />;
+  }
+
+  if (kind === "remove_tag") {
+    return <TagRemoveIcon aria-hidden="true" className="size-4" />;
+  }
+
+  if (kind === "update_field") {
+    return <FieldEditIcon aria-hidden="true" className="size-4" />;
+  }
+
+  return <SignOutIcon aria-hidden="true" className="size-4" />;
+};
+
+const slotKeyOf = (slot: InsertionSlot) =>
+  slot.kind === "entry" ? "entry" : `${slot.kind}:${slot.stepId}`;
+
+const StepPickerList = ({
+  onPick,
+}: {
+  readonly onPick: (kind: StepKind) => void;
+}) => (
+  <div className="flex flex-col gap-0.5">
+    {STEP_PICKER_OPTIONS.map((option) => (
+      <button
+        className="flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-kumo-tint focus-visible:bg-kumo-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-focus max-sm:min-h-13 max-sm:py-2.5"
+        key={option.kind}
+        onClick={() => onPick(option.kind)}
+        role="menuitem"
+        type="button"
+      >
+        <span
+          aria-hidden="true"
+          className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border border-kumo-hairline bg-kumo-elevated text-kumo-strong"
+        >
+          <StepIcon kind={option.kind} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium text-kumo-strong">
+            {option.name}
+          </span>
+          <span className="mt-0.5 block text-xs leading-snug text-kumo-subtle">
+            {option.description}
+          </span>
+        </span>
+      </button>
+    ))}
+  </div>
+);
+
+const SeamInsertion = ({
+  activeSlotKey,
+  atStepLimit,
+  label,
+  onPickerClose,
+  onPickerOpen,
+  onStepPick,
+  readOnly,
+  slot,
+  terminal = false,
+}: {
+  readonly activeSlotKey: string | null;
+  readonly atStepLimit: boolean;
+  readonly label: string;
+  readonly onPickerClose: () => void;
+  readonly onPickerOpen: (
+    slot: InsertionSlot,
+    label: string,
+    button: HTMLButtonElement | null
+  ) => void;
+  readonly onStepPick: (slot: InsertionSlot, kind: StepKind) => void;
+  readonly readOnly: boolean;
+  readonly slot: InsertionSlot;
+  readonly terminal?: boolean;
+}) => {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const myKey = slotKeyOf(slot);
+  const isOpen = activeSlotKey === myKey;
+
+  if (readOnly) {
+    if (terminal) {
+      return null;
+    }
+
+    return (
+      <div className="flex flex-col items-center">
+        <div className="mq-seam-line" data-readonly="true" />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`relative flex flex-col items-center ${isOpen ? "z-20" : ""}`}
+    >
+      <div className="mq-seam-line" />
+      <button
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
+        aria-label={label}
+        className="mq-seam-add-btn"
+        disabled={atStepLimit}
+        onClick={() => {
+          if (isOpen) {
+            onPickerClose();
+          } else {
+            onPickerOpen(slot, label, buttonRef.current);
+          }
+        }}
+        ref={buttonRef}
+        title={
+          atStepLimit
+            ? `Maximum of ${MAX_AUTOMATION_STEPS} steps reached`
+            : label
+        }
+        type="button"
+      >
+        <PlusIcon aria-hidden="true" className="size-4" />
+      </button>
+
+      {isOpen ? (
+        <div
+          aria-label="Add step"
+          className="mq-picker-popover hidden sm:block"
+          role="menu"
+        >
+          <div className="px-2.5 py-1.5 text-xs font-medium text-kumo-subtle">
+            Add a step
+          </div>
+          <StepPickerList onPick={(kind) => onStepPick(slot, kind)} />
+        </div>
+      ) : null}
+
+      {terminal ? null : <div className="mq-seam-line" />}
+    </div>
+  );
+};
+
+const StepCountsFooter = ({
+  counts,
+  isPaused,
+  stepKind,
+}: {
+  readonly counts: AutomationStepCount | undefined;
+  readonly isPaused: boolean;
+  readonly stepKind: StepKind;
+}) => {
+  if (counts === undefined) {
+    return null;
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 border-t border-kumo-hairline bg-kumo-elevated px-3.5 py-1.5 text-xs text-kumo-subtle tabular-nums">
+      <span>
+        <strong className="font-medium text-kumo-strong">
+          {formatCount(counts.entered)}
+        </strong>{" "}
+        entered
+      </span>
+      {stepKind === "send" ? (
+        <span>
+          <strong className="font-medium text-kumo-strong">
+            {formatCount(counts.sent)}
+          </strong>{" "}
+          sent
+        </span>
+      ) : null}
+      {counts.waiting > 0 || stepKind === "wait" ? (
+        <span>
+          <strong className="font-medium text-kumo-strong">
+            {formatCount(counts.waiting)}
+          </strong>{" "}
+          {isPaused ? "paused" : "waiting"}
+        </span>
+      ) : null}
+      {counts.exited > 0 || stepKind === "exit" ? (
+        <span>
+          <strong className="font-medium text-kumo-strong">
+            {formatCount(counts.exited)}
+          </strong>{" "}
+          exited
+        </span>
+      ) : null}
+    </div>
+  );
+};
+
+interface ChainContext {
+  readonly activeSlotKey: string | null;
+  readonly atStepLimit: boolean;
+  readonly countsByStepId: ReadonlyMap<StepId, AutomationStepCount>;
+  readonly definition: AutomationDefinition;
+  readonly errorsByStepId: ReadonlyMap<StepId, readonly string[]>;
+  readonly handlePickerClose: () => void;
+  readonly handlePickerOpen: (
+    slot: InsertionSlot,
+    label: string,
+    button: HTMLButtonElement | null
+  ) => void;
+  readonly handleStepPick: (slot: InsertionSlot, kind: StepKind) => void;
+  readonly handleStepSelect: (
+    stepId: StepId,
+    button: HTMLButtonElement | null
+  ) => void;
+  readonly isPaused: boolean;
+  readonly lookup: AutomationLookup;
+  readonly readOnly: boolean;
+  readonly selectedTarget: InspectorTarget | null;
+  readonly stepsById: ReadonlyMap<StepId, AutomationStep>;
+}
+
+const iconBoxClass = (hasError: boolean, isSelected: boolean) => {
+  if (hasError) {
+    return "border-(--mq-danger-border) bg-(--mq-danger-bg) text-kumo-danger";
+  }
+
+  if (isSelected) {
+    return "border-kumo-strong bg-kumo-strong text-kumo-inverse";
+  }
+
+  return "border-kumo-hairline bg-kumo-tint text-kumo-subtle";
+};
+
+const BranchNodeChildren = ({
+  branchStep,
+  context,
+  visited,
+}: {
+  readonly branchStep: Extract<AutomationStep, { readonly kind: "branch" }>;
+  readonly context: ChainContext;
+  readonly visited: ReadonlySet<StepId>;
+}) => {
+  const [mobileBranch, setMobileBranch] = useState<"no" | "yes">("yes");
+
+  const yesCounts =
+    branchStep.yesStepId === null
+      ? undefined
+      : context.countsByStepId.get(branchStep.yesStepId);
+
+  const noCounts =
+    branchStep.noStepId === null
+      ? undefined
+      : context.countsByStepId.get(branchStep.noStepId);
+
+  return (
+    <>
+      <div className="mq-branch-stem" />
+
+      <div className="mb-3 w-full sm:hidden">
+        <div
+          aria-label="Branch paths"
+          className="mq-auto-tabs grid w-full grid-cols-2"
+          role="tablist"
+        >
+          <button
+            aria-selected={mobileBranch === "yes"}
+            className="mq-auto-tab w-full"
+            onClick={() => setMobileBranch("yes")}
+            role="tab"
+            type="button"
+          >
+            Yes
+            {yesCounts === undefined ? null : (
+              <span className="text-xs text-kumo-subtle tabular-nums">
+                {formatCount(yesCounts.entered)}
+              </span>
+            )}
+          </button>
+          <button
+            aria-selected={mobileBranch === "no"}
+            className="mq-auto-tab w-full"
+            onClick={() => setMobileBranch("no")}
+            role="tab"
+            type="button"
+          >
+            No
+            {noCounts === undefined ? null : (
+              <span className="text-xs text-kumo-subtle tabular-nums">
+                {formatCount(noCounts.entered)}
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      <div className="mq-branch-grid">
+        <div
+          className="mq-branch-col"
+          data-mobile-hidden={mobileBranch === "yes" ? "false" : "true"}
+        >
+          <div className="mq-branch-drop hidden sm:block" />
+          <span className="hidden h-6.5 items-center gap-1.5 rounded-md border border-kumo-line bg-kumo-base px-2.5 text-xs font-medium text-kumo-strong sm:inline-flex">
+            <span aria-hidden="true" className="mq-branch-sq-yes" />
+            <span>Yes</span>
+            {yesCounts === undefined ? null : (
+              <span className="font-normal text-kumo-subtle tabular-nums">
+                {formatCount(yesCounts.entered)}
+              </span>
+            )}
+          </span>
+
+          <SeamInsertion
+            activeSlotKey={context.activeSlotKey}
+            atStepLimit={context.atStepLimit}
+            label="Add step at start of Yes branch"
+            onPickerClose={context.handlePickerClose}
+            onPickerOpen={context.handlePickerOpen}
+            onStepPick={context.handleStepPick}
+            readOnly={context.readOnly}
+            slot={{ kind: "yes", stepId: branchStep.id }}
+            terminal={branchStep.yesStepId === null}
+          />
+
+          {branchStep.yesStepId === null ? null : (
+            <StepChain
+              context={context}
+              inBranch
+              startStepId={branchStep.yesStepId}
+              visited={visited}
+            />
+          )}
+        </div>
+
+        <div
+          className="mq-branch-col"
+          data-mobile-hidden={mobileBranch === "no" ? "false" : "true"}
+        >
+          <div className="mq-branch-drop hidden sm:block" />
+          <span className="hidden h-6.5 items-center gap-1.5 rounded-md border border-kumo-line bg-kumo-base px-2.5 text-xs font-medium text-kumo-strong sm:inline-flex">
+            <span aria-hidden="true" className="mq-branch-sq-no" />
+            <span>No</span>
+            {noCounts === undefined ? null : (
+              <span className="font-normal text-kumo-subtle tabular-nums">
+                {formatCount(noCounts.entered)}
+              </span>
+            )}
+          </span>
+
+          <SeamInsertion
+            activeSlotKey={context.activeSlotKey}
+            atStepLimit={context.atStepLimit}
+            label="Add step at start of No branch"
+            onPickerClose={context.handlePickerClose}
+            onPickerOpen={context.handlePickerOpen}
+            onStepPick={context.handleStepPick}
+            readOnly={context.readOnly}
+            slot={{ kind: "no", stepId: branchStep.id }}
+            terminal={branchStep.noStepId === null}
+          />
+
+          {branchStep.noStepId === null ? null : (
+            <StepChain
+              context={context}
+              inBranch
+              startStepId={branchStep.noStepId}
+              visited={visited}
+            />
+          )}
+        </div>
+      </div>
+    </>
+  );
+};
+
+const StepNodeCard = ({
+  context,
+  inBranch,
+  step,
+}: {
+  readonly context: ChainContext;
+  readonly inBranch: boolean;
+  readonly step: AutomationStep;
+}) => {
+  const described = describeStep(
+    step,
+    context.definition.steps,
+    context.lookup
+  );
+
+  const isSelected =
+    context.selectedTarget?.kind === "step" &&
+    context.selectedTarget.stepId === step.id;
+
+  const stepErrors = context.errorsByStepId.get(step.id) ?? [];
+  const hasError = stepErrors.length > 0;
+  const counts = context.countsByStepId.get(step.id);
+
+  return (
+    <button
+      aria-pressed={isSelected}
+      className="mq-step-node"
+      data-branch-child={inBranch ? "true" : undefined}
+      data-error={hasError ? "true" : undefined}
+      data-selected={isSelected ? "true" : undefined}
+      onClick={(event) =>
+        context.handleStepSelect(step.id, event.currentTarget)
+      }
+      type="button"
+    >
+      <div className="flex items-start gap-2.5 px-3.5 py-3">
+        <span
+          aria-hidden="true"
+          className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border ${iconBoxClass(hasError, isSelected)}`}
+        >
+          <StepIcon kind={step.kind} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-kumo-subtle">
+              {STEP_KIND_LABELS[step.kind]}
+            </span>
+            {described.badge === undefined ? null : (
+              <span className="truncate text-xs text-kumo-subtle">
+                {described.badge}
+              </span>
+            )}
+          </div>
+          <p
+            className={`mt-0.5 text-sm leading-snug font-medium break-words ${
+              described.missingTitle ? "text-kumo-danger" : "text-kumo-strong"
+            }`}
+          >
+            {described.title}
+          </p>
+          {described.detail === undefined ? null : (
+            <p className="mt-0.5 text-xs leading-snug break-words text-kumo-subtle">
+              {described.detail}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {hasError ? (
+        <div className="flex items-start gap-1.5 border-t border-(--mq-danger-border) bg-(--mq-danger-bg) px-3.5 py-1.5 text-xs font-medium text-(--mq-danger-text)">
+          <WarningIcon
+            aria-hidden="true"
+            className="mt-0.5 size-3.5 shrink-0"
+          />
+          <span>{stepErrors.join(" ")}</span>
+        </div>
+      ) : (
+        <StepCountsFooter
+          counts={counts}
+          isPaused={context.isPaused}
+          stepKind={step.kind}
+        />
+      )}
+    </button>
+  );
+};
+
+const StepChain = ({
+  context,
+  inBranch,
+  startStepId,
+  visited,
+}: {
+  readonly context: ChainContext;
+  readonly inBranch: boolean;
+  readonly startStepId: StepId;
+  readonly visited: ReadonlySet<StepId>;
+}) => {
+  const nodes: React.ReactNode[] = [];
+  const localVisited = new Set(visited);
+  let currentId: StepId | null = startStepId;
+
+  while (currentId !== null) {
+    if (localVisited.has(currentId)) {
+      nodes.push(
+        <div
+          className="rounded-md border border-kumo-hairline bg-kumo-elevated px-3 py-1.5 text-xs text-kumo-subtle"
+          key={`ref:${currentId}`}
+        >
+          Continues to {currentId}
+        </div>
+      );
+      break;
+    }
+
+    const step = context.stepsById.get(currentId);
+
+    if (step === undefined) {
+      break;
+    }
+
+    localVisited.add(currentId);
+
+    const stepDescription = describeStep(
+      step,
+      context.definition.steps,
+      context.lookup
+    );
+
+    if (step.kind === "branch") {
+      nodes.push(
+        <div className="flex w-full flex-col items-center" key={step.id}>
+          <StepNodeCard context={context} inBranch={inBranch} step={step} />
+          <BranchNodeChildren
+            branchStep={step}
+            context={context}
+            visited={localVisited}
+          />
+        </div>
+      );
+      break;
+    }
+
+    if (step.kind === "exit") {
+      nodes.push(
+        <StepNodeCard
+          context={context}
+          inBranch={inBranch}
+          key={step.id}
+          step={step}
+        />
+      );
+      break;
+    }
+
+    const { nextStepId } = step;
+
+    nodes.push(
+      <div className="flex w-full flex-col items-center" key={step.id}>
+        <StepNodeCard context={context} inBranch={inBranch} step={step} />
+        <SeamInsertion
+          activeSlotKey={context.activeSlotKey}
+          atStepLimit={context.atStepLimit}
+          label={`Add step after ${stepDescription.title}`}
+          onPickerClose={context.handlePickerClose}
+          onPickerOpen={context.handlePickerOpen}
+          onStepPick={context.handleStepPick}
+          readOnly={context.readOnly}
+          slot={{ kind: "after", stepId: step.id }}
+          terminal={nextStepId === null}
+        />
+      </div>
+    );
+
+    currentId = nextStepId;
+  }
+
+  return nodes;
+};
+
+const EmptyFlowSlot = ({
+  onOpenEntryPicker,
+  onPickEntryKind,
+  openPicker,
+  readOnly,
+}: {
+  readonly onOpenEntryPicker: (button: HTMLButtonElement | null) => void;
+  readonly onPickEntryKind: (kind: StepKind) => void;
+  readonly openPicker: {
+    readonly label: string;
+    readonly slot: InsertionSlot;
+  } | null;
+  readonly readOnly: boolean;
+}) => {
+  if (readOnly) {
+    return (
+      <p className="mt-6 text-sm text-kumo-subtle">
+        This archived automation has no steps.
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <div className="flex flex-col items-center">
+        <div className="mq-seam-line" data-dashed="true" />
+      </div>
+      <div className="mq-first-step-slot">
+        <p className="text-sm font-medium text-kumo-strong">
+          Add your first step
+        </p>
+        <p className="max-w-[30ch] text-xs text-kumo-subtle">
+          Choose what happens right after the trigger fires.
+        </p>
+        <Button
+          data-first-step-btn=""
+          icon={PlusIcon}
+          onClick={(event) => onOpenEntryPicker(event.currentTarget)}
+          size="sm"
+          type="button"
+          variant="primary"
+        >
+          Add step
+        </Button>
+
+        {openPicker !== null && openPicker.slot.kind === "entry" ? (
+          <div
+            aria-label="Add step"
+            className="mq-picker-popover hidden text-left sm:block"
+            role="menu"
+          >
+            <div className="px-2.5 py-1.5 text-xs font-medium text-kumo-subtle">
+              Add a step
+            </div>
+            <StepPickerList onPick={onPickEntryKind} />
+          </div>
+        ) : null}
+      </div>
+    </>
+  );
+};
+
+/**
+ * Custom structured vertical flowchart spine (Direction A) with hairline
+ * connectors, inline `+` step insertion points, side-by-side Yes/No branch
+ * columns on desktop, zero-overflow segmented branch switching on phones, and
+ * live per-step counts.
+ */
+export const FlowchartCanvas = ({
+  definition,
+  issues,
+  lookup,
+  onInsertStep,
+  onSelectTarget,
+  readOnly,
+  selectedTarget,
+  status,
+  stepCounts,
+  totalRuns,
+}: {
+  readonly definition: AutomationDefinition;
+  readonly issues: readonly DraftValidationIssue[];
+  readonly lookup: AutomationLookup;
+  readonly onInsertStep: (slot: InsertionSlot, kind: StepKind) => void;
+  readonly onSelectTarget: (
+    target: InspectorTarget,
+    triggerEl: HTMLElement | null
+  ) => void;
+  readonly readOnly: boolean;
+  readonly selectedTarget: InspectorTarget | null;
+  readonly status: AutomationStatus;
+  readonly stepCounts: readonly AutomationStepCount[];
+  readonly totalRuns?: number;
+}) => {
+  const [openPicker, setOpenPicker] = useState<{
+    readonly label: string;
+    readonly slot: InsertionSlot;
+  } | null>(null);
+
+  const pickerTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const mobileCloseRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (openPicker === null) {
+      return;
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpenPicker(null);
+        pickerTriggerRef.current?.focus();
+      }
+    };
+
+    const onPointerDown = (event: MouseEvent) => {
+      const { target } = event;
+
+      if (
+        target instanceof Element &&
+        target.closest(
+          '[role="menu"], [data-mobile-picker-sheet], .mq-seam-add-btn, [data-first-step-btn]'
+        ) === null
+      ) {
+        setOpenPicker(null);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [openPicker]);
+
+  const stepsById = useMemo(
+    () => new Map(definition.steps.map((step) => [step.id, step])),
+    [definition.steps]
+  );
+
+  const countsByStepId = useMemo(
+    () => new Map(stepCounts.map((item) => [item.stepId, item])),
+    [stepCounts]
+  );
+
+  const errorsByStepId = useMemo(() => {
+    const map = new Map<StepId, string[]>();
+
+    for (const issue of issues) {
+      if (issue.stepId !== undefined) {
+        const list = map.get(issue.stepId) ?? [];
+        list.push(issue.message);
+        map.set(issue.stepId, list);
+      }
+    }
+
+    return map;
+  }, [issues]);
+
+  const hasBranch = definition.steps.some((step) => step.kind === "branch");
+  const atStepLimit = definition.steps.length >= MAX_AUTOMATION_STEPS;
+  const triggerText = describeTrigger(definition.trigger, lookup);
+  const isTriggerSelected = selectedTarget?.kind === "trigger";
+  const isPaused = status === "paused";
+
+  const entryCounts =
+    definition.entryStepId === null
+      ? undefined
+      : countsByStepId.get(definition.entryStepId);
+
+  const triggerEntered = totalRuns ?? entryCounts?.entered;
+
+  const handlePickerOpen = (
+    slot: InsertionSlot,
+    label: string,
+    button: HTMLButtonElement | null
+  ) => {
+    pickerTriggerRef.current = button;
+    setOpenPicker({ label, slot });
+  };
+
+  const handlePickerClose = () => {
+    setOpenPicker(null);
+    pickerTriggerRef.current?.focus();
+  };
+
+  const handleStepPick = (slot: InsertionSlot, kind: StepKind) => {
+    setOpenPicker(null);
+    onInsertStep(slot, kind);
+  };
+
+  const chainContext: ChainContext = {
+    activeSlotKey: openPicker === null ? null : slotKeyOf(openPicker.slot),
+    atStepLimit,
+    countsByStepId,
+    definition,
+    errorsByStepId,
+    handlePickerClose,
+    handlePickerOpen,
+    handleStepPick,
+    handleStepSelect: (stepId, button) =>
+      onSelectTarget({ kind: "step", stepId }, button),
+    isPaused,
+    lookup,
+    readOnly,
+    selectedTarget,
+    stepsById,
+  };
+
+  return (
+    <section aria-label="Automation flowchart" className="mq-auto-canvas">
+      <div className={hasBranch ? "mq-auto-spine-wide" : "mq-auto-spine"}>
+        <button
+          aria-pressed={isTriggerSelected}
+          className="mq-step-node"
+          data-selected={isTriggerSelected ? "true" : undefined}
+          onClick={(event) =>
+            onSelectTarget({ kind: "trigger" }, event.currentTarget)
+          }
+          type="button"
+        >
+          <div className="flex items-start gap-2.5 px-3.5 py-3">
+            <span
+              aria-hidden="true"
+              className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border ${
+                isTriggerSelected
+                  ? "border-kumo-strong bg-kumo-strong text-kumo-inverse"
+                  : "border-kumo-hairline bg-kumo-tint text-kumo-subtle"
+              }`}
+            >
+              <StepIcon kind="trigger" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-kumo-subtle">
+                  Trigger
+                </span>
+                <span className="text-xs text-kumo-subtle">
+                  Re-entry: {RE_ENTRY_LABELS[definition.trigger.reEntry]}
+                </span>
+              </div>
+              <p className="mt-0.5 text-sm leading-snug font-medium break-words text-kumo-strong">
+                {triggerText.title}
+              </p>
+              <p className="mt-0.5 text-xs leading-snug break-words text-kumo-subtle">
+                {triggerText.detail}
+              </p>
+            </div>
+          </div>
+
+          {triggerEntered === undefined ? null : (
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 border-t border-kumo-hairline bg-kumo-elevated px-3.5 py-1.5 text-xs text-kumo-subtle tabular-nums">
+              <span>
+                <strong className="font-medium text-kumo-strong">
+                  {formatCount(triggerEntered)}
+                </strong>{" "}
+                entered
+              </span>
+            </div>
+          )}
+        </button>
+
+        {definition.entryStepId === null ? (
+          <EmptyFlowSlot
+            onOpenEntryPicker={(button) => {
+              if (openPicker !== null && openPicker.slot.kind === "entry") {
+                setOpenPicker(null);
+              } else {
+                handlePickerOpen({ kind: "entry" }, "Add first step", button);
+              }
+            }}
+            onPickEntryKind={(kind) => handleStepPick({ kind: "entry" }, kind)}
+            openPicker={openPicker}
+            readOnly={readOnly}
+          />
+        ) : (
+          <>
+            <SeamInsertion
+              activeSlotKey={chainContext.activeSlotKey}
+              atStepLimit={atStepLimit}
+              label="Add step after trigger"
+              onPickerClose={handlePickerClose}
+              onPickerOpen={handlePickerOpen}
+              onStepPick={handleStepPick}
+              readOnly={readOnly}
+              slot={{ kind: "entry" }}
+            />
+            <StepChain
+              context={chainContext}
+              inBranch={false}
+              startStepId={definition.entryStepId}
+              visited={new Set()}
+            />
+          </>
+        )}
+      </div>
+
+      {openPicker === null ? null : (
+        <div className="sm:hidden">
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 z-60 bg-(--mq-scrim)"
+            onClick={handlePickerClose}
+          />
+          <dialog
+            aria-label="Add step"
+            className="fixed inset-x-0 top-auto bottom-0 z-61 m-0 flex max-h-[calc(100dvh-3rem)] w-full max-w-none flex-col rounded-t-2xl border-0 bg-kumo-base p-0 shadow-sheet"
+            data-mobile-picker-sheet=""
+            open
+          >
+            <span
+              aria-hidden="true"
+              className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
+            />
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-4 py-3">
+              <div>
+                <p className="text-xs font-medium text-kumo-subtle">
+                  {openPicker.label}
+                </p>
+                <h2 className="mt-0.5 font-display text-display-xs font-semibold text-kumo-strong">
+                  Add step
+                </h2>
+              </div>
+              <Button
+                aria-label="Close"
+                onClick={handlePickerClose}
+                ref={mobileCloseRef}
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                <XIcon aria-hidden="true" className="size-4" />
+              </Button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2">
+              <StepPickerList
+                onPick={(kind) => handleStepPick(openPicker.slot, kind)}
+              />
+            </div>
+            <div className="shrink-0 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom">
+              <Button
+                className="h-11 w-full justify-center text-base"
+                onClick={handlePickerClose}
+                type="button"
+                variant="secondary"
+              >
+                Cancel
+              </Button>
+            </div>
+          </dialog>
+        </div>
+      )}
+    </section>
+  );
+};

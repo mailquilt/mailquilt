@@ -1,0 +1,1398 @@
+/* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: responsive CSS Grid tables use explicit table/rowgroup/row/columnheader/cell ARIA roles so mobile restacking preserves table semantics in Safari. */
+import {
+  Banner,
+  Button,
+  DropdownMenu,
+  Input,
+  LinkButton,
+} from "@cloudflare/kumo";
+import { EventName, ListIdSchema, TagIdSchema } from "@repo/domain";
+import type {
+  AutomationSummary,
+  AutomationTrigger,
+  ContactField,
+  List,
+  Organization,
+  ProviderConnection,
+  Tag,
+} from "@repo/domain";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Option, Predicate, Schema } from "effect";
+import { useId, useMemo, useRef, useState } from "react";
+
+import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
+import {
+  useContactFields,
+  useLists,
+  useTags,
+} from "../audience/audience-api.ts";
+import { formatCount, formatDay } from "../audience/format.ts";
+import { LabeledSelect } from "../audience/labeled-select.tsx";
+import {
+  ArchiveIcon,
+  DotsThreeIcon,
+  PauseIcon,
+  PencilSimpleIcon,
+  PlayIcon,
+  PlusIcon,
+  TrashIcon,
+  WarningCircleIcon,
+  WarningIcon,
+} from "../icons/icons.tsx";
+import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
+import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
+import { PageAreaLoading } from "../layout/page-states.tsx";
+import { TablePage } from "../layout/table-page.tsx";
+import { TableRegion } from "../layout/table-region.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
+import { useProviderConnections } from "../providers/providers-api.ts";
+import { TRIGGER_KIND_LABELS } from "./automation-dag.ts";
+import type { TriggerKind } from "./automation-dag.ts";
+import { AutomationStatusLabel } from "./automation-status.tsx";
+import type { AutomationStatus } from "./automation-status.tsx";
+import {
+  automationErrorMessage,
+  useArchiveAutomation,
+  useAutomations,
+  useCreateAutomation,
+  useDeleteAutomation,
+  usePauseAutomation,
+  useResumeAutomation,
+} from "./automations-api.ts";
+
+const DESCRIPTION =
+  "Multi-step flows that respond to triggers and send email through your own provider.";
+
+type StatusFilter = "all" | AutomationStatus;
+
+const STATUS_TABS: readonly {
+  readonly label: string;
+  readonly value: StatusFilter;
+}[] = [
+  { label: "All", value: "all" },
+  { label: "Active", value: "active" },
+  { label: "Paused", value: "paused" },
+  { label: "Draft", value: "draft" },
+  { label: "Archived", value: "archived" },
+];
+
+const STATUS_SELECT_ITEMS: Record<StatusFilter, string> = {
+  active: "Active",
+  all: "All statuses",
+  archived: "Archived",
+  draft: "Draft",
+  paused: "Paused",
+};
+
+const TRIGGER_KINDS: readonly TriggerKind[] = [
+  "list_joined",
+  "tag_added",
+  "tag_removed",
+  "field_changed",
+  "event_recorded",
+  "link_clicked",
+  "email_opened",
+];
+
+const HTTP_URL_PREFIX = /^https?:\/\//iu;
+const decodeEventName = Schema.decodeUnknownOption(EventName);
+const decodeListId = Schema.decodeUnknownOption(ListIdSchema);
+const decodeTagId = Schema.decodeUnknownOption(TagIdSchema);
+
+const INPUT_CLASS =
+  "w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
+
+const isStatusFilter = (value: string): value is StatusFilter =>
+  value === "all" ||
+  value === "active" ||
+  value === "paused" ||
+  value === "draft" ||
+  value === "archived";
+
+const isTriggerKind = (value: string): value is TriggerKind =>
+  TRIGGER_KINDS.some((candidate) => candidate === value);
+
+const toSelectRecord = (entries: readonly (readonly [string, string])[]) =>
+  Object.fromEntries(entries);
+
+const buildStarterTrigger = ({
+  eventName,
+  excludeMachineOpens,
+  fieldKey,
+  linkUrl,
+  listId,
+  tagId,
+  triggerKind,
+}: {
+  readonly eventName: string;
+  readonly excludeMachineOpens: boolean;
+  readonly fieldKey: string;
+  readonly linkUrl: string;
+  readonly listId: string;
+  readonly tagId: string;
+  readonly triggerKind: TriggerKind;
+}) => {
+  if (triggerKind === "list_joined") {
+    const parsed = decodeListId(listId);
+
+    if (Option.isNone(parsed)) {
+      return {
+        error: "Choose a list for this trigger, or pick another trigger type.",
+        ok: false as const,
+      };
+    }
+
+    return {
+      ok: true as const,
+      trigger: {
+        kind: "list_joined",
+        listId: parsed.value,
+        reEntry: "once",
+      } satisfies AutomationTrigger,
+    };
+  }
+
+  if (triggerKind === "tag_added" || triggerKind === "tag_removed") {
+    const parsed = decodeTagId(tagId);
+
+    if (Option.isNone(parsed)) {
+      return {
+        error: "Choose a tag for this trigger, or pick another trigger type.",
+        ok: false as const,
+      };
+    }
+
+    return {
+      ok: true as const,
+      trigger: {
+        kind: triggerKind,
+        reEntry: "once",
+        tagId: parsed.value,
+      } satisfies AutomationTrigger,
+    };
+  }
+
+  if (triggerKind === "field_changed") {
+    if (fieldKey.trim() === "") {
+      return {
+        error:
+          "Choose a contact field for this trigger, or pick another trigger type.",
+        ok: false as const,
+      };
+    }
+
+    return {
+      ok: true as const,
+      trigger: {
+        fieldKey,
+        kind: "field_changed",
+        reEntry: "once",
+        value: null,
+      } satisfies AutomationTrigger,
+    };
+  }
+
+  if (triggerKind === "event_recorded") {
+    const parsed = decodeEventName(eventName);
+
+    if (Option.isNone(parsed)) {
+      return {
+        error:
+          "Enter an event name using lowercase letters, numbers, dots, underscores, or hyphens.",
+        ok: false as const,
+      };
+    }
+
+    return {
+      ok: true as const,
+      trigger: {
+        eventName: parsed.value,
+        kind: "event_recorded",
+        reEntry: "once",
+      } satisfies AutomationTrigger,
+    };
+  }
+
+  if (triggerKind === "link_clicked") {
+    const trimmedUrl = linkUrl.trim();
+
+    if (trimmedUrl !== "" && !HTTP_URL_PREFIX.test(trimmedUrl)) {
+      return {
+        error: "Enter a valid http:// or https:// URL, or leave it blank.",
+        ok: false as const,
+      };
+    }
+
+    return {
+      ok: true as const,
+      trigger: {
+        kind: "link_clicked",
+        reEntry: "once",
+        url: trimmedUrl === "" ? null : trimmedUrl,
+      } satisfies AutomationTrigger,
+    };
+  }
+
+  return {
+    ok: true as const,
+    trigger: {
+      excludeMachineOpens,
+      kind: "email_opened",
+      reEntry: "once",
+    } satisfies AutomationTrigger,
+  };
+};
+
+const StarterTriggerTargetField = ({
+  eventName,
+  excludeMachineOpens,
+  fieldKey,
+  fields,
+  linkUrl,
+  listId,
+  lists,
+  onEventNameChange,
+  onExcludeMachineOpensChange,
+  onFieldKeyChange,
+  onLinkUrlChange,
+  onListIdChange,
+  onTagIdChange,
+  tagId,
+  tags,
+  targetError,
+  targetErrorId,
+  triggerKind,
+}: {
+  readonly eventName: string;
+  readonly excludeMachineOpens: boolean;
+  readonly fieldKey: string;
+  readonly fields: readonly ContactField[];
+  readonly linkUrl: string;
+  readonly listId: string;
+  readonly lists: readonly List[];
+  readonly onEventNameChange: (value: string) => void;
+  readonly onExcludeMachineOpensChange: (value: boolean) => void;
+  readonly onFieldKeyChange: (value: string) => void;
+  readonly onLinkUrlChange: (value: string) => void;
+  readonly onListIdChange: (value: string) => void;
+  readonly onTagIdChange: (value: string) => void;
+  readonly tagId: string;
+  readonly tags: readonly Tag[];
+  readonly targetError: string | undefined;
+  readonly targetErrorId: string;
+  readonly triggerKind: TriggerKind;
+}) => {
+  const eventInputId = useId();
+  const eventLabelId = useId();
+  const urlInputId = useId();
+  const urlLabelId = useId();
+
+  const listItems = useMemo(
+    () => toSelectRecord(lists.map((item) => [item.id, item.name] as const)),
+    [lists]
+  );
+
+  const tagItems = useMemo(
+    () => toSelectRecord(tags.map((item) => [item.id, item.name] as const)),
+    [tags]
+  );
+
+  const fieldItems = useMemo(
+    () => toSelectRecord(fields.map((item) => [item.key, item.name] as const)),
+    [fields]
+  );
+
+  if (triggerKind === "list_joined") {
+    if (lists.length === 0) {
+      return (
+        <p className="text-sm text-kumo-subtle">
+          No lists yet. Create a list first or choose another trigger type.
+        </p>
+      );
+    }
+
+    return (
+      <LabeledSelect
+        className="w-full"
+        items={listItems}
+        label="List"
+        onValueChange={(value) => {
+          if (Predicate.isString(value)) {
+            onListIdChange(value);
+          }
+        }}
+        value={listId}
+      >
+        {lists.map((item) => (
+          <LabeledSelect.Option key={item.id} value={item.id}>
+            {item.name}
+          </LabeledSelect.Option>
+        ))}
+      </LabeledSelect>
+    );
+  }
+
+  if (triggerKind === "tag_added" || triggerKind === "tag_removed") {
+    if (tags.length === 0) {
+      return (
+        <p className="text-sm text-kumo-subtle">
+          No tags yet. Create a tag first or choose another trigger type.
+        </p>
+      );
+    }
+
+    return (
+      <LabeledSelect
+        className="w-full"
+        items={tagItems}
+        label="Tag"
+        onValueChange={(value) => {
+          if (Predicate.isString(value)) {
+            onTagIdChange(value);
+          }
+        }}
+        value={tagId}
+      >
+        {tags.map((item) => (
+          <LabeledSelect.Option key={item.id} value={item.id}>
+            {item.name}
+          </LabeledSelect.Option>
+        ))}
+      </LabeledSelect>
+    );
+  }
+
+  if (triggerKind === "field_changed") {
+    if (fields.length === 0) {
+      return (
+        <p className="text-sm text-kumo-subtle">
+          No custom fields yet. Create a custom field first or choose another
+          trigger type.
+        </p>
+      );
+    }
+
+    return (
+      <LabeledSelect
+        className="w-full"
+        items={fieldItems}
+        label="Contact field"
+        onValueChange={(value) => {
+          if (Predicate.isString(value)) {
+            onFieldKeyChange(value);
+          }
+        }}
+        value={fieldKey}
+      >
+        {fields.map((item) => (
+          <LabeledSelect.Option key={item.id} value={item.key}>
+            {item.name}
+          </LabeledSelect.Option>
+        ))}
+      </LabeledSelect>
+    );
+  }
+
+  if (triggerKind === "event_recorded") {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <label
+          className="text-sm font-medium text-kumo-strong"
+          htmlFor={eventInputId}
+          id={eventLabelId}
+        >
+          Event name
+        </label>
+        <Input
+          aria-describedby={
+            targetError === undefined ? undefined : targetErrorId
+          }
+          aria-invalid={targetError !== undefined || undefined}
+          aria-labelledby={eventLabelId}
+          className={`${INPUT_CLASS} font-mono ${targetError === undefined ? "" : "!ring-kumo-danger"}`}
+          id={eventInputId}
+          onChange={(event) => onEventNameChange(event.target.value)}
+          placeholder="signed_up"
+          spellCheck={false}
+          value={eventName}
+        />
+      </div>
+    );
+  }
+
+  if (triggerKind === "link_clicked") {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <label
+          className="text-sm font-medium text-kumo-strong"
+          htmlFor={urlInputId}
+          id={urlLabelId}
+        >
+          Link URL (optional)
+        </label>
+        <Input
+          aria-describedby={
+            targetError === undefined ? undefined : targetErrorId
+          }
+          aria-invalid={targetError !== undefined || undefined}
+          aria-labelledby={urlLabelId}
+          className={`${INPUT_CLASS} ${targetError === undefined ? "" : "!ring-kumo-danger"}`}
+          id={urlInputId}
+          onChange={(event) => onLinkUrlChange(event.target.value)}
+          placeholder="https://example.com/pricing"
+          type="url"
+          value={linkUrl}
+        />
+        <p className="text-xs text-kumo-subtle">
+          Leave blank to start on any tracked link click.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="flex items-start gap-2.5 rounded-lg border border-(--mq-warning-border) bg-(--mq-warning-bg) p-3 text-sm text-(--mq-warning-text)"
+      role="note"
+    >
+      <WarningIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <div className="flex flex-col gap-2">
+        <p className="font-medium">Apple Mail opens emails automatically</p>
+        <p className="text-xs leading-relaxed">
+          Apple Mail Privacy Protection loads tracking pixels automatically. Use
+          a link click trigger when you need a reliable signal.
+        </p>
+        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
+          <input
+            checked={excludeMachineOpens}
+            onChange={(event) =>
+              onExcludeMachineOpensChange(event.target.checked)
+            }
+            type="checkbox"
+          />
+          <span>Opened, excluding automatic opens (best-effort default)</span>
+        </label>
+      </div>
+    </div>
+  );
+};
+
+const NewAutomationDialog = ({
+  connections,
+  fields,
+  finalFocus,
+  lists,
+  onCreated,
+  onExited,
+  onOpenChange,
+  open,
+  organization,
+  tags,
+}: {
+  readonly connections: readonly ProviderConnection[];
+  readonly fields: readonly ContactField[];
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly lists: readonly List[];
+  readonly onCreated: (automationId: AutomationSummary["id"]) => void;
+  readonly onExited: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly organization: Organization;
+  readonly tags: readonly Tag[];
+}) => {
+  const create = useCreateAutomation(organization.id);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+  const nameId = useId();
+  const nameLabelId = useId();
+  const nameErrorId = useId();
+  const targetErrorId = useId();
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  const defaultTriggerKind: TriggerKind =
+    lists.length > 0 ? "list_joined" : "event_recorded";
+
+  const [name, setName] = useState("");
+
+  const [triggerKind, setTriggerKind] =
+    useState<TriggerKind>(defaultTriggerKind);
+
+  const [listId, setListId] = useState<string>(lists.at(0)?.id ?? "");
+  const [tagId, setTagId] = useState<string>(tags.at(0)?.id ?? "");
+  const [fieldKey, setFieldKey] = useState<string>(fields.at(0)?.key ?? "");
+  const [eventName, setEventName] = useState("signed_up");
+  const [linkUrl, setLinkUrl] = useState("");
+  const [excludeMachineOpens, setExcludeMachineOpens] = useState(true);
+  const [nameError, setNameError] = useState<string | undefined>();
+  const [targetError, setTargetError] = useState<string | undefined>();
+
+  const defaultConnection =
+    connections.find((item) => item.defaultForCampaigns) ?? connections.at(0);
+
+  return (
+    <ActionDialog
+      actionLabel="Create automation"
+      busy={create.isPending}
+      description="Name your automation and pick the starter trigger. You can change the trigger and add steps in the builder."
+      finalFocus={finalFocus}
+      formId={formId}
+      initialFocus={nameRef}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="New automation"
+    >
+      <form
+        className="flex flex-col gap-4"
+        id={formId}
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+
+          if (create.isPending) {
+            return;
+          }
+
+          const trimmedName = name.trim();
+
+          if (trimmedName === "") {
+            setNameError("Enter an automation name.");
+            nameRef.current?.focus();
+
+            return;
+          }
+
+          if (trimmedName.length > 100) {
+            setNameError("Use at most 100 characters.");
+            nameRef.current?.focus();
+
+            return;
+          }
+
+          const triggerResult = buildStarterTrigger({
+            eventName,
+            excludeMachineOpens,
+            fieldKey,
+            linkUrl,
+            listId,
+            tagId,
+            triggerKind,
+          });
+
+          if (!triggerResult.ok) {
+            setTargetError(triggerResult.error);
+
+            return;
+          }
+
+          create.mutate(
+            {
+              definition: {
+                entryStepId: null,
+                steps: [],
+                trigger: triggerResult.trigger,
+              },
+              name: trimmedName,
+              providerConnectionId: defaultConnection?.id ?? null,
+            },
+            {
+              onSuccess: (created) => {
+                toasts.add({ title: `Created ${created.name}` });
+                onOpenChange(false);
+                onCreated(created.id);
+              },
+            }
+          );
+        }}
+      >
+        <div className="flex flex-col gap-1.5">
+          <label
+            className="text-sm font-medium text-kumo-strong"
+            htmlFor={nameId}
+            id={nameLabelId}
+          >
+            Automation name
+          </label>
+          <Input
+            aria-describedby={nameError === undefined ? undefined : nameErrorId}
+            aria-invalid={nameError !== undefined || undefined}
+            aria-labelledby={nameLabelId}
+            autoComplete="off"
+            className={`${INPUT_CLASS} ${nameError === undefined ? "" : "!ring-kumo-danger"}`}
+            id={nameId}
+            onChange={(event) => {
+              setName(event.target.value);
+
+              if (nameError !== undefined) {
+                setNameError(undefined);
+              }
+            }}
+            placeholder="New contact welcome"
+            ref={nameRef}
+            value={name}
+          />
+          {nameError === undefined ? null : (
+            <p
+              className="text-sm text-kumo-danger"
+              id={nameErrorId}
+              role="alert"
+            >
+              {nameError}
+            </p>
+          )}
+        </div>
+
+        <LabeledSelect
+          className="w-full"
+          items={TRIGGER_KIND_LABELS}
+          label="Starter trigger"
+          onValueChange={(value) => {
+            if (Predicate.isString(value) && isTriggerKind(value)) {
+              setTriggerKind(value);
+              setTargetError(undefined);
+            }
+          }}
+          value={triggerKind}
+        >
+          {TRIGGER_KINDS.map((kind) => (
+            <LabeledSelect.Option key={kind} value={kind}>
+              {TRIGGER_KIND_LABELS[kind]}
+            </LabeledSelect.Option>
+          ))}
+        </LabeledSelect>
+
+        <StarterTriggerTargetField
+          eventName={eventName}
+          excludeMachineOpens={excludeMachineOpens}
+          fieldKey={fieldKey}
+          fields={fields}
+          linkUrl={linkUrl}
+          listId={listId}
+          lists={lists}
+          onEventNameChange={(value) => {
+            setEventName(value);
+            setTargetError(undefined);
+          }}
+          onExcludeMachineOpensChange={setExcludeMachineOpens}
+          onFieldKeyChange={(value) => {
+            setFieldKey(value);
+            setTargetError(undefined);
+          }}
+          onLinkUrlChange={(value) => {
+            setLinkUrl(value);
+            setTargetError(undefined);
+          }}
+          onListIdChange={(value) => {
+            setListId(value);
+            setTargetError(undefined);
+          }}
+          onTagIdChange={(value) => {
+            setTagId(value);
+            setTargetError(undefined);
+          }}
+          tagId={tagId}
+          tags={tags}
+          targetError={targetError}
+          targetErrorId={targetErrorId}
+          triggerKind={triggerKind}
+        />
+
+        {targetError === undefined ? null : (
+          <p
+            className="text-sm text-kumo-danger"
+            id={targetErrorId}
+            role="alert"
+          >
+            {targetError}
+          </p>
+        )}
+
+        {create.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={automationErrorMessage(
+              create.error,
+              "Mailquilt couldn’t create this automation. Check your connection, then try again."
+            )}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};
+
+const ArchiveIndexDialog = ({
+  automation,
+  finalFocus,
+  onExited,
+  onOpenChange,
+  open,
+  organization,
+}: {
+  readonly automation: AutomationSummary | null;
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly onExited: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly organization: Organization;
+}) => {
+  const archive = useArchiveAutomation(organization.id);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+
+  return (
+    <ActionDialog
+      actionLabel="Archive automation"
+      busy={archive.isPending}
+      description={
+        automation === null
+          ? ""
+          : `Archiving stops new contacts from entering "${automation.name}" and exits any waiting runs. Completed run history stays available, and the flow becomes read-only.`
+      }
+      destructive
+      finalFocus={finalFocus}
+      formId={formId}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Archive automation"
+    >
+      <form
+        className="flex flex-col gap-3"
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+
+          if (automation === null || archive.isPending) {
+            return;
+          }
+
+          archive.mutate(automation.id, {
+            onSuccess: () => {
+              toasts.add({ title: `Archived ${automation.name}` });
+              onOpenChange(false);
+            },
+          });
+        }}
+      >
+        {archive.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={automationErrorMessage(
+              archive.error,
+              "Mailquilt couldn’t archive this automation. Try again."
+            )}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};
+
+const DeleteIndexDialog = ({
+  automation,
+  finalFocus,
+  onExited,
+  onOpenChange,
+  open,
+  organization,
+}: {
+  readonly automation: AutomationSummary | null;
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly onExited: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly organization: Organization;
+}) => {
+  const remove = useDeleteAutomation(organization.id);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+
+  return (
+    <ActionDialog
+      actionLabel="Delete draft"
+      busy={remove.isPending}
+      description={
+        automation === null
+          ? ""
+          : `Delete draft "${automation.name}" permanently? This cannot be undone.`
+      }
+      destructive
+      finalFocus={finalFocus}
+      formId={formId}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Delete draft automation"
+    >
+      <form
+        className="flex flex-col gap-3"
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+
+          if (automation === null || remove.isPending) {
+            return;
+          }
+
+          remove.mutate(automation.id, {
+            onSuccess: () => {
+              toasts.add({ title: `Deleted ${automation.name}` });
+              onOpenChange(false);
+            },
+          });
+        }}
+      >
+        {remove.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={automationErrorMessage(
+              remove.error,
+              "Mailquilt couldn’t delete this draft. Try again."
+            )}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};
+
+const AutomationRow = ({
+  automation,
+  busyActionId,
+  onArchive,
+  onDelete,
+  onPause,
+  onResume,
+}: {
+  readonly automation: AutomationSummary;
+  readonly busyActionId: string | null;
+  readonly onArchive: (
+    item: AutomationSummary,
+    trigger: HTMLButtonElement | null
+  ) => void;
+  readonly onDelete: (
+    item: AutomationSummary,
+    trigger: HTMLButtonElement | null
+  ) => void;
+  readonly onPause: (item: AutomationSummary) => void;
+  readonly onResume: (item: AutomationSummary) => void;
+}) => {
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const isRowBusy = busyActionId === automation.id;
+  const isArchived = automation.status === "archived";
+  const isDraft = automation.status === "draft";
+
+  const versionLabel =
+    automation.publishedVersionNumber === null
+      ? null
+      : `v${automation.publishedVersionNumber}`;
+
+  const triggerLabel = TRIGGER_KIND_LABELS[automation.triggerKind];
+  const updatedLabel = formatDay(automation.updatedAt);
+
+  return (
+    <div
+      className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 border-b border-kumo-hairline px-4 py-3.5 last:border-b-0 sm:grid-cols-[minmax(0,1.4fr)_8.5rem_minmax(0,1fr)_6.5rem_auto] sm:items-center sm:gap-4"
+      role="row"
+    >
+      <div className="min-w-0" role="cell">
+        <div className="flex items-baseline gap-1.5">
+          <Link
+            className="truncate font-medium text-kumo-strong hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+            params={{ automationId: automation.id }}
+            to="/automations/$automationId"
+          >
+            {automation.name}
+          </Link>
+          {versionLabel === null ? null : (
+            <span className="shrink-0 text-xs text-kumo-subtle tabular-nums">
+              {versionLabel}
+            </span>
+          )}
+        </div>
+        <p className="mt-0.5 text-xs text-kumo-subtle sm:hidden">
+          {triggerLabel}. Updated {updatedLabel}.
+        </p>
+      </div>
+
+      <div
+        className="flex items-center justify-end sm:justify-start"
+        role="cell"
+      >
+        <AutomationStatusLabel status={automation.status} />
+      </div>
+
+      <div
+        className="hidden min-w-0 truncate text-sm text-kumo-default sm:block"
+        role="cell"
+      >
+        {triggerLabel}
+      </div>
+
+      <div
+        className="hidden text-right text-sm text-kumo-subtle tabular-nums sm:block"
+        role="cell"
+      >
+        {updatedLabel}
+      </div>
+
+      <div
+        className="col-span-2 flex items-center justify-start gap-2 pt-1 sm:col-span-1 sm:justify-end sm:pt-0"
+        role="cell"
+      >
+        <LinkButton
+          className="min-w-16 justify-center"
+          href={`/automations/${automation.id}`}
+          size="sm"
+          variant="secondary"
+        >
+          {isArchived ? "View" : "Edit"}
+        </LinkButton>
+
+        {isArchived ? null : (
+          <DropdownMenu>
+            <DropdownMenu.Trigger
+              aria-busy={isRowBusy || undefined}
+              className="mq-press inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+              ref={menuButtonRef}
+              render={
+                <button
+                  aria-label={`More actions for ${automation.name}`}
+                  type="button"
+                />
+              }
+            >
+              <DotsThreeIcon
+                aria-hidden="true"
+                className="size-5"
+                weight="bold"
+              />
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
+              <DropdownMenu.Item
+                icon={PencilSimpleIcon}
+                render={
+                  <Link
+                    params={{ automationId: automation.id }}
+                    to="/automations/$automationId"
+                  />
+                }
+              >
+                Open builder
+              </DropdownMenu.Item>
+
+              {automation.status === "active" ? (
+                <DropdownMenu.Item
+                  icon={PauseIcon}
+                  onClick={() => onPause(automation)}
+                >
+                  Pause
+                </DropdownMenu.Item>
+              ) : null}
+
+              {automation.status === "paused" ? (
+                <DropdownMenu.Item
+                  icon={PlayIcon}
+                  onClick={() => onResume(automation)}
+                >
+                  Resume
+                </DropdownMenu.Item>
+              ) : null}
+
+              <DropdownMenu.Separator />
+
+              {isDraft ? (
+                <DropdownMenu.Item
+                  icon={TrashIcon}
+                  onClick={() => onDelete(automation, menuButtonRef.current)}
+                  variant="danger"
+                >
+                  Delete draft
+                </DropdownMenu.Item>
+              ) : (
+                <DropdownMenu.Item
+                  icon={ArchiveIcon}
+                  onClick={() => onArchive(automation, menuButtonRef.current)}
+                  variant="danger"
+                >
+                  Archive
+                </DropdownMenu.Item>
+              )}
+            </DropdownMenu.Content>
+          </DropdownMenu>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Automations index (`/automations`): lists the Organization's Automations with
+ * status filters, search, creation dialog, and lifecycle row actions.
+ */
+export const AutomationsPage = ({
+  organization,
+}: {
+  readonly organization: Organization;
+}) => {
+  const navigate = useNavigate();
+  const toasts = useConfirmationToast();
+
+  const automations = useAutomations(organization.id);
+  const lists = useLists(organization.id);
+  const tags = useTags(organization.id);
+  const fields = useContactFields(organization.id);
+  const connections = useProviderConnections(organization.id);
+
+  const pause = usePauseAutomation(organization.id);
+  const resume = useResumeAutomation(organization.id);
+
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [searchText, setSearchText] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
+
+  const createDialog = useDialog();
+  const createTriggerRef = useRef<HTMLButtonElement>(null);
+
+  const archiveDialog = useDialog();
+
+  const [archiveTarget, setArchiveTarget] = useState<AutomationSummary | null>(
+    null
+  );
+
+  const archiveTriggerRef = useRef<HTMLElement | null>(null);
+
+  const deleteDialog = useDialog();
+
+  const [deleteTarget, setDeleteTarget] = useState<AutomationSummary | null>(
+    null
+  );
+
+  const deleteTriggerRef = useRef<HTMLElement | null>(null);
+
+  const automationsData = automations.data;
+
+  const filtered = useMemo(() => {
+    const items = automationsData ?? [];
+    const query = searchText.trim().toLowerCase();
+
+    return items.filter((item) => {
+      if (statusFilter !== "all" && item.status !== statusFilter) {
+        return false;
+      }
+
+      if (query !== "") {
+        const triggerLabel =
+          TRIGGER_KIND_LABELS[item.triggerKind].toLowerCase();
+
+        return (
+          item.name.toLowerCase().includes(query) ||
+          triggerLabel.includes(query)
+        );
+      }
+
+      return true;
+    });
+  }, [automationsData, searchText, statusFilter]);
+
+  const loading = [automations, lists, tags, fields, connections].some(
+    loadingFirstTime
+  );
+
+  if (loading) {
+    return <PageAreaLoading label="Loading automations" />;
+  }
+
+  const failed = failedWithoutRealData(automations);
+  const total = failed ? 0 : (automationsData?.length ?? 0);
+
+  const handlePause = (item: AutomationSummary) => {
+    setActionError(null);
+    setBusyActionId(item.id);
+    pause.mutate(item.id, {
+      onError: (error) => {
+        setActionError(
+          automationErrorMessage(
+            error,
+            `Mailquilt couldn’t pause ${item.name}. Try again.`
+          )
+        );
+      },
+      onSettled: () => setBusyActionId(null),
+      onSuccess: () => {
+        toasts.add({ title: `Paused ${item.name}` });
+      },
+    });
+  };
+
+  const handleResume = (item: AutomationSummary) => {
+    setActionError(null);
+    setBusyActionId(item.id);
+    resume.mutate(item.id, {
+      onError: (error) => {
+        setActionError(
+          automationErrorMessage(
+            error,
+            `Mailquilt couldn’t resume ${item.name}. Try again.`
+          )
+        );
+      },
+      onSettled: () => setBusyActionId(null),
+      onSuccess: () => {
+        toasts.add({ title: `Resumed ${item.name}` });
+      },
+    });
+  };
+
+  const handleOpenCreate = () => {
+    createDialog.setOpen(true);
+  };
+
+  const body = () => {
+    if (failed) {
+      return (
+        <TableRegion bordered label="Automations">
+          <LoadFailed
+            onRetry={() => {
+              void automations.refetch();
+            }}
+            retrying={automations.isFetching}
+            title="Your automations didn’t load"
+          />
+        </TableRegion>
+      );
+    }
+
+    if (total === 0) {
+      return (
+        <TableRegion bordered label="Automations">
+          <EmptyState
+            actions={
+              <Button
+                icon={PlusIcon}
+                onClick={handleOpenCreate}
+                ref={createTriggerRef}
+                type="button"
+                variant="primary"
+              >
+                New automation
+              </Button>
+            }
+            description="Start with a trigger such as joining a list or recording an event, then add emails, waits, and branches."
+            title="No automations yet"
+          />
+        </TableRegion>
+      );
+    }
+
+    return (
+      <>
+        {actionError === null ? null : (
+          <div className="mb-3">
+            <Banner
+              icon={<WarningCircleIcon />}
+              role="alert"
+              title={actionError}
+              variant="error"
+            />
+          </div>
+        )}
+
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <Input
+              aria-label="Filter automations"
+              className="w-full max-sm:h-11 max-sm:text-lg sm:w-60 pointer-coarse:h-11 pointer-coarse:text-lg"
+              onChange={(event) => setSearchText(event.target.value)}
+              placeholder="Filter automations"
+              type="search"
+              value={searchText}
+            />
+
+            <div
+              aria-label="Status filter"
+              className="mq-auto-tabs hidden sm:inline-flex"
+              role="tablist"
+            >
+              {STATUS_TABS.map((tab) => (
+                <button
+                  aria-selected={statusFilter === tab.value}
+                  className="mq-auto-tab"
+                  key={tab.value}
+                  onClick={() => setStatusFilter(tab.value)}
+                  role="tab"
+                  type="button"
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="sm:hidden">
+              <LabeledSelect
+                aria-label="Filter by status"
+                className="w-full"
+                items={STATUS_SELECT_ITEMS}
+                onValueChange={(value) => {
+                  if (Predicate.isString(value) && isStatusFilter(value)) {
+                    setStatusFilter(value);
+                  }
+                }}
+                value={statusFilter}
+              >
+                {STATUS_TABS.map((tab) => (
+                  <LabeledSelect.Option key={tab.value} value={tab.value}>
+                    {STATUS_SELECT_ITEMS[tab.value]}
+                  </LabeledSelect.Option>
+                ))}
+              </LabeledSelect>
+            </div>
+          </div>
+        </div>
+
+        <TableRegion
+          bordered
+          footer={
+            <span className="text-sm text-kumo-subtle tabular-nums">
+              Showing {formatCount(filtered.length)} of {formatCount(total)}{" "}
+              {total === 1 ? "automation" : "automations"}
+            </span>
+          }
+          label="Automations"
+        >
+          {filtered.length === 0 ? (
+            <div className="px-6 py-12 text-center">
+              <p className="text-sm font-medium text-kumo-strong">
+                No matching automations
+              </p>
+              <p className="mt-1 text-sm text-kumo-subtle">
+                Try clearing your search or switching the status filter.
+              </p>
+            </div>
+          ) : (
+            <div aria-label="Automations" role="table">
+              <div
+                className="hidden border-b border-kumo-hairline bg-kumo-elevated sm:block"
+                role="rowgroup"
+              >
+                <div
+                  className="grid grid-cols-[minmax(0,1.4fr)_8.5rem_minmax(0,1fr)_6.5rem_auto] items-center gap-4 px-4 py-2.5 text-xs font-medium text-kumo-subtle"
+                  role="row"
+                >
+                  <div role="columnheader">Automation</div>
+                  <div role="columnheader">Status</div>
+                  <div role="columnheader">Trigger</div>
+                  <div className="text-right" role="columnheader">
+                    Updated
+                  </div>
+                  <div className="text-right" role="columnheader">
+                    <span className="sr-only">Actions</span>
+                  </div>
+                </div>
+              </div>
+              <div role="rowgroup">
+                {filtered.map((item) => (
+                  <AutomationRow
+                    automation={item}
+                    busyActionId={busyActionId}
+                    key={item.id}
+                    onArchive={(target, trigger) => {
+                      archiveTriggerRef.current = trigger;
+                      setArchiveTarget(target);
+                      archiveDialog.setOpen(true);
+                    }}
+                    onDelete={(target, trigger) => {
+                      deleteTriggerRef.current = trigger;
+                      setDeleteTarget(target);
+                      deleteDialog.setOpen(true);
+                    }}
+                    onPause={handlePause}
+                    onResume={handleResume}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+        </TableRegion>
+      </>
+    );
+  };
+
+  return (
+    <>
+      <TablePage
+        actions={
+          total === 0 ? undefined : (
+            <Button
+              icon={PlusIcon}
+              onClick={handleOpenCreate}
+              ref={createTriggerRef}
+              type="button"
+              variant="primary"
+            >
+              New automation
+            </Button>
+          )
+        }
+        description={DESCRIPTION}
+        title="Automations"
+        titleDetail={total === 0 ? undefined : formatCount(total)}
+      >
+        {body()}
+      </TablePage>
+
+      <NewAutomationDialog
+        connections={connections.data ?? []}
+        fields={fields.data ?? []}
+        finalFocus={createTriggerRef}
+        key={createDialog.key}
+        lists={lists.data ?? []}
+        onCreated={(automationId) => {
+          void navigate({
+            params: { automationId },
+            to: "/automations/$automationId",
+          });
+        }}
+        onExited={createDialog.handleExited}
+        onOpenChange={createDialog.handleOpenChange}
+        open={createDialog.open}
+        organization={organization}
+        tags={tags.data ?? []}
+      />
+
+      <ArchiveIndexDialog
+        automation={archiveTarget}
+        finalFocus={archiveTriggerRef}
+        key={archiveDialog.key}
+        onExited={() => {
+          setArchiveTarget(null);
+          archiveDialog.handleExited();
+        }}
+        onOpenChange={archiveDialog.handleOpenChange}
+        open={archiveDialog.open}
+        organization={organization}
+      />
+
+      <DeleteIndexDialog
+        automation={deleteTarget}
+        finalFocus={deleteTriggerRef}
+        key={deleteDialog.key}
+        onExited={() => {
+          setDeleteTarget(null);
+          deleteDialog.handleExited();
+        }}
+        onOpenChange={deleteDialog.handleOpenChange}
+        open={deleteDialog.open}
+        organization={organization}
+      />
+    </>
+  );
+};

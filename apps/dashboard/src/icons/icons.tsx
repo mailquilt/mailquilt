@@ -2,6 +2,7 @@ import {
   Add01Icon,
   Alert02Icon,
   AlertCircleIcon,
+  Archive01Icon,
   ArrowDown01Icon,
   ArrowLeft01Icon,
   ArrowLeftDoubleIcon,
@@ -11,12 +12,17 @@ import {
   ArrowUp01Icon,
   Calendar03Icon,
   Cancel01Icon,
+  Clock01Icon,
   ComputerIcon,
   Copy01Icon,
   Csv01Icon,
   Delete02Icon,
   Download01Icon,
+  Edit02Icon,
   FileImportIcon,
+  FlashIcon,
+  Flowchart01Icon,
+  GitBranchIcon,
   Globe02Icon,
   Home03Icon,
   InformationCircleIcon,
@@ -42,6 +48,8 @@ import {
   SquareLock02Icon,
   SquareUnlock02Icon,
   Sun03Icon,
+  Tag01Icon,
+  Tag02Icon,
   Tick02Icon,
   UnfoldMoreIcon,
   UserMultipleIcon,
@@ -237,6 +245,14 @@ export const PlusIcon = hugeicon(Add01Icon, "PlusIcon");
 export const SidebarSimpleIcon = hugeicon(SidebarLeftIcon, "SidebarSimpleIcon");
 export const SignOutIcon = hugeicon(Logout03Icon, "SignOutIcon");
 export const SunIcon = hugeicon(Sun03Icon, "SunIcon");
+export const ArchiveIcon = hugeicon(Archive01Icon, "ArchiveIcon");
+export const ClockIcon = hugeicon(Clock01Icon, "ClockIcon");
+export const FieldEditIcon = hugeicon(Edit02Icon, "FieldEditIcon");
+export const FlowchartIcon = hugeicon(Flowchart01Icon, "FlowchartIcon");
+export const GitBranchStepIcon = hugeicon(GitBranchIcon, "GitBranchStepIcon");
+export const LightningIcon = hugeicon(FlashIcon, "LightningIcon");
+export const TagIcon = hugeicon(Tag01Icon, "TagIcon");
+export const TagRemoveIcon = hugeicon(Tag02Icon, "TagRemoveIcon");
 export const TrashIcon = hugeicon(Delete02Icon, "TrashIcon");
 export const UsersIcon = hugeicon(UserMultipleIcon, "UsersIcon");
 export const WarningIcon = hugeicon(Alert02Icon, "WarningIcon");

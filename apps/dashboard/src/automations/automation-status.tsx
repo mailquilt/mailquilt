@@ -1,0 +1,234 @@
+import type {
+  AutomationRunStatus,
+  AutomationRunStepStatus,
+  AutomationSummary,
+} from "@repo/domain";
+
+export type AutomationStatus = AutomationSummary["status"];
+
+const AUTOMATION_STATUS_LABELS: Record<AutomationStatus, string> = {
+  active: "Active",
+  archived: "Archived",
+  draft: "Draft",
+  paused: "Paused",
+};
+
+const RUN_STATUS_LABELS: Record<AutomationRunStatus, string> = {
+  completed: "Completed",
+  exited: "Exited",
+  failed: "Failed",
+  paused: "Paused",
+  running: "Running",
+  waiting: "Waiting",
+};
+
+const DashedSlot = ({ children }: { readonly children?: React.ReactNode }) => (
+  <svg
+    aria-hidden="true"
+    className="size-3 shrink-0"
+    focusable="false"
+    viewBox="0 0 12 12"
+  >
+    <rect
+      className="stroke-(--mq-logo-slot)"
+      fill="none"
+      height="10.5"
+      rx="2"
+      strokeDasharray="2.25 1.5"
+      strokeWidth="1.5"
+      width="10.5"
+      x="0.75"
+      y="0.75"
+    />
+    {children}
+  </svg>
+);
+
+const CompletedCheckBlock = () => (
+  <svg
+    aria-hidden="true"
+    className="size-3 shrink-0"
+    focusable="false"
+    viewBox="0 0 12 12"
+  >
+    <rect
+      className="fill-(--mq-block-ink)"
+      height="12"
+      rx="2.5"
+      width="12"
+      x="0"
+      y="0"
+    />
+    <path
+      className="stroke-kumo-inverse"
+      d="M3.2 6.2L5.2 8.2L8.9 4.1"
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.6"
+    />
+  </svg>
+);
+
+const PausedBlock = () => (
+  <DashedSlot>
+    <rect
+      className="fill-(--mq-warn)"
+      height="5"
+      rx="1"
+      width="5"
+      x="3.5"
+      y="3.5"
+    />
+  </DashedSlot>
+);
+
+const WaitingBlock = () => (
+  <DashedSlot>
+    <rect
+      className="fill-(--mq-block-ink)"
+      height="5"
+      rx="1"
+      width="5"
+      x="3.5"
+      y="3.5"
+    />
+  </DashedSlot>
+);
+
+const ExitedBlock = () => (
+  <DashedSlot>
+    <path
+      className="fill-(--mq-block-ink)"
+      d="M2 0h4v12H2A2 2 0 0 1 0 10V2A2 2 0 0 1 2 0Z"
+    />
+  </DashedSlot>
+);
+
+const AutomationStatusBlock = ({
+  status,
+}: {
+  readonly status: AutomationStatus;
+}) => {
+  if (status === "draft") {
+    return <DashedSlot />;
+  }
+
+  if (status === "paused") {
+    return <PausedBlock />;
+  }
+
+  if (status === "archived") {
+    return (
+      <span aria-hidden="true" className="mq-qblock-dot bg-(--mq-patch-pale)" />
+    );
+  }
+
+  return (
+    <span aria-hidden="true" className="mq-qblock-dot bg-(--mq-block-ink)" />
+  );
+};
+
+/** Automation status label paired with its 12x12 status block. */
+export const AutomationStatusLabel = ({
+  status,
+  versionNumber,
+}: {
+  readonly status: AutomationStatus;
+  readonly versionNumber?: number | null;
+}) => {
+  const isSubtle = status === "draft" || status === "archived";
+  const label = AUTOMATION_STATUS_LABELS[status];
+
+  const suffix =
+    versionNumber !== undefined && versionNumber !== null && status !== "draft"
+      ? ` · v${versionNumber}`
+      : "";
+
+  return (
+    <span
+      className={`inline-flex items-center gap-2 text-sm whitespace-nowrap ${isSubtle ? "text-kumo-subtle" : "text-kumo-strong"}`}
+    >
+      <AutomationStatusBlock status={status} />
+      <span>
+        {label}
+        {suffix}
+      </span>
+    </span>
+  );
+};
+
+const RunStatusBlock = ({
+  status,
+}: {
+  readonly status: AutomationRunStatus;
+}) => {
+  if (status === "completed") {
+    return <CompletedCheckBlock />;
+  }
+
+  if (status === "waiting") {
+    return <WaitingBlock />;
+  }
+
+  if (status === "paused") {
+    return <PausedBlock />;
+  }
+
+  if (status === "exited") {
+    return <ExitedBlock />;
+  }
+
+  if (status === "failed") {
+    return (
+      <span
+        aria-hidden="true"
+        className="mq-qblock-dot bg-(--mq-danger-button)"
+      />
+    );
+  }
+
+  return (
+    <span aria-hidden="true" className="mq-qblock-dot bg-(--mq-block-ink)" />
+  );
+};
+
+/** Automation Run status label paired with its 12x12 status block. */
+export const RunStatusLabel = ({
+  status,
+}: {
+  readonly status: AutomationRunStatus;
+}) => (
+  <span
+    className={`inline-flex items-center gap-2 text-sm whitespace-nowrap ${status === "exited" ? "text-kumo-subtle" : "text-kumo-strong"}`}
+  >
+    <RunStatusBlock status={status} />
+    <span>{RUN_STATUS_LABELS[status]}</span>
+  </span>
+);
+
+/** Uniform 12x12 status block for a single executed Step in a Run's timeline. */
+export const RunStepStatusBlock = ({
+  status,
+}: {
+  readonly status: AutomationRunStepStatus;
+}) => {
+  if (status === "completed") {
+    return <CompletedCheckBlock />;
+  }
+
+  if (status === "waiting") {
+    return <WaitingBlock />;
+  }
+
+  if (status === "failed") {
+    return (
+      <span
+        aria-hidden="true"
+        className="mq-qblock-dot bg-(--mq-danger-button)"
+      />
+    );
+  }
+
+  return <ExitedBlock />;
+};

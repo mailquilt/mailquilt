@@ -20,6 +20,9 @@ import { ACME, BOLT, renderInAppRouter } from "./test-organizations.tsx";
 
 const DEFAULT_HANDLERS = [
   http.get("*/api/invitations/pending", () => HttpResponse.json([])),
+  http.get("*/api/organizations/:organizationId/automations", () =>
+    HttpResponse.json([])
+  ),
   http.get("*/api/organizations/:organizationId/contacts", () =>
     HttpResponse.json({
       contacts: [],

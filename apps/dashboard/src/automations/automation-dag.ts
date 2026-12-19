@@ -1,0 +1,1057 @@
+import type {
+  Automation,
+  AutomationDefinition,
+  AutomationSendStep,
+  AutomationStep,
+  AutomationTrigger,
+  BranchComparisonOperator,
+  ContactField,
+  List,
+  ProviderConnection,
+  SendingDomain,
+  StepId,
+  Tag,
+} from "@repo/domain";
+import {
+  CampaignHtml,
+  CampaignSubject,
+  MailAddress,
+  MAX_AUTOMATION_STEPS,
+  StepIdSchema,
+  TagIdSchema,
+  validateAutomationDefinition,
+} from "@repo/domain";
+import { Option, Schema } from "effect";
+
+import { formatDateTime } from "../audience/format.ts";
+
+export type StepKind = AutomationStep["kind"];
+
+export type TriggerKind = AutomationTrigger["kind"];
+
+export type ReEntryPolicy = AutomationTrigger["reEntry"];
+
+type BranchCondition = Extract<
+  AutomationStep,
+  { readonly kind: "branch" }
+>["condition"];
+
+export type BranchConditionKind = BranchCondition["kind"];
+
+export type InsertionSlot =
+  | { readonly kind: "entry" }
+  | { readonly kind: "after"; readonly stepId: StepId }
+  | { readonly kind: "yes"; readonly stepId: StepId }
+  | { readonly kind: "no"; readonly stepId: StepId };
+
+export interface DraftValidationIssue {
+  readonly message: string;
+  readonly stepId?: StepId;
+}
+
+export interface AutomationLookup {
+  readonly connections: readonly ProviderConnection[];
+  readonly domains: readonly SendingDomain[];
+  readonly fields: readonly ContactField[];
+  readonly lists: readonly List[];
+  readonly tags: readonly Tag[];
+}
+
+export const TRIGGER_KIND_LABELS: Record<TriggerKind, string> = {
+  email_opened: "Opened an email",
+  event_recorded: "Event recorded",
+  field_changed: "Contact field changed",
+  link_clicked: "Clicked a link in an email",
+  list_joined: "Joins a list",
+  tag_added: "Tag added",
+  tag_removed: "Tag removed",
+};
+
+export const RE_ENTRY_LABELS: Record<ReEntryPolicy, string> = {
+  always: "Always (max 10 concurrent)",
+  once: "Once",
+  when_not_active: "When not active",
+};
+
+export const STEP_KIND_LABELS: Record<StepKind, string> = {
+  add_tag: "Add tag",
+  branch: "Branch",
+  exit: "Exit",
+  remove_tag: "Remove tag",
+  send: "Send email",
+  update_field: "Update field",
+  wait: "Wait",
+};
+
+export const BRANCH_OPERATOR_LABELS: Record<BranchComparisonOperator, string> =
+  {
+    contains: "Contains",
+    eq: "Equals",
+    gt: "Greater than",
+    gte: "Greater than or equal",
+    is_empty: "Is empty",
+    is_set: "Is set",
+    lt: "Less than",
+    lte: "Less than or equal",
+    neq: "Does not equal",
+  };
+
+const PLACEHOLDER_TAG_ID = TagIdSchema.make("tag_00000000000000000000000000");
+
+const decodeSubject = Schema.decodeUnknownOption(CampaignSubject);
+const decodeHtml = Schema.decodeUnknownOption(CampaignHtml);
+const decodeMail = Schema.decodeUnknownOption(MailAddress);
+
+const generateStepId = (
+  kind: StepKind,
+  existingSteps: readonly AutomationStep[]
+) => {
+  const existing = new Set(existingSteps.map((step) => step.id));
+  let counter = existingSteps.length + 1;
+
+  while (counter < 10_000) {
+    const candidate = StepIdSchema.make(`${kind}_${counter}`);
+
+    if (!existing.has(candidate)) {
+      return candidate;
+    }
+
+    counter += 1;
+  }
+
+  return StepIdSchema.make(`${kind}_${Date.now()}`);
+};
+
+const outgoingEdgesOf = (step: AutomationStep) => {
+  if (step.kind === "exit") {
+    return [] satisfies readonly StepId[];
+  }
+
+  if (step.kind === "branch") {
+    const edges: StepId[] = [];
+
+    if (step.yesStepId !== null) {
+      edges.push(step.yesStepId);
+    }
+
+    if (step.noStepId !== null) {
+      edges.push(step.noStepId);
+    }
+
+    return edges satisfies readonly StepId[];
+  }
+
+  return (
+    step.nextStepId === null ? [] : [step.nextStepId]
+  ) satisfies readonly StepId[];
+};
+
+const pruneUnreachableSteps = (
+  entryStepId: StepId | null,
+  steps: readonly AutomationStep[]
+) => {
+  if (entryStepId === null) {
+    return [] satisfies readonly AutomationStep[];
+  }
+
+  const byId = new Map<StepId, AutomationStep>(
+    steps.map((step) => [step.id, step])
+  );
+
+  const reachable = new Set<StepId>();
+  const stack: StepId[] = [entryStepId];
+
+  while (stack.length > 0) {
+    const current = stack.pop();
+
+    if (current === undefined || reachable.has(current)) {
+      continue;
+    }
+
+    const step = byId.get(current);
+
+    if (step === undefined) {
+      continue;
+    }
+
+    reachable.add(current);
+
+    for (const next of outgoingEdgesOf(step)) {
+      if (!reachable.has(next)) {
+        stack.push(next);
+      }
+    }
+  }
+
+  return steps.filter((step) => reachable.has(step.id));
+};
+
+const isStrictlyReachable = (
+  fromId: StepId,
+  targetId: StepId,
+  byId: ReadonlyMap<StepId, AutomationStep>
+) => {
+  if (fromId === targetId) {
+    return false;
+  }
+
+  const visited = new Set<StepId>();
+  const firstStep = byId.get(fromId);
+
+  const stack: StepId[] =
+    firstStep === undefined ? [] : [...outgoingEdgesOf(firstStep)];
+
+  while (stack.length > 0) {
+    const current = stack.pop();
+
+    if (current === undefined || visited.has(current)) {
+      continue;
+    }
+
+    if (current === targetId) {
+      return true;
+    }
+
+    visited.add(current);
+    const node = byId.get(current);
+
+    if (node !== undefined) {
+      for (const next of outgoingEdgesOf(node)) {
+        if (!visited.has(next)) {
+          stack.push(next);
+        }
+      }
+    }
+  }
+
+  return false;
+};
+
+/**
+ * Returns every `send` Step in `definition` that strictly precedes `branchStepId`
+ * in the DAG, matching `validateAutomationDefinition`'s reachability rule.
+ */
+export const earlierSendStepsFor = (
+  definition: AutomationDefinition,
+  branchStepId: StepId
+) => {
+  const byId = new Map<StepId, AutomationStep>(
+    definition.steps.map((step) => [step.id, step])
+  );
+
+  return definition.steps.filter(
+    (step): step is AutomationSendStep =>
+      step.kind === "send" && isStrictlyReachable(step.id, branchStepId, byId)
+  );
+};
+
+const earlierSendStepsAtSlot = (
+  definition: AutomationDefinition,
+  slot: InsertionSlot
+) => {
+  if (slot.kind === "entry") {
+    return [] satisfies readonly AutomationSendStep[];
+  }
+
+  const byId = new Map<StepId, AutomationStep>(
+    definition.steps.map((step) => [step.id, step])
+  );
+
+  const parent = byId.get(slot.stepId);
+
+  const preceding = definition.steps.filter(
+    (step): step is AutomationSendStep =>
+      step.kind === "send" &&
+      (step.id === slot.stepId ||
+        isStrictlyReachable(step.id, slot.stepId, byId))
+  );
+
+  if (parent?.kind === "send" && !preceding.some((s) => s.id === parent.id)) {
+    return [...preceding, parent];
+  }
+
+  return preceding;
+};
+
+const defaultConnectionFor = (connections: readonly ProviderConnection[]) =>
+  connections.find((item) => item.defaultForCampaigns) ?? connections.at(0);
+
+const defaultBranchCondition = (
+  definition: AutomationDefinition,
+  slot: InsertionSlot,
+  lookup: Pick<AutomationLookup, "fields" | "tags">
+) => {
+  const firstSend = earlierSendStepsAtSlot(definition, slot).at(-1);
+
+  if (firstSend !== undefined) {
+    return {
+      kind: "clicked_step",
+      stepId: firstSend.id,
+      url: null,
+    } satisfies BranchCondition;
+  }
+
+  const firstTag = lookup.tags.at(0);
+
+  if (firstTag !== undefined) {
+    return { kind: "has_tag", tagId: firstTag.id } satisfies BranchCondition;
+  }
+
+  const firstField = lookup.fields.at(0);
+
+  if (firstField !== undefined) {
+    return {
+      fieldKey: firstField.key,
+      kind: "field_value",
+      operator: "is_set",
+      value: null,
+    } satisfies BranchCondition;
+  }
+
+  return {
+    kind: "event_property",
+    operator: "is_set",
+    propertyKey: "plan",
+    value: null,
+  } satisfies BranchCondition;
+};
+
+/** Creates a valid starter Step for any of the 7 ADR 0026 Step kinds. */
+export const createDefaultStep = (
+  kind: StepKind,
+  definition: AutomationDefinition,
+  slot: InsertionSlot,
+  lookup: Pick<AutomationLookup, "connections" | "fields" | "tags">
+) => {
+  const id = generateStepId(kind, definition.steps);
+
+  if (kind === "send") {
+    const connection = defaultConnectionFor(lookup.connections);
+
+    return {
+      fromEmail:
+        connection?.from.email ?? MailAddress.make("hello@example.com"),
+      fromName: connection?.from.name ?? null,
+      html: CampaignHtml.make(
+        "<h1>Hello {{ email }}</h1><p>Write your email content here.</p>"
+      ),
+      id,
+      kind: "send",
+      nextStepId: null,
+      providerConnectionId: null,
+      replyTo: null,
+      subject: CampaignSubject.make("New email"),
+      text: null,
+      trackClicks: false,
+      trackOpens: false,
+    } satisfies AutomationStep;
+  }
+
+  if (kind === "wait") {
+    return {
+      id,
+      kind: "wait",
+      nextStepId: null,
+      schedule: { amount: 1, kind: "duration", unit: "days" },
+    } satisfies AutomationStep;
+  }
+
+  if (kind === "branch") {
+    return {
+      condition: defaultBranchCondition(definition, slot, lookup),
+      id,
+      kind: "branch",
+      noStepId: null,
+      yesStepId: null,
+    } satisfies AutomationStep;
+  }
+
+  if (kind === "add_tag" || kind === "remove_tag") {
+    return {
+      id,
+      kind,
+      nextStepId: null,
+      tagId: lookup.tags.at(0)?.id ?? PLACEHOLDER_TAG_ID,
+    } satisfies AutomationStep;
+  }
+
+  if (kind === "update_field") {
+    return {
+      fieldKey: lookup.fields.at(0)?.key ?? "custom_field",
+      id,
+      kind: "update_field",
+      nextStepId: null,
+      value: null,
+    } satisfies AutomationStep;
+  }
+
+  return {
+    id,
+    kind: "exit",
+  } satisfies AutomationStep;
+};
+
+const attachContinuation = (
+  step: AutomationStep,
+  continuation: StepId | null
+) => {
+  if (step.kind === "exit") {
+    return step satisfies AutomationStep;
+  }
+
+  if (step.kind === "branch") {
+    return {
+      ...step,
+      yesStepId: continuation,
+    } satisfies AutomationStep;
+  }
+
+  return {
+    ...step,
+    nextStepId: continuation,
+  } satisfies AutomationStep;
+};
+
+/**
+ * Inserts a new Step at `slot`, rewiring the parent pointer and preserving any
+ * downstream chain while pruning unreachable steps (for example when inserting
+ * an `exit` step mid-chain).
+ */
+export const insertStepAtSlot = (
+  definition: AutomationDefinition,
+  slot: InsertionSlot,
+  rawStep: AutomationStep
+) => {
+  if (slot.kind === "entry") {
+    const step = attachContinuation(rawStep, definition.entryStepId);
+    const steps = pruneUnreachableSteps(step.id, [step, ...definition.steps]);
+
+    return {
+      ...definition,
+      entryStepId: step.id,
+      steps,
+    } satisfies AutomationDefinition;
+  }
+
+  let previousChild: StepId | null = null;
+
+  const updatedSteps = definition.steps.map((existing) => {
+    if (existing.id !== slot.stepId) {
+      return existing;
+    }
+
+    if (
+      slot.kind === "after" &&
+      existing.kind !== "branch" &&
+      existing.kind !== "exit"
+    ) {
+      previousChild = existing.nextStepId;
+
+      return { ...existing, nextStepId: rawStep.id };
+    }
+
+    if (slot.kind === "yes" && existing.kind === "branch") {
+      previousChild = existing.yesStepId;
+
+      return { ...existing, yesStepId: rawStep.id };
+    }
+
+    if (slot.kind === "no" && existing.kind === "branch") {
+      previousChild = existing.noStepId;
+
+      return { ...existing, noStepId: rawStep.id };
+    }
+
+    return existing;
+  });
+
+  const wiredStep = attachContinuation(rawStep, previousChild);
+
+  const nextSteps = pruneUnreachableSteps(definition.entryStepId, [
+    ...updatedSteps,
+    wiredStep,
+  ]);
+
+  return {
+    ...definition,
+    steps: nextSteps,
+  } satisfies AutomationDefinition;
+};
+
+/** Replaces one Step in `definition` by `id`. */
+export const updateStepInDefinition = (
+  definition: AutomationDefinition,
+  updatedStep: AutomationStep
+) =>
+  ({
+    ...definition,
+    steps: definition.steps.map((step) =>
+      step.id === updatedStep.id ? updatedStep : step
+    ),
+  }) satisfies AutomationDefinition;
+
+/**
+ * Removes `stepId` from `definition`, cleanly rewiring any incoming pointer
+ * (`entryStepId`, `nextStepId`, `yesStepId`, or `noStepId`) to its continuation
+ * and pruning any orphaned sub-branches so the DAG remains valid and acyclic.
+ */
+export const deleteStepFromDefinition = (
+  definition: AutomationDefinition,
+  stepId: StepId
+) => {
+  const target = definition.steps.find((step) => step.id === stepId);
+
+  if (target === undefined) {
+    return definition;
+  }
+
+  let replacement: StepId | null = null;
+
+  if (target.kind === "branch") {
+    replacement = target.yesStepId ?? target.noStepId;
+  } else if (target.kind !== "exit") {
+    replacement = target.nextStepId;
+  }
+
+  const nextEntry =
+    definition.entryStepId === stepId ? replacement : definition.entryStepId;
+
+  const rewired = definition.steps
+    .filter((step) => step.id !== stepId)
+    .map((step) => {
+      if (step.kind === "exit") {
+        return step;
+      }
+
+      if (step.kind === "branch") {
+        return {
+          ...step,
+          noStepId: step.noStepId === stepId ? replacement : step.noStepId,
+          yesStepId: step.yesStepId === stepId ? replacement : step.yesStepId,
+        };
+      }
+
+      return step.nextStepId === stepId
+        ? { ...step, nextStepId: replacement }
+        : step;
+    });
+
+  return {
+    ...definition,
+    entryStepId: nextEntry,
+    steps: pruneUnreachableSteps(nextEntry, rewired),
+  } satisfies AutomationDefinition;
+};
+
+/** Describes a Trigger in plain language for cards and summaries. */
+export const describeTrigger = (
+  trigger: AutomationTrigger,
+  lookup: Pick<AutomationLookup, "fields" | "lists" | "tags">
+) => {
+  if (trigger.kind === "list_joined") {
+    const listName =
+      lookup.lists.find((item) => item.id === trigger.listId)?.name ??
+      "Selected list";
+
+    return {
+      detail: "Starts when a contact subscribes to this list.",
+      title: `Joins list: ${listName}`,
+    };
+  }
+
+  if (trigger.kind === "tag_added") {
+    const tagName =
+      lookup.tags.find((item) => item.id === trigger.tagId)?.name ??
+      "Selected tag";
+
+    return {
+      detail: "Starts when a contact receives this tag.",
+      title: `Tag added: ${tagName}`,
+    };
+  }
+
+  if (trigger.kind === "tag_removed") {
+    const tagName =
+      lookup.tags.find((item) => item.id === trigger.tagId)?.name ??
+      "Selected tag";
+
+    return {
+      detail: "Starts when this tag is removed from a contact.",
+      title: `Tag removed: ${tagName}`,
+    };
+  }
+
+  if (trigger.kind === "field_changed") {
+    const fieldName =
+      lookup.fields.find((item) => item.key === trigger.fieldKey)?.name ??
+      trigger.fieldKey;
+
+    const detail =
+      trigger.value === null
+        ? "Starts whenever this field changes to any value."
+        : `Starts when this field changes to ${String(trigger.value)}.`;
+
+    return {
+      detail,
+      title: `Field changed: ${fieldName}`,
+    };
+  }
+
+  if (trigger.kind === "event_recorded") {
+    return {
+      detail:
+        "Starts when this event is recorded via the API or an incoming webhook.",
+      title: `Event: ${trigger.eventName}`,
+    };
+  }
+
+  if (trigger.kind === "link_clicked") {
+    return {
+      detail:
+        trigger.url === null
+          ? "Starts when a contact clicks any tracked link."
+          : `URL: ${trigger.url}`,
+      title: "Clicked a tracked link",
+    };
+  }
+
+  return {
+    detail: trigger.excludeMachineOpens
+      ? "Opened, excluding automatic opens (best-effort)."
+      : "Starts on any recorded open, including automatic preloads.",
+    title: "Opened an email",
+  };
+};
+
+const singularUnitOf = (unit: "days" | "hours" | "minutes") => {
+  if (unit === "minutes") {
+    return "minute";
+  }
+
+  return unit === "hours" ? "hour" : "day";
+};
+
+const formatWaitTitle = (
+  schedule: Extract<AutomationStep, { readonly kind: "wait" }>["schedule"]
+) => {
+  if (schedule.kind === "until") {
+    return `Wait until ${formatDateTime(schedule.until)}`;
+  }
+
+  const label =
+    schedule.amount === 1 ? singularUnitOf(schedule.unit) : schedule.unit;
+
+  return `Wait ${schedule.amount} ${label}`;
+};
+
+const sendStepTitleById = (
+  steps: readonly AutomationStep[],
+  stepId: StepId
+) => {
+  const found = steps.find((step) => step.id === stepId);
+
+  if (found?.kind === "send") {
+    return found.subject.trim() === "" ? "Untitled email" : found.subject;
+  }
+
+  return stepId;
+};
+
+const describeBranchStep = (
+  condition: BranchCondition,
+  allSteps: readonly AutomationStep[],
+  lookup: Pick<AutomationLookup, "fields" | "tags">
+) => {
+  if (condition.kind === "clicked_step") {
+    const targetTitle = sendStepTitleById(allSteps, condition.stepId);
+
+    return {
+      badge: undefined,
+      detail:
+        condition.url === null
+          ? `Checks any tracked link click in "${targetTitle}".`
+          : `Checks click on ${condition.url}.`,
+      missingTitle: false,
+      title: `Clicked link in "${targetTitle}"`,
+    };
+  }
+
+  if (condition.kind === "opened_step") {
+    const targetTitle = sendStepTitleById(allSteps, condition.stepId);
+
+    return {
+      badge: undefined,
+      detail: condition.excludeMachineOpens
+        ? "Opened, excluding automatic opens (best-effort)."
+        : "Includes automatic preloads from Apple Mail.",
+      missingTitle: false,
+      title: `Opened "${targetTitle}"`,
+    };
+  }
+
+  if (condition.kind === "has_tag") {
+    const tagName =
+      lookup.tags.find((item) => item.id === condition.tagId)?.name ??
+      "Selected tag";
+
+    return {
+      badge: undefined,
+      detail: "Checks whether the contact currently has this tag.",
+      missingTitle: false,
+      title: `Has tag: ${tagName}`,
+    };
+  }
+
+  if (condition.kind === "field_value") {
+    const fieldName =
+      lookup.fields.find((item) => item.key === condition.fieldKey)?.name ??
+      condition.fieldKey;
+
+    const op = BRANCH_OPERATOR_LABELS[condition.operator].toLowerCase();
+
+    const valText =
+      condition.operator === "is_set" || condition.operator === "is_empty"
+        ? ""
+        : ` ${String(condition.value ?? "")}`;
+
+    return {
+      badge: undefined,
+      detail: "Checks a contact custom field value.",
+      missingTitle: false,
+      title: `${fieldName} ${op}${valText}`,
+    };
+  }
+
+  const op = BRANCH_OPERATOR_LABELS[condition.operator].toLowerCase();
+
+  const valText =
+    condition.operator === "is_set" || condition.operator === "is_empty"
+      ? ""
+      : ` ${String(condition.value ?? "")}`;
+
+  return {
+    badge: undefined,
+    detail: "Checks a property from the triggering event.",
+    missingTitle: false,
+    title: `Event ${condition.propertyKey} ${op}${valText}`,
+  };
+};
+
+/** Describes one Step for flowchart cards and Run timelines. */
+export const describeStep = (
+  step: AutomationStep,
+  allSteps: readonly AutomationStep[],
+  lookup: Pick<AutomationLookup, "connections" | "fields" | "tags">
+) => {
+  if (step.kind === "send") {
+    const connection =
+      step.providerConnectionId === null
+        ? undefined
+        : lookup.connections.find(
+            (item) => item.id === step.providerConnectionId
+          );
+
+    const hasSubject = step.subject.trim() !== "";
+
+    return {
+      badge: connection?.name,
+      detail: `From ${step.fromEmail}`,
+      missingTitle: !hasSubject,
+      title: hasSubject ? step.subject : "Missing subject",
+    };
+  }
+
+  if (step.kind === "wait") {
+    return {
+      badge: undefined,
+      detail:
+        step.schedule.kind === "until"
+          ? "Holds contacts until the chosen date and time."
+          : undefined,
+      missingTitle: false,
+      title: formatWaitTitle(step.schedule),
+    };
+  }
+
+  if (step.kind === "branch") {
+    return describeBranchStep(step.condition, allSteps, lookup);
+  }
+
+  if (step.kind === "add_tag" || step.kind === "remove_tag") {
+    const tagName =
+      lookup.tags.find((item) => item.id === step.tagId)?.name ??
+      "Selected tag";
+
+    return {
+      badge: undefined,
+      detail: undefined,
+      missingTitle: false,
+      title: tagName,
+    };
+  }
+
+  if (step.kind === "update_field") {
+    const fieldName =
+      lookup.fields.find((item) => item.key === step.fieldKey)?.name ??
+      step.fieldKey;
+
+    return {
+      badge: undefined,
+      detail:
+        step.value === null
+          ? "Clears this field value."
+          : `Sets value to ${String(step.value)}.`,
+      missingTitle: false,
+      title: fieldName,
+    };
+  }
+
+  return {
+    badge: undefined,
+    detail: undefined,
+    missingTitle: false,
+    title: "End automation run",
+  };
+};
+
+/** Checks whether a sending domain is verified and ready to send. */
+export const sendingDomainStatusForEmail = (
+  email: string,
+  domains: readonly SendingDomain[]
+) => {
+  const atIndex = email.lastIndexOf("@");
+
+  if (atIndex === -1) {
+    return { domain: "", ready: false, status: "invalid" as const };
+  }
+
+  const domainName = email
+    .slice(atIndex + 1)
+    .trim()
+    .toLowerCase();
+
+  if (domainName === "") {
+    return { domain: "", ready: false, status: "invalid" as const };
+  }
+
+  const found = domains.find(
+    (item) => item.domain.toLowerCase() === domainName
+  );
+
+  if (found === undefined) {
+    return { domain: domainName, ready: false, status: "missing" as const };
+  }
+
+  if (found.check === null) {
+    return {
+      domain: domainName,
+      domainId: found.id,
+      ready: false,
+      status: "unchecked" as const,
+    };
+  }
+
+  const ready =
+    found.check.status === "ready" || found.check.status === "warning";
+
+  return {
+    domain: domainName,
+    domainId: found.id,
+    ready,
+    status: ready ? ("ready" as const) : ("not_ready" as const),
+  };
+};
+
+const validateTriggerReferences = (
+  trigger: AutomationTrigger,
+  lookup: AutomationLookup
+) => {
+  if (trigger.kind === "list_joined") {
+    if (!lookup.lists.some((list) => list.id === trigger.listId)) {
+      return { message: "Trigger: choose an existing list." };
+    }
+
+    return null;
+  }
+
+  if (trigger.kind === "tag_added" || trigger.kind === "tag_removed") {
+    if (!lookup.tags.some((tag) => tag.id === trigger.tagId)) {
+      return { message: "Trigger: choose an existing tag." };
+    }
+
+    return null;
+  }
+
+  if (
+    trigger.kind === "field_changed" &&
+    !lookup.fields.some((field) => field.key === trigger.fieldKey)
+  ) {
+    return { message: "Trigger: choose an existing contact field." };
+  }
+
+  return null;
+};
+
+const validateSendStep = (
+  step: AutomationSendStep,
+  lookup: AutomationLookup,
+  forPublish: boolean
+) => {
+  const issues: DraftValidationIssue[] = [];
+
+  if (Option.isNone(decodeSubject(step.subject))) {
+    issues.push({
+      message: "Send email step: Subject is required.",
+      stepId: step.id,
+    });
+  }
+
+  if (Option.isNone(decodeMail(step.fromEmail))) {
+    issues.push({
+      message: "Send email step: Enter a valid From email address.",
+      stepId: step.id,
+    });
+  } else if (forPublish && lookup.domains.length > 0) {
+    const domainCheck = sendingDomainStatusForEmail(
+      step.fromEmail,
+      lookup.domains
+    );
+
+    if (!domainCheck.ready && domainCheck.domain !== "") {
+      issues.push({
+        message: `Send email step: Sending domain ${domainCheck.domain} cannot send yet.`,
+        stepId: step.id,
+      });
+    }
+  }
+
+  if (Option.isNone(decodeHtml(step.html))) {
+    issues.push({
+      message:
+        "Send email step: Email HTML content is required and must stay within 60 KB.",
+      stepId: step.id,
+    });
+  }
+
+  return issues;
+};
+
+const validateSingleStep = (
+  step: AutomationStep,
+  lookup: AutomationLookup,
+  forPublish: boolean
+) => {
+  if (step.kind === "send") {
+    return validateSendStep(step, lookup, forPublish);
+  }
+
+  if (
+    (step.kind === "add_tag" || step.kind === "remove_tag") &&
+    !lookup.tags.some((tag) => tag.id === step.tagId)
+  ) {
+    return [
+      {
+        message: `${STEP_KIND_LABELS[step.kind]} step: Choose an existing tag.`,
+        stepId: step.id,
+      },
+    ];
+  }
+
+  if (
+    step.kind === "update_field" &&
+    !lookup.fields.some((field) => field.key === step.fieldKey)
+  ) {
+    return [
+      {
+        message: "Update field step: Choose an existing contact field.",
+        stepId: step.id,
+      },
+    ];
+  }
+
+  if (step.kind === "branch") {
+    const { condition } = step;
+
+    if (
+      condition.kind === "has_tag" &&
+      !lookup.tags.some((tag) => tag.id === condition.tagId)
+    ) {
+      return [
+        {
+          message: "Branch step: Choose an existing tag.",
+          stepId: step.id,
+        },
+      ];
+    }
+
+    if (
+      condition.kind === "field_value" &&
+      !lookup.fields.some((field) => field.key === condition.fieldKey)
+    ) {
+      return [
+        {
+          message: "Branch step: Choose an existing contact field.",
+          stepId: step.id,
+        },
+      ];
+    }
+  }
+
+  return [] satisfies readonly DraftValidationIssue[];
+};
+
+/**
+ * Validates the editable draft client-side before saving or publishing,
+ * producing step-linked issues for inline banner and card highlights.
+ */
+export const validateDraftDefinition = (
+  definition: AutomationDefinition,
+  lookup: AutomationLookup,
+  options: { readonly forPublish: boolean }
+) => {
+  const issues: DraftValidationIssue[] = [];
+
+  if (definition.steps.length > MAX_AUTOMATION_STEPS) {
+    issues.push({
+      message: `An automation may have at most ${MAX_AUTOMATION_STEPS} steps.`,
+    });
+  }
+
+  const triggerIssue = validateTriggerReferences(definition.trigger, lookup);
+
+  if (triggerIssue !== null) {
+    issues.push(triggerIssue);
+  }
+
+  const structural = validateAutomationDefinition(definition, {
+    requireSteps: options.forPublish,
+  });
+
+  if (!structural.ok) {
+    issues.push({ message: structural.message });
+  }
+
+  for (const step of definition.steps) {
+    issues.push(...validateSingleStep(step, lookup, options.forPublish));
+  }
+
+  return issues;
+};
+
+/** Checks whether the editable draft differs from the latest published version. */
+export const hasUnpublishedVersionChanges = (
+  automation: Automation,
+  currentDraft: AutomationDefinition
+) => {
+  if (automation.publishedVersion === null) {
+    return false;
+  }
+
+  const publishedDefinition: AutomationDefinition = {
+    entryStepId: automation.publishedVersion.entryStepId,
+    steps: automation.publishedVersion.steps,
+    trigger: automation.publishedVersion.trigger,
+  };
+
+  return JSON.stringify(currentDraft) !== JSON.stringify(publishedDefinition);
+};
