@@ -79,13 +79,16 @@ import { Clock, Context, Effect, Layer, Option, pipe, Redacted } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import type { Dns } from "effect/net";
-import type { SqlClient } from "effect/sql";
+import { SqlClient } from "effect/sql";
+import { inject } from "vitest";
 
 import type { SocialProvidersConfig } from "../src/index.ts";
 import { API_ROUTER_CONFIG, ApiLive, authConfigLayer } from "../src/index.ts";
-
-const POSTGRES_IMAGE =
-  "postgres:18.7-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff";
+import {
+  databaseUrlFor,
+  MIGRATED_TEMPLATE,
+  POSTGRES_IMAGE,
+} from "./global-setup.ts";
 
 /** The app's origin in tests. */
 export const APP_URL = "http://mailquilt.test";
@@ -155,6 +158,72 @@ const startPostgres = Effect.acquireRelease(
   Effect.promise(() => new PostgreSqlContainer(POSTGRES_IMAGE).start()),
   (container) => Effect.promise(() => container.stop())
 );
+
+let clonedDatabaseSequence = 0;
+
+const sharedPostgresUrl = () => {
+  try {
+    return inject("testPostgresUrl");
+  } catch {
+    return null;
+  }
+};
+
+const acquireTestDatabase = Effect.gen(function* acquireTestDatabase() {
+  const baseUrl = sharedPostgresUrl();
+
+  if (baseUrl === null) {
+    const postgres = yield* startPostgres;
+    const databaseUrl = postgres.getConnectionUri();
+
+    yield* migrateDatabase.pipe(
+      Effect.provide(DatabaseLive),
+      Effect.provide(PgClient.layer({ url: Redacted.make(databaseUrl) }))
+    );
+
+    return databaseUrl;
+  }
+
+  clonedDatabaseSequence += 1;
+  const databaseName = `test_${process.pid}_${clonedDatabaseSequence}`;
+
+  return yield* Effect.acquireRelease(
+    Effect.gen(function* cloneTemplateDatabase() {
+      const sql = yield* SqlClient.SqlClient;
+
+      // WARNING: Postgres rejects concurrent CREATE DATABASE ... TEMPLATE calls against the same template database across worker processes, so serialize cloning behind a session advisory lock on a single-connection pool.
+      yield* sql`select pg_advisory_lock(hashtext(${MIGRATED_TEMPLATE}))`;
+
+      yield* sql
+        .unsafe(`create database ${databaseName} template ${MIGRATED_TEMPLATE}`)
+        .pipe(
+          Effect.ensuring(
+            sql`select pg_advisory_unlock(hashtext(${MIGRATED_TEMPLATE}))`.pipe(
+              Effect.ignore
+            )
+          )
+        );
+
+      return databaseUrlFor(baseUrl, databaseName);
+    }).pipe(
+      Effect.provide(
+        PgClient.layer({ maxConnections: 1, url: Redacted.make(baseUrl) })
+      )
+    ),
+    () =>
+      Effect.gen(function* dropClonedDatabase() {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql.unsafe(
+          `drop database if exists ${databaseName} with (force)`
+        );
+      }).pipe(
+        Effect.provide(
+          PgClient.layer({ maxConnections: 1, url: Redacted.make(baseUrl) })
+        ),
+        Effect.ignore
+      )
+  );
+});
 
 interface TestAppOptions {
   /**
@@ -388,13 +457,7 @@ export const AppFetchWithClock = Context.Service<
 export const makeTestApp = (options: TestAppOptions = {}) =>
   Layer.effectContext(
     Effect.gen(function* testApp() {
-      const postgres = yield* startPostgres;
-      const databaseUrl = postgres.getConnectionUri();
-
-      yield* migrateDatabase.pipe(
-        Effect.provide(DatabaseLive),
-        Effect.provide(PgClient.layer({ url: Redacted.make(databaseUrl) }))
-      );
+      const databaseUrl = yield* acquireTestDatabase;
 
       const snsSigner = makeSnsSigner();
 
