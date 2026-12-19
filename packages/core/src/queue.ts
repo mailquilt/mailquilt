@@ -1,5 +1,6 @@
 import { Context, Effect, Schema } from "effect";
 
+import { AdvanceAutomationRun } from "./advance-automation-run.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { EvaluateCampaignSample } from "./evaluate-campaign-sample.ts";
 import { ProcessContactImport } from "./process-contact-import.ts";
@@ -15,6 +16,7 @@ import { VerifySignupAddress } from "./verify-signup-address.ts";
  * the wire, so each runtime decodes them with this schema.
  */
 export const QueueMessageSchema = Schema.Union([
+  AdvanceAutomationRun,
   EvaluateCampaignSample,
   ProcessContactImport,
   SendCampaignBatch,

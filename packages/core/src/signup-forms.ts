@@ -23,9 +23,12 @@ import {
 import { Context, Duration, Effect, Option, Schema } from "effect";
 
 import { checkContactEmail } from "./address-checks.ts";
+import { emitAutomationTrigger } from "./automation-triggers.ts";
 import { Captcha } from "./captcha.ts";
-import { currentOrganizationId } from "./current-organization.ts";
-import type { CurrentOrganization } from "./current-organization.ts";
+import {
+  CurrentOrganization,
+  currentOrganizationId,
+} from "./current-organization.ts";
 import { InvalidSignupEmail } from "./invalid-signup-email.ts";
 import { PublicPagesUrl } from "./public-pages-url.ts";
 import { Queue } from "./queue.ts";
@@ -150,6 +153,9 @@ export class SignupForms extends Context.Service<
       proof?: ConsentProof,
       onVerifyAddress?: (
         job: SignupAddressVerificationJob
+      ) => Effect.Effect<void>,
+      onSubscribed?: (
+        subscribed: PendingSignupSubscription
       ) => Effect.Effect<void>
     ) => Effect.Effect<Option.Option<SignupSubmissionResult>>;
   }
@@ -323,6 +329,8 @@ export const submitSignupForm = (input: SubmitSignupFormInput) =>
       userAgent: scrubConsentUserAgent(input.userAgent),
     };
 
+    const subscribedTargets: PendingSignupSubscription[] = [];
+
     const result = yield* signupForms.subscribe(
       input.slug,
       email,
@@ -342,11 +350,27 @@ export const submitSignupForm = (input: SubmitSignupFormInput) =>
             contactId: verification.contactId,
             organizationId: verification.organizationId,
           }),
-        ])
+        ]),
+      (subscribed) =>
+        Effect.sync(() => {
+          subscribedTargets.push(subscribed);
+        })
     );
 
     if (Option.isNone(result)) {
       return yield* new SignupFormNotFound();
+    }
+
+    for (const target of subscribedTargets) {
+      yield* emitAutomationTrigger({
+        contactId: target.contactId,
+        kind: "list_joined",
+        listId: target.listId,
+      }).pipe(
+        Effect.provideService(CurrentOrganization, {
+          id: target.organizationId,
+        })
+      );
     }
 
     return result.value;

@@ -557,6 +557,8 @@ const loadDeliveryEventsForContact = (
 ) =>
   db
     .select({
+      automationRunId: deliveryEvents.automationRunId,
+      automationStepId: deliveryEvents.automationStepId,
       campaignId: deliveryEvents.campaignId,
       campaignSubject: campaigns.subject,
       id: deliveryEvents.id,
@@ -583,6 +585,8 @@ const loadDeliveryEventsForContact = (
       Effect.orDie,
       Effect.map((rows) =>
         rows.map((row) => ({
+          automationRunId: row.automationRunId,
+          automationStepId: row.automationStepId,
           campaignId: row.campaignId,
           campaignSubject: row.campaignSubject,
           id: row.id,

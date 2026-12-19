@@ -20,11 +20,10 @@ import { SqlClient } from "effect/sql";
 
 import { CampaignsLive } from "../src/campaigns.ts";
 import { DatabaseLive } from "../src/database.ts";
-import { migrateDatabase } from "../src/migrate.ts";
 import { OrganizationsLive } from "../src/organizations.ts";
 import { RateLimiterLive } from "../src/rate-limiter.ts";
 import { TrackingEventsLive } from "../src/tracking.ts";
-import { emptyDatabase, PostgresLive } from "./postgres.ts";
+import { migratedDatabase, PostgresLive } from "./postgres.ts";
 
 const USER_ID = UserIdSchema.make("usr_tracking_owner");
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -55,11 +54,9 @@ const SessionLive = Layer.succeed(Sessions, {
 });
 
 const setupTrackingDatabase = Effect.gen(function* setupDb() {
-  const url = yield* emptyDatabase;
+  const url = yield* migratedDatabase;
   const pg = PgClient.layer({ url: Redacted.make(url) });
   const database = DatabaseLive.pipe(Layer.provideMerge(pg));
-
-  yield* migrateDatabase.pipe(Effect.provide(database));
 
   yield* Effect.gen(function* seed() {
     const sql = yield* SqlClient.SqlClient;

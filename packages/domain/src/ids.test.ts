@@ -4,10 +4,16 @@ import { SecureRandom } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
 import {
+  AutomationIdSchema,
+  AutomationRunIdSchema,
+  AutomationVersionIdSchema,
   encodeTypeId,
   EventIdSchema,
   IncomingWebhookIdSchema,
   IncomingWebhookSampleIdSchema,
+  newAutomationId,
+  newAutomationRunId,
+  newAutomationVersionId,
   newEventId,
   newIncomingWebhookId,
   newIncomingWebhookSampleId,
@@ -21,6 +27,9 @@ import {
   TransactionalMessageIdSchema,
 } from "./ids.ts";
 
+const isAutomationId = Schema.is(AutomationIdSchema);
+const isAutomationVersionId = Schema.is(AutomationVersionIdSchema);
+const isAutomationRunId = Schema.is(AutomationRunIdSchema);
 const isEventId = Schema.is(EventIdSchema);
 const isIncomingWebhookId = Schema.is(IncomingWebhookIdSchema);
 const isIncomingWebhookSampleId = Schema.is(IncomingWebhookSampleIdSchema);
@@ -133,6 +142,32 @@ describe("prefixed IDs", () => {
         assert.isFalse(
           isIncomingWebhookSampleId("whk_01h455vb4pex5vsknk084sn02q")
         );
+      }).pipe(Effect.provide(SecureRandom.layerWebCrypto))
+  );
+
+  it.effect(
+    "generates and validates Automation, Version, and Run IDs with aut_, auv_, and aur_ prefixes",
+    () =>
+      Effect.gen(function* automationIds() {
+        const autoId = yield* newAutomationId;
+        const versionId = yield* newAutomationVersionId;
+        const runEarlier = yield* newAutomationRunId;
+        yield* TestClock.adjust("1 millis");
+        const runLater = yield* newAutomationRunId;
+
+        assert.isTrue(isAutomationId(autoId));
+        assert.isTrue(autoId.startsWith("aut_"));
+        assert.isFalse(isAutomationId(versionId));
+
+        assert.isTrue(isAutomationVersionId(versionId));
+        assert.isTrue(versionId.startsWith("auv_"));
+        assert.isFalse(isAutomationVersionId(runEarlier));
+
+        assert.isTrue(isAutomationRunId(runEarlier));
+        assert.isTrue(isAutomationRunId(runLater));
+        assert.isTrue(runEarlier.startsWith("aur_"));
+        assert.isTrue(runEarlier < runLater);
+        assert.isFalse(isAutomationRunId(autoId));
       }).pipe(Effect.provide(SecureRandom.layerWebCrypto))
   );
 });

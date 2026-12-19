@@ -34,6 +34,7 @@ import { Database } from "./database.ts";
 import { isUniqueConstraintViolation } from "./pg-errors.ts";
 import { requireActingRole } from "./require-acting-role.ts";
 import {
+  automations,
   campaigns,
   campaignTotals,
   contactImports,
@@ -139,6 +140,133 @@ export const OrganizationsLive = Layer.effect(
         Effect.map(({ rows }) => rows[0]?.deleted ?? 0),
         Effect.orDie
       );
+
+    const deleteAutomationData = (organizationId: OrganizationId) =>
+      Effect.gen(function* removeAutomationData() {
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select run_id, step_id
+              from automation_deliveries
+              where organization_id = ${organizationId}
+              order by run_id asc, step_id asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from automation_deliveries as ad
+              using doomed as d
+              where ad.run_id = d.run_id
+                and ad.step_id = d.step_id
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select run_id, step_id
+              from automation_run_steps
+              where organization_id = ${organizationId}
+              order by run_id asc, step_id asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from automation_run_steps as ars
+              using doomed as d
+              where ars.run_id = d.run_id
+                and ars.step_id = d.step_id
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select id
+              from automation_runs
+              where organization_id = ${organizationId}
+              order by id asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from automation_runs
+              where organization_id = ${organizationId}
+                and id in (select id from doomed)
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select organization_id, version_id, step_id
+              from automation_step_counts
+              where organization_id = ${organizationId}
+              order by version_id asc, step_id asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from automation_step_counts as sc
+              using doomed as d
+              where sc.organization_id = d.organization_id
+                and sc.version_id = d.version_id
+                and sc.step_id = d.step_id
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* db
+          .update(automations)
+          .set({ publishedVersionId: null, status: "draft" })
+          .where(eq(automations.organizationId, organizationId))
+          .pipe(Effect.orDie);
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select id
+              from automation_versions
+              where organization_id = ${organizationId}
+              order by id asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from automation_versions
+              where organization_id = ${organizationId}
+                and id in (select id from doomed)
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+
+        yield* deleteInBatches(() =>
+          executeBatchDelete(sql`
+            with doomed as (
+              select id
+              from automations
+              where organization_id = ${organizationId}
+              order by id asc
+              limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+            ),
+            removed as (
+              delete from automations
+              where organization_id = ${organizationId}
+                and id in (select id from doomed)
+              returning 1
+            )
+            select count(*)::int as deleted from removed
+          `)
+        );
+      });
 
     const deleteCampaignData = (organizationId: OrganizationId) =>
       Effect.gen(function* removeCampaignData() {
@@ -1139,6 +1267,26 @@ export const OrganizationsLive = Layer.effect(
                 )
                 .pipe(Effect.orDie);
 
+              yield* db
+                .update(automations)
+                .set({ status: "paused", updatedAt: sql`now()` })
+                .where(
+                  and(
+                    eq(automations.organizationId, organizationId),
+                    eq(automations.status, "active")
+                  )
+                )
+                .pipe(Effect.orDie);
+
+              yield* db
+                .execute(sql`
+                  update automation_runs
+                  set status = 'paused', updated_at = now()
+                  where organization_id = ${organizationId}
+                    and status in ('waiting', 'running')
+                `)
+                .pipe(Effect.orDie);
+
               const organization = yield* decodeInstanceOrganization({
                 ...row,
                 createdAt: DateTime.fromDateUnsafe(row.createdAt),
@@ -1331,6 +1479,7 @@ export const OrganizationsLive = Layer.effect(
                 .pipe(Effect.orDie);
 
               // WARNING: delete high-volume child tables in bounded batches inside the locked transaction so each SQL statement stays well under statement_timeout while keeping authorization, image-key capture, and rollback atomic; `members` must remain until `DELETE FROM organizations` so `members_ensure_organization_has_owner` sees the Organization removed.
+              yield* deleteAutomationData(organizationId);
               yield* deleteCampaignData(organizationId);
               yield* deleteContactImportData(organizationId);
               yield* deleteContactData(organizationId);

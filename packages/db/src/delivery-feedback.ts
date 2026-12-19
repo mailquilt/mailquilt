@@ -47,6 +47,14 @@ interface TransactionalMessageRow extends FeedbackTimestamps {
   readonly to_email: string;
 }
 
+interface AutomationDeliveryRow extends FeedbackTimestamps {
+  readonly run_id: string;
+  readonly step_id: string;
+  readonly contact_id: string;
+  readonly email: string;
+  readonly provider_message_id: string | null;
+}
+
 const alreadyRecorded = (row: FeedbackTimestamps, kind: SesFeedbackKind) => {
   if (kind === "hard-bounce") {
     return row.hard_bounced_at !== null;
@@ -156,6 +164,13 @@ export const DeliveryFeedbackLive = Layer.effect(
                 and t.soft_bounced_at is not null
                 and t.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
                 and lower(t.to_email) = lower(${email})
+            ) + (
+              select count(*)
+              from automation_deliveries a
+              where a.organization_id = ${organization}
+                and a.soft_bounced_at is not null
+                and a.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
+                and lower(a.email) = lower(${email})
             )
           ) >= ${SOFT_BOUNCES_TO_SUPPRESS}
           on conflict (organization_id, lower(email)) do update
@@ -255,6 +270,106 @@ export const DeliveryFeedbackLive = Layer.effect(
 
         yield* markTransactionalMessage(organization, message, kind);
         yield* suppressIfNeeded(organization, message.to_email, kind);
+      });
+
+    const markAutomationDelivery = (
+      organization: OrganizationId,
+      delivery: AutomationDeliveryRow,
+      kind: SesFeedbackKind
+    ) => {
+      if (kind === "hard-bounce") {
+        return db.execute(sql`
+          update automation_deliveries
+          set hard_bounced_at = now()
+          where organization_id = ${organization}
+            and run_id = ${delivery.run_id}
+            and step_id = ${delivery.step_id}
+        `);
+      }
+
+      if (kind === "soft-bounce") {
+        return db.execute(sql`
+          update automation_deliveries
+          set soft_bounced_at = now()
+          where organization_id = ${organization}
+            and run_id = ${delivery.run_id}
+            and step_id = ${delivery.step_id}
+        `);
+      }
+
+      return db.execute(sql`
+        update automation_deliveries
+        set complained_at = now()
+        where organization_id = ${organization}
+          and run_id = ${delivery.run_id}
+          and step_id = ${delivery.step_id}
+      `);
+    };
+
+    const recordForAutomation = (
+      organization: OrganizationId,
+      delivery: AutomationDeliveryRow | undefined,
+      kind: SesFeedbackKind
+    ) =>
+      Effect.gen(function* recordForAutomationDelivery() {
+        if (delivery === undefined || alreadyRecorded(delivery, kind)) {
+          return;
+        }
+
+        const alreadyBounced =
+          delivery.hard_bounced_at !== null ||
+          delivery.soft_bounced_at !== null;
+
+        const bouncedDelta = kind !== "complaint" && !alreadyBounced ? 1 : 0;
+        const complainedDelta = kind === "complaint" ? 1 : 0;
+
+        yield* markAutomationDelivery(organization, delivery, kind);
+
+        yield* db.execute(sql`
+          insert into delivery_events (
+            organization_id,
+            automation_run_id,
+            automation_step_id,
+            contact_id,
+            kind,
+            provider_message_id
+          )
+          select
+            ${organization},
+            ${delivery.run_id},
+            ${delivery.step_id},
+            ${delivery.contact_id},
+            ${EVENT_KIND[kind]},
+            ${delivery.provider_message_id}
+          where not exists (
+            select 1 from delivery_events
+            where organization_id = ${organization}
+              and automation_run_id = ${delivery.run_id}
+              and automation_step_id = ${delivery.step_id}
+              and kind = ${EVENT_KIND[kind]}
+          )
+        `);
+
+        if (bouncedDelta > 0 || complainedDelta > 0) {
+          yield* db.execute(sql`
+            insert into contact_engagement (
+              organization_id,
+              contact_id,
+              bounced_count,
+              complained_count
+            )
+            select ${organization}, c.id, ${bouncedDelta}, ${complainedDelta}
+            from contacts as c
+            where c.organization_id = ${organization}
+              and c.id = ${delivery.contact_id}
+            on conflict (contact_id) do update
+              set bounced_count = contact_engagement.bounced_count + excluded.bounced_count,
+                complained_count = contact_engagement.complained_count + excluded.complained_count,
+                updated_at = now()
+          `);
+        }
+
+        yield* suppressIfNeeded(organization, delivery.email, kind);
       });
 
     // WARNING: an email has at most one event of each kind, tracked on the locked `campaign_recipients` row so duplicates stay idempotent even after `delivery_events` partitions drop, and a recipient who gets both a soft and a hard bounce only increments `bounced` once.
@@ -538,9 +653,37 @@ export const DeliveryFeedbackLive = Layer.effect(
                   for no key update
                 `);
 
-              yield* recordForTransactional(
+              if (transactionalRows[0] !== undefined) {
+                yield* recordForTransactional(
+                  organization,
+                  transactionalRows[0],
+                  feedback.kind
+                );
+
+                return Option.none<AutoPausedCampaign>();
+              }
+
+              const { rows: automationRows } =
+                yield* db.execute<AutomationDeliveryRow>(sql`
+                  select
+                    run_id,
+                    step_id,
+                    contact_id,
+                    email,
+                    provider_message_id,
+                    hard_bounced_at,
+                    soft_bounced_at,
+                    complained_at
+                  from automation_deliveries
+                  where organization_id = ${organization}
+                    and provider_message_id = ${feedback.providerMessageId}
+                  limit 1
+                  for no key update
+                `);
+
+              yield* recordForAutomation(
                 organization,
-                transactionalRows[0],
+                automationRows[0],
                 feedback.kind
               );
 

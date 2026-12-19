@@ -161,7 +161,8 @@ export const SignupFormsLive = Layer.effect(
         addressFlags,
         onPending,
         proof,
-        onVerifyAddress
+        onVerifyAddress,
+        onSubscribed
       ) =>
         db
           .transaction(() =>
@@ -288,6 +289,12 @@ export const SignupFormsLive = Layer.effect(
 
                 if (list.doubleOptIn) {
                   yield* onPending({
+                    contactId: ContactIdSchema.make(inserted.contactId),
+                    listId,
+                    organizationId,
+                  });
+                } else if (onSubscribed !== undefined) {
+                  yield* onSubscribed({
                     contactId: ContactIdSchema.make(inserted.contactId),
                     listId,
                     organizationId,

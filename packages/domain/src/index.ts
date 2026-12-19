@@ -371,6 +371,9 @@ export { StorageUnavailable } from "./storage-unavailable.ts";
 
 export {
   ApiKeyIdSchema,
+  AutomationIdSchema,
+  AutomationRunIdSchema,
+  AutomationVersionIdSchema,
   CampaignIdSchema,
   ContactFieldIdSchema,
   ContactIdSchema,
@@ -383,6 +386,9 @@ export {
   ListIdSchema,
   MemberIdSchema,
   newApiKeyId,
+  newAutomationId,
+  newAutomationRunId,
+  newAutomationVersionId,
   newCampaignId,
   newContactFieldId,
   newContactId,
@@ -421,6 +427,9 @@ export {
 
 export type {
   ApiKeyId,
+  AutomationId,
+  AutomationRunId,
+  AutomationVersionId,
   CampaignId,
   ContactFieldId,
   ContactId,
@@ -522,12 +531,15 @@ export {
 
 export {
   ListInUse,
+  ListInUseAutomationSchema,
   ListInUseCampaignSchema,
   ListInUseSegmentSchema,
 } from "./list-in-use.ts";
 
 export type {
+  BlockingAutomationStatus,
   BlockingCampaignStatus,
+  ListInUseAutomation,
   ListInUseCampaign,
   ListInUseSegment,
 } from "./list-in-use.ts";
@@ -889,3 +901,67 @@ export {
   TEST_EMAIL_SUBJECT,
   VERIFICATION_EMAIL_SUBJECT,
 } from "./system-email.ts";
+
+export { Automation } from "./automation.ts";
+
+export {
+  AutomationDefinitionSchema,
+  AutomationDraftSchema,
+  AutomationStatusSchema,
+  AutomationStepSchema,
+  AutomationTriggerContextSchema,
+  AutomationTriggerSchema,
+  collectAutomationReferences,
+  MAX_AUTOMATION_HOP_DEPTH,
+  MAX_AUTOMATION_STEPS,
+  MAX_CONCURRENT_RUNS_PER_CONTACT,
+  StepIdSchema,
+  validateAutomationDefinition,
+} from "./automation-definition.ts";
+
+export type {
+  AutomationDefinition,
+  AutomationDraft,
+  AutomationSendStep,
+  AutomationStep,
+  AutomationTrigger,
+  AutomationTriggerContext,
+  BranchComparisonOperator,
+  StepId,
+} from "./automation-definition.ts";
+
+export { AutomationSummary } from "./automation-summary.ts";
+
+export { AutomationVersion } from "./automation-version.ts";
+
+export { AutomationRun, AutomationRunStatusSchema } from "./automation-run.ts";
+
+export type { AutomationRunStatus } from "./automation-run.ts";
+
+export { AutomationRunPage } from "./automation-run-page.ts";
+
+export { AutomationRunStep } from "./automation-run-step.ts";
+
+export type { AutomationRunStepStatus } from "./automation-run-step.ts";
+
+export { AutomationStepCount } from "./automation-step-count.ts";
+
+export { AutomationArchived } from "./automation-archived.ts";
+
+export { AutomationInvalidDefinition } from "./automation-invalid-definition.ts";
+
+export { AutomationNotActive } from "./automation-not-active.ts";
+
+export { AutomationNotDraft } from "./automation-not-draft.ts";
+
+export { AutomationNotFound } from "./automation-not-found.ts";
+
+export { AutomationNotPaused } from "./automation-not-paused.ts";
+
+export { AutomationNotPublishable } from "./automation-not-publishable.ts";
+
+export { AutomationRunNotFound } from "./automation-run-not-found.ts";
+
+export { AutomationVersionNotFound } from "./automation-version-not-found.ts";
+
+export { isLikelyMachineOpen } from "./machine-open.ts";

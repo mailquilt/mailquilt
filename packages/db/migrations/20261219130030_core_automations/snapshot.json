@@ -1,0 +1,2705 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "824cf897-a8ea-40cb-95ae-d1692d0be177",
+  "prevIds": ["3fc30299-3fcc-4467-ac38-3cb0317d388a"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "automation_deliveries"],
+      "writes": [
+        "s|tbl|public.automation_deliveries",
+        "n|tbl|public.automation_deliveries",
+        "e|tbl|public.automation_deliveries",
+        "n|rel|public.automation_deliveries",
+        "n|type|public.automation_deliveries",
+        "n|rel|public.automation_deliveries_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "automation_run_steps"],
+      "writes": [
+        "s|tbl|public.automation_run_steps",
+        "n|tbl|public.automation_run_steps",
+        "e|tbl|public.automation_run_steps",
+        "n|rel|public.automation_run_steps",
+        "n|type|public.automation_run_steps",
+        "n|rel|public.automation_run_steps_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "automation_runs"],
+      "writes": [
+        "s|tbl|public.automation_runs",
+        "n|tbl|public.automation_runs",
+        "e|tbl|public.automation_runs",
+        "n|rel|public.automation_runs",
+        "n|type|public.automation_runs",
+        "n|rel|public.automation_runs_pkey",
+        "n|rel|public.automation_runs_organization_id_id_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "automation_step_counts"],
+      "writes": [
+        "s|tbl|public.automation_step_counts",
+        "n|tbl|public.automation_step_counts",
+        "e|tbl|public.automation_step_counts",
+        "n|rel|public.automation_step_counts",
+        "n|type|public.automation_step_counts",
+        "n|rel|public.automation_step_counts_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "automation_versions"],
+      "writes": [
+        "s|tbl|public.automation_versions",
+        "n|tbl|public.automation_versions",
+        "e|tbl|public.automation_versions",
+        "n|rel|public.automation_versions",
+        "n|type|public.automation_versions",
+        "n|rel|public.automation_versions_pkey",
+        "n|rel|public.automation_versions_organization_id_id_key",
+        "n|rel|public.automation_versions_org_automation_version_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "automations"],
+      "writes": [
+        "s|tbl|public.automations",
+        "n|tbl|public.automations",
+        "e|tbl|public.automations",
+        "n|rel|public.automations",
+        "n|type|public.automations",
+        "n|rel|public.automations_pkey",
+        "n|rel|public.automations_organization_id_id_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "delivery_events",
+        "automation_run_id"
+      ],
+      "writes": [
+        "s|col|public.delivery_events.automation_run_id",
+        "n|col|public.delivery_events.automation_run_id",
+        "e|col|public.delivery_events.automation_run_id"
+      ],
+      "reads": ["n|tbl|public.delivery_events", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "delivery_events",
+        "automation_step_id"
+      ],
+      "writes": [
+        "s|col|public.delivery_events.automation_step_id",
+        "n|col|public.delivery_events.automation_step_id",
+        "e|col|public.delivery_events.automation_step_id"
+      ],
+      "reads": ["n|tbl|public.delivery_events", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "delivery_events",
+        "likely_machine_open"
+      ],
+      "writes": [
+        "s|col|public.delivery_events.likely_machine_open",
+        "n|col|public.delivery_events.likely_machine_open",
+        "e|col|public.delivery_events.likely_machine_open"
+      ],
+      "reads": ["n|tbl|public.delivery_events", "n|sch|public"]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "delivery_events", "campaign_id"],
+      "writes": ["s|colprop|public.delivery_events.campaign_id.notNull"],
+      "reads": [
+        "n|tbl|public.delivery_events",
+        "n|sch|public",
+        "n|col|public.delivery_events.campaign_id"
+      ],
+      "sqlHash": "84ee6b9c31a1e98a"
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_deliveries",
+        "automation_deliveries_organization_id_run_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_deliveries_organization_id_run_id_idx",
+        "n|idx|public.automation_deliveries_organization_id_run_id_idx",
+        "e|idx|public.automation_deliveries_organization_id_run_id_idx",
+        "n|rel|public.automation_deliveries_organization_id_run_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_deliveries",
+        "n|sch|public",
+        "n|col|public.automation_deliveries.organization_id",
+        "n|col|public.automation_deliveries.run_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_deliveries",
+        "automation_deliveries_organization_id_contact_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_deliveries_organization_id_contact_id_idx",
+        "n|idx|public.automation_deliveries_organization_id_contact_id_idx",
+        "e|idx|public.automation_deliveries_organization_id_contact_id_idx",
+        "n|rel|public.automation_deliveries_organization_id_contact_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_deliveries",
+        "n|sch|public",
+        "n|col|public.automation_deliveries.organization_id",
+        "n|col|public.automation_deliveries.contact_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_deliveries",
+        "automation_deliveries_provider_message_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_deliveries_provider_message_id_idx",
+        "n|idx|public.automation_deliveries_provider_message_id_idx",
+        "e|idx|public.automation_deliveries_provider_message_id_idx",
+        "n|rel|public.automation_deliveries_provider_message_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_deliveries",
+        "n|sch|public",
+        "n|col|public.automation_deliveries.organization_id",
+        "n|col|public.automation_deliveries.provider_message_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_deliveries",
+        "automation_deliveries_soft_bounces_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_deliveries_soft_bounces_idx",
+        "n|idx|public.automation_deliveries_soft_bounces_idx",
+        "e|idx|public.automation_deliveries_soft_bounces_idx",
+        "n|rel|public.automation_deliveries_soft_bounces_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_deliveries",
+        "n|sch|public",
+        "n|col|public.automation_deliveries.organization_id",
+        "n|col|public.automation_deliveries.soft_bounced_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_run_steps",
+        "automation_run_steps_organization_id_run_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_run_steps_organization_id_run_id_idx",
+        "n|idx|public.automation_run_steps_organization_id_run_id_idx",
+        "e|idx|public.automation_run_steps_organization_id_run_id_idx",
+        "n|rel|public.automation_run_steps_organization_id_run_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_run_steps",
+        "n|sch|public",
+        "n|col|public.automation_run_steps.organization_id",
+        "n|col|public.automation_run_steps.run_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_runs",
+        "automation_runs_org_automation_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_runs_org_automation_id_idx",
+        "n|idx|public.automation_runs_org_automation_id_idx",
+        "e|idx|public.automation_runs_org_automation_id_idx",
+        "n|rel|public.automation_runs_org_automation_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_runs",
+        "n|sch|public",
+        "n|col|public.automation_runs.organization_id",
+        "n|col|public.automation_runs.automation_id",
+        "n|col|public.automation_runs.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_runs",
+        "automation_runs_org_version_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_runs_org_version_id_idx",
+        "n|idx|public.automation_runs_org_version_id_idx",
+        "e|idx|public.automation_runs_org_version_id_idx",
+        "n|rel|public.automation_runs_org_version_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_runs",
+        "n|sch|public",
+        "n|col|public.automation_runs.organization_id",
+        "n|col|public.automation_runs.version_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_runs",
+        "automation_runs_org_contact_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_runs_org_contact_id_idx",
+        "n|idx|public.automation_runs_org_contact_id_idx",
+        "e|idx|public.automation_runs_org_contact_id_idx",
+        "n|rel|public.automation_runs_org_contact_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_runs",
+        "n|sch|public",
+        "n|col|public.automation_runs.organization_id",
+        "n|col|public.automation_runs.contact_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_runs",
+        "automation_runs_org_automation_contact_status_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_runs_org_automation_contact_status_idx",
+        "n|idx|public.automation_runs_org_automation_contact_status_idx",
+        "e|idx|public.automation_runs_org_automation_contact_status_idx",
+        "n|rel|public.automation_runs_org_automation_contact_status_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_runs",
+        "n|sch|public",
+        "n|col|public.automation_runs.organization_id",
+        "n|col|public.automation_runs.automation_id",
+        "n|col|public.automation_runs.contact_id",
+        "n|col|public.automation_runs.status"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_runs",
+        "automation_runs_org_automation_status_wake_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_runs_org_automation_status_wake_at_idx",
+        "n|idx|public.automation_runs_org_automation_status_wake_at_idx",
+        "e|idx|public.automation_runs_org_automation_status_wake_at_idx",
+        "n|rel|public.automation_runs_org_automation_status_wake_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_runs",
+        "n|sch|public",
+        "n|col|public.automation_runs.organization_id",
+        "n|col|public.automation_runs.automation_id",
+        "n|col|public.automation_runs.status",
+        "n|col|public.automation_runs.wake_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_step_counts",
+        "automation_step_counts_organization_id_automation_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_step_counts_organization_id_automation_id_idx",
+        "n|idx|public.automation_step_counts_organization_id_automation_id_idx",
+        "e|idx|public.automation_step_counts_organization_id_automation_id_idx",
+        "n|rel|public.automation_step_counts_organization_id_automation_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_step_counts",
+        "n|sch|public",
+        "n|col|public.automation_step_counts.organization_id",
+        "n|col|public.automation_step_counts.automation_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automation_versions",
+        "automation_versions_organization_id_automation_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.automation_versions_organization_id_automation_id_idx",
+        "n|idx|public.automation_versions_organization_id_automation_id_idx",
+        "e|idx|public.automation_versions_organization_id_automation_id_idx",
+        "n|rel|public.automation_versions_organization_id_automation_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automation_versions",
+        "n|sch|public",
+        "n|col|public.automation_versions.organization_id",
+        "n|col|public.automation_versions.automation_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automations",
+        "automations_organization_id_status_idx"
+      ],
+      "writes": [
+        "s|idx|public.automations_organization_id_status_idx",
+        "n|idx|public.automations_organization_id_status_idx",
+        "e|idx|public.automations_organization_id_status_idx",
+        "n|rel|public.automations_organization_id_status_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automations",
+        "n|sch|public",
+        "n|col|public.automations.organization_id",
+        "n|col|public.automations.status"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automations",
+        "automations_published_version_idx"
+      ],
+      "writes": [
+        "s|idx|public.automations_published_version_idx",
+        "n|idx|public.automations_published_version_idx",
+        "e|idx|public.automations_published_version_idx",
+        "n|rel|public.automations_published_version_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automations",
+        "n|sch|public",
+        "n|col|public.automations.organization_id",
+        "n|col|public.automations.published_version_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "automations",
+        "automations_provider_connection_idx"
+      ],
+      "writes": [
+        "s|idx|public.automations_provider_connection_idx",
+        "n|idx|public.automations_provider_connection_idx",
+        "e|idx|public.automations_provider_connection_idx",
+        "n|rel|public.automations_provider_connection_idx"
+      ],
+      "reads": [
+        "n|tbl|public.automations",
+        "n|sch|public",
+        "n|col|public.automations.organization_id",
+        "n|col|public.automations.provider_connection_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "delivery_events",
+        "delivery_events_org_automation_run_step_idx"
+      ],
+      "writes": [
+        "s|idx|public.delivery_events_org_automation_run_step_idx",
+        "n|idx|public.delivery_events_org_automation_run_step_idx",
+        "e|idx|public.delivery_events_org_automation_run_step_idx",
+        "n|rel|public.delivery_events_org_automation_run_step_idx"
+      ],
+      "reads": [
+        "n|tbl|public.delivery_events",
+        "n|sch|public",
+        "n|col|public.delivery_events.organization_id",
+        "n|col|public.delivery_events.automation_run_id",
+        "n|col|public.delivery_events.automation_step_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "automation_deliveries"],
+      "writes": [
+        "s|fk|public.automation_deliveries.automation_deliveries_run_fkey",
+        "n|fk|public.automation_deliveries.automation_deliveries_run_fkey",
+        "e|fk|public.automation_deliveries.automation_deliveries_run_fkey",
+        "n|con|public.automation_deliveries.automation_deliveries_run_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.automation_deliveries",
+        "n|sch|public",
+        "n|tbl|public.automation_runs",
+        "n|sch|public",
+        "n|col|public.automation_deliveries.organization_id",
+        "n|col|public.automation_deliveries.run_id",
+        "n|col|public.automation_runs.organization_id",
+        "n|col|public.automation_runs.id",
+        "e|uniqueness|public.automation_runs.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "automation_run_steps"],
+      "writes": [
+        "s|fk|public.automation_run_steps.automation_run_steps_run_fkey",
+        "n|fk|public.automation_run_steps.automation_run_steps_run_fkey",
+        "e|fk|public.automation_run_steps.automation_run_steps_run_fkey",
+        "n|con|public.automation_run_steps.automation_run_steps_run_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.automation_run_steps",
+        "n|sch|public",
+        "n|tbl|public.automation_runs",
+        "n|sch|public",
+        "n|col|public.automation_run_steps.organization_id",
+        "n|col|public.automation_run_steps.run_id",
+        "n|col|public.automation_runs.organization_id",
+        "n|col|public.automation_runs.id",
+        "e|uniqueness|public.automation_runs.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "automation_runs"],
+      "writes": [
+        "s|fk|public.automation_runs.automation_runs_automation_fkey",
+        "n|fk|public.automation_runs.automation_runs_automation_fkey",
+        "e|fk|public.automation_runs.automation_runs_automation_fkey",
+        "n|con|public.automation_runs.automation_runs_automation_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.automation_runs",
+        "n|sch|public",
+        "n|tbl|public.automations",
+        "n|sch|public",
+        "n|col|public.automation_runs.organization_id",
+        "n|col|public.automation_runs.automation_id",
+        "n|col|public.automations.organization_id",
+        "n|col|public.automations.id",
+        "e|uniqueness|public.automations.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "automation_runs"],
+      "writes": [
+        "s|fk|public.automation_runs.automation_runs_version_fkey",
+        "n|fk|public.automation_runs.automation_runs_version_fkey",
+        "e|fk|public.automation_runs.automation_runs_version_fkey",
+        "n|con|public.automation_runs.automation_runs_version_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.automation_runs",
+        "n|sch|public",
+        "n|tbl|public.automation_versions",
+        "n|sch|public",
+        "n|col|public.automation_runs.organization_id",
+        "n|col|public.automation_runs.version_id",
+        "n|col|public.automation_versions.organization_id",
+        "n|col|public.automation_versions.id",
+        "e|uniqueness|public.automation_versions.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "automation_runs"],
+      "writes": [
+        "s|fk|public.automation_runs.automation_runs_contact_fkey",
+        "n|fk|public.automation_runs.automation_runs_contact_fkey",
+        "e|fk|public.automation_runs.automation_runs_contact_fkey",
+        "n|con|public.automation_runs.automation_runs_contact_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.automation_runs",
+        "n|sch|public",
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.automation_runs.organization_id",
+        "n|col|public.automation_runs.contact_id",
+        "n|col|public.contacts.organization_id",
+        "n|col|public.contacts.id",
+        "e|uniqueness|public.contacts.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "automation_step_counts"],
+      "writes": [
+        "s|fk|public.automation_step_counts.automation_step_counts_automation_fkey",
+        "n|fk|public.automation_step_counts.automation_step_counts_automation_fkey",
+        "e|fk|public.automation_step_counts.automation_step_counts_automation_fkey",
+        "n|con|public.automation_step_counts.automation_step_counts_automation_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.automation_step_counts",
+        "n|sch|public",
+        "n|tbl|public.automations",
+        "n|sch|public",
+        "n|col|public.automation_step_counts.organization_id",
+        "n|col|public.automation_step_counts.automation_id",
+        "n|col|public.automations.organization_id",
+        "n|col|public.automations.id",
+        "e|uniqueness|public.automations.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "automation_step_counts"],
+      "writes": [
+        "s|fk|public.automation_step_counts.automation_step_counts_version_fkey",
+        "n|fk|public.automation_step_counts.automation_step_counts_version_fkey",
+        "e|fk|public.automation_step_counts.automation_step_counts_version_fkey",
+        "n|con|public.automation_step_counts.automation_step_counts_version_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.automation_step_counts",
+        "n|sch|public",
+        "n|tbl|public.automation_versions",
+        "n|sch|public",
+        "n|col|public.automation_step_counts.organization_id",
+        "n|col|public.automation_step_counts.version_id",
+        "n|col|public.automation_versions.organization_id",
+        "n|col|public.automation_versions.id",
+        "e|uniqueness|public.automation_versions.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "automation_versions"],
+      "writes": [
+        "s|fk|public.automation_versions.automation_versions_automation_fkey",
+        "n|fk|public.automation_versions.automation_versions_automation_fkey",
+        "e|fk|public.automation_versions.automation_versions_automation_fkey",
+        "n|con|public.automation_versions.automation_versions_automation_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.automation_versions",
+        "n|sch|public",
+        "n|tbl|public.automations",
+        "n|sch|public",
+        "n|col|public.automation_versions.organization_id",
+        "n|col|public.automation_versions.automation_id",
+        "n|col|public.automations.organization_id",
+        "n|col|public.automations.id",
+        "e|uniqueness|public.automations.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "automations"],
+      "writes": [
+        "s|fk|public.automations.automations_organization_id_organizations_id_fkey",
+        "n|fk|public.automations.automations_organization_id_organizations_id_fkey",
+        "e|fk|public.automations.automations_organization_id_organizations_id_fkey",
+        "n|con|public.automations.automations_organization_id_organizations_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.automations",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.automations.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "automations"],
+      "writes": [
+        "s|fk|public.automations.automations_provider_connection_fkey",
+        "n|fk|public.automations.automations_provider_connection_fkey",
+        "e|fk|public.automations.automations_provider_connection_fkey",
+        "n|con|public.automations.automations_provider_connection_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.automations",
+        "n|sch|public",
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.automations.organization_id",
+        "n|col|public.automations.provider_connection_id",
+        "n|col|public.provider_connections.organization_id",
+        "n|col|public.provider_connections.id",
+        "e|uniqueness|public.provider_connections.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "delivery_events"],
+      "writes": [
+        "s|ck|public.delivery_events.delivery_events_owner_check",
+        "n|ck|public.delivery_events.delivery_events_owner_check",
+        "e|ck|public.delivery_events.delivery_events_owner_check",
+        "n|con|public.delivery_events.delivery_events_owner_check"
+      ],
+      "reads": [
+        "n|tbl|public.delivery_events",
+        "n|sch|public",
+        "n|col|public.delivery_events.campaign_id",
+        "n|col|public.delivery_events.automation_run_id",
+        "n|col|public.delivery_events.automation_step_id"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "api_keys"],
+      "writes": ["s|ck|public.api_keys.api_keys_scopes_valid_check"],
+      "reads": [
+        "n|tbl|public.api_keys",
+        "n|sch|public",
+        "n|col|public.api_keys.scopes",
+        "e|col|public.api_keys.scopes"
+      ],
+      "sqlHash": "8e3a83e53f93d91e"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "automation_deliveries",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "automation_run_steps",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "automation_runs",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "automation_step_counts",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "automation_versions",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "automations",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "run_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "step_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "contact_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "email",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "provider_message_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "opened_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "clicked_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "hard_bounced_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "soft_bounced_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "complained_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "unsubscribed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "sent_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_steps",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_steps",
+        "name": "run_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_steps",
+        "name": "step_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_steps",
+        "name": "status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_steps",
+        "name": "detail",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_steps",
+        "name": "executed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "version_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "contact_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "current_step_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "wake_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "trigger_context",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "hop_depth",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "started_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "completed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_step_counts",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_step_counts",
+        "name": "automation_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_step_counts",
+        "name": "version_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_step_counts",
+        "name": "step_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_step_counts",
+        "name": "entered",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_step_counts",
+        "name": "waiting",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_step_counts",
+        "name": "sent",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_step_counts",
+        "name": "exited",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_step_counts",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_versions",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_versions",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_versions",
+        "name": "automation_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_versions",
+        "name": "version_number",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_versions",
+        "name": "trigger",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_versions",
+        "name": "entry_step_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_versions",
+        "name": "steps",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_versions",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'draft'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "draft_definition",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "published_version_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "provider_connection_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "delivery_events",
+        "name": "automation_run_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "delivery_events",
+        "name": "automation_step_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "delivery_events",
+        "name": "likely_machine_open",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "automation_deliveries_organization_id_run_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "run_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "automation_deliveries_organization_id_contact_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "automation_deliveries_provider_message_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "provider_message_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"provider_message_id\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "automation_deliveries_soft_bounces_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "lower(\"email\")",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "soft_bounced_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"soft_bounced_at\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_steps",
+        "name": "automation_run_steps_organization_id_run_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "run_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_org_automation_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "automation_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_org_version_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "version_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_org_contact_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_org_automation_contact_status_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "automation_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "status",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_org_automation_status_wake_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "automation_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "status",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "wake_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_step_counts",
+        "name": "automation_step_counts_organization_id_automation_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "automation_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_versions",
+        "name": "automation_versions_organization_id_automation_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "automation_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "automations_organization_id_status_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "status",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "automations_published_version_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "published_version_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "automations_provider_connection_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "provider_connection_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "delivery_events",
+        "name": "delivery_events_org_automation_run_step_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "automation_run_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "automation_step_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "automation_deliveries_run_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "run_id"],
+        "schemaTo": "public",
+        "tableTo": "automation_runs",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_steps",
+        "name": "automation_run_steps_run_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "run_id"],
+        "schemaTo": "public",
+        "tableTo": "automation_runs",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_automation_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "automation_id"],
+        "schemaTo": "public",
+        "tableTo": "automations",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_version_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "version_id"],
+        "schemaTo": "public",
+        "tableTo": "automation_versions",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_contact_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "contact_id"],
+        "schemaTo": "public",
+        "tableTo": "contacts",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_step_counts",
+        "name": "automation_step_counts_automation_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "automation_id"],
+        "schemaTo": "public",
+        "tableTo": "automations",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_step_counts",
+        "name": "automation_step_counts_version_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "version_id"],
+        "schemaTo": "public",
+        "tableTo": "automation_versions",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_versions",
+        "name": "automation_versions_automation_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "automation_id"],
+        "schemaTo": "public",
+        "tableTo": "automations",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "automations_organization_id_organizations_id_fkey",
+        "nameExplicit": false,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "automations_provider_connection_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "provider_connection_id"],
+        "schemaTo": "public",
+        "tableTo": "provider_connections",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "automation_deliveries_pkey",
+        "columns": ["run_id", "step_id"],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_steps",
+        "name": "automation_run_steps_pkey",
+        "columns": ["run_id", "step_id"],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_step_counts",
+        "name": "automation_step_counts_pkey",
+        "columns": ["organization_id", "version_id", "step_id"],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_versions",
+        "name": "automation_versions_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "automations_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_organization_id_id_key",
+        "nameExplicit": true,
+        "columns": ["organization_id", "id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_versions",
+        "name": "automation_versions_organization_id_id_key",
+        "nameExplicit": true,
+        "columns": ["organization_id", "id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_versions",
+        "name": "automation_versions_org_automation_version_key",
+        "nameExplicit": true,
+        "columns": ["organization_id", "automation_id", "version_number"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "automations_organization_id_id_key",
+        "nameExplicit": true,
+        "columns": ["organization_id", "id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_run_steps",
+        "name": "automation_run_steps_status_check",
+        "value": "\"status\" in ('completed', 'waiting', 'skipped', 'failed')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_status_check",
+        "value": "\"status\" in ('running', 'waiting', 'paused', 'completed', 'exited', 'failed')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_hop_depth_check",
+        "value": "\"hop_depth\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_completed_at_check",
+        "value": "(\"status\" in ('completed', 'exited', 'failed')) = (\"completed_at\" is not null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_trigger_context_object_check",
+        "value": "jsonb_typeof(\"trigger_context\") = 'object'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_step_counts",
+        "name": "automation_step_counts_non_negative_check",
+        "value": "\"entered\" >= 0 and \"waiting\" >= 0 and \"sent\" >= 0 and \"exited\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_versions",
+        "name": "automation_versions_version_number_check",
+        "value": "\"version_number\" >= 1",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_versions",
+        "name": "automation_versions_entry_step_id_check",
+        "value": "char_length(\"entry_step_id\") between 1 and 64",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "automations_status_check",
+        "value": "\"status\" in ('draft', 'active', 'paused', 'archived')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "automations_name_length_check",
+        "value": "char_length(\"name\") between 1 and 100",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "automations_name_trimmed_check",
+        "value": "\"name\" = btrim(\"name\")",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automations",
+        "name": "automations_published_state_check",
+        "value": "\"status\" not in ('active', 'paused') or \"published_version_id\" is not null",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "delivery_events",
+        "name": "delivery_events_owner_check",
+        "value": "(\"campaign_id\" is not null and \"automation_run_id\" is null and \"automation_step_id\" is null) or (\"campaign_id\" is null and \"automation_run_id\" is not null and \"automation_step_id\" is not null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"delivery_events\",\"campaign_id\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"api_keys\",\"api_keys_scopes_valid_check\"]",
+      "set": {
+        "value": "\"scopes\" <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'events:read', 'events:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write', 'transactional:send', 'transactional:read', 'automations:read', 'automations:write']::text[]"
+      }
+    }
+  ]
+}

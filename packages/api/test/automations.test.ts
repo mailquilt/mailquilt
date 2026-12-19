@@ -1,0 +1,2440 @@
+import { assert, layer } from "@effect/vitest";
+import { MailquiltApi } from "@repo/contract";
+import { AdvanceAutomationRun } from "@repo/core";
+import { DnsZone, SesOutbox, SmtpOutbox } from "@repo/core/testing";
+import { ContactEmail, MAX_CONCURRENT_RUNS_PER_CONTACT } from "@repo/domain";
+import { sesBounce, sesComplaint } from "@repo/providers/testing";
+import { Clock, DateTime, Effect, Schema } from "effect";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
+import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
+
+import { ownOrganization, uniqueEmail } from "./accounts.ts";
+import { newList } from "./campaign-emails.ts";
+import {
+  APP_URL,
+  AppFetch,
+  AppFetchWithClock,
+  QueueWorker,
+  TestApp,
+} from "./harness.ts";
+import {
+  addReadySendingDomain,
+  READY_SELECTOR,
+} from "./ready-sending-domain.ts";
+import { notification, postSignedSns, sesSetup } from "./sns-helpers.ts";
+
+const FAST_SMTP = {
+  from: { email: "hello@acme.example", name: "Acme" },
+  name: "Automation SMTP",
+  smtp: { host: "smtp.acme.example", port: 587, security: "starttls" },
+} as const;
+
+const TRACK_OPEN_SRC = /src="(?<url>https?:\/\/[^"]+\/t\/o\?[^"]+)"/u;
+const TRACK_CLICK_HREF = /href="(?<url>https?:\/\/[^"]+\/t\/c\?[^"]+)"/u;
+const ANGLE_BRACKET_URL = /^<(?<url>[^>\s]+)>$/u;
+
+const decodeHtmlEntities = (value: string) => value.replaceAll("&amp;", "&");
+
+const extractOpenPixelUrl = (html: string) => {
+  const match = TRACK_OPEN_SRC.exec(html);
+
+  if (match?.groups?.url === undefined) {
+    assert.fail(`Expected open tracking pixel URL in HTML: ${html}`);
+  }
+
+  return decodeHtmlEntities(match.groups.url);
+};
+
+const extractClickUrls = (html: string) => {
+  const urls: string[] = [];
+  const pattern = new RegExp(TRACK_CLICK_HREF.source, "gu");
+
+  for (const match of html.matchAll(pattern)) {
+    const url = match.groups?.url;
+
+    if (url !== undefined) {
+      urls.push(decodeHtmlEntities(url));
+    }
+  }
+
+  return urls;
+};
+
+const extractUnsubscribeUrl = (headers: Readonly<Record<string, string>>) => {
+  const header = headers["List-Unsubscribe"];
+
+  if (header === undefined) {
+    assert.fail("Expected List-Unsubscribe header");
+  }
+
+  const match = ANGLE_BRACKET_URL.exec(header.trim());
+
+  if (match?.groups?.url === undefined) {
+    assert.fail(`Expected angle-bracket URL in List-Unsubscribe: ${header}`);
+  }
+
+  return match.groups.url;
+};
+
+const clockedApiClient = (token: string) =>
+  Effect.gen(function* makeClockedApiClient() {
+    const fetchWithClock = yield* AppFetchWithClock;
+    const context = yield* Effect.context<never>();
+    const run = Effect.runPromiseWith(context);
+
+    const clockedFetch: typeof globalThis.fetch = (input, init) =>
+      run(fetchWithClock(input, init));
+
+    return yield* HttpApiClient.make(MailquiltApi, {
+      baseUrl: APP_URL,
+      transformClient: HttpClient.mapRequest(
+        HttpClientRequest.setHeader("authorization", `Bearer ${token}`)
+      ),
+    }).pipe(
+      Effect.provide(FetchHttpClient.layer),
+      Effect.provideService(FetchHttpClient.Fetch, clockedFetch)
+    );
+  });
+
+const setUpAutomationOrg = (domain = "acme.example") =>
+  Effect.gen(function* setupOrg() {
+    const owner = yield* ownOrganization;
+    const { client, params } = owner;
+
+    yield* client.organizations.updatePostalAddress({
+      params,
+      payload: { postalAddress: "14 Mill Lane\nBristol BS1 4XE" },
+    });
+
+    const connection = yield* client.providerConnections.create({
+      params,
+      payload: {
+        ...FAST_SMTP,
+        from: { email: `hello@${domain}`, name: "Acme" },
+      },
+    });
+
+    const sendingDomain = yield* addReadySendingDomain(owner, domain);
+    const list = yield* newList(owner, "Subscribers");
+
+    return {
+      ...owner,
+      connection,
+      domain,
+      list,
+      sendingDomain,
+    };
+  });
+
+const startOwnClock = Effect.gen(function* initClock() {
+  const now = yield* TestClock.withLive(Clock.currentTimeMillis);
+
+  yield* TestClock.setTime(now);
+
+  return now;
+});
+
+const decodeMachineOpenRows = Schema.decodeUnknownSync(
+  Schema.Array(
+    Schema.Struct({
+      automation_run_id: Schema.NullOr(Schema.String),
+      automation_step_id: Schema.NullOr(Schema.String),
+      kind: Schema.String,
+      likely_machine_open: Schema.NullOr(Schema.Boolean),
+    })
+  )
+);
+
+const decodeDeliveryStatusRows = Schema.decodeUnknownSync(
+  Schema.Array(
+    Schema.Struct({
+      complained_at: Schema.NullOr(Schema.Unknown),
+      hard_bounced_at: Schema.NullOr(Schema.Unknown),
+      provider_message_id: Schema.NullOr(Schema.String),
+      soft_bounced_at: Schema.NullOr(Schema.Unknown),
+      unsubscribed_at: Schema.NullOr(Schema.Unknown),
+    })
+  )
+);
+
+const makeSendStep = (input: {
+  readonly fromEmail: string;
+  readonly fromName?: string | null;
+  readonly html: string;
+  readonly id: string;
+  readonly nextStepId: string | null;
+  readonly replyTo?: string | null;
+  readonly subject: string;
+  readonly trackClicks?: boolean;
+  readonly trackOpens?: boolean;
+}) => ({
+  fromEmail: input.fromEmail,
+  fromName: input.fromName ?? "Acme",
+  html: input.html,
+  id: input.id,
+  kind: "send" as const,
+  nextStepId: input.nextStepId,
+  providerConnectionId: null,
+  replyTo: input.replyTo ?? null,
+  subject: input.subject,
+  text: null,
+  trackClicks: input.trackClicks ?? false,
+  trackOpens: input.trackOpens ?? false,
+});
+
+const assertWelcomeEmailRendered = (
+  email:
+    | {
+        readonly headers?: Readonly<Record<string, string>>;
+        readonly html?: string;
+        readonly subject: string;
+      }
+    | undefined
+) => {
+  if (email === undefined) {
+    assert.fail("Expected welcome email to be sent");
+  }
+
+  assert.strictEqual(email.subject, "Welcome Ada");
+  assert.include(email.html ?? "", "Hi Ada");
+  assert.include(email.html ?? "", "14 Mill Lane");
+  assert.include(email.html ?? "", "/t/o?");
+  assert.strictEqual(
+    email.headers?.["List-Unsubscribe-Post"],
+    "List-Unsubscribe=One-Click"
+  );
+  assert.isDefined(email.headers?.["List-Unsubscribe"]);
+};
+
+layer(TestApp, { timeout: "3 minutes" })(
+  "Core Automations backend & runtime engine",
+  (test) => {
+    test.effect(
+      "executes a full welcome series (list_joined -> send -> wait -> branch(clicked_step) -> send/add_tag vs update_field/exit) with cursor-paged runs, step history, and step counts",
+      () =>
+        Effect.gen(function* welcomeSeriesFlow() {
+          yield* startOwnClock;
+
+          const { client, domain, list, params } = yield* setUpAutomationOrg(
+            "welcome-series.example"
+          );
+
+          const outbox = yield* SmtpOutbox;
+          const worker = yield* QueueWorker;
+          const fetchWithClock = yield* AppFetchWithClock;
+
+          const engagedTag = yield* client.tags.create({
+            params,
+            payload: { name: "Clicked Welcome" },
+          });
+
+          const firstNameField = yield* client.contactFields.create({
+            params,
+            payload: {
+              key: "first_name",
+              name: "First Name",
+              type: "text",
+            },
+          });
+
+          const statusField = yield* client.contactFields.create({
+            params,
+            payload: {
+              key: "onboarding_path",
+              name: "Onboarding Path",
+              type: "text",
+            },
+          });
+
+          const automation = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "send_welcome",
+                steps: [
+                  makeSendStep({
+                    fromEmail: `hello@${domain}`,
+                    fromName: "Acme Welcome",
+                    html: '<p>Hi {{first_name}}, visit <a href="https://acme.example/start">Getting Started</a></p>',
+                    id: "send_welcome",
+                    nextStepId: "wait_two_hours",
+                    replyTo: `replies@${domain}`,
+                    subject: "Welcome {{first_name}}",
+                    trackClicks: true,
+                    trackOpens: true,
+                  }),
+                  {
+                    id: "wait_two_hours",
+                    kind: "wait",
+                    nextStepId: "branch_clicked",
+                    schedule: {
+                      amount: 2,
+                      kind: "duration",
+                      unit: "hours",
+                    },
+                  },
+                  {
+                    condition: {
+                      kind: "clicked_step",
+                      stepId: "send_welcome",
+                      url: null,
+                    },
+                    id: "branch_clicked",
+                    kind: "branch",
+                    noStepId: "mark_cold",
+                    yesStepId: "tag_engaged",
+                  },
+                  {
+                    id: "tag_engaged",
+                    kind: "add_tag",
+                    nextStepId: "send_followup",
+                    tagId: engagedTag.id,
+                  },
+                  makeSendStep({
+                    fromEmail: `hello@${domain}`,
+                    fromName: "Acme Welcome",
+                    html: "<p>Glad you clicked, {{first_name}}!</p>",
+                    id: "send_followup",
+                    nextStepId: null,
+                    subject: "Next steps for {{first_name}}",
+                  }),
+                  {
+                    fieldKey: statusField.key,
+                    id: "mark_cold",
+                    kind: "update_field",
+                    nextStepId: "exit_cold",
+                    value: "no_click",
+                  },
+                  {
+                    id: "exit_cold",
+                    kind: "exit",
+                  },
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Welcome Series",
+            },
+          });
+
+          assert.strictEqual(automation.status, "draft");
+          assert.isNull(automation.publishedVersionId);
+
+          const published = yield* client.automations.publish({
+            params: { ...params, automationId: automation.id },
+          });
+
+          assert.strictEqual(published.status, "active");
+          assert.isNotNull(published.publishedVersionId);
+          assert.strictEqual(published.publishedVersion?.versionNumber, 1);
+
+          const clickerEmail = ContactEmail.make(uniqueEmail());
+          const nonClickerEmail = ContactEmail.make(uniqueEmail());
+
+          const clicker = yield* client.contacts.create({
+            params,
+            payload: {
+              email: clickerEmail,
+              fields: { [firstNameField.key]: "Ada" },
+              listIds: [list.id],
+            },
+          });
+
+          const nonClicker = yield* client.contacts.create({
+            params,
+            payload: {
+              email: nonClickerEmail,
+              fields: { [firstNameField.key]: "Grace" },
+              listIds: [list.id],
+            },
+          });
+
+          yield* worker.deliverAll;
+
+          const sentAfterWelcome = (yield* outbox.sent).filter(
+            (entry) =>
+              entry.email.to === clickerEmail ||
+              entry.email.to === nonClickerEmail
+          );
+
+          assert.strictEqual(sentAfterWelcome.length, 2);
+
+          const clickerWelcome = sentAfterWelcome.find(
+            (entry) => entry.email.to === clickerEmail
+          );
+
+          assertWelcomeEmailRendered(clickerWelcome?.email);
+
+          const [clickUrl] = extractClickUrls(clickerWelcome?.email.html ?? "");
+
+          if (clickUrl === undefined) {
+            assert.fail("Expected tracked click URL");
+          }
+
+          const clickResponse = yield* fetchWithClock(clickUrl, {
+            redirect: "manual",
+          });
+
+          assert.strictEqual(clickResponse.status, 302);
+          assert.strictEqual(
+            clickResponse.headers.get("location"),
+            "https://acme.example/start"
+          );
+
+          const waitingRuns = yield* client.automations.listRuns({
+            params: { ...params, automationId: automation.id },
+            query: { status: "waiting" },
+          });
+
+          assert.strictEqual(waitingRuns.runs.length, 2);
+
+          yield* TestClock.adjust("1 hour");
+          yield* worker.deliverAll;
+
+          const stillWaiting = yield* client.automations.listRuns({
+            params: { ...params, automationId: automation.id },
+            query: { status: "waiting" },
+          });
+
+          assert.strictEqual(stillWaiting.runs.length, 2);
+
+          yield* TestClock.adjust("2 hours");
+          yield* worker.deliverAll;
+
+          const allSent = (yield* outbox.sent).filter(
+            (entry) =>
+              entry.email.to === clickerEmail ||
+              entry.email.to === nonClickerEmail
+          );
+
+          assert.strictEqual(allSent.length, 3);
+          assert.isDefined(
+            allSent.find(
+              (entry) =>
+                entry.email.to === clickerEmail &&
+                entry.email.subject === "Next steps for Ada"
+            )
+          );
+
+          const updatedClicker = yield* client.contacts.get({
+            params: { ...params, contactId: clicker.id },
+          });
+
+          assert.deepStrictEqual(
+            updatedClicker.tags.map((tag) => tag.id),
+            [engagedTag.id]
+          );
+
+          const updatedNonClicker = yield* client.contacts.get({
+            params: { ...params, contactId: nonClicker.id },
+          });
+
+          assert.strictEqual(
+            updatedNonClicker.fields[statusField.key],
+            "no_click"
+          );
+
+          const page1 = yield* client.automations.listRuns({
+            params: { ...params, automationId: automation.id },
+            query: {},
+          });
+
+          assert.strictEqual(page1.runs.length, 2);
+
+          const filteredByEmail = yield* client.automations.listRuns({
+            params: { ...params, automationId: automation.id },
+            query: { email: clickerEmail },
+          });
+
+          assert.strictEqual(filteredByEmail.runs.length, 1);
+          assert.strictEqual(filteredByEmail.runs[0]?.status, "completed");
+
+          const exitedRuns = yield* client.automations.listRuns({
+            params: { ...params, automationId: automation.id },
+            query: {
+              status: "exited",
+              versionId: published.publishedVersionId ?? undefined,
+            },
+          });
+
+          assert.strictEqual(exitedRuns.runs.length, 1);
+          assert.strictEqual(exitedRuns.runs[0]?.contactId, nonClicker.id);
+
+          const [clickerRun] = filteredByEmail.runs;
+
+          if (clickerRun === undefined) {
+            assert.fail("Expected clicker run");
+          }
+
+          const clickerSteps = yield* client.automations.getRunSteps({
+            params: {
+              ...params,
+              automationId: automation.id,
+              runId: clickerRun.id,
+            },
+          });
+
+          assert.deepStrictEqual(
+            clickerSteps.map((step) => step.stepId),
+            [
+              "send_welcome",
+              "wait_two_hours",
+              "branch_clicked",
+              "tag_engaged",
+              "send_followup",
+            ]
+          );
+
+          const counts = yield* client.automations.getStepCounts({
+            params: { ...params, automationId: automation.id },
+            query: {
+              versionId: published.publishedVersionId ?? undefined,
+            },
+          });
+
+          const countByStep = new Map(
+            counts.map((item) => [item.stepId, item])
+          );
+
+          assert.strictEqual(countByStep.get("send_welcome")?.sent, 2);
+          assert.strictEqual(countByStep.get("wait_two_hours")?.waiting, 0);
+          assert.strictEqual(countByStep.get("send_followup")?.sent, 1);
+          assert.strictEqual(countByStep.get("exit_cold")?.exited, 1);
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+    test.effect(
+      "classifies machine opens on /t/o (Apple MPP, GoogleImageProxy, YahooMailProxy, and sub-2s opens) and gates email_opened and link_clicked triggers accurately",
+      () =>
+        Effect.gen(function* machineOpenAndClickTriggers() {
+          yield* startOwnClock;
+
+          const { client, domain, list, params } = yield* setUpAutomationOrg(
+            "tracking-triggers.example"
+          );
+
+          const outbox = yield* SmtpOutbox;
+          const worker = yield* QueueWorker;
+          const fetchWithClock = yield* AppFetchWithClock;
+          const sql = yield* SqlClient.SqlClient;
+
+          const humanOpenTag = yield* client.tags.create({
+            params,
+            payload: { name: "Human Opened" },
+          });
+
+          const anyOpenTag = yield* client.tags.create({
+            params,
+            payload: { name: "Any Opened" },
+          });
+
+          const specificClickTag = yield* client.tags.create({
+            params,
+            payload: { name: "Clicked Pricing" },
+          });
+
+          const anyClickTag = yield* client.tags.create({
+            params,
+            payload: { name: "Clicked Any" },
+          });
+
+          const senderAutomation = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "send_initial",
+                steps: [
+                  makeSendStep({
+                    fromEmail: `hello@${domain}`,
+                    html: '<p><a href="https://acme.example/pricing">Pricing</a> <a href="https://acme.example/docs">Docs</a></p>',
+                    id: "send_initial",
+                    nextStepId: null,
+                    subject: "Tracking Test Email",
+                    trackClicks: true,
+                    trackOpens: true,
+                  }),
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Initial Sender",
+            },
+          });
+
+          const humanOpenAutomation = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "tag_human",
+                steps: [
+                  {
+                    id: "tag_human",
+                    kind: "add_tag",
+                    nextStepId: null,
+                    tagId: humanOpenTag.id,
+                  },
+                ],
+                trigger: {
+                  excludeMachineOpens: true,
+                  kind: "email_opened",
+                  reEntry: "once",
+                },
+              },
+              name: "Human Open Trigger",
+            },
+          });
+
+          const allOpenAutomation = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "tag_all",
+                steps: [
+                  {
+                    id: "tag_all",
+                    kind: "add_tag",
+                    nextStepId: null,
+                    tagId: anyOpenTag.id,
+                  },
+                ],
+                trigger: {
+                  excludeMachineOpens: false,
+                  kind: "email_opened",
+                  reEntry: "once",
+                },
+              },
+              name: "All Open Trigger",
+            },
+          });
+
+          const pricingClickAutomation = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "tag_pricing",
+                steps: [
+                  {
+                    id: "tag_pricing",
+                    kind: "add_tag",
+                    nextStepId: null,
+                    tagId: specificClickTag.id,
+                  },
+                ],
+                trigger: {
+                  kind: "link_clicked",
+                  reEntry: "once",
+                  url: "https://acme.example/pricing",
+                },
+              },
+              name: "Pricing Click Trigger",
+            },
+          });
+
+          const anyClickAutomation = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "tag_any_click",
+                steps: [
+                  {
+                    id: "tag_any_click",
+                    kind: "add_tag",
+                    nextStepId: null,
+                    tagId: anyClickTag.id,
+                  },
+                ],
+                trigger: {
+                  kind: "link_clicked",
+                  reEntry: "once",
+                  url: null,
+                },
+              },
+              name: "Any Click Trigger",
+            },
+          });
+
+          for (const auto of [
+            senderAutomation,
+            humanOpenAutomation,
+            allOpenAutomation,
+            pricingClickAutomation,
+            anyClickAutomation,
+          ]) {
+            yield* client.automations.publish({
+              params: { ...params, automationId: auto.id },
+            });
+          }
+
+          const contactEmail = ContactEmail.make(uniqueEmail());
+
+          const contact = yield* client.contacts.create({
+            params,
+            payload: { email: contactEmail, listIds: [list.id] },
+          });
+
+          yield* worker.deliverAll;
+
+          const sent = (yield* outbox.sent).find(
+            (entry) => entry.email.to === contactEmail
+          );
+
+          assert.isDefined(sent);
+
+          const openUrl = extractOpenPixelUrl(sent?.email.html ?? "");
+          const clickUrls = extractClickUrls(sent?.email.html ?? "");
+
+          assert.strictEqual(clickUrls.length, 2);
+
+          yield* fetchWithClock(openUrl, {
+            headers: {
+              "user-agent":
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0",
+            },
+          });
+          yield* worker.deliverAll;
+
+          yield* TestClock.adjust("5 seconds");
+
+          yield* fetchWithClock(openUrl, {
+            headers: { "user-agent": "Mozilla/5.0" },
+          });
+          yield* fetchWithClock(openUrl, {
+            headers: { "user-agent": "GoogleImageProxy" },
+          });
+          yield* fetchWithClock(openUrl, {
+            headers: { "user-agent": "YahooMailProxy" },
+          });
+          yield* worker.deliverAll;
+
+          const afterMachineOpens = yield* client.contacts.get({
+            params: { ...params, contactId: contact.id },
+          });
+
+          assert.deepStrictEqual(
+            afterMachineOpens.tags.map((tag) => tag.id),
+            [anyOpenTag.id]
+          );
+
+          yield* fetchWithClock(openUrl, {
+            headers: {
+              "user-agent":
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
+            },
+          });
+          yield* worker.deliverAll;
+
+          const afterHumanOpen = yield* client.contacts.get({
+            params: { ...params, contactId: contact.id },
+          });
+
+          assert.deepStrictEqual(
+            afterHumanOpen.tags.map((tag) => tag.id).toSorted(),
+            [anyOpenTag.id, humanOpenTag.id].toSorted()
+          );
+
+          const openEvents = decodeMachineOpenRows(
+            yield* sql`
+              select automation_run_id, automation_step_id, kind, likely_machine_open
+              from delivery_events
+              where organization_id = ${params.organizationId}
+                and contact_id = ${contact.id}
+                and kind = 'opened'
+              order by id asc
+            `
+          );
+
+          assert.strictEqual(openEvents.length, 5);
+          assert.deepStrictEqual(
+            openEvents.map((row) => row.likely_machine_open),
+            [true, true, true, true, false]
+          );
+          assert.isNotNull(openEvents[0]?.automation_run_id);
+          assert.strictEqual(openEvents[0]?.automation_step_id, "send_initial");
+
+          const [pricingClickUrl, docsClickUrl] = clickUrls;
+
+          const docsRes = yield* fetchWithClock(docsClickUrl ?? assert.fail(), {
+            redirect: "manual",
+          });
+
+          assert.strictEqual(
+            docsRes.headers.get("location"),
+            "https://acme.example/docs"
+          );
+          yield* worker.deliverAll;
+
+          const afterDocsClick = yield* client.contacts.get({
+            params: { ...params, contactId: contact.id },
+          });
+
+          assert.isTrue(
+            afterDocsClick.tags.some((tag) => tag.id === anyClickTag.id)
+          );
+          assert.isFalse(
+            afterDocsClick.tags.some((tag) => tag.id === specificClickTag.id)
+          );
+
+          const pricingRes = yield* fetchWithClock(
+            pricingClickUrl ?? assert.fail(),
+            { redirect: "manual" }
+          );
+
+          assert.strictEqual(
+            pricingRes.headers.get("location"),
+            "https://acme.example/pricing"
+          );
+          yield* worker.deliverAll;
+
+          const afterPricingClick = yield* client.contacts.get({
+            params: { ...params, contactId: contact.id },
+          });
+
+          assert.isTrue(
+            afterPricingClick.tags.some((tag) => tag.id === specificClickTag.id)
+          );
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+    test.effect(
+      "enforces ADR 0026 send-time consent boundary: event_recorded sends to zero-Subscription Contacts, blocks all-unsubscribed/pending/Opt-out/Suppressed Contacts, and blocks zero-Subscription Contacts on non-Event Automations",
+      () =>
+        Effect.gen(function* consentBoundaryTest() {
+          const { client, domain, list, params } = yield* setUpAutomationOrg(
+            "consent-boundary.example"
+          );
+
+          const outbox = yield* SmtpOutbox;
+          const worker = yield* QueueWorker;
+
+          const proTag = yield* client.tags.create({
+            params,
+            payload: { name: "Pro Plan" },
+          });
+
+          const triggerTag = yield* client.tags.create({
+            params,
+            payload: { name: "Non-Event Trigger" },
+          });
+
+          const eventAutomation = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "branch_plan",
+                steps: [
+                  {
+                    condition: {
+                      kind: "event_property",
+                      operator: "eq",
+                      propertyKey: "plan",
+                      value: "pro",
+                    },
+                    id: "branch_plan",
+                    kind: "branch",
+                    noStepId: "send_onboarding",
+                    yesStepId: "tag_pro",
+                  },
+                  {
+                    id: "tag_pro",
+                    kind: "add_tag",
+                    nextStepId: "send_onboarding",
+                    tagId: proTag.id,
+                  },
+                  makeSendStep({
+                    fromEmail: `hello@${domain}`,
+                    html: "<p>Welcome to Acme onboarding!</p>",
+                    id: "send_onboarding",
+                    nextStepId: null,
+                    subject: "Event Onboarding",
+                  }),
+                ],
+                trigger: {
+                  eventName: "account.created",
+                  kind: "event_recorded",
+                  reEntry: "always",
+                },
+              },
+              name: "Event Onboarding",
+            },
+          });
+
+          const tagAutomation = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "send_tag_email",
+                steps: [
+                  makeSendStep({
+                    fromEmail: `hello@${domain}`,
+                    html: "<p>Tag triggered email</p>",
+                    id: "send_tag_email",
+                    nextStepId: null,
+                    subject: "Tag Trigger Email",
+                  }),
+                ],
+                trigger: {
+                  kind: "tag_added",
+                  reEntry: "once",
+                  tagId: triggerTag.id,
+                },
+              },
+              name: "Tag Email Flow",
+            },
+          });
+
+          yield* client.automations.publish({
+            params: { ...params, automationId: eventAutomation.id },
+          });
+          yield* client.automations.publish({
+            params: { ...params, automationId: tagAutomation.id },
+          });
+
+          const brandNewEmail = ContactEmail.make(uniqueEmail());
+
+          yield* client.events.create({
+            params,
+            payload: {
+              email: brandNewEmail,
+              name: "account.created",
+              properties: { plan: "pro" },
+            },
+          });
+
+          const unsubscribedEmail = ContactEmail.make(uniqueEmail());
+
+          const unsubContact = yield* client.contacts.create({
+            params,
+            payload: { email: unsubscribedEmail, listIds: [list.id] },
+          });
+
+          yield* client.contacts.unsubscribe({
+            params: { ...params, contactId: unsubContact.id, listId: list.id },
+          });
+
+          yield* client.events.create({
+            params,
+            payload: {
+              email: unsubscribedEmail,
+              name: "account.created",
+              properties: { plan: "free" },
+            },
+          });
+
+          const doiList = yield* client.lists.create({
+            params,
+            payload: { doubleOptIn: true, name: "Pending DOI" },
+          });
+
+          const pendingEmail = ContactEmail.make(uniqueEmail());
+
+          yield* client.contacts.create({
+            params,
+            payload: { email: pendingEmail, listIds: [doiList.id] },
+          });
+
+          yield* client.events.create({
+            params,
+            payload: {
+              email: pendingEmail,
+              name: "account.created",
+              properties: { plan: "free" },
+            },
+          });
+
+          const suppressedEmail = ContactEmail.make(uniqueEmail());
+
+          yield* client.suppressions.add({
+            params,
+            payload: { emails: [suppressedEmail] },
+          });
+
+          yield* client.events.create({
+            params,
+            payload: {
+              email: suppressedEmail,
+              name: "account.created",
+              properties: { plan: "free" },
+            },
+          });
+
+          const zeroSubForTagEmail = ContactEmail.make(uniqueEmail());
+
+          const zeroSubForTag = yield* client.contacts.create({
+            params,
+            payload: { email: zeroSubForTagEmail, listIds: [] },
+          });
+
+          yield* client.contacts.addTag({
+            params: {
+              ...params,
+              contactId: zeroSubForTag.id,
+              tagId: triggerTag.id,
+            },
+          });
+
+          yield* TestClock.withLive(worker.deliverAll);
+
+          const onboardingSent = (yield* outbox.sent).filter(
+            (entry) => entry.email.subject === "Event Onboarding"
+          );
+
+          assert.deepStrictEqual(
+            onboardingSent.map((entry) => entry.email.to),
+            [brandNewEmail]
+          );
+
+          const tagSent = (yield* outbox.sent).filter(
+            (entry) => entry.email.subject === "Tag Trigger Email"
+          );
+
+          assert.strictEqual(tagSent.length, 0);
+
+          const brandNewContacts = yield* client.contacts.list({
+            params,
+            query: { search: brandNewEmail },
+          });
+
+          const [brandNewContact] = brandNewContacts.contacts;
+
+          if (brandNewContact === undefined) {
+            assert.fail("Expected auto-created contact from event");
+          }
+
+          const brandNewDetail = yield* client.contacts.get({
+            params: { ...params, contactId: brandNewContact.id },
+          });
+
+          assert.deepStrictEqual(
+            brandNewDetail.tags.map((tag) => tag.id),
+            [proTag.id]
+          );
+        })
+    );
+
+    test.effect(
+      "pins in-flight Runs to their starting immutable version when an active Automation is edited and re-published, and enforces draft-only deletion and publish guardrails",
+      () =>
+        Effect.gen(function* immutableVersionPinning() {
+          yield* startOwnClock;
+
+          const owner = yield* ownOrganization;
+          const { client, params } = owner;
+          const outbox = yield* SmtpOutbox;
+          const worker = yield* QueueWorker;
+          const domain = "version-pinning.example";
+
+          const connection = yield* client.providerConnections.create({
+            params,
+            payload: {
+              ...FAST_SMTP,
+              from: { email: `hello@${domain}`, name: "Acme" },
+            },
+          });
+
+          const list = yield* newList(owner, "Pinning List");
+
+          const automation = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "wait_step",
+                steps: [
+                  {
+                    id: "wait_step",
+                    kind: "wait",
+                    nextStepId: "send_step",
+                    schedule: {
+                      amount: 30,
+                      kind: "duration",
+                      unit: "minutes",
+                    },
+                  },
+                  makeSendStep({
+                    fromEmail: `hello@${domain}`,
+                    html: "<p>Version 1 content</p>",
+                    id: "send_step",
+                    nextStepId: null,
+                    subject: "Version 1 Subject",
+                  }),
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Versioned Flow",
+              providerConnectionId: connection.id,
+            },
+          });
+
+          const missingDomainError = yield* client.automations
+            .publish({ params: { ...params, automationId: automation.id } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(missingDomainError._tag, "SendingDomainRequired");
+
+          yield* addReadySendingDomain(owner, domain);
+
+          const missingPostalError = yield* client.automations
+            .publish({ params: { ...params, automationId: automation.id } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(missingPostalError._tag, "PostalAddressRequired");
+
+          yield* client.organizations.updatePostalAddress({
+            params,
+            payload: { postalAddress: "14 Mill Lane\nBristol BS1 4XE" },
+          });
+
+          const v1 = yield* client.automations.publish({
+            params: { ...params, automationId: automation.id },
+          });
+
+          assert.strictEqual(v1.publishedVersion?.versionNumber, 1);
+
+          const deletePublishedErr = yield* client.automations
+            .remove({ params: { ...params, automationId: automation.id } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(deletePublishedErr._tag, "AutomationNotDraft");
+
+          const draftToDelete = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "step_exit",
+                steps: [{ id: "step_exit", kind: "exit" }],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Disposable Draft",
+            },
+          });
+
+          yield* client.automations.remove({
+            params: { ...params, automationId: draftToDelete.id },
+          });
+
+          const emailV1 = ContactEmail.make(uniqueEmail());
+
+          yield* client.contacts.create({
+            params,
+            payload: { email: emailV1, listIds: [list.id] },
+          });
+
+          yield* worker.deliverAll;
+
+          yield* client.automations.update({
+            params: { ...params, automationId: automation.id },
+            payload: {
+              definition: {
+                entryStepId: "wait_step",
+                steps: [
+                  {
+                    id: "wait_step",
+                    kind: "wait",
+                    nextStepId: "send_step",
+                    schedule: {
+                      amount: 30,
+                      kind: "duration",
+                      unit: "minutes",
+                    },
+                  },
+                  makeSendStep({
+                    fromEmail: `hello@${domain}`,
+                    html: "<p>Version 2 content</p>",
+                    id: "send_step",
+                    nextStepId: null,
+                    subject: "Version 2 Subject",
+                  }),
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Versioned Flow",
+              providerConnectionId: connection.id,
+            },
+          });
+
+          const v2 = yield* client.automations.publish({
+            params: { ...params, automationId: automation.id },
+          });
+
+          assert.strictEqual(v2.publishedVersion?.versionNumber, 2);
+
+          const emailV2 = ContactEmail.make(uniqueEmail());
+
+          yield* client.contacts.create({
+            params,
+            payload: { email: emailV2, listIds: [list.id] },
+          });
+
+          yield* worker.deliverAll;
+          yield* TestClock.adjust("35 minutes");
+          yield* worker.deliverAll;
+
+          const sent = yield* outbox.sent;
+          const sentForV1 = sent.find((entry) => entry.email.to === emailV1);
+          const sentForV2 = sent.find((entry) => entry.email.to === emailV2);
+
+          assert.strictEqual(sentForV1?.email.subject, "Version 1 Subject");
+          assert.strictEqual(sentForV2?.email.subject, "Version 2 Subject");
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+    test.effect(
+      "freezes waits on pause, ignores stale jobs while paused, catches up elapsed waits on resume, and exits waiting runs cleanly on archive",
+      () =>
+        Effect.gen(function* pauseResumeArchiveLifecycle() {
+          yield* startOwnClock;
+
+          const { client, domain, list, params } = yield* setUpAutomationOrg(
+            "pause-resume.example"
+          );
+
+          const outbox = yield* SmtpOutbox;
+          const worker = yield* QueueWorker;
+
+          const automation = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "wait_20m",
+                steps: [
+                  {
+                    id: "wait_20m",
+                    kind: "wait",
+                    nextStepId: "send_after_wait",
+                    schedule: {
+                      amount: 20,
+                      kind: "duration",
+                      unit: "minutes",
+                    },
+                  },
+                  makeSendStep({
+                    fromEmail: `hello@${domain}`,
+                    html: "<p>Post-wait message</p>",
+                    id: "send_after_wait",
+                    nextStepId: null,
+                    subject: "Post-Wait Subject",
+                  }),
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Pause Resume Flow",
+            },
+          });
+
+          yield* client.automations.publish({
+            params: { ...params, automationId: automation.id },
+          });
+
+          const firstEmail = ContactEmail.make(uniqueEmail());
+
+          yield* client.contacts.create({
+            params,
+            payload: { email: firstEmail, listIds: [list.id] },
+          });
+          yield* worker.deliverAll;
+
+          yield* TestClock.adjust("15 minutes");
+
+          const secondEmail = ContactEmail.make(uniqueEmail());
+
+          yield* client.contacts.create({
+            params,
+            payload: { email: secondEmail, listIds: [list.id] },
+          });
+          yield* worker.deliverAll;
+
+          const paused = yield* client.automations.pause({
+            params: { ...params, automationId: automation.id },
+          });
+
+          assert.strictEqual(paused.status, "paused");
+
+          const pausedRuns = yield* client.automations.listRuns({
+            params: { ...params, automationId: automation.id },
+            query: { status: "paused" },
+          });
+
+          assert.strictEqual(pausedRuns.runs.length, 2);
+
+          const pausedTriggerEmail = ContactEmail.make(uniqueEmail());
+
+          yield* client.contacts.create({
+            params,
+            payload: { email: pausedTriggerEmail, listIds: [list.id] },
+          });
+
+          yield* TestClock.adjust("10 minutes");
+          yield* worker.deliverAll;
+
+          assert.strictEqual(
+            (yield* outbox.sent).filter(
+              (entry) => entry.email.subject === "Post-Wait Subject"
+            ).length,
+            0
+          );
+
+          const apiKey = yield* client.apiKeys.create({
+            params,
+            payload: {
+              name: "Clocked Resume Key",
+              scopes: ["automations:read", "automations:write"],
+            },
+          });
+
+          const clockedClient = yield* clockedApiClient(apiKey.token);
+
+          const resumed = yield* clockedClient.automations.resume({
+            params: { ...params, automationId: automation.id },
+          });
+
+          assert.strictEqual(resumed.status, "active");
+
+          yield* worker.deliverAll;
+
+          const afterResume = (yield* outbox.sent).filter(
+            (entry) => entry.email.subject === "Post-Wait Subject"
+          );
+
+          assert.deepStrictEqual(
+            afterResume.map((entry) => entry.email.to),
+            [firstEmail]
+          );
+
+          const archived = yield* client.automations.archive({
+            params: { ...params, automationId: automation.id },
+          });
+
+          assert.strictEqual(archived.status, "archived");
+
+          const runsAfterArchive = yield* client.automations.listRuns({
+            params: { ...params, automationId: automation.id },
+            query: {},
+          });
+
+          const secondRun = runsAfterArchive.runs.find(
+            (run) => run.contactEmail === secondEmail
+          );
+
+          assert.strictEqual(secondRun?.status, "exited");
+
+          const countsAfterArchive = yield* client.automations.getStepCounts({
+            params: { ...params, automationId: automation.id },
+            query: {},
+          });
+
+          const waitCountsAfterArchive = countsAfterArchive.find(
+            (entry) => entry.stepId === "wait_20m"
+          );
+
+          assert.strictEqual(waitCountsAfterArchive?.waiting, 0);
+          assert.strictEqual(waitCountsAfterArchive?.exited, 1);
+
+          yield* TestClock.adjust("30 minutes");
+          yield* worker.deliverAll;
+
+          assert.strictEqual(
+            (yield* outbox.sent).filter(
+              (entry) => entry.email.to === secondEmail
+            ).length,
+            0
+          );
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+    test.effect(
+      "enforces re-entry policies (once, when_not_active, always capped at 10 concurrent runs), 5-hop loop guard, self-trigger guard, and once-per-run Send Step idempotency",
+      () =>
+        Effect.gen(function* reEntryLoopGuardAndIdempotency() {
+          yield* startOwnClock;
+
+          const { client, domain, list, params } = yield* setUpAutomationOrg(
+            "reentry-loop.example"
+          );
+
+          const outbox = yield* SmtpOutbox;
+          const worker = yield* QueueWorker;
+
+          const onceAuto = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "step_exit",
+                steps: [{ id: "step_exit", kind: "exit" }],
+                trigger: {
+                  eventName: "reentry.once",
+                  kind: "event_recorded",
+                  reEntry: "once",
+                },
+              },
+              name: "Re-entry Once",
+            },
+          });
+
+          const whenNotActiveAuto = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "wait_10m",
+                steps: [
+                  {
+                    id: "wait_10m",
+                    kind: "wait",
+                    nextStepId: null,
+                    schedule: {
+                      amount: 10,
+                      kind: "duration",
+                      unit: "minutes",
+                    },
+                  },
+                ],
+                trigger: {
+                  eventName: "reentry.when_not_active",
+                  kind: "event_recorded",
+                  reEntry: "when_not_active",
+                },
+              },
+              name: "Re-entry When Not Active",
+            },
+          });
+
+          const alwaysAuto = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "wait_1h",
+                steps: [
+                  {
+                    id: "wait_1h",
+                    kind: "wait",
+                    nextStepId: null,
+                    schedule: {
+                      amount: 1,
+                      kind: "duration",
+                      unit: "hours",
+                    },
+                  },
+                ],
+                trigger: {
+                  eventName: "reentry.always",
+                  kind: "event_recorded",
+                  reEntry: "always",
+                },
+              },
+              name: "Re-entry Always",
+            },
+          });
+
+          for (const auto of [onceAuto, whenNotActiveAuto, alwaysAuto]) {
+            yield* client.automations.publish({
+              params: { ...params, automationId: auto.id },
+            });
+          }
+
+          const contactEmail = ContactEmail.make(uniqueEmail());
+
+          yield* client.events.create({
+            params,
+            payload: { email: contactEmail, name: "reentry.once" },
+          });
+          yield* worker.deliverAll;
+          yield* client.events.create({
+            params,
+            payload: { email: contactEmail, name: "reentry.once" },
+          });
+          yield* worker.deliverAll;
+
+          const onceRuns = yield* client.automations.listRuns({
+            params: { ...params, automationId: onceAuto.id },
+            query: {},
+          });
+
+          assert.strictEqual(onceRuns.runs.length, 1);
+
+          yield* client.events.create({
+            params,
+            payload: { email: contactEmail, name: "reentry.when_not_active" },
+          });
+          yield* worker.deliverAll;
+          yield* client.events.create({
+            params,
+            payload: { email: contactEmail, name: "reentry.when_not_active" },
+          });
+          yield* worker.deliverAll;
+
+          const whileActiveRuns = yield* client.automations.listRuns({
+            params: { ...params, automationId: whenNotActiveAuto.id },
+            query: {},
+          });
+
+          assert.strictEqual(whileActiveRuns.runs.length, 1);
+
+          yield* TestClock.adjust("15 minutes");
+          yield* worker.deliverAll;
+
+          yield* client.events.create({
+            params,
+            payload: { email: contactEmail, name: "reentry.when_not_active" },
+          });
+          yield* worker.deliverAll;
+
+          const afterCompleteRuns = yield* client.automations.listRuns({
+            params: { ...params, automationId: whenNotActiveAuto.id },
+            query: {},
+          });
+
+          assert.strictEqual(afterCompleteRuns.runs.length, 2);
+
+          for (
+            let index = 0;
+            index < MAX_CONCURRENT_RUNS_PER_CONTACT + 2;
+            index += 1
+          ) {
+            yield* client.events.create({
+              params,
+              payload: { email: contactEmail, name: "reentry.always" },
+            });
+          }
+
+          yield* worker.deliverAll;
+
+          const alwaysRuns = yield* client.automations.listRuns({
+            params: { ...params, automationId: alwaysAuto.id },
+            query: {},
+          });
+
+          assert.strictEqual(
+            alwaysRuns.runs.length,
+            MAX_CONCURRENT_RUNS_PER_CONTACT
+          );
+
+          const hopTags = [];
+
+          for (let hop = 0; hop <= 7; hop += 1) {
+            const tag = yield* client.tags.create({
+              params,
+              payload: { name: `Hop Tag ${hop}` },
+            });
+
+            hopTags.push(tag);
+          }
+
+          const hopAutos = [];
+
+          for (let hop = 0; hop < 7; hop += 1) {
+            const fromTag = hopTags[hop] ?? assert.fail();
+            const toTag = hopTags[hop + 1] ?? assert.fail();
+
+            const hopAuto = yield* client.automations.create({
+              params,
+              payload: {
+                definition: {
+                  entryStepId: "add_next_hop",
+                  steps: [
+                    {
+                      id: "add_next_hop",
+                      kind: "add_tag",
+                      nextStepId: null,
+                      tagId: toTag.id,
+                    },
+                  ],
+                  trigger: {
+                    kind: "tag_added",
+                    reEntry: "always",
+                    tagId: fromTag.id,
+                  },
+                },
+                name: `Hop Automation ${hop}`,
+              },
+            });
+
+            yield* client.automations.publish({
+              params: { ...params, automationId: hopAuto.id },
+            });
+            hopAutos.push(hopAuto);
+          }
+
+          const selfTag = yield* client.tags.create({
+            params,
+            payload: { name: "Self Loop Tag" },
+          });
+
+          const selfAuto = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "remove_then_readd",
+                steps: [
+                  {
+                    id: "remove_then_readd",
+                    kind: "remove_tag",
+                    nextStepId: "readd_self",
+                    tagId: selfTag.id,
+                  },
+                  {
+                    id: "readd_self",
+                    kind: "add_tag",
+                    nextStepId: null,
+                    tagId: selfTag.id,
+                  },
+                ],
+                trigger: {
+                  kind: "tag_added",
+                  reEntry: "always",
+                  tagId: selfTag.id,
+                },
+              },
+              name: "Self Trigger Guard",
+            },
+          });
+
+          yield* client.automations.publish({
+            params: { ...params, automationId: selfAuto.id },
+          });
+
+          const hopContact = yield* client.contacts.create({
+            params,
+            payload: { email: uniqueEmail(), listIds: [list.id] },
+          });
+
+          yield* client.contacts.addTag({
+            params: {
+              ...params,
+              contactId: hopContact.id,
+              tagId: (hopTags[0] ?? assert.fail()).id,
+            },
+          });
+          yield* client.contacts.addTag({
+            params: {
+              ...params,
+              contactId: hopContact.id,
+              tagId: selfTag.id,
+            },
+          });
+
+          yield* worker.deliverAll;
+
+          const fifthHopRuns = yield* client.automations.listRuns({
+            params: {
+              ...params,
+              automationId: (hopAutos[5] ?? assert.fail()).id,
+            },
+            query: {},
+          });
+
+          const sixthHopRuns = yield* client.automations.listRuns({
+            params: {
+              ...params,
+              automationId: (hopAutos[6] ?? assert.fail()).id,
+            },
+            query: {},
+          });
+
+          const selfRuns = yield* client.automations.listRuns({
+            params: { ...params, automationId: selfAuto.id },
+            query: {},
+          });
+
+          assert.strictEqual(fifthHopRuns.runs.length, 1);
+          assert.strictEqual(sixthHopRuns.runs.length, 0);
+          assert.strictEqual(selfRuns.runs.length, 1);
+
+          const idempotentAuto = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "send_once",
+                steps: [
+                  makeSendStep({
+                    fromEmail: `hello@${domain}`,
+                    html: "<p>Sent strictly once</p>",
+                    id: "send_once",
+                    nextStepId: null,
+                    subject: "Idempotent Delivery",
+                  }),
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Idempotent Send",
+            },
+          });
+
+          yield* client.automations.publish({
+            params: { ...params, automationId: idempotentAuto.id },
+          });
+
+          const idemEmail = ContactEmail.make(uniqueEmail());
+
+          yield* client.contacts.create({
+            params,
+            payload: { email: idemEmail, listIds: [list.id] },
+          });
+
+          yield* worker.deliverAll;
+
+          const idemRuns = yield* client.automations.listRuns({
+            params: { ...params, automationId: idempotentAuto.id },
+            query: {},
+          });
+
+          const [idemRun] = idemRuns.runs;
+
+          if (idemRun === undefined) {
+            assert.fail("Expected idempotent run");
+          }
+
+          yield* worker.deliver(
+            new AdvanceAutomationRun({
+              expectedStepId: "send_once",
+              expectedWakeAt: null,
+              organizationId: params.organizationId,
+              runId: idemRun.id,
+            })
+          );
+
+          const idemDelivered = (yield* outbox.sent).filter(
+            (entry) =>
+              entry.email.to === idemEmail &&
+              entry.email.subject === "Idempotent Delivery"
+          );
+
+          assert.strictEqual(idemDelivered.length, 1);
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+    test.effect(
+      "refuses deleting a List with 409 ListInUse when referenced by an active or paused Automation, fires tag_removed and field_changed triggers, and handles /unsubscribe for List vs non-List Automations",
+      () =>
+        Effect.gen(function* listInUseTriggersAndUnsubscribe() {
+          yield* startOwnClock;
+
+          const { client, domain, list, params } = yield* setUpAutomationOrg(
+            "list-and-unsub.example"
+          );
+
+          const outbox = yield* SmtpOutbox;
+          const worker = yield* QueueWorker;
+          const fetchApp = yield* AppFetch;
+          const sql = yield* SqlClient.SqlClient;
+
+          const protectedList = yield* newList(
+            { client, params },
+            "Protected Trigger List"
+          );
+
+          const listAuto = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "send_first",
+                steps: [
+                  makeSendStep({
+                    fromEmail: `hello@${domain}`,
+                    html: "<p>First list email</p>",
+                    id: "send_first",
+                    nextStepId: "wait_1h",
+                    subject: "List Unsub First",
+                  }),
+                  {
+                    id: "wait_1h",
+                    kind: "wait",
+                    nextStepId: "send_second",
+                    schedule: {
+                      amount: 1,
+                      kind: "duration",
+                      unit: "hours",
+                    },
+                  },
+                  makeSendStep({
+                    fromEmail: `hello@${domain}`,
+                    html: "<p>Second list email</p>",
+                    id: "send_second",
+                    nextStepId: null,
+                    subject: "List Unsub Second",
+                  }),
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: protectedList.id,
+                  reEntry: "once",
+                },
+              },
+              name: "List Protected Flow",
+            },
+          });
+
+          const draftOnlyList = yield* newList(
+            { client, params },
+            "Draft Only List"
+          );
+
+          yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "step_exit",
+                steps: [{ id: "step_exit", kind: "exit" }],
+                trigger: {
+                  kind: "list_joined",
+                  listId: draftOnlyList.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Draft Trigger Only",
+            },
+          });
+
+          yield* client.lists.remove({
+            params: { ...params, listId: draftOnlyList.id },
+          });
+
+          yield* client.automations.publish({
+            params: { ...params, automationId: listAuto.id },
+          });
+
+          const blockedActive = yield* client.lists
+            .remove({ params: { ...params, listId: protectedList.id } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(blockedActive._tag, "ListInUse");
+
+          if (blockedActive._tag === "ListInUse") {
+            assert.deepStrictEqual(blockedActive.automations, [
+              {
+                id: listAuto.id,
+                name: "List Protected Flow",
+                status: "active",
+              },
+            ]);
+          }
+
+          yield* client.automations.pause({
+            params: { ...params, automationId: listAuto.id },
+          });
+
+          const blockedPaused = yield* client.lists
+            .remove({ params: { ...params, listId: protectedList.id } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(blockedPaused._tag, "ListInUse");
+
+          if (blockedPaused._tag === "ListInUse") {
+            assert.strictEqual(blockedPaused.automations[0]?.status, "paused");
+          }
+
+          yield* client.automations.resume({
+            params: { ...params, automationId: listAuto.id },
+          });
+
+          const listUnsubEmail = ContactEmail.make(uniqueEmail());
+
+          const listUnsubContact = yield* client.contacts.create({
+            params,
+            payload: { email: listUnsubEmail, listIds: [protectedList.id] },
+          });
+
+          yield* worker.deliverAll;
+
+          const firstListSent = (yield* outbox.sent).find(
+            (entry) =>
+              entry.email.to === listUnsubEmail &&
+              entry.email.subject === "List Unsub First"
+          );
+
+          assert.isDefined(firstListSent);
+
+          const listUnsubUrl = extractUnsubscribeUrl(
+            firstListSent?.email.headers ?? {}
+          );
+
+          const oneClickRes = yield* Effect.promise(() =>
+            fetchApp(listUnsubUrl, {
+              body: "List-Unsubscribe=One-Click",
+              headers: {
+                "content-type": "application/x-www-form-urlencoded",
+              },
+              method: "POST",
+            })
+          );
+
+          assert.strictEqual(oneClickRes.status, 200);
+
+          const contactAfterListUnsub = yield* client.contacts.get({
+            params: { ...params, contactId: listUnsubContact.id },
+          });
+
+          assert.isNull(contactAfterListUnsub.optedOutAt);
+          assert.strictEqual(
+            contactAfterListUnsub.subscriptions.find(
+              (sub) => sub.listId === protectedList.id
+            )?.status,
+            "unsubscribed"
+          );
+
+          yield* TestClock.adjust("2 hours");
+          yield* worker.deliverAll;
+
+          assert.strictEqual(
+            (yield* outbox.sent).filter(
+              (entry) =>
+                entry.email.to === listUnsubEmail &&
+                entry.email.subject === "List Unsub Second"
+            ).length,
+            0
+          );
+
+          yield* client.automations.archive({
+            params: { ...params, automationId: listAuto.id },
+          });
+
+          yield* client.lists.remove({
+            params: { ...params, listId: protectedList.id },
+          });
+
+          const nonListAuto = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "send_non_list",
+                steps: [
+                  makeSendStep({
+                    fromEmail: `hello@${domain}`,
+                    html: "<p>Event triggered email</p>",
+                    id: "send_non_list",
+                    nextStepId: null,
+                    subject: "Non-List Unsub",
+                  }),
+                ],
+                trigger: {
+                  eventName: "nonlist.unsub",
+                  kind: "event_recorded",
+                  reEntry: "once",
+                },
+              },
+              name: "Non-List Opt-Out Flow",
+            },
+          });
+
+          yield* client.automations.publish({
+            params: { ...params, automationId: nonListAuto.id },
+          });
+
+          const optOutEmail = ContactEmail.make(uniqueEmail());
+
+          const optOutContact = yield* client.contacts.create({
+            params,
+            payload: { email: optOutEmail, listIds: [list.id] },
+          });
+
+          yield* client.events.create({
+            params,
+            payload: { email: optOutEmail, name: "nonlist.unsub" },
+          });
+
+          yield* worker.deliverAll;
+
+          const nonListSent = (yield* outbox.sent).find(
+            (entry) =>
+              entry.email.to === optOutEmail &&
+              entry.email.subject === "Non-List Unsub"
+          );
+
+          assert.isDefined(nonListSent);
+
+          const nonListUnsubUrl = extractUnsubscribeUrl(
+            nonListSent?.email.headers ?? {}
+          );
+
+          const getUnsubPage = yield* Effect.promise(() =>
+            fetchApp(nonListUnsubUrl)
+          );
+
+          assert.strictEqual(getUnsubPage.status, 200);
+
+          const postUnsubPage = yield* Effect.promise(() =>
+            fetchApp(nonListUnsubUrl, {
+              body: "",
+              headers: {
+                "content-type": "application/x-www-form-urlencoded",
+              },
+              method: "POST",
+            })
+          );
+
+          assert.strictEqual(postUnsubPage.status, 200);
+
+          const contactAfterOptOut = yield* client.contacts.get({
+            params: { ...params, contactId: optOutContact.id },
+          });
+
+          assert.isNotNull(contactAfterOptOut.optedOutAt);
+
+          const unsubDeliveries = decodeDeliveryStatusRows(
+            yield* sql`
+              select complained_at, hard_bounced_at, provider_message_id, soft_bounced_at, unsubscribed_at
+              from automation_deliveries
+              where organization_id = ${params.organizationId}
+                and contact_id = ${optOutContact.id}
+            `
+          );
+
+          assert.strictEqual(unsubDeliveries.length, 1);
+          assert.isNotNull(unsubDeliveries[0]?.unsubscribed_at);
+
+          const removableTag = yield* client.tags.create({
+            params,
+            payload: { name: "Removable Trigger Tag" },
+          });
+
+          const resultTag = yield* client.tags.create({
+            params,
+            payload: { name: "Tag Removed Result" },
+          });
+
+          const tierField = yield* client.contactFields.create({
+            params,
+            payload: { key: "tier", name: "Tier", type: "text" },
+          });
+
+          const fieldResultTag = yield* client.tags.create({
+            params,
+            payload: { name: "Tier Upgraded Result" },
+          });
+
+          const tagRemovedAuto = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "attach_res",
+                steps: [
+                  {
+                    id: "attach_res",
+                    kind: "add_tag",
+                    nextStepId: null,
+                    tagId: resultTag.id,
+                  },
+                ],
+                trigger: {
+                  kind: "tag_removed",
+                  reEntry: "once",
+                  tagId: removableTag.id,
+                },
+              },
+              name: "Tag Removed Flow",
+            },
+          });
+
+          const fieldChangedAuto = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "branch_tier",
+                steps: [
+                  {
+                    condition: {
+                      fieldKey: tierField.key,
+                      kind: "field_value",
+                      operator: "eq",
+                      value: "enterprise",
+                    },
+                    id: "branch_tier",
+                    kind: "branch",
+                    noStepId: null,
+                    yesStepId: "attach_field_res",
+                  },
+                  {
+                    id: "attach_field_res",
+                    kind: "add_tag",
+                    nextStepId: null,
+                    tagId: fieldResultTag.id,
+                  },
+                ],
+                trigger: {
+                  fieldKey: tierField.key,
+                  kind: "field_changed",
+                  reEntry: "once",
+                  value: null,
+                },
+              },
+              name: "Field Changed Flow",
+            },
+          });
+
+          yield* client.automations.publish({
+            params: { ...params, automationId: tagRemovedAuto.id },
+          });
+          yield* client.automations.publish({
+            params: { ...params, automationId: fieldChangedAuto.id },
+          });
+
+          const triggerContact = yield* client.contacts.create({
+            params,
+            payload: { email: uniqueEmail(), listIds: [list.id] },
+          });
+
+          yield* client.contacts.addTag({
+            params: {
+              ...params,
+              contactId: triggerContact.id,
+              tagId: removableTag.id,
+            },
+          });
+          yield* client.contacts.removeTag({
+            params: {
+              ...params,
+              contactId: triggerContact.id,
+              tagId: removableTag.id,
+            },
+          });
+          yield* client.contacts.update({
+            params: { ...params, contactId: triggerContact.id },
+            payload: { fields: { [tierField.key]: "enterprise" } },
+          });
+
+          yield* worker.deliverAll;
+
+          const updatedTriggerContact = yield* client.contacts.get({
+            params: { ...params, contactId: triggerContact.id },
+          });
+
+          assert.deepStrictEqual(
+            updatedTriggerContact.tags.map((tag) => tag.id).toSorted(),
+            [fieldResultTag.id, resultTag.id].toSorted()
+          );
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+    test.effect(
+      "processes SES SNS hard bounces, 7-day 3-soft-bounce thresholds, and complaints for Automation deliveries and caches Sending Domain DNS checks for 15 minutes",
+      () =>
+        Effect.gen(function* sesFeedbackAndDnsCache() {
+          yield* startOwnClock;
+
+          const { client, connectionId, listId, params, url } = yield* sesSetup;
+          const sesOutbox = yield* SesOutbox;
+          const worker = yield* QueueWorker;
+          const sql = yield* SqlClient.SqlClient;
+          const zone = yield* DnsZone;
+
+          const sesAuto = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "send_ses",
+                steps: [
+                  makeSendStep({
+                    fromEmail: "hello@acme.example",
+                    fromName: "Acme SES",
+                    html: "<p>SES Automation email</p>",
+                    id: "send_ses",
+                    nextStepId: null,
+                    subject: "SES Automation",
+                  }),
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId,
+                  reEntry: "always",
+                },
+              },
+              name: "SES Feedback Flow",
+              providerConnectionId: connectionId,
+            },
+          });
+
+          yield* client.automations.publish({
+            params: { ...params, automationId: sesAuto.id },
+          });
+
+          const hardBounceEmail = ContactEmail.make(uniqueEmail());
+          const complaintEmail = ContactEmail.make(uniqueEmail());
+
+          const hardBounceContact = yield* client.contacts.create({
+            params,
+            payload: { email: hardBounceEmail, listIds: [listId] },
+          });
+
+          yield* worker.deliverAll;
+          yield* TestClock.adjust("1 second");
+
+          const complaintContact = yield* client.contacts.create({
+            params,
+            payload: { email: complaintEmail, listIds: [listId] },
+          });
+
+          yield* worker.deliverAll;
+
+          const sent = yield* sesOutbox.sent;
+
+          const hardBounceSent = sent.find(
+            (entry) => entry.email.to === hardBounceEmail
+          );
+
+          const complaintSent = sent.find(
+            (entry) => entry.email.to === complaintEmail
+          );
+
+          assert.isDefined(hardBounceSent);
+          assert.isDefined(complaintSent);
+
+          const [hardBounceDelivery] = decodeDeliveryStatusRows(
+            yield* sql`
+              select complained_at, hard_bounced_at, provider_message_id, soft_bounced_at, unsubscribed_at
+              from automation_deliveries
+              where organization_id = ${params.organizationId}
+                and contact_id = ${hardBounceContact.id}
+            `
+          );
+
+          const [complaintDelivery] = decodeDeliveryStatusRows(
+            yield* sql`
+              select complained_at, hard_bounced_at, provider_message_id, soft_bounced_at, unsubscribed_at
+              from automation_deliveries
+              where organization_id = ${params.organizationId}
+                and contact_id = ${complaintContact.id}
+            `
+          );
+
+          assert.isNotNull(hardBounceDelivery?.provider_message_id);
+          assert.isNotNull(complaintDelivery?.provider_message_id);
+
+          const hardBounceStatus = yield* postSignedSns(
+            url,
+            notification(
+              sesBounce(
+                hardBounceDelivery?.provider_message_id ?? assert.fail(),
+                "Permanent"
+              )
+            )
+          );
+
+          assert.strictEqual(hardBounceStatus, 200);
+
+          const complaintStatus = yield* postSignedSns(
+            url,
+            notification(
+              sesComplaint(
+                complaintDelivery?.provider_message_id ?? assert.fail()
+              )
+            )
+          );
+
+          assert.strictEqual(complaintStatus, 200);
+
+          const [updatedHardBounce] = decodeDeliveryStatusRows(
+            yield* sql`
+              select complained_at, hard_bounced_at, provider_message_id, soft_bounced_at, unsubscribed_at
+              from automation_deliveries
+              where organization_id = ${params.organizationId}
+                and contact_id = ${hardBounceContact.id}
+            `
+          );
+
+          const [updatedComplaint] = decodeDeliveryStatusRows(
+            yield* sql`
+              select complained_at, hard_bounced_at, provider_message_id, soft_bounced_at, unsubscribed_at
+              from automation_deliveries
+              where organization_id = ${params.organizationId}
+                and contact_id = ${complaintContact.id}
+            `
+          );
+
+          assert.isNotNull(updatedHardBounce?.hard_bounced_at);
+          assert.isNotNull(updatedComplaint?.complained_at);
+
+          const suppressions = yield* client.suppressions.list({
+            params,
+            query: {},
+          });
+
+          assert.strictEqual(
+            suppressions.suppressions.find(
+              (item) => item.email === hardBounceEmail
+            )?.reason,
+            "hard-bounce"
+          );
+          assert.strictEqual(
+            suppressions.suppressions.find(
+              (item) => item.email === complaintEmail
+            )?.reason,
+            "complaint"
+          );
+
+          yield* client.automations.pause({
+            params: { ...params, automationId: sesAuto.id },
+          });
+
+          const softBounceAuto = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "send_soft",
+                steps: [
+                  makeSendStep({
+                    fromEmail: "hello@acme.example",
+                    fromName: "Acme SES",
+                    html: "<p>Soft bounce test</p>",
+                    id: "send_soft",
+                    nextStepId: null,
+                    subject: "SES Soft Bounce",
+                  }),
+                ],
+                trigger: {
+                  eventName: "soft.bounce.trigger",
+                  kind: "event_recorded",
+                  reEntry: "always",
+                },
+              },
+              name: "SES Soft Bounce Flow",
+              providerConnectionId: connectionId,
+            },
+          });
+
+          yield* client.automations.publish({
+            params: { ...params, automationId: softBounceAuto.id },
+          });
+
+          const softEmail = ContactEmail.make(uniqueEmail());
+
+          const softContact = yield* client.contacts.create({
+            params,
+            payload: { email: softEmail, listIds: [listId] },
+          });
+
+          yield* worker.deliverAll;
+          yield* TestClock.adjust("1 second");
+
+          for (let attempt = 1; attempt <= 3; attempt += 1) {
+            yield* client.events.create({
+              params,
+              payload: { email: softEmail, name: "soft.bounce.trigger" },
+            });
+            yield* TestClock.adjust("1 minute");
+            yield* worker.deliverAll;
+          }
+
+          const softDeliveries = decodeDeliveryStatusRows(
+            yield* sql`
+              select complained_at, hard_bounced_at, provider_message_id, soft_bounced_at, unsubscribed_at
+              from automation_deliveries
+              where organization_id = ${params.organizationId}
+                and contact_id = ${softContact.id}
+              order by sent_at asc
+            `
+          );
+
+          assert.strictEqual(softDeliveries.length, 3);
+
+          const nowDate = DateTime.toDateUtc(yield* DateTime.now);
+
+          for (const delivery of softDeliveries) {
+            const status = yield* postSignedSns(
+              url,
+              notification(
+                sesBounce(
+                  delivery.provider_message_id ?? assert.fail(),
+                  "Transient"
+                ),
+                nowDate
+              )
+            );
+
+            assert.strictEqual(status, 200);
+          }
+
+          const suppressionsAfterSoft = yield* client.suppressions.list({
+            params,
+            query: {},
+          });
+
+          assert.strictEqual(
+            suppressionsAfterSoft.suppressions.find(
+              (item) => item.email === softEmail
+            )?.reason,
+            "soft-bounce"
+          );
+
+          yield* zone.set(`${READY_SELECTOR}._domainkey.acme.example`, []);
+
+          const cachedPublishAuto = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "send_cached",
+                steps: [
+                  makeSendStep({
+                    fromEmail: "hello@acme.example",
+                    html: "<p>Cached DNS check</p>",
+                    id: "send_cached",
+                    nextStepId: null,
+                    subject: "Cached DNS",
+                  }),
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId,
+                  reEntry: "once",
+                },
+              },
+              name: "Cached DNS Flow",
+              providerConnectionId: connectionId,
+            },
+          });
+
+          const apiKey = yield* client.apiKeys.create({
+            params,
+            payload: {
+              name: "DNS Cache Key",
+              scopes: ["automations:read", "automations:write"],
+            },
+          });
+
+          const clockedClient = yield* clockedApiClient(apiKey.token);
+
+          const publishedWithinCache = yield* clockedClient.automations.publish(
+            {
+              params: { ...params, automationId: cachedPublishAuto.id },
+            }
+          );
+
+          assert.strictEqual(publishedWithinCache.status, "active");
+
+          yield* TestClock.adjust("16 minutes");
+
+          const staleDnsError = yield* clockedClient.automations
+            .publish({
+              params: { ...params, automationId: cachedPublishAuto.id },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(staleDnsError._tag, "SendingDomainNotReady");
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
+  }
+);

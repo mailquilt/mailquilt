@@ -41,6 +41,18 @@ const requireAnyScope = (...anyOf: readonly [ApiKeyScope, ...ApiKeyScope[]]) =>
   ({ anyOf }) satisfies ApiKeyOperationAuth;
 
 const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
+  ["automations.archive", requireScope("automations:write")],
+  ["automations.create", requireScope("automations:write")],
+  ["automations.get", requireScope("automations:read")],
+  ["automations.getRunSteps", requireScope("automations:read")],
+  ["automations.getStepCounts", requireScope("automations:read")],
+  ["automations.list", requireScope("automations:read")],
+  ["automations.listRuns", requireScope("automations:read")],
+  ["automations.pause", requireScope("automations:write")],
+  ["automations.publish", requireScope("automations:write")],
+  ["automations.remove", requireScope("automations:write")],
+  ["automations.resume", requireScope("automations:write")],
+  ["automations.update", requireScope("automations:write")],
   ["campaigns.cancel", requireScope("campaigns:write")],
   ["campaigns.cancelSchedule", requireScope("campaigns:write")],
   ["campaigns.countRecipients", requireScope("campaigns:read")],
@@ -705,6 +717,102 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     },
   ],
   [
+    "automations.list",
+    {
+      description:
+        "Returns all Automations in the Organization with their status, Trigger kind, and latest published version summary.",
+      summary: "List Automations",
+    },
+  ],
+  [
+    "automations.create",
+    {
+      description:
+        "Creates a new draft Automation (`aut_…`) after validating its acyclic Step graph (max 50 Steps, max 60 KiB HTML per Send Step) and referenced Lists, Tags, custom fields, and Provider Connections.",
+      summary: "Create an Automation",
+    },
+  ],
+  [
+    "automations.get",
+    {
+      description:
+        "Returns one Automation with its editable draft definition and latest immutable published version (`auv_…`), if published.",
+      summary: "Get an Automation",
+    },
+  ],
+  [
+    "automations.update",
+    {
+      description:
+        "Updates an Automation's editable draft without mutating any published version; in-flight Runs remain pinned to the version they started on. Archived Automations cannot be edited.",
+      summary: "Update an Automation draft",
+    },
+  ],
+  [
+    "automations.remove",
+    {
+      description:
+        "Deletes a draft Automation that has never been published (`409 AutomationNotDraft` for published, paused, or archived Automations).",
+      summary: "Delete a draft Automation",
+    },
+  ],
+  [
+    "automations.publish",
+    {
+      description:
+        "Validates the Automation's DAG, Sending Domain DNS (15-minute cache), Organization postal address, and tracking domain (when Send Steps exist), freezes a new immutable `automation_versions` row (`auv_…`), and sets the Automation `active`.",
+      summary: "Publish an Automation",
+    },
+  ],
+  [
+    "automations.pause",
+    {
+      description:
+        "Pauses an active Automation: halts new Trigger enrollments and transitions waiting/running Runs to `paused` so waits stay frozen until resumed.",
+      summary: "Pause an Automation",
+    },
+  ],
+  [
+    "automations.resume",
+    {
+      description:
+        "Resumes a paused Automation: re-activates Triggers, moves paused Runs back to `waiting`/`running`, and reschedules or immediately catches up elapsed waits.",
+      summary: "Resume an Automation",
+    },
+  ],
+  [
+    "automations.archive",
+    {
+      description:
+        "Archives an Automation: permanently stops Triggers and exits all running, waiting, or paused Runs cleanly.",
+      summary: "Archive an Automation",
+    },
+  ],
+  [
+    "automations.listRuns",
+    {
+      description:
+        "Returns a cursor-paged list of Automation Runs (`aur_…`, 50 per page, newest first), filterable by `status`, `versionId`, and Contact `email` substring.",
+      summary: "List Automation Runs",
+    },
+  ],
+  [
+    "automations.getRunSteps",
+    {
+      description:
+        "Returns the executed Step history (`automation_run_steps`) for a single Automation Run, ordered chronologically.",
+      summary: "Get Automation Run step history",
+    },
+  ],
+  [
+    "automations.getStepCounts",
+    {
+      description:
+        "Returns per-step aggregate counts (`entered`, `waiting`, `sent`, `exited`) for the latest published version or a chosen `versionId`.",
+      summary: "Get Automation per-step counts",
+    },
+  ],
+  [
     "suppressions.list",
     {
       description:
@@ -763,7 +871,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "lists.remove",
     {
       description:
-        "Deletes a List, cascading its Subscriptions, signup form, and draft/sent/cancelled Campaign links while keeping Contacts intact. Refuses with `409 ListInUse` when referenced by any `scheduled`, `sending`, or `paused` Campaign or any saved Segment rule.",
+        "Deletes a List, cascading its Subscriptions, signup form, and draft/sent/cancelled Campaign links while keeping Contacts intact. Refuses with `409 ListInUse` when referenced by any `scheduled`, `sending`, or `paused` Campaign, any saved Segment rule, or any `active` or `paused` Automation Trigger.",
       summary: "Delete a List",
     },
   ],
@@ -1436,6 +1544,10 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   [
     "incomingWebhooks",
     "Signed Organization endpoints (`whk_…`) with HMAC presets, visual JSON-path mapping, and rolling 5-sample capture buffers.",
+  ],
+  [
+    "automations",
+    "Core Automations (`aut_…`, `auv_…`, `aur_…`): acyclic immutable versioned multi-step flows with Triggers, waits, branches, tagging, custom field updates, and send-time consent checks.",
   ],
   ["system", "Process and database health endpoints."],
 ]);

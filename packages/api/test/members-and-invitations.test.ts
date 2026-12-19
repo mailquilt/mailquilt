@@ -4,6 +4,8 @@ import { SignedTokens, signedTokensLayer } from "@repo/core";
 import { SystemMailerOutbox } from "@repo/core/testing";
 import type {
   ApiKeyId,
+  AutomationId,
+  AutomationRunId,
   CampaignId,
   ContactFieldId,
   ContactId,
@@ -25,6 +27,7 @@ import type {
   TransactionalMessageId,
 } from "@repo/domain";
 import {
+  AutomationRunIdSchema,
   INVITATION_SEND_LIMIT,
   INVITATION_SIGN_UP_LIMIT,
   InvitationIdSchema,
@@ -104,6 +107,8 @@ const inviteAndAccept = (
 
 interface RoleTarget {
   readonly apiKeyId: ApiKeyId;
+  readonly automationId: AutomationId;
+  readonly automationRunId: AutomationRunId;
   readonly organizationId: OrganizationId;
   readonly campaignId: CampaignId;
   readonly contactFieldId: ContactFieldId;
@@ -148,6 +153,7 @@ const samplePng = new Uint8Array([
 // WARNING: every endpoint under /organizations/:organizationId must declare its required role here; the coverage test fails if any endpoint is missing.
 const isDestructiveRoleEndpoint = (name: string) =>
   name.startsWith("DELETE ") ||
+  name.endsWith("/archive") ||
   name.endsWith("/cancel") ||
   name.endsWith("/send") ||
   name.endsWith("/start");
@@ -899,6 +905,104 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "member",
   },
+  "GET /api/organizations/:organizationId/automations": {
+    call: (client, { organizationId }) =>
+      client.automations.list({ params: { organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/automations": {
+    call: (client, { listId, organizationId }) =>
+      client.automations.create({
+        params: { organizationId },
+        payload: {
+          definition: {
+            entryStepId: "step_exit",
+            steps: [{ id: "step_exit", kind: "exit" }],
+            trigger: {
+              kind: "list_joined",
+              listId,
+              reEntry: "once",
+            },
+          },
+          name: "Role Created Automation",
+        },
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/automations/:automationId": {
+    call: (client, { automationId, organizationId }) =>
+      client.automations.get({ params: { automationId, organizationId } }),
+    role: "member",
+  },
+  "PUT /api/organizations/:organizationId/automations/:automationId": {
+    call: (client, { automationId, listId, organizationId }) =>
+      client.automations.update({
+        params: { automationId, organizationId },
+        payload: {
+          definition: {
+            entryStepId: "step_exit",
+            steps: [{ id: "step_exit", kind: "exit" }],
+            trigger: {
+              kind: "list_joined",
+              listId,
+              reEntry: "once",
+            },
+          },
+          name: "Role Updated Automation",
+        },
+      }),
+    role: "member",
+  },
+  "DELETE /api/organizations/:organizationId/automations/:automationId": {
+    call: (client, { automationId, organizationId }) =>
+      client.automations.remove({ params: { automationId, organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/automations/:automationId/publish": {
+    call: (client, { automationId, organizationId }) =>
+      client.automations.publish({ params: { automationId, organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/automations/:automationId/pause": {
+    call: (client, { automationId, organizationId }) =>
+      client.automations.pause({ params: { automationId, organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/automations/:automationId/resume": {
+    call: (client, { automationId, organizationId }) =>
+      client.automations.resume({ params: { automationId, organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/automations/:automationId/archive": {
+    call: (client, { automationId, organizationId }) =>
+      client.automations.archive({ params: { automationId, organizationId } }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/automations/:automationId/runs": {
+    call: (client, { automationId, organizationId }) =>
+      client.automations.listRuns({
+        params: { automationId, organizationId },
+        query: {},
+      }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/automations/:automationId/runs/:runId/steps":
+    {
+      call: (client, { automationId, automationRunId, organizationId }) =>
+        client.automations.getRunSteps({
+          params: { automationId, organizationId, runId: automationRunId },
+        }),
+      role: "member",
+    },
+  "GET /api/organizations/:organizationId/automations/:automationId/step-counts":
+    {
+      call: (client, { automationId, organizationId }) =>
+        client.automations.getStepCounts({
+          params: { automationId, organizationId },
+          query: {},
+        }),
+      role: "member",
+    },
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
     {
       call: (client, { organizationId, providerConnectionId }) =>
@@ -1092,6 +1196,252 @@ const TENANT_ENDPOINT_ROLES = {
   string,
   { readonly role: Role; readonly call: EndpointCall }
 >;
+
+const roleBlockedTags = new Set([
+  "InsufficientRole",
+  "OrganizationNotFound",
+  "SignInRequired",
+  "HttpClientError",
+]);
+
+const runRefused = (
+  call: EndpointCall,
+  client: Client,
+  roleTarget: RoleTarget
+) => Effect.flip(call(client, roleTarget));
+
+const assertRoleAllowed = (
+  roleLabel: string,
+  name: string,
+  call: EndpointCall,
+  client: Client,
+  roleTarget: RoleTarget
+) =>
+  Effect.gen(function* verifyAllowed() {
+    const outcome = yield* Effect.result(call(client, roleTarget));
+
+    if (outcome._tag === "Failure") {
+      assert.isFalse(
+        roleBlockedTags.has(outcome.failure._tag),
+        `${roleLabel} should be allowed ${name}, but failed with ${outcome.failure._tag}`
+      );
+    }
+  });
+
+const runAllowedTier = (
+  roleLabel: string,
+  tierEntries: readonly (readonly [string, { readonly call: EndpointCall }])[],
+  client: Client,
+  target: RoleTarget,
+  lastKey?: string
+) =>
+  Effect.gen(function* runTier() {
+    const nonDestructive = tierEntries.filter(
+      ([name]) => name !== lastKey && !isDestructiveRoleEndpoint(name)
+    );
+
+    const destructive = tierEntries.filter(
+      ([name]) => name !== lastKey && isDestructiveRoleEndpoint(name)
+    );
+
+    yield* Effect.forEach(
+      nonDestructive,
+      ([name, { call }]) =>
+        assertRoleAllowed(roleLabel, name, call, client, target),
+      { concurrency: 8 }
+    );
+
+    for (const [name, { call }] of destructive) {
+      yield* assertRoleAllowed(roleLabel, name, call, client, target);
+    }
+
+    if (lastKey !== undefined) {
+      const lastEntry = tierEntries.find(([name]) => name === lastKey);
+
+      if (lastEntry !== undefined) {
+        yield* assertRoleAllowed(
+          roleLabel,
+          lastEntry[0],
+          lastEntry[1].call,
+          client,
+          target
+        );
+      }
+    }
+  });
+
+const setupRoleMatrixTarget = (
+  owner: Client,
+  organizationId: OrganizationId,
+  memberId: MemberId
+) =>
+  Effect.gen(function* buildRoleMatrixTarget() {
+    const params = { organizationId };
+
+    const [
+      list,
+      tag,
+      segment,
+      contactField,
+      contactImport,
+      connection,
+      sendingDomain,
+      setupSession,
+      _addedSuppression,
+      pendingInvite,
+      createdApiKey,
+      image,
+      template,
+      incomingWebhook,
+    ] = yield* Effect.all(
+      [
+        owner.lists.create({
+          params,
+          payload: { name: "News" },
+        }),
+        owner.tags.create({
+          params,
+          payload: { name: "Role Tag" },
+        }),
+        owner.segments.create({
+          params,
+          payload: {
+            definition: {
+              match: "all",
+              rules: [{ kind: "opted_out", operator: "eq", value: false }],
+            },
+            name: "Role Segment",
+          },
+        }),
+        owner.contactFields.create({
+          params,
+          payload: { key: "company", name: "Company", type: "text" },
+        }),
+        owner.contactImports.upload({
+          params,
+          payload: Stream.make(
+            new TextEncoder().encode(`email\n${uniqueEmail()}\n`)
+          ),
+          query: { filename: "members.csv" },
+        }),
+        owner.providerConnections.create({
+          params,
+          payload: sampleSmtp,
+        }),
+        owner.sendingDomains.create({
+          params,
+          payload: { dkimSelectors: ["s1"], domain: "acme.example" },
+        }),
+        owner.providerConnections.createSesSetupSession({
+          params,
+          payload: { region: "eu-west-1" },
+        }),
+        owner.suppressions.add({
+          params,
+          payload: { emails: [uniqueEmail()] },
+        }),
+        owner.invitations.create({
+          params,
+          payload: { email: uniqueEmail(), role: "member" },
+        }),
+        owner.apiKeys.create({
+          params,
+          payload: { name: "Role test key", scopes: ["contacts:read"] },
+        }),
+        owner.images.upload({
+          params,
+          payload: Stream.make(samplePng),
+          query: { filename: "banner.png" },
+        }),
+        owner.templates.create({
+          params,
+          payload: {
+            format: "html",
+            html: "<p>Role test</p>",
+            name: "Role test",
+            subject: "Role test",
+          },
+        }),
+        owner.incomingWebhooks.create({
+          params,
+          payload: {
+            authMode: "hmac-typeform",
+            name: "Role Setup Hook",
+            secret: Redacted.make("role_setup_secret"),
+          },
+        }),
+      ],
+      { concurrency: 8 }
+    );
+
+    const [contact, campaign, suppressionsPage, automation] = yield* Effect.all(
+      [
+        owner.contacts.create({
+          params,
+          payload: { email: uniqueEmail(), listIds: [list.id] },
+        }),
+        owner.campaigns.create({
+          params,
+          payload: {
+            ...sampleCampaign,
+            excludedListIds: [],
+            listIds: [list.id],
+            providerConnectionId: connection.id,
+          },
+        }),
+        owner.suppressions.list({
+          params,
+          query: {},
+        }),
+        owner.automations.create({
+          params,
+          payload: {
+            definition: {
+              entryStepId: "step_exit",
+              steps: [{ id: "step_exit", kind: "exit" }],
+              trigger: {
+                kind: "list_joined",
+                listId: list.id,
+                reEntry: "once",
+              },
+            },
+            name: "Role Setup Automation",
+          },
+        }),
+      ],
+      { concurrency: 4 }
+    );
+
+    const [suppression] = suppressionsPage.suppressions;
+
+    return {
+      apiKeyId: createdApiKey.apiKey.id,
+      automationId: automation.id,
+      automationRunId: AutomationRunIdSchema.make(
+        "aur_01h455vb4pex5vsknk084sn02q"
+      ),
+      campaignId: campaign.id,
+      contactFieldId: contactField.id,
+      contactId: contact.id,
+      contactImportId: contactImport.id,
+      imageId: image.id,
+      incomingWebhookId: incomingWebhook.id,
+      invitationId: pendingInvite.id,
+      listId: list.id,
+      memberId,
+      organizationId,
+      providerConnectionId: connection.id,
+      segmentId: segment.id,
+      sendingDomainId: sendingDomain.id,
+      setupSessionId: setupSession.id,
+      suppressionId: suppression?.id ?? assert.fail(),
+      tagId: tag.id,
+      templateId: template.id,
+      transactionalMessageId: TransactionalMessageIdSchema.make(
+        "trx_01h455vb4pex5vsknk084sn02q"
+      ),
+    } satisfies RoleTarget;
+  });
 
 layer(TestApp, { timeout: "2 minutes" })(
   "Members, invitations and roles",
@@ -1799,9 +2149,9 @@ layer(TestApp, { timeout: "2 minutes" })(
     );
 
     test.effect(
-      "every tenant endpoint declares its required role and enforces it",
+      "every tenant endpoint declares its required role and refuses lower roles",
       () =>
-        Effect.gen(function* enforceRoleMatrix() {
+        Effect.gen(function* enforceRoleRefusals() {
           const declared: string[] = [];
 
           HttpApi.reflect(MailquiltApi, {
@@ -1824,295 +2174,132 @@ layer(TestApp, { timeout: "2 minutes" })(
           const owner = yield* signedInClient;
 
           const organization = yield* owner.organizations.create({
-            payload: { name: "Acme" },
+            payload: { name: "Acme Refusals" },
           });
 
-          const organizationId = organization.id;
-          const params = { organizationId };
-
-          const list = yield* owner.lists.create({
-            params,
-            payload: { name: "News" },
-          });
-
-          const tag = yield* owner.tags.create({
-            params,
-            payload: { name: "Role Tag" },
-          });
-
-          const segment = yield* owner.segments.create({
-            params,
-            payload: {
-              definition: {
-                match: "all",
-                rules: [{ kind: "opted_out", operator: "eq", value: false }],
-              },
-              name: "Role Segment",
-            },
-          });
-
-          const contactField = yield* owner.contactFields.create({
-            params,
-            payload: { key: "company", name: "Company", type: "text" },
-          });
-
-          const contactImport = yield* owner.contactImports.upload({
-            params,
-            payload: Stream.make(
-              new TextEncoder().encode(`email\n${uniqueEmail()}\n`)
-            ),
-            query: { filename: "members.csv" },
-          });
-
-          const contact = yield* owner.contacts.create({
-            params,
-            payload: { email: uniqueEmail(), listIds: [list.id] },
-          });
-
-          const connection = yield* owner.providerConnections.create({
-            params,
-            payload: sampleSmtp,
-          });
-
-          const campaign = yield* owner.campaigns.create({
-            params,
-            payload: {
-              ...sampleCampaign,
-              excludedListIds: [],
-              listIds: [list.id],
-              providerConnectionId: connection.id,
-            },
-          });
-
-          const sendingDomain = yield* owner.sendingDomains.create({
-            params,
-            payload: { dkimSelectors: ["s1"], domain: "acme.example" },
-          });
-
-          const setupSession =
-            yield* owner.providerConnections.createSesSetupSession({
-              params,
-              payload: { region: "eu-west-1" },
-            });
-
-          yield* owner.suppressions.add({
-            params,
-            payload: { emails: [uniqueEmail()] },
-          });
-
-          const [suppression] = (yield* owner.suppressions.list({
-            params,
-            query: {},
-          })).suppressions;
-
-          const adminUser = yield* inviteAndAccept(
-            owner,
-            organizationId,
-            "admin"
+          const [adminUser, memberUser] = yield* Effect.all(
+            [
+              inviteAndAccept(owner, organization.id, "admin"),
+              inviteAndAccept(owner, organization.id, "member"),
+            ],
+            { concurrency: 2 }
           );
 
-          const memberUser = yield* inviteAndAccept(
+          const target = yield* setupRoleMatrixTarget(
             owner,
-            organizationId,
-            "member"
+            organization.id,
+            memberUser.member.id
           );
 
-          const pendingInvite = yield* owner.invitations.create({
-            params,
-            payload: { email: uniqueEmail(), role: "member" },
-          });
+          const entries = Object.entries(TENANT_ENDPOINT_ROLES);
 
-          const createdApiKey = yield* owner.apiKeys.create({
-            params,
-            payload: { name: "Role test key", scopes: ["contacts:read"] },
-          });
-
-          const image = yield* owner.images.upload({
-            params,
-            payload: Stream.make(samplePng),
-            query: { filename: "banner.png" },
-          });
-
-          const template = yield* owner.templates.create({
-            params,
-            payload: {
-              format: "html",
-              html: "<p>Role test</p>",
-              name: "Role test",
-              subject: "Role test",
-            },
-          });
-
-          const incomingWebhook = yield* owner.incomingWebhooks.create({
-            params,
-            payload: {
-              authMode: "hmac-typeform",
-              name: "Role Setup Hook",
-              secret: Redacted.make("role_setup_secret"),
-            },
-          });
-
-          const target: RoleTarget = {
-            apiKeyId: createdApiKey.apiKey.id,
-            campaignId: campaign.id,
-            contactFieldId: contactField.id,
-            contactId: contact.id,
-            contactImportId: contactImport.id,
-            imageId: image.id,
-            incomingWebhookId: incomingWebhook.id,
-            invitationId: pendingInvite.id,
-            listId: list.id,
-            memberId: memberUser.member.id,
-            organizationId,
-            providerConnectionId: connection.id,
-            segmentId: segment.id,
-            sendingDomainId: sendingDomain.id,
-            setupSessionId: setupSession.id,
-            suppressionId: suppression?.id ?? assert.fail(),
-            tagId: tag.id,
-            templateId: template.id,
-            transactionalMessageId: TransactionalMessageIdSchema.make(
-              "trx_01h455vb4pex5vsknk084sn02q"
-            ),
-          };
-
-          const runRefused = (
-            call: EndpointCall,
-            client: Client,
-            roleTarget: RoleTarget
-          ) => Effect.flip(call(client, roleTarget));
-
-          const memberRefusedEntries = Object.entries(
-            TENANT_ENDPOINT_ROLES
-          ).filter(([, { role }]) => role === "admin" || role === "owner");
+          const refusalChecks = [
+            ...entries
+              .filter(([, { role }]) => role === "admin" || role === "owner")
+              .map(([name, { call }]) => ({
+                call,
+                client: memberUser.client,
+                label: "member",
+                name,
+              })),
+            ...entries
+              .filter(([, { role }]) => role === "owner")
+              .map(([name, { call }]) => ({
+                call,
+                client: adminUser.client,
+                label: "admin",
+                name,
+              })),
+          ];
 
           yield* Effect.forEach(
-            memberRefusedEntries,
-            ([name, { call }]) =>
-              Effect.gen(function* verifyMemberRefused() {
-                const error = yield* runRefused(
-                  call,
-                  memberUser.client,
-                  target
-                );
+            refusalChecks,
+            ({ call, client, label, name }) =>
+              Effect.gen(function* verifyRefused() {
+                const error = yield* runRefused(call, client, target);
 
                 assert.strictEqual(
                   error._tag,
                   "InsufficientRole",
-                  `member should be refused ${name}`
+                  `${label} should be refused ${name}`
                 );
               }),
             { concurrency: 8 }
           );
+        })
+    );
 
-          const adminRefusedEntries = Object.entries(
-            TENANT_ENDPOINT_ROLES
-          ).filter(([, { role }]) => role === "owner");
+    test.effect("every member-role tenant endpoint allows a member", () =>
+      Effect.gen(function* enforceMemberAllowed() {
+        const owner = yield* signedInClient;
 
-          yield* Effect.forEach(
-            adminRefusedEntries,
-            ([name, { call }]) =>
-              Effect.gen(function* verifyAdminRefused() {
-                const error = yield* runRefused(call, adminUser.client, target);
+        const organization = yield* owner.organizations.create({
+          payload: { name: "Acme Member Allowed" },
+        });
 
-                assert.strictEqual(
-                  error._tag,
-                  "InsufficientRole",
-                  `admin should be refused ${name}`
-                );
-              }),
-            { concurrency: 8 }
+        const memberUser = yield* inviteAndAccept(
+          owner,
+          organization.id,
+          "member"
+        );
+
+        const target = yield* setupRoleMatrixTarget(
+          owner,
+          organization.id,
+          memberUser.member.id
+        );
+
+        const memberEntries = Object.entries(TENANT_ENDPOINT_ROLES).filter(
+          ([, { role }]) => role === "member"
+        );
+
+        yield* runAllowedTier(
+          "member",
+          memberEntries,
+          memberUser.client,
+          target
+        );
+      })
+    );
+
+    test.effect(
+      "every admin- and owner-role tenant endpoint allows its declared minimum role",
+      () =>
+        Effect.gen(function* enforceAdminAndOwnerAllowed() {
+          const owner = yield* signedInClient;
+
+          const organization = yield* owner.organizations.create({
+            payload: { name: "Acme Admin Owner Allowed" },
+          });
+
+          const [adminUser, memberUser] = yield* Effect.all(
+            [
+              inviteAndAccept(owner, organization.id, "admin"),
+              inviteAndAccept(owner, organization.id, "member"),
+            ],
+            { concurrency: 2 }
           );
 
-          const roleBlockedTags = new Set([
-            "InsufficientRole",
-            "OrganizationNotFound",
-            "SignInRequired",
-            "HttpClientError",
-          ]);
-
-          const assertRoleAllowed = (
-            roleLabel: string,
-            name: string,
-            call: EndpointCall,
-            client: Client,
-            roleTarget: RoleTarget
-          ) =>
-            Effect.gen(function* verifyAllowed() {
-              const outcome = yield* Effect.result(call(client, roleTarget));
-
-              if (outcome._tag === "Failure") {
-                assert.isFalse(
-                  roleBlockedTags.has(outcome.failure._tag),
-                  `${roleLabel} should be allowed ${name}, but failed with ${outcome.failure._tag}`
-                );
-              }
-            });
-
-          const runAllowedTier = (
-            roleLabel: string,
-            tierEntries: readonly (readonly [
-              string,
-              { readonly call: EndpointCall },
-            ])[],
-            client: Client,
-            lastKey?: string
-          ) =>
-            Effect.gen(function* runTier() {
-              const nonDestructive = tierEntries.filter(
-                ([name]) => name !== lastKey && !isDestructiveRoleEndpoint(name)
-              );
-
-              const destructive = tierEntries.filter(
-                ([name]) => name !== lastKey && isDestructiveRoleEndpoint(name)
-              );
-
-              yield* Effect.forEach(
-                nonDestructive,
-                ([name, { call }]) =>
-                  assertRoleAllowed(roleLabel, name, call, client, target),
-                { concurrency: 8 }
-              );
-
-              for (const [name, { call }] of destructive) {
-                yield* assertRoleAllowed(roleLabel, name, call, client, target);
-              }
-
-              if (lastKey !== undefined) {
-                const lastEntry = tierEntries.find(
-                  ([name]) => name === lastKey
-                );
-
-                if (lastEntry !== undefined) {
-                  yield* assertRoleAllowed(
-                    roleLabel,
-                    lastEntry[0],
-                    lastEntry[1].call,
-                    client,
-                    target
-                  );
-                }
-              }
-            });
+          const target = yield* setupRoleMatrixTarget(
+            owner,
+            organization.id,
+            memberUser.member.id
+          );
 
           const entries = Object.entries(TENANT_ENDPOINT_ROLES);
 
           yield* runAllowedTier(
-            "member",
-            entries.filter(([, { role }]) => role === "member"),
-            memberUser.client
-          );
-
-          yield* runAllowedTier(
             "admin",
             entries.filter(([, { role }]) => role === "admin"),
-            adminUser.client
+            adminUser.client,
+            target
           );
 
           yield* runAllowedTier(
             "owner",
             entries.filter(([, { role }]) => role === "owner"),
             owner,
+            target,
             "DELETE /api/organizations/:organizationId"
           );
         })

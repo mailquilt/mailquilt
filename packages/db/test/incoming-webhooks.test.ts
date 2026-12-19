@@ -18,10 +18,9 @@ import { SqlClient } from "effect/sql";
 
 import { DatabaseLive } from "../src/database.ts";
 import { IncomingWebhooksLive } from "../src/incoming-webhooks.ts";
-import { migrateDatabase } from "../src/migrate.ts";
 import { OrganizationsLive } from "../src/organizations.ts";
 import { RateLimiterLive } from "../src/rate-limiter.ts";
-import { emptyDatabase, PostgresLive } from "./postgres.ts";
+import { migratedDatabase, PostgresLive } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_wh_owner");
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -31,12 +30,10 @@ const TEST_KEYS = Redacted.make(
 );
 
 const setupDatabase = Effect.gen(function* setupWebhookDb() {
-  const url = yield* emptyDatabase;
+  const url = yield* migratedDatabase;
   const pg = PgClient.layer({ url: Redacted.make(url) });
   const database = DatabaseLive.pipe(Layer.provideMerge(pg));
   const cipher = credentialCipherLayer(TEST_KEYS);
-
-  yield* migrateDatabase.pipe(Effect.provide(database));
 
   yield* Effect.gen(function* seedOrg() {
     const sql = yield* SqlClient.SqlClient;

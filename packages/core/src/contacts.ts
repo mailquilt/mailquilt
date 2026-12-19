@@ -22,6 +22,7 @@ import { formatContactCsvHeader, formatContactCsvRows } from "@repo/domain";
 import { Context, Effect, Option, Stream } from "effect";
 
 import { checkContactEmail } from "./address-checks.ts";
+import { emitAutomationTrigger } from "./automation-triggers.ts";
 import { ContactFields } from "./contact-fields.ts";
 import { currentConsentActor } from "./current-membership.ts";
 import type { MembershipActor } from "./current-membership.ts";
@@ -244,7 +245,7 @@ export const createContact = (
     const settings = yield* organizations.addressCheckSettings;
     const addressFlags = yield* checkContactEmail(email, settings, "api");
 
-    return yield* contacts.create(
+    const created = yield* contacts.create(
       email,
       lists,
       fields,
@@ -264,6 +265,29 @@ export const createContact = (
             ),
       source
     );
+
+    for (const subscription of created.subscriptions) {
+      if (subscription.status === "subscribed") {
+        yield* emitAutomationTrigger({
+          contactId: created.id,
+          kind: "list_joined",
+          listId: subscription.listId,
+        });
+      }
+    }
+
+    for (const [fieldKey, value] of Object.entries(fields)) {
+      if (value !== null && value !== undefined) {
+        yield* emitAutomationTrigger({
+          contactId: created.id,
+          fieldKey,
+          kind: "field_changed",
+          value: created.fields[fieldKey] ?? null,
+        });
+      }
+    }
+
+    return created;
   });
 
 /** Returns one Contact in the Organization this request acts in. */
@@ -299,23 +323,38 @@ export const updateContact = (id: ContactId, changes: ContactChanges) =>
   Effect.gen(function* updateOrganizationContact() {
     const contacts = yield* Contacts;
 
+    let updated: Contact;
+
     if (changes.email === undefined) {
-      return yield* contacts.update(id, changes);
+      updated = yield* contacts.update(id, changes);
+    } else {
+      const organizations = yield* Organizations;
+      const settings = yield* organizations.addressCheckSettings;
+
+      const addressFlags = yield* checkContactEmail(
+        changes.email,
+        settings,
+        "api"
+      );
+
+      updated = yield* contacts.update(id, {
+        ...changes,
+        addressFlags,
+      });
     }
 
-    const organizations = yield* Organizations;
-    const settings = yield* organizations.addressCheckSettings;
+    if (changes.fields !== undefined) {
+      for (const fieldKey of Object.keys(changes.fields)) {
+        yield* emitAutomationTrigger({
+          contactId: updated.id,
+          fieldKey,
+          kind: "field_changed",
+          value: updated.fields[fieldKey] ?? null,
+        });
+      }
+    }
 
-    const addressFlags = yield* checkContactEmail(
-      changes.email,
-      settings,
-      "api"
-    );
-
-    return yield* contacts.update(id, {
-      ...changes,
-      addressFlags,
-    });
+    return updated;
   });
 
 /** Manually unsubscribes a Contact from a List in the Organization this request acts in. */

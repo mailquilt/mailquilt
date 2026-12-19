@@ -42,10 +42,11 @@ export const ConfirmationsLive = Layer.effect(
 
     return {
       // WARNING: lock the Contact row before touching Subscriptions to match `PreferencesLive.subscribe` and prevent 40P01 deadlocks; confirming a pending Subscription, recording consent, and lifting an Opt-out happen together in one transaction.
-      confirm: (listId, contactId, proof = EMPTY_CONSENT_PROOF) =>
+      confirm: (listId, contactId, rawProof, onConfirmed) =>
         db
           .transaction(() =>
             Effect.gen(function* confirmSubscription() {
+              const proof = rawProof ?? EMPTY_CONSENT_PROOF;
               const organization = yield* currentOrganizationId;
 
               const [contact] = yield* db
@@ -154,6 +155,10 @@ export const ConfirmationsLive = Layer.effect(
               });
 
               yield* db.insert(contactConsentEvents).values(events);
+
+              if (onConfirmed !== undefined) {
+                yield* onConfirmed();
+              }
             })
           )
           .pipe(Effect.orDie),

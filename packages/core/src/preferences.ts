@@ -7,6 +7,7 @@ import {
 import type { ConsentProof, ContactId, ListId } from "@repo/domain";
 import { Context, Effect, Option, Schema } from "effect";
 
+import { emitAutomationTrigger } from "./automation-triggers.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "./current-organization.ts";
 import { InvalidToken } from "./invalid-token.ts";
@@ -54,7 +55,8 @@ export class Preferences extends Context.Service<
     readonly subscribe: (
       contactId: ContactId,
       listId: ListId,
-      proof?: ConsentProof
+      proof?: ConsentProof,
+      onSubscribed?: () => Effect.Effect<void>
     ) => Effect.Effect<void, never, CurrentOrganizationTag>;
     /** Unsubscribes the Contact from one of their Lists. */
     readonly unsubscribe: (
@@ -131,7 +133,38 @@ const changeList =
     });
 
 /** Subscribes the link's Contact to one of their Lists, lifting an Opt-out. */
-export const subscribeToList = changeList("subscribe");
+export const subscribeToList = (
+  token: string,
+  list: string,
+  proof: ConsentProof = EMPTY_CONSENT_PROOF
+) =>
+  Effect.gen(function* subscribeFromPreferences() {
+    const target = yield* targetOf(token);
+
+    const listId = yield* decodeListId(list).pipe(
+      Effect.mapError(() => new InvalidToken())
+    );
+
+    const preferences = yield* Preferences;
+    let subscribed = false;
+
+    yield* foundFor(target);
+    yield* preferences
+      .subscribe(target.contactId, listId, proof, () =>
+        Effect.sync(() => {
+          subscribed = true;
+        })
+      )
+      .pipe(inOrganizationOf(target));
+
+    if (subscribed) {
+      yield* emitAutomationTrigger({
+        contactId: target.contactId,
+        kind: "list_joined",
+        listId,
+      }).pipe(inOrganizationOf(target));
+    }
+  });
 
 /** Unsubscribes the link's Contact from one of their Lists. */
 export const unsubscribeFromList = changeList("unsubscribe");

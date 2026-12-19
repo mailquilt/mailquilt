@@ -20,6 +20,18 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   string,
   readonly ApiKeyScope[]
 > = new Map([
+  ["automations.archive", ["automations:write"]],
+  ["automations.create", ["automations:write"]],
+  ["automations.get", ["automations:read"]],
+  ["automations.getRunSteps", ["automations:read"]],
+  ["automations.getStepCounts", ["automations:read"]],
+  ["automations.list", ["automations:read"]],
+  ["automations.listRuns", ["automations:read"]],
+  ["automations.pause", ["automations:write"]],
+  ["automations.publish", ["automations:write"]],
+  ["automations.remove", ["automations:write"]],
+  ["automations.resume", ["automations:write"]],
+  ["automations.update", ["automations:write"]],
   ["campaigns.cancel", ["campaigns:write"]],
   ["campaigns.cancelSchedule", ["campaigns:write"]],
   ["campaigns.countRecipients", ["campaigns:read"]],

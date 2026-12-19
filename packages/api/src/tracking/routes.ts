@@ -79,7 +79,9 @@ const trackOpen = Effect.gen(function* handleTrackOpen() {
             return Effect.succeed(openNotFound());
           }
 
-          return recordVerifiedOpen(target).pipe(
+          const userAgent = request.headers["user-agent"] ?? null;
+
+          return recordVerifiedOpen(target, { userAgent }).pipe(
             Effect.catchDefect((defect) =>
               logTrackingFailure("open", Cause.die(defect))
             ),

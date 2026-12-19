@@ -331,6 +331,7 @@ describe("list detail page", () => {
         HttpResponse.json(
           {
             _tag: "ListInUse",
+            automations: [],
             campaigns: [
               {
                 id: "cmp_01h455vb4pex5vsknk084sn02q",

@@ -29,10 +29,9 @@ import { TestClock } from "effect/testing";
 
 import { ContactImportsLive, streamCsvUpload } from "../src/contact-imports.ts";
 import { DatabaseLive } from "../src/database.ts";
-import { migrateDatabase } from "../src/migrate.ts";
 import { OrganizationsLive } from "../src/organizations.ts";
 import { RateLimiterLive } from "../src/rate-limiter.ts";
-import { emptyDatabase, PostgresLive } from "./postgres.ts";
+import { migratedDatabase, PostgresLive } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_import_owner");
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -48,12 +47,10 @@ const buildCsvLines = (start: number, count: number) => {
 };
 
 const setupContactImportsDatabase = Effect.gen(function* setupDb() {
-  const url = yield* emptyDatabase;
+  const url = yield* migratedDatabase;
   const pg = PgClient.layer({ url: Redacted.make(url) });
   const observerPg = PgClient.layer({ url: Redacted.make(url) });
   const database = DatabaseLive.pipe(Layer.provideMerge(pg));
-
-  yield* migrateDatabase.pipe(Effect.provide(database));
 
   yield* Effect.gen(function* seedOrgAndMember() {
     const sql = yield* SqlClient.SqlClient;

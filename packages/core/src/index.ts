@@ -1,3 +1,31 @@
+export { AdvanceAutomationRun } from "./advance-automation-run.ts";
+
+export {
+  archiveAutomation,
+  Automations,
+  createAutomation,
+  deleteAutomation,
+  getAutomation,
+  getAutomationRunSteps,
+  getAutomationStepCounts,
+  listAutomationRuns,
+  listAutomations,
+  pauseAutomation,
+  publishAutomation,
+  resumeAutomation,
+  updateAutomation,
+} from "./automations.ts";
+
+export type {
+  AutomationTriggerSignal,
+  EnrolledAutomationRun,
+  LoadedAutomationRun,
+  MutationStepOutcome,
+  PublishAutomationResult,
+  ResumedAutomationRun,
+  SendStepClaimResult,
+} from "./automations.ts";
+
 export { AddressVerifier, builtInAddressFlags } from "./address-verifier.ts";
 
 export type { AddressVerificationVerdict } from "./address-verifier.ts";
@@ -572,6 +600,8 @@ export {
   verifyClickToken,
   verifyOpenToken,
 } from "./tracking.ts";
+
+export type { OpenTrackingContext, RecordedOpenResult } from "./tracking.ts";
 
 export { Telemetry } from "./telemetry-port.ts";
 

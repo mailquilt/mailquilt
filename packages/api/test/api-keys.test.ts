@@ -93,6 +93,10 @@ const API_ENDPOINT_AUTH = {
   "DELETE /api/organizations/:organizationId/api-keys/:apiKeyId": {
     access: "session-only",
   },
+  "DELETE /api/organizations/:organizationId/automations/:automationId": {
+    access: "api-key",
+    scopes: ["automations:write"],
+  },
   "DELETE /api/organizations/:organizationId/campaigns/:campaignId/schedule": {
     access: "api-key",
     scopes: ["campaigns:write"],
@@ -157,6 +161,28 @@ const API_ENDPOINT_AUTH = {
   "GET /api/organizations/:organizationId/api-keys": {
     access: "session-only",
   },
+  "GET /api/organizations/:organizationId/automations": {
+    access: "api-key",
+    scopes: ["automations:read"],
+  },
+  "GET /api/organizations/:organizationId/automations/:automationId": {
+    access: "api-key",
+    scopes: ["automations:read"],
+  },
+  "GET /api/organizations/:organizationId/automations/:automationId/runs": {
+    access: "api-key",
+    scopes: ["automations:read"],
+  },
+  "GET /api/organizations/:organizationId/automations/:automationId/runs/:runId/steps":
+    {
+      access: "api-key",
+      scopes: ["automations:read"],
+    },
+  "GET /api/organizations/:organizationId/automations/:automationId/step-counts":
+    {
+      access: "api-key",
+      scopes: ["automations:read"],
+    },
   "GET /api/organizations/:organizationId/campaigns": {
     access: "api-key",
     scopes: ["campaigns:read"],
@@ -311,6 +337,26 @@ const API_ENDPOINT_AUTH = {
   "POST /api/organizations/:organizationId/api-keys": {
     access: "session-only",
   },
+  "POST /api/organizations/:organizationId/automations": {
+    access: "api-key",
+    scopes: ["automations:write"],
+  },
+  "POST /api/organizations/:organizationId/automations/:automationId/archive": {
+    access: "api-key",
+    scopes: ["automations:write"],
+  },
+  "POST /api/organizations/:organizationId/automations/:automationId/pause": {
+    access: "api-key",
+    scopes: ["automations:write"],
+  },
+  "POST /api/organizations/:organizationId/automations/:automationId/publish": {
+    access: "api-key",
+    scopes: ["automations:write"],
+  },
+  "POST /api/organizations/:organizationId/automations/:automationId/resume": {
+    access: "api-key",
+    scopes: ["automations:write"],
+  },
   "POST /api/organizations/:organizationId/campaigns": {
     access: "api-key",
     scopes: ["campaigns:write"],
@@ -460,6 +506,10 @@ const API_ENDPOINT_AUTH = {
   "PUT /api/instance/settings/sign-up": { access: "session-only" },
   "PUT /api/instance/settings/system-mailer": { access: "session-only" },
   "PUT /api/instance/settings/telemetry": { access: "session-only" },
+  "PUT /api/organizations/:organizationId/automations/:automationId": {
+    access: "api-key",
+    scopes: ["automations:write"],
+  },
   "PUT /api/organizations/:organizationId/campaigns/:campaignId": {
     access: "api-key",
     scopes: ["campaigns:write"],

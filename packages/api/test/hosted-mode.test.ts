@@ -541,6 +541,45 @@ layer(
           payload: { email: uniqueEmail(), role: "member" },
         });
 
+        const activeAutomationBeforeSuspend = yield* client.automations.create({
+          params: { organizationId: org.id },
+          payload: {
+            definition: {
+              entryStepId: "step_exit",
+              steps: [{ id: "step_exit", kind: "exit" }],
+              trigger: {
+                kind: "list_joined",
+                listId: list.id,
+                reEntry: "once",
+              },
+            },
+            name: "Active before suspend",
+          },
+        });
+
+        yield* client.automations.publish({
+          params: {
+            automationId: activeAutomationBeforeSuspend.id,
+            organizationId: org.id,
+          },
+        });
+
+        const draftAutomationBeforeSuspend = yield* client.automations.create({
+          params: { organizationId: org.id },
+          payload: {
+            definition: {
+              entryStepId: "step_exit",
+              steps: [{ id: "step_exit", kind: "exit" }],
+              trigger: {
+                kind: "list_joined",
+                listId: list.id,
+                reEntry: "once",
+              },
+            },
+            name: "Draft before suspend",
+          },
+        });
+
         const suspended = yield* admin.instance.suspendOrganization({
           params: { organizationId: org.id },
           payload: { reason: "Spam complaint spike" },
@@ -712,6 +751,40 @@ layer(
           "OrganizationSuspended"
         );
         assert.strictEqual((yield* outbox.sent).length, sentCountBefore);
+
+        const pausedAutomationBySuspension = yield* client.automations.get({
+          params: {
+            automationId: activeAutomationBeforeSuspend.id,
+            organizationId: org.id,
+          },
+        });
+
+        assert.strictEqual(pausedAutomationBySuspension.status, "paused");
+
+        const automationPublishError = yield* client.automations
+          .publish({
+            params: {
+              automationId: draftAutomationBeforeSuspend.id,
+              organizationId: org.id,
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(
+          automationPublishError._tag,
+          "OrganizationSuspended"
+        );
+
+        const automationResumeError = yield* client.automations
+          .resume({
+            params: {
+              automationId: activeAutomationBeforeSuspend.id,
+              organizationId: org.id,
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(automationResumeError._tag, "OrganizationSuspended");
 
         const inviteCreateError = yield* client.invitations
           .create({

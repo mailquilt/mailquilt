@@ -15,6 +15,7 @@ import {
   DEFAULT_CONFIRMATION_SUBJECT,
   ListIdSchema,
   ListInUse,
+  ListInUseAutomationSchema,
   ListInUseCampaignSchema,
   ListInUseSegmentSchema,
   ListName,
@@ -31,6 +32,8 @@ import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
 import {
+  automations,
+  automationVersions,
   campaignLists,
   campaigns,
   contactConsentEvents,
@@ -42,6 +45,8 @@ import {
 } from "./schema.ts";
 
 const ACTIVE_CAMPAIGN_STATUSES = ["scheduled", "sending", "paused"] as const;
+
+const ACTIVE_AUTOMATION_STATUSES = ["active", "paused"] as const;
 
 const SavedListSchema = Schema.Struct({
   confirmationEmail: ConfirmationEmail,
@@ -74,6 +79,10 @@ const decodeBlockingCampaigns = Schema.decodeUnknownEffect(
 
 const decodeBlockingSegments = Schema.decodeUnknownEffect(
   Schema.Array(ListInUseSegmentSchema)
+);
+
+const decodeBlockingAutomations = Schema.decodeUnknownEffect(
+  Schema.Array(ListInUseAutomationSchema)
 );
 
 const countWithStatus = (status: string) =>
@@ -234,6 +243,44 @@ const findBlockingSegments = (
       Effect.flatMap((rows) => decodeBlockingSegments(rows).pipe(Effect.orDie))
     );
 
+const findBlockingAutomations = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  listId: ListId
+) =>
+  db
+    .select({
+      id: automations.id,
+      name: automations.name,
+      status: automations.status,
+    })
+    .from(automations)
+    .innerJoin(
+      automationVersions,
+      and(
+        eq(automationVersions.organizationId, automations.organizationId),
+        eq(automationVersions.id, automations.publishedVersionId)
+      )
+    )
+    .where(
+      and(
+        eq(automations.organizationId, organization),
+        inArray(automations.status, [...ACTIVE_AUTOMATION_STATUSES]),
+        sql`(
+          (${automationVersions.trigger}->>'kind' = 'list_joined' and ${automationVersions.trigger}->>'listId' = ${listId})
+          or (${automations.draftDefinition}->'trigger'->>'kind' = 'list_joined' and ${automations.draftDefinition}->'trigger'->>'listId' = ${listId})
+        )`
+      )
+    )
+    .orderBy(asc(automations.name), asc(automations.id))
+    .for("share")
+    .pipe(
+      Effect.orDie,
+      Effect.flatMap((rows) =>
+        decodeBlockingAutomations(rows).pipe(Effect.orDie)
+      )
+    );
+
 const assertListNotInUse = (
   db: EffectPgDatabase,
   organization: OrganizationId,
@@ -252,8 +299,19 @@ const assertListNotInUse = (
       listId
     );
 
-    if (blockingCampaigns.length > 0 || blockingSegments.length > 0) {
+    const blockingAutomations = yield* findBlockingAutomations(
+      db,
+      organization,
+      listId
+    );
+
+    if (
+      blockingCampaigns.length > 0 ||
+      blockingSegments.length > 0 ||
+      blockingAutomations.length > 0
+    ) {
       return yield* new ListInUse({
+        automations: blockingAutomations,
         campaigns: blockingCampaigns,
         segments: blockingSegments,
       });
@@ -296,10 +354,11 @@ export const ListsLive = Layer.effect(
         .pipe(Effect.orDie);
 
     return {
-      addContacts: (listId, contactIds, onPending, source = "member") =>
+      addContacts: (listId, contactIds, onPending, rawSource, onSubscribed) =>
         db
           .transaction(() =>
             Effect.gen(function* addContacts() {
+              const source = rawSource ?? "member";
               const organization = yield* currentOrganizationId;
               const unique = [...new Set(contactIds)].toSorted();
 
@@ -399,6 +458,14 @@ export const ListsLive = Layer.effect(
 
               if (list.doubleOptIn && added.length > 0) {
                 yield* onPending(
+                  added.map((row) => ContactIdSchema.make(row.contactId))
+                );
+              } else if (
+                !list.doubleOptIn &&
+                added.length > 0 &&
+                onSubscribed !== undefined
+              ) {
+                yield* onSubscribed(
                   added.map((row) => ContactIdSchema.make(row.contactId))
                 );
               }
